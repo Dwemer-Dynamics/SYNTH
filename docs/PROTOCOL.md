@@ -673,7 +673,7 @@ The optional `dialogue.conversation` capability (v2, with `dialogue.turn_ownersh
 
 ## Optional wake-up channel
 
-The optional v2 `notify.wake` capability, listed only when `[Server] WakeChannel=true`, lets the server send content-free
+The optional v2 `notify.wake` capability, listed while `[Server] WakeChannel=true` (the default), lets the server send content-free
 hints over a WebSocket so the wait for ready speech ends early. A server that runs the channel acknowledges with init
 status `notify_wake: {"port": N}`; otherwise nothing is sent and the client polls as before. Hints are
 `synth.notify.hint.v1` (`welcome`, then `wake` with topic `speech`, or `message_available` with a `message_id`) and change no

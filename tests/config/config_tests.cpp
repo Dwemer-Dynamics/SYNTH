@@ -61,14 +61,14 @@ MaxPendingRequests=12
     CHECK(config.server.connection_notice); // On unless SYNTH_custom.ini turns it off.
     CHECK(!parse(defaults, "[Server]\nConnectionNotice=false\n").server.connection_notice);
     rejects([] { (void)parse(defaults, "[Server]\nConnectionNotice=sometimes\n"); });
-    CHECK(!config.server.wake_channel); // Opt-in: off unless SYNTH_custom.ini turns it on.
-    CHECK(parse(defaults, "[Server]\nWakeChannel=true\n").server.wake_channel);
+    CHECK(config.server.wake_channel); // On by default (D1); a server without the channel never acknowledges it.
+    CHECK(!parse(defaults, "[Server]\nWakeChannel=false\n").server.wake_channel);
     CHECK(config.server.message_queue); // On by default: a server without the queue ignores it.
     CHECK(parse(defaults, "[Server]\nMessageQueue=true\n").server.message_queue);
     rejects([] { (void)parse(defaults, "[Server]\nMessageQueue=maybe\n"); });
     rejects([] { (void)parse(defaults, "[Server]\nWakeChannel=maybe\n"); });
-    CHECK(!config.server.game_rpc); // Opt-in as well: server calls to the game stay off unless SYNTH_custom.ini asks for them.
-    CHECK(parse(defaults, "[Server]\nGameRpc=true\n").server.game_rpc);
+    CHECK(config.server.game_rpc); // On by default as well; SYNTH_custom.ini can still turn server calls to the game off.
+    CHECK(!parse(defaults, "[Server]\nGameRpc=false\n").server.game_rpc);
     rejects([] { (void)parse(defaults, "[Server]\nGameRpc=maybe\n"); });
     CHECK(config.behavior.end_conversation_cooldown_seconds == 60);
 }

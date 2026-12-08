@@ -2,6 +2,8 @@
 
 #include "json/json.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -10,8 +12,10 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 // Optional game RPC (protocol v2 capability rpc.game), carried on the wake-up channel's WebSocket. The server may ask the running
 // game a small closed set of questions; the client answers only methods that were registered for a feature it really has and
@@ -23,7 +27,8 @@ inline constexpr std::size_t maximum_rpc_frame_bytes = 16'384;
 inline constexpr std::string_view rpc_schema = "synth.rpc.v1";
 
 // The closed method list of the schema; a request for anything else is not even parsed as a request.
-inline constexpr std::string_view rpc_methods[] = {"ping", "session.info", "inventory.player", "world.nearby_items"};
+inline constexpr std::string_view rpc_methods[] = {"ping",        "session.info",  "inventory.player", "world.nearby_items",
+                                                   "game.state",  "quests.active", "actor.inventory"};
 
 [[nodiscard]] constexpr bool is_rpc_method(std::string_view method) noexcept {
     for (const auto known : rpc_methods) if (known == method) return true;
@@ -40,7 +45,8 @@ struct RpcResult final {
     [[nodiscard]] static RpcResult failure(std::string code) { return RpcResult{false, json::Value::Object{}, std::move(code)}; }
 };
 
-using RpcHandler = std::function<RpcResult(std::string_view method, const json::Value& params)>;
+// `deadline` is the request's deadline_ms: a handler must answer within it, so the channel thread never waits longer.
+using RpcHandler = std::function<RpcResult(std::string_view method, const json::Value& params, std::chrono::milliseconds deadline)>;
 
 // What the channel needs to bind its connection to the session and answer requests.
 struct RpcBinding final {
@@ -118,24 +124,45 @@ struct RpcHelloAck final {};
 // other listed method is method_unavailable. A handler that throws is `failed`, never a crash of the channel thread.
 class RpcMethodTable final {
 public:
-    using Method = std::function<RpcResult(const json::Value& params)>;
+    using Method = std::function<RpcResult(const json::Value& params, std::chrono::milliseconds deadline)>;
 
-    void add(std::string name, Method method) {
-        if (is_rpc_method(name) && method) methods_[std::move(name)] = std::move(method);
+    // Accepts a handler of (params, deadline) or, for methods that never wait, of (params) alone.
+    template <class Function>
+    void add(std::string name, Function function) {
+        if (!is_rpc_method(name)) return;
+        if constexpr (std::is_invocable_r_v<RpcResult, Function&, const json::Value&, std::chrono::milliseconds>) {
+            methods_[std::move(name)] = Method{std::move(function)};
+        } else {
+            static_assert(std::is_invocable_r_v<RpcResult, Function&, const json::Value&>, "an RPC method takes params");
+            methods_[std::move(name)] = [function = std::move(function)](const json::Value& params, std::chrono::milliseconds) {
+                return function(params);
+            };
+        }
     }
 
-    [[nodiscard]] RpcResult handle(std::string_view method, const json::Value& params) const {
+    [[nodiscard]] RpcResult handle(std::string_view method, const json::Value& params,
+                                   std::chrono::milliseconds deadline = std::chrono::milliseconds{2'000}) const {
         const auto found = methods_.find(std::string{method});
-        if (found == methods_.end()) return RpcResult::failure("method_unavailable");
+        if (found == methods_.end() || !found->second) return RpcResult::failure("method_unavailable");
         try {
-            return found->second(params);
+            return found->second(params, deadline);
         } catch (...) {
             return RpcResult::failure("failed");
         }
     }
 
+    // The registered method names, sorted: session.info advertises them so a server never calls what this client lacks.
+    [[nodiscard]] std::vector<std::string> names() const {
+        std::vector<std::string> result;
+        for (const auto& entry : methods_) result.push_back(entry.first);
+        std::ranges::sort(result);
+        return result;
+    }
+
     [[nodiscard]] RpcHandler handler() const {
-        return [table = *this](std::string_view method, const json::Value& params) { return table.handle(method, params); };
+        return [table = *this](std::string_view method, const json::Value& params, std::chrono::milliseconds deadline) {
+            return table.handle(method, params, deadline);
+        };
     }
 
 private:
@@ -148,21 +175,31 @@ struct SessionFacts final {
     std::string runtime_version;
 };
 
-// ping and session.info only touch immutable facts, so they are safe on the channel thread. Inventory and nearby-item queries
-// read the game and are not registered here (see docs/GAME-RPC.md): they answer method_unavailable until a game-thread provider
-// adds them.
-[[nodiscard]] inline RpcMethodTable basic_rpc_methods(SessionFacts facts) {
-    RpcMethodTable table;
+// Adds ping and session.info to a table that already holds every game-reading method. Both only touch immutable facts, so they
+// are safe on the channel thread. session.info lists the final method set (its own name included), so it must be added last.
+inline void add_session_rpc_methods(RpcMethodTable& table, SessionFacts facts) {
     table.add("ping", [](const json::Value& params) {
         if (!params.as_object().empty()) return RpcResult::failure("invalid_params");
         return RpcResult::success(json::Value::Object{{"pong", true}});
     });
-    table.add("session.info", [facts = std::move(facts)](const json::Value& params) {
+    auto names = table.names();
+    names.emplace_back("session.info");
+    std::ranges::sort(names);
+    json::Value::Array methods;
+    for (auto& name : names) methods.emplace_back(std::move(name));
+    table.add("session.info", [facts = std::move(facts), methods = std::move(methods)](const json::Value& params) {
         if (!params.as_object().empty()) return RpcResult::failure("invalid_params");
         return RpcResult::success(json::Value::Object{{"client_version", facts.client_version},
                                                       {"runtime_variant", facts.runtime_variant},
-                                                      {"runtime_version", facts.runtime_version}});
+                                                      {"runtime_version", facts.runtime_version},
+                                                      {"methods", methods}});
     });
+}
+
+// ping and session.info alone, for a session without game reads (game_rpc_reads.hpp adds those).
+[[nodiscard]] inline RpcMethodTable basic_rpc_methods(SessionFacts facts) {
+    RpcMethodTable table;
+    add_session_rpc_methods(table, std::move(facts));
     return table;
 }
 

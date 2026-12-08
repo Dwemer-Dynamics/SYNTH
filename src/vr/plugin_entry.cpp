@@ -332,6 +332,7 @@ void pump_runtime_impl() {
         const auto& configuration = session->configuration();
         const auto runtime_paused = configuration.behavior.pause_dialogue_in_menus && menu_mode;
         session->set_runtime_paused(runtime_paused);
+        session->observe_game_frame(menu_mode);
         track_control_status();
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
             profile_timer_paused_at = now;

@@ -197,7 +197,8 @@ public:
     }
 
     // Binds game RPC to this channel (capability rpc.game): after each welcome the channel sends `hello` with the session's token and
-    // then answers requests through the binding's handler on the channel thread. A changed or removed binding drops a running
+    // then answers requests through the binding's handler on the channel thread. A handler returns within the request's deadline_ms
+    // (game reads wait on the game thread at most that long), so wake hints are delayed by one deadline at worst. A changed or removed binding drops a running
     // connection, so the caller starts the channel again afterwards; with no binding the channel never sends anything.
     void set_rpc(std::optional<RpcBinding> binding) {
         std::unique_lock lock{mutex_};
@@ -257,7 +258,7 @@ private:
         RpcResult outcome = RpcResult::failure("method_unavailable");
         if (binding.handler) {
             try {
-                outcome = binding.handler(request.method, request.params);
+                outcome = binding.handler(request.method, request.params, std::chrono::milliseconds{request.deadline_ms});
             } catch (...) {
                 outcome = RpcResult::failure("failed");
             }

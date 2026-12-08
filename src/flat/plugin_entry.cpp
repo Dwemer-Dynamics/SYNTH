@@ -636,6 +636,7 @@ void pump_runtime_impl() {
         }
         session->set_composing(synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
         session->set_runtime_paused(runtime_paused);
+        session->observe_game_frame(menu_mode);
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
             profile_timer_paused_at = now;
         } else if (!runtime_paused && profile_timer_paused_at.time_since_epoch().count() != 0) {
