@@ -17,6 +17,12 @@ set(SYNTH_COMMONLIBF4VR_SOURCE_DIR "" CACHE PATH "Existing pinned CommonLibF4VR 
 add_library(synth_core INTERFACE)
 target_include_directories(synth_core INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_compile_features(synth_core INTERFACE cxx_std_23)
+# Engine-free feature sources (CHIM 4 layout); every consumer compiles them until R21 adds the static library.
+target_sources(synth_core INTERFACE
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/BargeInGate.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/HeadTracking.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/MicCalibration.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/VoiceMuteHold.cpp")
 
 if(SYNTH_BUILD_CORE_TESTS)
   set(_synth_test_suites
@@ -84,7 +90,7 @@ if(SYNTH_BUILD_CORE_TESTS)
       target_link_libraries("${_synth_test_target}" PRIVATE Threads::Threads)
     endif()
     if(MSVC)
-      target_compile_options("${_synth_test_target}" PRIVATE /W4 /permissive- /EHsc)
+      target_compile_options("${_synth_test_target}" PRIVATE /W4 /permissive- /EHsc /bigobj)
     else()
       target_compile_options("${_synth_test_target}" PRIVATE -Wall -Wextra -Wpedantic)
     endif()

@@ -1,5 +1,14 @@
 # SYNTH developer handoff
 
+## Speech polish candidate (P49)
+
+Microphone picker, open mic barge-in ducking and calibration on both lanes (the picker and calibration
+button are flat settings-page rows; VR uses the INI). Flat only: head tracking held for a whole exchange
+through Papyrus `SetLookAt`, and a vanilla voice hold that also covers the addressed NPC. Every new
+setting defaults to the earlier behaviour. Gesture idles were skipped: they need a protocol field. Unit
+tested; not run in game, and the updated `SYNTHWait.pex` is not yet compiled. See
+[SPEECH-POLISH.md](SPEECH-POLISH.md) and [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#speech-polish).
+
 ## Confirmed NPC trade candidate
 
 An NPC can offer to sell the player one stack of one item for caps; the player answers in a Menu Framework Yes/Cancel box and

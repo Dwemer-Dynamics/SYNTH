@@ -1126,9 +1126,24 @@ public:
     [[nodiscard]] MicrophoneEvent pump_open_microphone(core::SnapshotClock::time_point now) {
         const auto pumped = dialogue_.pump_open_microphone(now,
             runtime_paused_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
-            terminal_.load(std::memory_order_acquire), [this] { return begin_player_turn(); });
+            terminal_.load(std::memory_order_acquire), !speech_.playback_idle(), [this] { return begin_player_turn(); });
         if (pumped.voiced) mark_activity(now);
+        set_open_mic_duck(pumped.duck);
         return pumped.event;
+    }
+
+    // Open mic barge-in duck: NPC voices play at [OpenMic] BargeInDuckPercent while speech over them is
+    // being confirmed. The host clears it on frames that skip the open mic pump.
+    void set_open_mic_duck(bool duck) noexcept {
+        speech_.set_duck(duck ? static_cast<float>(configuration_.audio.barge_in_duck_percent) / 100.0F : 1.0F);
+    }
+
+    // Settings-page calibration request ([OpenMic] Calibrate), started on the next open mic pump.
+    void request_microphone_calibration(core::SnapshotClock::time_point now) { dialogue_.request_calibration(now); }
+
+    // The sensitivity a finished calibration measured, once; the host writes it to the settings override.
+    [[nodiscard]] std::optional<std::uint32_t> take_calibrated_sensitivity() noexcept {
+        return dialogue_.take_calibrated_sensitivity();
     }
 
     void toggle_open_mic_mute() {

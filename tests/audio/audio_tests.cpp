@@ -2,6 +2,10 @@
 #include "audio/speech_animation.hpp"
 #include "audio/speech_lease.hpp"
 #include "audio/wave_silence.hpp"
+#include "features/speech/BargeInGate.h"
+#include "features/speech/HeadTracking.h"
+#include "features/speech/MicCalibration.h"
+#include "features/speech/VoiceMuteHold.h"
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -12,6 +16,58 @@
 using namespace synth::audio;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error{#x}; } while(false)
 int main() try {
+    { // P49 speech polish: calibration, barge-in duck, exchange head tracking and the vanilla voice hold.
+        using namespace std::chrono_literals;
+        const auto t0 = std::chrono::steady_clock::now();
+        synth::MicCalibration calibration;
+        calibration.start(t0);
+        auto now = t0;
+        for (; now < t0 + 3s; now += 20ms) CHECK(calibration.feed(now, 200) == synth::MicCalibration::Step::NONE);
+        CHECK(calibration.feed(now, 200) == synth::MicCalibration::Step::SPEAK_NOW);
+        const auto speak = now;
+        for (now += 20ms; now < speak + 4s; now += 20ms) (void)calibration.feed(now, 5000);
+        CHECK(calibration.feed(now, 5000) == synth::MicCalibration::Step::FINISHED);
+        CHECK(calibration.sensitivity() == 1000U); // sqrt(200 * 5000) = 1000
+        calibration.start(now);
+        for (auto quiet = now; quiet < now + 8s; quiet += 20ms) (void)calibration.feed(quiet, 900);
+        CHECK(calibration.phase() == synth::MicCalibration::Phase::FAILED && !calibration.sensitivity());
+
+        synth::BargeInGate gate;
+        CHECK(gate.sample(t0, true, true).startTurn); // No confirm time: interrupts at once, as before.
+        gate.configure(400ms);
+        CHECK(gate.sample(t0, true, false).startTurn); // No NPC line: starts at once.
+        auto decision = gate.sample(t0, true, true);
+        CHECK(!decision.startTurn && decision.duck);
+        CHECK(gate.sample(t0 + 100ms, false, true).duck); // Short gap keeps the duck.
+        CHECK(!gate.sample(t0 + 500ms, false, true).duck && !gate.pending()); // Dropped: full volume again.
+        (void)gate.sample(t0 + 1s, true, true);
+        CHECK(gate.sample(t0 + 1s + 400ms, true, true).startTurn);
+
+        auto& tracking = synth::HeadTracking::get();
+        tracking.forgetAll();
+        tracking.configure(true, 10s);
+        const synth::HeadTracking::Actor npc{0x101, "Fallout4.esm", "save:a"}, player{0x14, "Fallout4.esm", "save:a"};
+        const synth::HeadTracking::Exchange exchange{npc, player};
+        auto commands = tracking.update(t0, exchange);
+        CHECK(commands.size() == 1 && commands[0].kind == synth::HeadTracking::Command::Kind::LOOK_AT &&
+              commands[0].actor == npc && commands[0].target == player); // The player is never turned.
+        CHECK(tracking.isCurrent(0x101, commands[0].token));
+        const auto look = commands[0].token;
+        CHECK(tracking.update(t0 + 1s, exchange).empty()); // Same target: the head stays still.
+        CHECK(tracking.update(t0 + 2s, std::nullopt).empty());
+        commands = tracking.update(t0 + 12s, std::nullopt);
+        CHECK(commands.size() == 1 && commands[0].kind == synth::HeadTracking::Command::Kind::RELEASE);
+        CHECK(!tracking.isCurrent(0x101, look) && tracking.isCurrent(0x101, commands[0].token));
+        tracking.configure(false, 10s);
+        CHECK(tracking.update(t0 + 13s, exchange).empty() && tracking.trackedCount() == 0);
+        tracking.forgetAll();
+
+        synth::VoiceMuteHold hold;
+        hold.configure(4s, true);
+        hold.hold({0x101, "Fallout4.esm", "save:a"}, t0 + 4s);
+        hold.hold({0x14, "Fallout4.esm", "save:a"}, t0 + 4s); // The player is never held.
+        CHECK(hold.active(t0 + 3s).size() == 1 && hold.active(t0 + 4s).empty());
+    }
     {
         const auto generation = synth::core::RuntimeGeneration::initial();
         synth::core::CancellationSource cancellation{generation};

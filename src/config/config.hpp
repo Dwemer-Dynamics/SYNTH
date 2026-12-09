@@ -107,6 +107,21 @@ struct AudioConfig {
     bool open_mic_muted{};
     std::uint32_t open_mic_sensitivity{1000};
     double open_mic_end_delay_seconds{1.0};
+    // Windows endpoint ID of the recording device; empty uses the Windows default.
+    std::string microphone_device;
+    // Speech over an NPC line must last this long before it interrupts; 0 interrupts at once.
+    std::uint32_t barge_in_confirm_ms{};
+    // NPC voice volume while speech over it is being confirmed; 100 leaves it unchanged.
+    std::uint32_t barge_in_duck_percent{100};
+    // Momentary control: measure the room and voice once and save a sensitivity.
+    bool calibrate_requested{};
+    // Flat: seconds an NPC's vanilla voice stays silent after its SYNTH line; 0 gives it back at once.
+    std::uint32_t vanilla_voice_restore_seconds{};
+    // Flat: also silence the vanilla voice of the NPC a SYNTH line is addressed to.
+    bool mute_listener_voice{};
+    // Flat: keep speaker and listener heads on each other for the whole exchange.
+    bool head_tracking{};
+    std::uint32_t head_tracking_release_seconds{10};
     std::uint32_t pre_clip_ms{100};
     std::uint32_t post_clip_ms{100};
     std::uint32_t lip_animation_resolution{500};
@@ -429,6 +444,27 @@ inline void apply(Config& config,
         config.audio.open_mic_sensitivity = parse_range(value, 100, 10000, qualified);
     else if (section == "OpenMic" && key == "EndDelaySeconds")
         config.audio.open_mic_end_delay_seconds = parse_decimal(value, 0.1, 5.0, qualified);
+    else if (section == "OpenMic" && key == "MicrophoneDevice") {
+        auto device = trim(value);
+        if (device.size() > 256 || std::ranges::any_of(device, [](unsigned char ch) {
+                return ch < 0x20 || ch > 0x7E || ch == '"' || ch == ';'; }))
+            throw ConfigError{"invalid " + qualified};
+        config.audio.microphone_device = std::move(device);
+    }
+    else if (section == "OpenMic" && key == "BargeInConfirmMs")
+        config.audio.barge_in_confirm_ms = parse_range(value, 0, 1000, qualified);
+    else if (section == "OpenMic" && key == "BargeInDuckPercent")
+        config.audio.barge_in_duck_percent = parse_range(value, 0, 100, qualified);
+    else if (section == "OpenMic" && key == "Calibrate")
+        config.audio.calibrate_requested = parse_bool(value, qualified);
+    else if (section == "Audio" && key == "VanillaVoiceRestoreSeconds")
+        config.audio.vanilla_voice_restore_seconds = parse_range(value, 0, 30, qualified);
+    else if (section == "Audio" && key == "MuteListenerVoice")
+        config.audio.mute_listener_voice = parse_bool(value, qualified);
+    else if (section == "Audio" && key == "HeadTracking")
+        config.audio.head_tracking = parse_bool(value, qualified);
+    else if (section == "Audio" && key == "HeadTrackingReleaseSeconds")
+        config.audio.head_tracking_release_seconds = parse_range(value, 0, 60, qualified);
     else if (section == "Tools" && key == "InitializeSYNTH")
         config.tools.initialize_requested = parse_bool(value, qualified);
     else

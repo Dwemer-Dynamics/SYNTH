@@ -50,8 +50,8 @@ reader and the flag; see [LOCATION-CATALOG.md](LOCATION-CATALOG.md).
 | In-game NPC editor and embedded server pages | Web UI only | missing | P48 |
 | Hypnosis, Cheat console execution, Smart Wait, Director | Chat mode names only | missing | P18, P06 |
 | Interact chooser | — | missing | P19 |
-| Open mic (picker, ducking, calibration) | VAD open mic on the default device | partial | P49 |
-| Lip sync, facial animation, head tracking, gestures | Jaw from the audio envelope, one-shot facing | partial | P49 |
+| Open mic (picker, ducking, calibration) | Picker (flat page; VR INI), barge-in duck and calibration; see [SPEECH-POLISH.md](SPEECH-POLISH.md) | parity (not in-game verified) | P49 |
+| Lip sync, facial animation, head tracking, gestures | Jaw from the audio envelope, one-shot facing; flat exchange-long head tracking and vanilla voice hold (P49). Gestures need a protocol field | partial | P49 |
 | Context events: crime, fast travel, furniture, pickups, bleedout, follower container exchange | No events. Bleedout life state and furniture references appear only as snapshot observations | missing | P20 |
 | NPC perception scan (CHIM_4 #55, draft) | — | missing | P21 |
 | Quest milestones, progress, vanilla decide | Stage events and tracking only | missing | P22 |

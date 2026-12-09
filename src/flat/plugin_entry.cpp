@@ -38,6 +38,7 @@
 #include "adapters/commonlib_speech_facing.hpp"
 #include "adapters/flat_menu_pause.hpp"
 #include "adapters/native_fault_recorder.hpp"
+#include "fallout/flat/FlatLookAt.h"
 #include "ui/menu_framework_ui.hpp"
 #include "ui/settings_store.hpp"
 
@@ -326,6 +327,26 @@ void rearm_initialize_control() {
     settings_revision_initialized = true;
 }
 
+// Same re-arm as the initialization control, for the settings-page microphone calibration button.
+void rearm_calibrate_control() {
+    if (!synth::ui::write_setting("OpenMic", "Calibrate", "false")) {
+        present_notification("SYNTH could not reset the microphone calibration control");
+        return;
+    }
+    settings_revision = synth::config::inspect_file_revision(synth::ui::settings_override_path());
+    settings_revision_initialized = true;
+}
+
+// Saves a finished microphone calibration as [OpenMic] Sensitivity; the settings reload applies it.
+void save_calibrated_sensitivity() {
+    const auto sensitivity = session ? session->take_calibrated_sensitivity() : std::nullopt;
+    if (!sensitivity) return;
+    if (!synth::ui::write_setting("OpenMic", "Sensitivity", std::to_string(*sensitivity))) {
+        REX::WARN("SYNTH microphone calibration: could not save sensitivity {}", *sensitivity);
+        present_notification("SYNTH could not save the calibrated microphone sensitivity");
+    }
+}
+
 // Hands the settings pages an immutable copy of the authoritative configuration.
 // The render thread never touches the live session.
 void publish_ui_configuration() {
@@ -477,6 +498,10 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         rearm_initialize_control();
         present_notification("SYNTH initialization requested");
     }
+    if (session->configuration().audio.calibrate_requested) {
+        rearm_calibrate_control();
+        session->request_microphone_calibration(now);
+    }
     publish_ui_configuration();
     (void)session->request_control();
     REX::INFO("SYNTH runtime: adopted initialized session from coordinator");
@@ -556,6 +581,29 @@ void finish_pump_trace() noexcept {
               "phase markers disabled",
               pump_trace_phases);
     pump_trace = PumpTrace::done;
+}
+
+// Flat P49 speech exchange, once per frame: the vanilla voice hold and exchange-long head tracking, both
+// driven by the copied facing pair of the line playing now. Nothing here waits or reaches a worker.
+void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFacingRequest>& facing,
+                          const synth::config::Config& configuration, bool paused,
+                          synth::core::SnapshotClock::time_point now) {
+    synth::adapters::FlatSpeechExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
+                                                         configuration.audio.mute_listener_voice);
+    synth::adapters::FlatSpeechExclusion::pump_holds(now);
+    auto& tracking = synth::HeadTracking::get();
+    tracking.configure(configuration.audio.head_tracking,
+                       std::chrono::seconds{configuration.audio.head_tracking_release_seconds});
+    std::optional<synth::HeadTracking::Exchange> exchange;
+    if (facing && !paused && !facing->cancellation.is_cancelled() && facing->generation == runtime->generation().value()) {
+        exchange = synth::HeadTracking::Exchange{
+            {facing->speaker.form_id, facing->speaker.origin_plugin, facing->speaker.playthrough_id},
+            {facing->listener.form_id, facing->listener.origin_plugin, facing->listener.playthrough_id}};
+    }
+    for (const auto& command : tracking.update(now, exchange)) {
+        if (!synth::FlatLookAt::apply(command) && command.kind == synth::HeadTracking::Command::Kind::LOOK_AT)
+            REX::INFO("SYNTH head tracking: look-at not queued for {:08X}", command.actor.formId);
+    }
 }
 
 void pump_runtime_impl() {
@@ -736,8 +784,10 @@ void pump_runtime_impl() {
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,
                             now, *runtime);
+        pump_speech_exchange(facing_request, configuration, menu_mode || runtime_paused, now);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {
+            for (const auto& command : synth::HeadTracking::get().releaseAll()) (void)synth::FlatLookAt::apply(command);
             retire_session();
             publish_ui_configuration();
             if (runtime) face_animation.reset(*runtime);
@@ -1194,7 +1244,10 @@ void pump_runtime_impl() {
                 if (event == MicrophoneEvent::speech_started) session->bind_voice_target(snapshot);
                 else (void)session->end_voice_capture(std::move(snapshot));
             }
+        } else {
+            session->set_open_mic_duck(false);
         }
+        save_calibrated_sensitivity();
         if (hotkey_pressed(hotkeys.open_mic_mute)) {
             session->toggle_open_mic_mute();
         }
@@ -1477,6 +1530,16 @@ void on_save_write_failed() noexcept {
     } catch (...) {}
 }
 
+// Logs the connected recording devices once at load, so [OpenMic] MicrophoneDevice can be set by hand
+// (VR has no in-game picker). The IDs name audio hardware, not the player.
+void log_microphone_devices() noexcept {
+    try {
+        for (const auto& device : synth::input::NativeMicrophone::devices())
+            REX::INFO("SYNTH microphone device: name=\"{}\" id={}{}", device.name, device.id,
+                device.is_default ? " (Windows default)" : "");
+    } catch (...) {}
+}
+
 void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     if (message == nullptr) {
         return;
@@ -1494,8 +1557,10 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         // F4SE Menu Framework module resolves regardless of plugins.txt order.
         // Registration is a no-op when the framework is not installed.
         synth::ui::MenuFramework::register_surface();
+        log_microphone_devices();
         return;
     case F4SE::MessagingInterface::kPreLoadGame:
+        synth::HeadTracking::get().forgetAll();
         synth::adapters::commonlib::save_context_store.begin_load();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
@@ -1520,6 +1585,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         save_created_pending.store(true, std::memory_order_release);
         return;
     case F4SE::MessagingInterface::kNewGame: {
+        synth::HeadTracking::get().forgetAll();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {
             identity = synth::adapters::commonlib::save_context_store.start_new_game(
