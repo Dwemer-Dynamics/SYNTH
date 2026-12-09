@@ -113,6 +113,17 @@ class BuildDefinitionTests(unittest.TestCase):
             cmake,
         )
 
+    def test_wire_golden_gate_is_registered_and_gated_in_ci(self) -> None:
+        cmake = read("CMakeLists.txt")
+        self.assertIn("list(APPEND _synth_test_suites wire-golden)", cmake)
+        self.assertIn('_synth_test_suite STREQUAL "wire-golden"', cmake)
+        self.assertIn('name = "wire-golden"', read("xmake.lua"))
+        contracts = read(".github/workflows/contracts.yml")
+        self.assertIn("-R '^synth-wire-golden-tests$'", contracts)
+        attributes = read(".gitattributes")
+        self.assertIn("/tests/wire_golden/golden/** -text", attributes)
+        self.assertIn("/tests/wire_golden/decoded/** -text", attributes)
+
     def test_cmake_links_threads_only_to_threaded_suites(self) -> None:
         cmake = read("CMakeLists.txt")
         self.assertIn("find_package(Threads REQUIRED)", cmake)

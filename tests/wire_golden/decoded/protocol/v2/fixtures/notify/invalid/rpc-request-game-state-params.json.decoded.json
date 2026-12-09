@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":2,"method":"game.state","params":{"verbose":true},"deadline_ms":500}}]
