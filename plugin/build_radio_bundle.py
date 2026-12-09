@@ -22,7 +22,7 @@ SOURCE_FILES = ('plugin/build_radio_gameplay.py', 'plugin/build_radio_papyrus.py
                 'src/adapters/commonlib_papyrus_api.hpp', 'src/adapters/flat_fallout_runtime.hpp',
                 'src/runtime/fallout_runtime.hpp', 'src/flat/plugin_entry.cpp',
                 'tests/radio/radio_tests.cpp', 'tests/radio/test_radio_gameplay.py',
-                'tests/radio/test_radio_media.py', 'docs/RADIO-PROTOTYPE.md')
+                'tests/radio/test_radio_media.py', 'docs/design/RADIO-PROTOTYPE.md')
 NOTICES = ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'LICENSES/DIALECTIC-MIT.txt',
            'LICENSES/CommonLibF4-GPL-3.0-or-later.txt', 'LICENSES/CommonLibF4-EXCEPTIONS.txt',
            'LICENSES/CommonLibF4-MIT.txt', 'LICENSES/spdlog-1.16.0-MIT.txt')

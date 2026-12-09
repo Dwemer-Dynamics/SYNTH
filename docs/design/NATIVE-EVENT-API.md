@@ -5,7 +5,7 @@ SYNTH.dll and SYNTHVR.dll export `SYNTH_GetExternalAPI`. Native x64 mods can use
 pointers. This is the native-plugin integration lane. Papyrus bindings and original
 source declarations and a reproducible PEX build are now packaged and locally installed
 for flat. Actual VM calls and script-runtime acceptance remain unverified
-(see `docs/PAPYRUS-API.md`). Recruitment, dismissal, wait and resume remain
+(see `docs/design/PAPYRUS-API.md`). Recruitment, dismissal, wait and resume remain
 unfinished. OpenPrompt has a flat native implementation, pending gameplay acceptance;
 VR has no supported prompt presenter yet.
 

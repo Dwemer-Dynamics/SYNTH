@@ -1,4 +1,4 @@
-// Location catalog sync: when to export the location catalog, and the first-entry upserts (docs/LOCATION-CATALOG.md).
+// Location catalog sync: when to export the location catalog, and the first-entry upserts (docs/design/LOCATION-CATALOG.md).
 //
 // Threads. pump(), note_entry(), request_manual() and status() run on the game thread, which owns the export state
 // (LocationExport) and every engine read through IFalloutRuntime. Requests go to the session's own "locations" lane,

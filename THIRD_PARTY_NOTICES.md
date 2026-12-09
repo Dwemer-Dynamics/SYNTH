@@ -9,7 +9,7 @@ licenses and notices. `LICENSES/DIALECTIC-MIT.txt` is the MIT notice of the Dial
 that SYNTH reuses; that material keeps its MIT notice, and the file is not a separate grant by
 the SYNTH authors. The flat `SYNTH.dll` compiles in GPL-3.0-or-later code (see below), so any
 binary distribution of that DLL must also meet those terms. See
-[docs/PUBLICATION-CHECKLIST.md](docs/PUBLICATION-CHECKLIST.md).
+[docs/design/PUBLICATION-CHECKLIST.md](docs/design/PUBLICATION-CHECKLIST.md).
 
 ## Shipped in release packages
 
@@ -35,7 +35,7 @@ unmodified GPLv3 text.
 `x64-windows-static-md` triplet (static libraries, dynamic MSVC runtime matching `/MD`). spdlog,
 fmt, rsm-mmio and rapidcsv are compiled into `SYNTHVR.dll`, so it imports no `spdlog.dll` or
 `fmt.dll` and the VR package ships no third-party DLLs. The earlier dynamic `x64-windows`
-build imported both DLLs; see [docs/HANDOFF.md](docs/HANDOFF.md).
+build imported both DLLs; see [docs/design/HANDOFF.md](docs/design/HANDOFF.md).
 
 ## Build-time dependencies
 
