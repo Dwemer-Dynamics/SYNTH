@@ -34,7 +34,7 @@ add_custom_target(synth_build_info
 # synth_core: the engine-free code, compiled once into a static library that the tests and the
 # plugin link. Every .cpp under these folders is picked up without editing this file; they must
 # not include game headers.
-set(_synth_core_folders core net protocol)
+set(_synth_core_folders core features net protocol)
 set(_synth_core_globs "")
 foreach(_synth_core_folder IN LISTS _synth_core_folders)
   list(APPEND _synth_core_globs "${CMAKE_CURRENT_SOURCE_DIR}/src/${_synth_core_folder}/*.cpp")
@@ -118,7 +118,6 @@ if(SYNTH_BUILD_CORE_TESTS)
       target_link_libraries("${_synth_test_target}" PRIVATE Threads::Threads)
     endif()
     if(MSVC)
-      # /bigobj: the larger suites (fake-server) exceed the standard COFF section limit.
       target_compile_options("${_synth_test_target}" PRIVATE /W4 /permissive- /EHsc /bigobj)
     else()
       target_compile_options("${_synth_test_target}" PRIVATE -Wall -Wextra -Wpedantic)

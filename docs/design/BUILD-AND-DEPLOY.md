@@ -57,9 +57,10 @@ a stale build directory.
   `target_precompile_headers` in `CMakeLists.txt`). It picks CommonLibF4 or CommonLibF4VR from the lane
   macro (`SYNTH_WITH_F4SE` or `SYNTH_WITH_F4SEVR`). `synth_core` and the tests do not use it and never see
   game headers.
-- `synth_core` is a static library of every `.cpp` under `src/core`, `src/net` and `src/protocol`. The
-  tests and both DLLs link it. Code there must stay engine-free.
-- The flat DLL compiles every other `src/**.cpp` except `src/vr`. New files need no build-file edit.
+- `synth_core` is a static library of every `.cpp` under `src/core`, `src/features`, `src/net` and
+  `src/protocol`. The tests and both DLLs link it. Code there must stay engine-free.
+- The flat DLL (`xmake.lua`) compiles every other `src/**.cpp` except `src/vr` and `src/fallout/vr`, so new
+  files need no build-file edit. The VR DLL lists its own sources in `CMakeLists.txt`.
 - Both build systems write the same generated header, `synth_build_info.h`, with the git commit and its
   date. `src/core/build_info.hpp` reads it.
 

@@ -27,6 +27,7 @@ enum class SettingKind : unsigned char {
     decimal,   // double within [minimum, maximum]
     keybind,   // DirectInput scan code within [minimum, maximum]
     action,    // momentary control that sets a bool the runtime re-arms
+    microphone,  // Windows recording-device endpoint ID, chosen from a list of connected devices
 };
 
 struct Setting final {
@@ -268,10 +269,10 @@ inline constexpr Setting sound_page[] = {
     {"Enable 3D Audio Playback", "Control player-heard spatial voice playback.",
      "Audio", "Enable3DPlayback", SettingKind::toggle},
     {"Voice Input", "", "", "", SettingKind::section},
-    {"Microphone: Windows default recording device",
-     "SYNTH records from the Windows default input device. Change it in Windows sound "
-     "settings; SYNTH does not choose a microphone automatically.",
-     "", "", SettingKind::note},
+    {"Microphone",
+     "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input "
+     "device in Windows sound settings. A chosen device that is unplugged is not replaced by another.",
+     "OpenMic", "MicrophoneDevice", SettingKind::microphone},
     {"Enable Hold to Talk",
      "Allow the Hold to Talk hotkey to record voice input. Set the key on the Hotkeys page.",
      "Input", "PushToTalkEnabled", SettingKind::toggle},
@@ -290,6 +291,33 @@ inline constexpr Setting sound_page[] = {
      "OpenMic", "Sensitivity", SettingKind::integer, 100, 10000, 100},
     {"Open Mic End Delay", "Seconds of silence before open mic recording is submitted.",
      "OpenMic", "EndDelaySeconds", SettingKind::decimal, 0.1, 5.0, 0.1},
+    {"Calibrate Microphone",
+     "Measure your room and voice, then save a matching Open Mic Sensitivity. After the settings "
+     "reload, stay quiet for 3 seconds, then speak normally for 4 seconds. Needs Open Mic on and unmuted.",
+     "OpenMic", "Calibrate", SettingKind::action},
+    {"Open Mic Barge-In Delay",
+     "Milliseconds your speech must last over an NPC line before it interrupts the NPC. "
+     "0 interrupts at once.",
+     "OpenMic", "BargeInConfirmMs", SettingKind::integer, 0, 1000, 50},
+    {"Open Mic Barge-In Duck",
+     "NPC voice volume, in percent, while speech over it is being confirmed. Needs a barge-in delay. "
+     "100 leaves the voice unchanged.",
+     "OpenMic", "BargeInDuckPercent", SettingKind::integer, 0, 100, 5},
+    {"NPC Speech", "", "", "", SettingKind::section},
+    {"Hold Head Tracking",
+     "Flat only. Keep the speaking NPC and the NPC it addresses looking at each other for the whole "
+     "exchange, not just the first line.",
+     "Audio", "HeadTracking", SettingKind::toggle},
+    {"Head Tracking Release",
+     "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.",
+     "Audio", "HeadTrackingReleaseSeconds", SettingKind::integer, 0, 60, 1},
+    {"Vanilla Voice Hold",
+     "Flat only. Seconds an NPC's own game voice stays silent after its SYNTH line, so it does not "
+     "bark between lines. 0 gives the voice back at once.",
+     "Audio", "VanillaVoiceRestoreSeconds", SettingKind::integer, 0, 30, 1},
+    {"Mute Listener's Vanilla Voice",
+     "Flat only. Also silence the game voice of the NPC a SYNTH line is addressed to.",
+     "Audio", "MuteListenerVoice", SettingKind::toggle},
     {"Advanced", "", "", "", SettingKind::section},
     {"AI Voice Distance Scale", "Adjust AI NPC voice volume at distance.",
      "Audio", "DistanceScale", SettingKind::decimal, 0.1, 20.0, 0.1},
@@ -402,11 +430,20 @@ inline constexpr std::array<Page, 6> pages{{
         if (key == "PostClipMs") return configuration.audio.post_clip_ms;
         if (key == "AnimationResolution") return configuration.audio.lip_animation_resolution;
         if (key == "AnimationIntensity") return configuration.audio.lip_animation_intensity;
+        if (key == "HeadTracking") return boolean(configuration.audio.head_tracking);
+        if (key == "HeadTrackingReleaseSeconds") return configuration.audio.head_tracking_release_seconds;
+        if (key == "VanillaVoiceRestoreSeconds") return configuration.audio.vanilla_voice_restore_seconds;
+        if (key == "MuteListenerVoice") return boolean(configuration.audio.mute_listener_voice);
     } else if (section == "OpenMic") {
         if (key == "Enabled") return boolean(configuration.input.open_microphone);
         if (key == "Muted") return boolean(configuration.audio.open_mic_muted);
         if (key == "Sensitivity") return configuration.audio.open_mic_sensitivity;
         if (key == "EndDelaySeconds") return configuration.audio.open_mic_end_delay_seconds;
+        if (key == "Calibrate") return boolean(configuration.audio.calibrate_requested);
+        if (key == "BargeInConfirmMs") return configuration.audio.barge_in_confirm_ms;
+        if (key == "BargeInDuckPercent") return configuration.audio.barge_in_duck_percent;
+        // The device is text; the picker reads configuration.audio.microphone_device directly.
+        if (key == "MicrophoneDevice") return 0.0;
     } else if (section == "Tools") {
         if (key == "InitializeSYNTH") return boolean(configuration.tools.initialize_requested);
     }

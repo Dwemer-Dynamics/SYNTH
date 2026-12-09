@@ -29,7 +29,7 @@ end
 -- synth_core: the engine-free code, compiled once into a static library that the tests and
 -- SYNTH.dll link. Every .cpp under these folders is picked up without editing this file; they
 -- must not include game headers. CMakeLists.txt uses the same folders.
-local synth_core_folders = {"core", "net", "protocol"}
+local synth_core_folders = {"core", "features", "net", "protocol"}
 
 target("synth_core")
     set_kind("static")
@@ -116,7 +116,7 @@ for _, suite in ipairs(test_suites) do
         add_includedirs("src")
         add_deps("synth_core")
         if is_plat("windows") then
-            -- /bigobj: the larger suites (fake-server) exceed the standard COFF section limit.
+            -- The session-level suites exceed the standard COFF section limit, as SYNTHVR does.
             add_cxxflags("/permissive-", "/EHsc", "/bigobj")
         end
         on_run(function(target)
@@ -161,8 +161,8 @@ if has_config("build_flat") then
         set_default(true)
         set_arch("x64")
         -- Every plugin source is picked up without editing this file: all of src/**.cpp except the
-        -- VR lane (src/vr) and the folders compiled into synth_core.
-        local plugin_sources = "src/**.cpp|vr/**.cpp"
+        -- VR lane (src/vr, src/fallout/vr) and the folders compiled into synth_core.
+        local plugin_sources = "src/**.cpp|vr/**.cpp|fallout/vr/**.cpp"
         for _, folder in ipairs(synth_core_folders) do
             plugin_sources = plugin_sources .. "|" .. folder .. "/**.cpp"
         end

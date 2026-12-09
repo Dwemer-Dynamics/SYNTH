@@ -168,6 +168,26 @@ void rearm_initialize_control() {
     settings_revision_initialized = true;
 }
 
+// Same re-arm as the initialization control, for the settings-page microphone calibration button.
+void rearm_calibrate_control() {
+    if (!synth::ui::write_setting("OpenMic", "Calibrate", "false")) {
+        present_notification("SYNTHVR could not reset the microphone calibration control");
+        return;
+    }
+    settings_revision = synth::config::inspect_file_revision(synth::ui::settings_override_path());
+    settings_revision_initialized = true;
+}
+
+// Saves a finished microphone calibration as [OpenMic] Sensitivity; the settings reload applies it.
+void save_calibrated_sensitivity() {
+    const auto sensitivity = session ? session->take_calibrated_sensitivity() : std::nullopt;
+    if (!sensitivity) return;
+    if (!synth::ui::write_setting("OpenMic", "Sensitivity", std::to_string(*sensitivity))) {
+        spdlog::warn("SYNTHVR microphone calibration: could not save sensitivity {}", *sensitivity);
+        present_notification("SYNTHVR could not save the calibrated microphone sensitivity");
+    }
+}
+
 // Drain a bounded diagnostic batch without creating any in-game notifications.
 void log_conversation_trace() noexcept {
     if (!session) return;
@@ -234,6 +254,10 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     if (session->configuration().tools.initialize_requested) {
         rearm_initialize_control();
         present_notification("SYNTHVR initialization requested");
+    }
+    if (session->configuration().audio.calibrate_requested) {
+        rearm_calibrate_control();
+        session->request_microphone_calibration(now);
     }
     if (session->configuration().behavior.companion_combat_comments)
         spdlog::info("SYNTHVR companion combat comments are flat-only; the opt-in is ignored on VR");
@@ -490,7 +514,10 @@ void pump_runtime_impl() {
                 if (event == MicrophoneEvent::speech_started) session->bind_voice_target(snapshot);
                 else (void)session->end_voice_capture(std::move(snapshot));
             }
+        } else {
+            session->set_open_mic_duck(false);
         }
+        save_calibrated_sensitivity();
         if (hotkey_pressed(configuration.hotkeys.open_mic_mute)) {
             session->toggle_open_mic_mute();
         }
@@ -666,6 +693,16 @@ void on_save_write_failed() noexcept {
     } catch (...) {}
 }
 
+// Logs the connected recording devices once at load, so [OpenMic] MicrophoneDevice can be set by hand
+// (VR has no in-game picker). The IDs name audio hardware, not the player.
+void log_microphone_devices() noexcept {
+    try {
+        for (const auto& device : synth::input::NativeMicrophone::devices())
+            spdlog::info("SYNTHVR microphone device: name=\"{}\" id={}{}", device.name, device.id,
+                device.is_default ? " (Windows default)" : "");
+    } catch (...) {}
+}
+
 void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     if (message == nullptr) {
         return;
@@ -780,6 +817,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
         apply_lifecycle(lifecycle.handle(synth::adapters::LifecycleEvent::shutdown));
         return false;
     }
+    log_microphone_devices();
     try {
         session_host = std::make_unique<synth::client::PluginSessionHost>(
             synth::core::RuntimeVariant::vr, "1.2.72", [](const synth::client::RequestOutcome& outcome) {

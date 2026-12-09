@@ -1,5 +1,23 @@
 # SYNTH open-alpha acceptance
 
+## Speech polish
+
+See [SPEECH-POLISH.md](SPEECH-POLISH.md).
+
+- [ ] Automated: config and audio suites, build gates, both DLLs built; `SYNTHWait.pex` compiled with
+  `CurrentLookAt`, `LookAtByFormIds` and `ClearLookAtByFormId` and the package audited.
+- [ ] Flat in game, picker: choose a second microphone; Hold to Talk and Open Mic record from it;
+  unplug it and confirm nothing records from another device; Windows Default works again.
+- [ ] Flat in game, barge-in: `BargeInConfirmMs=400`, `BargeInDuckPercent=35`; a cough during an NPC line
+  dips and restores its voice; sustained speech interrupts it and the words are transcribed.
+- [ ] Flat in game, calibration: quiet room then normal speech saves a Sensitivity; a silent run saves
+  nothing and says why.
+- [ ] Flat in game, head tracking: the NPC keeps looking at the player across a multi-line reply and
+  looks away after the release time; NPC-to-NPC lines turn both; a load mid-exchange leaves no stuck look.
+- [ ] Flat in game, vanilla voice hold: with a restore time, the speaker and listener do not bark between
+  lines and talk normally after it; a save/load during the hold leaves nobody silent.
+- [ ] VR in headset, separately: picker by INI ID, barge-in duck and calibration.
+
 ## Auto Chat
 
 See [AUTO-CHAT.md](AUTO-CHAT.md#automated-checks).

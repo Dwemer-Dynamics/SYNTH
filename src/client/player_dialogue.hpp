@@ -6,6 +6,8 @@
 #include "client/wire_identity.hpp"
 #include "config/config.hpp"
 #include "diagnostics/conversation_trace.hpp"
+#include "features/speech/BargeInGate.h"
+#include "features/speech/MicCalibration.h"
 #include "input/native_microphone.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
@@ -75,6 +77,8 @@ public:
     struct OpenMicrophonePump final {
         MicrophoneEvent event{MicrophoneEvent::none};
         bool voiced{};
+        // Lower NPC voices: speech over an NPC line is waiting to be confirmed.
+        bool duck{};
     };
 
     // One copied Auto Chat departure observation request, fenced to the watch that issued it.
@@ -283,7 +287,7 @@ public:
         if (!snapshot || snapshot->generation() != session_.generation() || suspended || microphone_.recording()) {
             return false;
         }
-        const auto started = microphone_.start();
+        const auto started = microphone_.start(120, configuration_.audio.microphone_device);
         if (started) {
             open_mic_passive_recording_ = false;
             publish_voice_activity();
@@ -356,23 +360,41 @@ public:
     }
 
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
+    // npc_speaking: a SYNTH NPC line is playing or queued, so speech over it goes through the barge-in gate.
     template <class BeginTurn>
     [[nodiscard]] OpenMicrophonePump pump_open_microphone(core::SnapshotClock::time_point now, bool suspended,
-                                                          BeginTurn&& begin_turn) {
+                                                          bool npc_speaking, BeginTurn&& begin_turn) {
         if (!configuration_.input.open_microphone || configuration_.audio.open_mic_muted || suspended) {
+            barge_in_.reset();
+            if (calibration_.active()) {
+                calibration_.cancel();
+                notify_("SYNTH microphone calibration stopped");
+            }
             return {};
         }
         if (!microphone_.recording()) {
-            if (microphone_.start(30)) {
+            // A missing or busy device is retried every few seconds, not every frame.
+            if (now < open_mic_retry_at_) return {};
+            if (microphone_.start(30, configuration_.audio.microphone_device)) {
                 open_mic_passive_recording_ = true;
                 open_mic_started_at_ = now;
                 open_mic_voice_detected_ = false;
                 publish_voice_activity();
                 voice_target_.reset();
+            } else {
+                open_mic_retry_at_ = now + std::chrono::seconds{5};
             }
             return {};
         }
-        if (microphone_.recent_peak() >= configuration_.audio.open_mic_sensitivity) {
+        if (calibration_.active()) {
+            pump_calibration(now);
+            return {};
+        }
+        barge_in_.configure(std::chrono::milliseconds{configuration_.audio.barge_in_confirm_ms});
+        const auto loud = microphone_.recent_peak() >= configuration_.audio.open_mic_sensitivity;
+        const auto barge_in = open_mic_voice_detected_ ? BargeInGate::Decision{} : barge_in_.sample(now, loud, npc_speaking);
+        if (!open_mic_voice_detected_ && !barge_in.startTurn && barge_in.duck) return {MicrophoneEvent::none, false, true};
+        if (open_mic_voice_detected_ ? loud : barge_in.startTurn) {
             if (!open_mic_voice_detected_) {
                 // Publish before the callbacks: the network worker may recheck activation during them.
                 open_mic_voice_detected_ = true;
@@ -402,6 +424,33 @@ public:
             open_mic_started_at_ = {};
         }
         return {};
+    }
+
+    // Starts open mic calibration on the next open mic pump: the passive recording restarts so the
+    // measurement holds only fresh samples. Needs open mic on and unmuted; says why when it cannot run.
+    void request_calibration(core::SnapshotClock::time_point now) {
+        if (!configuration_.input.open_microphone || configuration_.audio.open_mic_muted) {
+            notify_("SYNTH microphone calibration needs Open Mic on and unmuted");
+            return;
+        }
+        if (open_mic_voice_detected_ || (microphone_.recording() && !open_mic_passive_recording_)) {
+            notify_("SYNTH microphone calibration waits until you stop talking; try again");
+            return;
+        }
+        microphone_.cancel();
+        open_mic_passive_recording_ = false;
+        publish_voice_inactive();
+        open_mic_retry_at_ = {};
+        barge_in_.reset();
+        calibration_.start(now);
+        notify_("SYNTH microphone calibration: stay quiet for 3 seconds");
+    }
+
+    // The sensitivity a finished calibration measured, once; the host saves it.
+    [[nodiscard]] std::optional<std::uint32_t> take_calibrated_sensitivity() noexcept {
+        auto result = calibrated_sensitivity_;
+        calibrated_sensitivity_.reset();
+        return result;
     }
 
     // `/talk <message>` explicitly selects the native conversation-only turn; unmarked text keeps
@@ -745,7 +794,29 @@ private:
     std::unordered_set<std::string> suppressed_rechat_actors_;
     std::shared_ptr<diagnostics::ConversationTrace> trace_;
     Notify notify_;
+    // One calibration step per open mic frame; nothing is detected as speech meanwhile.
+    void pump_calibration(core::SnapshotClock::time_point now) {
+        switch (calibration_.feed(now, microphone_.recent_peak())) {
+        case MicCalibration::Step::SPEAK_NOW:
+            notify_("SYNTH microphone calibration: now speak normally for 4 seconds");
+            break;
+        case MicCalibration::Step::FINISHED:
+            calibrated_sensitivity_ = calibration_.sensitivity();
+            notify_("SYNTH microphone calibrated; saving the new open mic sensitivity");
+            break;
+        case MicCalibration::Step::FAILED:
+            notify_("SYNTH microphone calibration failed: your voice was not clearly louder than the room");
+            break;
+        case MicCalibration::Step::NONE:
+            break;
+        }
+    }
+
     input::NativeMicrophone microphone_;
+    BargeInGate barge_in_;
+    MicCalibration calibration_;
+    std::optional<std::uint32_t> calibrated_sensitivity_;
+    core::SnapshotClock::time_point open_mic_retry_at_{};
     core::CancellationToken voice_turn_;
     std::optional<integration::PromptTarget> voice_target_;
     protocol_native::ControlSelection voice_controls_;

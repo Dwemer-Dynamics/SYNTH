@@ -524,3 +524,28 @@ Function GiftMenuByFormIds(String ticket, Int subjectId, Int cellId) Global
     EndIf
     FinishedGiftMenu(ticket, admitted)
 EndFunction
+
+; Exchange-long head tracking for SYNTH speech. The native guard names the newest token per actor, so a
+; late call never turns a head SYNTH has released or undoes a newer look.
+Bool Function CurrentLookAt(Int actorId, Int token) Global Native
+
+Function LookAtByFormIds(Int actorId, Int targetId, Int token) Global
+    If !CurrentLookAt(actorId, token)
+        Return
+    EndIf
+    Actor subject = Game.GetForm(actorId) as Actor
+    ObjectReference target = Game.GetForm(targetId) as ObjectReference
+    If subject && target && subject != target && subject != Game.GetPlayer() && !subject.IsDead() && !subject.IsDisabled()
+        subject.SetLookAt(target, False)
+    EndIf
+EndFunction
+
+Function ClearLookAtByFormId(Int actorId, Int token) Global
+    If !CurrentLookAt(actorId, token)
+        Return
+    EndIf
+    Actor subject = Game.GetForm(actorId) as Actor
+    If subject && subject != Game.GetPlayer()
+        subject.ClearLookAt()
+    EndIf
+EndFunction
