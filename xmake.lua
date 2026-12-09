@@ -51,6 +51,9 @@ if os.isfile(protocol_native_source) then
     table.insert(test_suites, {name = "protocol-native", source = protocol_native_source})
 end
 
+-- Wire golden-byte gate (R01): every v2 fixture through the production encoders and decoders.
+table.insert(test_suites, {name = "wire-golden", source = "tests/wire_golden/wire_golden_tests.cpp"})
+
 for _, suite in ipairs(test_suites) do
     target("synth-" .. suite.name .. "-tests")
         set_kind("binary")
@@ -61,7 +64,7 @@ for _, suite in ipairs(test_suites) do
             add_cxxflags("/permissive-", "/EHsc")
         end
         on_run(function(target)
-            if suite.name == "protocol-native" then
+            if suite.name == "protocol-native" or suite.name == "wire-golden" then
                 os.execv(target:targetfile(), {os.projectdir()})
             else
                 os.execv(target:targetfile())
