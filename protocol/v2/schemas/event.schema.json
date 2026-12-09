@@ -48,7 +48,10 @@
         "narrator_turn",
         "narrator_receipt",
         "location_catalog",
-        "save_created"
+        "save_created",
+        "runtime_actor_register",
+        "runtime_actor_retire",
+        "runtime_actor_sync"
       ]
     },
     "session_id": {
@@ -1541,6 +1544,138 @@
           },
           "payload": {
             "$ref": "save-created.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "runtime_actor_register"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "identity.runtime_actors"
+            }
+          },
+          "context_sequence": {
+            "const": 0
+          },
+          "payload": {
+            "$ref": "runtime-actor-register.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "runtime_actor_retire"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "identity.runtime_actors"
+            }
+          },
+          "context_sequence": {
+            "const": 0
+          },
+          "payload": {
+            "$ref": "runtime-actor-retire.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "runtime_actor_sync"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "contains": {
+              "const": "identity.runtime_actors"
+            }
+          },
+          "context_sequence": {
+            "const": 0
+          },
+          "payload": {
+            "$ref": "runtime-actor-sync.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "payload"
+        ],
+        "properties": {
+          "type": {
+            "const": "context"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "required": [
+                  "target"
+                ],
+                "properties": {
+                  "target": {
+                    "required": [
+                      "reference_kind"
+                    ]
+                  }
+                }
+              },
+              {
+                "required": [
+                  "audience"
+                ],
+                "properties": {
+                  "audience": {
+                    "contains": {
+                      "required": [
+                        "reference_kind"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "identity.runtime_actors"
+            }
           }
         }
       }

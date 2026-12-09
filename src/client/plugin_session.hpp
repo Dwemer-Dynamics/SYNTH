@@ -100,7 +100,7 @@ public:
                           configuration_.behavior.companion_combat_comments, observed_dialogue_available, orders_available,
                           trade::prompt().installed(),
                           reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
-                          configuration_.server.message_queue),
+                          configuration_.server.message_queue, true),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -500,6 +500,46 @@ public:
         return server_control_.prepare_target(snapshot);
     }
 
+    // Network worker: the post-load sync first, then retirements, then up to 8 registration batches of 32.
+    void flush_runtime_actors(const std::string& playthrough_id) noexcept {
+        auto& store = core::runtime_actor_store();
+        try {
+            if (auto sync = store.take_sync()) {
+                bool delivered{};
+                try {
+                    (void)client_.send_runtime_actor([&](const protocol_native::EventContext& context) {
+                        return protocol_native::encode_runtime_actor_sync(context, playthrough_id, *sync); }, delivered);
+                } catch (...) {}
+                if (!delivered) store.sync_failed();
+            }
+            for (unsigned count = 0; count < 32; ++count) {
+                const auto retirement = store.take_retirement();
+                if (!retirement) break;
+                bool delivered{};
+                try {
+                    (void)client_.send_runtime_actor([&](const protocol_native::EventContext& context) {
+                        return protocol_native::encode_runtime_actor_retire(context, playthrough_id, *retirement); }, delivered);
+                } catch (...) {}
+            }
+            for (unsigned round = 0; round < 8; ++round) {
+                auto batch = store.take_registrations();
+                if (batch.empty()) break;
+                bool delivered{};
+                std::vector<protocol_native::RuntimeActorResult> results;
+                try {
+                    results = client_.send_runtime_actor([&](const protocol_native::EventContext& context) {
+                        return protocol_native::encode_runtime_actor_register(context, playthrough_id, batch); }, delivered);
+                } catch (...) {}
+                if (!delivered) {
+                    store.requeue_registrations(std::move(batch));
+                    break;
+                }
+                for (const auto& result : results)
+                    if (result.operation == "register") store.answered(result.runtime_actor_id, result.status, result.reason);
+            }
+        } catch (...) {}
+    }
+
     // The game finished writing a save: one best-effort signal on the network lane. Dropped when the session is ending,
     // the lane is full or the server does not take it; the save itself never depends on it.
     void notify_save_created(std::string playthrough_id) noexcept {
@@ -511,6 +551,23 @@ public:
                 [this, id = std::move(playthrough_id)](const core::CancellationToken&) {
                     try { (void)client_.send_save_created(id); } catch (...) {}
                 });
+        } catch (...) {}
+    }
+
+    // identity.runtime_actors, game thread: when names, retirements or a post-load sync are queued, one network task sends
+    // them (at most one submission a second). A failed send puts registrations and the sync back; nothing blocks the frame.
+    void pump_runtime_actors(std::string playthrough_id) noexcept {
+        try {
+            if (terminal_.load(std::memory_order_acquire) || !client_.runtime_actors_ready() ||
+                !runtime::social_id(playthrough_id) || !core::runtime_actor_store().has_work()) return;
+            const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+            auto last = runtime_actor_submitted_.load(std::memory_order_acquire);
+            if (now - last < std::chrono::steady_clock::duration{std::chrono::seconds{1}}.count() ||
+                !runtime_actor_submitted_.compare_exchange_strong(last, now, std::memory_order_acq_rel)) return;
+            (void)network_.try_submit(
+                "network", tasks::TaskClass::background,
+                tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, cancellation_.token(),
+                [this, id = std::move(playthrough_id)](const core::CancellationToken&) { flush_runtime_actors(id); });
         } catch (...) {}
     }
 
@@ -1337,6 +1394,8 @@ private:
     tasks::TaskLanes network_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
     std::atomic_bool terminal_{};
+    // steady_clock ticks of the last runtime actor flush submission (pump_runtime_actors: at most one a second).
+    std::atomic<std::chrono::steady_clock::rep> runtime_actor_submitted_{};
     std::atomic_bool runtime_paused_{};
     std::atomic_bool composing_{};
     std::atomic_bool halting_{};

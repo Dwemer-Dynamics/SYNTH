@@ -1,5 +1,34 @@
 # SYNTH protocol v2
 
+## Runtime actors (2026-12-08)
+
+Capability `identity.runtime_actors`, granted with `dialogue.turn_ownership` on a flat or VR v2 session; the init answer
+then carries `runtime_actors: true`. Runtime (`0xFF`) actors are named by a client-minted UUID v4 `runtime_actor_id`, kept in
+the save's co-save; the form id is only a hint. Three events, each `context_sequence` 0 and carrying the client's own
+`playthrough_id`:
+
+- `runtime_actor_register`: one `actor` or a batch `actors` of 1 to 32 (`runtime-actor-register.schema.json`). An actor has
+  its id, an `0xFF` form id, a name, optional race/base/template as plugin plus 6-hex local id (the template chain resolved
+  by the client), an optional SHA-256 `fingerprint`, a `claim_hint` (`last_form_id`) and `spawn.kind`.
+- `runtime_actor_retire`: one id and a reason (`deleted`, `id_reused`).
+- `runtime_actor_sync`: after a load, every id the co-save re-bound with its current form id (0 to 2048). Known actors
+  not listed become `not_in_save`; nothing is deleted.
+
+The server answers each with one status line per result, code `runtime_actor_result`, whose `detail` is a JSON object
+matching `runtime-actor-result.schema.json` (operation, status, reason; `actor_ref` `chr:<id>` when accepted), then the
+end of the stream. Register answers `registered`, `existing` or `re_adopted` (one unlinked actor with the same fingerprint
+whose last form id equals the claim hint), or `rejected` with `invalid_identity`, `registry_full`, `rebind_required` (a
+retired or replaced id: mint a new one), `playthrough_mismatch` or `session_inactive`. The session must be active in that
+playthrough at the event's generation and must have negotiated the capability.
+
+With the capability, a context `target` or `audience` member may be typed (`actor-ref.schema.json`): `reference_kind`
+`placed` (no id) or `runtime_actor` (an `0xFF` form id and its `runtime_actor_id`; `origin_plugin` stays on the wire for
+compatibility and is ignored). A runtime reference the server cannot resolve yet never rejects the snapshot: it is kept as
+a pending reference on the context event and resolved when the actor registers. A runtime-actor talk target is not admitted
+to a native turn yet; it is refused with the resolver's reason (`runtime_actor_unregistered`, `runtime_actor_stale`) or
+`target_not_placed_reference` once registered. The init's `plugins` list is recorded as the playthrough's load-order
+manifest (hash computed by the server). Without the capability every event and refusal is unchanged.
+
 ## Save created (2026-11-18)
 
 `save_created` is a v2 event, `context_sequence` 0, granted by the capability `session.save_created`, which a client lists in

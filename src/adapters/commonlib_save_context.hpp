@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/runtime_actors.hpp"
 #include "core/save_context.hpp"
 #include <F4SE/F4SE.h>
 
@@ -41,6 +42,8 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
     bool written{};
     try {
         written = serialization && core::write_saved_context(*serialization, save_context_store);
+        // Runtime actor names follow the identity record; a failed write loses only those names for this save.
+        if (written) written = core::write_runtime_actors(*serialization, core::runtime_actor_store());
     } catch (...) {}
     if (!written && !std::exchange(reported, true) && save_context_observer.write_failed) save_context_observer.write_failed();
 }
@@ -49,7 +52,11 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
 // becomes active. A missing interface or any exception stages a malformed outcome through the claim.
 inline void load_context_callback(const F4SE::SerializationInterface* serialization) noexcept {
     try {
-        if (serialization) core::read_saved_context(*serialization, save_context_store);
+        if (serialization) core::read_saved_context(*serialization, save_context_store,
+            [](const F4SE::SerializationInterface& source, std::uint32_t type, std::uint32_t version, std::uint32_t length) {
+                if (type == core::runtime_actors_record_type)
+                    (void)core::read_runtime_actors(source, version, length, core::runtime_actor_store());
+            });
         else (void)save_context_store.enter_load();
     } catch (...) {}
 }
@@ -57,6 +64,7 @@ inline void load_context_callback(const F4SE::SerializationInterface* serializat
 inline void revert_context_callback(const F4SE::SerializationInterface*) noexcept {
     bool revoked{};
     try { revoked = save_context_store.revert(); } catch (...) {}
+    try { core::runtime_actor_store().clear(); } catch (...) {}
     if (revoked && save_context_observer.revoked) save_context_observer.revoked();
 }
 

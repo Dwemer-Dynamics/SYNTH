@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/runtime-actor-register.schema.json",
+  "title": "SYNTH v2 runtime actor registration: one actor, or a batch of up to 32 (post-load re-announcement)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "playthrough_id"
+  ],
+  "properties": {
+    "playthrough_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "actor": {
+      "$ref": "#/$defs/actor"
+    },
+    "actors": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/actor"
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "actor"
+      ]
+    },
+    {
+      "required": [
+        "actors"
+      ]
+    }
+  ],
+  "$defs": {
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runtime_actor_id",
+        "form_id",
+        "name"
+      ],
+      "properties": {
+        "runtime_actor_id": {
+          "$ref": "actor-ref.schema.json#/$defs/runtime_actor_id"
+        },
+        "form_id": {
+          "type": "string",
+          "pattern": "^0x[Ff]{2}[0-9A-Fa-f]{6}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "previous_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "sex": {
+          "enum": [
+            "male",
+            "female",
+            "unknown"
+          ]
+        },
+        "race": {
+          "$ref": "#/$defs/plugin_ref"
+        },
+        "base": {
+          "$ref": "#/$defs/plugin_ref"
+        },
+        "template": {
+          "$ref": "#/$defs/plugin_ref"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "claim_hint": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "last_form_id"
+          ],
+          "properties": {
+            "last_form_id": {
+              "type": "string",
+              "pattern": "^0x[Ff]{2}[0-9A-Fa-f]{6}$"
+            }
+          }
+        },
+        "spawn": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "leveled_spawn",
+                "workshop_settler",
+                "quest_alias",
+                "script_placed",
+                "summoned_or_cloned",
+                "unknown"
+              ]
+            },
+            "cell": {
+              "$ref": "#/$defs/plugin_ref"
+            },
+            "worldspace": {
+              "$ref": "#/$defs/plugin_ref"
+            },
+            "location": {
+              "$ref": "#/$defs/plugin_ref"
+            }
+          }
+        },
+        "gamets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "plugin_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plugin",
+        "local_id"
+      ],
+      "properties": {
+        "plugin": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\]+\\.([eE][sS][mMpPlL])$"
+        },
+        "local_id": {
+          "type": "string",
+          "pattern": "^[0-9A-Fa-f]{6}$"
+        }
+      }
+    }
+  }
+}
