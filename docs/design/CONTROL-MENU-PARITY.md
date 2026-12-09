@@ -4,7 +4,7 @@ Source: `codex/response-flow-parity`, preserving the response-flow, subtitle and
 
 ## In-game surface
 
-In the flat lane the `Hotkeys.SYNTHControl` scan-code binding opens SYNTH's own F4SE Menu Framework window. Like every SYNTH hotkey it ships as 0 (unbound) in `config/SYNTH.ini`. It no longer launches a browser. An explicit Open Server Dashboard row remains available.
+In the flat lane the `Hotkeys.SYNTHControl` scan-code binding opens SYNTH's own F4SE Menu Framework window. Like every SYNTH hotkey it ships as 0 (unbound) in `Data/F4SE/Plugins/SYNTH.ini`. It no longer launches a browser. An explicit Open Server Dashboard row remains available.
 
 The menu exposes Chat Mode, Model Slot (server-configured Standard/Fast/Powerful/Experimental slots), Audience (see below), Dynamic Profiles, Wait Here, Release Wait, Write NPC Diary, Open Server Dashboard and Close. The Hotkeys, NPC Activation, Hearing & Awareness, Behavior, Sound and Tools settings pages remain separate. The renderer owns framework registration/rendering; it passes bounded, generation-tagged requests to the game thread. Save/load or retirement invalidates drafts and queued actions.
 

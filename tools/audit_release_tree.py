@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugin'))
 from verify_papyrus_pex import verify_bundle  # noqa: E402
 from build_gameplay import verify_plugin
 from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle

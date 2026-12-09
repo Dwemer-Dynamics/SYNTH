@@ -5,7 +5,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'plugin'))
 import build_gameplay as gameplay
 
 
@@ -130,7 +130,7 @@ class ApproachGameplayTests(unittest.TestCase):
                 gameplay.build_approach_package(slot)
 
     def test_cleanup_is_exact_and_navigation_does_not_recruit_or_teleport(self):
-        source = (ROOT / 'scripts/papyrus/SYNTHWait.psc').read_text().split(
+        source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_text().split(
             '; Conversation navigation has separate original quest/alias ownership', 1)[1]
         for banned in ('MoveTo(', 'SetPlayerTeammate(', 'SetRestrained(', 'StopCombat(', 'AddToFaction(', 'SetFactionRank('):
             self.assertNotIn(banned, source)
@@ -140,7 +140,7 @@ class ApproachGameplayTests(unittest.TestCase):
                       'ObservedApproach(ticket, activeId, aliasOwned', '(subject || !acquire)',
                       'performerAlias.Clear()', 'listenerAlias.Clear()', 'ResetApproachByFormId'):
             self.assertIn(guard, source)
-        self.assertLessEqual(len((ROOT / 'scripts/papyrus/SYNTHWait.psc').read_bytes()), 32768)
+        self.assertLessEqual(len((ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()), 32768)
 
     def test_follow_is_unconditional_repeating_and_never_ends_on_arrival(self):
         kind, form, data = next(records(gameplay.build_follow_template()))
@@ -167,7 +167,7 @@ class ApproachGameplayTests(unittest.TestCase):
             by = dict(fields(data))
             self.assertEqual(by[b'QNAM'], struct.pack('<I', gameplay.VISIT_QUEST))
             self.assertEqual(by[b'PTDA'], struct.pack('<iii', 4, 8 + slot, 0))
-        source = (ROOT / 'scripts/papyrus/SYNTHWait.psc').read_text().split('Function VisitByFormIds(', 1)[1]
+        source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_text().split('Function VisitByFormIds(', 1)[1]
         self.assertIn('subject.IsPlayerTeammate()', source)
         self.assertIn('listener != Game.GetPlayer()', source)
         self.assertIn('previousListener.GetFormID() == listenerId', source)

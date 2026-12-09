@@ -5,8 +5,11 @@ import json
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from verify_papyrus_pex import COMPILER_SHA256, COMPILER_RELEASE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,7 +66,7 @@ def canonical(data):
 def verify_wait_bundle(pex, manifest, source, flags):
     if len(manifest) > 65536 or len(source) > 32768 or len(flags) > 4096:
         raise ValueError('oversized wait bundle')
-    if source != (ROOT / 'scripts/papyrus/SYNTHWait.psc').read_bytes() or flags != (ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes():
+    if source != (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes() or flags != (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes():
         raise ValueError('wait source is stale or unowned')
     record = json.loads(manifest)
     expected = {'schema': 'synth.wait.build.v1', 'compiler_release': COMPILER_RELEASE,
@@ -85,8 +88,8 @@ def verify_wait_bundle(pex, manifest, source, flags):
 def build(compiler, imports, output):
     if digest(compiler.read_bytes()) != COMPILER_SHA256:
         raise ValueError('compiler is not pinned Caprica v0.1.5')
-    source = (ROOT / 'scripts/papyrus/SYNTHWait.psc').read_bytes()
-    flags = (ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes()
+    source = (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()
+    flags = (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes()
     dependencies = {}
     for path in imports.iterdir():
         if not path.is_file() or path.is_symlink() or path.suffix.lower() != '.pex' or not 8 <= path.stat().st_size <= 2097152:
