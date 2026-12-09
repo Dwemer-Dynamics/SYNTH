@@ -66,6 +66,7 @@
 #include "integration/prompt_target.hpp"
 #include "ui/control_menu.hpp"
 #include "ui/trade_prompt.hpp"
+#include "ui/confirm_prompt.hpp"
 #include "ui/settings_catalog.hpp"
 
 #if defined(SYNTH_WITH_F4SE) && defined(__has_include)
@@ -997,6 +998,8 @@ inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type typ
     control_menu_tick();
     // The confirmed-sale box is a third window on the same lifecycle; it exists only while a sale awaits its answer.
     trade_prompt_tick();
+    // The player-confirm box is a fourth; it exists only while a narrator action awaits the player's Yes.
+    confirm_prompt_tick();
 }
 
 }  // namespace detail
@@ -1180,6 +1183,8 @@ public:
             }
             // A presenter now exists, so the flat client may offer confirmed sales (the window follows on the lifecycle).
             trade::prompt().set_installed(true);
+            // The same presenter lets the flat client offer player-confirmed actions (action.player_confirm).
+            actions::confirm::prompt().set_installed(true);
             registered = true;
         } catch (...) {
             // Registration is best effort: without it SYNTH simply has no

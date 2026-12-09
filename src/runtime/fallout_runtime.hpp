@@ -46,6 +46,11 @@ enum class RuntimeActionName : unsigned char {
     follow_player,
     stop_following,
     take_a_seat,
+    // Player-confirmed actions (action.player_confirm), run only after the player's Yes; flat only.
+    spawn_caps,
+    spawn_item,
+    teleport_actor,
+    kill_target,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -125,6 +130,8 @@ struct RuntimeActionRequest final {
     std::uint32_t amount{1};
     // Wait execution is turn-owned; an accepted hold survives later input until Stop/load or its existing timeout.
     std::optional<core::CancellationToken> wait_session;
+    // Player-confirmed actions only: the base item to create (spawn_item) or the destination form (teleport_actor).
+    std::uint32_t form{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.

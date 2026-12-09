@@ -2332,6 +2332,84 @@
           }
         }
       }
+    },
+    {
+      "$comment": "player-confirm-capability",
+      "if": {
+        "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "action.player_confirm"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "dialogue.turn_ownership"
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "player-confirm-result",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action_result"
+          },
+          "payload": {
+            "properties": {
+              "result": {
+                "properties": {
+                  "schema": {
+                    "const": "synth.action.confirm-result.v2"
+                  }
+                },
+                "required": [
+                  "schema"
+                ]
+              }
+            },
+            "required": [
+              "result"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "action.player_confirm"
+                }
+              },
+              {
+                "contains": {
+                  "const": "dialogue.turn_ownership"
+                }
+              }
+            ]
+          }
+        }
+      }
     }
   ]
 }

@@ -100,7 +100,7 @@ public:
                           configuration_.behavior.companion_combat_comments, observed_dialogue_available, orders_available,
                           trade::prompt().installed(),
                           reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
-                          configuration_.server.message_queue, true),
+                          configuration_.server.message_queue, true, actions::confirm::prompt().installed()),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -412,7 +412,7 @@ public:
         const auto actor = identity(*target);
         // ActivationTriggers owns cadence, enrichment, the request and its ACK; only a manual turn is replaced.
         return activation_.submit_activation(std::move(snapshot), actor, manual,
-                                             [this, &actor] { return begin_player_turn(actor_key(actor)); });
+                                             [this, &actor] { return begin_player_turn(actor_key(actor), false, actions::confirm::Interrupt::new_line); });
     }
 
     // Combat cancels one response owner, not the session or its observation/activation state.
@@ -919,7 +919,7 @@ public:
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
         return dialogue_.begin_voice_capture(snapshot,
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire),
-            [this] { return begin_player_turn(); }, [this] { mark_activity(); }, current_controls());
+            [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }, [this] { mark_activity(); }, current_controls());
     }
 
     void cancel_voice_capture() { dialogue_.cancel_voice_capture(); }
@@ -990,7 +990,7 @@ public:
                 return view.available && view.loaded && view.state.selected.has_value();
             };
             if (!command || (command->command == PrivateNarrator::Command::scene && scene_ready()))
-                (void)begin_player_turn();
+                (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
             mark_activity();
             return narrator_.handle_text(std::move(snapshot), text);
         }
@@ -1084,7 +1084,7 @@ private:
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
         if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent,
-                                   deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE"))) return false;
+                                   deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line))) return false;
         // Only typed player input retains its controls. Replacement is game-thread only, so the current turn here is
         // the one just admitted.
         if (retained_controls) dialogue_.watch_autochat(*admitted, target, controls, current_turn_token());
@@ -1126,7 +1126,7 @@ public:
     [[nodiscard]] MicrophoneEvent pump_open_microphone(core::SnapshotClock::time_point now) {
         const auto pumped = dialogue_.pump_open_microphone(now,
             runtime_paused_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
-            terminal_.load(std::memory_order_acquire), [this] { return begin_player_turn(); });
+            terminal_.load(std::memory_order_acquire), [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); });
         if (pumped.voiced) mark_activity(now);
         return pumped.event;
     }
@@ -1157,7 +1157,7 @@ public:
                 if (auto target = PlayerDialogue::pointed_subject(current)) return identity(*target);
                 return std::nullopt;
             },
-            [this](std::string actor) { return begin_player_turn(std::move(actor)); });
+            [this](std::string actor) { return begin_player_turn(std::move(actor), false, actions::confirm::Interrupt::new_line); });
     }
 
     // Copy the pointed actor and snapshot on the game thread; admission runs only on the network lane.
@@ -1223,7 +1223,9 @@ private:
     }
 
     // Game-thread admission only: invalidate old chains without HTTP or worker joins.
-    [[nodiscard]] core::CancellationToken begin_player_turn(std::string actor = {}, bool close_capture = false) {
+    // `reason` is what ended the player's previous turn; an open player-confirm box is answered with it.
+    [[nodiscard]] core::CancellationToken begin_player_turn(std::string actor = {}, bool close_capture = false,
+                                                            actions::confirm::Interrupt reason = actions::confirm::Interrupt::interrupted) {
         narrator_.cancel_local();
         if (configuration_.behavior.companion_combat_comments) observations_.discard_combat_reactions();
         cancel_companion_remark();
@@ -1237,7 +1239,7 @@ private:
         dialogue_.begin_external(std::move(actor));
         dialogue_.cancel_interrupted_turn();
         speech_.interrupt_playback();
-        actions_.clear();
+        actions_.clear(reason);
         rechat_.clear();
         return turn;
     }

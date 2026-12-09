@@ -326,6 +326,59 @@
           }
         }
       }
+    },
+    {
+      "$comment": "player-confirm-action",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "enum": [
+                      "director_command",
+                      "spawn_caps",
+                      "spawn_item",
+                      "teleport_actor",
+                      "kill_target"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "confirm-action.schema.json"
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

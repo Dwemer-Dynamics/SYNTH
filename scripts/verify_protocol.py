@@ -22,6 +22,9 @@ class ValidationError(ValueError):
     pass
 
 
+PLAYER_CONFIRM_ACTIONS = {"director_command", "spawn_caps", "spawn_item", "teleport_actor", "kill_target"}
+
+
 def unique_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for key, value in items:
@@ -278,6 +281,11 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
         payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
                           "properties": {"action": {"$ref": "barter-action.schema.json"}}}
+    # A player-confirmed action (action.player_confirm) is checked whole against its own schema by response-line.schema.json.
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "action"             and value.get("payload", {}).get("action", {}).get("name") in PLAYER_CONFIRM_ACTIONS:
+        catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
+        payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
+                          "properties": {"action": {"$ref": "confirm-action.schema.json"}}}
     if value.get("schema") == "synth.response.line.v2" and payload_type == "social_task":
         catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
         payload_schema = {"type": "object", "additionalProperties": False, "required": ["task"],

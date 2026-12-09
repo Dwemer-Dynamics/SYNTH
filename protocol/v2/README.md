@@ -880,3 +880,49 @@ at most 24 transcript entries. `narrator_command` action `transcript` accepts a 
 page of that exact immutable state; a stale cursor is refused. Each page walks at most 24 parent links. Persona
 prompt history follows a separate parent link, so another persona cannot displace it. A save applies at most 16
 definitions; exceeding that bound is refused before changing its state.
+
+## Player-confirmed actions and action receipts (2026-12-08)
+
+The narrator's cheat actions run only after the player says Yes: `director_command`, `spawn_caps`, `spawn_item`,
+`teleport_actor` and `kill_target` (server codes DirectorCommand, SpawnCaps, SpawnItem, TeleportActor, KillTarget).
+The server's action registry (`managers/ActionsManager`) declares which actions need this; the client never decides.
+
+**Capability.** `action.player_confirm` is flat only and requires `dialogue.turn_ownership`. Only an init whose status
+carries `player_confirm: true` grants it; older acknowledgements and VR never do. Each action still needs its own
+capability (`action.spawn_caps` and so on). A game without the grant is never sent one of these actions: the server
+refuses it before sending and keeps a `refused` / `confirm_unavailable` receipt for the narrator's next turn. On v1
+the five actions are never sent.
+
+**Action.** An `action` line whose `payload.action` is `confirm-action.schema.json`. `actor` is the captured Sole
+Survivor (`0x00000014`): the game carries the action out for the player. `target` is a captured actor when the action
+names one. `arguments` may hold `amount` (1..1000000), `item`, `item_form_id`, `location`, `location_form_id`,
+`instruction` (DirectorCommand), `message` and `target_name`. `confirmation` is `{mode: "player_confirm", summary}`;
+`summary` (1..200 characters) is the one line the game shows the player, written by the server from the action's own
+return message, never from model or Action Editor text. `deadline_ms` is 60000.
+
+**Client.** The client never runs the action on receipt. It shows `summary` in a Yes/Cancel box and discards the
+action without a box if the generation, scene or actors no longer match. On Yes it runs the action (DirectorCommand
+has nothing to run in the game: the server runs it on the receipt). Cancel, a closed box, new player speech and a
+timeout run nothing.
+
+**Result.** Every outcome is one `synth.action.confirm-result.v2` (`action-confirm-result.schema.json`) with a required
+`receipt`. `status: "succeeded"` must carry `{outcome: "applied", reason: "command_run"}` and `applied` only goes with
+`succeeded`. Any other answer uses the outcome and reason below. The server refuses a confirm result for any other
+action and any other result for a confirm action (`action_confirm_mismatch`). For DirectorCommand the server hands
+the instruction to the director only after a first `applied` / `command_run` receipt.
+
+**Receipt.** `action-receipt.schema.json`, `{outcome, reason?}`, closed codes shared with chevo:
+
+| outcome | reasons |
+| --- | --- |
+| `applied` | `command_run` |
+| `cancelled` | `player_cancel`, `new_line`, `push_to_talk`, `interrupted`, `expired`, `replaced` |
+| `refused` | `binding_mismatch`, `superseded`, `command_refused`, `confirm_unavailable`, `cooldown` |
+| `expired` | `expired` |
+| `failed` | none |
+| `unknown` | none |
+
+`synth.action.result.v2` and `synth.action.transfer-result.v2` may carry the same optional `receipt`; a receipt that
+contradicts `status` is ignored and the status decides. The server stores one receipt per action
+(`core_action_receipt`) and shows the actor's recent ones in its next prompt as `<action_outcomes>`. The client's
+`detail` text is never stored or shown.

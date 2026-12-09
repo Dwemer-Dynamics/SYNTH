@@ -132,7 +132,8 @@ public:
                                                              bool notify_wake = false,
                                                              bool game_rpc = false,
                                                              bool message_queue = false,
-                                                             bool runtime_actors = false) {
+                                                             bool runtime_actors = false,
+                                                             bool player_confirm_available = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -176,6 +177,16 @@ public:
             if (trade_confirmation_available) {
                 result.push_back("action.barter");
                 result.push_back("action.trade_confirmation");
+            }
+            // The narrator's cheat actions run only after the player's Yes in a box, so they need a presenter too, and the
+            // turn ownership listed above. VR never lists them.
+            if (player_confirm_available) {
+                result.push_back("action.player_confirm");
+                result.push_back("action.director_command");
+                result.push_back("action.spawn_caps");
+                result.push_back("action.spawn_item");
+                result.push_back("action.teleport_actor");
+                result.push_back("action.kill_target");
             }
             result.push_back("context.inventory_512");
             result.push_back("context.player_events");

@@ -17,6 +17,7 @@
 #include "social_task_cases.hpp"
 #include "social_delivery_cases.hpp"
 #include "trade_cases.hpp"
+#include "confirm_cases.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -89,6 +90,7 @@ int main() {
         checks += synth::tests::social_task_contract_checks();
         checks += synth::tests::social_delivery_contract_checks();
         checks += synth::tests::trade_contract_checks();
+        checks += synth::tests::player_confirm_checks();
         {
             using namespace synth;
             using Kind=runtime::ConversationApproachKind;

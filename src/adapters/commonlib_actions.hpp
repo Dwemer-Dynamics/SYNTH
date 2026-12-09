@@ -509,6 +509,87 @@ struct EquipmentInventory final {
         return finish(std::move(result));
 #endif
     }
+    case runtime::RuntimeActionName::spawn_caps:
+    case runtime::RuntimeActionName::spawn_item:
+    case runtime::RuntimeActionName::teleport_actor:
+    case runtime::RuntimeActionName::kill_target: {
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "player-confirmed actions are flat only"};
+#else
+        // Player-confirmed actions (action.player_confirm). The worker only asks for one after the player pressed Yes and
+        // the scene still matched; this call re-checks what it touches and reports only what it can observe.
+        using Status = runtime::RuntimeActionStatus;
+        if (request.action_id.empty() || request.action_id.size() > 128 || request.cancellation.is_cancelled() || menu_mode_active())
+            return {Status::unavailable, "the confirmed action's turn ended or a menu is open"};
+        if (core::SnapshotClock::now() >= request.deadline) return {Status::timed_out, "the confirmed action expired before it ran"};
+        if (actor->IsDeleted() || actor->IsDisabled() || !actor->GetParentCell())
+            return {Status::unavailable, "the confirmed action's actor is not loaded"};
+        if (request.name == runtime::RuntimeActionName::kill_target) {
+            if (actor->IsDead(false)) return {Status::rejected, "the target is already dead"};
+            try {
+                actor->KillImpl(nullptr, 0.0F, true, false);
+            } catch (...) {
+                return {Status::failed, "the kill could not be confirmed"};
+            }
+            return actor->IsDead(false) ? runtime::RuntimeActionResult{Status::succeeded, "the target is dead"}
+                                        : runtime::RuntimeActionResult{Status::rejected, "the game kept the target alive (essential or protected)"};
+        }
+        if (request.name == runtime::RuntimeActionName::teleport_actor) {
+            auto* destination = RE::TESForm::GetFormByID(request.form);
+            RE::TESObjectREFR* marker{};
+            RE::NiPointer<RE::TESObjectREFR> held;
+            if (destination) {
+                if (auto* location = destination->As<RE::BGSLocation>()) {
+                    held = location->worldLocMarker.get();
+                    marker = held.get();
+                } else {
+                    marker = destination->As<RE::TESObjectREFR>();
+                }
+            }
+            if (!marker || marker->IsDeleted() || marker == actor)
+                return {Status::rejected, "the destination has no reference the game can move to"};
+            char command[64]{};
+            if (actor == RE::PlayerCharacter::GetSingleton())
+                std::snprintf(command, sizeof(command), "player.moveto %08X", marker->GetFormID());
+            else
+                std::snprintf(command, sizeof(command), "%08X.moveto %08X", actor->GetFormID(), marker->GetFormID());
+            try {
+                RE::Console::ExecuteCommand(command);
+            } catch (...) {
+                return {Status::failed, "the move command could not be confirmed"};
+            }
+            // The move finishes on a later frame (it may load a cell); issuing the game's own MoveTo is the command run.
+            return {Status::succeeded, "the game's move command was issued"};
+        }
+        const bool caps = request.name == runtime::RuntimeActionName::spawn_caps;
+        auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(caps ? 0x0000000FU : request.form);
+        if (!object || (caps && (!object->Is(RE::ENUM_FORM_ID::kMISC) || !plugin_name_equal(origin_plugin(*object), "Fallout4.esm"))) ||
+            !(object->Is(RE::ENUM_FORM_ID::kWEAP) || object->Is(RE::ENUM_FORM_ID::kARMO) || object->Is(RE::ENUM_FORM_ID::kAMMO) ||
+              object->Is(RE::ENUM_FORM_ID::kMISC) || object->Is(RE::ENUM_FORM_ID::kALCH) || object->Is(RE::ENUM_FORM_ID::kBOOK) ||
+              object->Is(RE::ENUM_FORM_ID::kKEYM)))
+            return {Status::rejected, caps ? "the Fallout currency object is unavailable" : "the item is not an inventory item"};
+        if (request.amount == 0 || request.amount > (caps ? 1000000U : 100U) || !actor->inventoryList)
+            return {Status::rejected, "the amount or the recipient's inventory is invalid"};
+        const auto counted = [&]() -> std::optional<std::uint64_t> {
+            const auto stacks = equipment_inventory(*actor, *object);
+            if (!stacks) return std::nullopt;
+            std::uint64_t total{};
+            for (const auto& item : stacks->items) total += item.count;
+            return total;
+        };
+        const auto before = counted();
+        try {
+            actor->AddObjectToContainer(object, RE::BSTSmartPointer<RE::ExtraDataList>{}, static_cast<std::int32_t>(request.amount), nullptr,
+                                        RE::ITEM_REMOVE_REASON::kNone);
+        } catch (...) {
+            return {Status::failed, "the item could not be added; the inventory is unconfirmed"};
+        }
+        const auto after = counted();
+        if (before && after && *after == *before + request.amount)
+            return {Status::succeeded, caps ? "caps added; the inventory count is verified" : "item added; the inventory count is verified"};
+        return {Status::failed, "the item was added but its inventory count could not be verified"};
+#endif
+    }
     case runtime::RuntimeActionName::follow_player:
     case runtime::RuntimeActionName::stop_following:
     case runtime::RuntimeActionName::take_a_seat:
