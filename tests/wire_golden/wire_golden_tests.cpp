@@ -159,7 +159,7 @@ std::uint32_t form(const std::string& text) {
 }
 
 pn::Identity identity(const json::Value& v) {
-    return {str(v, "form_id"), str(v, "origin_plugin"), str(v, "playthrough_id"), str_or(v, "display_name")};
+    return {str(v, "form_id"), str(v, "origin_plugin"), str(v, "playthrough_id"), str_or(v, "display_name"), str_or(v, "runtime_actor_id")};
 }
 std::vector<pn::Identity> identities(const json::Value& v) {
     std::vector<pn::Identity> out;
@@ -729,6 +729,57 @@ std::string encode_visual(const json::Value& f) {
                                      world, subject, identities(req(f, "nearby_actors")));
 }
 
+// Runtime actors (P04): plugin-local references, ids and registrations rebuilt from the fixture's own values.
+synth::core::PlaythroughUuid runtime_id(const json::Value& v, std::string_view key) {
+    const auto id = synth::core::parse_runtime_actor_id(str(v, key));
+    if (!id) throw std::invalid_argument{"runtime actor id"};
+    return *id;
+}
+std::optional<synth::core::PluginLocal> plugin_local(const json::Value& v, std::string_view key) {
+    const auto* ref = opt(v, key);
+    if (!ref) return std::nullopt;
+    return synth::core::PluginLocal{str(*ref, "plugin"), static_cast<std::uint32_t>(std::stoul(str(*ref, "local_id"), nullptr, 16))};
+}
+synth::core::RuntimeActorRegistration runtime_registration(const json::Value& a) {
+    synth::core::RuntimeActorRegistration r;
+    r.id = runtime_id(a, "runtime_actor_id");
+    auto& d = r.details;
+    d.form_id = form(str(a, "form_id")); d.name = str(a, "name");
+    if (const auto* sex = opt(a, "sex")) d.sex = sex->as_string();  // absent: the struct default, "unknown"
+    d.race = plugin_local(a, "race"); d.base = plugin_local(a, "base"); d.template_root = plugin_local(a, "template");
+    if (const auto* fp = opt(a, "fingerprint")) {
+        const auto& hex = fp->as_string();
+        if (hex.size() != 64) throw std::invalid_argument{"fingerprint"};
+        std::array<std::uint8_t, 32> bytes{};
+        for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<std::uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
+        d.fingerprint = bytes;
+    }
+    if (const auto* hint = opt(a, "claim_hint")) r.claim_hint = form(str(*hint, "last_form_id"));
+    const auto& spawn = req(a, "spawn");
+    d.spawn_kind = str(spawn, "kind");
+    d.cell = plugin_local(spawn, "cell"); d.worldspace = plugin_local(spawn, "worldspace"); d.location = plugin_local(spawn, "location");
+    if (opt(a, "gamets")) d.gamets = u64(a, "gamets");  // absent: 0, which the encoder still sends
+    return r;
+}
+std::string encode_runtime_actor_register(const json::Value& f, const pn::EventContext& c) {
+    const auto& p = req(f, "payload");
+    std::vector<synth::core::RuntimeActorRegistration> registrations;
+    if (const auto* one = opt(p, "actor")) registrations.push_back(runtime_registration(*one));
+    else for (const auto& a : req(p, "actors").as_array()) registrations.push_back(runtime_registration(a));
+    return pn::encode_runtime_actor_register(c, str(p, "playthrough_id"), registrations);
+}
+std::string encode_runtime_actor_retire(const json::Value& f, const pn::EventContext& c) {
+    const auto& p = req(f, "payload");
+    return pn::encode_runtime_actor_retire(c, str(p, "playthrough_id"),
+                                           synth::core::RuntimeActorRetirement{runtime_id(p, "runtime_actor_id"), str(p, "reason")});
+}
+std::string encode_runtime_actor_sync(const json::Value& f, const pn::EventContext& c) {
+    const auto& p = req(f, "payload");
+    std::vector<std::pair<synth::core::PlaythroughUuid, std::uint32_t>> actors;
+    for (const auto& a : req(p, "actors").as_array()) actors.emplace_back(runtime_id(a, "runtime_actor_id"), form(str(a, "form_id")));
+    return pn::encode_runtime_actor_sync(c, str(p, "playthrough_id"), actors);
+}
+
 using Encoder = std::function<std::string(const json::Value&, const pn::EventContext&)>;
 const std::map<std::string, Encoder>& encoders() {
     static const std::map<std::string, Encoder> table{
@@ -763,6 +814,9 @@ const std::map<std::string, Encoder>& encoders() {
         {"action_result", encode_action_result},
         {"speech_receipt", encode_speech_receipt},
         {"location_catalog", encode_location_catalog},
+        {"runtime_actor_register", encode_runtime_actor_register},
+        {"runtime_actor_retire", encode_runtime_actor_retire},
+        {"runtime_actor_sync", encode_runtime_actor_sync},
         {"save_created", [](const json::Value& f, const pn::EventContext& c) {
              return pn::encode_save_created(c, str(req(f, "payload"), "playthrough_id"));
          }},
@@ -791,6 +845,9 @@ const std::map<std::string, std::string>& not_client_emitted() {
 const std::map<std::string, std::string>& documented_deltas() {
     static const std::map<std::string, std::string> table{
         {"valid/context-location-ancestry.json", "$.payload keys -actor_states"},  // the encoder omits an empty actor_states
+        {"valid/context-runtime-actor.json", "$.payload.audience[1] keys -reference_kind"},  // placed actors stay untyped v1 identities
+        // The client always sends sex and gamets and has no previous_name (server-side only).
+        {"valid/runtime-actor-register-batch.json", "$.payload.actors[1] keys +sex +gamets -previous_name"},
         {"valid/init-private-narrator.json", "$.payload keys +hmd_pose_fresh"},     // a VR init always carries hmd_pose_fresh
         {"valid/location-catalog-batch.json", "$.payload.locations[0].markers[0].worldspace keys -parent_ref"},  // null parent omitted
         {"valid/visual-context-capture.json", "$.visual_key value"},                // the client sends an empty visual_key
@@ -877,6 +934,13 @@ json::Value describe_refs(const std::vector<pn::NarratorRef>& refs) {
 json::Value describe(const rt::RuntimeActorIdentity& v) {
     return json::Value{pn::object({{"form_id", std::uint64_t{v.form_id}}, {"origin_plugin", v.origin_plugin}, {"playthrough_id", v.playthrough_id}})};
 }
+// The runtime_actor_result detail as the client's own parser reads it; null for any other status.
+json::Value runtime_actor_result_value(const pn::Status& status) {
+    const auto result = pn::runtime_actor_result(status);
+    if (!result) return json::Value{};
+    return json::Value{pn::object({{"operation", result->operation}, {"runtime_actor_id", result->runtime_actor_id},
+                                   {"status", result->status}, {"reason", result->reason}, {"actor_ref", result->actor_ref}})};
+}
 json::Value describe(const pn::Payload& payload) {
     return std::visit([](const auto& p) -> json::Value {
         using T = std::decay_t<decltype(p)>;
@@ -910,7 +974,8 @@ json::Value describe(const pn::Payload& payload) {
                 {"control_audience", audience}, {"delivery_receipts", p.delivery_receipts}, {"narrator_object", p.narrator_object},
                 {"actor_condition", p.actor_condition}, {"trade_confirmation", p.trade_confirmation}, {"reading_events", p.reading_events},
                 {"conversation", p.conversation}, {"location_catalog", p.location_catalog}, {"location_sync", sync},
-                {"notify_wake_port", std::uint64_t{p.notify_wake_port}}, {"rpc_game_token", p.rpc_game_token}})};
+                {"notify_wake_port", std::uint64_t{p.notify_wake_port}}, {"rpc_game_token", p.rpc_game_token},
+                {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}})};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};
         } else if constexpr (std::is_same_v<T, pn::SocialTaskOffer>) {
