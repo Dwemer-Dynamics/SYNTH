@@ -31,5 +31,5 @@ no completion callback. Do not retry an accepted request automatically, or the l
 spoken twice.
 
 The full calling contract, including the epoch rule, the 1000-byte text limit and the
-actor gates, is in [docs/NATIVE-EVENT-API.md](../../docs/NATIVE-EVENT-API.md) and
-[docs/PAPYRUS-API.md](../../docs/PAPYRUS-API.md).
+actor gates, is in [docs/design/NATIVE-EVENT-API.md](../../docs/design/NATIVE-EVENT-API.md) and
+[docs/design/PAPYRUS-API.md](../../docs/design/PAPYRUS-API.md).

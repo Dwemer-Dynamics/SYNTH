@@ -28,7 +28,7 @@ python3 tests/build/test_build_gates.py
 ## 2. Compile the Papyrus script (packages only)
 
 ```powershell
-python scripts/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
+python plugin/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
 ```
 
 ## 3. Build the DLL

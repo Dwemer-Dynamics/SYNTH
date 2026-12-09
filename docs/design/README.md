@@ -48,10 +48,10 @@ in the handoff, matrix or source comments.
 | Voice samples | [VOICE-CLONING.md](VOICE-CLONING.md) | `src/voice/` | `tests/native` |
 | Server connection notice | [CONNECTION-NOTICE.md](CONNECTION-NOTICE.md) | `src/client/connection_notice.hpp`, `src/flat/plugin_entry.cpp`, `src/vr/plugin_entry.cpp` | `tests/tasks`, `tests/config` |
 | Optional wake-up channel (`notify.wake`) | [WAKE-CHANNEL.md](WAKE-CHANNEL.md) | `src/transport/notify_wake.hpp`, `src/client/winhttp_notify_transport.hpp`, `src/client/speech_delivery.hpp` | `tests/transport`, `tests/protocol_native`, `tests/config` |
-| Configuration, Control menu and settings pages | [README](../../README.md#configuration), [CONTROL-MENU-PARITY.md](CONTROL-MENU-PARITY.md), [F4SEMENUFRAMEWORK.md](../../provenance/F4SEMENUFRAMEWORK.md) | `config/SYNTH.ini`, `src/config/config.hpp`, `src/ui/`, `src/client/server_control.hpp` | `tests/config`, `tests/input`, `tests/build` |
-| Native and Papyrus APIs for other mods | [NATIVE-EVENT-API.md](NATIVE-EVENT-API.md), [PAPYRUS-API.md](PAPYRUS-API.md) | `src/integration/synth_external_api.h`, `src/integration/`, `scripts/papyrus/` | `tests/input`, `scripts/verify_papyrus.py` |
-| Gameplay records (`SYNTH.esp`) | [ESP-DEFERRED-SETUP.md](ESP-DEFERRED-SETUP.md), [WAIT-HERE.md](WAIT-HERE.md) | `scripts/build_gameplay.py`, `scripts/build_wait_script.py`, `scripts/papyrus/` | `tests/build`, `tests/packaging` |
-| Radio prototype (optional) | [RADIO-PROTOTYPE.md](RADIO-PROTOTYPE.md) | `src/radio/`, `scripts/build_radio_*.py` | `tests/radio` |
+| Configuration, Control menu and settings pages | [README](../../README.md#configuration), [CONTROL-MENU-PARITY.md](CONTROL-MENU-PARITY.md), [F4SEMENUFRAMEWORK.md](../../provenance/F4SEMENUFRAMEWORK.md) | `Data/F4SE/Plugins/SYNTH.ini`, `src/config/config.hpp`, `src/ui/`, `src/client/server_control.hpp` | `tests/config`, `tests/input`, `tests/build` |
+| Native and Papyrus APIs for other mods | [NATIVE-EVENT-API.md](NATIVE-EVENT-API.md), [PAPYRUS-API.md](PAPYRUS-API.md) | `src/integration/synth_external_api.h`, `src/integration/`, `papyrus/Source/` | `tests/input`, `scripts/verify_papyrus.py` |
+| Gameplay records (`SYNTH.esp`) | [ESP-DEFERRED-SETUP.md](ESP-DEFERRED-SETUP.md), [WAIT-HERE.md](WAIT-HERE.md) | `plugin/build_gameplay.py`, `plugin/build_wait_script.py`, `papyrus/Source/` | `tests/build`, `tests/packaging` |
+| Radio prototype (optional) | [RADIO-PROTOTYPE.md](RADIO-PROTOTYPE.md) | `src/radio/`, `plugin/build_radio_*.py` | `tests/radio` |
 | Diagnostics and fault capture | No dedicated note | `src/diagnostics/`, `src/adapters/native_fault_recorder.hpp` | `tests/diagnostics` |
 | Packaging, licensing and publication | [PUBLICATION-CHECKLIST.md](PUBLICATION-CHECKLIST.md), [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) | `scripts/package_release.py`, `packaging/`, `tools/audit_release_tree.py` | `tests/packaging/test_release_audit.py` |
 

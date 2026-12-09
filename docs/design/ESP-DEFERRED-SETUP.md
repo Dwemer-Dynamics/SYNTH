@@ -2,7 +2,7 @@
 
 Gameplay records are permitted as normal implementation work. The former initial-release
 prohibition and separate authorization phase were removed at the user's request on 2026-09-09.
-`scripts/build_gameplay.py` authors the current original wait package; see `WAIT-HERE.md`.
+`plugin/build_gameplay.py` authors the current original wait package; see `WAIT-HERE.md`.
 The checklist below concerns future quest/alias/script content, not a blocker on adding records.
 
 ## When an ESP is justified
