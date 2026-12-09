@@ -1,4 +1,5 @@
 #pragma once
+#include "core/runtime_actors.hpp"
 #include "core/save_context.hpp"
 #include "core/snapshot.hpp"
 #include "core/combat_contacts.hpp"
@@ -15,6 +16,8 @@
 #include "transport/game_rpc.hpp"
 
 #include <algorithm>
+#include <array>
+#include <span>
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -27,7 +30,8 @@
 
 namespace synth::protocol_native {
 
-struct Identity { std::string form_id, origin_plugin, playthrough_id, display_name; };
+// runtime_actor_id: the SYNTH id of an 0xFF actor (identity.runtime_actors); sent only on context target and audience.
+struct Identity { std::string form_id, origin_plugin, playthrough_id, display_name, runtime_actor_id; };
 struct InventoryItem {
     std::string form_id, origin_plugin, display_name;
     std::uint64_t count{}, form_type{};
@@ -208,7 +212,7 @@ struct Dialogue {
 // Acknowledged session audience (dialogue.everyone): carried by the negotiated init acknowledgement and control_state.
 struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::uint16_t notify_wake_port{}; std::string rpc_game_token; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -594,7 +598,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "notify_wake", "rpc_game"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "notify_wake", "rpc_game", "runtime_actors"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? required(payload,"rechat_scene").as_bool() : false,
@@ -631,6 +635,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).reading_events = required(payload, "reading_events").as_bool();
         if (payload.find("location_catalog"))
             std::get<Status>(line.payload).location_catalog = required(payload, "location_catalog").as_bool();
+        if (payload.find("runtime_actors"))
+            std::get<Status>(line.payload).runtime_actors = required(payload, "runtime_actors").as_bool();
         if (const auto* wake = payload.find("notify_wake")) {
             closed_object(*wake, {"port"});
             const auto port = integer(*wake, "port");
@@ -716,6 +722,17 @@ inline json::Value identity_value(const Identity& value) {
                           {"playthrough_id", value.playthrough_id}});
     if (!value.display_name.empty()) result.emplace_back("display_name", value.display_name);
     return json::Value{std::move(result)};
+}
+// A context target or audience member (actor-ref.schema.json): typed as a runtime actor only when the session listed
+// identity.runtime_actors and the 0xFF actor has a SYNTH id; every other reference keeps the untyped v1 identity.
+inline json::Value context_identity_value(const Identity& value, bool typed) {
+    auto result = identity_value(value);
+    if (!typed || value.runtime_actor_id.empty() || !value.form_id.starts_with("0xFF")) return result;
+    if (!core::parse_runtime_actor_id(value.runtime_actor_id)) throw std::invalid_argument{"invalid runtime actor id"};
+    auto object_value = result.as_object();
+    object_value.emplace_back("reference_kind", "runtime_actor");
+    object_value.emplace_back("runtime_actor_id", value.runtime_actor_id);
+    return json::Value{std::move(object_value)};
 }
 inline json::Value media_value(const Media& value) {
     return json::Value{object({{"schema", "synth.media.v1"}, {"media_id", value.media_id},
@@ -1215,6 +1232,97 @@ inline std::string encode_save_created(const EventContext& context, std::string_
     if (!runtime::social_id(std::string{playthrough_id})) throw std::invalid_argument{"save created playthrough is not bounded"};
     return encode_event(context, "save_created", json::Value{object({{"playthrough_id", std::string{playthrough_id}}})});
 }
+// Runtime actors (protocol/v2/schemas/runtime-actor-*.schema.json): unbound v2 events of a session that negotiated
+// identity.runtime_actors together with dialogue.turn_ownership.
+inline void require_runtime_actor_context(const EventContext& context, std::string_view playthrough_id) {
+    if (context.protocol_version != 2 || context.context_sequence != 0 ||
+        std::ranges::find(context.capabilities, "identity.runtime_actors") == context.capabilities.end() ||
+        std::ranges::find(context.capabilities, "dialogue.turn_ownership") == context.capabilities.end())
+        throw std::invalid_argument{"runtime actors require the negotiated v2 capability"};
+    if (!runtime::social_id(std::string{playthrough_id})) throw std::invalid_argument{"runtime actor playthrough is not bounded"};
+}
+inline json::Value plugin_ref_value(const core::PluginLocal& value) {
+    if (!core::valid_plugin_local(value)) throw std::invalid_argument{"invalid runtime actor plugin reference"};
+    return json::Value{object({{"plugin", value.plugin}, {"local_id", core::local_id_text(value.local_id)}})};
+}
+inline json::Value runtime_actor_value(const core::RuntimeActorRegistration& registration) {
+    const auto& details = registration.details;
+    if (!core::valid_uuid_v4(registration.id) || !core::runtime_form_id(details.form_id) || details.name.empty() ||
+        details.name.size() > 255 || (details.sex != "male" && details.sex != "female" && details.sex != "unknown"))
+        throw std::invalid_argument{"invalid runtime actor registration"};
+    static constexpr std::array kinds{"leveled_spawn", "workshop_settler", "quest_alias", "script_placed", "summoned_or_cloned", "unknown"};
+    if (std::ranges::find(kinds, details.spawn_kind) == kinds.end()) throw std::invalid_argument{"invalid runtime actor spawn kind"};
+    auto actor = object({{"runtime_actor_id", core::uuid_text(registration.id)}, {"form_id", core::runtime_form_text(details.form_id)},
+                         {"name", details.name}, {"sex", details.sex}});
+    if (details.race) actor.emplace_back("race", plugin_ref_value(*details.race));
+    if (details.base) actor.emplace_back("base", plugin_ref_value(*details.base));
+    if (details.template_root) actor.emplace_back("template", plugin_ref_value(*details.template_root));
+    if (details.fingerprint) {
+        static constexpr char digits[] = "0123456789abcdef";
+        std::string hex;
+        for (const auto byte : *details.fingerprint) { hex.push_back(digits[byte >> 4]); hex.push_back(digits[byte & 0x0F]); }
+        actor.emplace_back("fingerprint", std::move(hex));
+    }
+    if (registration.claim_hint && core::runtime_form_id(*registration.claim_hint))
+        actor.emplace_back("claim_hint", json::Value{object({{"last_form_id", core::runtime_form_text(*registration.claim_hint)}})});
+    auto spawn = object({{"kind", details.spawn_kind}});
+    if (details.cell) spawn.emplace_back("cell", plugin_ref_value(*details.cell));
+    if (details.worldspace) spawn.emplace_back("worldspace", plugin_ref_value(*details.worldspace));
+    if (details.location) spawn.emplace_back("location", plugin_ref_value(*details.location));
+    actor.emplace_back("spawn", json::Value{std::move(spawn)});
+    actor.emplace_back("gamets", std::min<std::uint64_t>(details.gamets, 9'007'199'254'740'991ULL));
+    return json::Value{std::move(actor)};
+}
+inline std::string encode_runtime_actor_register(const EventContext& context, std::string_view playthrough_id,
+                                                 std::span<const core::RuntimeActorRegistration> registrations) {
+    require_runtime_actor_context(context, playthrough_id);
+    if (registrations.empty() || registrations.size() > core::maximum_runtime_actor_batch)
+        throw std::invalid_argument{"runtime actor batch is not bounded"};
+    auto payload = object({{"playthrough_id", std::string{playthrough_id}}});
+    if (registrations.size() == 1) payload.emplace_back("actor", runtime_actor_value(registrations.front()));
+    else {
+        json::Value::Array actors;
+        for (const auto& registration : registrations) actors.emplace_back(runtime_actor_value(registration));
+        payload.emplace_back("actors", std::move(actors));
+    }
+    return encode_event(context, "runtime_actor_register", json::Value{std::move(payload)});
+}
+inline std::string encode_runtime_actor_retire(const EventContext& context, std::string_view playthrough_id,
+                                               const core::RuntimeActorRetirement& retirement) {
+    require_runtime_actor_context(context, playthrough_id);
+    if (!core::valid_uuid_v4(retirement.id) || (retirement.reason != "deleted" && retirement.reason != "id_reused"))
+        throw std::invalid_argument{"invalid runtime actor retirement"};
+    return encode_event(context, "runtime_actor_retire", json::Value{object({{"playthrough_id", std::string{playthrough_id}},
+        {"runtime_actor_id", core::uuid_text(retirement.id)}, {"reason", retirement.reason}})});
+}
+inline std::string encode_runtime_actor_sync(const EventContext& context, std::string_view playthrough_id,
+                                             std::span<const std::pair<core::PlaythroughUuid, std::uint32_t>> actors) {
+    require_runtime_actor_context(context, playthrough_id);
+    if (actors.size() > core::maximum_runtime_actors) throw std::invalid_argument{"runtime actor sync is not bounded"};
+    json::Value::Array entries;
+    for (const auto& [id, form_id] : actors) {
+        if (!core::valid_uuid_v4(id) || !core::runtime_form_id(form_id)) throw std::invalid_argument{"invalid runtime actor sync entry"};
+        entries.emplace_back(object({{"runtime_actor_id", core::uuid_text(id)}, {"form_id", core::runtime_form_text(form_id)}}));
+    }
+    return encode_event(context, "runtime_actor_sync", json::Value{object({{"playthrough_id", std::string{playthrough_id}},
+        {"actors", std::move(entries)}})});
+}
+// One runtime_actor_result status detail (runtime-actor-result.schema.json); nullopt for any other status or a bad detail.
+struct RuntimeActorResult { std::string operation, runtime_actor_id, status, reason, actor_ref; };
+[[nodiscard]] inline std::optional<RuntimeActorResult> runtime_actor_result(const Status& status) {
+    if (status.code != "runtime_actor_result" || status.detail.empty() || status.detail.size() > 1024) return std::nullopt;
+    try {
+        const auto value = json::parse(status.detail);
+        if (!value.is_object()) return std::nullopt;
+        RuntimeActorResult result{text(value, "operation"), "", text(value, "status"), "", ""};
+        if (const auto* id = value.find("runtime_actor_id"); id && id->is_string()) result.runtime_actor_id = id->as_string();
+        if (const auto* reason = value.find("reason"); reason && reason->is_string()) result.reason = reason->as_string();
+        if (const auto* ref = value.find("actor_ref"); ref && ref->is_string()) result.actor_ref = ref->as_string();
+        return result;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
 // Private narrator requests (protocol/v2/schemas/narrator.schema.json). All three are bound to an acknowledged
 // context and require the negotiated capability set; a receipt names its exact reply and checkpoint.
 enum class NarratorAction { state, select, cancel, transcript, bind_object };
@@ -1649,10 +1757,11 @@ inline std::string encode_context(const EventContext& context, std::string playt
         || loaded_context->playthrough_id != playthrough_id
         || std::ranges::find(context.capabilities, "context.saved_anchor") == context.capabilities.end()))
         throw std::invalid_argument{"invalid or unnegotiated loaded context"};
-    json::Value::Array actors; for(const auto& actor:audience) actors.emplace_back(identity_value(actor));
+    const bool typed = std::ranges::find(context.capabilities, "identity.runtime_actors") != context.capabilities.end();
+    json::Value::Array actors; for(const auto& actor:audience) actors.emplace_back(context_identity_value(actor, typed));
     auto payload=object({{"playthrough_id",std::move(playthrough_id)},{"snapshot_sequence",sequence},
         {"player",identity_value(player)},{"audience",std::move(actors)}});
-    if(target) payload.emplace_back("target",identity_value(*target));
+    if(target) payload.emplace_back("target",context_identity_value(*target, typed));
     if (quest_events) payload.emplace_back("quest_events", quest_events_value(*quest_events, sequence));
     if (actor_events) payload.emplace_back("actor_events",actor_events_value(*actor_events,context,player));
     if (player_event) payload.emplace_back("player_event", player_event_value(*player_event, context, player));

@@ -1463,6 +1463,13 @@ struct NearbyReferenceSnapshots final {
         faction_observation = std::move(captured_factions.observation);
         faction_completeness = std::move(captured_factions.completeness);
     }
+    // identity.runtime_actors: a runtime (0xFF) follower or workshop settler is asked to be named; the game thread names
+    // it in the runtime actor pump. Fallout4.esm WorkshopNPCFaction (000337F3) marks a settler.
+    if (include_details && (actor.GetFormID() >> 24) == 0xFF) {
+        const bool settler = std::ranges::any_of(factions, [](const core::FactionMembershipSnapshot& faction) {
+            return faction.form_id == 0x000337F3U && faction.origin_plugin == "Fallout4.esm"; });
+        if (settler || (actor.niFlags.flags & (1u << 26)) != 0) (void)core::runtime_actor_store().want(actor.GetFormID());
+    }
     const auto actor_life_state = life_state(actor);
     const auto actor_posture = posture(actor);
     const auto raw_movement_speed = static_cast<double>(actor.DoGetCurrentSpeed());

@@ -38,6 +38,79 @@ void actor_stats_tests() {
     if (!refused) throw std::runtime_error{"non-finite stat accepted"};
 }
 
+// identity.runtime_actors: the register wire equals the shared fixture, the other events need the capability, the result
+// detail parses, the init grant is read, and only a named 0xFF context reference is typed.
+void runtime_actor_tests(const std::string& root) {
+    using namespace synth;
+    const auto read=[&](const std::string& name){
+        std::ifstream in{root+"/protocol/v2/fixtures/valid/"+name};std::stringstream text;text<<in.rdbuf();return text.str();};
+    protocol_native::EventContext context{"session:flat:fixture","req-ract-register-1","turn-req-ract-register-1","flat","0.1.0",
+        "1.10.163",2,{"dialogue.text","dialogue.turn_ownership","identity.runtime_actors"},2,0};
+    core::RuntimeActorRegistration settler;
+    settler.id=*core::parse_runtime_actor_id("0b9c1d2e-3f40-4a51-8b62-73c84d95e6f7");
+    settler.details.form_id=0xFF001234;settler.details.name="Settler";settler.details.sex="female";
+    settler.details.race=core::PluginLocal{"Fallout4.esm",0x013746};
+    settler.details.template_root=core::PluginLocal{"Fallout4.esm",0x0A1B2C};
+    std::array<std::uint8_t,32> print{};print.fill(0xAA);settler.details.fingerprint=print;
+    settler.claim_hint=0xFF001111;settler.details.spawn_kind="workshop_settler";
+    settler.details.cell=core::PluginLocal{"Fallout4.esm",0x0A5F60};settler.details.worldspace=core::PluginLocal{"Fallout4.esm",0x3C};
+    settler.details.gamets=123456;
+    const std::vector one{settler};
+    const auto encoded=json::parse(protocol_native::encode_runtime_actor_register(context,"playthrough-001",one));
+    const auto fixture=json::parse(read("runtime-actor-register.json"));
+    if (json::write(protocol_native::required(encoded,"payload"))!=json::write(protocol_native::required(fixture,"payload")) ||
+        protocol_native::text(encoded,"type")!="runtime_actor_register")
+        throw std::runtime_error{"runtime actor register wire differs from fixture"};
+    const auto refused=[](auto&& call){ try { call(); } catch (const std::invalid_argument&) { return true; } return false; };
+    auto plain=context;plain.capabilities={"dialogue.text","dialogue.turn_ownership"};
+    if (!refused([&]{ (void)protocol_native::encode_runtime_actor_register(plain,"playthrough-001",one); }) ||
+        !refused([&]{ auto bound=context;bound.context_sequence=3;(void)protocol_native::encode_runtime_actor_register(bound,"playthrough-001",one); }) ||
+        !refused([&]{ (void)protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector<core::RuntimeActorRegistration>(33,settler)); }) ||
+        !refused([&]{ auto bad=settler;bad.details.form_id=0x00001234;(void)protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector{bad}); }) ||
+        !refused([&]{ auto bad=settler;bad.details.spawn_kind="dragon";(void)protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector{bad}); }) ||
+        !refused([&]{ (void)protocol_native::encode_runtime_actor_retire(context,"playthrough-001",core::RuntimeActorRetirement{settler.id,"dead"}); }))
+        throw std::runtime_error{"unbounded or unnegotiated runtime actor event accepted"};
+    const auto batch=json::parse(protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector{settler,settler}));
+    if (protocol_native::required(protocol_native::required(batch,"payload"),"actors").as_array().size()!=2)
+        throw std::runtime_error{"runtime actor batch lost entries"};
+    const auto retire=json::parse(protocol_native::encode_runtime_actor_retire(context,"playthrough-001",core::RuntimeActorRetirement{settler.id,"deleted"}));
+    const std::vector<std::pair<core::PlaythroughUuid,std::uint32_t>> synced{{settler.id,0xFF001299}};
+    const auto sync=json::parse(protocol_native::encode_runtime_actor_sync(context,"playthrough-001",synced));
+    if (protocol_native::text(protocol_native::required(retire,"payload"),"reason")!="deleted" ||
+        protocol_native::text(protocol_native::required(protocol_native::required(sync,"payload"),"actors").as_array().at(0),"form_id")!="0xFF001299")
+        throw std::runtime_error{"runtime actor retire or sync wire is wrong"};
+
+    std::istringstream register_lines{read("response-runtime-actor-register.ndjson")};
+    std::vector<protocol_native::RuntimeActorResult> results;
+    for (std::string line; std::getline(register_lines,line);) {
+        if (line.empty()) continue;
+        const auto decoded=protocol_native::decode_line(line);
+        if (const auto* status=std::get_if<protocol_native::Status>(&decoded.payload))
+            if (auto result=protocol_native::runtime_actor_result(*status)) results.push_back(*result);
+    }
+    if (results.size()!=2 || results[0].status!="registered" || results[0].actor_ref!="chr:41" ||
+        results[1].status!="rejected" || results[1].reason!="registry_full" || !results[1].actor_ref.empty())
+        throw std::runtime_error{"runtime actor results not read"};
+    if (protocol_native::runtime_actor_result(protocol_native::Status{"save_created_accepted","{}"}) ||
+        protocol_native::runtime_actor_result(protocol_native::Status{"runtime_actor_result","not json"}))
+        throw std::runtime_error{"a foreign status read as a runtime actor result"};
+    std::istringstream init_lines{read("response-init-runtime-actors.ndjson")};
+    bool granted=false;
+    for (std::string line; std::getline(init_lines,line);) {
+        if (line.empty()) continue;
+        const auto decoded=protocol_native::decode_line(line);
+        if (const auto* status=std::get_if<protocol_native::Status>(&decoded.payload)) granted=status->runtime_actors;
+    }
+    if (!granted) throw std::runtime_error{"init runtime_actors grant not read"};
+
+    protocol_native::Identity runtime{"0xFF001234","Fallout4.esm","playthrough-001","Settler","0b9c1d2e-3f40-4a51-8b62-73c84d95e6f7"};
+    const auto typed=protocol_native::context_identity_value(runtime,true);
+    if (protocol_native::text(typed,"reference_kind")!="runtime_actor" || protocol_native::text(typed,"runtime_actor_id")!=runtime.runtime_actor_id ||
+        protocol_native::context_identity_value(runtime,false).find("reference_kind") ||
+        protocol_native::context_identity_value(protocol_native::Identity{"0x0001A4B2","Fallout4.esm","playthrough-001","Preston","0b9c1d2e-3f40-4a51-8b62-73c84d95e6f7"},true).find("reference_kind"))
+        throw std::runtime_error{"context reference typing is wrong"};
+}
+
 // The location catalog request: wire shape equal to the shared fixture's, bounds enforced before the server sees a record,
 // and the export state machine's batching, pacing, answer counting and first-entry rules, all without an engine.
 void location_catalog_tests(const std::string& root) {
@@ -793,6 +866,7 @@ int main(int argc,char** argv){
   if(argc==2) conversation_tests(argv[1]);
   if(argc==2) reading_event_tests(argv[1]);
   if(argc==2) location_catalog_tests(argv[1]);
+  if(argc==2) runtime_actor_tests(argv[1]);
   verified_wait_tests();
   if(argc!=2) throw std::runtime_error{"root required"};
   std::ifstream in{std::string{argv[1]}+"/protocol/v1/fixtures/valid/response.ndjson"};

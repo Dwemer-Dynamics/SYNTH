@@ -55,6 +55,9 @@
     "location_catalog": {
       "type": "boolean"
     },
+    "runtime_actors": {
+      "type": "boolean"
+    },
     "private_narrator": {
       "type": "boolean"
     },
