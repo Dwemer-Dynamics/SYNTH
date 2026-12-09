@@ -16,7 +16,7 @@
 namespace synth::adapters {
 
 // Independently verified on 1.11.240. No Skyrim or VR ABI is used here.
-// See docs/LIPSYNC-NATIVE-AUDIT.md for executable identity and instruction evidence.
+// See docs/design/LIPSYNC-NATIVE-AUDIT.md for executable identity and instruction evidence.
 struct FlatSpeechFaceView final {
     std::byte base[0x18];
     float final_expression[54];

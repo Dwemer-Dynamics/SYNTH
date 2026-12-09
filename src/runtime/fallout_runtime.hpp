@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/generation.hpp"
+#include "../core/location_catalog.hpp"
 #include "../core/cancellation.hpp"
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
@@ -377,6 +378,19 @@ public:
     [[nodiscard]] virtual radio::ProbeResult execute_radio_probe(const radio::ProbeRequest&) {
         assert_game_thread();
         return {};
+    }
+    // Location catalog export (docs/design/LOCATION-CATALOG.md). Only an adapter that can read the BGSLocation set says
+    // true here; VR and every other adapter fail closed, list nothing and read nothing, and never advertise the export.
+    [[nodiscard]] virtual bool location_catalog_available() const noexcept { return false; }
+    // Game thread: the named, plugin-local locations the game has loaded, in load order. Runtime-created forms are left out.
+    [[nodiscard]] virtual std::vector<core::PluginForm> list_catalog_locations() {
+        assert_game_thread();
+        return {};
+    }
+    // Game thread: one location as the catalog sends it, or empty when it is gone, unnamed or unreadable.
+    [[nodiscard]] virtual std::optional<core::CatalogLocation> read_catalog_location(const core::PluginForm&) {
+        assert_game_thread();
+        return std::nullopt;
     }
 };
 

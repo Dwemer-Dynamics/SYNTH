@@ -6,21 +6,23 @@ import json
 from pathlib import Path
 import struct
 import stat
+import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from build_radio_gameplay import PLUGIN_NAME, build_plugin, verify_plugin
 from build_radio_papyrus import SCRIPTS, verify_bundle as verify_scripts
 from prepare_radio_media import inspect_wave
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_FILES = ('scripts/build_radio_gameplay.py', 'scripts/build_radio_papyrus.py',
-                'scripts/build_radio_bundle.py', 'scripts/prepare_radio_media.py',
+SOURCE_FILES = ('plugin/build_radio_gameplay.py', 'plugin/build_radio_papyrus.py',
+                'plugin/build_radio_bundle.py', 'scripts/prepare_radio_media.py',
                 'src/radio/diagnostic.hpp', 'src/radio/probe_host.hpp',
                 'src/adapters/flat_radio_probe.hpp', 'src/adapters/commonlib_radio_probe_api.hpp',
                 'src/adapters/commonlib_papyrus_api.hpp', 'src/adapters/flat_fallout_runtime.hpp',
                 'src/runtime/fallout_runtime.hpp', 'src/flat/plugin_entry.cpp',
                 'tests/radio/radio_tests.cpp', 'tests/radio/test_radio_gameplay.py',
-                'tests/radio/test_radio_media.py', 'docs/RADIO-PROTOTYPE.md')
+                'tests/radio/test_radio_media.py', 'docs/design/RADIO-PROTOTYPE.md')
 NOTICES = ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'LICENSES/DIALECTIC-MIT.txt',
            'LICENSES/CommonLibF4-GPL-3.0-or-later.txt', 'LICENSES/CommonLibF4-EXCEPTIONS.txt',
            'LICENSES/CommonLibF4-MIT.txt', 'LICENSES/spdlog-1.16.0-MIT.txt')
@@ -91,14 +93,14 @@ def audit(directory):
     for path in NOTICES:
         if files[path] != notice_source(path).read_bytes():
             raise ValueError('notice mismatch: ' + path)
-    if files['Papyrus/SYNTHNative.flg'] != (ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes():
+    if files['Papyrus/SYNTHNative.flg'] != (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes():
         raise ValueError('flags mismatch')
     with tempfile.TemporaryDirectory(prefix='synth-radio-audit-') as temporary:
         staged = Path(temporary)
         (staged / 'radio-build-manifest.json').write_bytes(files['Papyrus/radio-build-manifest.json'])
         for name in SCRIPTS:
             (staged / (name + '.pex')).write_bytes(files['Data/Scripts/' + name + '.pex'])
-            if files['Data/Scripts/Source/User/' + name + '.psc'] != (ROOT / 'scripts/papyrus' / (name + '.psc')).read_bytes():
+            if files['Data/Scripts/Source/User/' + name + '.psc'] != (ROOT / 'papyrus/Source' / (name + '.psc')).read_bytes():
                 raise ValueError('unowned Papyrus source')
         verify_scripts(staged)
     media = json.loads(files['Radio/radio-media-manifest.json'])
@@ -124,7 +126,7 @@ def build(dll, papyrus, media, output):
     verify_scripts(papyrus)
     entries = {'Data/' + PLUGIN_NAME: build_plugin(), 'Data/F4SE/Plugins/SYNTH.dll': dll.read_bytes(),
                'Papyrus/radio-build-manifest.json': (papyrus / 'radio-build-manifest.json').read_bytes(),
-               'Papyrus/SYNTHNative.flg': (ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes(),
+               'Papyrus/SYNTHNative.flg': (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes(),
                'Radio/radio-media-manifest.json': (media / 'radio-media-manifest.json').read_bytes()}
     check_dll(entries['Data/F4SE/Plugins/SYNTH.dll'])
     entries.update({path: (media / path).read_bytes() for path in MEDIA.values()})
@@ -132,7 +134,7 @@ def build(dll, papyrus, media, output):
     entries.update({'Source/' + path: (ROOT / path).read_bytes() for path in SOURCE_FILES})
     for name in SCRIPTS:
         entries['Data/Scripts/' + name + '.pex'] = (papyrus / (name + '.pex')).read_bytes()
-        entries['Data/Scripts/Source/User/' + name + '.psc'] = (ROOT / 'scripts/papyrus' / (name + '.psc')).read_bytes()
+        entries['Data/Scripts/Source/User/' + name + '.psc'] = (ROOT / 'papyrus/Source' / (name + '.psc')).read_bytes()
     manifest = {'schema': 'synth.radio.prototype.bundle.v1', 'lane': 'flat', 'runtime': '1.11.240',
                 'installed': False, 'enabled_by_default': False, 'native_playback_verified': False,
                 'live_slot_refresh_verified': False, 'dcr_insertion_implemented': False, 'vr_radio_supported': False,

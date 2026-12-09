@@ -3,10 +3,10 @@
 The separate flat-only persistent wait controller is documented in
 [WAIT-ALIAS-CHAT.md](WAIT-ALIAS-CHAT.md). It uses original executable `SYNTHWait.psc`/PEX,
 not additions to the six-function native-only dialogue bridge described here. Build it explicitly
-with `scripts/build_wait_script.py` before flat packaging; game imports are never distributed.
+with `plugin/build_wait_script.py` before flat packaging; game imports are never distributed.
 
 This is not yet script-runtime-ready. The DLL bindings and original
-`scripts/papyrus/SYNTHNative.psc` now have a reproducibly compiled and structurally
+`papyrus/Source/SYNTHNative.psc` now have a reproducibly compiled and structurally
 verified `SYNTHNative.pex` in ignored build output. The original bridge is packaged
 and locally installed for flat; the parity ledger records the exact hashes.
 Compilation and installation do not prove VM registration or in-game calls.
@@ -82,7 +82,7 @@ transport. It exposes six global functions through the existing native queue:
 Statuses match the native API: 0 queued, 1 invalid, 2 unavailable, 3 stale epoch,
 4 busy queue. Queued does not mean executed, heard or persisted. Do not retry an
 accepted request automatically. All exact-target, age, lifecycle, scene, combat,
-cooldown, one-shot and same-owner Ask gates in `docs/NATIVE-EVENT-API.md` apply.
+cooldown, one-shot and same-owner Ask gates in `docs/design/NATIVE-EVENT-API.md` apply.
 
 ## Value-only boundary
 

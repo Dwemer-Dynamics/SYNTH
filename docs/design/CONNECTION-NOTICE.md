@@ -32,7 +32,7 @@ The plugin tells the player when the SYNTH server stops answering and when it an
 | Piece | Where |
 | --- | --- |
 | State machine (`ConnectionNotice`), probe worker (`ConnectionMonitor`), settings owner (`ConnectionWatch`) | `src/client/connection_notice.hpp` |
-| Setting | `src/config/config.hpp`, `config/SYNTH.ini`, `src/ui/settings_catalog.hpp` |
+| Setting | `src/config/config.hpp`, `Data/F4SE/Plugins/SYNTH.ini`, `src/ui/settings_catalog.hpp` |
 | Wiring | `src/flat/plugin_entry.cpp`, `src/vr/plugin_entry.cpp` (pump after session adoption, lifecycle hooks) |
 | Tests | `tests/tasks` (state machine, monitor over the fake HTTP transport, settings owner), `tests/config` |
 

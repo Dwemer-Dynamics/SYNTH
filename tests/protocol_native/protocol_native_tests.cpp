@@ -200,6 +200,38 @@ void location_catalog_tests(const std::string& root) {
     // A malformed, truncated or foreign acknowledgement is a failed batch.
     client::RequestOutcome outcome;outcome.status=client::RequestStatus::complete;
     if(client::location_catalog_answer(outcome).accepted) throw std::runtime_error{"empty outcome accepted"};
+    // A storing server's answer: stored true and the extra upsert counts are read as a stored batch.
+    outcome.lines.push_back(protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"response_start","line_id":"l:start","request_id":"l","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"server_version":"0.1.0"},"context_sequence":0})"));
+    outcome.lines.push_back(protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"status","line_id":"l:status","request_id":"l","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"code":"location_catalog_accepted","detail":"{\"received\":3,\"valid\":2,\"markers\":4,\"refused\":[{\"index\":1,\"reason\":\"unknown_plugin\"}],\"stored\":true,\"inserted\":1,\"updated\":0,\"unchanged\":1}"},"context_sequence":0})"));
+    outcome.lines.push_back(protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"response_end","line_id":"l:end","request_id":"l","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"status":"complete"},"context_sequence":0})"));
+    const auto stored=client::location_catalog_answer(outcome);
+    if(!stored.accepted || !stored.stored || stored.received!=3 || stored.valid!=2 || stored.refused!=1)
+        throw std::runtime_error{"stored catalog answer"};
+    client::LocationExport counted{"playthrough-001"};
+    if(!counted.begin("export-006",{form(1),form(2),form(3)})) throw std::runtime_error{"counted export start"};
+    auto three=counted.next_batch(reader);counted.answered(stored);
+    if(!three || counted.progress().running || counted.progress().accepted!=2 || counted.progress().refused!=1 ||
+       counted.progress().server_not_storing) throw std::runtime_error{"stored answer counts"};
+
+    // location_sync, as the shared fixtures carry it: a verdict beside the grant, its reason present exactly when needed.
+    const auto read=[&](const std::string& name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const auto status_of=[&](const std::string& name){
+        std::istringstream in{read(name)};std::string raw;std::getline(in,raw);std::getline(in,raw);
+        return std::get<protocol_native::Status>(protocol_native::decode_line(raw).payload);
+    };
+    const auto needed=status_of("valid/response-init-location-sync.ndjson");
+    if(!needed.location_catalog || !needed.location_sync || !needed.location_sync->needs_sync ||
+       needed.location_sync->reason!=protocol_native::LocationSyncReason::load_order_changed) throw std::runtime_error{"location_sync needed"};
+    const auto synced=status_of("valid/response-init-location-synced.ndjson");
+    if(!synced.location_sync || synced.location_sync->needs_sync || synced.location_sync->reason!=protocol_native::LocationSyncReason::none)
+        throw std::runtime_error{"location_sync synced"};
+    for(const auto* name:{"invalid/response-init-location-sync-no-reason.ndjson","invalid/response-init-location-sync-stale-reason.ndjson",
+                          "invalid/response-init-location-sync-unknown-reason.ndjson","invalid/response-init-location-sync-extra-key.ndjson",
+                          "invalid/response-init-location-sync-without-catalog.ndjson"}){
+        bool malformed=false;
+        try{(void)status_of(name);}catch(const std::exception&){malformed=true;}
+        if(!malformed) throw std::runtime_error{std::string{"malformed location_sync accepted: "}+name};
+    }
 }
 
 // Condition wire shape, bounds and the capability gate, without an engine.

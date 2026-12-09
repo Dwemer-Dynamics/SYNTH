@@ -11,7 +11,7 @@ scene actors. It did not install a general wait package. That implementation is 
 
 ## Owned gameplay content
 
-`scripts/build_gameplay.py` deterministically authors ordinary (not ESL) `SYNTH.esp`:
+`plugin/build_gameplay.py` deterministically authors ordinary (not ESL) `SYNTH.esp`:
 
 - One original PACK, local ID `000800`, editor ID `SYNTH_WaitHere`.
 - Only master: `Fallout4.esm`; template reference `00002CB1` (`Sandbox`), template version 7.

@@ -71,7 +71,7 @@ not checked in game, and Pip-Boy inventory reads are not captured. See [READING-
 
 ## NPC biography and SPECIAL candidate
 
-Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../protocol/v2/README.md).
+Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../protocol/v2/README.md).
 
 ## Optional post-combat companion comments
 
@@ -387,12 +387,12 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 | Paired server | `RANGROO/Synthserver` `codex/chim-queue-parity` at `bcb0c06` |
 | Plugin version | `0.1.0` (`xmake.lua`, `vcpkg.json`, `src/adapters/adapter_descriptor.hpp`). This cleanup does not change it. |
 | Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. `protocol/` is mirrored byte-for-byte with Synthserver. |
-| Default endpoint | `http://127.0.0.1:8087/Synthserver/` (`config/SYNTH.ini` `[Server] BaseUrl`) |
+| Default endpoint | `http://127.0.0.1:8087/Synthserver/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
 
 The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.
 Start all work from `unstable` and target every topic PR at `unstable`. Promotions are only
 same-repository `unstable` -> `dev` and `dev` -> `synth`; `synth` is the main/release branch and
-`alpha` is a legacy lane. See [BRANCHES.md](../BRANCHES.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).
+`alpha` is a legacy lane. See [BRANCHES.md](../../BRANCHES.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md).
 The public client source comes from private cleanup `618e924`; the paired server comes from
 `c12fb1b`. Older hashes and branch names below identify historical development checkpoints.
 
@@ -433,7 +433,7 @@ The [documentation index](README.md) maps each component to its notes, source an
   typed actions.
 - `src/adapters`, `src/flat` and `src/vr` hold the runtime adapters. All `RE::`/`REL::`/F4SE access
   stays behind `IFalloutRuntime` and runs on the game thread.
-- `scripts/papyrus/` holds the original Papyrus sources. `scripts/build_gameplay.py` generates
+- `papyrus/Source/` holds the original Papyrus sources. `plugin/build_gameplay.py` generates
   `SYNTH.esp` deterministically. `packaging/` and `tools/audit_release_tree.py` hold the release
   layout and its audit.
 - `protocol/` holds the versioned JSON schemas and fixtures shared with Synthserver.
@@ -497,7 +497,7 @@ priority. See the paired server's native rechat ownership document for profile,
 listener and completed-parent proof. Close capture does not establish NPC-to-NPC
 line of sight or every vanilla speech state. Flat and VR gameplay remain open.
 
-See [README](../README.md#build-and-test) for the commands. Points to know:
+See [README](../../README.md#build-and-test) for the commands. Points to know:
 
 - Prepared Stop/save ancestry correction: a replacement session in the same
   loaded world inherits the latest acknowledged context. Each existing session

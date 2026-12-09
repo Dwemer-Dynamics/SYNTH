@@ -12,6 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "plugin"))
 
 from audit_release_tree import LANES, AuditError, audit_path  # noqa: E402
 from package_release import stage_release, write_zip  # noqa: E402
@@ -205,7 +206,7 @@ class ReleaseAuditTests(unittest.TestCase):
             audit_path(archive, "flat")
 
     def test_safe_sample_has_no_secret_and_is_loopback_only(self) -> None:
-        sample = (ROOT / "config/SYNTH.ini").read_text(encoding="utf-8").casefold()
+        sample = (ROOT / "Data/F4SE/Plugins/SYNTH.ini").read_text(encoding="utf-8").casefold()
         self.assertIn("baseurl=http://127.0.0.1:", sample)
         self.assertIn("allowremote=false", sample)
         for word in ("apikey=", "api_key=", "password=", "token="):

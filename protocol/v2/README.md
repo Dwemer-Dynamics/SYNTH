@@ -48,7 +48,8 @@ client never connects. An older client never lists the capability and so never r
 The client connects a WebSocket to the host of its configured server URL on `N` and treats every frame as a hint
 (`schema/notify-hint.schema.json`). A frame is `{"schema":"synth.notify.hint.v1","type":"welcome"}` once after the
 handshake, or `{"type":"wake","topic":"speech"}` when stored speech state changed and the client's wait for ready
-speech should look again at once. Hints carry no message content, identifiers or secrets and grant nothing; an
+speech should look again at once, or `{"type":"wake","topic":"location_catalog.sync_requested"}` when the server's location
+catalog needs a fresh export (see "Location catalog export"). Hints carry no message content, identifiers or secrets and grant nothing; an
 unknown, malformed or oversized frame is ignored. The channel is one-way (server to client); a client sends nothing.
 The client reconnects with a growing delay and never depends on the channel: a missed hint costs at most the normal
 poll interval.
@@ -123,8 +124,10 @@ carries `location_catalog: true` only when the init listed it and the server sto
 `keywords`, `markers` and optionally `editor_id`, `parent_ref`, `cleared`, `discovered`; every form is plugin-local
 (`origin_plugin`, `local_form_id` as six uppercase hex digits, never a runtime form). An exterior marker carries its
 `worldspace`; an interior marker has none. The server answers with status `location_catalog_accepted` and a JSON `detail`
-of counts and per-record refusals, or refuses the whole request on a shape violation. Until storage exists nothing is stored
-(`stored: false`). Design: `docs/LOCATION-CATALOG.md`.
+of counts and per-record refusals, or refuses the whole request on a shape violation. The server stores the catalog
+(`stored: true`, with `inserted`, `updated` and `unchanged`); a replayed batch is all `unchanged`. The init status that grants
+the catalog also carries `location_sync: {"needs_sync", "reason"}` (`empty`, `never_exported`, `load_order_changed`, or `null`
+when no sync is needed); the client exports when told to and never polls. Design: `docs/LOCATION-CATALOG.md` in Synthserver and `docs/design/LOCATION-CATALOG.md` in SYNTH.
 
 ## Explicit Everyone audience (2026-11-13)
 
@@ -612,7 +615,7 @@ No instruction/text/capture_id is accepted. The server independently verifies tr
 objective change, active visible speaker and earliest admission per current journal.
 Explicit init_quest_reactions_accepted also acknowledges requested quest events/tracking;
 older ACKs never enable reactions. Existing RPG policy/chance/cooldown remain authoritative.
-See ../../docs/QUEST-REACTIONS.md for eligibility and acceptance boundaries.
+See `docs/QUEST-REACTIONS.md` in Synthserver and `docs/design/QUEST-REACTIONS.md` in SYNTH for eligibility and acceptance boundaries.
 
 The event and streamed-response envelopes use v2. Context has a dedicated v2 payload
 schema for the optional saved observation anchor. Other payloads, identities, actions,
