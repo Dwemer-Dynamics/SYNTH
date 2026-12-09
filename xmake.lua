@@ -54,14 +54,19 @@ end
 -- Wire golden-byte gate (R01): every v2 fixture through the production encoders and decoders.
 table.insert(test_suites, {name = "wire-golden", source = "tests/wire_golden/wire_golden_tests.cpp"})
 
+-- Engine-free feature sources (CHIM 4 layout), compiled into every target until R21 adds a static library.
+local feature_sources = "src/features/**.cpp"
+
 for _, suite in ipairs(test_suites) do
     target("synth-" .. suite.name .. "-tests")
         set_kind("binary")
         set_default(true)
         add_files(suite.source)
+        add_files(feature_sources)
         add_includedirs("src")
         if is_plat("windows") then
-            add_cxxflags("/permissive-", "/EHsc")
+            -- The session-level suites exceed the standard COFF section limit, as SYNTHVR does.
+            add_cxxflags("/permissive-", "/EHsc", "/bigobj")
         end
         on_run(function(target)
             if suite.name == "protocol-native" or suite.name == "wire-golden" then
@@ -78,6 +83,7 @@ if is_plat("windows") then
         set_kind("binary")
         set_default(true)
         add_files("tests/audio/native_playback_tests.cpp")
+        add_files(feature_sources)
         add_includedirs("tests/audio/fake_windows", "src")
         add_cxxflags("/permissive-", "/EHsc")
     target_end()
@@ -105,6 +111,8 @@ if has_config("build_flat") then
         set_arch("x64")
         add_files("src/flat/plugin_entry.cpp")
         add_files("src/adapters/native_fault_recorder.cpp")
+        add_files(feature_sources)
+        add_files("src/fallout/flat/*.cpp")
         add_headerfiles("src/adapters/**.hpp")
         add_headerfiles("src/ui/**.hpp")
         add_includedirs("src")

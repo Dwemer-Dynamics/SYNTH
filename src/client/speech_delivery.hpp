@@ -99,6 +99,8 @@ public:
     [[nodiscard]] bool captions_idle() { return captions_.idle(); }
     [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept { return playback_.active_frame(); }
     void set_paused(bool paused) noexcept { playback_.set_paused(paused); }
+    // Scales every SYNTH voice line (1 = full volume) for the open mic barge-in duck.
+    void set_duck(float factor) noexcept { playback_.set_duck(factor); }
 
     // Copied presentation ownership for the host's native capture, which runs outside the session.
     [[nodiscard]] presentation::DialogueCaptions::Caption presentation_capture_candidate(
@@ -525,12 +527,15 @@ private:
             captions_.enqueue(caption);
             return;
         }
+        auto facing = bind_speech_facing(line, dialogue, *snapshot, cancellation);
+        // The flat adapter may also silence the addressed NPC's vanilla voice ([Audio] MuteListenerVoice).
+        if (speech_owner && facing && facing->listener.form_id != 0x14) speech_owner->listener = facing->listener;
         if (!playback_.enqueue(audio::NativeClip{line.generation, line.request_id, line.turn_id,
                                                  dialogue.speech->utterance_id, std::move(speaker_id),
                                                  std::move(shared), volume, pan,
                                                  audio_.pre_clip_ms,
                                                  audio_.post_clip_ms, cancellation,
-                                                 bind_speech_facing(line, dialogue, *snapshot, cancellation),
+                                                 std::move(facing),
                                                  caption, {}, std::move(speech_owner), std::move(spatial_settings)})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }

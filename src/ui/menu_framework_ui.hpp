@@ -89,6 +89,7 @@
 #include <vector>
 
 #if SYNTH_HAS_MENU_FRAMEWORK
+#include "input/native_microphone.hpp"
 #include "ui/settings_store.hpp"
 
 // The consumer header declares an input-event callback over `RE::InputEvent`,
@@ -604,6 +605,44 @@ inline void draw_keybind(const Setting& setting, double authoritative) {
 #endif
 }
 
+// Connected recording devices, read when the picker opens and kept for showing the saved device's name.
+inline std::vector<input::MicrophoneDevice> microphone_choices;
+inline bool microphone_choices_fresh{};
+
+// Microphone picker: Windows Default plus every connected recording device. The saved value is the
+// device's Windows endpoint ID; a saved device that is not connected stays selected and is named so.
+inline void draw_microphone(const Setting& setting, const config::Config& configuration) {
+    const auto& saved = configuration.audio.microphone_device;
+    std::string shown = saved.empty() ? "Windows Default" : "Saved microphone (not connected)";
+    for (const auto& device : microphone_choices) {
+        if (!saved.empty() && device.id == saved) shown = device.name.empty() ? device.id : device.name;
+    }
+    const auto choose = [&setting, &saved](const std::string& id) {
+        if (id == saved) return;
+        std::scoped_lock lock{edit_mutex};
+        if (write_setting(setting.section, setting.key, id)) last_write_error.clear();
+        else last_write_error = "SYNTH could not write " + edit_key(setting) + " to SYNTH_custom.ini";
+    };
+    const auto identifier = widget_id(setting);
+    if (ImGuiMCP::BeginCombo(identifier.c_str(), shown.c_str())) {
+        // Read the device list once per opening, never every frame.
+        if (!microphone_choices_fresh) {
+            microphone_choices = input::NativeMicrophone::devices();
+            microphone_choices_fresh = true;
+        }
+        if (ImGuiMCP::Selectable("Windows Default", saved.empty())) choose({});
+        for (const auto& device : microphone_choices) {
+            const auto label = (device.name.empty() ? device.id : device.name) +
+                (device.is_default ? " (Windows default)" : "") + "##" + device.id;
+            if (ImGuiMCP::Selectable(label.c_str(), device.id == saved)) choose(device.id);
+        }
+        ImGuiMCP::EndCombo();
+    } else {
+        microphone_choices_fresh = false;
+    }
+    describe(setting);
+}
+
 inline void draw_setting(const Setting& setting, const config::Config& configuration) {
     switch (setting.kind) {
     case SettingKind::section:
@@ -620,6 +659,10 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
         break;
     }
 
+    if (setting.kind == SettingKind::microphone) {
+        draw_microphone(setting, configuration);
+        return;
+    }
     const auto authoritative = current_value(configuration, setting);
     if (setting.kind == SettingKind::keybind) {
         draw_keybind(setting, authoritative);
