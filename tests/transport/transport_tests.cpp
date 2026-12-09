@@ -384,6 +384,12 @@ void test_notify_hint_parsing() {
     CHECK(!parse_notify_hint(R"({"schema":"synth.notify.hint.v1","type":"wake"})"));
     CHECK(!parse_notify_hint(R"({"schema":"synth.notify.hint.v1","type":"welcome","topic":"speech"})"));
     CHECK(!parse_notify_hint(R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"dialogue"})"));
+    // The catalog sync hint is a wake of its own topic; speech wakes keep theirs, and a near miss is ignored.
+    const auto sync = parse_notify_frame(R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"location_catalog.sync_requested"})");
+    CHECK(sync && sync->kind == HintKind::wake && sync->topic == WakeTopic::location_catalog_sync);
+    CHECK(parse_notify_frame(wake_frame) && parse_notify_frame(wake_frame)->topic == WakeTopic::speech);
+    CHECK(!parse_notify_hint(R"({"schema":"synth.notify.hint.v1","type":"wake","topic":"location_catalog"})"));
+    CHECK(!parse_notify_hint(R"({"schema":"synth.notify.hint.v1","type":"message_available","topic":"location_catalog.sync_requested","message_id":3})"));
     CHECK(!parse_notify_hint(R"({"schema":"synth.notify.hint.v2","type":"wake","topic":"speech"})"));
     CHECK(!parse_notify_hint(R"({"type":"wake","topic":"speech"})"));
     CHECK(!parse_notify_hint(R"(["wake"])"));

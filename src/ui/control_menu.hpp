@@ -107,6 +107,7 @@ enum class ControlAction : unsigned char {
     open_dashboard,    // value: empty
     diary_target,      // value: target display name; game thread retains exact identity
     audience,          // value: an `audiences` catalog value
+    send_locations,    // value: empty; starts the location catalog export, or stops the running one
 };
 
 // One selection, handed over exactly once.
@@ -158,6 +159,8 @@ public:
         std::optional<ControlAction> pending_action;  // unconfirmed one-shot
         std::string audience;          // acknowledged audience
         std::string pending_audience;  // empty unless an audience change is unconfirmed
+        std::string locations;         // location export progress, empty before the first export
+        bool locations_running{};
     };
 
     // Game thread: ask for the menu. Refused while a draft is still up or a
@@ -230,10 +233,20 @@ public:
         clear_pending_locked();
     }
 
+    // Game thread: the location export's progress line. Separate from the status line, so it never clears a pending
+    // echo, and it stays while the menu is closed so the next open shows where the export is.
+    void publish_locations(std::string line, bool running) {
+        auto text = clamp(std::move(line), status_limit);
+        std::scoped_lock lock{mutex_};
+        locations_ = std::move(text);
+        locations_running_ = running;
+    }
+
     // Render thread: everything the menu draws, in one copy.
     [[nodiscard]] View status() const {
         std::scoped_lock lock{mutex_};
-        return View{mode_, model_, status_, pending_mode_, pending_model_, pending_action_, audience_, pending_audience_};
+        return View{mode_, model_, status_, pending_mode_, pending_model_, pending_action_, audience_, pending_audience_,
+                    locations_, locations_running_};
     }
 
     // Render thread: the player closed the menu. A renderer holding an obsolete
@@ -267,6 +280,8 @@ public:
         model_.clear();
         audience_.clear();
         status_.clear();
+        locations_.clear();
+        locations_running_ = false;
         clear_pending_locked();
         ++revision_;
         open_.store(false, std::memory_order_relaxed);
@@ -321,6 +336,8 @@ private:
     std::string pending_model_;
     std::string audience_;
     std::string pending_audience_;
+    std::string locations_;
+    bool locations_running_{};
     std::optional<ControlAction> pending_action_;
     std::uint64_t revision_{};
     bool open_pending_{};
@@ -395,6 +412,7 @@ inline bool open_control_menu(std::uint64_t generation, std::string target_name,
     case ControlAction::release_wait: return "Asking this NPC to stop waiting...";
     case ControlAction::diary_target: return "Requesting this NPC\'s diary...";
     case ControlAction::open_dashboard: return "Opening the server dashboard...";
+    case ControlAction::send_locations: return "Asking SYNTH to send locations...";
     default: return "Applying...";
     }
 }
@@ -536,6 +554,12 @@ inline void __stdcall render_control_menu() {
             // Explicit, and kept apart from every in-game control: this is the
             // one row that asks for something outside the game. The game thread
             // owns whether and how the dashboard is opened.
+            // The location catalog export: one row that starts it, or stops it while it runs, with its progress below.
+            const auto* locations_row = view.locations_running ? "Stop Sending Locations##SYNTH.Control.Locations"
+                                                               : "Send Locations##SYNTH.Control.Locations";
+            if (control_row(locations_row, false)) control_submit(ControlAction::send_locations, {});
+            if (!view.locations.empty()) ImGuiMCP::TextWrapped("%s", view.locations.c_str());
+
             if (control_row("Open Server Dashboard##SYNTH.Control.Dashboard", false)) {
                 control_submit(ControlAction::open_dashboard, {});
             }
@@ -746,6 +770,11 @@ public:
     // whether the selection was applied or refused.
     static void publish_status(std::string mode, std::string model, std::string status, std::string audience = {}) {
         detail::control_menu.publish_status(std::move(mode), std::move(model), std::move(status), std::move(audience));
+    }
+
+    // Game thread: the location export's progress line, kept apart from the status line.
+    static void publish_locations(std::string line, bool running) {
+        detail::control_menu.publish_locations(std::move(line), running);
     }
 
     // Game thread: drop the menu and everything queued for a session that is

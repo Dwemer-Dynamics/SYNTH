@@ -158,6 +158,36 @@ public:
         return notifications_;
     }
 
+    // Scripted location catalog: flat only, like the real adapters. An empty list keeps the export unavailable.
+    void set_catalog_locations(std::vector<core::CatalogLocation> locations) {
+        std::scoped_lock lock{state_mutex_};
+        catalog_ = std::move(locations);
+    }
+    [[nodiscard]] bool location_catalog_available() const noexcept override {
+        std::scoped_lock lock{state_mutex_};
+        return variant_ == core::RuntimeVariant::flat && !catalog_.empty();
+    }
+    [[nodiscard]] std::vector<core::PluginForm> list_catalog_locations() override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        std::vector<core::PluginForm> forms;
+        if (variant_ != core::RuntimeVariant::flat) return forms;
+        for (const auto& location : catalog_) forms.push_back(location.ref);
+        return forms;
+    }
+    [[nodiscard]] std::optional<core::CatalogLocation> read_catalog_location(const core::PluginForm& form) override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        ++catalog_reads_;
+        if (variant_ != core::RuntimeVariant::flat) return std::nullopt;
+        for (const auto& location : catalog_) if (location.ref.same_form(form)) return location;
+        return std::nullopt;
+    }
+    [[nodiscard]] std::size_t catalog_reads() const {
+        std::scoped_lock lock{state_mutex_};
+        return catalog_reads_;
+    }
+
 private:
     static core::WorldPose origin_pose() {
         return core::WorldPose{
@@ -181,6 +211,8 @@ private:
     std::optional<RuntimeConversationActorRequest> conversation_actor_;
     RuntimeConversationActorStatus conversation_actor_status_{RuntimeConversationActorStatus::unavailable};
     std::vector<std::string> notifications_;
+    std::vector<core::CatalogLocation> catalog_;
+    std::size_t catalog_reads_{};
 };
 
 }  // namespace synth::runtime

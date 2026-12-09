@@ -19,7 +19,8 @@ client never connects. An older client never lists the capability and so never r
 The client connects a WebSocket to the host of its configured server URL on `N` and treats every frame as a hint
 (`schema/notify-hint.schema.json`). A frame is `{"schema":"synth.notify.hint.v1","type":"welcome"}` once after the
 handshake, or `{"type":"wake","topic":"speech"}` when stored speech state changed and the client's wait for ready
-speech should look again at once. Hints carry no message content, identifiers or secrets and grant nothing; an
+speech should look again at once, or `{"type":"wake","topic":"location_catalog.sync_requested"}` when the server's location
+catalog needs a fresh export (see "Location catalog export"). Hints carry no message content, identifiers or secrets and grant nothing; an
 unknown, malformed or oversized frame is ignored. The channel is one-way (server to client); a client sends nothing.
 The client reconnects with a growing delay and never depends on the channel: a missed hint costs at most the normal
 poll interval.
@@ -94,8 +95,10 @@ carries `location_catalog: true` only when the init listed it and the server sto
 `keywords`, `markers` and optionally `editor_id`, `parent_ref`, `cleared`, `discovered`; every form is plugin-local
 (`origin_plugin`, `local_form_id` as six uppercase hex digits, never a runtime form). An exterior marker carries its
 `worldspace`; an interior marker has none. The server answers with status `location_catalog_accepted` and a JSON `detail`
-of counts and per-record refusals, or refuses the whole request on a shape violation. Until storage exists nothing is stored
-(`stored: false`). Design: `docs/LOCATION-CATALOG.md`.
+of counts and per-record refusals, or refuses the whole request on a shape violation. The server stores the catalog
+(`stored: true`, with `inserted`, `updated` and `unchanged`); a replayed batch is all `unchanged`. The init status that grants
+the catalog also carries `location_sync: {"needs_sync", "reason"}` (`empty`, `never_exported`, `load_order_changed`, or `null`
+when no sync is needed); the client exports when told to and never polls. Design: `docs/LOCATION-CATALOG.md`.
 
 ## Explicit Everyone audience (2026-11-13)
 

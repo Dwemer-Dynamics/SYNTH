@@ -283,6 +283,11 @@ public:
     [[nodiscard]] bool location_catalog_ready() const noexcept {
         return location_catalog_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+
+    // Game thread: the reason the last init gave for exporting the catalog again, taken once; none when it needs nothing.
+    [[nodiscard]] protocol_native::LocationSyncReason take_location_sync_request() noexcept {
+        return static_cast<protocol_native::LocationSyncReason>(location_sync_request_.exchange(0, std::memory_order_acq_rel));
+    }
     [[nodiscard]] bool action_inventory_ready() const noexcept {
         return action_inventory_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -405,6 +410,7 @@ public:
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
             location_ancestry_negotiated_.store(false, std::memory_order_release);
             location_catalog_negotiated_.store(false, std::memory_order_release);
+            location_sync_request_.store(0, std::memory_order_release);
             observed_dialogue_negotiated_.store(false, std::memory_order_release);
             trade_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
@@ -507,9 +513,14 @@ public:
                 status->code.ends_with("_accepted") && status->location_ancestry &&
                 std::ranges::find(options_.capabilities,"context.location_ancestry")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.location_identity")!=options_.capabilities.end(),std::memory_order_release);
-            location_catalog_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+            const bool catalog_granted = supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_catalog &&
-                std::ranges::find(options_.capabilities,"world.location_catalog")!=options_.capabilities.end(),std::memory_order_release);
+                std::ranges::find(options_.capabilities,"world.location_catalog")!=options_.capabilities.end();
+            location_catalog_negotiated_.store(catalog_granted,std::memory_order_release);
+            // The server's verdict on its stored catalog. The session reads it once, on the game thread, and may export;
+            // a later init replaces it, and no verdict (or no grant) clears an earlier one.
+            location_sync_request_.store(catalog_granted && status->location_sync && status->location_sync->needs_sync
+                ? static_cast<std::uint8_t>(status->location_sync->reason) : std::uint8_t{0}, std::memory_order_release);
             rechat_scene_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->rechat_scene && uses_rechat_scene_contract(),
                 std::memory_order_release);
@@ -1687,6 +1698,7 @@ private:
     std::atomic_bool enemy_awareness_negotiated_{};
     std::atomic_bool location_ancestry_negotiated_{};
     std::atomic_bool location_catalog_negotiated_{};
+    std::atomic<std::uint8_t> location_sync_request_{};
     std::mutex save_created_mutex_;
     std::atomic_bool observed_dialogue_negotiated_{};
     std::atomic_bool trade_negotiated_{};

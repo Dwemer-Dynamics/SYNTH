@@ -21,7 +21,8 @@
     },
     "topic": {
       "enum": [
-        "speech"
+        "speech",
+        "location_catalog.sync_requested"
       ]
     },
     "message_id": {
