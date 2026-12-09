@@ -94,7 +94,7 @@ Limits of the companion scenario:
 - Nothing is executed in a game. The actor state and the scene that `prepare_wait_action` validates
   are synthetic. The executor outcome is simulated and is reported honestly as `unavailable`, with
   a `SIMULATED` detail. `verified_wait_result` is not exercised, and no physical Wait is claimed.
-  Flat and VR in-game evidence remain open in `docs/ALPHA-ACCEPTANCE.md`.
+  Flat and VR in-game evidence remain open in `docs/design/ALPHA-ACCEPTANCE.md`.
 - `ActionExecution`, `ActivationTriggers`, `DialogueRequests` and `ContextPublication` need Windows
   headers, so the driver calls the engine-free `SynthClient` APIs in their order instead. It
   doesn't route lines, apply hold suspension, or prove the game-thread dispatch.

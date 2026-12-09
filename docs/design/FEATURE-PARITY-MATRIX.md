@@ -1655,7 +1655,7 @@ sink mapping is established (6 type/slot checks,13 instruction checks,10371 mapp
 vtables scanned). Quest stage/start-stop scalar events are the next implementation
 boundary; actor-pointer events require separate safe identity work. Ordered event
 transport, player-visible eligibility, save-frontier history and permission-gated
-reactions remain incomplete. See SYNTH docs/FLAT-SEMANTIC-EVENT-AUDIT.md.
+reactions remain incomplete. See SYNTH docs/design/FLAT-SEMANTIC-EVENT-AUDIT.md.
 Installed client d454b3e/server f26fcf1 unchanged, client hash/HTTP200 rechecked;
 no new hook, build, deployment or gameplay claim. Full goal remains active.
 
@@ -1857,7 +1857,7 @@ verified the installed DLL and unchanged custom INI; server unchanged, health 20
 Claude UI delegation failed without edits; Codex performed the bounded fallback.
 VR prompt presentation, PEX compilation, native/script runtime calls, flat visual/
 input/save-load behavior and full parity remain unproven. See the paired goal
-checkpoint and SYNTH docs/NATIVE-EVENT-API.md for exact limits.
+checkpoint and SYNTH docs/design/NATIVE-EVENT-API.md for exact limits.
 
 ## Value-only Papyrus native bridge (2026-09-05)
 
@@ -1884,7 +1884,7 @@ retain their turn's owner. Both DLL builds/all 17 suites, focused owner tests,
 Installed DLL hash and unchanged custom INI verified through synth-full-deploy;
 server code/runtime unchanged, health 200. Actual interruption timing, complete
 conversation lifetime, third-party/flat/VR acceptance and full API parity remain
-unproven. See the paired goal checkpoint and SYNTH docs/NATIVE-EVENT-API.md.
+unproven. See the paired goal checkpoint and SYNTH docs/design/NATIVE-EVENT-API.md.
 
 ## Exact API actors outside nearest discovery (2026-09-05)
 
@@ -1913,7 +1913,7 @@ ambiguity; not claimed passing. Client DLL hash and preserved INI verified throu
 the deployment skill; server runtime unchanged, health 200. Papyrus, OpenPrompt,
 followers, same-actor Ask preemption, crowded-scene exact targeting, SDK packaging
 and actual third-party/flat/VR gameplay acceptance remain open. See
-docs/NATIVE-EVENT-API.md in SYNTH and the paired goal checkpoint for the contract.
+docs/design/NATIVE-EVENT-API.md in SYNTH and the paired goal checkpoint for the contract.
 
 ## Faction extra-data traversal bound (2026-09-05)
 

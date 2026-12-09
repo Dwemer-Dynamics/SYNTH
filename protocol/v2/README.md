@@ -98,7 +98,7 @@ carries `location_catalog: true` only when the init listed it and the server sto
 of counts and per-record refusals, or refuses the whole request on a shape violation. The server stores the catalog
 (`stored: true`, with `inserted`, `updated` and `unchanged`); a replayed batch is all `unchanged`. The init status that grants
 the catalog also carries `location_sync: {"needs_sync", "reason"}` (`empty`, `never_exported`, `load_order_changed`, or `null`
-when no sync is needed); the client exports when told to and never polls. Design: `docs/LOCATION-CATALOG.md`.
+when no sync is needed); the client exports when told to and never polls. Design: `docs/LOCATION-CATALOG.md` in Synthserver and `docs/design/LOCATION-CATALOG.md` in SYNTH.
 
 ## Explicit Everyone audience (2026-11-13)
 
@@ -586,7 +586,7 @@ No instruction/text/capture_id is accepted. The server independently verifies tr
 objective change, active visible speaker and earliest admission per current journal.
 Explicit init_quest_reactions_accepted also acknowledges requested quest events/tracking;
 older ACKs never enable reactions. Existing RPG policy/chance/cooldown remain authoritative.
-See ../../docs/QUEST-REACTIONS.md for eligibility and acceptance boundaries.
+See `docs/QUEST-REACTIONS.md` in Synthserver and `docs/design/QUEST-REACTIONS.md` in SYNTH for eligibility and acceptance boundaries.
 
 The event and streamed-response envelopes use v2. Context has a dedicated v2 payload
 schema for the optional saved observation anchor. Other payloads, identities, actions,

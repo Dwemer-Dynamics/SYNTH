@@ -379,7 +379,7 @@ public:
         assert_game_thread();
         return {};
     }
-    // Location catalog export (docs/LOCATION-CATALOG.md). Only an adapter that can read the BGSLocation set says
+    // Location catalog export (docs/design/LOCATION-CATALOG.md). Only an adapter that can read the BGSLocation set says
     // true here; VR and every other adapter fail closed, list nothing and read nothing, and never advertise the export.
     [[nodiscard]] virtual bool location_catalog_available() const noexcept { return false; }
     // Game thread: the named, plugin-local locations the game has loaded, in load order. Runtime-created forms are left out.
