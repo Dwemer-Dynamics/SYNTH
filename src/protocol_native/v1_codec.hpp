@@ -281,6 +281,11 @@ inline std::string text(const json::Value& object, std::string_view key) {
     if (!value.is_string()) throw std::invalid_argument{"protocol field is not text"};
     return value.as_string();
 }
+inline bool boolean(const json::Value& object, std::string_view key) {
+    const auto& value = required(object, key);
+    if (!value.is_bool()) throw std::invalid_argument{"protocol field is not a boolean"};
+    return value.as_bool();
+}
 inline std::uint64_t integer(const json::Value& object, std::string_view key) {
     const auto& value = required(object, key);
     if (const auto* item = std::get_if<std::uint64_t>(&value.storage())) return *item;
@@ -605,18 +610,18 @@ inline Line decode_line(std::string_view wire) {
         if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
-            payload.find("rechat_scene") ? required(payload,"rechat_scene").as_bool() : false,
-            payload.find("combat_targets") ? required(payload,"combat_targets").as_bool() : false,
-            payload.find("ambient_npc") ? required(payload,"ambient_npc").as_bool() : false,
-            payload.find("combat_contacts") ? required(payload,"combat_contacts").as_bool() : false,
-            payload.find("enemy_awareness") ? required(payload,"enemy_awareness").as_bool() : false,
-            payload.find("social_tasks") ? required(payload,"social_tasks").as_bool() : false,
-            payload.find("native_turn") ? required(payload,"native_turn").as_bool() : false,
-            payload.find("actor_stats") ? required(payload,"actor_stats").as_bool() : false,
-            payload.find("companion_combat_comments") ? required(payload,"companion_combat_comments").as_bool() : false,
-            payload.find("location_ancestry") ? required(payload,"location_ancestry").as_bool() : false,
-            payload.find("private_narrator") ? required(payload,"private_narrator").as_bool() : false,
-            payload.find("observed_dialogue") ? required(payload,"observed_dialogue").as_bool() : false};
+            payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
+            payload.find("combat_targets") ? boolean(payload, "combat_targets") : false,
+            payload.find("ambient_npc") ? boolean(payload, "ambient_npc") : false,
+            payload.find("combat_contacts") ? boolean(payload, "combat_contacts") : false,
+            payload.find("enemy_awareness") ? boolean(payload, "enemy_awareness") : false,
+            payload.find("social_tasks") ? boolean(payload, "social_tasks") : false,
+            payload.find("native_turn") ? boolean(payload, "native_turn") : false,
+            payload.find("actor_stats") ? boolean(payload, "actor_stats") : false,
+            payload.find("companion_combat_comments") ? boolean(payload, "companion_combat_comments") : false,
+            payload.find("location_ancestry") ? boolean(payload, "location_ancestry") : false,
+            payload.find("private_narrator") ? boolean(payload, "private_narrator") : false,
+            payload.find("observed_dialogue") ? boolean(payload, "observed_dialogue") : false};
         if (const auto* audience = payload.find("control_audience")) {
             closed_object(*audience, {"intent", "reset_epoch"});
             const auto intent = text(*audience, "intent");
@@ -626,24 +631,24 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).control_audience = ControlAudience{intent == "everyone", epoch};
         }
         if (payload.find("delivery_receipts"))
-            std::get<Status>(line.payload).delivery_receipts = required(payload, "delivery_receipts").as_bool();
+            std::get<Status>(line.payload).delivery_receipts = boolean(payload, "delivery_receipts");
         if (payload.find("conversation"))
-            std::get<Status>(line.payload).conversation = required(payload, "conversation").as_bool();
+            std::get<Status>(line.payload).conversation = boolean(payload, "conversation");
         if (payload.find("narrator_object"))
-            std::get<Status>(line.payload).narrator_object = required(payload, "narrator_object").as_bool();
+            std::get<Status>(line.payload).narrator_object = boolean(payload, "narrator_object");
         if (payload.find("actor_condition"))
-            std::get<Status>(line.payload).actor_condition = required(payload, "actor_condition").as_bool();
+            std::get<Status>(line.payload).actor_condition = boolean(payload, "actor_condition");
         if (payload.find("trade_confirmation"))
-            std::get<Status>(line.payload).trade_confirmation = required(payload, "trade_confirmation").as_bool();
+            std::get<Status>(line.payload).trade_confirmation = boolean(payload, "trade_confirmation");
         if (payload.find("reading_events"))
-            std::get<Status>(line.payload).reading_events = required(payload, "reading_events").as_bool();
+            std::get<Status>(line.payload).reading_events = boolean(payload, "reading_events");
         if (payload.find("location_catalog"))
-            std::get<Status>(line.payload).location_catalog = required(payload, "location_catalog").as_bool();
+            std::get<Status>(line.payload).location_catalog = boolean(payload, "location_catalog");
         if (payload.find("runtime_actors"))
-            std::get<Status>(line.payload).runtime_actors = required(payload, "runtime_actors").as_bool();
+            std::get<Status>(line.payload).runtime_actors = boolean(payload, "runtime_actors");
         if (const auto* sync = payload.find("location_sync")) {
             closed_object(*sync, {"needs_sync", "reason"});
-            const auto needs = required(*sync, "needs_sync").as_bool();
+            const auto needs = boolean(*sync, "needs_sync");
             const auto& reason = required(*sync, "reason");
             LocationSync parsed{needs, LocationSyncReason::none};
             if (reason.is_null()) {
