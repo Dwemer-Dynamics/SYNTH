@@ -207,8 +207,12 @@ struct Dialogue {
 };
 // Acknowledged session audience (dialogue.everyone): carried by the negotiated init acknowledgement and control_state.
 struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
+// The server's verdict on the stored location catalog (location_sync, beside a granted location_catalog): whether the
+// game should export again and why. A reason is present exactly when an export is needed.
+enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
+struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::uint16_t notify_wake_port{}; std::string rpc_game_token; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -594,7 +598,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "notify_wake", "rpc_game"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? required(payload,"rechat_scene").as_bool() : false,
@@ -631,6 +635,25 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).reading_events = required(payload, "reading_events").as_bool();
         if (payload.find("location_catalog"))
             std::get<Status>(line.payload).location_catalog = required(payload, "location_catalog").as_bool();
+        if (const auto* sync = payload.find("location_sync")) {
+            closed_object(*sync, {"needs_sync", "reason"});
+            const auto needs = required(*sync, "needs_sync").as_bool();
+            const auto& reason = required(*sync, "reason");
+            LocationSync parsed{needs, LocationSyncReason::none};
+            if (reason.is_null()) {
+                if (needs) throw std::invalid_argument{"location_sync needs a reason"};
+            } else {
+                const auto& name = reason.as_string();
+                if (name == "empty") parsed.reason = LocationSyncReason::empty;
+                else if (name == "never_exported") parsed.reason = LocationSyncReason::never_exported;
+                else if (name == "load_order_changed") parsed.reason = LocationSyncReason::load_order_changed;
+                else throw std::invalid_argument{"invalid location_sync reason"};
+                if (!needs) throw std::invalid_argument{"location_sync reason without a needed sync"};
+            }
+            // Only beside the catalog grant: a verdict about a catalog the server does not store is malformed.
+            if (!std::get<Status>(line.payload).location_catalog) throw std::invalid_argument{"location_sync without location_catalog"};
+            std::get<Status>(line.payload).location_sync = parsed;
+        }
         if (const auto* wake = payload.find("notify_wake")) {
             closed_object(*wake, {"port"});
             const auto port = integer(*wake, "port");

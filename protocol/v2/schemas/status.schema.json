@@ -55,6 +55,52 @@
     "location_catalog": {
       "type": "boolean"
     },
+    "location_sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "needs_sync",
+        "reason"
+      ],
+      "properties": {
+        "needs_sync": {
+          "type": "boolean"
+        },
+        "reason": {
+          "enum": [
+            "empty",
+            "never_exported",
+            "load_order_changed",
+            null
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "needs_sync": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "reason": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
     "private_narrator": {
       "type": "boolean"
     },

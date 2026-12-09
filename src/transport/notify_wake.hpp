@@ -49,6 +49,13 @@ public:
         return changed_.wait_until(lock, deadline, [&] { return epoch_ != seen; });
     }
 
+    // The server asked for a location catalog export (wake topic location_catalog.sync_requested). Counted, not queued:
+    // the session compares the count with the one it last acted on, so a burst of hints asks for one export.
+    void request_location_sync() noexcept { location_sync_requests_.fetch_add(1, std::memory_order_acq_rel); }
+    [[nodiscard]] std::uint64_t location_sync_requests() const noexcept {
+        return location_sync_requests_.load(std::memory_order_acquire);
+    }
+
     void set_connected(bool value) noexcept { connected_.store(value, std::memory_order_release); }
     [[nodiscard]] bool connected() const noexcept { return connected_.load(std::memory_order_acquire); }
 
@@ -69,13 +76,17 @@ private:
     std::condition_variable changed_;
     std::uint64_t epoch_{};
     std::atomic_bool connected_{};
+    std::atomic<std::uint64_t> location_sync_requests_{};
 };
 
 enum class HintKind : unsigned char { welcome, wake, message_available };
+// What a wake hint is about: stored speech changed, or the server wants the location catalog exported again.
+enum class WakeTopic : unsigned char { speech, location_catalog_sync };
 
 struct Hint final {
     HintKind kind{HintKind::welcome};
     std::uint64_t message_id{}; // Only for message_available: the queued message to fetch.
+    WakeTopic topic{WakeTopic::speech}; // Only for wake.
 };
 
 // Strict reading of protocol/v2/schemas/notify-hint.schema.json; anything else is ignored by the caller.
@@ -98,8 +109,10 @@ struct Hint final {
             return Hint{HintKind::welcome, 0};
         }
         if (type->as_string() == "wake") {
-            if (members != 3 || message_id || !topic || !topic->is_string() || topic->as_string() != "speech") return std::nullopt;
-            return Hint{HintKind::wake, 0};
+            if (members != 3 || message_id || !topic || !topic->is_string()) return std::nullopt;
+            if (topic->as_string() == "speech") return Hint{HintKind::wake, 0, WakeTopic::speech};
+            if (topic->as_string() == "location_catalog.sync_requested") return Hint{HintKind::wake, 0, WakeTopic::location_catalog_sync};
+            return std::nullopt;
         }
         if (type->as_string() == "message_available") {
             if (members != 3 || topic || !message_id) return std::nullopt;
@@ -297,7 +310,8 @@ private:
                 const auto rpc = rpc_binding();
                 bool rpc_ready = false;
                 while (connection->receive(frame) == ReceiveResult::frame) {
-                    const auto hint = parse_notify_hint(frame);
+                    const auto parsed = parse_notify_frame(frame);
+                    const auto hint = parsed ? std::optional{parsed->kind} : std::nullopt;
                     if (!hint) {
                         // Not a hint: with game RPC bound it may be the hello_ack or a request; anything else is ignored.
                         if (rpc && welcomed && !handle_rpc_frame(*connection, *rpc, frame, rpc_ready)) break;
@@ -313,6 +327,9 @@ private:
                         }
                         // Anything that happened while the channel was down is found by one extra look.
                         signal_.notify();
+                    } else if (welcomed && *hint == HintKind::wake && parsed->topic == WakeTopic::location_catalog_sync) {
+                        // Not a speech change: speech waits stay as they are, and the session decides whether to export.
+                        signal_.request_location_sync();
                     } else if (welcomed) {
                         signal_.notify();
                     }

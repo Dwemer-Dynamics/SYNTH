@@ -21,6 +21,7 @@
 #include "client/quest_event_delivery.hpp"
 #include "client/observed_event_delivery.hpp"
 #include "client/diary_requests.hpp"
+#include "client/location_catalog_sync.hpp"
 #include "client/visual_capture.hpp"
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
@@ -83,7 +84,7 @@ public:
                   core::SaveContextStore::Binding save_binding = {}, bool rest_events_available = false,
                   bool quest_events_available = false, bool actor_events_available = false,
                   bool observed_dialogue_available = false, bool orders_available = false,
-                  bool reading_events_available = false)
+                  bool reading_events_available = false, bool location_catalog_available = false)
         : dispatcher_{dispatcher},
           configuration_{std::move(configuration)},
           transport_{configuration_.server.base_url,
@@ -98,7 +99,7 @@ public:
                       .capabilities = ContextPublication::capabilities(variant, rest_events_available, quest_events_available, actor_events_available,
                           configuration_.behavior.companion_combat_comments, observed_dialogue_available, orders_available,
                           trade::prompt().installed(),
-                          reading_events_available, false, configuration_.server.wake_channel, configuration_.server.game_rpc,
+                          reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
                           configuration_.server.message_queue),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
@@ -225,6 +226,7 @@ public:
         dialogue_.cancel_microphone();
         transport_.cancel_all();
         network_.shutdown(tasks::ShutdownMode::cancel_pending);
+        locations_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.join_jobs();
         control_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.halt_playback();
@@ -511,6 +513,24 @@ public:
                 });
         } catch (...) {}
     }
+
+    // Game thread, once per frame: starts, paces and finishes the location catalog export (LocationCatalogSync).
+    void pump_location_catalog(runtime::IFalloutRuntime& runtime, std::string_view playthrough_id) {
+        location_sync_.pump(runtime, playthrough_id, LocationCatalogSync::Clock::now());
+    }
+
+    // Game thread, with the snapshot about to be published: upserts a location the session enters for the first time.
+    void note_location_entry(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
+        if (snapshot && snapshot->generation() == cancellation_.token().generation()) location_sync_.note_entry(runtime, *snapshot);
+    }
+
+    // Game thread: the Control menu's Send Locations row; returns the line the menu shows.
+    [[nodiscard]] std::string request_location_export(const runtime::IFalloutRuntime& runtime) {
+        return location_sync_.request_manual(runtime);
+    }
+
+    [[nodiscard]] std::string location_export_status() const { return location_sync_.status(); }
+    [[nodiscard]] bool location_export_running() const noexcept { return location_sync_.running(); }
 
     [[nodiscard]] bool request_control(std::string setting = "status", std::string value = "") {
         return server_control_.request(std::move(setting), std::move(value));
@@ -1321,6 +1341,11 @@ private:
     std::atomic_bool composing_{};
     std::atomic_bool halting_{};
     std::atomic_size_t halt_requests_{};
+    // Location catalog export and first-entry upserts: one worker of its own, so a slow catalog batch never waits in
+    // front of, or behind, dialogue work. Joined by the destructor before the borrowed client is destroyed.
+    tasks::TaskLanes locations_{{tasks::LaneConfig{std::string{LocationCatalogSync::lane}, 4, 0, 1}}, 1};
+    LocationCatalogSync location_sync_{{client_, locations_, terminal_, cancellation_.token(),
+                                        [this](std::string message) { push_notification(std::move(message)); }}};
     ConversationHolds conversation_holds_;
     // Borrows configuration, client, network lane and the terminal flag; owns the confirmed control
     // selection and its pending revision. Its settings RPC captures it; ~PluginSession joins the

@@ -379,6 +379,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
                 p["playthrough_id"] != payload["playthrough_id"] or p["observed_game_time_ticks"] > after["game_time_ticks"]
                 or p["form_id"] == payload["player"]["form_id"] for p in participants):
             raise ValidationError(f"{path}: combat participant evidence is not bound to this encounter")
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and "location_sync" in payload:
+        # The catalog sync verdict only accompanies a granted catalog: a client never exports into a server that does not store.
+        if payload.get("location_catalog") is not True or not str(payload.get("code", "")).startswith("init_"):
+            raise ValidationError(f"{path}: location_sync requires an init acknowledgement that grants location_catalog")
     if payload_type == "context" and "quest_events" in payload:
         if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.quest_events" not in value.get("capabilities", []):
             raise ValidationError(f"{path}: native quest batch requires v2 flat capability")

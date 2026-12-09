@@ -14,6 +14,10 @@
 #pragma comment(lib, "winmm.lib")
 #endif
 #endif
+// After NOMINMAX: these reach <windows.h> through the client transports.
+#include "client/location_catalog_sync.hpp"
+#include "client/context_publication.hpp"
+#include "runtime/fake_fallout_runtime.hpp"
 
 #include <iostream>
 #include <array>
@@ -88,6 +92,8 @@ public:
     bool location_ancestry_support{};
     bool location_catalog_support{};
     bool location_catalog_stores{true};
+    // Beside a granted catalog: empty sends no location_sync, "none" a synced verdict, otherwise the reason to export.
+    std::string location_sync_reason;
     std::optional<synth::runtime::SocialTaskDescriptor> social_offer;
     bool inventory_support{};
     bool action_inventory_support{};
@@ -164,6 +170,9 @@ public:
             if(social_support)payload.emplace_back("social_tasks",true);
             if(location_ancestry_support)payload.emplace_back("location_ancestry",true);
             if(location_catalog_support)payload.emplace_back("location_catalog",true);
+            if(location_catalog_support && !location_sync_reason.empty())
+                payload.emplace_back("location_sync",protocol_native::object({{"needs_sync",location_sync_reason!="none"},
+                    {"reason",location_sync_reason=="none"?json::Value{}:json::Value{location_sync_reason}}}));
             if (rechat_scene_support) payload.emplace_back("rechat_scene",true);
             if (combat_targets_support) payload.emplace_back("combat_targets",true);
             if (combat_contacts_ack) payload.emplace_back("combat_contacts",*combat_contacts_ack);
@@ -190,7 +199,9 @@ public:
             const auto& locations = protocol_native::required(protocol_native::required(event, "payload"), "locations").as_array();
             body += line("status", json::Value{protocol_native::object({{"code", "location_catalog_accepted"},
                 {"detail", "{\"received\":" + std::to_string(locations.size()) + ",\"valid\":" + std::to_string(locations.size()) +
-                    ",\"markers\":0,\"refused\":[],\"stored\":" + std::string{location_catalog_stores ? "true" : "false"} + "}"}})});
+                    ",\"markers\":0,\"refused\":[],\"stored\":" + std::string{location_catalog_stores ? "true" : "false"} +
+                    (location_catalog_stores ? ",\"inserted\":" + std::to_string(locations.size()) + ",\"updated\":0,\"unchanged\":0" : std::string{}) +
+                    "}"}})});
         }
         if (protocol_native::text(event, "type") == "diary_request" && !diary_ack.empty())
             body += line("status", json::Value{protocol_native::object({{"code", diary_ack}})});
@@ -1822,6 +1833,122 @@ int main() {
                 bool refused=false;try{(void)catalog_client.send_location_catalog(request);}catch(const std::invalid_argument&){refused=true;}
                 CHECK(refused);
             }
+        }
+        {
+            // Automatic exports: the init verdict and the sync hint each start one run, never two at once, and a second
+            // automatic request inside the cooldown waits; a synced verdict, a VR runtime or a manual stop start nothing.
+            using synth::client::LocationCatalogSync;
+            const auto catalog=[]{
+                std::vector<synth::core::CatalogLocation> result;
+                for(std::uint32_t id=1;id<=60;++id){
+                    synth::core::CatalogLocation place;place.ref={"Fallout4.esm",0x3900+id};place.name="Place "+std::to_string(id);
+                    place.markers.push_back({synth::core::CatalogMarkerType::location_center,{"Fallout4.esm",0x0A1B10+id},std::nullopt,true,std::nullopt,{0.0,128.0,64.0},false});
+                    result.push_back(std::move(place));
+                }
+                return result;
+            }();
+            const auto catalog_posts=[](const BindingEchoTransport& wire){
+                std::size_t count=0;
+                for(const auto& sent:wire.requests) if(sent.body.find("\"type\":\"location_catalog\"")!=std::string::npos) ++count;
+                return count;
+            };
+            struct Rig {
+                BindingEchoTransport wire;
+                std::unique_ptr<SynthClient> client;
+                synth::core::CancellationSource cancellation{synth::core::RuntimeGeneration::initial()};
+                std::atomic_bool terminal{};
+                synth::tasks::TaskLanes lanes{{synth::tasks::LaneConfig{std::string{LocationCatalogSync::lane},4,0,1}},1};
+                std::vector<std::string> notes;
+                std::unique_ptr<LocationCatalogSync> sync;
+                Rig(std::string reason,std::string variant) {
+                    wire.location_catalog_support=true;wire.location_sync_reason=std::move(reason);
+                    client=std::make_unique<SynthClient>(wire,SessionOptions{.runtime_session_id="session:catalog-sync",.runtime_variant=variant,
+                        .client_version="test",.runtime_version="1.11.240",.capabilities={"world.location_catalog"},.protocol_version=2});
+                    CHECK(client->initialize(1,false).status==RequestStatus::complete);
+                    sync=std::make_unique<LocationCatalogSync>(LocationCatalogSync::Dependencies{*client,lanes,terminal,cancellation.token(),
+                        [this](std::string note){notes.push_back(std::move(note));}});
+                }
+                ~Rig(){lanes.shutdown(synth::tasks::ShutdownMode::cancel_pending);}
+                // Pumps until the export is idle again (the run, if any, has finished), at most two seconds.
+                void settle(synth::runtime::IFalloutRuntime& runtime,LocationCatalogSync::Clock::time_point now){
+                    sync->pump(runtime,"save:one",now);
+                    for(int tick=0;tick<400 && sync->running();++tick){
+                        std::this_thread::sleep_for(std::chrono::milliseconds{5});
+                        sync->pump(runtime,"save:one",now);
+                    }
+                    CHECK(!sync->running());
+                }
+            };
+            const auto t0=LocationCatalogSync::Clock::now();
+            synth::runtime::FakeFalloutRuntime flat{synth::core::RuntimeVariant::flat};flat.set_catalog_locations(catalog);
+            {
+                Rig rig{"load_order_changed","flat"};
+                CHECK(rig.client->location_catalog_ready());
+                rig.settle(flat,t0);
+                CHECK(catalog_posts(rig.wire)==2); // 60 locations: two paced batches of at most 50
+                CHECK(rig.sync->status().find("60 stored")!=std::string::npos);
+                CHECK(!rig.notes.empty() && rig.notes.back().find("60 stored")!=std::string::npos);
+                // A hint inside the cooldown waits for it; after the cooldown it starts one more run.
+                rig.client->wake_signal().request_location_sync();
+                rig.client->wake_signal().request_location_sync();
+                rig.settle(flat,t0+std::chrono::minutes{1});
+                CHECK(catalog_posts(rig.wire)==2);
+                rig.settle(flat,t0+LocationCatalogSync::automatic_cooldown+std::chrono::minutes{1});
+                CHECK(catalog_posts(rig.wire)==4);
+                rig.settle(flat,t0+LocationCatalogSync::automatic_cooldown*3);
+                CHECK(catalog_posts(rig.wire)==4); // the burst of two hints asked for one export
+                // A manual request is never held back by the cooldown, and a second press stops the run.
+                CHECK(rig.sync->request_manual(flat)=="Location export starting");
+                rig.sync->pump(flat,"save:one",t0+LocationCatalogSync::automatic_cooldown*3);
+                CHECK(rig.sync->running());
+                CHECK(rig.sync->request_manual(flat).starts_with("Stopping"));
+                rig.settle(flat,t0+LocationCatalogSync::automatic_cooldown*3);
+                CHECK(catalog_posts(rig.wire)==5 && rig.sync->status().starts_with("Stopped"));
+            }
+            {
+                Rig rig{"none","flat"}; // A synced verdict starts nothing; the server's later hint does.
+                rig.settle(flat,t0);
+                CHECK(catalog_posts(rig.wire)==0);
+                rig.client->wake_signal().request_location_sync();
+                rig.settle(flat,t0);
+                CHECK(catalog_posts(rig.wire)==2);
+                // First entry: one upsert per named location per session, none when the location repeats.
+                const auto snapshot_at=[](std::uint32_t local){
+                    synth::core::WorldState world{"Place","PlaceCell","","",true,42,std::nullopt,std::nullopt,
+                        synth::core::LocationAncestry{{{"Fallout4.esm",local,"Place"}},synth::core::LocationAncestryEnd::root}};
+                    return synth::core::RuntimeSnapshot{synth::core::Game::fallout4,synth::core::RuntimeVariant::flat,
+                        synth::core::RuntimeGeneration::initial(),1,synth::core::SnapshotClock::now(),
+                        synth::core::WorldPose{{},synth::core::UnitVector3::from({1,0,0}),synth::core::UnitVector3::from({0,0,1})},
+                        std::nullopt,std::nullopt,std::nullopt,synth::core::ActorSnapshot{0x14,"Player",{},"Fallout4.esm","save:one"},
+                        std::vector<synth::core::ActorSnapshot>{},42,world};
+                };
+                const auto before=catalog_posts(rig.wire);
+                const auto entered=[&](std::uint32_t local){
+                    rig.sync->note_entry(flat,snapshot_at(local));
+                    rig.lanes.shutdown(synth::tasks::ShutdownMode::drain); // the upsert has reached the server
+                };
+                rig.sync->note_entry(flat,snapshot_at(0x3901));
+                rig.sync->note_entry(flat,snapshot_at(0x3901)); // still there: nothing new
+                rig.sync->note_entry(flat,snapshot_at(0x3902));
+                rig.sync->note_entry(flat,snapshot_at(0x3901)); // back again in the same session: already sent
+                rig.sync->note_entry(flat,snapshot_at(0x9999)); // not in the catalog: unreadable, never sent
+                entered(0x3903);
+                CHECK(catalog_posts(rig.wire)==before+3);
+                CHECK(rig.wire.requests.back().body.find("\"mode\":\"upsert\"")!=std::string::npos);
+            }
+            {
+                Rig rig{"empty","vr"}; // VR never reads or sends the catalog, whatever the server asks.
+                synth::runtime::FakeFalloutRuntime vr{synth::core::RuntimeVariant::vr};vr.set_catalog_locations(catalog);
+                CHECK(!rig.client->location_catalog_ready());
+                rig.settle(vr,t0);
+                CHECK(catalog_posts(rig.wire)==0 && vr.catalog_reads()==0);
+                CHECK(rig.sync->request_manual(vr)=="Location export is not available in this session");
+            }
+            const auto advertises=[](synth::core::RuntimeVariant variant){
+                const auto names=synth::client::ContextPublication::capabilities(variant,false,false,false,false,false,false,false,false,true);
+                return std::ranges::find(names,"world.location_catalog")!=names.end();
+            };
+            CHECK(advertises(synth::core::RuntimeVariant::flat) && !advertises(synth::core::RuntimeVariant::vr));
         }
         for(int mode=0;mode<4;++mode) {
             BindingEchoTransport wire;wire.player_support=true;wire.social_support=mode!=1;

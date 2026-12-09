@@ -1,52 +1,92 @@
 # Location catalog export (client)
 
-**Status: protocol, codec, negotiation and the engine-free export logic are implemented and tested without the game. The
-game reader, the trigger and the capability advertisement are not. Nothing here has run in either lane.**
+**Status: implemented and tested without the game. The flat reader, trigger, automatic export and advertisement are built
+for the flat lane; VR builds without them. Nothing here has run in either game lane yet: no in-game test has been done.**
 
 The design, the Fallout 4 data mapping and the server storage are in the paired SynthServer change
 (`docs/LOCATION-CATALOG.md` there). This note says what the client owns.
 
-## What exists
+## Pieces
 
-- **Wire contract**: the `location_catalog` v2 event, `world.location_catalog` capability and `location_catalog` init flag, mirrored
-  byte-for-byte in `protocol/v2` (`scripts/verify_protocol.py` knows the payload schema). An unbound event (`context_sequence` 0).
+- **Wire contract**: the `location_catalog` v2 event, `world.location_catalog` capability and `location_catalog` init flag, the
+  init `location_sync` verdict and the `location_catalog.sync_requested` wake hint, mirrored byte-for-byte in `protocol/v2`
+  (`scripts/verify_protocol.py` checks that `location_sync` appears only beside `location_catalog`). The catalog event is
+  unbound (`context_sequence` 0).
 - **Model**: `src/core/location_catalog.hpp`, engine-free, with the schema's bounds (50 locations per batch, 32 markers, 64
   keywords, 255-byte names, finite coordinates within +/-10,000,000, plugin-local forms, interior markers without a worldspace and
   exterior ones with). `valid()` is checked before a record is sent, so one bad record never fails a batch at the server.
-- **Codec**: `protocol_native::encode_location_catalog` (`src/protocol_native/v1_codec.hpp`). It refuses an unnegotiated session,
-  a context binding, an over-large batch and an invalid record. `Status::location_catalog` carries the init acknowledgement.
+- **Codec** (`src/protocol_native/v1_codec.hpp`): `encode_location_catalog` refuses an unnegotiated session, a context binding,
+  an over-large batch and an invalid record. `Status::location_catalog` carries the init grant, and `Status::location_sync`
+  the verdict: a closed object whose `reason` (`empty`, `never_exported`, `load_order_changed`) is present exactly when
+  `needs_sync` is true, and which is malformed without the grant.
+- **Wake hint** (`src/transport/notify_wake.hpp`): a `wake` frame with topic `location_catalog.sync_requested` is parsed as
+  `WakeTopic::location_catalog_sync`. It bumps `WakeSignal::location_sync_requests()` and does not wake speech waits; speech
+  wakes are unchanged.
 - **Negotiation**: `SynthClient::location_catalog_ready()` is true only for a flat v2 session that listed the capability and
-  whose server acknowledged it. `SynthClient::send_location_catalog()` is the one network call; it is never retried.
-- **Export state**: `src/client/location_export.hpp` (`LocationExport`). It runs on the game thread, builds the next batch only
-  after the previous answer (so the server paces the export), drops unreadable or out-of-bounds records into the refused count,
-  marks the last batch `final`, stops after the batch on its way, and de-duplicates the first-entry upsert per session.
-  `location_catalog_answer()` accepts only the exact three-line acknowledgement.
-- **Tests**: `tests/protocol_native` (wire equals the shared fixture, bounds, batching, pacing, counts, stop, first entry) and
-  `tests/fake_server` (negotiation by lane and capability, one real send and answer).
+  whose server granted it. `take_location_sync_request()` hands the session the last init verdict once.
+  `send_location_catalog()` is the one network call; it takes its own lock and is never retried.
+- **Export state**: `src/client/location_export.hpp` (`LocationExport`). It builds the next batch only after the previous answer
+  (so the server paces the export), drops unreadable or out-of-bounds records into the refused count, marks the last batch
+  `final`, stops after the batch on its way, and de-duplicates the first-entry upsert per session. `location_catalog_answer()`
+  reads `received`, `valid`, `refused` and `stored`; the storing server's extra `inserted`, `updated` and `unchanged` keys are
+  accepted and not needed.
+- **Sync owner**: `src/client/location_catalog_sync.hpp` (`LocationCatalogSync`), owned by `PluginSession`. On the game thread it
+  takes the triggers, starts runs, reads records through `IFalloutRuntime` and hands answers to the export. Requests go to the
+  session's own one-worker `locations` lane, never the dialogue lanes, so a slow batch never stalls dialogue.
+- **Flat reader**: `src/adapters/flat_location_catalog.hpp`, installed on `FlatFalloutRuntime` by the flat entry. VR never
+  includes it, and `IFalloutRuntime`'s defaults report the export unavailable.
 
-## What does not exist yet
+## Triggers
 
-1. **The game reader.** A `Reader` that, on the game thread, lists named `BGSLocation` records and builds a `CatalogLocation` from
-   each: plugin-local identity through the loaded-plugin manifest (as `location_ancestry` does), the nearest named parent, keyword
-   editor IDs, `IsCleared()`, map-marker discovered state, and the marker references with cell, worldspace, position and disabled
-   flag. It belongs in the runtime adapter behind `IFalloutRuntime`. The marker sources (special refs, persistent refs, the
-   workshop reference) and the keyword editor IDs are the **(confirm)** items of the server design; they need the pinned
-   CommonLibF4 headers and a real export, and none was available here, so no engine code was written on a guess.
-2. **The trigger.** A way to start the export (a Utilities-style control or a console/Papyrus entry) and the first-entry hook,
-   which must send the upsert before the context that names the location. The export state already supports both.
-3. **The advertisement.** `ContextPublication::capabilities(..., location_catalog_available)` defaults to false, so the
-   capability is not offered and the wire behaves exactly as before. Pass true from the flat adapter only once a reader exists.
-4. **VR.** The fields are lane-neutral, but the client never advertises the capability for VR.
+- **Manual**: the SYNTH Control menu's **Send Locations** row starts an export; while one runs, the row reads **Stop Sending
+  Locations** and stops it after the batch on its way. A progress line under the row shows sent, stored and refused counts, and
+  a notification reports the end. A manual start is never held back by the automatic cooldown.
+- **Automatic**: an init acknowledgement with `location_sync.needs_sync: true`, or the `location_catalog.sync_requested` hint,
+  starts an export when the catalog is ready and no run is in progress. At most one run is in flight, and automatic runs start at
+  most once per five minutes in a session; a request inside the cooldown waits for it, and a burst of hints asks for one export.
+  The client never polls for either.
+- **First entry**: when the snapshot about to be published names a location the session has not sent yet, its record is upserted
+  on the `locations` lane, queued before that snapshot's context is published. The two use separate lanes, so the order is the
+  queue order, not a guarantee.
+
+## What the flat reader reads
+
+From the pinned CommonLibF4 headers, on the game thread, with no offsets of its own:
+
+- **Listed**: every `BGSLocation` in `TESDataHandler`'s form array that has a name, is not deleted and is not runtime-created
+  (`FF`). The identity is plugin-local through the loaded-plugin manifest, as `location_ancestry` does.
+- **Per location**: name, editor ID (when the runtime keeps one), the nearest named parent through `parentLoc` (16 links at most;
+  a named but runtime-created parent ends the walk with no parent), keyword editor IDs that pass the catalog's editor-ID check
+  (first 64), and `cleared`.
+- **Markers**: `specialRefs` entries whose `BGSLocationRefType` editor ID is `LocationCenterMarker` (location_center),
+  `MapMarkerRefType` (map_marker), `WorkshopRefType` (workshop) or `BossContainer` (boss_treasure), and `worldLocMarker`
+  (world_marker). Each needs a reference that is loaded, plugin-local and in a cell. Cell, interior flag, worldspace (with its
+  parent and whether it uses the parent's map), position and disabled flag come from that reference.
+
+Not read, so never sent:
+
+- **`discovered`**: the map marker's flags are not public in the pinned headers.
+- **Entrance markers**: no location reference type in the headers names them.
+- **The horse marker** (`horseLocMarker`): it has no catalog marker type.
+- **References not in memory**: a special ref that is not loaded resolves to nothing and is skipped. How many markers an export
+  carries outside the loaded area is still unmeasured.
+- **Persistent-reference lists**: these are not read beyond the special refs above.
 
 ## Checks that ran
 
-`scripts/verify_protocol.py --peer` against the server tree, `tests/protocol_native` and `tests/fake_server` built and run with
-the engine-free targets. No flat or VR game library was built, so the adapter is untouched; no in-game check was possible.
+The engine-free targets only:
+
+- `tests/protocol_native` covers `location_sync` against the shared fixtures, including every malformed shape, and the
+  stored-answer counts.
+- `tests/transport` covers the hint topic.
+- `tests/fake_server` covers automatic export on `needs_sync`, export started by the hint, the cooldown, manual start and stop,
+  first-entry upserts, and the absence of the capability on VR.
+
+The flat and VR game libraries were compiled. Nothing has been run in game.
 
 ## Behavior notes
 
-- **Not-stored answers.** The acknowledgement's `stored` flag is parsed. An accepted answer with `stored: false` counts nothing as
-  accepted, ends the run with "Server not storing locations yet" (`Progress::server_not_storing`), and the export can be started
-  again. The server also withholds the init flag until it stores, so a real session does not negotiate the capability before then.
-- **Request lock.** `send_location_catalog` takes its own mutex, not the dialogue request mutex, so a 15 s export batch cannot stall
-  dialogue.
+- **Not-stored answers.** An accepted answer with `stored: false` counts nothing as accepted, ends the run with "Server not
+  storing locations yet" (`Progress::server_not_storing`), and the export can be started again.
+- **Request lock.** `send_location_catalog` takes its own mutex, not the dialogue request mutex, so a 15 s export batch cannot
+  stall dialogue.

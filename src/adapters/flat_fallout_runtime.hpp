@@ -2,7 +2,11 @@
 
 #include "adapters/detail/runtime_base.hpp"
 
+#include <atomic>
+#include <functional>
+#include <optional>
 #include <utility>
+#include <vector>
 
 namespace synth::adapters {
 
@@ -30,9 +34,32 @@ public:
         if (!request.valid() || request.generation != generation()) return {false, "stale_generation"};
         return radio_action_ ? radio_action_(request) : radio::ProbeResult{};
     }
+    // The flat location catalog reader (adapters/flat_location_catalog.hpp). Without it the export stays unavailable.
+    using CatalogListPump = std::function<std::vector<core::PluginForm>()>;
+    using CatalogReadPump = std::function<std::optional<core::CatalogLocation>(const core::PluginForm&)>;
+    void set_location_catalog_pumps(CatalogListPump list, CatalogReadPump read) {
+        assert_game_thread();
+        catalog_list_ = std::move(list);
+        catalog_read_ = std::move(read);
+        catalog_available_.store(catalog_list_ && catalog_read_, std::memory_order_release);
+    }
+    [[nodiscard]] bool location_catalog_available() const noexcept override {
+        return catalog_available_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] std::vector<core::PluginForm> list_catalog_locations() override {
+        assert_game_thread();
+        return catalog_list_ ? catalog_list_() : std::vector<core::PluginForm>{};
+    }
+    [[nodiscard]] std::optional<core::CatalogLocation> read_catalog_location(const core::PluginForm& form) override {
+        assert_game_thread();
+        return catalog_read_ ? catalog_read_(form) : std::nullopt;
+    }
 private:
     RadioCapturePump radio_capture_;
     RadioActionPump radio_action_;
+    CatalogListPump catalog_list_;
+    CatalogReadPump catalog_read_;
+    std::atomic_bool catalog_available_{};
 
 };
 

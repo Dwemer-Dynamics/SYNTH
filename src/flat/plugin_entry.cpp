@@ -19,6 +19,7 @@
 #include "adapters/flat_actor_event_capture.hpp"
 #include "adapters/flat_vanilla_dialogue.hpp"
 #include "adapters/flat_reading_events.hpp"
+#include "adapters/flat_location_catalog.hpp"
 #include "adapters/commonlib_actions.hpp"
 #include "adapters/commonlib_capture.hpp"
 #include "adapters/commonlib_external_requests.hpp"
@@ -110,6 +111,7 @@ void cancel_control_wait() {
     pending_control_wait.reset();
 }
 std::uint64_t control_status_revision{};
+std::string control_locations_status;
 bool trace_first_background_cycle{};
 synth::input::PressGesture pip_vision_gesture;
 synth::presentation::CommonlibFaceAnimation face_animation;
@@ -269,6 +271,8 @@ void bind_runtime_to_game_thread() {
     runtime->set_speech_spatial_pump(synth::adapters::commonlib::speech_spatial_snapshot);
     runtime->set_radio_probe_pumps(synth::adapters::commonlib::FlatRadioProbe::capture,
                                   synth::adapters::commonlib::FlatRadioProbe::execute);
+    runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
+                                        synth::adapters::commonlib::FlatLocationCatalog::read);
     dispatcher = std::make_unique<synth::runtime::GameThreadDispatcher>(*runtime, 256);
     REX::INFO("SYNTH runtime: bound adapter to Fallout main thread");
 }
@@ -353,6 +357,7 @@ void retire_session(bool discard_speech = false) noexcept {
     control_target.reset();
     deferred_control_action.reset();
     control_status_revision = 0;
+    control_locations_status.clear();
     synth::adapters::FlatMenuPause::sync(false);
     synth::adapters::FlatInventoryChanges::invalidate();
     inventory_change_revision = 0;
@@ -393,6 +398,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     control_target.reset();
     deferred_control_action.reset();
     control_status_revision = 0;
+    control_locations_status.clear();
     synth::adapters::FlatQuestEvents::invalidate();
     synth::adapters::FlatPickedReference::invalidate();
     synth::integration::external_requests.set_available(false);
@@ -418,7 +424,7 @@ void queue_session_initialization(
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
         synth::adapters::FlatRestEvents::available(), synth::adapters::FlatQuestEvents::available(),
         synth::adapters::FlatActorEvents::available(), synth::adapters::FlatVanillaDialogue::supported(),
-        synth::adapters::FlatReadingEvents::available());
+        synth::adapters::FlatReadingEvents::available(), runtime && runtime->location_catalog_available());
     if (pending_session_request != 0) {
         REX::INFO("SYNTH runtime: session initialization queued off the game thread");
     }
@@ -660,6 +666,17 @@ void pump_runtime_impl() {
             session->submit_presentation_capture(caption,snapshot);
         }
         session->pump(runtime->generation().value(), *runtime);
+        // The location catalog export: starts on the Control menu, the init verdict or the server's hint; one batch per answer.
+        if (runtime->location_catalog_available()) {
+            // playthrough_id() throws until the save identity resolves; until then there is no playthrough to export for.
+            std::string playthrough;
+            try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
+            session->pump_location_catalog(*runtime, playthrough);
+        }
+        if (const auto locations = session->location_export_status(); locations != control_locations_status) {
+            control_locations_status = locations;
+            synth::ui::ControlMenu::publish_locations(locations, session->location_export_running());
+        }
         if (save_created_pending.exchange(false, std::memory_order_acq_rel)) {
             auto playthrough = synth::adapters::commonlib::playthrough_id();
             if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
@@ -962,6 +979,8 @@ void pump_runtime_impl() {
                 }
                 if (value.empty() || !session->request_control(mode_change ? "mode" : "model_slot", value))
                     synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server settings are busy or unavailable; try again");
+            } else if (request->action == synth::ui::ControlAction::send_locations) {
+                synth::ui::ControlMenu::publish_status(controls.selection.mode, model, session->request_location_export(*runtime), audience);
             } else if (request->action == synth::ui::ControlAction::open_dashboard) {
                 session->open_control_panel();
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server dashboard opened in your browser");
@@ -1286,6 +1305,8 @@ void pump_runtime_impl() {
             if (trace_background) {
                 REX::INFO("SYNTH runtime: first background shallow capture returned");
             }
+            // First entry into a named location: its catalog record is queued before this snapshot's context.
+            session->note_location_entry(*runtime, snapshot);
             session->observe_companion_encounter(snapshot);
             const auto player_history = periodic && !manual && session->publish_player_event(snapshot);
             const auto combat_bark = periodic && !manual && !player_history &&
