@@ -11,6 +11,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <charconv>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -279,6 +280,10 @@ public:
     [[nodiscard]] bool location_ancestry_ready() const noexcept {
         return location_ancestry_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // identity.runtime_actors: granted by an init acknowledgement that carried runtime_actors (flat or VR).
+    [[nodiscard]] bool runtime_actors_ready() const noexcept {
+        return runtime_actors_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Granted by an init acknowledgement that carried location_catalog, for a session that listed the capability.
     [[nodiscard]] bool location_catalog_ready() const noexcept {
         return location_catalog_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -410,6 +415,7 @@ public:
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
             location_ancestry_negotiated_.store(false, std::memory_order_release);
             location_catalog_negotiated_.store(false, std::memory_order_release);
+            runtime_actors_negotiated_.store(false, std::memory_order_release);
             location_sync_request_.store(0, std::memory_order_release);
             observed_dialogue_negotiated_.store(false, std::memory_order_release);
             trade_negotiated_.store(false, std::memory_order_release);
@@ -513,6 +519,10 @@ public:
                 status->code.ends_with("_accepted") && status->location_ancestry &&
                 std::ranges::find(options_.capabilities,"context.location_ancestry")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.location_identity")!=options_.capabilities.end(),std::memory_order_release);
+            runtime_actors_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->runtime_actors &&
+                std::ranges::find(options_.capabilities,"identity.runtime_actors")!=options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
             const bool catalog_granted = supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_catalog &&
                 std::ranges::find(options_.capabilities,"world.location_catalog")!=options_.capabilities.end();
@@ -678,13 +688,29 @@ public:
             state.inventory.resize(inventory_limit);
             state.inventory_observation = "partial";
         }
+        // identity.runtime_actors: an 0xFF talk target or audience member carries its SYNTH id; one without an id yet is
+        // asked for, and the game thread names it before a later snapshot (the server keeps the untyped one pending).
+        auto typed_target = target;
+        auto typed_audience = audience;
+        if (runtime_actors_ready()) {
+            const auto attach = [](protocol_native::Identity& actor) {
+                std::uint32_t form{};
+                if (actor.form_id.size() != 10 || !actor.form_id.starts_with("0xFF")) return;
+                const auto parsed = std::from_chars(actor.form_id.data() + 2, actor.form_id.data() + 10, form, 16);
+                if (parsed.ec != std::errc{} || parsed.ptr != actor.form_id.data() + 10) return;
+                actor.runtime_actor_id = core::runtime_actor_store().id_for(form);
+                if (actor.runtime_actor_id.empty()) (void)core::runtime_actor_store().want(form);
+            };
+            if (typed_target) attach(*typed_target);
+            for (auto& actor : typed_audience) attach(actor);
+        }
         // Run only on the worker: bound the actual encoded request, including escaped names.
         // Never mutate the captured snapshot or describe a trimmed inventory as complete.
         for (;;) {
             try {
                 body = protocol_native::encode_context(
-                    publication_context, playthrough_id, sequence, player, target,
-                    audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
+                    publication_context, playthrough_id, sequence, player, typed_target,
+                    typed_audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
                     active_quests_observation, nearby_items_observation,
                     points_of_interest_observation, audience_observation, quest_events, negotiated_player_event, actor_events,
                     observed_dialogue, reading_event);
@@ -794,6 +820,35 @@ public:
             body = protocol_native::encode_location_catalog(context(request_id, turn_id), request);
         }
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
+    }
+
+    // Network worker: one runtime_actor_register, _retire or _sync event (identity.runtime_actors). Unbound, its own lock, and
+    // never retried here; the caller requeues what a failed send did not deliver. Results are the runtime_actor_result lines.
+    [[nodiscard]] std::vector<protocol_native::RuntimeActorResult> send_runtime_actor(
+        const std::function<std::string(const protocol_native::EventContext&)>& encode, bool& delivered) {
+        std::scoped_lock actor_lock{runtime_actor_mutex_};
+        delivered = false;
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!runtime_actors_ready()) throw std::invalid_argument{"runtime actors are not negotiated"};
+            request_id = next_id("runtime-actor");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = encode(context(request_id, turn_id));
+        }
+        const auto outcome = send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 10000);
+        std::vector<protocol_native::RuntimeActorResult> results;
+        if (outcome.status != RequestStatus::complete) return results;
+        delivered = true;
+        for (const auto& line : outcome.lines) {
+            const auto* status = std::get_if<protocol_native::Status>(&line.payload);
+            if (!status) continue;
+            if (auto result = protocol_native::runtime_actor_result(*status)) results.push_back(std::move(*result));
+        }
+        return results;
     }
 
     // Network worker: tells the server the game finished writing a save of this playthrough. Unbound and never retried: a
@@ -1698,6 +1753,8 @@ private:
     std::atomic_bool enemy_awareness_negotiated_{};
     std::atomic_bool location_ancestry_negotiated_{};
     std::atomic_bool location_catalog_negotiated_{};
+    std::atomic_bool runtime_actors_negotiated_{};
+    std::mutex runtime_actor_mutex_;
     std::atomic<std::uint8_t> location_sync_request_{};
     std::mutex save_created_mutex_;
     std::atomic_bool observed_dialogue_negotiated_{};

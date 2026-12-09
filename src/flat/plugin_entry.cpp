@@ -22,6 +22,7 @@
 #include "adapters/flat_location_catalog.hpp"
 #include "adapters/commonlib_actions.hpp"
 #include "adapters/commonlib_capture.hpp"
+#include "adapters/commonlib_runtime_actors.hpp"
 #include "adapters/commonlib_external_requests.hpp"
 #include "adapters/commonlib_papyrus_api.hpp"
 #include "adapters/commonlib_save_context.hpp"
@@ -666,6 +667,12 @@ void pump_runtime_impl() {
             session->submit_presentation_capture(caption,snapshot);
         }
         session->pump(runtime->generation().value(), *runtime);
+        // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
+        synth::adapters::commonlib::pump_runtime_actors();
+        try {
+            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty())
+                session->pump_runtime_actors(std::move(playthrough));
+        } catch (...) {}
         // The location catalog export: starts on the Control menu, the init verdict or the server's hint; one batch per answer.
         if (runtime->location_catalog_available()) {
             // playthrough_id() throws until the save identity resolves; until then there is no playthrough to export for.

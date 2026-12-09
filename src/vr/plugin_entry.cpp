@@ -9,6 +9,7 @@
 #include "adapters/vr_fallout_runtime.hpp"
 #include "adapters/commonlib_actions.hpp"
 #include "adapters/commonlib_capture.hpp"
+#include "adapters/commonlib_runtime_actors.hpp"
 #include "adapters/commonlib_external_requests.hpp"
 #include "adapters/commonlib_papyrus_api.hpp"
 #include "adapters/commonlib_save_context.hpp"
@@ -356,6 +357,12 @@ void pump_runtime_impl() {
             session->submit_presentation_capture(caption,snapshot);
         }
         session->pump(runtime->generation().value(), *runtime);
+        // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
+        synth::adapters::commonlib::pump_runtime_actors();
+        try {
+            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty())
+                session->pump_runtime_actors(std::move(playthrough));
+        } catch (...) {}
         log_conversation_trace();
         if (const auto target=session->rechat_capture_target()) {
             const auto* owner=session.get();

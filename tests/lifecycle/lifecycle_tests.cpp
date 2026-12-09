@@ -1,5 +1,6 @@
 #include "lifecycle/lifecycle_coordinator.hpp"
 #include "core/save_context.hpp"
+#include "core/runtime_actors.hpp"
 #include "core/rest_event_mailbox.hpp"
 #include "core/quest_event_mailbox.hpp"
 #include "core/flat_event_identity_scope.hpp"
@@ -234,6 +235,135 @@ std::optional<synth::core::SavedContext> saved_anchor(const synth::core::SaveCon
     const auto record = synth::core::decode_saved_record(*bytes);
     CHECK(record);
     return record->anchor ? synth::core::decode_saved_context(*record->anchor) : std::nullopt;
+}
+
+// RACT: one co-save record of runtime actor names. Round trip, every bound refused whole (hostile and truncated input),
+// store limits, the answers that forget a name, and the record handed over by the SCTX reader.
+struct RactSerialization {
+    struct Record { std::uint32_t type, version; std::vector<std::uint8_t> data; };
+    std::vector<Record> records;
+    mutable std::size_t next{};
+    bool short_read{};
+    mutable std::vector<Record> written;
+    bool GetNextRecordInfo(std::uint32_t& type, std::uint32_t& version, std::uint32_t& length) const {
+        if (next == records.size()) return false;
+        const auto& r = records[next++]; type = r.type; version = r.version; length = static_cast<std::uint32_t>(r.data.size());
+        return true;
+    }
+    std::uint32_t ReadRecordData(void* output, std::uint32_t length) const {
+        const auto& data = records[next - 1].data;
+        std::copy_n(data.begin(), std::min<std::size_t>(length, data.size()), static_cast<std::uint8_t*>(output));
+        return short_read ? length - 1 : length;
+    }
+    bool WriteRecord(std::uint32_t type, std::uint32_t version, const void* input, std::uint32_t length) const {
+        const auto* bytes = static_cast<const std::uint8_t*>(input);
+        written.push_back({type, version, std::vector<std::uint8_t>(bytes, bytes + length)});
+        return true;
+    }
+};
+
+void test_runtime_actor_cosave() {
+    using namespace synth::core;
+    const auto record = [](std::uint8_t fill, std::uint32_t form, bool acknowledged = true) {
+        RuntimeActorRecord value{uuid_v4(random_bytes(fill)), form, acknowledged};
+        std::array<std::uint8_t, 32> print{};
+        print.fill(fill);
+        value.fingerprint = print;
+        value.template_root = PluginLocal{fill % 2 ? "Fallout4.esm" : "DLCCoast.esm", 0x0A1B2C};
+        return value;
+    };
+    const std::vector records{record(1, 0xFF000001), record(2, 0xFF000002, false), RuntimeActorRecord{uuid_v4(random_bytes(3)), 0xFF000003, true}};
+    const auto bytes = encode_runtime_actors(records);
+    CHECK(bytes);
+    const auto decoded = decode_runtime_actors(*bytes);
+    CHECK(decoded && *decoded == records);
+    // Truncated at every length, and one trailing byte: never a partial restore.
+    for (std::size_t size = 0; size < bytes->size(); ++size)
+        CHECK(!decode_runtime_actors(std::span<const std::uint8_t>{bytes->data(), size}));
+    auto trailing = *bytes;
+    trailing.push_back(0);
+    CHECK(!decode_runtime_actors(trailing));
+    // Hostile edits of a valid record.
+    const auto refused = [&](auto edit) {
+        auto copy = *bytes;
+        edit(copy);
+        return !decode_runtime_actors(copy);
+    };
+    const std::size_t plugins_end = 2 + 1 + 12 + 1 + 12; // two plugin names of 12 bytes
+    const std::size_t entry = plugins_end + 2;
+    CHECK(refused([&](auto& b) { b[plugins_end] = 0x01; b[plugins_end + 1] = 0x08; })); // 2049 entries
+    CHECK(refused([&](auto& b) { b[0] = 0xFF; b[1] = 0x00; }));                        // 255 plugins announced, not present
+    CHECK(refused([&](auto& b) { b[entry + 6] = 0x00; }));                             // not a UUID v4
+    CHECK(refused([&](auto& b) { b[entry + 16 + 3] = 0x00; }));                        // placed form id
+    CHECK(refused([&](auto& b) { b[entry + 20] |= 0x80; }));                           // unknown flag
+    CHECK(refused([&](auto& b) { b[entry + 21 + 32] = 0x09; }));                       // plugin index out of range
+    CHECK(refused([&](auto& b) { b[2 + 1 + 8] = '/'; }));                               // a path, not a plugin name
+    CHECK(!encode_runtime_actors(std::vector{records[0], records[0]}) || !decode_runtime_actors(*encode_runtime_actors(std::vector{records[0], records[0]})));
+    std::vector<std::uint8_t> huge(maximum_runtime_actor_bytes + 1);
+    CHECK(!decode_runtime_actors(huge));
+
+    // Co-save I/O: written after SCTX, read through the SCTX reader's sink; a short read restores nothing.
+    RuntimeActorStore store;
+    store.restore(records);
+    RactSerialization writer;
+    CHECK(write_runtime_actors(writer, store) && writer.written.size() == 1 && writer.written[0].type == runtime_actors_record_type);
+    RuntimeActorStore loaded;
+    SaveContextStore context{RuntimeVariant::flat};
+    context.begin_load();
+    context.revert();
+    RactSerialization reader{{{0x12345678, 1, {1, 2}}, {runtime_actors_record_type, 1, writer.written[0].data}}};
+    read_saved_context(reader, context, [&](const RactSerialization& source, std::uint32_t type, std::uint32_t version, std::uint32_t length) {
+        if (type == runtime_actors_record_type) CHECK(read_runtime_actors(source, version, length, loaded));
+    });
+    CHECK(loaded.records() == records && loaded.id_for(0xFF000001) == uuid_text(records[0].id) && loaded.id_for(0xFF000009).empty());
+    RuntimeActorStore untouched;
+    RactSerialization short_reader{{{runtime_actors_record_type, 1, writer.written[0].data}}, 0, true};
+    std::uint32_t type{}, version{}, length{};
+    CHECK(short_reader.GetNextRecordInfo(type, version, length));
+    CHECK(!read_runtime_actors(short_reader, version, length, untouched) && untouched.size() == 0);
+    CHECK(!read_runtime_actors(reader, 2, length, untouched));
+
+    // Post-load: validation once, then unacknowledged names registered again and a sync of the acknowledged ones.
+    CHECK(loaded.take_validation() && !loaded.take_validation());
+    RuntimeActorDetails again;
+    again.form_id = 0xFF000002;
+    again.name = "Settler";
+    loaded.validated({again});
+    CHECK(loaded.take_registrations().size() == 1);
+    const auto sync = loaded.take_sync();
+    CHECK(sync && sync->size() == 2 && !loaded.take_sync());
+    CHECK(loaded.retire(0xFF000001, "deleted") && loaded.take_retirement() && loaded.id_for(0xFF000001).empty());
+    CHECK(!loaded.retire(0xFF000003, "dead"));
+
+    // Minting: bounded, one name per form id, rejected answers forget the name.
+    RuntimeActorStore fresh;
+    CHECK(fresh.want(0xFF000010) && !fresh.want(0xFF000010) && !fresh.want(0x00001234));
+    CHECK(fresh.take_wanted().size() == 1);
+    RuntimeActorDetails details;
+    details.form_id = 0xFF000010;
+    details.name = "Raider";
+    CHECK(fresh.mint(details, random_bytes(9)) && !fresh.mint(details, random_bytes(10)));
+    const auto id = fresh.id_for(0xFF000010);
+    CHECK(parse_runtime_actor_id(id) && fresh.pending() == 1);
+    auto batch = fresh.take_registrations();
+    fresh.requeue_registrations(std::move(batch));
+    CHECK(fresh.pending() == 1);
+    fresh.answered(id, "registered", "");
+    CHECK(fresh.records().front().acknowledged);
+    fresh.answered(id, "rejected", "rebind_required");
+    CHECK(fresh.id_for(0xFF000010).empty() && fresh.size() == 0);
+    for (std::uint32_t form = 0; form < maximum_pending_runtime_actors + 4; ++form) {
+        RuntimeActorDetails many;
+        many.form_id = 0xFF100000 + form;
+        many.name = "Settler";
+        auto random = random_bytes(0);
+        random[0] = static_cast<std::uint8_t>(form);
+        random[1] = static_cast<std::uint8_t>(form >> 8);
+        (void)fresh.mint(many, random);
+    }
+    CHECK(fresh.pending() == maximum_pending_runtime_actors);
+    CHECK(!parse_runtime_actor_id("0B9C1D2E-3F40-4A51-8B62-73C84D95E6F7") && !parse_runtime_actor_id("0b9c1d2e-3f40-1a51-8b62-73c84d95e6f7"));
+    CHECK(runtime_actor_fingerprint_source(details) == "fo4|-|-|-|unknown");
 }
 
 void test_saved_context_roundtrip_and_stale_writers() {
@@ -885,6 +1015,7 @@ int main() {
         test_saved_context_disk_load_replaces_live_frontier();
         test_saved_context_identity_resolution();
     test_saved_context_load_transactions();
+        test_runtime_actor_cosave();
         std::cout << "lifecycle tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

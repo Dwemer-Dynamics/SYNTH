@@ -55,6 +55,9 @@
     "location_catalog": {
       "type": "boolean"
     },
+    "runtime_actors": {
+      "type": "boolean"
+    },
     "location_sync": {
       "type": "object",
       "additionalProperties": false,

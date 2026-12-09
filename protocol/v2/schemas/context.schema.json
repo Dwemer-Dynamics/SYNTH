@@ -285,14 +285,14 @@
       "$ref": "../../v1/schemas/identity.schema.json"
     },
     "target": {
-      "$ref": "../../v1/schemas/identity.schema.json"
+      "$ref": "actor-ref.schema.json"
     },
     "audience": {
       "type": "array",
       "maxItems": 16,
       "uniqueItems": true,
       "items": {
-        "$ref": "../../v1/schemas/identity.schema.json"
+        "$ref": "actor-ref.schema.json"
       }
     },
     "actor_states": {
