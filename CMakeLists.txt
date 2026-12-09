@@ -22,7 +22,8 @@ target_sources(synth_core INTERFACE
   "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/BargeInGate.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/HeadTracking.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/MicCalibration.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/VoiceMuteHold.cpp")
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/features/speech/VoiceMuteHold.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/src/features/vision/NpcPerception.cpp")
 
 if(SYNTH_BUILD_CORE_TESTS)
   set(_synth_test_suites

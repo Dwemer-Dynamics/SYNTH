@@ -252,6 +252,18 @@ confirmation mailbox only; nothing below has been seen in the game.
 - [ ] Leaving the cell or loading a save while the box is open runs nothing.
 - [ ] The Menu Framework absent, and VR: the capability is never advertised and no box appears.
 
+## NPC perception
+
+Contract and limits: [NPC-PERCEPTION.md](NPC-PERCEPTION.md). Automated checks use a fake reader only; nothing below has
+been seen in the game.
+
+- [ ] Flat, talking to an NPC facing the player: the server log shows an `actor.perception` call and the prompt's
+  `<in_sight>` lists the player as `ahead`, with correct left/right and rough distances for nearby people and objects.
+- [ ] A person behind a wall or behind the NPC is not listed; an object behind a wall in the same cell is (known limit).
+- [ ] Locked doors and containers show `locked`; a seated or sleeping NPC shows `sitting` or `asleep`; a corpse `dead`.
+- [ ] No visible frame hitch when a reply is requested in a busy cell (Diamond City market, a settlement).
+- [ ] VR: `session.info` does not list `actor.perception` and the prompt has no `<in_sight>`.
+
 ## Equipped pistol transfer
 
 - [x] Jun equips and unequips Heavy 10mm Pistol with successful live-state/count receipts.
