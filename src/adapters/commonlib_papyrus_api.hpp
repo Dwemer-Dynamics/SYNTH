@@ -8,6 +8,7 @@
 #include "adapters/flat_conversation_approach.hpp"
 #include "adapters/flat_social_visit.hpp"
 #include "adapters/commonlib_radio_probe_api.hpp"
+#include "fallout/flat/FlatLookAt.h"
 #endif
 
 namespace synth::adapters::commonlib {
@@ -53,6 +54,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= FlatConversationApproach::bind(*vm);
     bound &= FlatSocialVisit::bind(*vm);
     bound &= RadioProbeAPI::bind(*vm);
+    bound &= synth::FlatLookAt::bind(*vm);
 #endif
 #if defined(SYNTH_WITH_F4SEVR)
     spdlog::info("SYNTH Papyrus native registration complete: {}", bound);

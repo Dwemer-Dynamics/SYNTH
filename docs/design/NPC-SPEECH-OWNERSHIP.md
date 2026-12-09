@@ -25,7 +25,8 @@ descriptor FormID as a handle, touches the unverified index-1 sound, sets an
 actor speaking flag, or calls Actor::StopCurrentDialogue. Releasing ownership
 requires no native restoration, so no persistent silence is stored on an actor.
 
-Subsequent vanilla voice starts are stopped at the next owning pump. This is
+Subsequent vanilla voice starts are stopped at the next owning pump. The opt-in listener mute and
+restore delay use the same stop; see [SPEECH-POLISH.md](SPEECH-POLISH.md#vanilla-voice-hold-flat). This is
 frame-bounded suppression, not a proven native voice-start interception. Native
 Stop confirms request acceptance, not audible completion. An in-game overlap
 test is required, including a new bark during a SYNTH reply. An NPC's cut-off

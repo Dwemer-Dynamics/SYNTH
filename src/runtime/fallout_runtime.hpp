@@ -302,6 +302,8 @@ struct RuntimeSpeechOwner final {
     std::string request_id, turn_id, utterance_id;
     RuntimeActorIdentity speaker;
     core::CancellationToken cancellation;
+    // The NPC the line addresses, when it is an NPC; never part of ownership identity.
+    std::optional<RuntimeActorIdentity> listener{};
 };
 
 // Fresh immutable coordinates for one owning clip, copied only on the game thread.

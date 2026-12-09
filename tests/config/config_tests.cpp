@@ -165,6 +165,8 @@ void test_settings_catalog_matches_configuration() {
             CHECK(setting.help != nullptr && *setting.help != 0);
             // Each INI key backs exactly one row, so no binding is rendered twice.
             CHECK(find_setting(setting.section, setting.key) == &setting);
+            // The microphone picker stores text, checked by the device-ID parsing case instead.
+            if (setting.kind == SettingKind::microphone) continue;
 
             for (const auto probe : {setting.minimum, setting.maximum}) {
                 Config config;
@@ -182,7 +184,7 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 48);
+    CHECK(interactive == 56);
 
     // Every framework hotkey identifier must resolve to a catalog keybind row,
     // otherwise the reconcile pass would drop a rebind on the floor.
@@ -297,6 +299,22 @@ void test_chatbox_is_a_no_op_without_the_framework() {
     static_assert(synth::ui::Chatbox::message_limit == 4096);
 }
 
+// P49 settings: shipped defaults keep today's behaviour, and the device ID is plain printable text.
+void test_speech_polish_settings() {
+    const Config expected{};
+    CHECK(expected.audio.microphone_device.empty() && expected.audio.barge_in_confirm_ms == 0 &&
+          expected.audio.barge_in_duck_percent == 100 && !expected.audio.calibrate_requested &&
+          expected.audio.vanilla_voice_restore_seconds == 0 && !expected.audio.mute_listener_voice &&
+          !expected.audio.head_tracking && expected.audio.head_tracking_release_seconds == 10);
+    const auto shipped = load(std::filesystem::current_path() / "Data/F4SE/Plugins/SYNTH.ini");
+    CHECK(shipped.audio == expected.audio);
+    Config config;
+    synth::config::detail::apply(config, "OpenMic", "MicrophoneDevice", "{0.0.1.00000000}.{a1b2c3d4-0000-4000-8000-000000000001}");
+    CHECK(config.audio.microphone_device == "{0.0.1.00000000}.{a1b2c3d4-0000-4000-8000-000000000001}");
+    rejects([] { Config bad; synth::config::detail::apply(bad, "OpenMic", "MicrophoneDevice", "mic;rm"); });
+    rejects([] { Config bad; synth::config::detail::apply(bad, "OpenMic", "BargeInDuckPercent", "101"); });
+}
+
 void test_open_mic_keeps_push_to_talk_available() {
     const auto config = parse(
         "[Input]\nPushToTalkEnabled=true\nOpenMicrophone=false\n",
@@ -318,6 +336,7 @@ int main() {
         test_targeted_chatbox_identity_and_retirement();
         test_chatbox_is_a_no_op_without_the_framework();
         test_open_mic_keeps_push_to_talk_available();
+        test_speech_polish_settings();
         std::cout << "config tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "adapters/commonlib_capture.hpp"
+#include "features/speech/VoiceMuteHold.h"
 #include "runtime/fallout_runtime.hpp"
 #include <RE/Fallout.h>
 #include <array>
@@ -17,7 +18,10 @@ namespace synth::adapters {
 class FlatSpeechExclusion final {
 public:
     [[nodiscard]] static bool update(const std::optional<runtime::RuntimeSpeechOwner>& owner, bool discard) {
+        if (discard) hold_.clear();
+        if (!discard && !owner && owner_) hold_after_line(*owner_);
         if (discard || !owner) { forget(discard); return true; }
+        if (hold_.holdsListener() && owner->listener) (void)silence(*owner->listener);
         if (!supported() || owner->cancellation.is_cancelled()) { forget(false); return false; }
         const auto epoch = FlatPickedReference::stamp();
         const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
@@ -87,6 +91,21 @@ public:
         sound.state = static_cast<std::uint8_t>(RE::BSSoundHandle::ASSUMED_STATE::kInitialized);
         return playing()(&sound);
     }
+    // [Audio] VanillaVoiceRestoreSeconds and MuteListenerVoice; zero and false keep the speaker-only stop.
+    static void configure_hold(std::uint32_t restore_seconds, bool mute_listener) noexcept {
+        hold_.configure(std::chrono::seconds{restore_seconds}, mute_listener);
+    }
+
+    // Game thread, every frame: stops the vanilla line of each actor still inside its hold time. An actor
+    // that cannot be verified is skipped; its hold simply runs out.
+    static void pump_holds(core::SnapshotClock::time_point now) {
+        if (!supported()) return;
+        for (const auto& held : hold_.active(now)) {
+            if (owner_ && held.actor.form_id == owner_->speaker.form_id) continue;
+            (void)silence(held.actor);
+        }
+    }
+
     [[nodiscard]] static std::optional<std::uint32_t> owned_speaker() noexcept {
         return owner_ ? std::optional{owner_->speaker.form_id} : std::nullopt;
     }
@@ -142,6 +161,34 @@ private:
         return true;
     }
 
+    // When a line ends, its speaker (and listener, if muted) keep silent for the restore delay.
+    static void hold_after_line(const runtime::RuntimeSpeechOwner& owner) {
+        if (hold_.restoreDelay().count() <= 0 || owner.cancellation.is_cancelled()) return;
+        const auto until = core::SnapshotClock::now() + hold_.restoreDelay();
+        hold_.hold(owner.speaker, until);
+        if (hold_.holdsListener() && owner.listener) hold_.hold(*owner.listener, until);
+    }
+
+    // Stops the current vanilla dialogue sound of the exact actor named by identity, through the same
+    // audited index-0 handle, IsValid and Stop path as the owning speaker. Reads and writes nothing else.
+    [[nodiscard]] static bool silence(const runtime::RuntimeActorIdentity& identity) {
+        if (!supported() || identity.form_id == 0 || identity.form_id == 0x14 ||
+            identity.playthrough_id != commonlib::playthrough_id()) return false;
+        const auto epoch = FlatPickedReference::stamp();
+        auto* actor = RE::TESForm::GetFormByID<RE::Actor>(identity.form_id);
+        if (!actor || actor == RE::PlayerCharacter::GetSingleton() || actor->IsDeleted() || actor->IsDisabled() ||
+            actor->IsDead(false) || !actor->Get3D() || !actor->currentProcess ||
+            commonlib::origin_plugin(*actor) != identity.origin_plugin) return false;
+        const auto* native = dialogue_handle()(actor->currentProcess, 0);
+        if (!native || native->soundID == std::numeric_limits<std::uint32_t>::max()) return true;
+        auto sound = *native;
+        sound.assumeSuccess = false;
+        sound.state = static_cast<std::uint8_t>(RE::BSSoundHandle::ASSUMED_STATE::kInitialized);
+        if (!valid()(&sound)) return true;
+        if (epoch != FlatPickedReference::stamp()) return false;
+        return stop()(&sound);
+    }
+
     // No engine writes or native object resolution are needed on release/load.
     static void forget(bool discard) {
         if (owner_) REX::INFO("SYNTH speech ownership: released speaker={:08X} utterance={} stops={} discard={}",
@@ -169,6 +216,7 @@ private:
         return value;
     }
     static inline std::optional<runtime::RuntimeSpeechOwner> owner_;
+    static inline VoiceMuteHold hold_;
     static inline RE::ObjectRefHandle handle_;
     static inline std::uint64_t stop_requests_{};
     static inline std::uint32_t last_sound_id_{std::numeric_limits<std::uint32_t>::max()};
