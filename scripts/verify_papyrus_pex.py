@@ -147,7 +147,7 @@ def main() -> None:
     parser.add_argument('pex', type=Path)
     parser.add_argument('--normalize-output', type=Path)
     args = parser.parse_args()
-    source = (ROOT / 'scripts/papyrus/SYNTHNative.psc').read_text(encoding='utf-8')
+    source = (ROOT / 'papyrus/Source/SYNTHNative.psc').read_text(encoding='utf-8')
     verify(source, (ROOT / 'src/adapters/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
     canonical = inspect_pex(args.pex.read_bytes(), source)
     if args.normalize_output:
