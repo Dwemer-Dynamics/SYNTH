@@ -544,6 +544,8 @@ std::string encode_action_result(const json::Value& f, const pn::EventContext& c
         e.transfer = pn::ActionTransferObservation{action_inventory(req(r, "inventory")), action_inventory(*recipient)};
     else if (const auto* inv = opt(r, "inventory"))
         e.inventory = action_inventory(*inv);
+    if (const auto* receipt = opt(r, "receipt")) e.receipt = pn::ActionReceipt{str(*receipt, "outcome"), str_or(*receipt, "reason")};
+    e.confirm = str(r, "schema") == "synth.action.confirm-result.v2";
     return pn::encode_action_result(e);
 }
 
@@ -957,16 +959,20 @@ json::Value describe(const pn::Payload& payload) {
                 {"speech", p.speech ? describe(*p.speech) : json::Value{}}, {"listener", p.listener ? describe(*p.listener) : json::Value{}},
                 {"native_turn", p.native_turn}, {"receipt_required", p.receipt_required}})};
         } else if constexpr (std::is_same_v<T, pn::Action>) {
-            return json::Value{pn::object({{"kind", "action"}, {"action_id", p.action_id}, {"idempotency_key", p.idempotency_key},
+            auto description = pn::object({{"kind", "action"}, {"action_id", p.action_id}, {"idempotency_key", p.idempotency_key},
                 {"name", p.name}, {"capability", p.capability}, {"actor", describe(p.actor)},
                 {"target", p.target ? describe(*p.target) : json::Value{}}, {"arguments", p.arguments}, {"deadline_ms", p.deadline_ms},
-                {"reply_line_id", p.reply_line_id}})};
+                {"reply_line_id", p.reply_line_id}});
+            // Only a player-confirmed action has a box; every older golden stays as it was.
+            if (p.confirmation)
+                description.emplace_back("confirmation", json::Value{pn::object({{"mode", p.confirmation->mode}, {"summary", p.confirmation->summary}})});
+            return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Status>) {
             json::Value audience, sync;
             if (p.control_audience) audience = json::Value{pn::object({{"everyone", p.control_audience->everyone}, {"reset_epoch", p.control_audience->reset_epoch}})};
             if (p.location_sync) sync = json::Value{pn::object({{"needs_sync", p.location_sync->needs_sync},
                 {"reason", std::uint64_t{static_cast<unsigned>(p.location_sync->reason)}}})};
-            return json::Value{pn::object({{"kind", "status"}, {"code", p.code}, {"detail", p.detail}, {"rechat_scene", p.rechat_scene},
+            auto description = pn::object({{"kind", "status"}, {"code", p.code}, {"detail", p.detail}, {"rechat_scene", p.rechat_scene},
                 {"combat_targets", p.combat_targets}, {"ambient_npc", p.ambient_npc}, {"combat_contacts", p.combat_contacts},
                 {"enemy_awareness", p.enemy_awareness}, {"social_tasks", p.social_tasks}, {"native_turn", p.native_turn},
                 {"actor_stats", p.actor_stats}, {"companion_combat_comments", p.companion_combat_comments},
@@ -975,7 +981,10 @@ json::Value describe(const pn::Payload& payload) {
                 {"actor_condition", p.actor_condition}, {"trade_confirmation", p.trade_confirmation}, {"reading_events", p.reading_events},
                 {"conversation", p.conversation}, {"location_catalog", p.location_catalog}, {"location_sync", sync},
                 {"notify_wake_port", std::uint64_t{p.notify_wake_port}}, {"rpc_game_token", p.rpc_game_token},
-                {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}})};
+                {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}});
+            // Only an init that granted player_confirm records it; every older status golden stays as it was.
+            if (p.player_confirm) description.emplace_back("player_confirm", true);
+            return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};
         } else if constexpr (std::is_same_v<T, pn::SocialTaskOffer>) {

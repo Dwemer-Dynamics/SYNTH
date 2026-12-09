@@ -85,6 +85,9 @@
           }
         }
       ]
+    },
+    "receipt": {
+      "$ref": "action-receipt.schema.json"
     }
   }
 }

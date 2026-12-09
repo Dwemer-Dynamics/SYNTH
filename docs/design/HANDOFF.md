@@ -9,6 +9,14 @@ setting defaults to the earlier behaviour. Gesture idles were skipped: they need
 tested; not run in game, and the updated `SYNTHWait.pex` is not yet compiled. See
 [SPEECH-POLISH.md](SPEECH-POLISH.md) and [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#speech-polish).
 
+## Player-confirmed actions candidate (P06b)
+
+The narrator's cheat actions (spawn caps or an item, teleport, kill, director command) show the server's one-line
+summary in a Menu Framework Yes/Cancel box and run only on Yes; every ending sends one confirm result with a receipt.
+Flat only and only with the Menu Framework; VR never advertises it. Covered by native tests with a fake runtime and
+the wire golden gate; the window and the native actions are not proven in the game. See [PLAYER-CONFIRM.md](PLAYER-CONFIRM.md)
+and [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#player-confirmed-actions). Paired with the server `action.player_confirm` contract.
+
 ## Confirmed NPC trade candidate
 
 An NPC can offer to sell the player one stack of one item for caps; the player answers in a Menu Framework Yes/Cancel box and
