@@ -53,15 +53,15 @@ build output; they do not install it.
 
 ```powershell
 python scripts/prepare_radio_media.py --output out/radio-prototype/media
-python scripts/build_radio_gameplay.py --output out/radio-prototype/records/SYNTHRadioDiagnostics.esp
-python scripts/build_radio_papyrus.py --compiler <Caprica.exe> --imports <owned-game-imports> --output out/radio-papyrus
+python plugin/build_radio_gameplay.py --output out/radio-prototype/records/SYNTHRadioDiagnostics.esp
+python plugin/build_radio_papyrus.py --compiler <Caprica.exe> --imports <owned-game-imports> --output out/radio-papyrus
 xmake f -y -p windows -a x64 -m releasedbg --build_flat=y --commonlibf4_dir=<pinned-CommonLibF4> --menuframework_dir=<pinned-menu-headers>
 xmake build SYNTH
 xmake build synth-radio-tests
 xmake run synth-radio-tests
 python -m unittest discover -s tests/radio -p 'test_*.py'
-python scripts/build_radio_bundle.py --dll build/windows/x64/releasedbg/SYNTH.dll --papyrus out/radio-papyrus --media out/radio-prototype/media --output out/radio-prototype/bundle
-python scripts/build_radio_bundle.py --audit out/radio-prototype/bundle
+python plugin/build_radio_bundle.py --dll build/windows/x64/releasedbg/SYNTH.dll --papyrus out/radio-papyrus --media out/radio-prototype/media --output out/radio-prototype/bundle
+python plugin/build_radio_bundle.py --audit out/radio-prototype/bundle
 ```
 
 The media and optional bundle outputs must be new directories. The pinned

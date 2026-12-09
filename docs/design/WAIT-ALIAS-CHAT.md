@@ -225,7 +225,7 @@ No game launch or visual/gameplay validation was performed.
 Build the additional owned script before packaging the flat client:
 
 ```powershell
-python scripts/build_wait_script.py --compiler <path-to>/Caprica-v0.1.5/Caprica.exe --imports <client-worktree>/out/papyrus-import-probe
+python plugin/build_wait_script.py --compiler <path-to>/Caprica-v0.1.5/Caprica.exe --imports <client-worktree>/out/papyrus-import-probe
 ```
 
 The pinned compiler runs twice against actual local game/F4SE binary imports; only the original

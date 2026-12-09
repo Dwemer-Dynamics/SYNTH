@@ -122,7 +122,7 @@ void test_shipped_defaults_and_override_precedence() {
                   "[BoredEvents]\nTimerSeconds=5\n";
     }
 
-    const auto shipped = load(root / "config/SYNTH.ini");
+    const auto shipped = load(root / "Data/F4SE/Plugins/SYNTH.ini");
     CHECK(shipped.hotkeys.pip_vision == 0);
     CHECK(shipped.hotkeys.write_diary == 0);
     CHECK(shipped.hotkeys.cancel_conversation == 0);
@@ -134,7 +134,7 @@ void test_shipped_defaults_and_override_precedence() {
     CHECK(shipped.tools.initialize_requested == false);
     CHECK(!shipped.behavior.companion_combat_comments && !Config{}.behavior.companion_combat_comments);
 
-    const auto config = load(root / "config/SYNTH.ini", custom);
+    const auto config = load(root / "Data/F4SE/Plugins/SYNTH.ini", custom);
     CHECK(config.hotkeys.pip_vision == 43);
     CHECK(config.hotkeys.write_diary == 64);
     CHECK(config.behavior.bored_event_seconds == 5);

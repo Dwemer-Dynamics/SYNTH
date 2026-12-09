@@ -387,7 +387,7 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 | Paired server | `RANGROO/Synthserver` `codex/chim-queue-parity` at `bcb0c06` |
 | Plugin version | `0.1.0` (`xmake.lua`, `vcpkg.json`, `src/adapters/adapter_descriptor.hpp`). This cleanup does not change it. |
 | Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. `protocol/` is mirrored byte-for-byte with Synthserver. |
-| Default endpoint | `http://127.0.0.1:8087/Synthserver/` (`config/SYNTH.ini` `[Server] BaseUrl`) |
+| Default endpoint | `http://127.0.0.1:8087/Synthserver/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
 
 The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.
 Start all work from `unstable` and target every topic PR at `unstable`. Promotions are only
@@ -433,7 +433,7 @@ The [documentation index](README.md) maps each component to its notes, source an
   typed actions.
 - `src/adapters`, `src/flat` and `src/vr` hold the runtime adapters. All `RE::`/`REL::`/F4SE access
   stays behind `IFalloutRuntime` and runs on the game thread.
-- `scripts/papyrus/` holds the original Papyrus sources. `scripts/build_gameplay.py` generates
+- `papyrus/Source/` holds the original Papyrus sources. `plugin/build_gameplay.py` generates
   `SYNTH.esp` deterministically. `packaging/` and `tools/audit_release_tree.py` hold the release
   layout and its audit.
 - `protocol/` holds the versioned JSON schemas and fixtures shared with Synthserver.

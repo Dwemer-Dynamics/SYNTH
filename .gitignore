@@ -30,7 +30,6 @@ logs/
 *.log
 Mod/Data/F4SE/Plugins/SYNTH_custom.ini
 Data/F4SE/Plugins/SYNTH_custom.ini
-config/SYNTH_custom.ini
 SYNTH_custom.ini
 
 # Credentials and machine-local settings

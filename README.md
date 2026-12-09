@@ -89,7 +89,7 @@ only check the Papyrus source; they do not compile it. Compile it first. This ne
   taken from your own game install. This repository does not include them.
 
 ```powershell
-python scripts/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
+python plugin/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
 python scripts/build_papyrus.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>  # optional SYNTHNative bridge
 ./scripts/build-flat.ps1 -Mode releasedbg                       # fetches pinned CommonLibF4, runs native suites
 ./scripts/build-vr.ps1 -Configuration RelWithDebInfo            # needs VCPKG_ROOT; pinned CommonLibF4VR

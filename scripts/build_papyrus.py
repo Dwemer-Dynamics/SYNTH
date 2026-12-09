@@ -26,8 +26,8 @@ def build(compiler: Path, imports: Path, output: Path) -> None:
     if not imports.is_dir() or imports.is_symlink():
         raise ValueError('binary import directory required')
     imports = imports.resolve(strict=True)
-    source = (ROOT / 'scripts/papyrus/SYNTHNative.psc').read_bytes()
-    flags = (ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes()
+    source = (ROOT / 'papyrus/Source/SYNTHNative.psc').read_bytes()
+    flags = (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes()
     verify(source.decode('utf-8'), (ROOT / 'src/adapters/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
     dependencies = {}
     for path in sorted(imports.iterdir()):

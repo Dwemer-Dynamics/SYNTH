@@ -7,8 +7,10 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 from verify_papyrus_pex import COMPILER_RELEASE, COMPILER_SHA256
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,13 +88,13 @@ def verify_bundle(directory):
     expected = {'schema': 'synth.radio.papyrus.build.v1', 'compiler_release': COMPILER_RELEASE,
                 'compiler_sha256': COMPILER_SHA256, 'isolated_compiles': 2,
                 'gameplay_verified': False,
-                'flags_sha256': digest((ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes())}
+                'flags_sha256': digest((ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes())}
     if set(manifest) != set(expected) | {'scripts', 'imports'} or any(type(manifest[k]) is not type(v) or manifest[k] != v for k, v in expected.items()):
         raise ValueError('radio compiler provenance mismatch')
     if set(manifest['scripts']) != set(SCRIPTS):
         raise ValueError('wrong original script allowlist')
     for name in SCRIPTS:
-        source = (ROOT / 'scripts/papyrus' / (name + '.psc')).read_bytes()
+        source = (ROOT / 'papyrus/Source' / (name + '.psc')).read_bytes()
         data = (directory / (name + '.pex')).read_bytes()
         if manifest['scripts'][name] != {'source_sha256': digest(source), 'pex_sha256': digest(data)} or canonical(data, name) != data:
             raise ValueError('radio source/artifact provenance mismatch')
@@ -108,8 +110,8 @@ def verify_bundle(directory):
 def build(compiler, imports, output):
     if digest(compiler.read_bytes()) != COMPILER_SHA256:
         raise ValueError('compiler is not pinned Caprica v0.1.5')
-    sources = {name: (ROOT / 'scripts/papyrus' / (name + '.psc')).read_bytes() for name in SCRIPTS}
-    flags = (ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes()
+    sources = {name: (ROOT / 'papyrus/Source' / (name + '.psc')).read_bytes() for name in SCRIPTS}
+    flags = (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes()
     dependencies = {}
     for path in imports.iterdir():
         if path.is_symlink() or not path.is_file() or path.suffix.lower() != '.pex' or not 8 <= path.stat().st_size <= 2097152:

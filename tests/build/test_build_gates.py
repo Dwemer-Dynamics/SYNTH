@@ -692,7 +692,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         store = read("src/ui/settings_store.hpp")
         self.assertIn("Data/F4SE/Plugins/SYNTH_custom.ini", store)
 
-        shipped = read("config/SYNTH.ini")
+        shipped = read("Data/F4SE/Plugins/SYNTH.ini")
         for section in ("[Hotkeys]", "[AutoActivate]", "[Behavior]", "[Audio]", "[Tools]"):
             with self.subTest(section=section):
                 self.assertIn(section, shipped)
@@ -1415,7 +1415,7 @@ class WaitPackageGates(unittest.TestCase):
 
     def test_wait_requires_owned_alias_package_and_physical_completion(self):
         adapter=read('src/adapters/flat_wait_package.hpp')
-        script=read('scripts/papyrus/SYNTHWait.psc')
+        script=read('papyrus/Source/SYNTHWait.psc')
         for forbidden in ('PutCreatedPackage','SetPlayerTeammate','ProcessLists::GetSingleton()'):
             self.assertNotIn(forbidden,adapter)
         self.assertIn('return pending(releasing?',adapter)
@@ -1452,7 +1452,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('std::bit_cast<std::int32_t>(lease.form)',adapter)
         for borrowed in ('actor.get()', 'callback,ticket,owner)', 'owner,actor', 'anchor,cell'):
             self.assertNotIn(borrowed,dispatch)
-        script=read('scripts/papyrus/SYNTHWait.psc')
+        script=read('papyrus/Source/SYNTHWait.psc')
         for method in ('ApplyByFormIds','ResetByFormId','ReleaseByFormIds'):
             function=script.split('Function '+method+'(',1)[1].split('EndFunction',1)[0]
             signature=function.split(') Global',1)[0]
@@ -1482,7 +1482,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('static void note_menu_pause(',source)
 
     def test_stale_wait_stack_cannot_clear_restraint_without_a_current_receipt(self):
-        script=read('scripts/papyrus/SYNTHWait.psc')
+        script=read('papyrus/Source/SYNTHWait.psc')
         hold=script.split('Bool Function HoldActor(',1)[1].split('EndFunction',1)[0]
         for branch in hold.split('If !Current(ticket)\n')[1:]:
             self.assertNotIn('SetRestrained(False)',branch.split('EndIf',1)[0],
