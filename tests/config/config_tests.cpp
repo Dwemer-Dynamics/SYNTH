@@ -58,6 +58,18 @@ MaxPendingRequests=12
     CHECK(config.runtime.log_level == LogLevel::warning);
     CHECK(config.limits.max_pending_requests == 12);
     CHECK(!config.server.allow_remote);
+    CHECK(config.server.connection_notice); // On unless SYNTH_custom.ini turns it off.
+    CHECK(!parse(defaults, "[Server]\nConnectionNotice=false\n").server.connection_notice);
+    rejects([] { (void)parse(defaults, "[Server]\nConnectionNotice=sometimes\n"); });
+    CHECK(!config.server.wake_channel); // Opt-in: off unless SYNTH_custom.ini turns it on.
+    CHECK(parse(defaults, "[Server]\nWakeChannel=true\n").server.wake_channel);
+    CHECK(config.server.message_queue); // On by default: a server without the queue ignores it.
+    CHECK(parse(defaults, "[Server]\nMessageQueue=true\n").server.message_queue);
+    rejects([] { (void)parse(defaults, "[Server]\nMessageQueue=maybe\n"); });
+    rejects([] { (void)parse(defaults, "[Server]\nWakeChannel=maybe\n"); });
+    CHECK(!config.server.game_rpc); // Opt-in as well: server calls to the game stay off unless SYNTH_custom.ini asks for them.
+    CHECK(parse(defaults, "[Server]\nGameRpc=true\n").server.game_rpc);
+    rejects([] { (void)parse(defaults, "[Server]\nGameRpc=maybe\n"); });
     CHECK(config.behavior.end_conversation_cooldown_seconds == 60);
 }
 
@@ -106,21 +118,25 @@ void test_shipped_defaults_and_override_precedence() {
     const auto custom = std::filesystem::temp_directory_path() / "synth-override.ini";
     {
         std::ofstream output{custom};
-        output << "[Hotkeys]\nPipVision=43\n[Audio]\nDistanceScale=20.0\n"
+        output << "[Hotkeys]\nPipVision=43\nWriteDiary=64\n[Audio]\nDistanceScale=20.0\n"
                   "[BoredEvents]\nTimerSeconds=5\n";
     }
 
     const auto shipped = load(root / "config/SYNTH.ini");
     CHECK(shipped.hotkeys.pip_vision == 0);
+    CHECK(shipped.hotkeys.write_diary == 0);
+    CHECK(shipped.hotkeys.cancel_conversation == 0);
     CHECK(shipped.activation.automatic_hearing_distance == 784);
     CHECK(shipped.behavior.dynamic_profile_minutes == 30);
     CHECK(shipped.behavior.bored_event_seconds == 60);
     CHECK(shipped.audio.distance_scale == 2.0);
     CHECK(shipped.audio.pre_clip_ms == 100);
     CHECK(shipped.tools.initialize_requested == false);
+    CHECK(!shipped.behavior.companion_combat_comments && !Config{}.behavior.companion_combat_comments);
 
     const auto config = load(root / "config/SYNTH.ini", custom);
     CHECK(config.hotkeys.pip_vision == 43);
+    CHECK(config.hotkeys.write_diary == 64);
     CHECK(config.behavior.bored_event_seconds == 5);
     CHECK(config.audio.distance_scale == 20.0);
     CHECK(config.activation.automatic_hearing_distance == 784);
@@ -147,7 +163,8 @@ void test_settings_catalog_matches_configuration() {
             ++interactive;
             CHECK(!setting.section.empty() && !setting.key.empty());
             CHECK(setting.help != nullptr && *setting.help != 0);
-            CHECK(find_setting(setting.section, setting.key) != nullptr);
+            // Each INI key backs exactly one row, so no binding is rendered twice.
+            CHECK(find_setting(setting.section, setting.key) == &setting);
 
             for (const auto probe : {setting.minimum, setting.maximum}) {
                 Config config;
@@ -165,7 +182,7 @@ void test_settings_catalog_matches_configuration() {
             }
         }
     }
-    CHECK(interactive == 43);
+    CHECK(interactive == 48);
 
     // Every framework hotkey identifier must resolve to a catalog keybind row,
     // otherwise the reconcile pass would drop a rebind on the floor.
@@ -174,6 +191,9 @@ void test_settings_catalog_matches_configuration() {
         CHECK(setting != nullptr);
         CHECK(setting->kind == SettingKind::keybind);
         CHECK(setting->minimum == 0 && setting->maximum == 255);
+        bool on_hotkeys_page{};
+        for (const auto& row : pages[0].settings) on_hotkeys_page = on_hotkeys_page || &row == setting;
+        CHECK(on_hotkeys_page);
         CHECK(std::string_view{binding.framework_id}.starts_with("SYNTH."));
     }
 }

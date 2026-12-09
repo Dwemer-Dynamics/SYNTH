@@ -1,5 +1,285 @@
 # SYNTH protocol v2
 
+## Save created (2026-11-18)
+
+`save_created` is a v2 event, `context_sequence` 0, granted by the capability `session.save_created`, which a client lists in
+`init` and in every event of that session. F4SE reports the finished write of a save (`kPostSaveGame`); the client then posts
+`{"playthrough_id": ...}` (its own playthrough identity, as in `location_catalog`). It carries no turn and no content. The server
+validates it, records it through SessionManager and SaveState, and answers with status `save_created_accepted`. A server that
+predates the capability refuses the event and the client drops the signal without retrying: a missed signal costs nothing.
+
+## Optional wake-up channel (2026-11-18)
+
+`notify.wake` is an optional v2 capability. It only shortens waiting: the client still fetches everything over the
+ordinary HTTP protocol, and polling stays the fallback and the default. A client lists the capability in `init` only
+when its INI opt-in is on. A server that runs the notification channel answers with status `notify_wake: {"port": N}`
+(`N` 1024 to 65535); a server that does not run it, or that predates the capability, sends no `notify_wake`, so the
+client never connects. An older client never lists the capability and so never receives the key.
+
+The client connects a WebSocket to the host of its configured server URL on `N` and treats every frame as a hint
+(`schema/notify-hint.schema.json`). A frame is `{"schema":"synth.notify.hint.v1","type":"welcome"}` once after the
+handshake, or `{"type":"wake","topic":"speech"}` when stored speech state changed and the client's wait for ready
+speech should look again at once. Hints carry no message content, identifiers or secrets and grant nothing; an
+unknown, malformed or oversized frame is ignored. The channel is one-way (server to client); a client sends nothing.
+The client reconnects with a growing delay and never depends on the channel: a missed hint costs at most the normal
+poll interval.
+
+## Game RPC over the wake-up channel (2026-11-20)
+
+`rpc.game` is an optional v2 capability that lets the server make a bounded, allowlisted call to the running game over the
+wake-up channel's WebSocket. It requires `notify.wake`; a client lists both only when its INI opts in (`Server.GameRpc`). A
+server that runs the channel and its RPC bridge answers the init status with `rpc_game: {"token": "<64 hex>"}` beside
+`notify_wake`; otherwise no key is sent and the client never sends an RPC frame. Frames are `schema/rpc-frame.schema.json`
+(`synth.rpc.v1`), one JSON object per text frame, at most 16384 bytes:
+
+- `hello` (client to server, the first frame after the welcome hint): `session_id` and the `token`. The server accepts it only
+  when the token was minted for that session; it then answers `hello_ack`. Any other first frame, or a wrong token, closes the
+  connection. One RPC connection is bound per session; a newer one replaces the older.
+- `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
+  `ping`, `session.info`, `inventory.player`, `world.nearby_items`. A client answers a method it does not implement, or whose
+  game feature is unavailable, with `method_unavailable` (fail closed).
+- `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
+  code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
+
+The server keeps at most 8 requests open, drops a request at its deadline, ignores a response whose id it did not send, and
+rejects an oversized or malformed frame by closing the connection. The client answers only requests that arrive after
+`hello_ack`, and never reads or writes game state outside the method it was asked for. Everything is still fetched and
+delivered over the ordinary HTTP protocol; the channel carries no dialogue or speech.
+
+## Queued speech results (2026-11-20)
+
+`message.queue` is an optional v2 capability (`[Server] MessageQueue` in the client INI). When the server's durable queue is
+on and the session listed it, a dialogue line's `speech` block carries `message_id`. The client fetches
+`GET /api/v1/messages/<message_id>` (`schemas/message-result.schema.json`, `synth.message.v1`): the first fetch of a completed
+message answers 200 `status: delivered` with the owner (`session_id`, `request_id`, `generation`) and the
+`synth.tts_status.v1` `payload`; every later fetch answers 409 `delivered`, a message still being made answers 409 `pending`,
+and `cancelled`, `expired` or `unknown` answer 404. The `message_available` hint (`{"type":"message_available","message_id":N}`)
+tells a connected client to fetch at once; it names the id and carries nothing else. Without the channel the client polls,
+and it drops a result whose session or generation is no longer current. A server or client without the capability keeps
+polling `GET /api/v1/messages/<cache key>` exactly as before.
+
+## Location catalog export (2026-11-16)
+
+`location_catalog` is a v2 event, `context_sequence` 0, granted by the capability `world.location_catalog`; the init status
+carries `location_catalog: true` only when the init listed it and the server stores the catalog. Payload `mode` is `batch` (1 to 50 locations with `export_id`,
+`sequence`, `final`) or `upsert` (exactly one location, first entry in a game session). A location is `ref`, `name`,
+`keywords`, `markers` and optionally `editor_id`, `parent_ref`, `cleared`, `discovered`; every form is plugin-local
+(`origin_plugin`, `local_form_id` as six uppercase hex digits, never a runtime form). An exterior marker carries its
+`worldspace`; an interior marker has none. The server answers with status `location_catalog_accepted` and a JSON `detail`
+of counts and per-record refusals, or refuses the whole request on a shape violation. Until storage exists nothing is stored
+(`stored: false`). Design: `docs/LOCATION-CATALOG.md`.
+
+## Explicit Everyone audience (2026-11-13)
+
+`dialogue.everyone` is v2-only and is granted only with `control.menu`. Only an
+init whose status carries `control_audience` grants it. Without that
+acknowledgement the client does not offer Everyone, shows it as unavailable and
+never falls back to a directed turn. A client that does not list the capability
+receives no new field.
+
+Status `control_audience` is exactly `{intent, reset_epoch}`: `intent` is
+`normal` or `everyone`, `reset_epoch` a non-negative integer. Init returns
+`normal` with the session's epoch; every init of an existing session advances it,
+and a new session starts at 0. A negotiated `control_state` carries the current
+value beside its unchanged `MODE|SLOT` detail. A missing value means unavailable,
+and the client then disables Everyone.
+
+`control` with `setting: "audience"` and `value` `normal` or `everyone` also
+requires `dialogue.everyone`. It edits the session preference only and never
+advances the epoch. Choosing `everyone` requires Standard or Shout mode. Everyone
+is not a mode; Normal keeps the existing automatic and directed behavior.
+
+An Everyone `input_text` or `input_audio` carries `audience_intent: "everyone"`
+together with the acknowledged `audience_reset_epoch`; neither appears alone, and
+there is no other intent value. Both require explicit `payload.control` with mode
+`STANDARD` or `SHOUT` and a bound context sequence whose target is a member of
+that context's captured audience. Normal input, triggers, action results and
+tools never carry these fields, and they are independent of `intent:
+"conversation"`. The target is the single responder the client chose
+deterministically; the server makes one initial reply and no per-hearer dispatch.
+
+Changing to any mode other than Standard or Shout resets every active session to
+Normal and advances its epoch in the same transaction. The server's first
+canonical claim refuses an Everyone input whose epoch is stale
+(`audience_epoch_stale`) or whose mode no longer allows it
+(`audience_mode_incompatible`). A replay of an admitted request returns its stored
+outcome unchanged. A pending dashboard change to Normal does not revoke an
+acknowledged Everyone before the game refreshes its control state.
+
+## Addressed actor SPECIAL values (2026-11-13)
+
+`context.actor_stats` is optional for flat and VR. A v2 init that lists it is
+acknowledged with status `actor_stats: true`; a client sends
+`actor_states[].actor_stats` only after that acknowledgement, so an older server
+never receives the key. The client captures it on the game thread for the exact
+selected actor (form, origin plugin, base and playthrough re-resolved), never by
+name. `observation: "base_current"` carries seven SPECIAL entries, each as
+`base` (engine base value) and `current` (with active modifiers), finite numbers
+bounded between -1,000,000 and 1,000,000. Zero and fractions are preserved. An unreadable entry is
+null (unknown); other readable entries survive. `observation: "unavailable"`
+with no `special` also represents a wholly unavailable observation. The engine's
+permanent value is never reported as base. The server keeps it only in the
+bound session context snapshot and renders it as the actor's skills; it is never
+written to the NPC profile.
+
+## Actor condition (`context.actor_condition`)
+
+`context.actor_condition` is optional for flat and VR and v2-only. A v2 init that lists it
+is acknowledged with status `actor_condition: true`; a client sends
+`actor_states[].actor_condition` only after that acknowledgement, so an older server never
+receives the key and an older client simply never sends it. It is captured on the game
+thread for exactly the deep-captured actors (the player and the selected NPC), never by name.
+
+`observation: "unavailable"` carries nothing else. `observation: "observed"` carries all of:
+`radiation_percent` (0..100 or null when unreadable; the radiation actor value as a ratio of
+the permanent health value, not verified against the HUD), `addictions` (at most 8) and
+`effects` (at most 8, `kind` `chem` or `effect`), each entry an exact form id, origin plugin
+and a display name of 1..64 characters, `crippled_limbs` (unique, from `head`, `torso`,
+`left_arm`, `right_arm`, `left_leg`, `right_leg`) and `truncated`, true when a cap, an
+unreadable entry or a lost record means the lists may be incomplete. Empty lists with
+`truncated: false` mean the read found none. Low health and power armor reuse the existing
+`health_percent` and `in_power_armor` fields; they are not repeated. The server keeps the
+value only in the bound session context snapshot and projects one bounded condition line.
+It is never written to an NPC profile or history.
+
+## Confirmed NPC trade (2026-11-16)
+
+An NPC may offer to sell the player one stack of one item it carries for caps. The offer is a
+`barter` action (`action.barter`); the player answers in a Yes/Cancel box; only Yes moves anything.
+It is flat only. `action.trade_confirmation` requires `action.barter`, `action.player_caps_inventory`
+(and so the caps/paired-transfer contracts), `action.give_item_to`, `action.transfer_inventory`,
+`action.inventory_observation` and `dialogue.turn_ownership`. Only an init whose status carries
+`trade_confirmation: true` grants it; older acknowledgements and VR never do.
+
+**Offer.** An `action` line whose `payload.action` is `barter-action.schema.json`. It carries `reply_line_id`, the NPC's
+own first dialogue line of the same response, and at most one offer is issued per response; the client shows no box unless it accepted
+that line from the same turn, and a line carries one offer. The NPC is
+`actor`, the captured Sole Survivor (`0x00000014`) is `target`, `arguments` are `item` (display name),
+`item_form_id`, `item_origin_plugin`, `count` (1..99; the server offers 1) and `price` (whole caps,
+1..100000), `deadline_ms` is 60000. The client's box stays up 45 s, and the server accepts a receipt for 5 minutes past the deadline
+(a grace for speech queuing and transport), so a sale the client completed inside its window is never refused. The server issues it only for a typed or spoken turn (never rechat,
+narrator or action-result continuations), only when the NPC's complete observed inventory holds exactly
+one unequipped stack of that name (never caps), the price is at most ten times the stack's base value
+(never below 25 caps) and the player's observed caps cover it. The offer is an ordinary action intent;
+no new storage exists.
+
+**Client.** The client never moves anything on receipt of the offer. It shows a confirmation box, and
+discards the offer without a box if the generation, scene or actors no longer match. On Yes it
+re-reads both inventories and caps and only proceeds when they still equal what the box described;
+otherwise it reports a stale result. Cancel, a closed box and a timeout move nothing.
+
+**Receipt.** Every outcome is one `synth.action.transfer-result.v2` (`inventory` = NPC, `recipient_inventory`
+= player, both after the answer). `status` and `detail` are exactly one of: `succeeded` / `trade_completed`;
+`cancelled` / `player_declined`; `cancelled` / `stale_cell_changed`, `stale_inventory_changed`,
+`stale_caps_changed` or `stale_actor_unavailable`; `timed_out` / `expired`. The server accepts
+`succeeded` only before the offer's deadline and, from the admitted context, verifies the item
+and caps each moved exactly once (NPC item `-count`, caps `+price`; player item `+count`, caps `-price`).
+An unverifiable success is reported to the NPC as unverified, never as a sale. The NPC is told the
+outcome in a follow-up; client text is never copied into it.
+
+## Native typed turn and speech receipts (2026-11-09, Stage 1)
+
+`dialogue.native_turn` requires v2 and `dialogue.turn_ownership`. Only the init
+whose status carries `native_turn: true` grants it; flat and VR both advertise it.
+Entry point: the player types `/talk <message>` in the existing text entry. The
+client strips the prefix, rejects an empty message or an unnegotiated session
+locally with a notification, and sends the remaining text as `input_text` with
+`payload.intent: "conversation"`. Intent is per turn and separate from session
+capability; it requires `dialogue.native_turn`, `dialogue.turn_ownership` and a
+bound context sequence, and any other value is rejected. Unmarked typed text,
+including action requests (Wait, Follow, gifts, Jev), keeps its existing route
+unchanged; capability alone never selects the native route.
+
+A conversation-intent turn never falls back to legacy. Before admission the server
+answers an ineligible request with terminal status `native_turn_ineligible` and a
+reason detail: `conversation_mode_unsupported` (narrator or other non-addressed
+modes), `target_missing`, `target_not_placed_reference` (dynamic `0xFF`),
+`npc_not_registered` (no `actor_identity`-bound profile),
+`llm_connector_unsupported` (non-`openaijson`, reasoning or quickstart-managed),
+`load_order_identity_ambiguous` (a second identity row for the same plugin-local
+reference). Voice is optional: a profile whose own TTS connector is absent or not portable is
+still admitted, and a line whose speech cannot be queued is still delivered (see "Voice is
+optional" below). There is no server-wide or other-provider fallback. Once
+admitted, failure, empty, oversized (more than 12 lines, a line over 1000
+characters, or 16 KiB total) or incomplete provider output ends the turn with a
+terminal error; nothing is truncated. The route emits no actions; audio/STT,
+rechat, diary and social paths are unchanged.
+
+The character key is playthrough + lower-cased origin plugin + plugin-local
+placed reference ID (6 hex digits, or 3 for `0xFE` light plugins), hashed as
+`chr:<40 hex>`. It never uses a base NPC ID or name. Wire identities stay exact
+(`0x` + 8 hex digits). Existing storage remains keyed by runtime full form ID; this
+key does not repair continuity after a load-order change.
+
+`speech_receipt` reports one terminal outcome for one emitted line:
+`dialogue_request_id`, `line_id` (`<request>:dialogue:<n>`), the exact speaker
+`character` and `outcome` (`audio_completed`, `text_presented`, `interrupted`,
+`failed`). It is bound to the line's turn, generation and context sequence. The
+server reads text and speaker from its own utterance record. Exact repeats replay
+the stored state; a different outcome conflicts. Wrong request, line, character,
+turn, generation, context or a retired session is rejected. Only spoken and
+presented lines enter conversation history; generated, interrupted and failed
+lines are never heard. The client sends `audio_completed` only after native audio
+finishes. Receipts are not retried.
+
+### Voice is optional
+
+A `/talk` turn does not need a working voice. When the speaking profile has no portable TTS
+connector, or one line's speech cannot be queued, the server emits that line's `dialogue`
+without a `speech` block (the schema has always allowed this: text only) and the turn
+completes normally. The same fallback applies to a line whose speech is queued but later
+reports `failed`, never becomes ready before its deadline, or decodes to digital silence
+(every PCM sample at zero level; the server refuses to publish such audio and the client
+refuses to play it). No new field, capability or status code is involved. Cancellation still
+ends the turn as before.
+
+The client shows the caption of a text-only line for its reading window (about 1.5 s plus
+55 ms per character, 3 to 30 s) and, once that window completes uncancelled, sends
+`text_presented`. A caption that was replaced, cancelled, discarded or never reached its
+reading window sends nothing, so the line stays unheard. The server stores `text_presented`
+as `presented`, which inserts the same heard history row as `audio_completed` stores as
+`spoken`. The reading window is the client's evidence that the line was shown, not an
+acknowledgement from the renderer.
+
+## Ordinary NPC delivery receipts
+
+`dialogue.delivery_receipts` is optional, requires v2 and `dialogue.turn_ownership`
+and is independent of `dialogue.native_turn`. Only the init whose status carries
+`delivery_receipts: true` grants it; flat and VR may both ask. It never selects the
+`/talk` route: unmarked typed text, server-transcribed voice, action results and
+owned rechat keep their existing pipelines.
+
+For such an origin that carries the capability, the server may mark one emitted
+NPC `dialogue` line with `payload.receipt_required: true`. The marker is present
+only when the final routed line (its exact bytes and hash, speaker, listener and
+text) and a generated utterance for it were stored in one transaction. The line's
+speech `utterance_id` may differ from its `line_id`. Ordinary enrollment requires
+speech that is pending or ready when routed. Known text-only or failed speech
+keeps emission-time history. If enrolled speech fails later, the line remains
+unheard unless a valid presentation receipt commits. Narrator lines, generated player speech (`speech_role` player, including
+Auto Chat, whose accepted input stays `received`), the captured player, `/talk`
+lines, unregistered identities and dynamic `0xFF` references are never marked and
+keep the existing emission-time history. A marked line has no history until an
+accepted receipt: the client reports it with the existing `speech_receipt`, using
+either receipt contract's capability, and only `spoken` or `presented` adds one
+heard history row. Its text, speaker label, listener, mode, scene and hearers come
+from the stored line and its origin, never from the receipt or the live scene.
+Owned rechat may reserve a continuation of an enrolled parent only after that
+exact line has an accepted heard receipt. The client also waits for that receipt.
+An accepted receipt survives cancellation. Cancellation can revoke a pending
+line before its first receipt commits. The marker is rejected without a bound identified speaker or
+together with `native_turn`. Older clients and servers see no change.
+
+## Conversation continuity and line lifecycle (`dialogue.conversation`)
+
+`dialogue.conversation` is optional, requires v2 and `dialogue.turn_ownership`, and is independent of `dialogue.native_turn` and `dialogue.delivery_receipts`. Only the init whose status carries `conversation: true` grants it. Without that acknowledgement the client sends none of the fields below, and a server that does not know the capability ignores it.
+
+`conversation_id` is a lowercase UUID (version 1-8, variant 8-b) that the client creates when a conversation starts. The server never creates or changes it. It is an optional payload field of `input_text`, `input_audio` and every `trigger` kind (rechat, ambient, NPC-NPC and the reaction kinds; the shipped client leaves it off `external_tts`, which its own endpoint voices), and it is stored with the admitted event bytes. Every response to such a request echoes it unchanged on its `response_start` payload, on both dialogue lanes, and only then; the client refuses a response whose echo differs from what it sent. Receipts, contexts, cancels and every other event never carry it. A conversation groups several rechat chains; it does not replace them. The server prefers same-conversation history rows when history fills its row limit (the prompt order stays chronological) and scopes cancellation by it. The client keeps it in memory only. A new generation (load or reconnect), a player cell change, an explicit cancel, a halt or a long idle gap end the conversation, and the next player request starts a new one.
+
+Every delivered NPC line ends as spoken (`audio_completed` or `text_presented`), interrupted, skipped or failed. `skipped` is a new `speech_receipt` outcome for a line the player never heard because it was discarded before it started; it requires the capability, is stored unheard (like `failed`) and the stored receipt keeps the distinct outcome. `interrupted` keeps its meaning for a line cut off after it started; with the capability the line stays in context marked ` [cut off]`, and it is still never heard: it releases no rechat child and feeds no memory or relationship learning. Without the capability an `interrupted` line is never heard, as before. A client sends `interrupted` instead of `skipped` to a server that did not acknowledge the capability.
+
+The `cancel` event has an extended form, accepted only with the capability. `{"scope":"conversation","reason":R,"conversation_id":ID}` revokes every in-flight or completed-undelivered request of that conversation in the session generation, exactly like a single-request cancel (completed player input stays as historical learning, its delivery is revoked); `{"scope":"request","reason":R,"cancel_request_id":ID}` is the single-request form with a reason. `R` is `player_cancel`, `dialogue_closed`, `conversation_reset` or `superseded`, and is recorded in the stored cancel event. Nothing a revoked request produces afterwards is delivered, enrolled or remembered. A receipt for a line of a revoked request is refused (`receipt_owner_mismatch`, HTTP 409) and the client never retries a receipt, so a line cut off by an explicit conversation cancel is deliberately not kept in context; only a line interrupted without a cancel is kept, marked ` [cut off]`. The bare `{"cancel_request_id":ID}` form and `halt` are unchanged.
+
 ## Player caps payment contract foundation (2026-09-08)
 
 The flat client advertises this contract and requires its own acknowledgement
@@ -466,3 +746,77 @@ than two-second captures are discarded. Publication remains on the network worke
 and only scene_context_sequence advances; the original turn and parent stay bound.
 The server does not emit this acknowledgement and client defaults do not request it
 until combined activation checks pass.
+
+## Current combat target observations
+
+The optional capability `context.combat_targets` adds actor-state `combat_target`
+with closed fields `observation`, `actor` and `race`. Identified observations carry
+the exact current opponent identity, displayed name and optional captured race
+label. They require a live, enabled actor in combat and a distinct nonzero target
+in the same playthrough. `none` and `unavailable` carry null actor and empty race;
+neither proves combat ended or a kill. The target does not become an audience
+member, witness or history reader.
+
+A complete, correctly correlated init stream must explicitly acknowledge
+`combat_targets: true` before a client sends this optional field. Unsupported
+servers receive an ordinary context without it. v1 payloads are unchanged.
+The v2 status schema also preserves the existing optional `rechat_scene` boolean.
+
+Only the actual response speaker's current observation enters its dedicated
+prompt, including a prepared NPC different from the scene focus. Generic prompt
+states and structured internal/history copies omit all combat-target fields.
+Immutable context evidence and request-local raw state stay intact. Empty,
+ambiguous or old observations explicitly remain unavailable; they cannot infer
+an opponent from nearby hostility, other actors' targets or older dialogue.
+
+## Explicit NPC waiting
+
+`action.wait_here` and `action.release_wait` are optional flat-only capabilities for owned player text/audio input. `wait_here` and `release_wait` address only the captured NPC, have an empty arguments object and no target. They are unavailable to VR, narration and autonomous turns. Waiting is temporary (at most 90 seconds); release removes SYNTH waiting without recruiting a follower. Existing clients omit both capabilities and retain their earlier action set.
+
+## Companion orders
+
+`action.follow_player`, `action.stop_following` and `action.take_a_seat` are optional flat-only capabilities, negotiated together with `action.order_verified`. They apply only to owned player text/audio input and address only the captured NPC; the action has an empty arguments object and no target. The server names the order and nothing else: the game applies it through owned packages and the client reports a bounded physical receipt (`synth.action.order.result.v1`). Each order carries `reply_line_id`, the `line_id` of the same NPC's dialogue line it rides on. The client applies it once, only while that reply's turn is live; a cancelled, replaced or unmatched reply drops it. `stop_following` releases only SYNTH's own order and does not dismiss a native follower. VR never advertises these capabilities. Existing clients omit them and retain their earlier action set.
+
+## Bounded ambient NPC exchanges
+
+`dialogue.ambient_npc` opts an existing `bored` trigger into a public NPC-to-NPC origin. It requires `dialogue.turn_ownership`, `dialogue.rechat.ownership`, `dialogue.rechat.scene` and `dialogue.listener_identity`, plus explicit init acknowledgements `ambient_npc: true` and `rechat_scene: true`. It adds no trigger payload fields and does not fabricate a continuation parent. Older bored triggers retain their earlier behavior.
+
+The client admits at most one idle origin after its configured activity interval, with current nearby eligible NPCs, no active player input, action, response or speech, and ordinary Stop/pause/cancellation controls. The server independently requires an exact claimed owner and context received within ten seconds of its claim, current profiles for both distinct captured NPCs, calm living participants and a calm player, public Standard mode and a sixty-second same-session origin cooldown. Unknown visibility requires proximity within 784 world units; observed blocked sight is excluded. Participants must also be within 784 units of one another. These are proximity checks, not proof that all walls or vanilla speech are observable.
+
+The server owns the origin's exact speaker and listener. Model listener labels cannot redirect the emitted line to Player or another NPC, and frozen relationship routing uses that emitted line's actual hash and route. Only its real completed NPC line can authorize the existing finite profile-controlled continuation chain. Missing profiles suppress an origin; no provider profile generation or global-history fallback is used. Random continuation mode chooses among modes with an eligible captured reply, while explicit tight mode retains its addressee restriction. Private modes, probability, round limits and action policies remain in force.
+
+
+`context.combat_contacts` is a flat-only v2 extension requiring `context.combat_targets` and `dialogue.turn_ownership`, with explicit boolean `combat_contacts` init acknowledgement. Without the acknowledgement clients omit the optional actor-state array. Up to eight current visual incoming-attacker observations belong only to the containing NPC; they never add conversation audience or historical readers. Contacts identify exact loaded actors targeting that NPC or the captured player, with native hostility, combat, range and selected-observer visual detection proof. An empty list does not prove absence of attackers. Other NPCs, player-selected targets, old encounters and general creature lore cannot substitute for this observation. VR does not offer this capability.
+
+## NPC enemy awareness
+
+`context.enemy_awareness` is a flat-only v2 capability requiring `context.combat_targets` and `dialogue.turn_ownership`, with explicit boolean `enemy_awareness` init acknowledgement. The optional actor-state `enemy_awareness` object contains at most eight current visible hostiles and eight disjoint recent observations. Current observations require the containing NPC’s positive visual detection, native hostility, loaded same-area actors and distance at most 2000 game units. They do not require combat or a target on the player. Recent observations expire after 30000 monotonic milliseconds and belong only to the exact NPC and current session/generation/playthrough. `seen_dead` means an earlier observed hostile was subsequently visually observed dead; it establishes no killer, victory or continued visibility. Stop, load and retirement clear the local cache. None of these identities becomes audience, witness membership or a generic historical payload. Unsupported/VR clients omit the field. Empty arrays do not prove safety or absence of enemies.
+
+## Plugin-local location ancestry
+
+`context.location_ancestry` is a flat-only v2 capability requiring `context.location_identity`, with explicit boolean `location_ancestry` init acknowledgement. Without the acknowledgement clients omit the field, so an older server never receives it. The optional `payload.world.location_ancestry` object requires `world.location_ref` and contains `end` and `chain`. `chain` holds one to eight objects with exactly `origin_plugin`, `local_form_id` and `display_name`: the player's current `BGSLocation` first, then each `parentLoc`, nearest first. `local_form_id` is `0x` and six uppercase hex digits, decoded by the client only through the loaded plugin that defines the form (the low 24 bits for a full plugin slot, the low 12 bits for a light `FE` slot). A form whose prefix is not its plugin's slot, whose plugin is not in the manifest, or that was created at runtime is never decoded. The first entry must be the same form as `location_ref`, and no `(origin_plugin, local_form_id)` pair may repeat, compared case-insensitively by plugin. Identity is that pair; equal display names from different plugins are different locations, and an empty display name is allowed.
+
+`end` says why the parent walk stopped. Only `root` means the last entry has no parent. `unresolved` means its parent exists but could not be decoded, `cycle` means its parent repeats an earlier entry, and `depth_limit` (exactly eight entries) means the bound was reached. A reader must not infer parentage beyond the last entry. Ancestry describes where the captured scene is when the context was taken; it is not knowledge granted to any NPC, and it adds no audience or historical reader. It is stored only as part of the immutable context snapshot, so replaying the same context adds nothing new. VR does not offer this capability.
+
+## Private narrator capability
+
+`narrator.private.v1` is negotiated only with `context.saved_anchor` and `dialogue.turn_ownership`.
+The init ACK must contain `private_narrator: true`. Without it, private commands fail locally and the legacy
+`NARRATOR` mode remains unchanged. `narrator.schema.json` owns the closed payloads for `narrator_command`,
+`narrator_turn`, `narrator_receipt`, `narrator_state` and `narrator_reply`.
+
+Definitions have stable IDs and immutable revisions. A lane applies explicit revisions; context publications
+capture its applied state by opaque ID beside the existing saved anchor. Loading restores that exact state,
+including selection and transcript. `definitions` describes saved applied revisions; `available` is the live
+authoring library. Selecting a definition explicitly applies its latest revision. The co-save format is unchanged.
+
+Private input is committed before provider work. A reply carries its definition/revision and parent state;
+only a matching completed-audio receipt of a current emitted turn advances the transcript. Interruptions,
+failed output, editing, selection changes and replacement cannot publish a heard reply. Receipt replay is
+idempotent; conflicting outcomes are refused. NPC `speech_receipt` identities and semantics are unchanged.
+
+Private transcript content never enters NPC eventlog/history or derived journal sources. State replies contain
+at most 24 transcript entries. `narrator_command` action `transcript` accepts a server-issued `cursor` for an older
+page of that exact immutable state; a stale cursor is refused. Each page walks at most 24 parent links. Persona
+prompt history follows a separate parent link, so another persona cannot displace it. A save applies at most 16
+definitions; exceeding that bound is refused before changing its state.

@@ -2,6 +2,9 @@
 
 #include "generation.hpp"
 #include "runtime_identity.hpp"
+#include "combat_target.hpp"
+#include "combat_contacts.hpp"
+#include "enemy_awareness.hpp"
 
 #include <algorithm>
 #include <array>
@@ -129,6 +132,73 @@ struct SceneIdentity final {
     bool operator==(const SceneIdentity&) const = default;
 };
 
+struct LocationIdentity final {
+    std::uint32_t form_id{};
+    std::string origin_plugin;
+
+    [[nodiscard]] bool valid() const noexcept {
+        return form_id != 0 && !origin_plugin.empty() && origin_plugin.size() <= 255 &&
+            origin_plugin.find_first_of("/\\") == std::string::npos;
+    }
+    bool operator==(const LocationIdentity&) const = default;
+};
+
+// A BGSLocation named by its defining plugin and the FormID local to that plugin, decoded through
+// the loaded plugin manifest. Unlike LocationIdentity it does not change with the load order.
+struct LocalLocationIdentity final {
+    std::string origin_plugin;
+    std::uint32_t local_form_id{};
+    std::string display_name;
+
+    [[nodiscard]] bool same_form(const LocalLocationIdentity& other) const noexcept {
+        return local_form_id == other.local_form_id && origin_plugin.size() == other.origin_plugin.size() &&
+            std::ranges::equal(origin_plugin, other.origin_plugin, [](unsigned char left, unsigned char right) {
+                return (left >= 'A' && left <= 'Z' ? left + 32 : left) == (right >= 'A' && right <= 'Z' ? right + 32 : right);
+            });
+    }
+    bool operator==(const LocalLocationIdentity&) const = default;
+};
+
+inline constexpr std::size_t maximum_location_ancestry = 8;
+
+// Why the parentLoc walk stopped. Only root proves the chain is complete; the other ends say that
+// the next parent exists but is not exported, so a reader must never guess past the last entry.
+enum class LocationAncestryEnd : unsigned char {
+    root,
+    unresolved,
+    cycle,
+    depth_limit,
+};
+
+// The player's current BGSLocation followed by its parentLoc chain, nearest first. Copied on the game
+// thread; it describes where the captured scene is, not what any NPC knows.
+struct LocationAncestry final {
+    std::vector<LocalLocationIdentity> chain;
+    LocationAncestryEnd end{LocationAncestryEnd::unresolved};
+
+    [[nodiscard]] bool valid() const noexcept {
+        if (chain.empty() || chain.size() > maximum_location_ancestry ||
+            (end == LocationAncestryEnd::depth_limit && chain.size() != maximum_location_ancestry)) return false;
+        for (std::size_t index = 0; index < chain.size(); ++index) {
+            const auto& entry = chain[index];
+            if (entry.local_form_id == 0 || entry.local_form_id > 0x00FFFFFFU || entry.origin_plugin.empty() ||
+                entry.origin_plugin.size() > 255 || entry.origin_plugin.find_first_of("/\\") != std::string::npos ||
+                entry.display_name.size() > 255) return false;
+            for (std::size_t prior = 0; prior < index; ++prior) {
+                if (chain[prior].same_form(entry)) return false;
+            }
+        }
+        return true;
+    }
+    // The first entry is the same form as the runtime location_ref sent beside it.
+    [[nodiscard]] bool valid_for(const LocationIdentity& current) const noexcept {
+        if (!valid() || !current.valid() || (current.form_id >> 24) == 0xFFU) return false;
+        const auto local = (current.form_id >> 24) == 0xFEU ? current.form_id & 0x0FFFU : current.form_id & 0x00FFFFFFU;
+        return chain.front().origin_plugin == current.origin_plugin && chain.front().local_form_id == local;
+    }
+    bool operator==(const LocationAncestry&) const = default;
+};
+
 struct WorldState final {
     std::string location;
     std::string cell;
@@ -137,6 +207,8 @@ struct WorldState final {
     bool interior{};
     std::uint64_t game_time_ticks{};
     std::optional<SceneIdentity> scene;
+    std::optional<LocationIdentity> location_ref;
+    std::optional<LocationAncestry> location_ancestry;
 };
 
 struct LoadedPlugin final {
@@ -147,6 +219,26 @@ struct LoadedPlugin final {
     std::uint16_t partial_index{};
     std::string form_id_prefix;
 };
+
+// Decodes a runtime FormID only through the loaded plugin that defines it. A plugin missing from the
+// manifest, a prefix that is not that plugin's full or light slot, or a runtime-created form is unresolved.
+[[nodiscard]] inline std::optional<std::uint32_t> plugin_local_form_id(
+    std::uint32_t runtime_form_id, const std::string& origin_plugin, const std::vector<LoadedPlugin>& plugins) {
+    if (origin_plugin.empty()) return std::nullopt;
+    const auto plugin = std::ranges::find(plugins, origin_plugin, &LoadedPlugin::name);
+    if (plugin == plugins.end()) return std::nullopt;
+    std::uint32_t local{};
+    if (plugin->light) {
+        if (plugin->partial_index > 0x0FFFU || (runtime_form_id >> 12) != (0xFE000U | plugin->partial_index))
+            return std::nullopt;
+        local = runtime_form_id & 0x0FFFU;
+    } else {
+        if (plugin->compile_index >= 0xFEU || (runtime_form_id >> 24) != plugin->compile_index) return std::nullopt;
+        local = runtime_form_id & 0x00FFFFFFU;
+    }
+    if (local == 0) return std::nullopt;
+    return local;
+}
 
 struct InventoryItemSnapshot final {
     std::uint32_t form_id{};
@@ -290,6 +382,70 @@ struct PackageSnapshot final {
     }
 };
 
+// Copied engine base/current SPECIAL pairs, in SPECIAL order. A missing pair is unknown, not zero.
+struct ActorStatValue final {
+    double base{}, current{};
+    [[nodiscard]] bool valid() const noexcept {
+        return std::isfinite(base) && std::isfinite(current) && std::abs(base)<=1000000 && std::abs(current)<=1000000;
+    }
+};
+using ActorStats = std::array<std::optional<ActorStatValue>, 7>;
+
+// One copied, named condition entry: an exact form identity plus a short display name.
+struct ActorConditionEntry final {
+    std::uint32_t form_id{};
+    std::string origin_plugin;
+    std::string name;
+    bool chem{};  // meaningful only for active effects: an alchemy-item source rather than another effect
+    // Longest prefix of at most `limit` bytes that ends on a code-point boundary.
+    [[nodiscard]] static std::string truncate_name(std::string name, std::size_t limit = 64) {
+        if (name.size() <= limit) return name;
+        std::size_t cut = limit;
+        while (cut > 0 && (static_cast<unsigned char>(name[cut]) & 0xC0) == 0x80) --cut;
+        name.resize(cut);
+        return name;
+    }
+    // The plugin suffix is compared without regard to case: the game reports the file name as installed.
+    [[nodiscard]] bool valid() const noexcept {
+        const auto suffix_is = [this](const char* wanted) {
+            if (origin_plugin.size() < 4) return false;
+            for (std::size_t i = 0; i < 4; ++i) {
+                const auto c = static_cast<unsigned char>(origin_plugin[origin_plugin.size() - 4 + i]);
+                if ((c >= 'A' && c <= 'Z' ? c + 32 : c) != static_cast<unsigned char>(wanted[i])) return false;
+            }
+            return true;
+        };
+        return form_id != 0 && !origin_plugin.empty() && origin_plugin.size() <= 255 &&
+               origin_plugin.find_first_of("/\\") == std::string::npos &&
+               (suffix_is(".esm") || suffix_is(".esp") || suffix_is(".esl")) &&
+               !name.empty() && name.size() <= 64;
+    }
+};
+
+// Condition facts read once with the deep actor capture. The lists are bounded; `truncated` means a cap, an
+// unreadable entry or a lost record can hide members. Empty lists with truncated=false mean none were found.
+struct ActorCondition final {
+    enum class Limb : std::uint8_t { head, torso, left_arm, right_arm, left_leg, right_leg };
+    static constexpr std::size_t max_entries = 8;
+    static constexpr std::size_t max_limbs = 6;
+    bool observed{};
+    std::optional<double> radiation_percent;  // radiation actor value / permanent health, 0..100; unverified against the HUD
+    std::vector<ActorConditionEntry> addictions;
+    std::vector<ActorConditionEntry> effects;
+    std::vector<Limb> crippled_limbs;
+    bool truncated{};
+    [[nodiscard]] bool valid() const noexcept {
+        if (!observed) return !radiation_percent && addictions.empty() && effects.empty() && crippled_limbs.empty() && !truncated;
+        if (radiation_percent && (!std::isfinite(*radiation_percent) || *radiation_percent < 0.0 || *radiation_percent > 100.0)) return false;
+        if (addictions.size() > max_entries || effects.size() > max_entries || crippled_limbs.size() > max_limbs) return false;
+        for (const auto& entry : addictions) if (!entry.valid()) return false;
+        for (const auto& entry : effects) if (!entry.valid()) return false;
+        for (std::size_t i = 0; i < crippled_limbs.size(); ++i)
+            for (std::size_t j = i + 1; j < crippled_limbs.size(); ++j) if (crippled_limbs[i] == crippled_limbs[j]) return false;
+        return true;
+    }
+};
+
 class ActorSnapshot final {
 public:
     ActorSnapshot(std::uint32_t form_id,
@@ -327,7 +483,11 @@ public:
                   std::string faction_completeness = {},
                   bool health_percent_available = false,
                   bool action_points_percent_available = false,
-                  bool conversation_area_available = false)
+                  bool conversation_area_available = false,
+                  CombatTargetSnapshot combat_target = {},
+                  std::vector<CombatContactSnapshot> combat_contacts = {},
+                  EnemyAwarenessSnapshot enemy_awareness = {}, bool conversation_held = false,
+                  std::optional<bool> wait_held = std::nullopt)
         : form_id_{form_id},
           name_{std::move(name)},
           position_{position},
@@ -365,7 +525,8 @@ public:
               : std::move(faction_completeness)},
           health_percent_available_{health_percent_available},
           action_points_percent_available_{action_points_percent_available},
-          conversation_area_available_{conversation_area_available} {
+          conversation_area_available_{conversation_area_available},
+          combat_target_{std::move(combat_target)}, combat_contacts_{std::move(combat_contacts)}, enemy_awareness_{std::move(enemy_awareness)}, conversation_held_{conversation_held}, wait_held_{wait_held} {
         const auto valid_plugin = !origin_plugin_.empty() && origin_plugin_.size() <= 255 &&
                                   origin_plugin_.find_first_of("/\\") == std::string::npos &&
                                   (origin_plugin_.ends_with(".esm") || origin_plugin_.ends_with(".esp") ||
@@ -398,7 +559,10 @@ public:
             !valid_life_state(life_state_) || !valid_posture(posture_) ||
             !std::isfinite(movement_speed_) || movement_speed_ < 0.0 ||
             movement_speed_ > 100000.0 ||
-            (current_package_ && !current_package_->valid())) {
+            (current_package_ && !current_package_->valid()) ||
+            !combat_target_.valid_for(form_id_, origin_plugin_, playthrough_id_, alive_, disabled_, in_combat_) ||
+            !valid_combat_contacts(combat_contacts_,form_id_,origin_plugin_,playthrough_id_,alive_,disabled_) ||
+            !valid_enemy_awareness(enemy_awareness_,form_id_,playthrough_id_,alive_,disabled_)) {
             throw std::invalid_argument{"actor snapshot fields are invalid"};
         }
     }
@@ -424,6 +588,25 @@ public:
     [[nodiscard]] double action_points_percent() const noexcept { return action_points_percent_; }
     [[nodiscard]] bool health_percent_available() const noexcept { return health_percent_available_; }
     [[nodiscard]] bool action_points_percent_available() const noexcept { return action_points_percent_available_; }
+    [[nodiscard]] const ActorStats& actor_stats() const noexcept { return actor_stats_; }
+    [[nodiscard]] const std::optional<ActorCondition>& actor_condition() const noexcept { return actor_condition_; }
+    [[nodiscard]] ActorSnapshot with_actor_condition(ActorCondition condition) const & {
+        if (!condition.valid()) throw std::invalid_argument{"invalid actor condition"};
+        auto result=*this;result.actor_condition_=std::move(condition);return result;
+    }
+    [[nodiscard]] ActorSnapshot with_actor_condition(ActorCondition condition) && {
+        if (!condition.valid()) throw std::invalid_argument{"invalid actor condition"};
+        actor_condition_ = std::move(condition); return std::move(*this);
+    }
+    // Attach only copied, bounded engine reads; the enclosing snapshot owns their identity and generation.
+    [[nodiscard]] ActorSnapshot with_actor_stats(ActorStats stats) const & {
+        for (const auto& value:stats) if (value && !value->valid()) throw std::invalid_argument{"invalid actor stats"};
+        auto result=*this;result.actor_stats_=std::move(stats);return result;
+    }
+    [[nodiscard]] ActorSnapshot with_actor_stats(ActorStats stats) && {
+        for (const auto& value:stats) if (value && !value->valid()) throw std::invalid_argument{"invalid actor stats"};
+        actor_stats_=std::move(stats);return std::move(*this);
+    }
     [[nodiscard]] const std::vector<InventoryItemSnapshot>& inventory() const noexcept {
         return inventory_;
     }
@@ -434,6 +617,33 @@ public:
         return line_of_sight_;
     }
     [[nodiscard]] bool conversation_area_available() const noexcept { return conversation_area_available_; }
+    [[nodiscard]] const CombatTargetSnapshot& combat_target() const noexcept { return combat_target_; }
+    [[nodiscard]] const std::vector<CombatContactSnapshot>& combat_contacts() const noexcept { return combat_contacts_; }
+
+    [[nodiscard]] bool conversation_held() const noexcept { return conversation_held_; }
+    [[nodiscard]] std::optional<bool> wait_held() const noexcept { return wait_held_; }
+    [[nodiscard]] const EnemyAwarenessSnapshot& enemy_awareness() const noexcept { return enemy_awareness_; }
+    [[nodiscard]] ActorSnapshot with_enemy_awareness(EnemyAwarenessSnapshot value) const {
+        if (!valid_enemy_awareness(value,form_id_,playthrough_id_,alive_,disabled_))
+            throw std::invalid_argument{"invalid enemy awareness"};
+        auto result=*this;result.enemy_awareness_=std::move(value);return result;
+    }
+
+    [[nodiscard]] ActorSnapshot with_combat_contacts(std::vector<CombatContactSnapshot> contacts) const {
+        if (!valid_combat_contacts(contacts,form_id_,origin_plugin_,playthrough_id_,alive_,disabled_))
+            throw std::invalid_argument{"invalid visual combat contacts"};
+        auto result=*this;
+        result.combat_contacts_=std::move(contacts);
+        return result;
+    }
+
+    [[nodiscard]] ActorSnapshot with_combat_target(CombatTargetSnapshot observation) const {
+        if (!observation.valid_for(form_id_, origin_plugin_, playthrough_id_, alive_, disabled_, in_combat_))
+            throw std::invalid_argument{"invalid combat target for captured actor"};
+        auto result = *this;
+        result.combat_target_ = std::move(observation);
+        return result;
+    }
     [[nodiscard]] const std::vector<FactionMembershipSnapshot>& factions() const noexcept {
         return factions_;
     }
@@ -483,6 +693,15 @@ public:
         result.faction_observation_ = observed.faction_observation_;
         result.faction_completeness_ = observed.faction_completeness_;
         result.current_package_ = observed.current_package_;
+        result.actor_stats_ = observed.actor_stats_;
+        result.actor_condition_ = observed.actor_condition_;
+        // Selection facts remain frozen; a combat transition during enrichment cannot attest a current opponent.
+        result.combat_target_ = in_combat_ == observed.in_combat_ && alive_ == observed.alive_ && disabled_ == observed.disabled_
+            ? observed.combat_target_ : CombatTargetSnapshot{};
+        result.combat_contacts_ = alive_ == observed.alive_ && disabled_ == observed.disabled_
+            ? observed.combat_contacts_ : std::vector<CombatContactSnapshot>{};
+        result.enemy_awareness_ = alive_ == observed.alive_ && disabled_ == observed.disabled_
+            ? observed.enemy_awareness_ : EnemyAwarenessSnapshot{};
         return result;
     }
 
@@ -545,6 +764,13 @@ private:
     bool health_percent_available_;
     bool action_points_percent_available_;
     bool conversation_area_available_;
+    CombatTargetSnapshot combat_target_;
+    std::vector<CombatContactSnapshot> combat_contacts_;
+    EnemyAwarenessSnapshot enemy_awareness_;
+    bool conversation_held_{};
+    std::optional<bool> wait_held_;
+    ActorStats actor_stats_{};
+    std::optional<ActorCondition> actor_condition_;
 };
 
 class RuntimeSnapshot final {

@@ -1,6 +1,9 @@
 #include "targeting/targeting.hpp"
+#include "client/ambient_exchange.hpp"
+#include "client/automatic_activation.hpp"
 #include "core/automatic_diary_queue.hpp"
 #include "core/picked_reference_mailbox.hpp"
+#include "core/talking_object.hpp"
 #include "integration/external_requests.hpp"
 
 #include <chrono>
@@ -25,6 +28,26 @@ synth::core::ActorSnapshot actor_with_state(std::string life_state, std::string 
         std::nullopt, {}, "effective", std::move(life_state), std::move(posture)};
 }
 
+struct AmbientState {
+    bool alive{true}, disabled{}, combat{}, hostile{}, talking{}, area{true};
+    std::string race{"HumanRace"}, life{"alive"}, posture{"normal"}, save{"save-a"};
+    std::optional<bool> sight;
+};
+
+synth::core::ActorSnapshot ambient_actor(std::uint32_t id, synth::core::Vec3 position, AmbientState state = {}) {
+    return {id,"Same display name",position,"Fallout4.esm",state.save,state.alive,state.disabled,state.combat,state.hostile,
+        false,1,state.race,"male","Voice",false,100,100,{},state.sight,{},"unavailable",state.life,state.posture,
+        false,0,false,state.talking,false,{},id,"Fallout4.esm","unavailable","unavailable",true,true,state.area};
+}
+
+synth::core::RuntimeSnapshot ambient_scene(std::vector<synth::core::ActorSnapshot> actors,
+    synth::core::SnapshotClock::time_point now, synth::core::RuntimeVariant lane = synth::core::RuntimeVariant::flat,
+    std::optional<synth::core::TimedPose> hmd = {}, bool player_combat = false) {
+    using namespace synth::core;
+    return {Game::fallout4,lane,RuntimeGeneration::initial(),4,now,pose({}),std::move(hmd),{},{},
+        ActorSnapshot{0x14,"Player",{},"Fallout4.esm","save-a",true,false,player_combat},std::move(actors)};
+}
+
 synth::core::RuntimeSnapshot snapshot(synth::core::RuntimeVariant variant,
                                       synth::core::SnapshotClock::time_point now,
                                       std::optional<synth::core::TimedPose> hmd = std::nullopt) {
@@ -45,6 +68,106 @@ synth::core::RuntimeSnapshot snapshot(synth::core::RuntimeVariant variant,
 int main() {
     try {
         using namespace synth;
+        {
+            const auto at=core::SnapshotClock::now();
+            const auto live_generation=core::RuntimeGeneration::initial();
+            const auto distant=ambient_actor(0x91,{2000,0,0}),close=ambient_actor(0x92,{500,0,0});
+            const auto scene=ambient_scene({distant,close},at).with_picked_actor(distant);
+            // Existing manual bounds still pick the far actor. Automatic input
+            // must apply its smaller radius before accepting the picked path.
+            CHECK(targeting::select_flat_crosshair(scene,context::PlaythroughIdentity{"save-a"}).target->identity().form().form_id()==0x91);
+            const auto automatic=client::select_flat_automatic_activation(scene,at,live_generation,784);
+            CHECK(automatic.target&&automatic.target->identity().form().form_id()==0x92);
+            CHECK(automatic.target->generation()==live_generation);
+            const auto nearby_pick=ambient_actor(0x93,{700,0,0});
+            CHECK(client::select_flat_automatic_activation(ambient_scene({nearby_pick,close},at).with_picked_actor(nearby_pick),at,live_generation,784)
+                .target->identity().form().form_id()==0x93);
+            AmbientState other_area;other_area.area=false;
+            CHECK(!client::select_flat_automatic_activation(ambient_scene({ambient_actor(0x94,{1,0,0},other_area)},at),at,live_generation,784).target);
+            CHECK(!client::select_flat_automatic_activation(scene,at+2001ms,live_generation,784).target);
+            CHECK(!client::select_flat_automatic_activation(scene,at-1ms,live_generation,784).target);
+            CHECK(!client::select_flat_automatic_activation(scene,at,core::RuntimeGeneration::from_value(2),784).target);
+            CHECK(!client::select_flat_automatic_activation(scene,at,live_generation,0).target);
+            CHECK(!client::select_flat_automatic_activation(scene,at,live_generation,784,[](const auto&){return false;}).target);
+            CHECK(!client::select_flat_automatic_activation(ambient_scene({close},at,core::RuntimeVariant::vr),at,live_generation,784).target);
+            AmbientState another_save;another_save.save="other-save";
+            CHECK(client::select_flat_automatic_activation(ambient_scene({ambient_actor(0x95,{1,0,0},another_save)},at),at,live_generation,784)
+                .status==targeting::TargetingStatus::identity_mismatch);
+            client::AutomaticActivationCadence cadence;
+            CHECK(cadence.due("save|Actors.esm|A",at));
+            cadence.admitted("save|Actors.esm|A",at);
+            CHECK(!cadence.due("save|Actors.esm|A",at+59s));
+            CHECK(cadence.due("save|Actors.esm|A",at+60s)); // A policy-suppressed greeting can be reconsidered.
+            CHECK(cadence.due("save|Actors.esm|B",at));
+            cadence.admitted("save|Actors.esm|B",at);
+            cadence.forget("save|Actors.esm|A");CHECK(cadence.due("save|Actors.esm|A",at));
+            CHECK(!cadence.due("save|Actors.esm|B",at));
+            CHECK(!cadence.due("",at));CHECK(!cadence.due(std::string(513,'x'),at));
+            cadence.clear();CHECK(cadence.due("save|Actors.esm|B",at));
+            for(std::size_t index=0;index<client::AutomaticActivationCadence::capacity+20;++index)
+                cadence.admitted("actor:"+std::to_string(index),at+std::chrono::seconds{static_cast<std::chrono::seconds::rep>(index)});
+            CHECK(cadence.size()==client::AutomaticActivationCadence::capacity);
+            CHECK(!cadence.due("actor:147",at+147s));
+        }
+        {
+            const auto now = core::SnapshotClock::now();
+            const auto generation = core::RuntimeGeneration::initial();
+            AmbientState handy; handy.race="HandyRace";
+            const auto first=ambient_actor(0x15,{200,0,0},handy), second=ambient_actor(0x16,{300,0,0});
+            const auto scene=ambient_scene({second,first},now);
+            const auto pair=client::select_ambient_pair(scene,now,generation,1750,784);
+            CHECK(pair && pair->speaker->form_id()==0x15 && pair->listener->form_id()==0x16);
+            CHECK(client::select_ambient_pair(ambient_scene({first,second},now),now,generation,1750,784)->speaker->form_id()==0x15);
+            CHECK(!client::select_ambient_pair(ambient_scene({first},now),now,generation,1750,784));
+            CHECK(!client::select_ambient_pair(scene,now-1ms,generation,1750,784));
+            CHECK(!client::select_ambient_pair(scene,now+2001ms,generation,1750,784));
+            CHECK(!client::select_ambient_pair(scene,now,core::RuntimeGeneration::from_value(2),1750,784));
+            CHECK(!client::select_ambient_pair(scene,now,generation,0,784));
+            CHECK(!client::select_ambient_pair(scene,now,generation,1750,0));
+            CHECK(!client::select_ambient_pair(ambient_scene({first,second},now,core::RuntimeVariant::flat,{},true),now,generation,1750,784));
+            CHECK(!client::select_ambient_pair(ambient_scene({first,first,second},now),now,generation,1750,784));
+            CHECK(!client::select_ambient_pair(scene,now,generation,1750,784,[](const auto& actor){return actor.form_id()!=0x16;}));
+            for (int fault=0; fault<12; ++fault) {
+                AmbientState state;
+                if (fault==0) state.alive=false;
+                if (fault==1) state.disabled=true;
+                if (fault==2) state.combat=true;
+                if (fault==3) state.hostile=true;
+                if (fault==4) state.talking=true;
+                if (fault==5) state.area=false;
+                if (fault==6) state.race="DeathclawRace";
+                if (fault==7) state.life="unknown";
+                if (fault==8) state.posture="sleeping";
+                if (fault==9) state.sight=false;
+                if (fault==10) state.save="other-save";
+                if (fault==11) state.life="restrained";
+                CHECK(!client::select_ambient_pair(ambient_scene({first,ambient_actor(0x16,{300,0,0},state)},now),now,generation,1750,784));
+            }
+            CHECK(!client::select_ambient_pair(ambient_scene({ambient_actor(0x15,{900,0,0}),ambient_actor(0x16,{1000,0,0})},now),now,generation,1750,4000));
+            AmbientState visible; visible.sight=true;
+            CHECK(client::select_ambient_pair(ambient_scene({ambient_actor(0x15,{900,0,0},visible),ambient_actor(0x16,{1000,0,0},visible)},now),now,generation,1750,4000));
+            CHECK(!client::select_ambient_pair(ambient_scene({ambient_actor(0x15,{-500,0,0}),ambient_actor(0x16,{500,0,0})},now),now,generation,1750,784));
+            CHECK(!client::select_ambient_pair(ambient_scene({first,second},now,core::RuntimeVariant::vr),now,generation,1750,784));
+            const auto hmd=core::TimedPose{pose({}),now,50ms,4};
+            CHECK(client::select_ambient_pair(ambient_scene({first,second},now,core::RuntimeVariant::vr,hmd),now,generation,1750,784));
+            CHECK(!client::select_ambient_pair(ambient_scene({first,second},now,core::RuntimeVariant::vr,hmd),now+51ms,generation,1750,784));
+            CHECK(!client::select_ambient_pair(ambient_scene({first,second},now,core::RuntimeVariant::vr,
+                core::TimedPose{pose({}),now,50ms,3}),now,generation,1750,784));
+            std::vector<core::ActorSnapshot> crowded{first};
+            AmbientState creature; creature.race="MoleratRace";
+            for (std::uint32_t i=0;i<14;++i) crowded.push_back(ambient_actor(0x100+i,{double(i+1),0,0},creature));
+            crowded.push_back(second);
+            CHECK(!client::select_ambient_pair(ambient_scene(crowded,now),now,generation,1750,784));
+            CHECK(!client::ambient_player_voice_active(false,false,false));
+            CHECK(client::ambient_player_voice_active(true,false,false)); // Manual PTT owns recording immediately.
+            CHECK(!client::ambient_player_voice_active(true,true,false)); // Passive open mic does not consume the idle opportunity.
+            CHECK(client::ambient_player_voice_active(true,true,true));
+            CHECK(client::ambient_actor_class_supported("HandyRace"));
+            CHECK(client::ambient_actor_class_supported("ProtectronRace"));
+            CHECK(!client::ambient_actor_class_supported("FeralGhoulRace"));
+            CHECK(!client::ambient_actor_class_supported("DeathclawRace"));
+            CHECK(!client::ambient_actor_class_supported(""));
+        }
         const auto api_now=core::SnapshotClock::now();
         const auto api_flat=snapshot(core::RuntimeVariant::flat,api_now);
         CHECK(integration::external_actor(api_flat,2,api_now,100)->form_id()==2);
@@ -95,6 +218,59 @@ int main() {
             CHECK(rejected);
         }
         CHECK(targeting::context_participants(crowded,100,[](const auto& actor){return actor.form_id()==0x14;}).size()==16);
+        {
+            const auto at=core::SnapshotClock::now();
+            AmbientState dead,no_area,other_save;dead.alive=false;dead.life="dead";no_area.area=false;other_save.save="other-save";
+            const auto piper=ambient_actor(0x2F1,{150,0,0}),nick=ambient_actor(0x2F2,{200,0,0});
+            const auto scene=ambient_scene({ambient_actor(0x2F3,{1000,0,0}),ambient_actor(0x2F4,{200.01,0,0}),
+                ambient_actor(0x2F5,{50,0,0},dead),ambient_actor(0x2F6,{60,0,0},no_area),
+                ambient_actor(0x2F7,{70,0,0},other_save),nick,piper},at);
+            const auto ids=[](const auto& packet){std::vector<std::uint32_t> out;
+                for(const auto* actor:packet) out.push_back(actor->form_id());return out;};
+            const auto selected_id=[](std::uint32_t id){return [id](const core::ActorSnapshot& actor){return actor.form_id()==id;};};
+            const auto piper_selected=selected_id(0x2F1);
+            CHECK(ids(targeting::context_participants(scene,1050,piper_selected,"WHISPER"))==std::vector<std::uint32_t>{0x2F1});
+            CHECK((ids(targeting::context_participants(scene,1050,piper_selected,"CLOSE"))==std::vector<std::uint32_t>{0x2F1,0x2F2}));
+            CHECK(ids(targeting::context_participants(scene,1050,{},"CLOSE"))==(std::vector<std::uint32_t>{0x2F2,0x2F1}));
+            CHECK(targeting::context_participants(scene,1050,{},"WHISPER").empty()); // No implicit Whisper listener.
+            CHECK(targeting::context_participants(scene,1050,selected_id(0x14),"WHISPER").empty());
+            CHECK(ids(targeting::context_participants(scene,1050,selected_id(0x2F2),"WHISPER"))==std::vector<std::uint32_t>{0x2F2});
+            // Standard and Shout keep the caller's radius and the default area-agnostic hearers.
+            const auto standard=ids(targeting::context_participants(scene,1050,piper_selected));
+            CHECK((standard==std::vector<std::uint32_t>{0x2F1,0x2F3,0x2F4,0x2F6,0x2F2}));
+            CHECK(ids(targeting::context_participants(scene,1050,piper_selected,"STANDARD"))==standard);
+            CHECK(ids(targeting::context_participants(scene,1050,piper_selected,"SHOUT"))==standard);
+            CHECK(ids(targeting::context_participants(scene,1050,{},"SHOUT"))==ids(targeting::context_participants(scene,1050)));
+            CHECK(targeting::context_participants(scene,0,piper_selected,"STANDARD").size()==1);
+            for(const auto mode:{"WHISPER","CLOSE"}) {
+                for(const std::uint32_t refused:{0x2F4u,0x2F5u,0x2F6u,0x2F7u,0x999u}) {
+                    bool rejected{};
+                    try{(void)targeting::context_participants(scene,1050,selected_id(refused),mode);}
+                    catch(const std::invalid_argument&){rejected=true;}
+                    CHECK(rejected); // Out of 200, dead, no area proof, foreign save or absent: fail closed.
+                }
+            }
+            CHECK(ids(targeting::context_participants(scene,1050,selected_id(0x2F6)))==
+                (std::vector<std::uint32_t>{0x2F6,0x2F3,0x2F4,0x2F2,0x2F1})); // Default selection stays area-agnostic.
+            // Simulated VR geometry only: the HMD leans 100 units toward an actor the body cannot reach in 200.
+            const auto hmd=core::TimedPose{pose({100,0,0}),at,50ms,4};
+            const auto vr=ambient_scene({ambient_actor(0x2F8,{250,0,0}),ambient_actor(0x2F9,{-200,0,0})},
+                at,core::RuntimeVariant::vr,hmd);
+            const auto any=[](const core::ActorSnapshot&){return true;};
+            const auto body_within=[&](const core::ActorSnapshot& actor){
+                return targeting::distance(vr.player_pose().position(),actor.position())<=200;};
+            const context::PlaythroughIdentity vr_save{"save-a"};
+            CHECK(targeting::select_conversation(vr,vr_save,at,{200,75},any,any).target->identity().form().form_id()==0x2F8);
+            CHECK(!targeting::select_conversation(vr,vr_save,at,{200,75},body_within,body_within).target);
+            for(const auto mode:{"WHISPER","CLOSE"}) {
+                bool rejected{};
+                try{(void)targeting::context_participants(vr,1050,selected_id(0x2F8),mode);}
+                catch(const std::invalid_argument&){rejected=true;}
+                CHECK(rejected); // Server-visible range is the body pose, never the HMD.
+                CHECK(ids(targeting::context_participants(vr,1050,selected_id(0x2F9),mode))==std::vector<std::uint32_t>{0x2F9});
+            }
+            CHECK(targeting::context_participants(vr,1050,selected_id(0x2F8),"SHOUT").size()==2);
+        }
         CHECK(targeting::automatic_actor_class_supported("HumanRace", false));
         CHECK(targeting::automatic_actor_class_supported("GhoulRace", false));
         CHECK(targeting::automatic_actor_class_supported("SuperMutantRace", false));
@@ -155,6 +331,24 @@ int main() {
         CHECK(!targeting::select_conversation(flat, save, now, {1, 0}, eligible, eligible).target);
         CHECK(!targeting::select_conversation(flat, save, now, {100, 0}, eligible,
             [](const auto&) { return false; }).target);
+        // Non-pointed hearing must not reject Fallout's conversational robots simply
+        // because their native race editor IDs lack the word "robot".
+        for (const auto race : {"HandyRace", "ProtectronRace", "AssaultronRace", "EyebotRace", "SentryBotRace"}) {
+            AmbientState robot; robot.race=race;
+            const auto behind_robot=ambient_scene({ambient_actor(60,{-1000,0,0},robot)},now);
+            const auto heard=[&](const auto& actor) { return actor.conversation_area_available() &&
+                targeting::dialogue_actor_available(actor) &&
+                targeting::automatic_actor_class_supported(actor.race(),false) &&
+                targeting::player_speech_audible(1750,targeting::distance({},actor.position())); };
+            const auto selected_robot=targeting::select_conversation(behind_robot,save,now,{1750,0},eligible,heard);
+            CHECK(selected_robot.target && selected_robot.target->identity().form().form_id()==60);
+            auto crowd=ambient_scene({ambient_actor(60,{-1000,0,0},robot),ambient_actor(61,{1200,0,0})},now);
+            CHECK(targeting::select_conversation(crowd.with_picked_actor(crowd.actors()[1]),save,now,
+                {1750,0},eligible,heard).target->identity().form().form_id()==61);
+        }
+        CHECK(!targeting::automatic_actor_class_supported("FeralGhoulRace",false));
+        CHECK(!targeting::automatic_actor_class_supported("DogmeatRace",false));
+        CHECK(targeting::automatic_actor_class_supported("DogmeatRace",true));
         CHECK(targeting::conversation_range(1050, "STANDARD") == 1050);
         CHECK(targeting::conversation_range(1050, "SHOUT") == 2100);
         CHECK(targeting::conversation_range(1050, "WHISPER") == 200);
@@ -164,6 +358,16 @@ int main() {
         CHECK(targeting::nearby_conversation_audible(1050, 784, 900, true));
         CHECK(!targeting::nearby_conversation_audible(1050, 784, 900, false));
         CHECK(!targeting::nearby_conversation_audible(200, 784, 201, true));
+        CHECK(targeting::player_speech_audible(1750, 1000));
+        CHECK(!targeting::player_speech_audible(1750, 1751));
+        CHECK(!targeting::player_speech_audible(0, 0));
+        CHECK(!targeting::player_speech_audible(1750, -1));
+        CHECK(!targeting::player_speech_audible(1750, std::numeric_limits<double>::infinity()));
+        const auto heard_behind=ambient_scene({ambient_actor(60,{-1000,0,0})}, now);
+        CHECK(targeting::select_conversation(heard_behind, save, now, {1750, 0}, eligible,
+            [](const auto& actor) { return actor.conversation_area_available() &&
+                targeting::dialogue_actor_available(actor) && targeting::player_speech_audible(1750,
+                    targeting::distance({},actor.position())); }).target->identity().form().form_id()==60);
         CHECK(!flat.actors()[0].conversation_area_available()); // Missing native area proof fails closed.
         const std::vector<core::ActorSnapshot> behind_actors{
             {8, "Behind", {-20, 0, 0}, "Actors.esm", "save-a"},
@@ -247,6 +451,64 @@ int main() {
               targeting::TargetingStatus::stale_pose);
         CHECK(targeting::select_flat_crosshair(flat, context::PlaythroughIdentity{"other"}).status ==
               targeting::TargetingStatus::identity_mismatch);
+        {
+            // Talking objects: exact identity, no guessing, no actors, no stacks.
+            using namespace synth::core;
+            const auto at = SnapshotClock::now();
+            const std::vector<LoadedPlugin> plugins{{"Fallout4.esm", false, 0, 0, 0, "00"}, {"Mod.esl", true, 0, 0, 0x123, "FE123"}};
+            const auto make = [&](std::vector<NearbyItemSnapshot> items, std::vector<PointOfInterestSnapshot> points) {
+                return RuntimeSnapshot{Game::fallout4, RuntimeVariant::flat, RuntimeGeneration::initial(), 4, at, pose({}), std::nullopt,
+                    std::nullopt, std::nullopt, ActorSnapshot{0x14, "Sole Survivor", {}, "Fallout4.esm", "save-a"}, {}, 0,
+                    std::nullopt, plugins, {}, std::move(items), std::move(points)};
+            };
+            const auto terminal = [](std::uint32_t id, double distance, bool looking) {
+                return PointOfInterestSnapshot{id, 0x00014E3A, 0x00018AA2, std::string{"Fallout4.esm"}, "Fallout4.esm", "Fallout4.esm",
+                    "Wall Terminal", "terminal", {10, 0, 0}, distance, false, looking};
+            };
+            const auto item = [](std::uint32_t id, std::optional<std::string> plugin, std::uint32_t count, bool held, bool looking) {
+                return NearbyItemSnapshot{id, 0x00004822, 0x00018AA2, std::move(plugin), "Fallout4.esm", "Fallout4.esm", "Holotape",
+                    {5, 0, 0}, 80.0, 0.1, count, 1, 43, false, looking, held};
+            };
+            const auto one = make({}, {terminal(0x000A1B2C, 120, true)});
+            const auto found = scan_talking_object(one);
+            CHECK(found.status == TalkingObjectScanStatus::found);
+            CHECK(found.object->kind == TalkingObjectKind::terminal);
+            CHECK(found.object->identity.ref_plugin == std::optional<std::string>{"Fallout4.esm"});
+            CHECK(found.object->identity.ref_id == 0x000A1B2C && found.object->identity.base_id == 0x00014E3A);
+            CHECK(talking_object_wire_id(found.object->identity.ref_id) == "0x000A1B2C");
+            CHECK(scan_talking_object(make({}, {terminal(0x000A1B2C, 120, false)})).status == TalkingObjectScanStatus::none);
+            CHECK(scan_talking_object(make({}, {terminal(0x000A1B2C, 400, true)})).status == TalkingObjectScanStatus::none);
+            CHECK(scan_talking_object(make({}, {terminal(0x000A1B2C, 120, true), terminal(0x000A1B2D, 140, true)})).status == TalkingObjectScanStatus::ambiguous);
+            const auto separated = scan_talking_object(make({}, {terminal(0x000A1B2C, 120, true), terminal(0x000A1B2D, 200, true)}));
+            CHECK(separated.status == TalkingObjectScanStatus::found && separated.object->identity.ref_id == 0x000A1B2C);
+            // A runtime-created reference needs the 0xFF prefix and no plugin; a count above one is a stack.
+            const auto runtime = scan_talking_object(make({item(0xFF001234, std::nullopt, 1, false, true)}, {}));
+            CHECK(runtime.status == TalkingObjectScanStatus::found && runtime.object->identity.runtime_created());
+            CHECK(runtime.object->identity.ref_id == 0xFF001234);
+            CHECK(scan_talking_object(make({item(0xFF001234, std::nullopt, 2, false, true)}, {})).status == TalkingObjectScanStatus::none);
+            CHECK(scan_talking_object(make({item(0x00001234, std::nullopt, 1, false, true)}, {})).status == TalkingObjectScanStatus::none);
+            CHECK(scan_talking_object(make({item(0xFF001234, std::string{"Fallout4.esm"}, 1, false, true)}, {})).status == TalkingObjectScanStatus::none);
+            // A held item wins over an aimed terminal; two held items refuse.
+            const auto held = scan_talking_object(make({item(0xFF001234, std::nullopt, 1, true, false)}, {terminal(0x000A1B2C, 120, true)}));
+            CHECK(held.status == TalkingObjectScanStatus::found && held.object->identity.runtime_created());
+            CHECK(scan_talking_object(make({item(0xFF001234, std::nullopt, 1, true, false), item(0xFF001235, std::nullopt, 1, true, false)}, {})).status
+                  == TalkingObjectScanStatus::ambiguous);
+            // Light plugin references decode to their 12-bit local ID; a plugin missing from the manifest is no identity.
+            CHECK(talking_object_identity(0xFE123ABC, std::string{"Mod.esl"}, 0x00014E3A, "Fallout4.esm", plugins)->ref_id == 0xABC);
+            CHECK(!talking_object_identity(0x05000001, std::string{"Missing.esp"}, 0x00014E3A, "Fallout4.esm", plugins));
+            CHECK(!talking_object_identity(0xFF000001, std::nullopt, 0xFF000002, "Fallout4.esm", plugins));
+            // The same reference listed as an item and as a point of interest is one object, not an ambiguity.
+            const auto duplicate = make({item(0xFF001234, std::nullopt, 1, false, true)},
+                {PointOfInterestSnapshot{0xFF001234, 0x00004822, 0x00018AA2, std::nullopt, "Fallout4.esm", "Fallout4.esm", "Holotape", "activator", {5, 0, 0}, 80.0, false, true}});
+            CHECK(scan_talking_object(duplicate).status == TalkingObjectScanStatus::found);
+            // Re-locating requires the exact identity; another terminal with the same base is never adopted.
+            CHECK(locate_talking_object(one, found.object->identity));
+            auto other = found.object->identity;
+            other.ref_id = 0x000A1B2D;
+            CHECK(!locate_talking_object(one, other));
+            CHECK(locate_talking_object(make({}, {terminal(0x000A1B2C, 340, false)}), found.object->identity));
+            CHECK(!locate_talking_object(make({}, {terminal(0x000A1B2C, 360, false)}), found.object->identity));
+        }
         std::cout << "targeting tests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

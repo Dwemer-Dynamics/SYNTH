@@ -1,4 +1,5 @@
 #pragma once
+#include "ui/narrator_transcript.hpp"
 
 // SYNTH's native F4SE Menu Framework surface.
 //
@@ -64,6 +65,7 @@
 #include "config/config.hpp"
 #include "integration/prompt_target.hpp"
 #include "ui/control_menu.hpp"
+#include "ui/trade_prompt.hpp"
 #include "ui/settings_catalog.hpp"
 
 #if defined(SYNTH_WITH_F4SE) && defined(__has_include)
@@ -84,6 +86,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #if SYNTH_HAS_MENU_FRAMEWORK
 #include "ui/settings_store.hpp"
@@ -121,6 +124,7 @@ using ConfigSnapshot = std::shared_ptr<const config::Config>;
 struct ChatboxSubmission final {
     std::string text;
     std::optional<integration::PromptTarget> target;
+    std::uint64_t draft_revision{};
 };
 
 // What the Tools page has asked the game thread to do about voice imports. The
@@ -154,18 +158,27 @@ public:
     // The same 1-4096 character window `PluginSession::submit_text` enforces, so
     // the UI can never build a message the transport would reject.
     static constexpr std::size_t message_limit = 4096;
+    static constexpr std::size_t target_limit = 16;
 
     // A draft receipt is copied atomically with its target, never read separately.
     struct Draft final {
         std::uint64_t revision{};
         std::optional<integration::PromptTarget> target;
+        std::vector<integration::PromptTarget> targets;
     };
 
-    bool request_open(std::optional<integration::PromptTarget> target = {}) {
+    bool request_open(std::optional<integration::PromptTarget> target = {},std::vector<integration::PromptTarget> targets = {}) {
         std::scoped_lock lock{mutex_};
         if (open_pending_ || draft_ || message_) return false;
         if (target && target->session.is_cancelled()) return false;
-        draft_ = Draft{++revision_, std::move(target)};
+        if(targets.size()>target_limit||(!targets.empty()&&(!target||!valid_target(*target))))return false;
+        for(std::size_t index=0;index<targets.size();++index) {
+            const auto& choice=targets[index];
+            if(!valid_target(choice)||!choice.manual_chat||!choice.nearby_conversation||
+                choice.session.generation()!=target->session.generation()||choice.playthrough_id!=target->playthrough_id)return false;
+            for(std::size_t previous=0;previous<index;++previous)if(same_identity(choice,targets[previous]))return false;
+        }
+        draft_ = Draft{++revision_, std::move(target),std::move(targets)};
         open_pending_ = true;
         refresh_open_locked();
         return true;
@@ -179,6 +192,16 @@ public:
         return draft_;
     }
 
+    // The renderer can choose only an index in the game thread's copied list.
+    // Selection replaces the receipt, so a stale Send/Stop cannot use a new target.
+    [[nodiscard]] std::optional<Draft> choose_target(std::size_t index,std::uint64_t revision) {
+        std::scoped_lock lock{mutex_};
+        if(!draft_||draft_->revision!=revision||index>=draft_->targets.size()||
+            !draft_->target||draft_->target->session.is_cancelled()||draft_->targets[index].session.is_cancelled())return {};
+        draft_->target=draft_->targets[index];draft_->revision=++revision_;
+        refresh_open_locked();return draft_;
+    }
+
     // Render thread: offer the game thread one message. A second draft is
     // refused while the first is still unread rather than overwriting it, so a
     // slow consumer can lose neither message nor gain a duplicate.
@@ -190,7 +213,7 @@ public:
         if (message_) return ChatboxSubmit::busy;
         if (!draft_ || draft_->revision != revision ||
             (draft_->target && draft_->target->session.is_cancelled())) return ChatboxSubmit::stale;
-        message_ = ChatboxSubmission{std::move(trimmed), std::move(draft_->target)};
+        message_ = ChatboxSubmission{std::move(trimmed), std::move(draft_->target),draft_->revision};
         draft_.reset();
         refresh_open_locked();
         return ChatboxSubmit::accepted;
@@ -286,6 +309,14 @@ public:
     }
 
 private:
+    [[nodiscard]] static bool same_identity(const integration::PromptTarget& a,const integration::PromptTarget& b) noexcept {
+        return a.form_id==b.form_id&&a.origin_plugin==b.origin_plugin&&a.playthrough_id==b.playthrough_id;
+    }
+    [[nodiscard]] static bool valid_target(const integration::PromptTarget& target) noexcept {
+        return !target.session.is_cancelled()&&target.session.generation().valid()&&target.form_id&&target.form_id!=0x14&&
+            target.base_form_id&&!target.origin_plugin.empty()&&!target.base_origin_plugin.empty()&&
+            !target.playthrough_id.empty()&&!target.display_name.empty();
+    }
     // Caller holds `mutex_`. Publishes and returns the same answer, so the
     // lock-free `is_open()` can never disagree with `has_draft()` by more than
     // the frame in which the session was retired.
@@ -708,14 +739,15 @@ inline void draw_voice_import_controls() {
 
 inline void __stdcall render_hotkeys() { draw_page(pages[0]); }
 inline void __stdcall render_auto_activate() { draw_page(pages[1]); }
-inline void __stdcall render_behavior() { draw_page(pages[2]); }
-inline void __stdcall render_sound() { draw_page(pages[3]); }
+inline void __stdcall render_hearing() { draw_page(pages[2]); }
+inline void __stdcall render_behavior() { draw_page(pages[3]); }
+inline void __stdcall render_sound() { draw_page(pages[4]); }
 
 // `draw_page` returns early before a configuration is published; the controls
 // still draw, because queueing an action needs no settings and the status line
 // is the one place the player can see what an earlier press did.
 inline void __stdcall render_tools() {
-    draw_page(pages[4]);
+    draw_page(pages[5]);
     draw_voice_import_controls();
 }
 
@@ -744,10 +776,10 @@ inline const char* chatbox_status = nullptr;
 inline std::optional<ChatboxBridge::Draft> chatbox_draft;
 
 // No bridge lock is held while the framework's visibility flag is changed.
-inline bool open_chatbox(std::optional<integration::PromptTarget> target = {}) {
+inline bool open_chatbox(std::optional<integration::PromptTarget> target = {},std::vector<integration::PromptTarget> targets = {}) {
     auto* window = chatbox_window.load(std::memory_order_acquire);
     if (window == nullptr) return false;
-    if (!chatbox.request_open(std::move(target))) return false;
+    if (!chatbox.request_open(std::move(target),std::move(targets))) return false;
     // The render lifecycle publishes visibility, so an older render close
     // cannot lose this request between the bridge and the framework flag.
     return true;
@@ -796,11 +828,49 @@ inline void __stdcall render_chatbox() {
                             ImGuiMCP::ImGuiWindowFlags_NoCollapse)) {
         ImGuiMCP::SetWindowFontScale(1.25f * scale);
         ImGuiMCP::PushTextWrapPos(0.0f);
+        // An untargeted draft follows the current chat mode; never promise an NPC it lacks.
+        const char* target_instruction = "Choose a nearby NPC to message.";
+        if (!chatbox_draft->target) {
+            target_instruction = "No NPC is selected; this message uses the current chat mode.";
+        } else if (chatbox_draft->targets.empty()) {
+            target_instruction = "Message the NPC shown below.";
+        }
         ImGuiMCP::TextDisabled(
-            "Message the NPC you are talking to. Enter sends, Ctrl+Enter starts a new line, "
-            "Escape closes.");
-        if (chatbox_draft->target)
-            ImGuiMCP::TextWrapped("To: %s", chatbox_draft->target->display_name.c_str());
+            "%s Enter sends, Ctrl+Enter starts a new line, Escape closes.", target_instruction);
+        ImGuiMCP::TextDisabled("Private narrator: type /narrator for select, talk, scene, transcript and cancel controls.");
+        const auto narrator_page = narrator_transcript.page();
+        if (narrator_page.visible) {
+            ImGuiMCP::TextWrapped("Private narrator transcript");
+            if (ImGuiMCP::BeginChild("SYNTH.Narrator.Transcript", ImGuiMCP::ImVec2{0.0f, std::min(150.0f * scale, height * 0.3f)}))
+                for (const auto& [name, text] : narrator_page.entries)
+                    ImGuiMCP::TextWrapped("%s: %s", name.c_str(), text.c_str());
+            ImGuiMCP::EndChild();
+            ImGuiMCP::TextDisabled(narrator_page.older ? "Type /narrator older for the previous page." : "Beginning of transcript.");
+            if (ImGuiMCP::Button("Hide transcript##SYNTH.Narrator")) narrator_transcript.hide();
+        }
+        if (chatbox_draft->target) {
+            if(chatbox_draft->targets.empty())ImGuiMCP::TextWrapped("To: %s",chatbox_draft->target->display_name.c_str());
+            else if(ImGuiMCP::BeginCombo("To:##SYNTH.Chatbox.Target",chatbox_draft->target->display_name.c_str())) {
+                std::optional<std::size_t> chosen;
+                for(std::size_t index=0;index<chatbox_draft->targets.size();++index) {
+                    const auto& option=chatbox_draft->targets[index];
+                    const auto selected=option.form_id==chatbox_draft->target->form_id&&
+                        option.origin_plugin==chatbox_draft->target->origin_plugin&&option.playthrough_id==chatbox_draft->target->playthrough_id;
+                    auto label=option.display_name;
+                    const auto repeated=std::ranges::count_if(chatbox_draft->targets,[&](const auto& value){return value.display_name==option.display_name;});
+                    if(repeated>1)label+=" ("+std::to_string(index+1)+")";
+                    label+="##SYNTH.Chatbox.Target."+std::to_string(index);
+                    if(ImGuiMCP::Selectable(label.c_str(),selected))chosen=index;
+                }
+                ImGuiMCP::EndCombo();
+                if(chosen) {
+                    if(auto selected=chatbox.choose_target(*chosen,chatbox_draft->revision)) {
+                        chatbox_draft=std::move(selected);chatbox_focus_pending=true;
+                    }
+                    else chatbox_status="This prompt expired. Close it and open a new prompt.";
+                }
+            }
+        }
         if (!published_configuration.load()) {
             ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.78f, 0.25f, 1.0f},
                                   "SYNTH has not loaded a session yet, so there may be nobody to "
@@ -925,6 +995,8 @@ inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type typ
     // same reason. It reads only its own bridge, so it adds no framework state
     // read and no configuration read to this callback.
     control_menu_tick();
+    // The confirmed-sale box is a third window on the same lifecycle; it exists only while a sale awaits its answer.
+    trade_prompt_tick();
 }
 
 }  // namespace detail
@@ -963,11 +1035,12 @@ public:
 #endif
     }
 
-    static bool request_open(integration::PromptTarget target) {
+    static bool request_open(integration::PromptTarget target,std::vector<integration::PromptTarget> targets = {}) {
 #if SYNTH_HAS_MENU_FRAMEWORK
-        return detail::open_chatbox(std::move(target));
+        return detail::open_chatbox(std::move(target),std::move(targets));
 #else
         (void)target;
+        (void)targets;
         return false;
 #endif
     }
@@ -1082,7 +1155,8 @@ public:
         try {
             F4SEMenuFramework::SetSection("SYNTH");
             F4SEMenuFramework::AddSectionItem("Hotkeys", detail::render_hotkeys);
-            F4SEMenuFramework::AddSectionItem("Auto Activate", detail::render_auto_activate);
+            F4SEMenuFramework::AddSectionItem("NPC Activation", detail::render_auto_activate);
+            F4SEMenuFramework::AddSectionItem("Hearing & Awareness", detail::render_hearing);
             F4SEMenuFramework::AddSectionItem("Behavior", detail::render_behavior);
             F4SEMenuFramework::AddSectionItem("Sound", detail::render_sound);
             F4SEMenuFramework::AddSectionItem("Tools", detail::render_tools);
@@ -1104,6 +1178,8 @@ public:
                 // poll owns every dispatch, including capture-before-pause targeting.
                 (void)F4SEMenuFramework::Hotkeys::Register(binding.framework_id, 0, detail::on_hotkey);
             }
+            // A presenter now exists, so the flat client may offer confirmed sales (the window follows on the lifecycle).
+            trade::prompt().set_installed(true);
             registered = true;
         } catch (...) {
             // Registration is best effort: without it SYNTH simply has no

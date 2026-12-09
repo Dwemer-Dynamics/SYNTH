@@ -26,6 +26,10 @@ struct ServerConfig {
     std::uint32_t connect_timeout_ms{2'000};
     std::uint32_t request_timeout_ms{30'000};
     bool allow_remote{false};
+    bool connection_notice{true}; // Tell the player when the server stops answering and when it returns.
+    bool wake_channel{false};     // Opt in to the server's wake-up channel; polling stays the fallback and the default.
+    bool game_rpc{false};         // Opt in to server calls to the game over that channel (needs WakeChannel); off by default.
+    bool message_queue{true};     // Ask the server for queued speech results fetched by message id (capability message.queue).
 };
 
 struct RuntimeConfig {
@@ -56,6 +60,9 @@ struct HotkeysConfig {
     std::uint32_t hard_halt{};
     std::uint32_t pip_vision{};
     std::uint32_t open_mic_mute{};
+    std::uint32_t write_diary{};
+    // Explicit player cancel of the live conversation (dialogue.conversation); unbound by default.
+    std::uint32_t cancel_conversation{};
 };
 
 struct ActivationConfig {
@@ -80,6 +87,7 @@ struct BehaviorConfig {
     bool cancel_dialogue_on_combat{true};
     bool combat_barks_enabled{true};
     std::uint32_t combat_bark_period_seconds{30};
+    bool companion_combat_comments{};
     std::uint32_t dynamic_profile_minutes{30};
     bool dynamic_profile_include_narrator{true};
     std::uint32_t bored_event_seconds{60};
@@ -307,6 +315,14 @@ inline void apply(Config& config,
         config.server.request_timeout_ms = parse_range(value, 1, 300'000, qualified);
     else if (section == "Server" && key == "AllowRemote")
         config.server.allow_remote = parse_bool(value, qualified);
+    else if (section == "Server" && key == "ConnectionNotice")
+        config.server.connection_notice = parse_bool(value, qualified);
+    else if (section == "Server" && key == "WakeChannel")
+        config.server.wake_channel = parse_bool(value, qualified);
+    else if (section == "Server" && key == "GameRpc")
+        config.server.game_rpc = parse_bool(value, qualified);
+    else if (section == "Server" && key == "MessageQueue")
+        config.server.message_queue = parse_bool(value, qualified);
     else if (section == "Runtime" && key == "Enabled")
         config.runtime.enabled = parse_bool(value, qualified);
     else if (section == "Runtime" && key == "LogLevel")
@@ -335,6 +351,10 @@ inline void apply(Config& config,
         config.hotkeys.pip_vision = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "OpenMicMute")
         config.hotkeys.open_mic_mute = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "WriteDiary")
+        config.hotkeys.write_diary = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "CancelConversation")
+        config.hotkeys.cancel_conversation = parse_range(value, 0, 255, qualified);
     else if (section == "AutoActivate" && key == "Enabled")
         config.activation.enabled = parse_bool(value, qualified);
     else if (section == "AutoActivate" && key == "AutoAddHostile")
@@ -367,6 +387,8 @@ inline void apply(Config& config,
         config.behavior.combat_barks_enabled = parse_bool(value, qualified);
     else if (section == "RpgEvents" && key == "CombatBarkPeriodSeconds")
         config.behavior.combat_bark_period_seconds = parse_range(value, 5, 120, qualified);
+    else if (section == "RpgEvents" && key == "CompanionCombatComments")
+        config.behavior.companion_combat_comments = parse_bool(value, qualified);
     else if (section == "DynamicProfile" && key == "TimerMinutes")
         config.behavior.dynamic_profile_minutes = parse_range(value, 5, 240, qualified);
     else if (section == "DynamicProfile" && key == "IncludeNarrator")

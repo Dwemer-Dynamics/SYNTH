@@ -1,6 +1,10 @@
 #include "audio/dialogue_audio.hpp"
 #include "audio/speech_animation.hpp"
+#include "audio/speech_lease.hpp"
+#include "audio/wave_silence.hpp"
+#include <cstdint>
 #include <limits>
+#include <vector>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -8,6 +12,50 @@
 using namespace synth::audio;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error{#x}; } while(false)
 int main() try {
+    {
+        const auto generation = synth::core::RuntimeGeneration::initial();
+        synth::core::CancellationSource cancellation{generation};
+        synth::runtime::RuntimeSpeechOwner owner{generation.value(), "request", "turn", "utterance",
+            {0x101, "Fallout4.esm", "save:a"}, cancellation.token()};
+        SpeechLease lease;
+        std::vector<std::string> events;
+        bool admit = true, clear = true, throws{};
+        const SpeechOwnerPump pump = [&](const auto& requested, bool discard) {
+            events.push_back(discard ? "discard" : requested ? requested->utterance_id : "release");
+            if (requested && throws) throw std::runtime_error{"native admission failure"};
+            return requested ? admit : clear;
+        };
+        CHECK(lease.maintain(owner, pump));
+        CHECK(lease.maintain(owner, pump)); // Paused/no-animation pumps still maintain the exact actor lease.
+        CHECK(events == std::vector<std::string>({"utterance", "utterance"}));
+        for (const auto actor : {0x102U, 0x103U, 0x104U}) { // Human, Codsworth and other robots use copied IDs.
+            auto next = owner; next.speaker.form_id = actor; next.utterance_id = "next";
+            CHECK(lease.maintain(next, pump));
+            CHECK(events[events.size()-2] == "release" && events.back() == "next");
+        }
+        CHECK(lease.release(pump) && !lease.owner());
+        const auto calls = events.size();
+        CHECK(lease.release(pump) && events.size() == calls);
+        CHECK(lease.release(pump, true) && events.back() == "discard");
+        admit = false;
+        CHECK(!lease.maintain(owner, pump) && lease.owner());
+        CHECK(lease.release(pump) && !lease.owner()); // Caller first stops audio, then cleans failed admission.
+        admit = true; throws = true;
+        CHECK(!lease.maintain(owner, pump) && lease.owner());
+        CHECK(lease.release(pump) && !lease.owner());
+        throws = false; CHECK(lease.maintain(owner, pump));
+        clear = false;
+        CHECK(!lease.release(pump) && lease.owner());
+        auto replacement = owner; replacement.utterance_id = "replacement";
+        CHECK(!lease.maintain(replacement, pump));
+        CHECK(lease.owner()->utterance_id == "utterance"); // Failed restoration cannot admit a new clip.
+        clear = true; CHECK(lease.release(pump));
+        CHECK(lease.maintain(replacement, pump));
+        cancellation.cancel();
+        CHECK(!lease.maintain(owner, pump));
+        CHECK(lease.owner()->utterance_id == "replacement"); // Stale input cannot clear current ownership.
+        CHECK(lease.release(pump) && !lease.owner());
+    }
     {
         const auto now = SpeechMergePermit::Clock::now();
         synth::core::CancellationSource owner{synth::core::RuntimeGeneration::initial()};
@@ -64,5 +112,27 @@ int main() try {
     CHECK(!scene.has_listener()); CHECK(!scene.distance_to("npc"));
     stale_hmd.sample = 5; CHECK(scene.update_listener(RuntimeView::vr, flat, stale_hmd, 5) == ListenerResult::accepted);
     CHECK(std::abs(*scene.distance_to("npc") - std::sqrt(65.0)) < 1e-9);
+    // Digital silence is not playable speech; any non-zero sample, bad container or missing data is not "silent".
+    {
+        const auto wave = [](std::uint16_t tag, std::uint16_t bits, std::size_t samples, std::uint8_t fill) {
+            std::vector<std::byte> out;
+            const auto put = [&out](std::uint64_t value, int count) { for (int i = 0; i < count; ++i) out.push_back(static_cast<std::byte>((value >> (8 * i)) & 0xFFU)); };
+            const auto text = [&out](const char* value) { for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::byte>(value[i])); };
+            const auto bytes = samples * (bits / 8U);
+            text("RIFF"); put(36 + bytes, 4); text("WAVE"); text("fmt "); put(16, 4); put(tag, 2); put(1, 2); put(8000, 4);
+            put(8000U * (bits / 8U), 4); put(bits / 8U, 2); put(bits, 2); text("data"); put(bytes, 4);
+            out.insert(out.end(), bytes, static_cast<std::byte>(fill));
+            return out;
+        };
+        using synth::audio::wave_is_silent;
+        CHECK(wave_is_silent(wave(1, 16, 2000, 0)) && wave_is_silent(wave(1, 24, 1000, 0)) && wave_is_silent(wave(3, 32, 1000, 0)));
+        CHECK(wave_is_silent(wave(1, 8, 2000, 0x80)) && !wave_is_silent(wave(1, 8, 2000, 0)));
+        auto quiet = wave(1, 16, 2000, 0); quiet[quiet.size() - 2] = static_cast<std::byte>(1);
+        CHECK(!wave_is_silent(quiet));
+        auto tail = wave(1, 8, 2000, 0x80); tail.back() = static_cast<std::byte>(0x81);
+        CHECK(!wave_is_silent(tail));
+        auto truncated = wave(1, 16, 2000, 0); truncated.resize(truncated.size() - 1);
+        CHECK(!wave_is_silent(truncated) && !wave_is_silent({}) && !wave_is_silent(wave(1, 16, 0, 0)));
+    }
     std::cout << "audio tests passed\n";
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

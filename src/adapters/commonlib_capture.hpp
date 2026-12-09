@@ -12,6 +12,7 @@
 #include "adapters/flat_picked_reference.hpp"
 #include <RE/Q/QuestFlag.h>
 #endif
+#include "adapters/commonlib_save_context.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,6 +35,8 @@
 
 namespace synth::adapters::commonlib {
 
+inline std::function<bool(std::uint32_t)> conversation_hold_observer;
+inline std::function<std::optional<bool>(std::uint32_t)> explicit_wait_observer;
 inline constexpr std::size_t maximum_nearby_actors = 64;
 #if defined(SYNTH_WITH_F4SEVR)
 inline constexpr std::size_t maximum_inventory_items = 32;
@@ -145,7 +148,7 @@ private:
     const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
     return player != nullptr && player->GetParentCell() != nullptr && player->Get3D() != nullptr &&
            camera != nullptr && camera->cameraRoot != nullptr && manager != nullptr &&
-           manager->currentPlayerID != 0;
+           manager->currentPlayerID != 0 && save_context_store.identity_ready();
 }
 
 [[nodiscard]] inline std::string bounded_label(const char* value) {
@@ -186,8 +189,49 @@ private:
     return static_cast<std::uint64_t>(std::llround(hours * (10'000'000.0 / 24.0)));
 }
 
+// Game thread only. Reads the declared BGSLocation::parentLoc member of each pinned adapter (no
+// relocation). Every entry is decoded through the same plugin manifest the snapshot carries; the walk
+// stops explicitly at the root, an undecodable parent, a repeated location or the depth bound.
+[[nodiscard]] inline std::optional<core::LocationAncestry> location_ancestry(
+    const RE::BGSLocation& current, const std::vector<core::LoadedPlugin>& plugins) {
+    core::LocationAncestry result;
+    std::array<const RE::BGSLocation*, core::maximum_location_ancestry> visited{};
+    for (const RE::BGSLocation* location = &current;;) {
+        if (location == nullptr) {
+            result.end = core::LocationAncestryEnd::root;
+            break;
+        }
+        if (std::ranges::find(visited.begin(), visited.begin() + result.chain.size(), location) !=
+            visited.begin() + result.chain.size()) {
+            result.end = core::LocationAncestryEnd::cycle;
+            break;
+        }
+        if (result.chain.size() == core::maximum_location_ancestry) {
+            result.end = core::LocationAncestryEnd::depth_limit;
+            break;
+        }
+        const auto* file = location->GetFile(0);
+        auto plugin = file ? std::string{file->GetFilename()} : std::string{};
+        const auto local = core::plugin_local_form_id(location->GetFormID(), plugin, plugins);
+        if (!local) {
+            result.end = core::LocationAncestryEnd::unresolved;
+            break;
+        }
+        core::LocalLocationIdentity entry{std::move(plugin), *local, bounded_label(location->GetFullName())};
+        if (std::ranges::any_of(result.chain, [&](const auto& prior) { return prior.same_form(entry); })) {
+            result.end = core::LocationAncestryEnd::cycle;
+            break;
+        }
+        visited[result.chain.size()] = location;
+        result.chain.push_back(std::move(entry));
+        location = location->parentLoc;
+    }
+    if (!result.valid()) return std::nullopt;
+    return result;
+}
+
 [[nodiscard]] inline std::optional<core::WorldState> world_state(
-    RE::PlayerCharacter& player, std::uint64_t ticks) {
+    RE::PlayerCharacter& player, std::uint64_t ticks, const std::vector<core::LoadedPlugin>& plugins) {
     auto* cell = player.GetParentCell();
     if (cell == nullptr || ticks == 0) return std::nullopt;
     const auto interior = cell->IsInterior();
@@ -215,9 +259,20 @@ private:
     core::SceneIdentity scene{cell->GetFormID(), space ? space->GetFormID() : 0,
         cell_file ? std::string{cell_file->GetFilename()} : std::string{},
         space_file ? std::string{space_file->GetFilename()} : std::string{}};
+    const auto* location_file = current_location ? current_location->GetFile(0) : nullptr;
+    core::LocationIdentity location_ref{current_location ? current_location->GetFormID() : 0,
+        location_file ? std::string{location_file->GetFilename()} : std::string{}};
+    // Ancestry exists only beside a valid runtime identity for the same first form.
+    std::optional<core::LocationAncestry> ancestry;
+#ifndef SYNTH_WITH_F4SEVR
+    if (location_ref.valid()) ancestry = location_ancestry(*current_location, plugins);
+#endif
+    if (ancestry && !ancestry->valid_for(location_ref)) ancestry.reset();
     return core::WorldState{std::move(location), std::move(cell_name), std::move(worldspace),
                             std::move(weather), interior, ticks,
-                            scene.valid(interior) ? std::optional{std::move(scene)} : std::nullopt};
+                            scene.valid(interior) ? std::optional{std::move(scene)} : std::nullopt,
+                            location_ref.valid() ? std::optional{std::move(location_ref)} : std::nullopt,
+                            std::move(ancestry)};
 }
 
 [[nodiscard]] inline std::vector<core::LoadedPlugin> loaded_plugins() {
@@ -280,15 +335,15 @@ private:
             core::UnitVector3::from({0.0, 0.0, 1.0})};
 }
 
+// currentPlayerID is engine readiness only; the identity is the UUID resolved by NewGame or PostLoadGame.
 [[nodiscard]] inline std::string playthrough_id() {
     const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
     if (manager == nullptr || manager->currentPlayerID == 0) {
         throw std::runtime_error{"Fallout 4 has not published a stable player/save identity yet"};
     }
-    std::ostringstream value;
-    value << "fo4-player-" << std::hex << std::setw(16) << std::setfill('0')
-          << manager->currentPlayerID;
-    return value.str();
+    auto identity = save_context_store.playthrough_id();
+    if (!identity) throw std::runtime_error{"SYNTH has not resolved this playthrough's identity yet"};
+    return std::move(*identity);
 }
 
 [[nodiscard]] inline std::string origin_plugin(const RE::TESObjectREFR& reference) {
@@ -303,6 +358,110 @@ private:
 [[nodiscard]] inline std::string origin_plugin(const RE::TESForm& form) {
     const auto* file = form.GetFile(0);
     return file == nullptr ? std::string{} : std::string{file->GetFilename()};
+}
+
+// Condition facts for the deep actor capture (game thread only). Everything is copied and bounded: no pointer
+// survives the call. An unreadable definition or entry, a cap, or an unsupported lane marks the result
+// truncated instead of reporting "none". Radiation is the radiation actor value over the permanent health
+// value; neither it nor the limb rule has been compared with the HUD in game.
+inline constexpr std::size_t maximum_active_effect_nodes = 256;
+// Numeric SPEL type for addictions; the pinned CommonLibF4 only forward-declares MagicSystem::SpellType.
+inline constexpr std::int32_t addiction_spell_type = 10;
+
+[[nodiscard]] inline std::string condition_name(const RE::TESForm& form) {
+    const auto full = RE::TESFullName::GetFullName(form);
+    auto name = bounded_label(std::string{full}.c_str());
+    if (name.empty()) name = form_fallback(form);
+    return core::ActorConditionEntry::truncate_name(std::move(name));
+}
+
+[[nodiscard]] inline core::ActorCondition actor_condition_snapshot(RE::Actor& actor, const RE::ActorValue* values) {
+    core::ActorCondition result;
+    if (values == nullptr) return result;
+    result.observed = true;
+    const auto* health = values->health;
+    if (values->rads != nullptr && health != nullptr) {
+        const auto rads = static_cast<double>(actor.GetActorValue(*values->rads));
+        const auto maximum = static_cast<double>(actor.GetPermanentActorValue(*health));
+        if (std::isfinite(rads) && std::isfinite(maximum) && maximum > 0.0)
+            result.radiation_percent = std::clamp(rads / maximum * 100.0, 0.0, 100.0);
+    }
+    using Limb = core::ActorCondition::Limb;
+    const std::array<std::pair<const RE::ActorValueInfo*, Limb>, 6> limbs{{
+        {values->perceptionCondition, Limb::head}, {values->enduranceCondition, Limb::torso},
+        {values->leftAttackCondition, Limb::left_arm}, {values->rightAttackCondition, Limb::right_arm},
+        {values->leftMobiltyCondition, Limb::left_leg}, {values->rightMobilityCondition, Limb::right_leg}}};
+    for (const auto& [definition, limb] : limbs) {
+        if (definition == nullptr) { result.truncated = true; continue; }
+        const auto base = static_cast<double>(actor.GetBaseActorValue(*definition));
+        const auto current = static_cast<double>(actor.GetActorValue(*definition));
+        if (!std::isfinite(base) || !std::isfinite(current)) { result.truncated = true; continue; }
+        // A limb the actor does not have has no base condition; only a limb driven to zero is crippled.
+        if (base > 0.0 && current <= 0.0) result.crippled_limbs.push_back(limb);
+    }
+#if defined(SYNTH_WITH_F4SEVR)
+    // The VR adapter has not been verified for the active-effect list; never claim there are none.
+    result.truncated = true;
+#else
+    auto* effects = static_cast<RE::MagicTarget&>(actor).GetActiveEffectList();
+    if (effects == nullptr) { result.truncated = true; return result; }
+    if (effects->data.size() > maximum_active_effect_nodes) result.truncated = true;
+    std::vector<std::uint32_t> seen;
+    std::size_t inspected = 0;
+    for (const auto& node : effects->data) {
+        if (++inspected > maximum_active_effect_nodes) { result.truncated = true; break; }
+        const auto* effect = node.get();
+        if (effect == nullptr || effect->spell == nullptr || effect->effect == nullptr) { result.truncated = true; continue; }
+        using Flags = RE::ActiveEffect::Flags;
+        if (effect->flags.any(Flags::kInactive, Flags::kDispelled, Flags::kWornOff, Flags::kRemovedEffects)) continue;
+        const auto* setting = effect->effect->effectSetting;
+        using SettingFlag = RE::EffectSetting::EffectSettingData::Flag;
+        if (setting != nullptr && setting->data.flags.any(SettingFlag::kHideInUI)) continue;
+        const auto& source = *effect->spell;
+        const auto form_id = source.GetFormID();
+        if (std::ranges::find(seen, form_id) != seen.end()) continue;
+        seen.push_back(form_id);
+        auto plugin = origin_plugin(source);
+        if (plugin.empty()) { result.truncated = true; continue; }
+        const bool addiction = static_cast<std::int32_t>(source.GetSpellType()) == addiction_spell_type;
+        core::ActorConditionEntry entry{form_id, std::move(plugin), condition_name(source),
+            !addiction && source.GetFormType() == RE::ENUM_FORM_ID::kALCH && !source.IsFood()};
+        // Capture never throws: an entry the contract would refuse is skipped and the lists marked incomplete.
+        if (!entry.valid()) { result.truncated = true; continue; }
+        auto& target = addiction ? result.addictions : result.effects;
+        if (target.size() >= core::ActorCondition::max_entries) { result.truncated = true; continue; }
+        target.push_back(std::move(entry));
+    }
+#endif
+    return result;
+}
+
+// Lightweight active-clip capture. A loaded actor in the player's current physical area is required;
+// the immutable dialogue snapshot never substitutes for a missing current speaker or camera.
+[[nodiscard]] inline std::optional<runtime::RuntimeSpeechSpatial> speech_spatial_snapshot(const runtime::RuntimeSpeechOwner& owner) {
+#if !defined(SYNTH_WITH_F4SEVR)
+    const auto capture_owner = FlatPickedReference::stamp();
+#endif
+    const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    const auto* camera = RE::PlayerCamera::GetSingleton();
+    if (!manager || manager->currentPlayerID == 0 || !player || !player->Get3D() || !camera || !camera->cameraRoot ||
+        owner.cancellation.is_cancelled() || owner.speaker.playthrough_id != playthrough_id() || menu_mode_active()) return {};
+    auto* actor = RE::TESForm::GetFormByID<RE::Actor>(owner.speaker.form_id);
+    if (!actor || actor == player || actor->IsDead(false) || actor->IsDisabled() || actor->IsDeleted() || !actor->Get3D() ||
+        origin_plugin(*actor) != owner.speaker.origin_plugin) return {};
+    const auto* player_cell = player->GetParentCell();
+    const auto* actor_cell = actor->GetParentCell();
+    if (!player_cell || !actor_cell || (player_cell != actor_cell && (player_cell->IsInterior() || actor_cell->IsInterior() ||
+        !player_cell->worldSpace || player_cell->worldSpace != actor_cell->worldSpace))) return {};
+    try {
+        auto result = runtime::RuntimeSpeechSpatial{point(actor->GetPosition()), pose(camera->cameraRoot->world), player_cell->IsInterior()};
+        if (!result.speaker_position.finite() || owner.cancellation.is_cancelled()) return {};
+#if !defined(SYNTH_WITH_F4SEVR)
+        if (capture_owner != FlatPickedReference::stamp()) return {};
+#endif
+        return result;
+    } catch (const std::invalid_argument&) { return {}; }
 }
 
 // One guarded scalar read; do not add discovery, inventory, quests, camera or deep actor capture here.
@@ -1071,6 +1230,197 @@ struct NearbyReferenceSnapshots final {
     return result;
 }
 
+// A bounded game-thread read of this actor's target, independent of the player's hostile actor list.
+// Resolve one pinned-runtime handle and copy identity only; never scan or deep-capture its inventory.
+[[nodiscard]] inline core::CombatTargetSnapshot combat_target_snapshot(const RE::Actor& owner,
+                                                                       const std::string& playthrough) {
+    if (owner.IsDead(false) || const_cast<RE::Actor&>(owner).IsDisabled()) return {};
+    if (!owner.IsInCombat()) return {"none", std::nullopt};
+    const auto handle = owner.currentCombatTarget;
+    if (!handle) return {"none", std::nullopt};
+    const auto target = handle.get();
+    if (!target || target.get() == &owner || target->IsDead(false) || target->IsDisabled() ||
+        target->IsDeleted() || !target->Get3D()) return {};
+    // A combat-active player can retain a friendly focus handle. Only this owner's
+    // hostile relation attests that its selected handle is an opponent.
+    if (!const_cast<RE::Actor&>(owner).GetHostileToActor(target.get())) return {};
+    const auto* owner_cell = owner.GetParentCell();
+    const auto* target_cell = target->GetParentCell();
+    if (!owner_cell || !target_cell || (owner_cell != target_cell &&
+        (owner_cell->IsInterior() || target_cell->IsInterior() || !owner_cell->worldSpace ||
+         owner_cell->worldSpace != target_cell->worldSpace))) return {};
+    auto plugin = origin_plugin(*target);
+    if (plugin.empty() && target->GetFormID() == 0x14) plugin = "Fallout4.esm";
+    auto name = bounded_label(target->GetDisplayFullName());
+    if (name.empty()) return {};  // An editor/form fallback is not a displayed opponent name.
+    auto race = target->race ? bounded_label(target->race->GetFullName()) : std::string{};
+    if (race.empty() && target->race) race = bounded_label(target->race->formEditorID.c_str());
+    core::CombatantIdentity identity{target->GetFormID(), std::move(plugin), playthrough, std::move(name), std::move(race)};
+    if (!identity.valid() || owner.currentCombatTarget != handle || !owner.IsInCombat()) return {};
+    return {"identified", std::move(identity)};
+}
+
+// Flat-only selected-speaker visual evidence. Hostile discovery supplies candidates,
+// not knowledge; this NPC must visually detect each live incoming attacker now.
+[[nodiscard]] inline std::vector<core::CombatContactSnapshot> combat_contacts_snapshot(
+    const RE::Actor& observer, const std::string& playthrough, RE::PlayerCharacter* player) {
+    std::vector<core::CombatContactSnapshot> result;
+#if !defined(SYNTH_WITH_F4SEVR)
+    if (!player || &observer == player || observer.IsDead(false) ||
+        const_cast<RE::Actor&>(observer).IsDisabled() || !observer.Get3D() ||
+        (!observer.IsInCombat() && !player->IsInCombat())) return result;
+    auto* lists=RE::ProcessLists::GetSingleton();
+    if (!lists) return result;
+    RE::BSScrapArray<RE::ActorHandle> candidates;
+    (void)lists->AreHostileActorsNear(&candidates);
+    const auto copy_identity=[&](const RE::Actor& value) {
+        auto plugin=origin_plugin(value);
+        if (plugin.empty() && value.GetFormID()==0x14) plugin="Fallout4.esm";
+        auto race=value.race ? bounded_label(value.race->formEditorID.c_str()) : std::string{};
+        return core::CombatantIdentity{value.GetFormID(),std::move(plugin),playthrough,
+            bounded_label(const_cast<RE::Actor&>(value).GetDisplayFullName()),std::move(race)};
+    };
+    const auto same_area=[&](const RE::Actor& value) {
+        const auto* a=observer.GetParentCell(); const auto* b=value.GetParentCell();
+        return a && b && (a==b || (!a->IsInterior() && !b->IsInterior() && a->worldSpace && a->worldSpace==b->worldSpace));
+    };
+    const auto observer_position=point(observer.GetPosition());
+    std::size_t inspected{};
+    for (const auto& handle:candidates) {
+        if (++inspected>64 || result.size()==8) break;
+        const auto attacker=handle.get();
+        if (!attacker || attacker.get()==&observer || attacker.get()==player || attacker->IsDead(false) ||
+            attacker->IsDisabled() || attacker->IsDeleted() || !attacker->Get3D() ||
+            !attacker->IsInCombat() || !same_area(*attacker)) continue;
+        const auto incoming=attacker->currentCombatTarget;
+        const auto target=incoming.get();
+        if (!target || (target.get()!=&observer && target.get()!=player) ||
+            !attacker->GetHostileToActor(target.get())) continue;
+        const auto position=point(attacker->GetPosition());
+        const auto dx=position.x-observer_position.x,dy=position.y-observer_position.y,dz=position.z-observer_position.z;
+        const auto distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+        if (!std::isfinite(distance) || distance>2000.0) continue;
+        RE::DetectionData detection{};
+        const_cast<RE::Actor&>(observer).CalculateDetectionFormula(attacker.get(),&detection);
+        if (!detection.LOS || detection.detectionLevel.visualLevel<=0 || detection.targetInvisible) continue;
+        core::CombatContactSnapshot contact{copy_identity(*attacker),copy_identity(*target),distance,true,true,true};
+        if (!contact.valid_for(observer.GetFormID(),origin_plugin(observer),playthrough,true,false) ||
+            attacker->currentCombatTarget!=incoming || !attacker->IsInCombat() || attacker->IsDead(false)) continue;
+        if (std::ranges::any_of(result,[&](const auto& item) { return item.actor.form_id==contact.actor.form_id &&
+            item.actor.origin_plugin==contact.actor.origin_plugin; })) continue;
+        result.push_back(std::move(contact));
+    }
+#else
+    (void)observer; (void)playthrough; (void)player;
+#endif
+    return result;
+}
+
+// Broader flat-only nearby enemy observations, always owned by this selected NPC.
+// Process-list handles are discovery candidates only: every accepted actor needs positive NPC visual detection.
+[[nodiscard]] inline core::EnemyAwarenessSnapshot enemy_awareness_snapshot(
+    const RE::Actor& observer,const std::string& playthrough,RE::PlayerCharacter* player) {
+    core::EnemyAwarenessSnapshot result;
+#if !defined(SYNTH_WITH_F4SEVR)
+    if (!player || &observer==player || observer.IsDead(false) ||
+        const_cast<RE::Actor&>(observer).IsDisabled() || !observer.Get3D()) return result;
+    auto* lists=RE::ProcessLists::GetSingleton();
+    if (!lists) return result;
+    result.available=true;
+    const auto observer_position=point(observer.GetPosition());
+    const auto copy_identity=[&](const RE::Actor& value) {
+        auto plugin=origin_plugin(value);
+        auto race=value.race ? bounded_label(value.race->formEditorID.c_str()) : std::string{};
+        return core::CombatantIdentity{value.GetFormID(),std::move(plugin),playthrough,
+            bounded_label(const_cast<RE::Actor&>(value).GetDisplayFullName()),std::move(race)};
+    };
+    const auto same_area=[&](const RE::Actor& value) {
+        const auto* a=observer.GetParentCell();const auto* b=value.GetParentCell();
+        return a && b && (a==b || (!a->IsInterior() && !b->IsInterior() && a->worldSpace && a->worldSpace==b->worldSpace));
+    };
+    const auto consider=[&](const auto& handle) {
+        const auto actor=handle.get();
+        if (!actor || actor.get()==&observer || actor.get()==player || actor->IsDisabled() || actor->IsDeleted() ||
+            !actor->Get3D() || !same_area(*actor)) return;
+        const auto position=point(actor->GetPosition());
+        const auto dx=position.x-observer_position.x,dy=position.y-observer_position.y,dz=position.z-observer_position.z;
+        const auto distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+        if (!std::isfinite(distance) || distance>2000.0) return;
+        RE::DetectionData detection{};
+        const_cast<RE::Actor&>(observer).CalculateDetectionFormula(actor.get(),&detection);
+        if (!detection.LOS || detection.detectionLevel.visualLevel<=0 || detection.targetInvisible) return;
+        auto identity=copy_identity(*actor);
+        if (!identity.valid()) return;
+        if (actor->IsDead(false)) {
+            if (result.observed_dead.size()<8 && !std::ranges::any_of(result.observed_dead,[&](const auto& old){return core::same_enemy(old,identity);}))
+                result.observed_dead.push_back(std::move(identity));
+            return;
+        }
+        bool hostile=actor->GetHostileToActor(const_cast<RE::Actor*>(&observer)) || actor->GetHostileToActor(player);
+        if (!hostile && actor->IsInCombat()) {
+            const auto target=actor->currentCombatTarget.get();
+            // The copied teammate flag is the same pinned native IsPlayerTeammate bit used in actor_snapshot.
+            hostile=target && target.get()!=actor.get() && !target->IsDead(false) && !target->IsDisabled() &&
+                !target->IsDeleted() && target->Get3D() && same_area(*target) &&
+                (target->niFlags.flags & (1u<<26))!=0 && actor->GetHostileToActor(target.get());
+        }
+        if (!hostile || result.current.size()==8 ||
+            std::ranges::any_of(result.current,[&](const auto& old){return core::same_enemy(old.actor,identity);})) return;
+        result.current.push_back({std::move(identity),distance,true,actor->IsInCombat(),true});
+    };
+    // Do not make a follower's already selected combat target wait for the rotating process window.
+    // Discovery near the player supplies handles only; consider() still requires THIS NPC's positive
+    // visual detection and all ordinary liveness, distance, identity and hostile-relation checks.
+    std::array<RE::ActorHandle,8> priority{};
+    std::size_t priority_size{};
+    const auto prioritize=[&](const RE::ActorHandle& handle) {
+        if (!handle || priority_size==priority.size() ||
+            std::find(priority.begin(),priority.begin()+priority_size,handle)!=priority.begin()+priority_size) return;
+        priority[priority_size++]=handle;
+    };
+    prioritize(observer.currentCombatTarget);
+    RE::BSScrapArray<RE::ActorHandle> discovered;
+    (void)lists->AreHostileActorsNear(&discovered);
+    for (const auto& handle:discovered) {
+        if (priority_size==priority.size()) break;
+        prioritize(handle);
+    }
+    // Keep the combined priority and rotating process scan within the same 64-inspection budget.
+    const std::array<std::size_t,4> sizes{lists->highActorHandles.size(),lists->middleHighActorHandles.size(),
+        lists->middleLowActorHandles.size(),lists->lowActorHandles.size()};
+    const auto epoch=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(core::SnapshotClock::now().time_since_epoch()).count());
+    const auto handle_at=[&](std::size_t tier,std::size_t index)->RE::ActorHandle {
+        switch (tier) {
+        case 0: return lists->highActorHandles[static_cast<decltype(lists->highActorHandles.size())>(index)];
+        case 1: return lists->middleHighActorHandles[static_cast<decltype(lists->middleHighActorHandles.size())>(index)];
+        case 2: return lists->middleLowActorHandles[static_cast<decltype(lists->middleLowActorHandles.size())>(index)];
+        default: return lists->lowActorHandles[static_cast<decltype(lists->lowActorHandles.size())>(index)];
+        }
+    };
+    core::visit_enemy_awareness_candidates<RE::ActorHandle>(
+        std::span<const RE::ActorHandle>{priority.data(),priority_size},sizes,epoch,handle_at,consider);
+#else
+    (void)observer;(void)playthrough;(void)player;
+#endif
+    return result;
+}
+
+// Capture only the known observer's bounded evidence; no inventory, faction, quest or world snapshot.
+[[nodiscard]] inline core::EnemyAwarenessSnapshot background_enemy_awareness(const core::CombatantIdentity& owner) {
+#if !defined(SYNTH_WITH_F4SEVR)
+    if (owner.playthrough_id!=playthrough_id() || menu_mode_active()) return {};
+    auto* player=RE::PlayerCharacter::GetSingleton();
+    auto* actor=RE::TESForm::GetFormByID<RE::Actor>(owner.form_id);
+    if (!player || !actor || actor==player || actor->IsDead(false) || actor->IsDisabled() || actor->IsDeleted() ||
+        !actor->Get3D() || origin_plugin(*actor)!=owner.origin_plugin) return {};
+    const auto* a=actor->GetParentCell();const auto* b=player->GetParentCell();
+    if (!a || !b || (a!=b && (a->IsInterior() || b->IsInterior() || !a->worldSpace || a->worldSpace!=b->worldSpace))) return {};
+    return enemy_awareness_snapshot(*actor,owner.playthrough_id,player);
+#else
+    (void)owner;return {};
+#endif
+}
+
 [[nodiscard]] inline core::ActorSnapshot actor_snapshot(const RE::Actor& actor,
                                                         const std::string& playthrough,
                                                         RE::PlayerCharacter* player,
@@ -1133,7 +1483,7 @@ struct NearbyReferenceSnapshots final {
         !mutable_actor.IsDeleted() && (player_cell == actor_cell ||
         (!player_cell->IsInterior() && !actor_cell->IsInterior() && player_cell->worldSpace &&
          player_cell->worldSpace == actor_cell->worldSpace));
-    return {actor.GetFormID(), name, point(actor.GetPosition()), std::move(plugin), playthrough,
+    auto captured = core::ActorSnapshot{actor.GetFormID(), name, point(actor.GetPosition()), std::move(plugin), playthrough,
             !actor.IsDead(false), mutable_actor.IsDisabled(), actor.IsInCombat(),
             player != nullptr && &actor != player && mutable_actor.GetHostileToActor(player),
             mutable_actor.IsSneaking(), std::max<std::int16_t>(1, mutable_actor.GetLevel()),
@@ -1146,7 +1496,29 @@ struct NearbyReferenceSnapshots final {
             actor.DoGetSprinting(), actor.talkingToPlayer != 0,
             RE::PowerArmor::ActorInPowerArmor(actor), std::move(package), base_form_id,
             std::move(base_plugin), std::move(inventory.second), std::move(faction_completeness),
-            health.has_value(), action_points.has_value(), conversation_area};
+            health.has_value(), action_points.has_value(), conversation_area,
+            combat_target_snapshot(actor, playthrough),
+            include_details ? combat_contacts_snapshot(actor,playthrough,player) : std::vector<core::CombatContactSnapshot>{},
+            include_details ? enemy_awareness_snapshot(actor,playthrough,player) : core::EnemyAwarenessSnapshot{},
+            conversation_hold_observer && conversation_hold_observer(actor.GetFormID()),
+            explicit_wait_observer ? explicit_wait_observer(actor.GetFormID()) : std::nullopt};
+    // Deep capture only: no additional actor-value reads in the shallow discovery scan.
+    core::ActorStats stats{};
+    if (include_details && actor_values) {
+        const std::array<const RE::ActorValueInfo*,7> definitions{actor_values->strength,actor_values->perception,
+            actor_values->endurance,actor_values->charisma,actor_values->intelligence,actor_values->agility,actor_values->luck};
+        for (std::size_t index=0;index<definitions.size();++index) if (definitions[index]) {
+            const core::ActorStatValue pair{actor.GetBaseActorValue(*definitions[index]),actor.GetActorValue(*definitions[index])};
+            if (pair.valid()) stats[index]=pair;
+        }
+    }
+    auto with_stats = std::move(captured).with_actor_stats(std::move(stats));
+    // Deep capture only; one bounded read set per selected actor, never in the shallow discovery scan.
+    if (!include_details) return with_stats;
+    auto condition = actor_condition_snapshot(mutable_actor, actor_values);
+    // A throw here would abort the whole actor capture on the game thread; an invalid read is simply unobserved.
+    if (!condition.valid()) condition = core::ActorCondition{};
+    return std::move(with_stats).with_actor_condition(std::move(condition));
 }
 
 // Resolve a caller-named loaded actor even when process-list discovery omitted it from the nearest 64.
@@ -1163,6 +1535,34 @@ struct NearbyReferenceSnapshots final {
     if (player_cell != actor_cell && (player_cell->IsInterior() || actor_cell->IsInterior() ||
         !player_cell->worldSpace || player_cell->worldSpace != actor_cell->worldSpace)) return {};
     return actor_snapshot(*actor, playthrough, player, false, false);
+}
+
+// Status-bearing exact-actor lookup for a retained conversation. Missing save/player/cell/3D prerequisites, an
+// unresolved form or a different identity behind the same form are unavailable; only the exact actor observed
+// dead, disabled, deleted or in a different interior/worldspace than the player is departed.
+[[nodiscard]] inline runtime::RuntimeConversationActorStatus conversation_actor_presence(
+    const runtime::RuntimeConversationActorRequest& request) {
+    using Status = runtime::RuntimeConversationActorStatus;
+    const auto* manager = RE::BGSSaveLoadManager::GetSingleton();
+    if (manager == nullptr || manager->currentPlayerID == 0 || request.playthrough_id != playthrough_id()) return Status::unavailable;
+    auto* player = RE::PlayerCharacter::GetSingleton();
+    auto* actor = RE::TESForm::GetFormByID<RE::Actor>(request.form_id);
+    if (player == nullptr || actor == nullptr || actor == player || origin_plugin(*actor) != request.origin_plugin)
+        return Status::unavailable;
+    auto* npc = actor->GetNPC();
+    if (npc == nullptr || npc->GetFormID() != request.base_form_id || origin_plugin(*npc) != request.base_origin_plugin)
+        return Status::unavailable;
+    // Scene prerequisites come before any conclusive departure, so a missing cell never reads as departed.
+    const auto* player_cell = player->GetParentCell();
+    const auto* actor_cell = actor->GetParentCell();
+    if (!player_cell || !actor_cell) return Status::unavailable;
+    if (actor->IsDead(false) || actor->IsDisabled() || actor->IsDeleted()) return Status::departed;
+    if (player_cell != actor_cell) {
+        if (player_cell->IsInterior() || actor_cell->IsInterior()) return Status::departed;
+        if (!player_cell->worldSpace || !actor_cell->worldSpace) return Status::unavailable;
+        if (player_cell->worldSpace != actor_cell->worldSpace) return Status::departed;
+    }
+    return actor->Get3D() ? Status::present : Status::unavailable;
 }
 
 #if !defined(SYNTH_WITH_F4SEVR)
@@ -1442,7 +1842,7 @@ inline void reset_flat_capture_cache() noexcept {
         // Only the audited inventory collector is enabled, never deep faction/package reads.
         // No cross-frame inventory cache: every dialogue owns a fresh observation or explicit unavailability.
         actor_snapshot(*player, playthrough, player, (dialogue || player_inventory) && !menu_mode_active(), false),
-        std::move(actors.actors), ticks, world_state(*player, ticks),
+        std::move(actors.actors), ticks, world_state(*player, ticks, flat_capture_cache.loaded_plugins),
         flat_capture_cache.loaded_plugins, flat_capture_cache.active_quests.quests,
         flat_capture_cache.nearby_references.items,
         flat_capture_cache.nearby_references.points_of_interest,
@@ -1512,12 +1912,14 @@ inline void reset_flat_capture_cache() noexcept {
                                 : nearby_reference_snapshots(*player, hmd_pose);
     auto quests = bootstrap ? QuestCapture{} : active_quest_snapshot(*player);
     auto actors = bootstrap ? NearbyActorSnapshots{} : nearby_actors(*player, playthrough);
+    auto plugins = loaded_plugins();
+    auto world = world_state(*player, ticks, plugins);
     return {actor_pose(*player), hmd_pose,
             left == nullptr ? std::nullopt : std::optional{pose(left->world)},
             right == nullptr ? std::nullopt : std::optional{pose(right->world)},
             actor_snapshot(*player, playthrough, player, !bootstrap, !bootstrap),
             std::move(actors.actors),
-            ticks, world_state(*player, ticks), loaded_plugins(),
+            ticks, std::move(world), std::move(plugins),
             std::move(quests.quests),
             std::move(references.items), std::move(references.points_of_interest),
             std::move(quests.observation), std::move(references.items_observation),

@@ -1,0 +1,591 @@
+#pragma once
+
+#include "audio/dialogue_audio.hpp"
+#include "audio/native_playback.hpp"
+#include "audio/wave_silence.hpp"
+#include "client/conversation_holds.hpp"
+#include "client/rechat_prefetch.hpp"
+#include "client/speech_facing_binding.hpp"
+#include "client/speech_receipts.hpp"
+#include "client/wire_identity.hpp"
+#include "client/synth_client.hpp"
+#include "config/config.hpp"
+#include "diagnostics/conversation_trace.hpp"
+#include "media_fetch/media_fetch.hpp"
+#include "presentation/dialogue_presentation.hpp"
+#include "runtime/fallout_runtime.hpp"
+#include "tasks/task_lanes.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <variant>
+#include <vector>
+
+namespace synth::client {
+
+// Owns ordered speech delivery for one session: the single-worker FIFO speech lane and its activity
+// count, TTS/media preparation, native playback, captions with their scene admission and copied
+// presentation validation, the active spatial frame and the bounded receipt outbox. Native work runs
+// only through the IFalloutRuntime passed to game-thread methods; the session supplies the shared
+// conversation holds and its pause/composing gate per call and routes a rejected presentation.
+// Borrowed dependencies (client, network lane, terminal flag) outlive this object; the session's
+// network lane is joined before destruction.
+class SpeechDelivery final {
+public:
+    using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
+    using Notify = std::function<void(std::string)>;
+    using TerminalHook = std::function<void(presentation::DialogueDelivery, bool)>;
+    using HeardReceipt = client::HeardReceipt;
+
+    struct Dependencies final {
+        SynthClient& client;
+        // Receipts keep background admission on the session's network lane, never the control lane.
+        tasks::TaskLanes& network;
+        core::CancellationToken session;
+        const std::atomic_bool& terminal;
+        std::shared_ptr<diagnostics::ConversationTrace> trace;
+        Notify notify;
+        HeardReceipt heard_receipt{};
+    };
+
+    SpeechDelivery(const config::Config& configuration, Dependencies dependencies)
+        : audio_{configuration.audio},
+          interior_distance_{configuration.activation.interior_distance},
+          exterior_distance_{configuration.activation.exterior_distance},
+          client_{dependencies.client},
+          network_{dependencies.network},
+          session_{std::move(dependencies.session)},
+          terminal_{dependencies.terminal},
+          trace_{std::move(dependencies.trace)},
+          notify_{std::move(dependencies.notify)},
+          heard_receipt_{std::move(dependencies.heard_receipt)} {
+        if (!trace_ || !notify_) throw std::invalid_argument{"speech delivery requires trace and notification sinks"};
+    }
+
+    SpeechDelivery(const SpeechDelivery&) = delete;
+    SpeechDelivery& operator=(const SpeechDelivery&) = delete;
+
+    // Fallback only: the owning session normally joins the lane and halts playback in its own
+    // destructor order. Both operations are idempotent, so repeating them here is a no-op; when the
+    // session never got that far (a later member threw) this still joins the worker before any
+    // member a task can touch is destroyed. The borrowed network lane may still hold a receipt drain
+    // that captures this object, so the owner must join it before this destructor runs.
+    ~SpeechDelivery() {
+        join_jobs();
+        halt_playback();
+    }
+
+    // Narrow operations: the session interleaves these with its other owners, so none groups them.
+    [[nodiscard]] std::size_t discard_cancelled_jobs() noexcept { return speech_.discard_cancelled(); }
+    [[nodiscard]] std::size_t discard_pending_jobs() noexcept { return speech_.discard_pending(); }
+    void join_jobs() noexcept { speech_.shutdown(tasks::ShutdownMode::cancel_pending); }
+    void interrupt_playback() noexcept { playback_.interrupt(); }
+    void halt_playback() noexcept { playback_.halt(); }
+
+    [[nodiscard]] bool jobs_active() const noexcept { return speech_jobs_.load(std::memory_order_acquire) != 0; }
+    [[nodiscard]] bool playback_idle() const noexcept { return playback_.idle(); }
+    [[nodiscard]] bool captions_idle() { return captions_.idle(); }
+    [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept { return playback_.active_frame(); }
+    void set_paused(bool paused) noexcept { playback_.set_paused(paused); }
+
+    // Copied presentation ownership for the host's native capture, which runs outside the session.
+    [[nodiscard]] presentation::DialogueCaptions::Caption presentation_capture_candidate(
+        core::SnapshotClock::time_point now, bool suspended) {
+        if (terminal_.load(std::memory_order_acquire) || suspended) return {};
+        auto candidate = playback_.validation_candidate(now);
+        return candidate ? candidate : captions_.validation_candidate(now);
+    }
+
+    enum class PresentationCheck { ignored, accepted, rejected, rejected_combat, rejected_owned };
+
+    // Game thread: validate a candidate's copied scene admission against the fresh capture. A rejected
+    // caption is discarded here; the session routes the response invalidation or dialogue Stop.
+    [[nodiscard]] PresentationCheck validate_presentation(const presentation::DialogueCaptions::Caption& caption,
+                                                          const Snapshot& snapshot) {
+        if (!caption || !caption->admission || caption->cancellation.is_cancelled() ||
+            terminal_.load(std::memory_order_acquire) || caption->generation != session_.generation().value())
+            return PresentationCheck::ignored;
+        const auto& admission = *caption->admission;
+        const auto now = core::SnapshotClock::now();
+        if (const auto reason = admission.rejection_reason(snapshot.get(),now)) {
+            trace_->record(*reason,caption->generation,caption->context_sequence,caption->request_id,caption->line_id);
+            caption->admission->rejected.store(true,std::memory_order_release);
+            caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            if (admission.combat_speaker_form_id != 0) return PresentationCheck::rejected_combat;
+            if (admission.companion_speaker_form_id != 0) return PresentationCheck::rejected_owned;
+            return PresentationCheck::rejected;
+        }
+        caption->admission->accept(snapshot->captured_at());
+        return PresentationCheck::accepted;
+    }
+
+    // Line delivery: bind the caption's scene admission (speaker/listener copied from the response
+    // snapshot), its facing pair with conversation holds under the line's cancellation, and the receipt.
+    [[nodiscard]] presentation::DialogueCaptions::Caption make_caption(
+        const protocol_native::Line& line, const protocol_native::Dialogue& dialogue,
+        const core::CancellationToken& cancellation, const Snapshot& snapshot, bool combat_bark,
+        ConversationHolds& holds, std::optional<core::SnapshotClock::time_point> companion_start_by = std::nullopt,
+        std::function<void(presentation::DialogueDelivery, bool)> private_terminal = {}) {
+        auto admission = std::make_shared<presentation::SceneAdmission>();
+        admission->original = snapshot;
+        const auto retain = [&](const protocol_native::Identity& actor) {
+            if (!snapshot) { admission->rejected.store(true); return; }
+            const auto key = wire_actor_key(actor);
+            if (key == wire_actor_key(wire_identity(snapshot->player()))) return;
+            const auto found = std::ranges::find_if(snapshot->actors(),[&](const auto& value) {
+                return wire_actor_key(wire_identity(value)) == key; });
+            if (found == snapshot->actors().end()) { admission->rejected.store(true); return; }
+            admission->actors.push_back({cancellation,found->form_id(),found->base_form_id(),found->origin_plugin(),
+                found->base_origin_plugin(),found->playthrough_id(),found->name(),true});
+        };
+        if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue.speaker)) {
+            retain(*actor);
+            if (combat_bark && !admission->actors.empty())
+                admission->combat_speaker_form_id = admission->actors.front().form_id;
+            if (companion_start_by) {
+                // An owned companion remark without its retained speaker is never presented.
+                if (admission->actors.empty()) admission->rejected.store(true);
+                else admission->companion_speaker_form_id = admission->actors.front().form_id;
+                admission->start_by = companion_start_by;
+            }
+        }
+        if (dialogue.listener) retain(*dialogue.listener);
+        const auto facing=snapshot ? bind_speech_facing(line,dialogue,*snapshot,cancellation) : nullptr;
+        if (facing) {
+            holds.add(facing->speaker,cancellation);
+            holds.add(facing->listener,cancellation);
+        }
+        auto on_terminal = private_terminal ? std::move(private_terminal) : receipt_hook(line, dialogue, snapshot);
+        return std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
+            .generation = line.generation,
+            .speaker = std::visit([](const auto& value) {
+                return value.display_name.empty() ? std::string{"SYNTH"} : value.display_name;
+            }, dialogue.speaker),
+            .text = dialogue.text, .cancellation = cancellation,
+            .facing = facing,
+            .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
+            .admission = std::move(admission), .on_terminal = std::move(on_terminal)});
+    }
+
+    [[nodiscard]] presentation::DialogueCaptions::Caption subtitle_frame(
+        std::uint64_t generation, const std::optional<audio::PlaybackFrame>& playback,
+        bool hidden, core::SnapshotClock::time_point now) {
+        return captions_.frame(generation, playback ? playback->caption : nullptr, hidden, now);
+    }
+
+    // Release local speech synchronously before coordinator retirement; no network or worker joins.
+    [[nodiscard]] bool stop_on_game_thread(runtime::IFalloutRuntime& runtime, bool discard) noexcept {
+        try {
+            runtime.assert_game_thread();
+            return playback_.stop_on_game_thread([&runtime](const auto& owner, bool forget) {
+                return runtime.set_speech_owner(owner, forget);
+            }, discard);
+        } catch (...) { return false; }
+    }
+
+    // Game-thread presentation pump: start/retire clips, surface failed audio as text, refresh the
+    // active spatial frame and trigger one bounded receipt drain.
+    void pump(std::uint64_t generation, runtime::IFalloutRuntime& runtime) {
+        captions_.enqueue_failed(failed_playback_caption_);
+        if (!failed_playback_caption_ && !playback_.pump(generation,
+            [&runtime](const auto& owner, bool discard) { return runtime.set_speech_owner(owner, discard); },
+            &failed_playback_caption_)) {
+            notify_("SYNTH voice playback failed; dialogue remains available as text");
+        }
+        refresh_active_speech_spatial(generation, runtime);
+        captions_.enqueue_failed(failed_playback_caption_);
+        flush_speech_receipts(generation);
+    }
+
+    // Terminal caption hook for native v2 turns and enrolled ordinary NPC lines (receipt_required, with the
+    // response snapshot's canonical player). Only completed native audio becomes audio_completed.
+    [[nodiscard]] TerminalHook receipt_hook(const protocol_native::Line& line, const protocol_native::Dialogue& dialogue,
+                                            const Snapshot& snapshot = {}) {
+        if (dialogue.receipt_required)
+            return snapshot ? ordinary_speech_receipt_hook(speech_receipts_, line, dialogue, wire_identity(snapshot->player()),
+                client_.delivery_receipts_ready()) : TerminalHook{};
+        return speech_receipt_hook(speech_receipts_, line, dialogue, client_.native_turn_ready());
+    }
+
+    // Rechat release gate for an enrolled parent line: its exchanged receipt outcome, nullopt until then.
+    [[nodiscard]] std::optional<bool> receipt_settled(std::uint64_t generation, const std::string& request_id,
+                                                      const std::string& line_id) const {
+        return speech_receipts_->settled(generation, request_id, line_id);
+    }
+
+    // Text-only and failed speech go straight to captions; ready/pending speech joins the ordered lane.
+    void deliver(const protocol_native::Line& line, const protocol_native::Dialogue& dialogue,
+                 const Snapshot& snapshot, const core::CancellationToken& cancellation,
+                 const presentation::DialogueCaptions::Caption& caption,
+                 const std::shared_ptr<RechatPrefetch>& prefetch = {}) {
+        if (!dialogue.speech || dialogue.speech->status == "failed")
+            captions_.enqueue(caption);
+        if (dialogue.speech) {
+            queue_speech(line, dialogue, snapshot, cancellation, caption, prefetch);
+        }
+    }
+
+    // A single speculative job uses the existing speech lane and is cancelled with its exact parent.
+    void prepare_rechat_media(const protocol_native::Line& line, const std::shared_ptr<RechatPrefetch>& prefetch) {
+        const auto speech = *std::get<protocol_native::Dialogue>(line.payload).speech;
+        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{speech.deadline_ms};
+        const auto accepted = speech_.try_submit("speech", tasks::TaskClass::current_turn, deadline, prefetch->token(),
+            tasks::TaskLanes::track_activity(speech_jobs_, [this, line, speech, deadline, prefetch](const core::CancellationToken& token) {
+                RechatPrefetch::MediaBytes bytes;
+                try { bytes = prepare_speech_media(line, speech, token, deadline); }
+                catch (const std::exception&) { /* Failure stays invisible until normal text delivery is admitted. */ }
+                if (!bytes && !token.is_cancelled()) trace_->record(diagnostics::ConversationStage::media_failed,
+                    line.generation,line.context_sequence,line.request_id,line.line_id);
+                prefetch->finish_media(std::move(bytes));
+            }));
+        // Queue saturation leaves the line unprepared; normal release can attempt it once.
+        if (accepted != tasks::SubmitResult::accepted)
+            trace_->record(diagnostics::ConversationStage::media_failed,line.generation,line.context_sequence,line.request_id,line.line_id);
+    }
+
+private:
+    [[nodiscard]] bool stopped(const core::CancellationToken& cancellation) const noexcept {
+        return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
+    }
+
+    // Game-thread trigger only: one background worker drains copied receipts. Receipts never use the
+    // control lane reserved for cancellation, are never retried, and are revalidated before encoding.
+    void flush_speech_receipts(std::uint64_t generation) {
+        auto lease = SpeechReceiptOutbox::try_begin_drain(speech_receipts_);
+        if (!lease) return;
+        auto pending = speech_receipts_->take(generation);
+        if (pending.empty() || (!client_.native_turn_ready() && !client_.delivery_receipts_ready())) return;
+        const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{10};
+        (void)network_.try_submit("network", tasks::TaskClass::background, deadline, session_,
+            [this, lease = std::move(lease), pending = std::move(pending)](const core::CancellationToken& cancellation) {
+                for (const auto& value : pending) {
+                    if (stopped(cancellation) || value.generation != cancellation.generation().value()) break;
+                    try {
+                        // Each terminal hook pushes once and receipts are never retried, so heard fires once per line.
+                        const auto exchange = exchange_speech_receipt(client_, value, cancellation, terminal_, heard_receipt_);
+                        speech_receipts_->settle(value, exchange.heard);
+                        trace_->record(exchange.accepted_state
+                            ? diagnostics::ConversationStage::receipt_accepted : diagnostics::ConversationStage::receipt_rejected,
+                            value.generation, value.context_sequence, value.receipt.dialogue_request_id, value.receipt.line_id);
+                    } catch (const std::exception&) {
+                        speech_receipts_->settle(value, false);
+                        trace_->record(diagnostics::ConversationStage::receipt_rejected, value.generation,
+                            value.context_sequence, value.receipt.dialogue_request_id, value.receipt.line_id);
+                    }
+                }
+            });
+    }
+
+    void queue_speech(const protocol_native::Line& line,
+                      const protocol_native::Dialogue& dialogue,
+                      const Snapshot& snapshot, const core::CancellationToken& cancellation,
+                      presentation::DialogueCaptions::Caption caption,
+                      std::shared_ptr<RechatPrefetch> prefetch = {}) {
+        const auto& speech = *dialogue.speech;
+        if (line.generation != snapshot->generation().value() || speech.status == "failed" ||
+            terminal_.load(std::memory_order_acquire)) {
+            return;
+        }
+        const auto deadline = std::min(tasks::TaskLanes::Clock::now() +
+                              std::chrono::milliseconds{speech.deadline_ms},
+            caption && caption->admission && caption->admission->start_by
+                ? *caption->admission->start_by : tasks::TaskLanes::Clock::time_point::max());
+        const auto accepted = speech_.try_submit(
+            "speech", tasks::TaskClass::current_turn, deadline, cancellation,
+            tasks::TaskLanes::track_activity(speech_jobs_,
+            [this, line, dialogue, snapshot, deadline, caption, prefetch](const core::CancellationToken& cancellation) {
+                try {
+                    // Preparation is ahead of this task on the same single-worker FIFO lane.
+                    const auto prepared = prefetch ? prefetch->prepared_media(line.line_id) : std::nullopt;
+                    auto bytes = prepared ? *prepared : prepare_speech_media(line, *dialogue.speech, cancellation, deadline);
+                    if (stopped(cancellation)) return;
+                    if (tasks::TaskLanes::Clock::now() >= deadline || !bytes) {
+                        if (caption && caption->admission && caption->admission->start_by &&
+                            tasks::TaskLanes::Clock::now() >= *caption->admission->start_by) {
+                            caption->mark_delivery(presentation::DialogueDelivery::discarded);
+                            return;
+                        }
+                        trace_->record(diagnostics::ConversationStage::media_failed,
+                            line.generation,line.context_sequence,line.request_id,line.line_id);
+                        notify_("SYNTH voice failed; delivering text only");
+                        captions_.enqueue(caption);
+                        return;
+                    }
+                    if (prepared) trace_->record(diagnostics::ConversationStage::media_reused,
+                        line.generation,line.context_sequence,line.request_id,line.line_id);
+                    enqueue_prepared_speech(line, dialogue, std::move(bytes), snapshot, cancellation, deadline, caption);
+                } catch (const std::exception& error) {
+                    if (stopped(cancellation)) return;
+                    trace_->record(diagnostics::ConversationStage::media_failed,
+                        line.generation,line.context_sequence,line.request_id,line.line_id);
+                    notify_(std::string{"SYNTH voice unavailable; delivering text only: "} +
+                            error.what());
+                    captions_.enqueue(caption);
+                }
+            }));
+        if (accepted != tasks::SubmitResult::accepted) {
+            notify_("SYNTH speech queue is full; delivering text only");
+            captions_.enqueue(caption);
+        }
+    }
+
+    // Waits for the queued result of one line and takes it once. The first fetch of a completed message returns it and the
+    // server never returns it again, so a result is kept or dropped here, never fetched twice. A `message_available` hint
+    // ends the wait at once; without a live channel the loop polls every 100 ms, with one it keeps a slow safety poll. A
+    // result of another session or generation, or of another line, is stale and dropped. Returns true with speech.media set
+    // when the line's audio is ready; false for text only (failed, stale, cancelled, expired, already delivered, deadline).
+    [[nodiscard]] bool await_queued_speech(const protocol_native::Line& line, protocol_native::Speech& speech,
+                                           const core::CancellationToken& cancellation,
+                                           tasks::TaskLanes::Clock::time_point deadline) {
+        const auto cancelled = [this, cancellation] { return stopped(cancellation); };
+        while (!stopped(cancellation) && tasks::TaskLanes::Clock::now() < deadline) {
+            // Read before the fetch: a hint that lands during it ends the wait below at once.
+            const auto wake_epoch = client_.wake_signal().epoch();
+            const auto outcome = client_.fetch_message(speech.message_id, cancelled, deadline);
+            if (outcome.status == RequestStatus::cancelled) return false;
+            if (outcome.status == RequestStatus::complete && outcome.value) {
+                const auto& result = *outcome.value;
+                if (outcome.http_status == 200) {
+                    // Stale and failed both end in the caller's single media_failed and the text-only caption.
+                    if (protocol_native::judge_queued_speech(result, client_.runtime_session_id(), line.generation,
+                                                             speech.cache_key) != protocol_native::QueuedSpeechVerdict::ready)
+                        return false;
+                    speech.status = "ready";
+                    speech.media = result.payload->media;
+                    return true;
+                }
+                // Only "pending" is worth waiting for; delivered (taken by an earlier fetch), cancelled, expired and
+                // unknown are final for this line.
+                if (result.status != "pending") return false;
+            }
+            // Pending, a busy server and a failed request all wait the same: for a hint or the poll interval.
+            (void)client_.wake_signal().wait_until(std::min(
+                deadline, tasks::TaskLanes::Clock::now() + client_.wake_signal().message_poll_interval()), wake_epoch);
+        }
+        return false;
+    }
+
+    // Poll and verify immutable WAV bytes on a worker; this never presents text/audio or executes actions.
+    [[nodiscard]] RechatPrefetch::MediaBytes prepare_speech_media(
+        const protocol_native::Line& line, protocol_native::Speech speech,
+        const core::CancellationToken& cancellation, tasks::TaskLanes::Clock::time_point deadline) {
+        trace_->record(diagnostics::ConversationStage::media_prepare_started,
+            line.generation,line.context_sequence,line.request_id,line.line_id);
+        // A queued line (the server named a message id and this session offered message.queue) is fetched by id; any other
+        // line, and any server that does not queue, keeps the status poll below.
+        if (speech.message_id != 0 && client_.message_queue_enabled()) {
+            if (!await_queued_speech(line, speech, cancellation, deadline)) return {};
+        }
+        while (!stopped(cancellation) &&
+               tasks::TaskLanes::Clock::now() < deadline && speech.status != "ready") {
+            // Read before the status request: a wake-up hint that lands during it ends the wait below at once.
+            const auto wake_epoch = client_.wake_signal().epoch();
+            const auto status = client_.fetch_tts_status(speech.cache_key, [this, cancellation] {
+                return stopped(cancellation);
+            }, deadline);
+            if (status.status == RequestStatus::complete && status.value) {
+                if (status.value->status == "failed") return {};
+                if (status.value->status == "ready" && status.value->media) {
+                    speech.status = "ready";
+                    speech.media = status.value->media;
+                    break;
+                }
+            }
+            // Polling is the default; a live wake-up channel only makes the wait end early and the interval longer.
+            (void)client_.wake_signal().wait_until(std::min(
+                deadline, tasks::TaskLanes::Clock::now() + client_.wake_signal().poll_interval()), wake_epoch);
+        }
+        if (stopped(cancellation) ||
+            tasks::TaskLanes::Clock::now() >= deadline || speech.status != "ready" || !speech.media) return {};
+        trace_->record(diagnostics::ConversationStage::speech_ready,
+            line.generation,line.context_sequence,line.request_id,line.line_id);
+        const auto& media = *speech.media;
+        if (media.content_type != "audio/wav" || media.media_id != "media/" + media.sha256 ||
+            media.size == 0 || media.size > 16U * 1024U * 1024U) {
+            throw std::invalid_argument{"unsupported or invalid TTS media reference"};
+        }
+        const auto response = client_.fetch_media(media.media_id, [this, cancellation] {
+            return stopped(cancellation);
+        }, deadline);
+        if (!response.delivered() || response.response.status != 200 ||
+            response.response.content_type != media.content_type ||
+            response.response.body.size() != media.size) {
+            throw std::runtime_error{"native TTS media fetch failed"};
+        }
+        media_fetch::Bytes bytes;
+        bytes.reserve(response.response.body.size());
+        for (const auto value : response.response.body) {
+            bytes.push_back(static_cast<std::byte>(static_cast<unsigned char>(value)));
+        }
+        if (media_fetch::sha256_hex(bytes) != media.sha256) {
+            throw std::runtime_error{"native TTS media hash mismatch"};
+        }
+        // Digital silence is no speech: the empty result sends the line to its text-only caption.
+        // The caller records media_failed and notifies once, as for every other failed preparation.
+        if (audio::wave_is_silent(bytes)) return {};
+        if (stopped(cancellation) ||
+            tasks::TaskLanes::Clock::now() >= deadline) return {};
+        trace_->record(diagnostics::ConversationStage::media_prepared,
+            line.generation,line.context_sequence,line.request_id,line.line_id);
+        return std::make_shared<const std::vector<std::byte>>(std::move(bytes));
+    }
+
+    void enqueue_prepared_speech(const protocol_native::Line& line,
+                                const protocol_native::Dialogue& dialogue,
+                                RechatPrefetch::MediaBytes shared,
+                                const Snapshot& snapshot, const core::CancellationToken& cancellation,
+                                tasks::TaskLanes::Clock::time_point deadline,
+                                presentation::DialogueCaptions::Caption caption) {
+
+        float volume = static_cast<float>(audio_.head_voice_volume_percent) / 100.0F;
+        float pan{};
+        std::string speaker_id{"narrator"};
+        std::optional<runtime::RuntimeSpeechOwner> speech_owner;
+        std::optional<audio::SpatialPlaybackSettings> spatial_settings;
+        if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue.speaker)) {
+            volume = static_cast<float>(audio_.voice_volume_percent) / 100.0F;
+            speaker_id = actor->form_id;
+            const core::ActorSnapshot* source{};
+            const auto matches = [&](const core::ActorSnapshot& value) {
+                char form_id[11]{};
+                std::snprintf(form_id, sizeof(form_id), "0x%08X", value.form_id());
+                return form_id == actor->form_id &&
+                       value.origin_plugin() == actor->origin_plugin &&
+                       value.playthrough_id() == actor->playthrough_id;
+            };
+            if (matches(snapshot->player())) source = &snapshot->player();
+            for (const auto& candidate : snapshot->actors()) {
+                if (source == nullptr && matches(candidate)) source = &candidate;
+            }
+            if (source) speech_owner = runtime::RuntimeSpeechOwner{
+                line.generation, line.request_id, line.turn_id, dialogue.speech->utterance_id,
+                {source->form_id(), source->origin_plugin(), source->playthrough_id()}, cancellation};
+            if (source && source->form_id() != 0x14 && audio_.spatial_playback) {
+                spatial_settings = audio::SpatialPlaybackSettings{
+                    volume, audio_.distance_scale,
+                    std::max(1.0, static_cast<double>(interior_distance_)),
+                    std::max(1.0, static_cast<double>(exterior_distance_)),
+                    audio_.interior_dropoff_percent / 100.0,
+                    audio_.exterior_dropoff_percent / 100.0,
+                    audio_.invert_heading};
+            }
+            const auto* listener = snapshot->effective_listener_pose(core::SnapshotClock::now());
+            if (source != nullptr && listener != nullptr && audio_.spatial_playback) {
+                audio::SpatialScene scene;
+                const auto make_pose = [](const core::WorldPose& pose) {
+                    const auto& forward = pose.forward().value();
+                    const auto& up = pose.up().value();
+                    return audio::Pose{{pose.position().x, pose.position().y, pose.position().z},
+                                       {forward.x, forward.y, forward.z}, {up.x, up.y, up.z}, 1};
+                };
+                const auto listener_pose = make_pose(*listener);
+                const auto view = snapshot->variant() == core::RuntimeVariant::vr
+                                      ? audio::RuntimeView::vr
+                                      : audio::RuntimeView::flat;
+                (void)scene.update_listener(view, listener_pose,
+                                            view == audio::RuntimeView::vr
+                                                ? std::optional{listener_pose}
+                                                : std::nullopt,
+                                            1);
+                (void)scene.set_source(speaker_id,
+                                       {source->position().x, source->position().y, source->position().z});
+                if (const auto azimuth = scene.azimuth_sine(speaker_id)) {
+                    pan = static_cast<float>(audio_.invert_heading ? -*azimuth : *azimuth);
+                }
+                if (const auto distance = scene.distance_to(speaker_id)) {
+                    const auto interior = snapshot->world().has_value() && snapshot->world()->interior;
+                    const auto maximum = std::max(
+                        1.0, static_cast<double>(interior
+                                                     ? interior_distance_
+                                                     : exterior_distance_));
+                    const auto dropoff = static_cast<double>(
+                        interior ? audio_.interior_dropoff_percent
+                                 : audio_.exterior_dropoff_percent) / 100.0;
+                    const auto scaled_distance = *distance * audio_.distance_scale;
+                    volume *= static_cast<float>(
+                        std::clamp(1.0 - (scaled_distance / maximum) * dropoff, 0.0, 1.0));
+                }
+            }
+        }
+        if (stopped(cancellation)) return;
+        if (tasks::TaskLanes::Clock::now() >= deadline) {
+            notify_("SYNTH voice deadline reached; delivering text only");
+            captions_.enqueue(caption);
+            return;
+        }
+        if (!playback_.enqueue(audio::NativeClip{line.generation, line.request_id, line.turn_id,
+                                                 dialogue.speech->utterance_id, std::move(speaker_id),
+                                                 std::move(shared), volume, pan,
+                                                 audio_.pre_clip_ms,
+                                                 audio_.post_clip_ms, cancellation,
+                                                 bind_speech_facing(line, dialogue, *snapshot, cancellation),
+                                                 caption, {}, std::move(speech_owner), std::move(spatial_settings)})) {
+            throw std::runtime_error{"native playback queue rejected speech"};
+        }
+        trace_->record(diagnostics::ConversationStage::audio_queued,line.generation,line.context_sequence,line.request_id,line.line_id);
+    }
+
+    void refresh_active_speech_spatial(std::uint64_t generation, runtime::IFalloutRuntime& runtime) {
+        const auto request = playback_.active_spatial_request(generation);
+        if (!request) {
+            spatial_playback_session_ = 0;
+            spatial_playback_token_ = 0;
+            return;
+        }
+        const auto now = core::SnapshotClock::now();
+        const bool new_clip = spatial_playback_session_ != request->playback_session || spatial_playback_token_ != request->playback_token;
+        if (!new_clip && now - last_spatial_capture_ < std::chrono::milliseconds{50}) return;
+        spatial_playback_session_ = request->playback_session;
+        spatial_playback_token_ = request->playback_token;
+        last_spatial_capture_ = now;
+        std::optional<audio::SpatialMix> mix;
+        try {
+            if (const auto captured = runtime.capture_speech_spatial(request->owner)) {
+                const auto& forward = captured->listener_pose.forward().value();
+                const auto& up = captured->listener_pose.up().value();
+                const auto& listener = captured->listener_pose.position();
+                const auto& source = captured->speaker_position;
+                mix = audio::spatial_mix(request->settings, {source.x, source.y, source.z},
+                    audio::Pose{{listener.x, listener.y, listener.z}, {forward.x, forward.y, forward.z}, {up.x, up.y, up.z}, 1},
+                    captured->interior);
+            }
+        } catch (const std::exception&) {}
+        // The request's generation and exact clip token are checked again after native capture.
+        (void)playback_.set_spatial_mix(*request, mix, generation);
+    }
+
+    const config::AudioConfig audio_;
+    const std::uint32_t interior_distance_;
+    const std::uint32_t exterior_distance_;
+    SynthClient& client_;
+    tasks::TaskLanes& network_;
+    const core::CancellationToken session_;
+    const std::atomic_bool& terminal_;
+    const std::shared_ptr<diagnostics::ConversationTrace> trace_;
+    const Notify notify_;
+    const HeardReceipt heard_receipt_;
+    // Declared before the lane: activity, captions, playback and the outbox outlive every task copy.
+    std::atomic_size_t speech_jobs_{};
+    std::shared_ptr<SpeechReceiptOutbox> speech_receipts_{std::make_shared<SpeechReceiptOutbox>()};
+    audio::NativeAudioPlayback playback_;
+    presentation::DialogueCaptions captions_;
+    presentation::DialogueCaptions::Caption failed_playback_caption_;
+    core::SnapshotClock::time_point last_spatial_capture_{};
+    std::uint64_t spatial_playback_session_{}, spatial_playback_token_{};
+    // A single delivery worker preserves streamed sentence order while network/control work continues independently.
+    tasks::TaskLanes speech_{{tasks::LaneConfig{"speech", 16, 4, 3}}, 1};
+};
+
+}  // namespace synth::client

@@ -22,7 +22,8 @@
         "external_reaction",
         "external_tts",
         "quest_updated",
-        "player_reaction"
+        "player_reaction",
+        "companion_combat_comment"
       ]
     },
     "actor": {
@@ -48,6 +49,9 @@
     "capture_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "conversation_id": {
+      "$ref": "conversation.schema.json#/$defs/conversation_id"
     }
   },
   "allOf": [
@@ -60,7 +64,7 @@
       "then": {"required": ["reply_to_request_id", "reply_to_line_id"], "properties": {"kind": {"const": "rechat"}}}
     },
     {
-      "if": {"properties": {"kind": {"const": "player_reaction"}}},
+      "if": {"properties": {"kind": {"enum": ["player_reaction", "companion_combat_comment"]}}},
       "then": {"required": ["event_id"], "not": {"required": ["game_time_ticks"]}},
       "else": {"not": {"required": ["event_id"]}}
     },
@@ -132,7 +136,8 @@
               "rechat",
               "external_comment",
               "quest_updated",
-              "player_reaction"
+              "player_reaction",
+              "companion_combat_comment"
             ]
           }
         }

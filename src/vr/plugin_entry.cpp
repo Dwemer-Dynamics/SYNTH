@@ -14,6 +14,7 @@
 #include "adapters/commonlib_save_context.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
 #include "client/plugin_session.hpp"
+#include "client/connection_notice.hpp"
 #include "client/plugin_session_host.hpp"
 #include "input/press_gesture.hpp"
 #include "presentation/commonlib_face_animation.hpp"
@@ -24,6 +25,7 @@
 #include <spdlog/spdlog.h>
 
 #include <memory>
+#include <optional>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -39,11 +41,19 @@ std::unique_ptr<synth::adapters::VrFalloutRuntime> runtime;
 std::unique_ptr<synth::runtime::GameThreadDispatcher> dispatcher;
 std::unique_ptr<synth::client::PluginSession> session;
 std::unique_ptr<synth::client::PluginSessionHost> session_host;
+// Server up/down notices; independent of the session so an outage is reported while no session exists.
+synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerConfig& server) {
+    return std::make_unique<synth::client::WinHttpTransport>(server.base_url, server.connect_timeout_ms);
+}};
+std::optional<synth::config::ServerConfig> watched_server;
 std::uint64_t pending_session_request{};
 bool runtime_disabled{};
 std::array<bool, 256> hotkey_down{};
 bool voice_capture_down{};
 bool player_was_in_combat{};
+bool control_status_confirmed{};
+std::uint64_t control_failure_revision{};
+std::uint64_t control_audience_revision{};
 auto next_context_publish = synth::core::SnapshotClock::time_point{};
 auto next_profile_refresh = synth::core::SnapshotClock::time_point{};
 auto profile_timer_paused_at = synth::core::SnapshotClock::time_point{};
@@ -119,6 +129,33 @@ void present_notification(std::string_view message) {
     return virtual_key != 0 && (GetAsyncKeyState(static_cast<int>(virtual_key)) & 0x8000) != 0;
 }
 
+// Polled before any gate, so a press made while a menu, combat or unconfirmed settings block dialogue
+// is consumed there and never becomes a request once the block lifts.
+[[nodiscard]] bool write_diary_requested(std::uint32_t scan_code, bool menu_mode, bool dialogue_blocked) {
+    return hotkey_pressed(scan_code) && !menu_mode && !dialogue_blocked;
+}
+
+// Edges are not polled while no session runs, so an adopted session (including one created by a
+// rebind) samples the current key state first: a key held across that gap needs a fresh press.
+void prime_write_diary_edge() {
+    (void)hotkey_pressed(session->configuration().hotkeys.write_diary);
+}
+
+// No retained target: the shared request resolves the right-controller ray, then HMD gaze, and never
+// falls back to the nearest NPC. Returns false when the session or generation changed during capture.
+[[nodiscard]] bool request_pointed_diary(synth::core::SnapshotClock::time_point now) {
+    const auto* owner = session.get();
+    const auto generation = runtime->generation();
+    auto snapshot = runtime->capture_snapshot(now, synth::runtime::RuntimeCapturePurpose::dialogue);
+    if (session.get() != owner || runtime->generation() != generation) return false;
+    if (!snapshot) {
+        present_notification("SYNTHVR diary: the scene could not be captured");
+    } else if (session->request_npc_diary(std::move(snapshot))) {
+        present_notification("SYNTHVR diary requested for the pointed NPC");
+    }
+    return true;
+}
+
 // "false", not "0": the configuration parser only accepts the boolean spelling
 // it emits, so re-arming with a numeric literal would break the next reload.
 void rearm_initialize_control() {
@@ -145,22 +182,29 @@ void log_conversation_trace() noexcept {
 }
 
 // Retire voice/network workers on the shared coordinator, never during a VR frame or save load.
-void invalidate_sessions() noexcept {
+void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::integration::external_requests.set_available(false);
     pending_session_request = 0;
     runtime_disabled = false;
+    control_status_confirmed = false;
+    control_failure_revision = 0;
+    control_audience_revision = 0;
     if (session_host) session_host->invalidate();
     if (dispatcher) dispatcher->discard_pending();
     if (session) {
+        if (runtime && !session->stop_local_speech(*runtime, discard_speech))
+            spdlog::warn("SYNTHVR speech: local ownership cleanup failed during retirement");
         session->request_stop();
         log_conversation_trace();
         session_host->retire(std::move(session));
     }
 }
 
-void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot>& snapshot) {
+// `lifetime` is read immediately before the bootstrap capture: a snapshot from an earlier lifetime of the
+// same restored UUID cannot bind a writer.
+void initialize_session(const std::shared_ptr<const synth::core::RuntimeSnapshot>& snapshot, std::uint64_t lifetime) {
     if (snapshot && session_host && !pending_session_request && !runtime_disabled)
-        pending_session_request = session_host->request_initialize(snapshot, *dispatcher);
+        pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime);
 }
 
 void adopt_session_result(synth::core::SnapshotClock::time_point now) {
@@ -190,6 +234,37 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         rearm_initialize_control();
         present_notification("SYNTHVR initialization requested");
     }
+    if (session->configuration().behavior.companion_combat_comments)
+        spdlog::info("SYNTHVR companion combat comments are flat-only; the opt-in is ignored on VR");
+    (void)session->request_control();
+    prime_write_diary_edge();
+}
+
+// A new session starts from the STANDARD/slot-1 default, not the server's persisted selection. Only a
+// completed status reply confirms it: a failed or busy request also advances the revision but leaves
+// that default in place, so dialogue stays closed until the SYNTH Control hotkey retries.
+void track_control_status() {
+    const auto controls = session->control_state();
+    if (controls.revision == 0) {
+        (void)session->request_control();
+    } else if (!controls.pending && !control_status_confirmed) {
+        if (controls.status == "Server settings confirmed") {
+            control_status_confirmed = true;
+        } else if (controls.revision != control_failure_revision) {
+            control_failure_revision = controls.revision;
+            present_notification("SYNTHVR server settings: " + controls.status +
+                                 "; press SYNTH Control to retry");
+        }
+    }
+    // VR selects the audience in the dashboard; each completed SYNTH Control refresh after confirmation reports
+    // what the server acknowledged for future speech, without changing the exact status text the gate reads.
+    if (!controls.pending && control_status_confirmed && controls.revision != control_audience_revision) {
+        control_audience_revision = controls.revision;
+        const std::string audience = controls.everyone
+            ? "Everyone (eligible NPCs within Standard/Shout hearing range)" : "Normal";
+        present_notification(controls.status == "Server settings confirmed" ? "SYNTHVR audience: " + audience
+            : "SYNTHVR server settings: " + controls.status + "; audience: " + audience);
+    }
 }
 
 // Recreates only SYNTHVR's in-memory session when the authoritative settings
@@ -207,13 +282,16 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now) {
     }
     if (revision == settings_revision) return;
     settings_revision = revision;
+    // The notice follows the edited INI even while no session can start (the server may be what is down).
+    try { watched_server = synth::client::PluginSession::load_configuration().server; } catch (const std::exception&) {}
     invalidate_sessions();
     (void)runtime->invalidate();
     if (runtime) face_animation.reset(*runtime);
     voice_capture_down = false;
     pip_vision_gesture.reset();
+    const auto lifetime = synth::adapters::commonlib::save_context_store.lifetime();
     initialize_session(runtime->capture_snapshot(
-        now, synth::runtime::RuntimeCapturePurpose::bootstrap));
+        now, synth::runtime::RuntimeCapturePurpose::bootstrap), lifetime);
     present_notification("SYNTHVR settings reloaded");
 }
 
@@ -241,6 +319,8 @@ void pump_runtime_impl() {
     }
     reload_settings_if_changed(now);
     adopt_session_result(now);
+    if (session) watched_server = session->configuration().server;
+    if (watched_server) connection_watch.pump(*watched_server, now, present_notification);
     if (session && session->initialization_failed()) {
         session->drain_notifications(present_notification);
         invalidate_sessions();
@@ -252,6 +332,7 @@ void pump_runtime_impl() {
         const auto& configuration = session->configuration();
         const auto runtime_paused = configuration.behavior.pause_dialogue_in_menus && menu_mode;
         session->set_runtime_paused(runtime_paused);
+        track_control_status();
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
             profile_timer_paused_at = now;
         } else if (!runtime_paused && profile_timer_paused_at.time_since_epoch().count() != 0) {
@@ -273,7 +354,7 @@ void pump_runtime_impl() {
             if (session.get() != owner || runtime->generation() != generation) return;
             session->submit_presentation_capture(caption,snapshot);
         }
-        session->pump(runtime->generation().value());
+        session->pump(runtime->generation().value(), *runtime);
         log_conversation_trace();
         if (const auto target=session->rechat_capture_target()) {
             const auto* owner=session.get();
@@ -282,10 +363,23 @@ void pump_runtime_impl() {
             if (session.get()!=owner || runtime->generation()!=generation) return;
             session->submit_rechat_capture(std::move(snapshot),*target);
         }
+        if (const auto probe=session->autochat_departure_probe(now)) {
+            const auto* owner=session.get();
+            const auto generation=runtime->generation();
+            const auto observed=runtime->observe_conversation_actor(now,probe->actor);
+            if (session.get()!=owner || runtime->generation()!=generation) return;
+            session->submit_autochat_departure(*probe,observed);
+        }
         const auto playback_frame = session->playback_frame();
-        // Advance the shared fallback reading window; VR retains its existing notification display.
-        (void)session->subtitle_frame(runtime->generation().value(), playback_frame,
-                                      runtime_paused || menu_mode, now);
+        // The shared frame keeps FIFO, pause and scene admission; each validated caption is posted once.
+        const auto caption = session->subtitle_frame(runtime->generation().value(), playback_frame,
+                                                     runtime_paused || menu_mode, now);
+        if (configuration.behavior.show_subtitles) {
+            (void)synth::presentation::present_caption_once(caption, runtime->generation().value(),
+                                                            [](const auto& line) {
+                present_notification(line.speaker + ": " + line.text);
+            });
+        }
         if (const auto result = speech_facing.pump(playback_frame ? playback_frame->facing : nullptr, *runtime)) {
             const auto& facing = *playback_frame->facing;
             spdlog::info("SYNTHVR facing: request={} utterance={} speaker={:08X} listener={:08X}: {}",
@@ -312,10 +406,11 @@ void pump_runtime_impl() {
         if (!session) {
             if (pending_session_request || runtime_disabled) return;
             spdlog::info("SYNTHVR runtime: beginning first stable world capture");
+            const auto lifetime = synth::adapters::commonlib::save_context_store.lifetime();
             auto snapshot = runtime->capture_snapshot(
                 now, synth::runtime::RuntimeCapturePurpose::bootstrap);
             spdlog::info("SYNTHVR runtime: first stable world capture complete");
-            initialize_session(snapshot);
+            initialize_session(snapshot, lifetime);
             spdlog::info("SYNTHVR runtime: session initialization complete");
             player_was_in_combat = player_in_combat;
             next_context_publish = now + std::chrono::seconds{2};
@@ -323,8 +418,10 @@ void pump_runtime_impl() {
         }
         const auto capture_batch = runtime->capture_batch();
         const auto& configuration = session->configuration();
-        const auto regular_dialogue_blocked = session->runtime_paused() ||
+        const auto regular_dialogue_blocked = session->runtime_paused() || !control_status_confirmed ||
             (player_in_combat && !configuration.behavior.enable_combat_dialogue);
+        const auto diary_requested = write_diary_requested(
+            configuration.hotkeys.write_diary, menu_mode, regular_dialogue_blocked);
         const auto* external_owner = session.get();
         const auto external_generation = runtime->generation();
         if (const auto external=synth::adapters::commonlib::pump_external_requests(
@@ -402,14 +499,17 @@ void pump_runtime_impl() {
             }
         }
         if (hotkey_pressed(configuration.hotkeys.synth_control)) {
+            (void)session->request_control();
             session->open_control_panel();
         }
+        if (session && hotkey_pressed(configuration.hotkeys.cancel_conversation)) session->cancel_conversation();
         if (session && hotkey_pressed(configuration.hotkeys.hard_halt)) {
             session->hard_halt();
             voice_capture_down = false;
             pip_vision_gesture.reset();
             return;
         }
+        if (diary_requested && !request_pointed_diary(now)) return;
         const auto pip_vision = pip_vision_gesture.update(
             hotkey_held(configuration.hotkeys.pip_vision), now);
         if (!regular_dialogue_blocked && pip_vision != synth::input::PressGestureEvent::none) {
@@ -436,7 +536,7 @@ void pump_runtime_impl() {
                 now, manual ? synth::runtime::RuntimeCapturePurpose::dialogue
                             : synth::runtime::RuntimeCapturePurpose::background);
             if (session.get() != owner || runtime->generation() != generation) return;
-            const auto combat_bark = periodic && !manual &&
+            const auto combat_bark = periodic && !manual && control_status_confirmed &&
                                      session->maybe_trigger_combat_bark(snapshot, now);
             const auto bored = periodic && !regular_dialogue_blocked && !manual && !combat_bark &&
                                session->maybe_trigger_bored(snapshot, now);
@@ -473,9 +573,10 @@ void apply_lifecycle(LifecycleAction action) {
     switch (action) {
     case LifecycleAction::ready:
         runtime_ready_after = synth::core::SnapshotClock::now() + std::chrono::seconds{2};
+        connection_watch.game_loaded(synth::core::SnapshotClock::now());
         break;
     case LifecycleAction::invalidate:
-        invalidate_sessions();
+        invalidate_sessions(true);
         if (runtime) face_animation.reset(*runtime);
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};
@@ -483,18 +584,20 @@ void apply_lifecycle(LifecycleAction action) {
         (void)runtime->invalidate();
         break;
     case LifecycleAction::invalidate_and_ready:
-        invalidate_sessions();
+        invalidate_sessions(true);
         if (runtime) face_animation.reset(*runtime);
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};
         runtime_ready_after = synth::core::SnapshotClock::now() + std::chrono::seconds{2};
+        connection_watch.game_loaded(synth::core::SnapshotClock::now());
         (void)runtime->invalidate();
         break;
     case LifecycleAction::stop:
+        connection_watch.stop();
         if (dispatcher != nullptr) {
             dispatcher->stop_accepting(true);
         }
-        invalidate_sessions();
+        invalidate_sessions(true);
         if (runtime) face_animation.reset(*runtime);
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};
@@ -507,6 +610,54 @@ void apply_lifecycle(LifecycleAction action) {
     }
 }
 
+// One line per NewGame/PostLoadGame resolution. The UUID itself is not logged.
+void report_identity(const synth::core::ResolvedIdentity& identity) noexcept {
+    using synth::core::IdentityResolution;
+    try {
+        switch (identity.resolution) {
+        case IdentityResolution::restored:
+            spdlog::info("SYNTHVR playthrough identity restored from the loaded save");
+            break;
+        case IdentityResolution::new_game:
+            spdlog::info("SYNTHVR playthrough identity created for a new game");
+            break;
+        case IdentityResolution::separated:
+            spdlog::warn("SYNTHVR playthrough identity: {}; this world starts a separate history and does not continue "
+                         "earlier server memory", synth::core::to_string(identity.cause));
+            break;
+        case IdentityResolution::random_failed:
+            spdlog::warn("SYNTHVR playthrough identity unavailable: system random generation failed; SYNTH stays "
+                         "inactive in this world");
+            break;
+        case IdentityResolution::load_failed:
+            spdlog::info("SYNTHVR playthrough identity: the load failed; no identity is active");
+            break;
+        case IdentityResolution::stale:
+            break;
+        }
+    } catch (...) {}
+}
+
+// Callback-time lifecycle work: clear event sources now, then hand teardown to the game-thread pump.
+void defer_lifecycle(LifecycleAction action) noexcept {
+    if (action==LifecycleAction::invalidate || action==LifecycleAction::invalidate_and_ready || action==LifecycleAction::stop)
+        synth::integration::external_requests.set_available(false);
+    deferred_lifecycle.push(action);
+}
+
+// Revert outside a load already revoked the identity, which closes capture and dispatch at once; the
+// session teardown follows the existing deferred lifecycle path.
+void on_identity_revoked() noexcept {
+    defer_lifecycle(lifecycle.handle(synth::adapters::LifecycleEvent::return_to_main_menu));
+}
+
+void on_save_write_failed() noexcept {
+    try {
+        spdlog::warn("SYNTHVR playthrough identity: the co-save record could not be written; loading this save "
+                  "later starts a separate history");
+    } catch (...) {}
+}
+
 void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     if (message == nullptr) {
         return;
@@ -514,29 +665,51 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     LifecycleAction action{LifecycleAction::none};
     switch (message->type) {
     case F4SE::MessagingInterface::kPreLoadGame:
-        (void)synth::adapters::commonlib::save_context_store.reset();
+        synth::adapters::commonlib::save_context_store.begin_load();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
-    case F4SE::MessagingInterface::kPostLoadGame:
-        if (message->data == nullptr) {
-            (void)synth::adapters::commonlib::save_context_store.reset();
-            return;
-        }
+    case F4SE::MessagingInterface::kPostLoadGame: {
+        // The load result is the pointer value itself: exactly 1 with dataLen exactly 1. It is never
+        // dereferenced, and any other value is a failed load.
+        const auto loaded = message->dataLen == 1 && reinterpret_cast<std::uintptr_t>(message->data) == 1;
+        synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
+        try {
+            identity = synth::adapters::commonlib::save_context_store.finish_load(
+                loaded, synth::adapters::commonlib::system_random_identity);
+        } catch (...) {}
+        report_identity(identity);
+        // Only a resolved current identity reopens the world; a failed, stale or repeated PostLoadGame
+        // leaves PreLoadGame's teardown in place and capture closed.
+        if (!synth::core::identity_resolved(identity)) return;
         action = lifecycle.handle(synth::adapters::LifecycleEvent::post_load_game);
         break;
-    case F4SE::MessagingInterface::kNewGame:
-        (void)synth::adapters::commonlib::save_context_store.reset();
-        action = lifecycle.handle(synth::adapters::LifecycleEvent::new_game);
+    }
+    case F4SE::MessagingInterface::kNewGame: {
+        synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
+        try {
+            identity = synth::adapters::commonlib::save_context_store.start_new_game(
+                synth::adapters::commonlib::system_random_identity);
+        } catch (...) {
+            // No identity was produced: fail closed and tear the old world down, as for random_failed.
+            identity = {synth::core::IdentityResolution::random_failed};
+        }
+        report_identity(identity);
+        // A stale outcome was superseded by a later world change that owns its own lifecycle, so it has none.
+        // Without an identity the old world is still torn down, but nothing becomes ready.
+        const auto outcome = synth::core::new_game_lifecycle(identity);
+        if (outcome == synth::core::NewGameLifecycle::none) return;
+        action = lifecycle.handle(outcome == synth::core::NewGameLifecycle::ready
+                                      ? synth::adapters::LifecycleEvent::new_game
+                                      : synth::adapters::LifecycleEvent::return_to_main_menu);
         break;
+    }
     case F4SE::MessagingInterface::kGameDataReady:
         action = lifecycle.handle(synth::adapters::LifecycleEvent::game_data_ready);
         break;
     default:
         return;
     }
-    if (action==LifecycleAction::invalidate || action==LifecycleAction::invalidate_and_ready || action==LifecycleAction::stop)
-        synth::integration::external_requests.set_available(false);
-    deferred_lifecycle.push(action);
+    defer_lifecycle(action);
 }
 
 }  // namespace
@@ -575,14 +748,19 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     }
 
     F4SE::Init(load);
-    if (!synth::adapters::commonlib::register_save_context()) return false;
+    if (!synth::adapters::commonlib::register_save_context({on_identity_revoked, on_save_write_failed})) return false;
     if (!synth::adapters::commonlib::register_papyrus_api())
         spdlog::warn("SYNTH Papyrus registration unavailable; native dialogue remains enabled");
     runtime = std::make_unique<synth::adapters::VrFalloutRuntime>(
         capture_values, present_notification, execute_runtime_action);
     runtime->set_actor_detail_pump(synth::adapters::commonlib::selected_actor_details);
+    runtime->set_speech_spatial_pump(synth::adapters::commonlib::speech_spatial_snapshot);
     runtime->set_requested_actor_pump(synth::adapters::commonlib::requested_actor_snapshot);
+    runtime->set_conversation_actor_pump(synth::adapters::commonlib::conversation_actor_presence);
     runtime->set_facing_pump(synth::adapters::commonlib::face_speech_listener);
+    // Ordinary capture and enrichment belong to one world lifetime; PreLoadGame, NewGame and Revert change it
+    // at once, before any lifecycle teardown reaches the pump.
+    runtime->set_capture_epoch_reader([] { return synth::adapters::commonlib::save_context_store.lifetime(); });
     spdlog::warn("SYNTH lipsync unavailable: VR facial ABI has not been independently verified; audio remains enabled");
     dispatcher = std::make_unique<synth::runtime::GameThreadDispatcher>(*runtime, 256);
 

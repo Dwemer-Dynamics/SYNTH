@@ -43,11 +43,19 @@ namespace synth::targeting {
     std::ranges::transform(race, race.begin(), [](const unsigned char value) {
         return static_cast<char>(std::tolower(value));
     });
+    // Native robot race IDs do not consistently contain "robot". These are the
+    // same conversational classes supported by NPC exchanges, not every creature.
+    if (race.find("feral") != std::string::npos) return false;
     return race.find("human") != std::string::npos ||
            race.find("ghoul") != std::string::npos ||
            race.find("supermutant") != std::string::npos ||
            race.find("synth") != std::string::npos ||
-           race.find("robot") != std::string::npos;
+           race.find("robot") != std::string::npos ||
+           race.find("handy") != std::string::npos ||
+           race.find("protectron") != std::string::npos ||
+           race.find("assaultron") != std::string::npos ||
+           race.find("eyebot") != std::string::npos ||
+           race.find("sentrybot") != std::string::npos;
 }
 
 struct Ray final {
@@ -116,6 +124,14 @@ struct SelectionBounds final {
     double actor_distance, std::optional<bool> line_of_sight) noexcept {
     return std::isfinite(actor_distance) && actor_distance >= 0 && actor_distance <= range &&
         (actor_distance <= proximity || line_of_sight.value_or(false));
+}
+
+// Speech hearing uses the configured radius in the captured physical area. Camera
+// direction/unknown visual LOS must not shrink it to the automatic activation radius.
+// This is proximity hearing, not an occlusion measurement.
+[[nodiscard]] inline bool player_speech_audible(double range, double actor_distance) noexcept {
+    return std::isfinite(range) && range > 0 && std::isfinite(actor_distance) &&
+        actor_distance >= 0 && actor_distance <= range;
 }
 
 [[nodiscard]] inline bool snapshot_identity_matches(const core::RuntimeSnapshot& snapshot,
@@ -305,9 +321,9 @@ private:
     if (snapshot.variant() == core::RuntimeVariant::flat) {
         selected = select_flat_crosshair(snapshot, playthrough, bounds, direct_eligible);
     } else {
-        if (!snapshot.hmd_pose()) return {.status = TargetingStatus::unavailable_pose};
+        if (!snapshot.hmd_pose()) return {.status = TargetingStatus::unavailable_pose, .target = std::nullopt};
         if (!snapshot.hmd_pose()->fresh_at(now) || snapshot.hmd_pose()->frame() != snapshot.frame())
-            return {.status = TargetingStatus::stale_pose};
+            return {.status = TargetingStatus::stale_pose, .target = std::nullopt};
         origin = snapshot.hmd_pose()->pose().position();
         selected = select_vr_controller_ray(snapshot, playthrough, Hand::right, now, bounds, direct_eligible);
         if (!selected.target) selected = select_vr_hmd_gaze(snapshot, playthrough, now, bounds, direct_eligible);
@@ -353,24 +369,36 @@ private:
 }
 
 // Reserve packet capacity for the addressed actor before nearby bystanders. Pointers stay snapshot-owned.
+// An absent, STANDARD or SHOUT mode keeps the caller's hearing distance. WHISPER and CLOSE narrow speech
+// to the established mode radius around the player pose and require captured conversation-area proof.
+// WHISPER is the addressed actor only and is empty without one; neither mode substitutes another hearer
+// for a selected actor that is unavailable or outside the radius.
 [[nodiscard]] inline std::vector<const core::ActorSnapshot*> context_participants(
     const core::RuntimeSnapshot& snapshot, double hearing_distance,
-    const std::function<bool(const core::ActorSnapshot&)>& selected = {}) {
+    const std::function<bool(const core::ActorSnapshot&)>& selected = {}, std::string_view mode = {}) {
     if (!std::isfinite(hearing_distance) || hearing_distance < 0.0)
         throw std::invalid_argument{"context hearing distance is invalid"};
+    const bool whisper = mode == "WHISPER", narrow = whisper || mode == "CLOSE";
+    if (narrow) hearing_distance = conversation_range(hearing_distance, mode);
     std::vector<const core::ActorSnapshot*> result;
     result.reserve(16);
     const auto eligible = [&](const core::ActorSnapshot& actor) {
-        return actor.playthrough_id() == snapshot.player().playthrough_id() && dialogue_actor_available(actor);
+        return actor.playthrough_id() == snapshot.player().playthrough_id() && dialogue_actor_available(actor) &&
+            (!narrow || actor.conversation_area_available());
     };
-    if (selected && !selected(snapshot.player())) {
+    const bool addressed = selected && !selected(snapshot.player());
+    if (whisper && !addressed) return result;
+    if (addressed) {
         const auto found = std::ranges::find_if(snapshot.actors(), [&](const auto& actor) {
             return selected(actor) && eligible(actor);
         });
         if (found == snapshot.actors().end())
             throw std::invalid_argument{"selected actor is absent or unavailable in the owned snapshot"};
+        if (narrow && distance(snapshot.player_pose().position(), found->position()) > hearing_distance)
+            throw std::invalid_argument{"selected actor is outside the narrow speech radius"};
         result.push_back(&*found);
     }
+    if (whisper) return result;
     for (const auto& actor : snapshot.actors()) {
         if (result.size() == 16) break;
         if (!eligible(actor) || (selected && selected(actor)) ||

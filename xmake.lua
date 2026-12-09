@@ -42,6 +42,7 @@ local test_suites = {
     {name = "audio", source = "tests/audio/audio_tests.cpp"},
     {name = "presentation", source = "tests/presentation/presentation_tests.cpp"},
     {name = "media-fetch", source = "tests/media_fetch/media_fetch_tests.cpp"},
+    {name = "radio", source = "tests/radio/radio_tests.cpp"},
     {name = "adapters", source = "tests/adapters/adapters_tests.cpp"}
 }
 
@@ -66,6 +67,16 @@ for _, suite in ipairs(test_suites) do
                 os.execv(target:targetfile())
             end
         end)
+    target_end()
+end
+
+if is_plat("windows") then
+    target("synth-native-playback-tests")
+        set_kind("binary")
+        set_default(true)
+        add_files("tests/audio/native_playback_tests.cpp")
+        add_includedirs("tests/audio/fake_windows", "src")
+        add_cxxflags("/permissive-", "/EHsc")
     target_end()
 end
 
@@ -97,7 +108,7 @@ if has_config("build_flat") then
         -- Header-only consumer API: no import library, resolved at runtime.
         add_includedirs(menuframework_dir)
         add_deps("commonlibf4")
-        add_syslinks("winhttp", "xaudio2", "winmm", "shell32", "windowscodecs", "ole32", "oleaut32", "gdi32")
+        add_syslinks("winhttp", "xaudio2", "winmm", "shell32", "windowscodecs", "ole32", "oleaut32", "gdi32", "bcrypt")
         add_defines("SYNTH_WITH_F4SE=1", "WIN32_LEAN_AND_MEAN", "NOMINMAX",
                     "_WIN32_WINNT=0x0A00", "WINVER=0x0A00")
     target_end()

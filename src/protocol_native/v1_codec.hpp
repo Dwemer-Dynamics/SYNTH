@@ -1,10 +1,18 @@
 #pragma once
 #include "core/save_context.hpp"
+#include "core/snapshot.hpp"
+#include "core/combat_contacts.hpp"
+#include "core/enemy_awareness.hpp"
 #include "core/quest_event_mailbox.hpp"
 #include "core/player_event_sampler.hpp"
+#include "core/event_witness.hpp"
+#include "core/location_catalog.hpp"
+#include "core/reading_event.hpp"
 #include "client/actor_event_binding.hpp"
+#include "runtime/social_task_codec.hpp"
 
 #include "json/json.hpp"
+#include "transport/game_rpc.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -35,6 +43,27 @@ struct PackageState {
     bool available{};
     std::string form_id, origin_plugin, display_name, editor_id;
 };
+struct CombatTargetState {
+    std::string observation{"unavailable"};
+    std::optional<Identity> actor;
+    std::string race;
+};
+struct CombatContactState {
+    Identity actor, target;
+    std::string race;
+    double distance{};
+    bool hostile{}, in_combat{};
+    std::string line_of_sight;
+};
+struct VisibleEnemyState {
+    Identity actor;
+    std::string race;
+    double distance{};
+    bool hostile{},in_combat{};
+    std::string line_of_sight;
+};
+struct RecentEnemyState { Identity actor;std::string race,observation;std::uint64_t age_ms{}; };
+struct EnemyAwarenessState { std::vector<VisibleEnemyState> current;std::vector<RecentEnemyState> recent; };
 struct ActorState {
     Identity actor;
     std::string base_form_id, base_origin_plugin;
@@ -56,12 +85,21 @@ struct ActorState {
     std::string inventory_observation{"unavailable"};
     std::string faction_completeness;
     bool health_percent_available{}, action_points_percent_available{};
+    std::optional<CombatTargetState> combat_target;
+    std::optional<std::vector<CombatContactState>> combat_contacts;
+    std::optional<EnemyAwarenessState> enemy_awareness;
+    std::optional<bool> conversation_held;
+    std::optional<bool> wait_held;
+    std::optional<core::ActorStats> actor_stats;
+    std::optional<core::ActorCondition> actor_condition;
 };
 struct WorldState {
     std::string location, cell, worldspace, weather;
     bool interior{};
     std::uint64_t game_time_ticks{};
     std::optional<core::SceneIdentity> scene;
+    std::optional<core::LocationIdentity> location_ref;
+    std::optional<core::LocationAncestry> location_ancestry;
 };
 struct LoadedPlugin {
     std::string plugin_name, form_id_prefix;
@@ -94,6 +132,16 @@ struct NativeActorBatch {
     std::uint64_t serial{}, age_ms{};
     std::shared_ptr<const client::BoundActorEventScene> capture;
 };
+// One first-observed vanilla line with its immutable witness grant; age is first observation to encoding.
+struct NativeDialogueObservation {
+    core::DialogueObservation observation;
+    std::uint64_t age_ms{};
+};
+// One thing the player just read; age is observation to encoding, so a retry keeps the original capture.
+struct NativeReadingEvent {
+    core::ReadingEvent event;
+    std::uint64_t age_ms{};
+};
 struct NearbyItemState {
     std::string reference_id, base_form_id, cell_form_id;
     std::optional<std::string> reference_origin_plugin;
@@ -117,10 +165,19 @@ struct Speech {
     std::string utterance_id, cache_key, status;
     std::uint64_t deadline_ms{};
     std::optional<Media> media;
+    std::uint64_t message_id{}; // The queued message to fetch the result by; 0 when the server did not queue it.
 };
 struct TtsStatus {
     std::string cache_key, status, error_code;
     std::optional<Media> media;
+};
+// GET /api/v1/messages/<id> (protocol/v2/schemas/message-result.schema.json). Only the HTTP 200 result carries the owner and
+// the payload; every other answer (pending, delivered again, cancelled, expired, unknown, unavailable) is a bare state.
+struct MessageResult {
+    std::uint64_t message_id{};
+    std::string status, message_type, session_id, request_id;
+    std::uint64_t generation{};
+    std::optional<TtsStatus> payload;
 };
 struct VisualResponse {
     std::string request_id, turn_id, capture_id, status, detail;
@@ -133,18 +190,50 @@ struct Action {
     std::optional<Identity> target;
     json::Value arguments;
     std::uint64_t deadline_ms{};
+    // Companion orders only: the line_id of the reply dialogue line this order rides on.
+    std::string reply_line_id;
 };
-struct Start { std::string server_version; };
+// conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
+struct Start { std::string server_version; std::string conversation_id; };
 struct Dialogue {
     Speaker speaker;
     std::string text;
     std::optional<Media> media;
     std::optional<Speech> speech;
     std::optional<Identity> listener;
+    bool native_turn{}; // Explicit server marker: this line is a receipt-owned native-turn utterance.
+    // Explicit server marker: this ordinary NPC line was enrolled for a delivery receipt (dialogue.delivery_receipts).
+    bool receipt_required{};
 };
-struct Status { std::string code, detail; bool rechat_scene{}; };
+// Acknowledged session audience (dialogue.everyone): carried by the negotiated init acknowledgement and control_state.
+struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
+struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::uint16_t notify_wake_port{}; std::string rpc_game_token; };
+struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
-using Payload = std::variant<Start, Dialogue, Action, Status, End>;
+// Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
+struct NarratorRef { std::string definition_id; std::uint64_t revision_id{}; std::string display_name; };
+struct NarratorReply { NarratorRef narrator; std::uint64_t parent_state_id{}; std::string text; Speech speech; };
+struct NarratorTranscriptEntry { bool narrator{}; std::string display_name, text; };
+// Talking-object identity (narrator.object.v1): exactly the wire form, normalised by the sender. A null plugin names a
+// runtime-created reference; core/talking_object.hpp builds it from the snapshot.
+struct NarratorObjectRef {
+    std::optional<std::string> ref_plugin;
+    std::string ref_id, base_plugin, base_id;
+    [[nodiscard]] bool operator==(const NarratorObjectRef&) const = default;
+};
+struct NarratorObjectBinding { std::string definition_id; NarratorObjectRef object; };
+struct NarratorState {
+    std::uint64_t state_id{};
+    std::optional<NarratorRef> selected;
+    std::vector<NarratorRef> definitions;
+    std::vector<NarratorTranscriptEntry> transcript;
+    std::vector<NarratorRef> available;
+    std::string next_cursor;
+    std::vector<NarratorRef> object_definitions;
+    std::vector<NarratorObjectBinding> objects;
+};
+using Payload = std::variant<Start, Dialogue, Action, Status, End, SocialTaskOffer, NarratorReply, NarratorState>;
 struct Line {
     std::string line_id, request_id, turn_id, runtime_variant;
     std::uint64_t generation{};
@@ -166,6 +255,18 @@ inline void closed_object(const json::Value& value,
         if (std::ranges::find(allowed, std::string_view{key}) == allowed.end())
             throw std::invalid_argument{"unknown protocol field: " + key};
     }
+}
+// A conversation_id is a lowercase UUID the client created: 8-4-4-4-12 lowercase hex, version 1-8, variant 8-b.
+[[nodiscard]] inline bool valid_conversation_id(std::string_view value) noexcept {
+    if (value.size() != 36) return false;
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        const char c = value[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) { if (c != '-') return false; continue; }
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+        if (i == 14 && (c < '1' || c > '8')) return false;
+        if (i == 19 && c != '8' && c != '9' && c != 'a' && c != 'b') return false;
+    }
+    return true;
 }
 inline std::string text(const json::Value& object, std::string_view key) {
     const auto& value = required(object, key);
@@ -196,7 +297,7 @@ inline Media media(const json::Value& value) {
     return out;
 }
 inline Speech speech(const json::Value& value) {
-    closed_object(value, {"schema", "utterance_id", "cache_key", "status", "deadline_ms", "media"});
+    closed_object(value, {"schema", "utterance_id", "cache_key", "status", "deadline_ms", "media", "message_id"});
     if (text(value, "schema") != "synth.speech.v1")
         throw std::invalid_argument{"invalid speech schema"};
     Speech out{text(value, "utterance_id"), text(value, "cache_key"), text(value, "status"),
@@ -208,10 +309,59 @@ inline Speech speech(const json::Value& value) {
     if (const auto* value_media = value.find("media")) out.media = media(*value_media);
     if (out.status == "ready" && !out.media)
         throw std::invalid_argument{"ready speech job has no media"};
+    if (value.find("message_id")) {
+        out.message_id = integer(value, "message_id");
+        if (out.message_id == 0 || out.message_id > 9'007'199'254'740'991ULL)
+            throw std::invalid_argument{"invalid speech message id"};
+    }
     return out;
 }
+inline TtsStatus decode_tts_status_value(const json::Value& root);
 inline TtsStatus decode_tts_status(std::string_view wire) {
+    return decode_tts_status_value(json::parse(wire));
+}
+inline MessageResult decode_message_result(std::string_view wire) {
     const auto root = json::parse(wire);
+    closed_object(root, {"schema", "message_id", "status", "message_type", "session_id", "request_id", "generation",
+                         "completed_at", "delivered_at", "payload"});
+    if (text(root, "schema") != "synth.message.v1") throw std::invalid_argument{"invalid message schema"};
+    MessageResult result;
+    result.message_id = integer(root, "message_id");
+    result.status = text(root, "status");
+    if (result.message_id == 0 || result.message_id > 9'007'199'254'740'991ULL ||
+        (result.status != "delivered" && result.status != "pending" && result.status != "cancelled" &&
+         result.status != "expired" && result.status != "unknown" && result.status != "unavailable"))
+        throw std::invalid_argument{"invalid message result"};
+    if (!root.find("payload")) {
+        // A bare state: pending, cancelled, expired, unknown, unavailable, or "delivered" for a fetch that came too late.
+        if (root.find("delivered_at") || root.find("message_type") || root.find("session_id"))
+            throw std::invalid_argument{"message state carries an owner without a payload"};
+        return result;
+    }
+    if (result.status != "delivered") throw std::invalid_argument{"undelivered message carries a payload"};
+    result.message_type = text(root, "message_type");
+    result.session_id = text(root, "session_id");
+    result.request_id = text(root, "request_id");
+    result.generation = integer(root, "generation");
+    if (result.message_type != "speech" || result.session_id.empty() || result.session_id.size() > 128 ||
+        result.request_id.empty() || result.request_id.size() > 256 || result.generation == 0)
+        throw std::invalid_argument{"invalid delivered message owner"};
+    result.payload = decode_tts_status_value(required(root, "payload"));
+    return result;
+}
+// What a delivered queue message means for the line that waits for it. A result is kept only when it belongs to this session
+// and generation and to this line's cache key: the server returns a completed message once, so a result of a retired session
+// or generation (a stale result that completed after a save load or a restart) is dropped, never played.
+enum class QueuedSpeechVerdict : unsigned char { ready, failed, stale };
+inline QueuedSpeechVerdict judge_queued_speech(const MessageResult& result, std::string_view session_id,
+                                               std::uint64_t generation, std::string_view cache_key) noexcept {
+    if (result.status != "delivered" || !result.payload || result.session_id != session_id ||
+        result.generation != generation || result.payload->cache_key != cache_key)
+        return QueuedSpeechVerdict::stale;
+    if (result.payload->status != "ready" || !result.payload->media) return QueuedSpeechVerdict::failed;
+    return QueuedSpeechVerdict::ready;
+}
+inline TtsStatus decode_tts_status_value(const json::Value& root) {
     if (!root.is_object()) throw std::invalid_argument{"TTS status is not an object"};
     for (const auto& [key, ignored] : root.as_object()) {
         (void)ignored;
@@ -243,6 +393,97 @@ inline Speaker speaker(const json::Value& value) {
         throw std::invalid_argument{"invalid protocol speaker"};
     return Narrator{text(value, "id"), text(value, "display_name")};
 }
+inline bool narrator_definition_id(std::string_view value) noexcept {
+    return value.size() == 35 && value.starts_with("nd-") &&
+        std::ranges::all_of(value.substr(3), [](char ch) { return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); });
+}
+inline std::uint64_t narrator_record_id(const json::Value& object, std::string_view key, std::uint64_t minimum = 1) {
+    const auto value = integer(object, key);
+    if (value < minimum || value > 9'007'199'254'740'991ULL) throw std::invalid_argument{"invalid narrator record id"};
+    return value;
+}
+inline std::string bounded_text(const json::Value& object, std::string_view key, std::size_t limit) {
+    auto value = text(object, key);
+    if (value.empty() || value.size() > limit * 4) throw std::invalid_argument{"narrator text is out of bounds"};
+    return value;
+}
+inline NarratorRef narrator_ref(const json::Value& value) {
+    closed_object(value, {"definition_id", "revision_id", "display_name"});
+    NarratorRef out{text(value, "definition_id"), narrator_record_id(value, "revision_id"), bounded_text(value, "display_name", 64)};
+    if (!narrator_definition_id(out.definition_id)) throw std::invalid_argument{"invalid narrator definition"};
+    return out;
+}
+inline bool narrator_plugin_name(std::string_view value) noexcept {
+    return !value.empty() && value.size() <= 255 && value.find_first_of("/\\") == std::string_view::npos &&
+        value.size() > 4 && [&] {
+            const auto lower = [](char ch) { return static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + ('a' - 'A') : ch); };
+            const std::string suffix{lower(value[value.size() - 3]), lower(value[value.size() - 2]), lower(value[value.size() - 1])};
+            return value[value.size() - 4] == '.' && (suffix == "esm" || suffix == "esp" || suffix == "esl");
+        }();
+}
+// 0x followed by eight upper-case hexadecimal digits.
+inline bool narrator_wire_id(std::string_view value) noexcept {
+    return value.size() == 10 && value.starts_with("0x") && std::ranges::all_of(value.substr(2), [](char ch) {
+        return (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F'); });
+}
+inline bool narrator_object_valid(const NarratorObjectRef& value) noexcept {
+    const auto local = [](std::string_view id) { return narrator_wire_id(id) && id.substr(2, 2) == "00" && id != "0x00000000"; };
+    const auto reference = value.ref_plugin ? narrator_plugin_name(*value.ref_plugin) && local(value.ref_id)
+        : narrator_wire_id(value.ref_id) && value.ref_id.substr(2, 2) == "FF" && value.ref_id != "0xFF000000";
+    return reference && narrator_plugin_name(value.base_plugin) && local(value.base_id);
+}
+inline json::Value narrator_object_value(const NarratorObjectRef& value) {
+    return json::Value{json::Value::Object{{"ref_plugin", value.ref_plugin ? json::Value{*value.ref_plugin} : json::Value{nullptr}},
+        {"ref_id", value.ref_id}, {"base_plugin", value.base_plugin}, {"base_id", value.base_id}}};
+}
+inline NarratorObjectRef narrator_object(const json::Value& value) {
+    closed_object(value, {"ref_plugin", "ref_id", "base_plugin", "base_id"});
+    const auto& plugin = required(value, "ref_plugin");
+    NarratorObjectRef out{plugin.is_null() ? std::nullopt : std::optional<std::string>{text(value, "ref_plugin")},
+        text(value, "ref_id"), text(value, "base_plugin"), text(value, "base_id")};
+    if (!narrator_object_valid(out)) throw std::invalid_argument{"invalid narrator object"};
+    return out;
+}
+inline NarratorState narrator_state(const json::Value& value) {
+    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects"});
+    NarratorState out{narrator_record_id(value, "state_id", 0), std::nullopt, {}, {}, {}, {}};
+    if (const auto* selected = value.find("selected")) out.selected = narrator_ref(*selected);
+    const auto& definitions = required(value, "definitions");
+    const auto& transcript = required(value, "transcript");
+    if (!definitions.is_array() || definitions.as_array().size() > 16 || !transcript.is_array() || transcript.as_array().size() > 24 ||
+        (out.state_id == 0 && out.selected))
+        throw std::invalid_argument{"invalid narrator state"};
+    for (const auto& definition : definitions.as_array()) out.definitions.push_back(narrator_ref(definition));
+    if (const auto* available = value.find("available")) {
+        if (!available->is_array() || available->as_array().size() > 16) throw std::invalid_argument{"invalid narrator library"};
+        for (const auto& definition : available->as_array()) out.available.push_back(narrator_ref(definition));
+    } else out.available = out.definitions;
+    if (const auto* library = value.find("object_definitions")) {
+        if (!library->is_array() || library->as_array().size() > 16) throw std::invalid_argument{"invalid narrator object library"};
+        for (const auto& definition : library->as_array()) out.object_definitions.push_back(narrator_ref(definition));
+    }
+    if (const auto* bound = value.find("objects")) {
+        if (!bound->is_array() || bound->as_array().size() > 16) throw std::invalid_argument{"invalid narrator objects"};
+        for (const auto& binding : bound->as_array()) {
+            closed_object(binding, {"definition_id", "object"});
+            NarratorObjectBinding entry{text(binding, "definition_id"), narrator_object(required(binding, "object"))};
+            if (!narrator_definition_id(entry.definition_id)) throw std::invalid_argument{"invalid narrator object definition"};
+            out.objects.push_back(std::move(entry));
+        }
+    }
+    if (value.find("next_cursor")) {
+        out.next_cursor = text(value, "next_cursor");
+        if (out.next_cursor.size() != 64 || !std::ranges::all_of(out.next_cursor, [](char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); })) throw std::invalid_argument{"invalid narrator cursor"};
+    }
+    for (const auto& entry : transcript.as_array()) {
+        closed_object(entry, {"role", "display_name", "text"});
+        const auto role = text(entry, "role");
+        if (role != "player" && role != "narrator") throw std::invalid_argument{"invalid narrator transcript role"};
+        out.transcript.push_back({role == "narrator", bounded_text(entry, "display_name", 64), bounded_text(entry, "text", 4096)});
+    }
+    return out;
+}
 inline Line decode_line(std::string_view wire) {
     auto root = json::parse(wire);
     const auto version = integer(root, "protocol_version");
@@ -264,16 +505,29 @@ inline Line decode_line(std::string_view wire) {
         throw std::invalid_argument{"invalid response runtime lane"};
     const auto type=text(root,"type"); const auto& payload=required(root,"payload");
     if(type=="response_start") {
-        closed_object(payload, {"server_version"});
-        line.payload=Start{text(payload,"server_version")};
+        if (version == 2) closed_object(payload, {"server_version", "conversation_id"});
+        else closed_object(payload, {"server_version"});
+        std::string echoed = payload.find("conversation_id") ? text(payload,"conversation_id") : std::string{};
+        if (payload.find("conversation_id") && !valid_conversation_id(echoed)) throw std::invalid_argument{"invalid conversation echo"};
+        line.payload=Start{text(payload,"server_version"), std::move(echoed)};
     }
     else if(type=="dialogue") {
-        if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener"});
+        if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
         if(auto* m=payload.find("media")) d.media=media(*m);
         if(auto* s=payload.find("speech")) d.speech=speech(*s);
+        if(const auto* marker=payload.find("native_turn")) {
+            if(!marker->as_bool() || !std::holds_alternative<Identity>(d.speaker))
+                throw std::invalid_argument{"native_turn marker requires an identified speaker"};
+            d.native_turn=true;
+        }
+        if(const auto* marker=payload.find("receipt_required")) {
+            if(!marker->as_bool() || d.native_turn || line.context_sequence==0 || !std::holds_alternative<Identity>(d.speaker))
+                throw std::invalid_argument{"receipt_required marker requires a bound ordinary NPC line"};
+            d.receipt_required=true;
+        }
         if (const auto* listener=payload.find("listener")) {
             d.listener=identity(*listener);
             const auto* actor=std::get_if<Identity>(&d.speaker);
@@ -308,23 +562,87 @@ inline Line decode_line(std::string_view wire) {
         closed_object(payload, {"action"});
         const auto& a=required(payload,"action");
         closed_object(a, {"schema", "action_id", "idempotency_key", "name", "capability", "actor",
-                          "target", "arguments", "deadline_ms"});
+                          "target", "arguments", "deadline_ms", "reply_line_id"});
         if (text(a, "schema") != "synth.action.v1")
             throw std::invalid_argument{"invalid action schema"};
         std::optional<Identity> target;
         if (const auto* value=a.find("target")) target=identity(*value);
         const auto& arguments=required(a,"arguments");
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
-        closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed"});
+        closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
+                                  "item_form_id", "item_origin_plugin", "count", "price"});
         line.payload=Action{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                             text(a,"capability"),identity(required(a,"actor")),std::move(target),
-                            arguments,integer(a,"deadline_ms")};
+                            arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
+    }
+    else if(type=="social_task") {
+        if (line.protocol_version!=2 || line.runtime_variant!="flat") throw std::invalid_argument{"social tasks require v2 flat responses"};
+        closed_object(payload,{"task"});
+        line.payload=SocialTaskOffer{runtime::decode_social_task(required(payload,"task"))};
+    }
+    else if(type=="narrator_reply" || type=="narrator_state") {
+        if (line.protocol_version != 2 || line.context_sequence == 0)
+            throw std::invalid_argument{"private narrator lines require a bound v2 response"};
+        if (type == "narrator_state") line.payload = narrator_state(payload);
+        else {
+            closed_object(payload, {"narrator", "parent_state_id", "text", "speech"});
+            NarratorReply reply{narrator_ref(required(payload, "narrator")), narrator_record_id(payload, "parent_state_id"),
+                bounded_text(payload, "text", 1000), speech(required(payload, "speech"))};
+            if (line.line_id != line.request_id + ":narrator" || reply.speech.utterance_id != line.line_id)
+                throw std::invalid_argument{"narrator reply is not owned by its request"};
+            line.payload = std::move(reply);
+        }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "notify_wake", "rpc_game"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
-            payload.find("rechat_scene") ? required(payload,"rechat_scene").as_bool() : false};
+            payload.find("rechat_scene") ? required(payload,"rechat_scene").as_bool() : false,
+            payload.find("combat_targets") ? required(payload,"combat_targets").as_bool() : false,
+            payload.find("ambient_npc") ? required(payload,"ambient_npc").as_bool() : false,
+            payload.find("combat_contacts") ? required(payload,"combat_contacts").as_bool() : false,
+            payload.find("enemy_awareness") ? required(payload,"enemy_awareness").as_bool() : false,
+            payload.find("social_tasks") ? required(payload,"social_tasks").as_bool() : false,
+            payload.find("native_turn") ? required(payload,"native_turn").as_bool() : false,
+            payload.find("actor_stats") ? required(payload,"actor_stats").as_bool() : false,
+            payload.find("companion_combat_comments") ? required(payload,"companion_combat_comments").as_bool() : false,
+            payload.find("location_ancestry") ? required(payload,"location_ancestry").as_bool() : false,
+            payload.find("private_narrator") ? required(payload,"private_narrator").as_bool() : false,
+            payload.find("observed_dialogue") ? required(payload,"observed_dialogue").as_bool() : false};
+        if (const auto* audience = payload.find("control_audience")) {
+            closed_object(*audience, {"intent", "reset_epoch"});
+            const auto intent = text(*audience, "intent");
+            const auto epoch = integer(*audience, "reset_epoch");
+            if ((intent != "normal" && intent != "everyone") || epoch > 9'007'199'254'740'991ULL)
+                throw std::invalid_argument{"invalid control audience"};
+            std::get<Status>(line.payload).control_audience = ControlAudience{intent == "everyone", epoch};
+        }
+        if (payload.find("delivery_receipts"))
+            std::get<Status>(line.payload).delivery_receipts = required(payload, "delivery_receipts").as_bool();
+        if (payload.find("conversation"))
+            std::get<Status>(line.payload).conversation = required(payload, "conversation").as_bool();
+        if (payload.find("narrator_object"))
+            std::get<Status>(line.payload).narrator_object = required(payload, "narrator_object").as_bool();
+        if (payload.find("actor_condition"))
+            std::get<Status>(line.payload).actor_condition = required(payload, "actor_condition").as_bool();
+        if (payload.find("trade_confirmation"))
+            std::get<Status>(line.payload).trade_confirmation = required(payload, "trade_confirmation").as_bool();
+        if (payload.find("reading_events"))
+            std::get<Status>(line.payload).reading_events = required(payload, "reading_events").as_bool();
+        if (payload.find("location_catalog"))
+            std::get<Status>(line.payload).location_catalog = required(payload, "location_catalog").as_bool();
+        if (const auto* wake = payload.find("notify_wake")) {
+            closed_object(*wake, {"port"});
+            const auto port = integer(*wake, "port");
+            if (port < 1024 || port > 65535) throw std::invalid_argument{"invalid notify_wake port"};
+            std::get<Status>(line.payload).notify_wake_port = static_cast<std::uint16_t>(port);
+        }
+        if (const auto* rpc = payload.find("rpc_game")) {
+            closed_object(*rpc, {"token"});
+            const auto& token = required(*rpc, "token").as_string();
+            if (!transport::valid_rpc_token(token)) throw std::invalid_argument{"invalid rpc_game token"};
+            std::get<Status>(line.payload).rpc_game_token = token;
+        }
     }
     else if(type=="response_end") {
         closed_object(payload, {"status"});
@@ -425,6 +743,49 @@ inline std::pair<std::string, std::string> inventory_action_result(
         truncated = true;
     }
 }
+// Negotiated context.actor_condition. An unobserved read carries only its observation; the lists are bounded.
+inline json::Value actor_condition_value(const core::ActorCondition& value) {
+    if (!value.valid()) throw std::invalid_argument{"invalid actor condition"};
+    if (!value.observed) return json::Value{object({{"observation","unavailable"}})};
+    const auto entries=[](const std::vector<core::ActorConditionEntry>& source,bool with_kind) {
+        json::Value::Array out;
+        for (const auto& entry:source) {
+            char form[11];
+            std::snprintf(form,sizeof(form),"0x%08X",entry.form_id);
+            auto fields=object({{"form_id",std::string{form}},{"origin_plugin",entry.origin_plugin},{"name",entry.name}});
+            if (with_kind) fields.emplace_back("kind",entry.chem ? "chem" : "effect");
+            out.push_back(json::Value{std::move(fields)});
+        }
+        return out;
+    };
+    constexpr std::array limbs{"head","torso","left_arm","right_arm","left_leg","right_leg"};
+    json::Value::Array crippled;
+    for (const auto limb:value.crippled_limbs) crippled.push_back(json::Value{std::string{limbs[static_cast<std::size_t>(limb)]}});
+    return json::Value{object({{"observation","observed"},
+        {"radiation_percent",value.radiation_percent ? json::Value{*value.radiation_percent} : json::Value{}},
+        {"addictions",json::Value{entries(value.addictions,false)}},
+        {"effects",json::Value{entries(value.effects,true)}},
+        {"crippled_limbs",json::Value{std::move(crippled)}},
+        {"truncated",value.truncated}})};
+}
+inline json::Value combat_target_value(const CombatTargetState& value, const ActorState& owner) {
+    const auto parse_form = [](const std::string& form) {
+        std::uint32_t id{};
+        if (form.size() != 10 || !form.starts_with("0x")) throw std::invalid_argument{"invalid combat actor form"};
+        const auto parsed = std::from_chars(form.data() + 2, form.data() + form.size(), id, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != form.data() + form.size() || id == 0)
+            throw std::invalid_argument{"invalid combat actor form"};
+        return id;
+    };
+    core::CombatTargetSnapshot checked{value.observation, std::nullopt};
+    if (value.actor) checked.actor = core::CombatantIdentity{parse_form(value.actor->form_id), value.actor->origin_plugin,
+        value.actor->playthrough_id, value.actor->display_name, value.race};
+    if ((!value.actor && !value.race.empty()) || !checked.valid_for(parse_form(owner.actor.form_id),
+        owner.actor.origin_plugin, owner.actor.playthrough_id, owner.alive, owner.disabled, owner.in_combat))
+        throw std::invalid_argument{"invalid combat target observation"};
+    return json::Value{object({{"observation", value.observation},
+        {"actor", value.actor ? identity_value(*value.actor) : json::Value{}}, {"race", value.race}})};
+}
 inline json::Value actor_state_value(const ActorState& value) {
     json::Value::Array inventory;
     inventory.reserve(value.inventory.size());
@@ -445,7 +806,7 @@ inline json::Value actor_state_value(const ActorState& value) {
             {"rank", faction.rank},
         })});
     }
-    return json::Value{object({
+    auto result = object({
         {"actor", identity_value(value.actor)},
         {"base_form_id", value.base_form_id}, {"base_origin_plugin", value.base_origin_plugin},
         {"position", json::Value{object({{"x", value.x}, {"y", value.y}, {"z", value.z}})}},
@@ -476,9 +837,89 @@ inline json::Value actor_state_value(const ActorState& value) {
             {"display_name", value.current_package.display_name},
             {"editor_id", value.current_package.editor_id},
         })}},
-    })};
+    });
+    if (value.actor_stats) {
+        if (std::ranges::none_of(*value.actor_stats,[](const auto& pair){return pair.has_value();})) {
+            result.emplace_back("actor_stats",object({{"observation","unavailable"}}));
+        } else {
+        constexpr std::array names{"strength","perception","endurance","charisma","intelligence","agility","luck"};
+        json::Value::Object special;
+        for (std::size_t index=0;index<names.size();++index) {
+            const auto& pair=(*value.actor_stats)[index];
+            if (pair && !pair->valid()) throw std::invalid_argument{"invalid actor stats"};
+            special.emplace_back(names[index],pair ? json::Value{object({{"base",pair->base},{"current",pair->current}})} : json::Value{});
+        }
+        result.emplace_back("actor_stats",object({{"observation","base_current"},{"special",std::move(special)}}));
+        }
+    }
+    if (value.actor_condition) result.emplace_back("actor_condition", actor_condition_value(*value.actor_condition));
+    if (value.combat_target) result.emplace_back("combat_target", combat_target_value(*value.combat_target, value));
+    if (value.combat_contacts) {
+        if (!value.alive || value.disabled || value.actor.form_id=="0x00000014")
+            throw std::invalid_argument{"visual combat contacts require a live NPC observer"};
+        const auto numeric_form=[](const std::string& form) {
+            std::uint32_t id{};
+            if (form.size()!=10 || !form.starts_with("0x")) throw std::invalid_argument{"invalid combat contact form"};
+            const auto parsed=std::from_chars(form.data()+2,form.data()+form.size(),id,16);
+            if (parsed.ec!=std::errc{} || parsed.ptr!=form.data()+form.size() || !id)
+                throw std::invalid_argument{"invalid combat contact form"};
+            return id;
+        };
+        std::vector<core::CombatContactSnapshot> checked;
+        json::Value::Array contacts;
+        for (const auto& contact:*value.combat_contacts) {
+            checked.push_back({{numeric_form(contact.actor.form_id),contact.actor.origin_plugin,contact.actor.playthrough_id,
+                contact.actor.display_name,contact.race},
+                {numeric_form(contact.target.form_id),contact.target.origin_plugin,contact.target.playthrough_id,contact.target.display_name,{}},
+                contact.distance,contact.hostile,contact.in_combat,contact.line_of_sight=="visible"});
+            contacts.emplace_back(object({{"actor",identity_value(contact.actor)},{"target",identity_value(contact.target)},
+                {"race",contact.race},{"distance",contact.distance},{"hostile",contact.hostile},
+                {"in_combat",contact.in_combat},{"line_of_sight",contact.line_of_sight}}));
+        }
+        if (numeric_form(value.actor.form_id)==0x14 || !core::valid_combat_contacts(checked,numeric_form(value.actor.form_id),value.actor.origin_plugin,
+            value.actor.playthrough_id,value.alive,value.disabled)) throw std::invalid_argument{"invalid visual combat contacts"};
+        result.emplace_back("combat_contacts",std::move(contacts));
+    }
+    if (value.conversation_held) {
+        if (*value.conversation_held && (value.life_state!="restrained" || !value.alive || value.disabled || value.actor.form_id=="0x00000014"))
+            throw std::invalid_argument{"conversation hold requires its live restrained NPC"};
+        result.emplace_back("conversation_held",*value.conversation_held);
+    }
+    if (value.wait_held) {
+        if (*value.wait_held && ((value.life_state!="alive"&&value.life_state!="restrained") || !value.alive || value.disabled || value.actor.form_id=="0x00000014"))
+            throw std::invalid_argument{"explicit wait requires its live owned NPC"};
+        result.emplace_back("wait_held",*value.wait_held);
+    }
+    if (value.enemy_awareness) {
+        const auto numeric_form=[](const std::string& form) {
+            std::uint32_t id{};
+            if (form.size()!=10 || !form.starts_with("0x")) throw std::invalid_argument{"invalid enemy awareness form"};
+            const auto parsed=std::from_chars(form.data()+2,form.data()+form.size(),id,16);
+            if (parsed.ec!=std::errc{} || parsed.ptr!=form.data()+form.size() || !id) throw std::invalid_argument{"invalid enemy awareness form"};
+            return id;
+        };
+        const auto copied=[&](const Identity& actor,const std::string& race) {
+            return core::CombatantIdentity{numeric_form(actor.form_id),actor.origin_plugin,actor.playthrough_id,actor.display_name,race};
+        };
+        core::EnemyAwarenessSnapshot checked;checked.available=true;
+        json::Value::Array current,recent;
+        for (const auto& item:value.enemy_awareness->current) {
+            checked.current.push_back({copied(item.actor,item.race),item.distance,item.hostile,item.in_combat,item.line_of_sight=="visible"});
+            current.emplace_back(object({{"actor",identity_value(item.actor)},{"race",item.race},{"distance",item.distance},
+                {"hostile",item.hostile},{"in_combat",item.in_combat},{"line_of_sight",item.line_of_sight}}));
+        }
+        for (const auto& item:value.enemy_awareness->recent) {
+            checked.recent.push_back({copied(item.actor,item.race),item.observation,item.age_ms});
+            recent.emplace_back(object({{"actor",identity_value(item.actor)},{"race",item.race},{"observation",item.observation},{"age_ms",item.age_ms}}));
+        }
+        if (!core::valid_enemy_awareness(checked,numeric_form(value.actor.form_id),value.actor.playthrough_id,value.alive,value.disabled))
+            throw std::invalid_argument{"invalid enemy awareness"};
+        result.emplace_back("enemy_awareness",object({{"current",std::move(current)},{"recent",std::move(recent)}}));
+    }
+    return json::Value{std::move(result)};
 }
-inline json::Value world_state_value(const WorldState& value, bool include_scene = false) {
+inline json::Value world_state_value(const WorldState& value, bool include_scene = false, bool include_location = false,
+                                     bool include_ancestry = false) {
     auto result = object({
         {"location", value.location}, {"cell", value.cell},
         {"worldspace", value.worldspace}, {"weather", value.weather},
@@ -496,6 +937,31 @@ inline json::Value world_state_value(const WorldState& value, bool include_scene
             {"cell", reference(scene.cell_form_id, scene.cell_origin_plugin)},
             {"worldspace", value.interior ? json::Value{nullptr}
                 : reference(scene.worldspace_form_id, scene.worldspace_origin_plugin)}})});
+    }
+    if (include_location && value.location_ref) {
+        if (!value.location_ref->valid()) throw std::invalid_argument{"invalid canonical location identity"};
+        char form[11]{};
+        std::snprintf(form, sizeof(form), "0x%08X", value.location_ref->form_id);
+        result.emplace_back("location_ref", json::Value{object({{"form_id", std::string{form}},
+            {"origin_plugin", value.location_ref->origin_plugin}})});
+        // Plugin-local ancestry is sent only beside the runtime identity of its first entry.
+        if (include_ancestry && value.location_ancestry) {
+            const auto& ancestry = *value.location_ancestry;
+            if (!ancestry.valid_for(*value.location_ref)) throw std::invalid_argument{"invalid location ancestry"};
+            json::Value::Array chain;
+            for (const auto& entry : ancestry.chain) {
+                char local[9]{};
+                std::snprintf(local, sizeof(local), "0x%06X", entry.local_form_id);
+                chain.emplace_back(object({{"origin_plugin", entry.origin_plugin},
+                    {"local_form_id", std::string{local}}, {"display_name", entry.display_name}}));
+            }
+            const char* end = "root";
+            if (ancestry.end == core::LocationAncestryEnd::unresolved) end = "unresolved";
+            if (ancestry.end == core::LocationAncestryEnd::cycle) end = "cycle";
+            if (ancestry.end == core::LocationAncestryEnd::depth_limit) end = "depth_limit";
+            result.emplace_back("location_ancestry", json::Value{object({{"end", std::string{end}},
+                {"chain", std::move(chain)}})});
+        }
     }
     return json::Value{std::move(result)};
 }
@@ -580,13 +1046,17 @@ struct EventContext {
     std::vector<std::string> capabilities;
     std::uint64_t protocol_version{1};
     std::uint64_t context_sequence{};
+    // The conversation this request belongs to (dialogue.conversation); empty sends none. Set only for a negotiated session.
+    std::string conversation_id;
 };
 inline std::string encode_event(const EventContext& context, std::string type, json::Value payload) {
     if (context.protocol_version != 1 && context.protocol_version != 2)
         throw std::invalid_argument{"unsupported event protocol version"};
     if (context.protocol_version == 2) {
         const bool bound = type == "input_text" || type == "input_audio" || type == "activate"
-            || type == "trigger" || type == "profile_refresh" || type == "diary_request" || type == "action_result";
+            || type == "trigger" || type == "profile_refresh" || type == "diary_request" || type == "action_result"
+            || type == "social_task_request" || type == "social_task_progress" || type == "speech_receipt"
+            || type == "narrator_command" || type == "narrator_turn" || type == "narrator_receipt";
         if (context.context_sequence > 9'007'199'254'740'991ULL
             || (bound ? context.context_sequence == 0 : context.context_sequence != 0))
             throw std::invalid_argument{"event context binding is invalid"};
@@ -599,6 +1069,237 @@ inline std::string encode_event(const EventContext& context, std::string type, j
     if (context.protocol_version == 2) fields.emplace_back("context_sequence", context.context_sequence);
     return json::write(json::Value{std::move(fields)})+"\n";
 }
+inline std::string encode_social_task_progress(const EventContext& context,const runtime::SocialTaskCommand& command) {
+    if (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+        std::ranges::find(context.capabilities,"social.tasks.v1")==context.capabilities.end() ||
+        !runtime::social_task_valid(command.task) || !runtime::social_id(command.execution_id))
+        throw std::invalid_argument{"invalid social progress owner"};
+    std::string phase;
+    switch (command.kind) {
+        case runtime::SocialTaskCommandKind::claim: phase="started";break;
+        case runtime::SocialTaskCommandKind::arrived: phase="arrived";break;
+        case runtime::SocialTaskCommandKind::spoken: phase="spoken";break;
+        case runtime::SocialTaskCommandKind::failed: phase="failed";break;
+        case runtime::SocialTaskCommandKind::cancelled: phase="cancelled";break;
+        default: throw std::invalid_argument{"navigation is not a social progress event"};
+    }
+    auto payload=object({{"task_id",command.task.task_id},{"expected_revision",command.task.revision},
+        {"execution_id",command.execution_id},{"phase",phase}});
+    if (command.kind==runtime::SocialTaskCommandKind::spoken) {
+        if (!runtime::social_id(command.proof_request_id) || !runtime::social_id(command.proof_line_id))
+            throw std::invalid_argument{"social delivery has no presentation proof"};
+        payload.emplace_back("proof",json::Value{object({{"request_id",command.proof_request_id},{"line_id",command.proof_line_id}})});
+    }
+    return encode_event(context,"social_task_progress",json::Value{std::move(payload)});
+}
+// Native-turn characters are placed references: exact 0x + 8 hex digits, never a dynamic FF reference.
+inline bool placed_reference_form(std::string_view form) noexcept {
+    const auto hex = [](char value) {
+        return (value >= '0' && value <= '9') || (value >= 'A' && value <= 'F') || (value >= 'a' && value <= 'f');
+    };
+    const auto upper_f = [](char value) { return value == 'F' || value == 'f'; };
+    return form.size() == 10 && form.starts_with("0x") && std::ranges::all_of(form.substr(2), hex) &&
+        !(upper_f(form[2]) && upper_f(form[3]));
+}
+// Terminal delivery outcome of one native-turn line. Text and speaker are read from the server record.
+enum class SpeechReceiptOutcome { audio_completed, text_presented, interrupted, failed, skipped };
+struct SpeechReceipt {
+    std::string dialogue_request_id, line_id;
+    Identity character;
+    SpeechReceiptOutcome outcome{SpeechReceiptOutcome::failed};
+};
+inline std::string encode_speech_receipt(const EventContext& context, const SpeechReceipt& receipt) {
+    const auto has = [&](std::string_view capability) {
+        return std::ranges::find(context.capabilities, capability) != context.capabilities.end();
+    };
+    const auto prefix = receipt.dialogue_request_id + ":dialogue:";
+    const auto ordinal = receipt.line_id.size() > prefix.size() && receipt.line_id.starts_with(prefix)
+        ? std::string_view{receipt.line_id}.substr(prefix.size()) : std::string_view{};
+    // Either receipt contract owns a line receipt: /talk (native_turn) or ordinary NPC delivery receipts.
+    if (context.protocol_version != 2 || (!has("dialogue.native_turn") && !has("dialogue.delivery_receipts")) ||
+        !has("dialogue.turn_ownership") ||
+        !runtime::social_id(receipt.dialogue_request_id) || receipt.line_id.size() > 160 || ordinal.empty() || ordinal.size() > 6 ||
+        ordinal.front() == '0' || !std::ranges::all_of(ordinal, [](char value) { return value >= '0' && value <= '9'; }) ||
+        !placed_reference_form(receipt.character.form_id) || receipt.character.origin_plugin.empty() ||
+        !runtime::social_id(receipt.character.playthrough_id))
+        throw std::invalid_argument{"speech receipt does not own its native-turn line"};
+    // skipped needs dialogue.conversation; an older server sees the released interrupted outcome instead.
+    const char* outcome = receipt.outcome == SpeechReceiptOutcome::audio_completed ? "audio_completed" :
+        receipt.outcome == SpeechReceiptOutcome::text_presented ? "text_presented" :
+        receipt.outcome == SpeechReceiptOutcome::interrupted ? "interrupted" :
+        receipt.outcome == SpeechReceiptOutcome::skipped ? (has("dialogue.conversation") ? "skipped" : "interrupted") : "failed";
+    return encode_event(context, "speech_receipt", json::Value{object({
+        {"dialogue_request_id", receipt.dialogue_request_id}, {"line_id", receipt.line_id},
+        {"character", identity_value(receipt.character)}, {"outcome", outcome}})});
+}
+// Location catalog export (protocol/v2/schemas/location-catalog.schema.json). Unbound to any context: it describes
+// the game, so the event carries context_sequence 0. A batch is the export; an upsert is one first-entry location.
+enum class LocationCatalogMode { batch, upsert };
+struct LocationCatalogRequest {
+    LocationCatalogMode mode{LocationCatalogMode::batch};
+    std::string playthrough_id;
+    // Batch only.
+    std::string export_id;
+    std::uint64_t sequence{};
+    bool final{};
+    std::vector<core::CatalogLocation> locations;
+};
+inline json::Value catalog_form_value(const core::PluginForm& form) {
+    char local[16];
+    std::snprintf(local, sizeof local, "0x%06X", static_cast<unsigned>(form.local_form_id));
+    return json::Value{object({{"origin_plugin", form.origin_plugin}, {"local_form_id", std::string{local}}})};
+}
+inline json::Value catalog_point_value(const core::CatalogPoint& point) {
+    return json::Value{object({{"x", point.x}, {"y", point.y}, {"z", point.z}})};
+}
+inline json::Value catalog_worldspace_value(const core::CatalogWorldspace& worldspace) {
+    auto result = object({{"ref", catalog_form_value(worldspace.ref)}});
+    if (!worldspace.editor_id.empty()) result.emplace_back("editor_id", worldspace.editor_id);
+    if (!worldspace.name.empty()) result.emplace_back("name", worldspace.name);
+    if (worldspace.parent) result.emplace_back("parent_ref", catalog_form_value(*worldspace.parent));
+    result.emplace_back("uses_parent_map", worldspace.uses_parent_map);
+    return json::Value{std::move(result)};
+}
+inline json::Value catalog_location_value(const core::CatalogLocation& location) {
+    json::Value::Array keywords;
+    for (const auto& keyword : location.keywords) keywords.emplace_back(keyword);
+    json::Value::Array markers;
+    for (const auto& marker : location.markers) {
+        auto value = object({{"type", core::catalog_marker_name(marker.type)}, {"ref", catalog_form_value(marker.ref)}});
+        if (marker.cell) value.emplace_back("cell_ref", catalog_form_value(*marker.cell));
+        value.emplace_back("interior", marker.interior);
+        if (marker.worldspace) value.emplace_back("worldspace", catalog_worldspace_value(*marker.worldspace));
+        value.emplace_back("position", catalog_point_value(marker.position));
+        value.emplace_back("disabled", marker.disabled);
+        markers.emplace_back(json::Value{std::move(value)});
+    }
+    auto result = object({{"ref", catalog_form_value(location.ref)}, {"name", location.name}});
+    if (!location.editor_id.empty()) result.emplace_back("editor_id", location.editor_id);
+    if (location.parent) result.emplace_back("parent_ref", catalog_form_value(*location.parent));
+    result.emplace_back("keywords", std::move(keywords));
+    if (location.cleared) result.emplace_back("cleared", *location.cleared);
+    if (location.discovered) result.emplace_back("discovered", *location.discovered);
+    result.emplace_back("markers", std::move(markers));
+    return json::Value{std::move(result)};
+}
+// A record that breaks a bound throws; the export drops such a record before it reaches here.
+inline std::string encode_location_catalog(const EventContext& context, const LocationCatalogRequest& request) {
+    const bool batch = request.mode == LocationCatalogMode::batch;
+    if (context.protocol_version != 2 || context.context_sequence != 0 ||
+        std::ranges::find(context.capabilities, "world.location_catalog") == context.capabilities.end())
+        throw std::invalid_argument{"location catalog requires the negotiated v2 capability"};
+    if (!runtime::social_id(request.playthrough_id) || request.locations.empty() ||
+        request.locations.size() > (batch ? core::maximum_catalog_batch : std::size_t{1}) ||
+        (batch ? (!runtime::social_id(request.export_id) || request.sequence > 9'007'199'254'740'991ULL)
+               : (!request.export_id.empty() || request.sequence != 0 || request.final)))
+        throw std::invalid_argument{"location catalog request is not bounded"};
+    json::Value::Array locations;
+    for (const auto& location : request.locations) {
+        if (!location.valid()) throw std::invalid_argument{"location catalog record is invalid"};
+        locations.emplace_back(catalog_location_value(location));
+    }
+    auto payload = object({{"mode", batch ? "batch" : "upsert"}, {"playthrough_id", request.playthrough_id}});
+    if (batch) {
+        payload.emplace_back("export_id", request.export_id);
+        payload.emplace_back("sequence", request.sequence);
+        payload.emplace_back("final", request.final);
+    }
+    payload.emplace_back("locations", std::move(locations));
+    return encode_event(context, "location_catalog", json::Value{std::move(payload)});
+}
+// The game finished writing a save of this playthrough (protocol/v2/schemas/save-created.schema.json): unbound, no content.
+inline std::string encode_save_created(const EventContext& context, std::string_view playthrough_id) {
+    if (context.protocol_version != 2 || context.context_sequence != 0 ||
+        std::ranges::find(context.capabilities, "session.save_created") == context.capabilities.end())
+        throw std::invalid_argument{"save created requires the negotiated v2 capability"};
+    if (!runtime::social_id(std::string{playthrough_id})) throw std::invalid_argument{"save created playthrough is not bounded"};
+    return encode_event(context, "save_created", json::Value{object({{"playthrough_id", std::string{playthrough_id}}})});
+}
+// Private narrator requests (protocol/v2/schemas/narrator.schema.json). All three are bound to an acknowledged
+// context and require the negotiated capability set; a receipt names its exact reply and checkpoint.
+enum class NarratorAction { state, select, cancel, transcript, bind_object };
+enum class NarratorTurnKind { typed, voice, scene };
+struct NarratorTurn {
+    NarratorTurnKind kind{NarratorTurnKind::typed};
+    std::string definition_id;
+    std::uint64_t state_id{};
+    std::string text;
+    std::optional<Media> media;
+    // Talking object: definition_id above is the object's, and its exact identity is repeated. Never a scene turn.
+    std::optional<NarratorObjectRef> object;
+    std::string object_name;
+};
+enum class NarratorReceiptOutcome { audio_completed, interrupted, failed };
+struct NarratorReceipt {
+    std::string narrator_request_id;
+    NarratorRef narrator;
+    std::uint64_t parent_state_id{};
+    NarratorReceiptOutcome outcome{NarratorReceiptOutcome::failed};
+};
+inline void require_private_narrator(const EventContext& context) {
+    const auto has = [&](std::string_view value) { return std::ranges::find(context.capabilities, value) != context.capabilities.end(); };
+    if (context.protocol_version != 2 || context.context_sequence == 0 || !has("narrator.private.v1") ||
+        !has("context.saved_anchor") || !has("dialogue.turn_ownership"))
+        throw std::invalid_argument{"private narrator requires a bound, negotiated v2 context"};
+}
+inline void require_private_narrator_object(const EventContext& context) {
+    require_private_narrator(context);
+    if (std::ranges::find(context.capabilities, "narrator.object.v1") == context.capabilities.end())
+        throw std::invalid_argument{"talking objects require the negotiated narrator.object.v1 capability"};
+}
+inline std::string encode_narrator_command(const EventContext& context, NarratorAction action, std::string definition_id = {}, std::string cursor = {},
+                                           std::optional<NarratorObjectRef> bound_object = std::nullopt) {
+    require_private_narrator(context);
+    const auto binds = action == NarratorAction::bind_object;
+    if (binds) require_private_narrator_object(context);
+    if (((action == NarratorAction::select) || binds) != narrator_definition_id(definition_id) ||
+        binds != bound_object.has_value() || (binds && !narrator_object_valid(*bound_object)))
+        throw std::invalid_argument{"invalid narrator command"};
+    auto payload = object({{"action", action == NarratorAction::state ? "state" : action == NarratorAction::select ? "select" :
+        action == NarratorAction::transcript ? "transcript" : binds ? "bind_object" : "cancel"}});
+    if (!cursor.empty()) {
+        if (action != NarratorAction::transcript || cursor.size() != 64 || !std::ranges::all_of(cursor, [](char ch) {
+            return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); })) throw std::invalid_argument{"invalid narrator cursor"};
+        payload.emplace_back("cursor", json::Value{std::move(cursor)});
+    }
+    if (action == NarratorAction::select || binds) payload.emplace_back("definition_id", json::Value{std::move(definition_id)});
+    if (binds) payload.emplace_back("object", narrator_object_value(*bound_object));
+    return encode_event(context, "narrator_command", json::Value{std::move(payload)});
+}
+inline std::string encode_narrator_turn(const EventContext& context, const NarratorTurn& turn) {
+    require_private_narrator(context);
+    const auto typed = turn.kind == NarratorTurnKind::typed, voice = turn.kind == NarratorTurnKind::voice;
+    if (!narrator_definition_id(turn.definition_id) || turn.state_id > 9'007'199'254'740'991ULL ||
+        typed != (!turn.text.empty() && turn.text.size() <= 4096) || voice != turn.media.has_value())
+        throw std::invalid_argument{"invalid narrator turn"};
+    auto payload = object({{"kind", typed ? "typed" : voice ? "voice" : "scene"}, {"definition_id", turn.definition_id},
+        {"state_id", turn.state_id}});
+    if (typed) payload.emplace_back("text", json::Value{turn.text});
+    if (voice) payload.emplace_back("media", media_value(*turn.media));
+    if (turn.object) {
+        require_private_narrator_object(context);
+        if (turn.kind == NarratorTurnKind::scene || !narrator_object_valid(*turn.object) || turn.object_name.size() > 256)
+            throw std::invalid_argument{"invalid narrator object turn"};
+        payload.emplace_back("object", narrator_object_value(*turn.object));
+        // The copied name is prompt context only; one over 64 bytes is dropped rather than cut inside a character.
+        // A blank or whitespace-only name is omitted, because the server refuses it.
+        const auto named = turn.object_name.find_first_not_of(" \t\r\n") != std::string::npos;
+        if (named && turn.object_name.size() <= 64) payload.emplace_back("object_name", json::Value{turn.object_name});
+    } else if (!turn.object_name.empty()) throw std::invalid_argument{"invalid narrator object turn"};
+    return encode_event(context, "narrator_turn", json::Value{std::move(payload)});
+}
+inline std::string encode_narrator_receipt(const EventContext& context, const NarratorReceipt& receipt) {
+    require_private_narrator(context);
+    if (!runtime::social_id(receipt.narrator_request_id) || receipt.narrator_request_id.size() > 128 ||
+        !narrator_definition_id(receipt.narrator.definition_id) || receipt.narrator.revision_id == 0 || receipt.parent_state_id == 0)
+        throw std::invalid_argument{"narrator receipt does not own its reply"};
+    const char* outcome = receipt.outcome == NarratorReceiptOutcome::audio_completed ? "audio_completed" :
+        receipt.outcome == NarratorReceiptOutcome::interrupted ? "interrupted" : "failed";
+    return encode_event(context, "narrator_receipt", json::Value{object({
+        {"narrator_request_id", receipt.narrator_request_id}, {"line_id", receipt.narrator_request_id + ":narrator"},
+        {"definition_id", receipt.narrator.definition_id}, {"revision_id", receipt.narrator.revision_id},
+        {"parent_state_id", receipt.parent_state_id}, {"outcome", outcome}})});
+}
 inline std::string encode_init(const EventContext& context, std::string locale, bool hmd_pose_fresh=false,
                                const std::vector<LoadedPlugin>& loaded_plugins = {}) {
     auto payload=object({{"locale",std::move(locale)}});
@@ -610,43 +1311,87 @@ inline std::string encode_init(const EventContext& context, std::string locale, 
     }
     return encode_event(context,"init",json::Value{std::move(payload)});
 }
+// Normal is the existing automatic/directed behavior and adds no wire fields. Everyone is admitted only from an
+// acknowledged selection; everyone_unconfirmed records a pending or lost acknowledgement so admission can refuse it
+// visibly, and it is never encoded.
+enum class AudienceIntent : unsigned char { normal, everyone, everyone_unconfirmed };
+
 struct ControlSelection final {
     std::string mode;
     std::uint64_t model_slot{1};
+    AudienceIntent audience{AudienceIntent::normal};
+    std::uint64_t audience_reset_epoch{};
 };
 
 inline bool valid_control_mode(std::string_view mode) {
-    constexpr std::string_view modes[]{"STANDARD", "WHISPER", "CLOSE", "SHOUT", "NARRATOR", "DIRECTOR", "INJECTION_LOG", "INJECTION_CHAT", "CHEATMODE"};
+    constexpr std::string_view modes[]{"STANDARD", "WHISPER", "CLOSE", "SHOUT", "AUTOCHAT", "NARRATOR", "DIRECTOR", "INJECTION_LOG", "INJECTION_CHAT", "CHEATMODE"};
     return std::ranges::find(modes, mode) != std::end(modes);
 }
 
+// Everyone addresses ordinary hearing range only; Whisper/Close privacy and untargeted modes never combine with it.
+inline bool everyone_audience_mode(std::string_view mode) { return mode == "STANDARD" || mode == "SHOUT"; }
+
 // Optional negotiated settings are copied at turn admission, never read from a later menu selection.
+// Player-input and trigger payloads carry the conversation only when the init negotiated dialogue.conversation.
+inline void append_conversation_id(json::Value::Object& payload, const EventContext& context) {
+    if (context.conversation_id.empty()) return;
+    if (context.protocol_version != 2 || !valid_conversation_id(context.conversation_id) ||
+        std::ranges::find(context.capabilities, "dialogue.conversation") == context.capabilities.end() ||
+        std::ranges::find(context.capabilities, "dialogue.turn_ownership") == context.capabilities.end())
+        throw std::invalid_argument{"conversation id requires the negotiated conversation capability"};
+    payload.emplace_back("conversation_id", context.conversation_id);
+}
 inline void append_control_selection(json::Value::Object& payload, const EventContext& context, const ControlSelection& selection) {
-    if (selection.mode.empty()) return;
+    if (selection.mode.empty() && selection.audience == AudienceIntent::normal && selection.audience_reset_epoch == 0) return;
     if (context.protocol_version != 2 || !valid_control_mode(selection.mode) || selection.model_slot < 1 || selection.model_slot > 4 ||
         std::ranges::find(context.capabilities, "control.menu") == context.capabilities.end())
         throw std::invalid_argument{"invalid or unnegotiated control selection"};
     payload.emplace_back("control", json::Value{object({{"mode", selection.mode}, {"model_slot", selection.model_slot}})});
+    if (selection.audience == AudienceIntent::normal && selection.audience_reset_epoch == 0) return;
+    if (selection.audience != AudienceIntent::everyone || !everyone_audience_mode(selection.mode) || context.context_sequence == 0 ||
+        selection.audience_reset_epoch > 9'007'199'254'740'991ULL ||
+        std::ranges::find(context.capabilities, "dialogue.everyone") == context.capabilities.end())
+        throw std::invalid_argument{"invalid or unnegotiated Everyone audience"};
+    // Top-level beside the closed control object, which never gains an audience field.
+    payload.emplace_back("audience_intent", json::Value{std::string{"everyone"}});
+    payload.emplace_back("audience_reset_epoch", selection.audience_reset_epoch);
 }
 
 inline std::string encode_control(const EventContext& context, std::string setting, std::string value) {
+    const auto has = [&](std::string_view capability) {
+        return std::ranges::find(context.capabilities, capability) != context.capabilities.end();
+    };
     const auto valid = (setting == "status" && value.empty()) || (setting == "mode" && valid_control_mode(value)) ||
-        (setting == "model_slot" && (value == "1" || value == "2" || value == "3" || value == "4"));
-    if (!valid || context.protocol_version != 2 || context.context_sequence != 0 ||
-        std::ranges::find(context.capabilities, "control.menu") == context.capabilities.end())
+        (setting == "model_slot" && (value == "1" || value == "2" || value == "3" || value == "4")) ||
+        (setting == "audience" && (value == "normal" || value == "everyone") && has("dialogue.everyone"));
+    if (!valid || context.protocol_version != 2 || context.context_sequence != 0 || !has("control.menu"))
         throw std::invalid_argument{"invalid or unnegotiated control request"};
     return encode_event(context, "control", json::Value{object({{"setting", std::move(setting)}, {"value", std::move(value)}})});
 }
 
-inline std::string encode_input_text(const EventContext& context, std::string text_value, const ControlSelection& selection = {}) {
+// Per-turn intent is separate from session capability: only an explicit conversation turn (/talk) may
+// select the native route; unmarked text keeps existing action-capable routing.
+enum class TextIntent { unmarked, conversation };
+inline std::string encode_input_text(const EventContext& context, std::string text_value, const ControlSelection& selection = {},
+                                     TextIntent intent = TextIntent::unmarked) {
     auto payload = object({{"text",std::move(text_value)}});
     append_control_selection(payload, context, selection);
+    append_conversation_id(payload, context);
+    if (intent == TextIntent::conversation) {
+        // Auto Chat rewrites the player's line server-side; it never borrows the native /talk route.
+        if (selection.mode == "AUTOCHAT") throw std::invalid_argument{"conversation intent cannot use Auto Chat"};
+        const auto has = [&](std::string_view value) { return std::ranges::find(context.capabilities, value) != context.capabilities.end(); };
+        if (context.protocol_version != 2 || context.context_sequence == 0 || !has("dialogue.native_turn") || !has("dialogue.turn_ownership"))
+            throw std::invalid_argument{"conversation intent requires a bound native-turn context"};
+        payload.emplace_back("intent", json::Value{std::string{"conversation"}});
+    }
     return encode_event(context,"input_text",json::Value{std::move(payload)});
 }
 inline std::string encode_input_audio(const EventContext& context, const Media& value, const ControlSelection& selection = {}) {
     auto encoded_media = media_value(value);
     auto payload = object({{"media",std::move(encoded_media)}});
     append_control_selection(payload, context, selection);
+    append_conversation_id(payload, context);
     return encode_event(context,"input_audio",json::Value{std::move(payload)});
 }
 
@@ -747,10 +1492,32 @@ inline json::Value player_event_value(const NativePlayerEvent& event, const Even
         return json::Value{object({{"game_time_ticks", sample.game_time_ticks},
             {"level", static_cast<std::uint64_t>(sample.level)}, {"in_combat", sample.in_combat}})};
     };
-    return json::Value{object({{"event_id", "player:" + std::to_string(value.serial)},
+    auto result = object({{"event_id", "player:" + std::to_string(value.serial)},
         {"kind", value.kind == core::PlayerEventKind::level_up ? "level_up" : "combat_end"},
         {"before", state(before)}, {"after", state(after)},
-        {"interval_ms", static_cast<std::uint64_t>(interval)}, {"age_ms", event.age_ms}})};
+        {"interval_ms", static_cast<std::uint64_t>(interval)}, {"age_ms", event.age_ms}});
+    // Participant evidence is copied encounter observation, only under the negotiated companion contract.
+    if (!value.participants.empty() &&
+        std::ranges::find(context.capabilities, "dialogue.companion_combat_comments") != context.capabilities.end()) {
+        if (value.kind != core::PlayerEventKind::combat_end || value.participants.size() > core::PlayerEventSampler::participant_capacity)
+            throw std::invalid_argument{"invalid combat participant evidence"};
+        json::Value::Array participants;
+        for (const auto& participant : value.participants) {
+            char participant_id[11]{};
+            std::snprintf(participant_id, sizeof(participant_id), "0x%08X", participant.form_id);
+            if (participant.form_id == 0 || participant.form_id == after.form_id || participant.origin_plugin.empty() ||
+                participant.origin_plugin.size() > 260 || participant.playthrough_id != after.playthrough_id ||
+                participant.game_time_ticks == 0 || participant.game_time_ticks > after.game_time_ticks ||
+                participant.observed_at > after.observed_at ||
+                std::ranges::count(value.participants, participant.form_id, &core::CombatParticipant::form_id) != 1)
+                throw std::invalid_argument{"invalid combat participant evidence"};
+            participants.emplace_back(object({{"form_id", std::string{participant_id}}, {"origin_plugin", participant.origin_plugin},
+                {"playthrough_id", participant.playthrough_id}, {"observed_game_time_ticks", participant.game_time_ticks},
+                {"in_combat", true}, {"teammate", true}}));
+        }
+        result.emplace_back("participants", std::move(participants));
+    }
+    return json::Value{std::move(result)};
 }
 
 // Encode immutable bound evidence; delivery age may advance, but original capture delays and identities cannot.
@@ -798,6 +1565,61 @@ inline json::Value actor_events_value(const NativeActorBatch& batch,const EventC
     return json::Value{object({{"batch_id","actor:"+std::to_string(batch.serial)},{"age_ms",batch.age_ms},{"events",std::move(events)}})};
 }
 
+// Speaker, INFO and text are copied source evidence; witnesses are granted once at first observation
+// under the named policy. Neither field is a voice-start, line-of-sight or hearing claim.
+inline json::Value observed_dialogue_value(const NativeDialogueObservation& value, const EventContext& context,
+                                           const Identity& player) {
+    const auto& observed = value.observation;
+    if (!observed.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
+        context.protocol_version != 2 || context.runtime_variant != "flat" ||
+        observed.line.speaker.playthrough_id != player.playthrough_id ||
+        std::ranges::find(context.capabilities, "context.observed_dialogue") == context.capabilities.end())
+        throw std::invalid_argument{"invalid or unnegotiated observed dialogue"};
+    const auto form = [](std::uint32_t id) { char text[11]{}; std::snprintf(text, sizeof(text), "0x%08X", id); return std::string{text}; };
+    const auto reference = [&](std::uint32_t id, const std::string& plugin) {
+        return json::Value{object({{"form_id", form(id)}, {"origin_plugin", plugin}})};
+    };
+    const auto actor = [&](const core::WitnessIdentity& identity) {
+        return identity_value(Identity{form(identity.form_id), identity.origin_plugin, identity.playthrough_id, identity.display_name});
+    };
+    const auto& evidence = observed.witnesses;
+    json::Value::Array witnesses;
+    for (const auto& witness : evidence.actors) witnesses.emplace_back(actor(witness));
+    return json::Value{object({
+        {"observation_id", "dialogue:" + std::to_string(observed.serial)},
+        {"source", "flat_subtitle_selection"},
+        {"speaker", actor(observed.line.speaker)},
+        {"topic_info", reference(observed.line.topic_info_form_id, observed.line.topic_info_plugin)},
+        {"text", observed.line.text},
+        {"witnesses", json::Value{object({
+            {"basis", std::string{core::EventWitnessSet::basis}},
+            {"policy", std::string{core::EventWitnessSet::policy}},
+            {"frame", evidence.frame}, {"game_time_ticks", evidence.game_time_ticks}, {"age_ms", value.age_ms},
+            {"scene", json::Value{object({
+                {"cell", reference(evidence.scene.cell_form_id, evidence.scene.cell_origin_plugin)},
+                {"worldspace", evidence.interior ? json::Value{nullptr}
+                    : reference(evidence.scene.worldspace_form_id, evidence.scene.worldspace_origin_plugin)}})}},
+            {"actors", std::move(witnesses)}})}}})};
+}
+// Copied game text for one reading. Title and text are re-bounded on encode so no caller can widen the contract.
+inline json::Value reading_event_value(const NativeReadingEvent& value, const EventContext& context, const Identity& player) {
+    const auto& reading = value.event;
+    if (!reading.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
+        context.protocol_version != 2 || context.runtime_variant != "flat" || player.playthrough_id.empty() ||
+        std::ranges::find(context.capabilities, "context.reading_events") == context.capabilities.end())
+        throw std::invalid_argument{"invalid or unnegotiated reading event"};
+    char form[11]{};
+    std::snprintf(form, sizeof(form), "0x%08X", reading.form_id);
+    auto fields = object({
+        {"event_id", "reading:" + std::to_string(reading.serial)},
+        {"kind", std::string{core::reading_kind_name(reading.kind)}},
+        {"title", reading.title},
+        {"source", json::Value{object({{"form_id", std::string{form}}, {"origin_plugin", reading.origin_plugin}})}}});
+    if (!reading.text.empty()) fields.emplace_back("text", reading.text);
+    fields.emplace_back("text_truncated", reading.text_truncated);
+    fields.emplace_back("age_ms", value.age_ms);
+    return json::Value{std::move(fields)};
+}
 inline std::string encode_context(const EventContext& context, std::string playthrough_id,
                                   std::uint64_t sequence, const Identity& player,
                                   const std::optional<Identity>& target,
@@ -814,7 +1636,9 @@ inline std::string encode_context(const EventContext& context, std::string playt
                                   std::string audience_observation = {},
                                   const std::optional<NativeQuestBatch>& quest_events = std::nullopt,
                                   const std::optional<NativePlayerEvent>& player_event = std::nullopt,
-                                  const std::optional<NativeActorBatch>& actor_events = std::nullopt) {
+                                  const std::optional<NativeActorBatch>& actor_events = std::nullopt,
+                                  const std::optional<NativeDialogueObservation>& observed_dialogue = std::nullopt,
+                                  const std::optional<NativeReadingEvent>& reading_event = std::nullopt) {
     if (quest_events && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
         std::ranges::find(context.capabilities, "context.quest_events") == context.capabilities.end()))
         throw std::invalid_argument{"native quest batches require negotiated v2 flat capability"};
@@ -832,6 +1656,8 @@ inline std::string encode_context(const EventContext& context, std::string playt
     if (quest_events) payload.emplace_back("quest_events", quest_events_value(*quest_events, sequence));
     if (actor_events) payload.emplace_back("actor_events",actor_events_value(*actor_events,context,player));
     if (player_event) payload.emplace_back("player_event", player_event_value(*player_event, context, player));
+    if (observed_dialogue) payload.emplace_back("observed_dialogue", observed_dialogue_value(*observed_dialogue, context, player));
+    if (reading_event) payload.emplace_back("reading_event", reading_event_value(*reading_event, context, player));
     if (loaded_context) payload.emplace_back("loaded_context", json::Value{object({
         {"playthrough_id", loaded_context->playthrough_id}, {"session_id", loaded_context->session_id},
         {"generation", loaded_context->generation}, {"context_sequence", loaded_context->context_sequence}})});
@@ -841,14 +1667,45 @@ inline std::string encode_context(const EventContext& context, std::string playt
         const std::size_t inventory_limit = context.protocol_version == 2 && context.runtime_variant == "flat" &&
             std::ranges::find(context.capabilities, "context.inventory_512") != context.capabilities.end() ? 512 : 32;
         for(const auto& state:actor_states) {
+            if (state.wait_held && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+                std::ranges::find(context.capabilities,"context.wait_state")==context.capabilities.end()))
+                throw std::invalid_argument{"explicit wait state capability was not negotiated"};
             if (state.inventory.size() > inventory_limit)
                 throw std::invalid_argument{"inventory exceeds context capability limit"};
+            if (state.combat_target && (context.protocol_version != 2 ||
+                std::ranges::find(context.capabilities, "context.combat_targets") == context.capabilities.end()))
+                throw std::invalid_argument{"combat target capability was not negotiated"};
+            if (state.actor_condition && (context.protocol_version!=2 ||
+                std::ranges::find(context.capabilities,"context.actor_condition")==context.capabilities.end()))
+                throw std::invalid_argument{"actor condition requires negotiated v2 capability"};
+            if (state.actor_stats && (context.protocol_version!=2 ||
+                std::ranges::find(context.capabilities,"context.actor_stats")==context.capabilities.end()))
+                throw std::invalid_argument{"actor stats require negotiated v2 capability"};
+            if (state.combat_contacts && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+                std::ranges::find(context.capabilities,"context.combat_contacts")==context.capabilities.end() ||
+                std::ranges::find(context.capabilities,"context.combat_targets")==context.capabilities.end() ||
+                std::ranges::find(context.capabilities,"dialogue.turn_ownership")==context.capabilities.end()))
+                throw std::invalid_argument{"combat contacts capability was not negotiated"};
+            if (state.enemy_awareness && (context.protocol_version!=2 || context.runtime_variant!="flat" ||
+                std::ranges::find(context.capabilities,"context.enemy_awareness")==context.capabilities.end() ||
+                std::ranges::find(context.capabilities,"context.combat_targets")==context.capabilities.end() ||
+                std::ranges::find(context.capabilities,"dialogue.turn_ownership")==context.capabilities.end()))
+                throw std::invalid_argument{"enemy awareness capability was not negotiated"};
+            if (state.combat_contacts) for (const auto& contact:*state.combat_contacts) {
+                const auto& expected=contact.target.form_id==state.actor.form_id ? state.actor : player;
+                if (contact.target.form_id!=expected.form_id || contact.target.origin_plugin!=expected.origin_plugin ||
+                    contact.target.playthrough_id!=expected.playthrough_id)
+                    throw std::invalid_argument{"combat contact target is outside this frame"};
+            }
             states.emplace_back(actor_state_value(state));
         }
         payload.emplace_back("actor_states",std::move(states));
     }
     if(world) payload.emplace_back("world",world_state_value(*world, context.protocol_version == 2 &&
-        std::ranges::find(context.capabilities, "dialogue.rechat.scene") != context.capabilities.end()));
+        std::ranges::find(context.capabilities, "dialogue.rechat.scene") != context.capabilities.end(),
+        context.protocol_version == 2 && context.runtime_variant == "flat" &&
+        std::ranges::find(context.capabilities, "context.location_identity") != context.capabilities.end(),
+        std::ranges::find(context.capabilities, "context.location_ancestry") != context.capabilities.end()));
     json::Value::Array quests;
     const bool tracking = context.protocol_version == 2 && context.runtime_variant == "flat" &&
         std::ranges::find(context.capabilities, "context.quest_tracking") != context.capabilities.end();
@@ -912,11 +1769,13 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
             rechat_parent->request_id == context.request_id)
             throw std::invalid_argument{"rechat requires an exact native parent response"};
     }
-    if (kind == "player_reaction") {
+    if (kind == "player_reaction" || kind == "companion_combat_comment") {
         if (context.protocol_version != 2 || context.runtime_variant != "flat" || instruction || text || capture_id || game_time_ticks ||
             !player_event_serial || *player_event_serial == 0 || *player_event_serial > core::RuntimeGeneration::maximum_wire_value ||
             std::ranges::find(context.capabilities, "context.player_events") == context.capabilities.end() ||
-            std::ranges::find(context.capabilities, "dialogue.player_reactions") == context.capabilities.end())
+            std::ranges::find(context.capabilities, "dialogue.player_reactions") == context.capabilities.end() ||
+            (kind == "companion_combat_comment" &&
+             std::ranges::find(context.capabilities, "dialogue.companion_combat_comments") == context.capabilities.end()))
             throw std::invalid_argument{"player reaction requires owned flat event evidence"};
     } else if (player_event_serial) throw std::invalid_argument{"unexpected player event identity"};
     if (kind == "quest_updated") {
@@ -941,6 +1800,7 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
         if (rechat_parent->scene_context_sequence)
             payload.emplace_back("scene_context_sequence", *rechat_parent->scene_context_sequence);
     }
+    append_conversation_id(payload, context);
     return encode_event(context,"trigger",json::Value{std::move(payload)});
 }
 
@@ -1012,6 +1872,38 @@ inline std::string encode_diary_request(const EventContext& context, const Ident
     return encode_diary_request(context, DiaryRequest{
         role == DiaryRole::npc ? std::vector<Identity>{actor} : std::vector<Identity>{},
         role == DiaryRole::player, role == DiaryRole::narrator});
+}
+// The conversation a carrier event (player input or trigger) put on the wire, or empty. A response to it must echo
+// exactly this id on its start line.
+[[nodiscard]] inline std::string carrier_conversation_id(std::string_view wire_event) {
+    try {
+        const auto event = json::parse(wire_event);
+        const auto* type = event.find("type");
+        const auto* payload = event.find("payload");
+        if (!type || !payload || (type->as_string() != "input_text" && type->as_string() != "input_audio" && type->as_string() != "trigger"))
+            return {};
+        const auto* id = payload->find("conversation_id");
+        return id ? id->as_string() : std::string{};
+    } catch (...) { return {}; }
+}
+// Why the player cancelled; the server records it and keeps the allowlist.
+enum class ConversationCancelReason { player_cancel, dialogue_closed, conversation_reset, superseded };
+[[nodiscard]] inline std::string_view conversation_cancel_reason(ConversationCancelReason reason) noexcept {
+    switch (reason) {
+        case ConversationCancelReason::dialogue_closed: return "dialogue_closed";
+        case ConversationCancelReason::conversation_reset: return "conversation_reset";
+        case ConversationCancelReason::superseded: return "superseded";
+        default: return "player_cancel";
+    }
+}
+// Explicit cancel of everything in flight for one conversation (scope "conversation").
+inline std::string encode_conversation_cancel(const EventContext& context, const std::string& conversation_id, ConversationCancelReason reason) {
+    if (context.protocol_version != 2 || !valid_conversation_id(conversation_id) ||
+        std::ranges::find(context.capabilities, "dialogue.conversation") == context.capabilities.end() ||
+        std::ranges::find(context.capabilities, "dialogue.turn_ownership") == context.capabilities.end())
+        throw std::invalid_argument{"conversation cancel requires the negotiated conversation capability"};
+    return encode_event(context, "cancel", json::Value{object({{"scope", "conversation"},
+        {"reason", std::string{conversation_cancel_reason(reason)}}, {"conversation_id", conversation_id}})});
 }
 inline std::string encode_cancel(const EventContext& context, std::string cancel_request_id) {
     return encode_event(context,"cancel",json::Value{object({{"cancel_request_id",std::move(cancel_request_id)}})});

@@ -1,9 +1,278 @@
 # SYNTH open-alpha acceptance
 
-Status: **OPEN**. No item below has passed for the current baseline (client `f34da88`, server
-`bcb0c06`). Builds, unit tests, protocol fixtures and package audits are prerequisites. They do
+## Auto Chat
+
+See [AUTO-CHAT.md](AUTO-CHAT.md#automated-checks).
+
+- [ ] Automated: the listed native suites, build gates and the paired `autochat` loopback scenario
+  on the exact client and server commits; both DLLs built and both packages audited.
+- [ ] Flat in game: select Auto Chat, typed and push-to-talk turns show the generated player line
+  then the NPC reply; `/talk` and external requests are refused; the target leaving cancels only
+  that turn.
+- [ ] VR in headset, separately: the same checks with HMD gaze and controller input.
+- [ ] Physical microphone input and heard player voice, flat and VR independently.
+
+## Everyone audience
+
+See [CONTROL-MENU-PARITY.md](CONTROL-MENU-PARITY.md#everyone-audience). Off-game evidence only so far, on exact
+commits of the pair combined with vanilla dialogue witnesses and the flat settings layout (client `ed4b155`, server
+`d288852`), with source hashes unchanged after each run; nothing has run in game, with a microphone or in a headset.
+
+- [x] Off-game pairing: on PostgreSQL 17, the compiled client driver and codec carried synthetic actors over real
+  loopback HTTP (3 tests, 1239 assertions; the count varies with an unforced concurrency case). Results: one reply, a
+  held duplicate refused as pending, delivered and undelivered native replies kept distinct, and bounded continuations.
+  The server's full suite (1313 tests, 26641 assertions), quest probes and a private-history control also passed. No
+  `PluginSession`, game, microphone or HMD was involved.
+- [x] Native Windows: the 19 engine-free suites pass in the flat and VR lanes, both x64 DLLs were built fresh, and both
+  packaged ZIPs passed the audit; 65 build guards and 22 packaging tests pass. The server release-tree audit (536 PHP,
+  368 JSON files) and content SQL parity check pass.
+- [x] Portable Linux: 18 suites, 57 direct build-gate tests and the protocol mirror (45 schemas, 418 fixture cases,
+  406 files byte-identical with the server) pass. This used local Debian 12 tools as a workflow equivalent, not the
+  hosted Ubuntu image.
+- [ ] Hosted Actions: unavailable and not passed for this pair.
+- [ ] Flat: select Everyone on the Audience row in Standard and Shout; push-to-talk and typed Send reach the nearest
+  eligible NPC while the crosshair points elsewhere, and moving the crosshair mid-recording does not change it.
+- [ ] Flat: zero eligible NPCs, Whisper/Close, an older server and an anchor walking out of range each show a refusal and
+  send nothing; Whisper and back to Standard leaves Normal; load and new game start Normal.
+- [ ] Flat and VR: Normal crosshair/gaze, nearby fallback, external requests, diary and ambient behavior are unchanged.
+- [ ] VR in headset: select Everyone in the dashboard, press SYNTH Control, confirm the audience notification, then repeat
+  the voice checks with room-scale movement (fresh HMD pose, body-range anchor).
+- [ ] With the paired server: one reply only, captured hearers and their history; no witness replies.
+- [x] Combined with vanilla dialogue witnesses: the off-game results above and the witness loopback check below were
+  rerun on the combined pair. The in-game checks stay open.
+
+## Vanilla dialogue witnesses
+
+- [ ] Flat in game: the load-time ABI checks pass. An eligible NPC line is admitted exactly once,
+  with only same-cell witnesses within 1000 units. Baseline, repeated, player and ineligible
+  lines are not admitted. Load and main menu discard pending captures.
+- [ ] Flat in game, manual: a voiced line whose audio starts after its subtitle is still captured,
+  and fast multi-speaker scenes show how many lines the delivery cadence and 4-capture queue drop.
+- [x] Disposable loopback prompt check (fake provider, synthetic state): the line reaches the
+  granted witness's ordinary and `/talk` prompts once each, and never a non-witness, a same-name
+  actor or a save loaded from before the observation. Rerun on the combined Everyone pair (3 tests,
+  772 assertions). `first_observed` is dialogue-only, not physical-perception proof.
+- [ ] Model answers: witnesses' ordinary and `/talk` answers reflect the line and non-witnesses'
+  answers do not.
+- [ ] VR: builds, but capture is unavailable; implement and verify separately.
+
+See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). No gameplay or deployment proof.
+
+## Player reading events
+
+- [x] Off game: bounded text cleaning, repeat suppression, bounded delivery queue, codec against the mirrored
+  golden fixtures, closed-schema rejection of unnegotiated, VR, oversized and malformed readings.
+- [ ] Flat in game: activating a book or magazine in the world (with an NPC addressed) reports its title and text once; a paper note reports nothing; reading it again
+  within ten minutes does not; load and main menu discard pending captures.
+- [ ] Flat in game: a terminal text entry and a terminal-launched holotape report once each; an unknown
+  selection reports nothing. Confirm the terminal menu's last-selection record names the chosen entry.
+- [ ] Flat in game: books, magazines and holotapes opened from the Pip-Boy inventory are not captured
+  (known gap); decide on an audited source before claiming them.
+- [ ] Model answers: a nearby NPC can refer to what was read; a distant NPC cannot.
+- [ ] VR: builds, but capture is unavailable.
+
+See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
+
+## Actor condition
+
+See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs). Off-game evidence only.
+
+- [ ] Flat in game: with radiation, a chem, an addiction and a crippled limb on the player, compare the
+  captured values with the Pip-Boy and the next provider request's condition line; confirm the radiation
+  ratio, limb rule and addiction recognition; then confirm an NPC in power armor or at low health.
+- [ ] VR in headset, separately: the capability is negotiated, the active-effect list is not read yet and
+  the line must not claim there are none.
+
+## NPC biography and actor stats
+
+- [ ] Flat in game: compare all seven SPECIAL base/current values with the next provider request, including an older-save load.
+- [ ] VR in headset: independently verify the same capture and prompt behavior.
+- [ ] Existing installation: review the biography repair dry run and back up the database before an explicitly authorized apply.
+
+## Private narrator
+
+- [ ] Flat: create/select/edit definitions, hear and cancel replies, reload an older save and inspect its revisions,
+  selection and complete private transcript; verify the next NPC turn and diary contain no private lines.
+- [ ] VR: repeat independently in headset, including push-to-talk, centered audio and readable transcript controls.
+- [ ] Qualify configured live model, speech recognition and voice providers. Off-game synthetic audio is insufficient.
+
+## Optional companion combat comments
+
+- [ ] Flat: verify participant selection, duplicate ends, dismissal, re-aggro by
+  another participant, composing, menus, player input, load and delayed LLM/TTS.
+- [ ] Flat: verify native searching, vanilla/modded waiting and dismissal semantics,
+  plus the settings toggle and existing RPG/Control priorities.
+- [ ] VR: implement and separately verify capture/admission before enabling it.
+
+See [the feature note](COMPANION-COMBAT-COMMENTS.md). No gameplay or deployment proof.
+
+## Stage 1 native typed turn
+
+- [x] Build, package and audit both DLLs with the paired server candidate: met locally by the
+  voice-state Stage B pair below, with server #10 at `3e637c6` (server #11 is documentation-only).
+- [ ] Flat and VR, separately: `/talk <message>` to a registered placed NPC streams
+  sentence lines with NPC voice; each completed line records one heard row.
+- [ ] Interrupt mid-line, then load a save: interrupted/stale lines stay unheard
+  and no late audio plays.
+- [ ] Unmarked typed text (Wait, Follow, gifts, Jev) still uses its existing routes;
+  `/talk` with no message or to an ineligible NPC shows a useful failure.
+- [ ] Voice optional, flat and VR separately: with the speaking profile's TTS connector removed or unreachable,
+  `/talk` still shows each line as a subtitle (flat) or HUD message (VR) for its reading window,
+  records one `presented` row per fully shown line, and the NPC recalls it after a covering ACK. A
+  line replaced by a new request or cancelled mid-window stays unheard. Voice that returns silent
+  audio is shown as text and plays nothing. In-game behaviour is unverified.
+
+## Session ownership composition
+
+- [ ] Flat and VR, separately, on the composed-session build: typed and voice turns, Stop,
+  combat interrupt, load, rechat, an action, a diary, PipVision and a control-menu mode change
+  behave as on the previous build, with no late audio or duplicate receipts.
+- [x] Voice-state Stage B candidate, local prerequisite only: x64 flat and VR builds, both
+  package and manifest audits, and exact packaged-DLL matches, paired with server #10 at
+  `3e637c6` (server #11 is documentation-only). This is not runtime acceptance.
+- [ ] Flat, on the voice-state build: with open microphone listening passively, automatic
+  activation still fires; detected speech or held push-to-talk suppresses it and no automatic
+  reply starts mid-speech; mute, Stop and load cancel capture without leaving it suppressed.
+  VR, separately: push-to-talk and open microphone behave as before.
+
+## SYNTH-owned playthrough identity
+
+Check flat and VR separately.
+
+- [ ] A new game saved before the server connects reloads with the same identity (one
+  "restored" log line), and with its saved checkpoint after a later ACK.
+- [ ] Early autosave: the autosave right after a new game, before any ACK, already stores
+  the identity; reloading it logs "restored" with no saved checkpoint.
+- [ ] A pre-identity (legacy or unstamped) save logs one separation line and gets a fresh
+  identity, a separate history, on every load until a normal save from it stores one;
+  earlier server memory is untouched.
+- [ ] Wrong lane: a save last written by the other lane logs one separation line and gets
+  a fresh UUID with no saved checkpoint.
+- [ ] Failed load and return to the main menu leave no identity: capture and SYNTH stay
+  closed until the next successful load or new game.
+- [ ] Engine event order: NewGame is published after the original NewGame_Internal returns
+  (any Revert inside it logs nothing and the new identity still resolves), and PostLoadGame
+  reports success as pointer value 1 with dataLen 1.
+- [ ] Reloading during the first connection (init or context in flight) shows no "SYNTH
+  connected" or context notice from the old world, and SYNTH reconnects in the new one.
+
+## Speech receipt checkpoints
+
+Flat and VR each need a fresh run on the C3 build; a pass in one lane does not count for the
+other. The contract is in HANDOFF.md under "Speech receipt checkpoint contract". For every case,
+record the heard history row IDs and the context snapshot rows named by each save's anchor
+(session, generation, sequence and recorded history row). A reloaded line must be recalled
+exactly when the loaded anchor's snapshot covers its heard row.
+
+- [ ] Covered: a completed native `/talk` line, then an exact context ACK whose snapshot cutoff
+  covers its heard row, then a save and reload. The NPC's next prompt recalls the line.
+- [ ] Uncovered: a save whose anchor's cutoff is below the line's heard row (for example, taken
+  after the receipt commits and before any covering ACK), then reloaded. The line is not
+  recalled, and its server row still exists.
+- [ ] Unknown receipt outcome: the server becomes unreachable after a line plays, then returns.
+  SYNTH never resends the receipt. Any committed row stays out of saves until a later exact ACK,
+  raised for another reason, has a cutoff that covers it. Nothing guarantees one before a save.
+- [ ] Same-world Hard Halt before a checkpoint: a heard line, then Hard Halt before any covering
+  ACK, then reconnection, whether or not the server acknowledged the halt. The new session does
+  not recall the line, and its row remains. Repeat with a covering ACK before the halt: the line
+  is recalled.
+- [ ] Flat only (VR has no chatbox): chatbox Stop mid-conversation keeps the connection. A later
+  heard line is recalled after a covering ACK, a save and a reload.
+- [ ] An older save loaded after all of the above recalls exactly what it did before. Loading
+  while a receipt is in flight leaves no late receipt effect in the new world.
+
+## Generic gift inventory exchange
+
+- [x] Install the reviewed coordinated gift-menu DLL/PEX/backend update; installed hashes and server health verified.
+- [ ] Flat: "I have a gift for you" opens the exact addressed NPC's normal free
+  inventory exchange; the NPC can decline the offer in character.
+- [ ] Give a weapon and ammunition, close the menu, and verify both inventories,
+  the paired receipt, and personality-based gift-batch evidence.
+- [ ] Opening/closing without donating, cancellation/load, a busy NPC and wrong
+  menu ownership produce no received-gift credit.
+- [ ] Named offers including "I have a gift for you, X" continue to use the direct
+  exact observed Player-to-NPC transfer without opening the generic gift screen.
+
+
+## Player-pack gifts
+
+- [x] Install the coordinated client/backend candidate after reviewing the concrete plan; all installed hashes and server health verified.
+- [ ] Flat: Jun takes the exact requested unequipped weapon from the player pack;
+  paired inventory counts and receipt agree with physical gameplay.
+- [ ] Compare different NPC reactions to gifts using their personalities/goals;
+  confirm lasting relationship evidence follows the verified handoff.
+- [ ] A failed/busy/quest-bound transfer produces no received gift; retrying the
+  same receipt produces no second relationship reward.
+
+
+## Confirmed NPC trade
+
+Contract and boundaries: [CONFIRMED-TRADE.md](CONFIRMED-TRADE.md). Automated checks use a fake runtime and a fake
+confirmation mailbox only; nothing below has been seen in the game.
+
+- [ ] Flat with the Menu Framework: ask an NPC with plain stock (for example a vendor's apple) to sell something; the
+  box shows the NPC, item, price and your caps, and Cancel has focus.
+- [ ] Yes moves exactly one item and the price once; both inventories, the HUD line and the paired receipt agree, and the
+  NPC reacts to the completed sale.
+- [ ] Cancel, Escape and closing the window move nothing and the NPC takes the refusal without re-offering.
+- [ ] Leaving the cell, loading a save, waiting out the box, or spending caps while it is open leaves nothing moved and
+  the NPC is told the offer lapsed.
+- [ ] The Menu Framework absent: no `action.barter` is advertised and no offer is ever made. VR: never offered.
+- [ ] A stack the engine will not transfer (quest, enchanted, leveled-list stock) is refused without moving anything.
+
+## Equipped pistol transfer
+
+- [x] Jun equips and unequips Heavy 10mm Pistol with successful live-state/count receipts.
+- [x] With a weapon equipped, GiveItemTo transfers the exact weapon to the player:
+  Jun's Submachine Gun had equipped=true before the successful transfer, with
+  complete paired inventories showing donor zero and player one. Heavy 10mm Pistol
+  return also passed in its separate unequipped-start case.
+- [ ] Cancellation, busy/quest-bound actors and replaced/ambiguous instances
+  retain truthful failure and inventory observations in flat gameplay.
+
+## Manual diary shortcut and reader
+
+- [x] Flat: user confirms F6 requests the crosshair NPC's diary; Sturges' entry
+  completed on the first attempt in about 33 seconds, with valid published
+  ownership/hashes and dashboard visibility (4 November 2026).
+- [ ] VR: verify a controller-accessible diary request and saved entry in-headset.
+
+## Location ancestry
+
+See [LOCATION-ANCESTRY.md](LOCATION-ANCESTRY.md). Builds and fixtures only so far.
+
+- [ ] Flat: in a named interior inside a settlement or district (for example a Diamond City
+  shop), the next context's `world.location_ancestry` lists the interior first and its
+  containing location next, with plugin-local IDs and `end` `root`; the server's prompt line
+  names both.
+- [ ] Flat: a location from a light (ESL-flagged) plugin and one from a full plugin both
+  decode, and the same IDs appear after changing the load order.
+- [ ] Flat: a modded location whose parent is in a plugin outside the manifest, or a
+  runtime-created one, ends `unresolved` (or sends no ancestry); no parent is invented.
+- [ ] Flat: an older server without the init acknowledgement still accepts contexts.
+- [ ] VR: not offered. Location identity and ancestry need in-headset evidence first.
+
+
+Status: **OPEN**. The optional flat radio startup and static A/B playback checks
+have passed on the isolated test save. The broader baseline (client `f34da88`, server
+`bcb0c06`) remains unaccepted. Builds, unit tests, protocol fixtures and package audits are prerequisites. They do
 not count as in-game evidence. Record flat and VR results separately. A flat pass never implies a
 VR pass.
+
+## October 28 flat long-play feedback
+
+The user completed the 60-minute flat session using DeepSeek V4.1 Flash 1017 and
+Cartesia. Completion records the test duration; it does not accept the failures:
+conversation movement freezes, distant rechat, camera-dependent hearing, missing
+follower attack, late input subtitles, rejected actor batches and stale combat barks.
+Earlier accepted quest/relationship/save evidence remains accepted. VR is deferred
+for the current user test lane.
+
+Candidate fixes require a focused flat return check before acceptance. Recheck a
+walking native follower, a nearby speaker behind the player, separated settlement
+NPCs, a death/equipment event batch, an explicit hostile-target attack, early input
+subtitles and a short combat ending before the generated bark arrives. Ordinary
+NPC automatic approach remains separate from preserving existing native movement.
 
 ## Record with every run
 
@@ -15,6 +284,19 @@ VR pass.
 - `SYNTH.log` excerpts and the matching server request logs for each failure.
 
 ## Prerequisites
+
+- [ ] **Optional radio prototype, flat only:** separately authorize installation
+      into a disposable profile and complete [RADIO-PROTOTYPE.md](RADIO-PROTOTYPE.md).
+      Prove static native station playback, already played slot refresh with changed
+      duration, tuning/menu/world-receiver behavior, actual sound cancellation and
+      save-generation ownership. Generated DCR insertion remains unimplemented.
+      The rebuilt testing candidate preserves the October 7 conversation
+      diagnostics, speech admission and voice sample fixes; confirm ordinary
+      conversation still works alongside the separate diagnostic station.
+      Quest startup, station discovery and static A/B playback passed after
+      correcting SCEN placement, alias startup and the frequency collision.
+      Next establish A/B/A reuse of the same filename with changed content and
+      duration; cache refresh and the wider radio matrix remain open.
 
 - [ ] Fresh Synthserver install reaches `health.php` on `127.0.0.1:8087`. Quickstart saves
       LLM/TTS/STT settings. See the Synthserver `docs/ALPHA-ACCEPTANCE.md`.
@@ -38,6 +320,28 @@ VR pass.
 
 ## Flat (Fallout 4 1.11.240, F4SE 0.7.9)
 
+Current command and conversation return checks:
+
+- [ ] Typed and spoken `wait here` emit a real Wait Here action and the exact NPC
+      visibly stays put. A later player question must not release the hold.
+- [ ] Spoken/typed Release Wait, Stop, 90 seconds of unpaused gameplay and save/load
+      each release only SYNTH's owned hold. A verbal promise is not execution proof.
+- [ ] Wait action admission remains pending until exact owned aliases, active SYNTH
+      package and stable stopped position are verified; old queued-success cannot establish waiting.
+- [ ] A walking follower can enter Wait after delayed script installation. The native
+      anchor is captured once from the observed owned package; later displacement,
+      Stop or reload cannot produce a false success or a late owned hold.
+- [ ] Release success proves empty owned aliases and fresh absence of SYNTH Wait
+      packages. Foreign restraint remains untouched and can still prevent normal movement.
+- [ ] A long menu pause preserves the remaining 90-second hold, and Stop/load cleanup
+      completes without a connected backend. A stale VM stack cannot reuse an alias.
+- [ ] After reload, prior verified waiting can be recalled as history while fresh
+      current state reports the owned hold released; the physical order is not replayed.
+- [ ] Open microphone completes STT and response binding without an immutable-owner
+      mismatch; short valid speech remains accepted and provider errors remain visible.
+- [ ] With two eligible nearby NPCs, an idle NPC exchange starts and continues in
+      order; player speech, typing, menus and Stop retain priority.
+
 Conversation and media:
 
 - [ ] First dialogue: typed chat to an aimed NPC returns a reply with audio and a subtitle.
@@ -45,6 +349,12 @@ Conversation and media:
       NPC overrides nearby ones, crowd ties resolve sensibly, and range and mode limits hold.
 - [ ] STT: push-to-talk and open microphone (mute/unmute) transcribe and reply.
 - [ ] TTS: 3D playback, volume and distance falloff. Consecutive and rechat lines play in order.
+- [ ] NPC speech ownership: a vanilla line cuts off before the same NPC's SYNTH
+      clip, and a new bark during that clip is stopped on the next pump. Repeat
+      with Codsworth; another NPC stays audible. Stop, natural completion,
+      interruption and save/load leave subsequent normal dialogue available.
+      See [NPC-SPEECH-OWNERSHIP.md](NPC-SPEECH-OWNERSHIP.md). Audible exclusion and
+      recovery remain open; native stop receipts alone do not establish them.
 - [ ] Lipsync: the log shows `SYNTH lipsync: native-applied`, the animation is visible and
       the mouth resets after the line. Repeat on actor unload and on reload of the same save.
 - [ ] Subtitles: chunks stay in sync at the native position, vanilla dialogue takes priority,
@@ -52,16 +362,37 @@ Conversation and media:
 
 Control and lifecycle:
 
+- [x] Optional flat radio diagnostic quest: `EnableProbe` starts the quest,
+      fills the exact owned transmitter alias, loads owned scene records and
+      receives native enable success on the same test save.
+- [x] Optional flat radio station: Pip-Boy shows SYNTH Radio Diagnostics;
+      manual tuning to 106.9 and audible A/B previews that finish normally are
+      confirmed on the tested save. Live rewrite/cache refresh and the wider
+      radio matrix remain open.
 - [ ] Actions: each enabled capability runs once, with ownership and truthful results.
       Pickup stays disabled.
 - [ ] Halt (`StopTalking`) and interrupt stop speech and pending work without a late reply.
+- [ ] Cancel Conversation (`CancelConversation`, unbound by default): bound in flat and VR, it stops the line being spoken, drops queued replies, and a later reply to that conversation never plays; the next thing said starts a new conversation and the session stays up. Not yet exercised in game.
+- [x] Saved history after Stop: publish an addressed public NPC-pair result,
+      Stop, make a later manual save, reload it and verify both directed readers
+      retain the same accepted result. The observed flat failure reused an older
+      loaded parent during the same-world restart; the prepared correction binds
+      replacements to the latest acknowledged context. Then load an earlier save
+      and confirm the later publication remains excluded from that branch.
+      Passed on October 24 in flat gameplay: both exact affinity-3 revisions
+      remained readable after the new save/reload, and the older save's ancestry
+      excluded both. The original newer-save records remained unchanged.
 - [ ] Menu pause/resume: chat and native menus pause and resume dialogue without unpausing
       other menus.
 - [ ] Combat: combat barks follow the INI settings, and `CancelDialogueOnCombat` cancels
       dialogue.
+- [ ] Current NPC combat targets: identify the actual response NPC's human or
+      creature opponent, including a prepared responder different from the scene
+      focus/player. Target changes/unavailable observations remain truthful and
+      do not expand audience or history readership. See [COMBAT-TARGETS.md](COMBAT-TARGETS.md).
 - [ ] Generation invalidation: load save, new game, return to main menu and quit each drop
       stale replies, audio and actions.
-- [ ] F4SE Menu Framework pages (Hotkeys, Auto Activate, Behavior, Sound, Tools) save to
+- [ ] F4SE Menu Framework pages (Hotkeys, NPC Activation, Hearing & Awareness, Behavior, Sound, Tools) save to
       `SYNTH_custom.ini`. Without the framework, the INI alone works.
 
 Wait (flat only, `SYNTH.esp` enabled):
@@ -87,8 +418,60 @@ Stability:
 - [ ] Lipsync, if enabled in VR, is visible and resets after the line.
 - [ ] Actions advertised by the VR capability manifest only. Halt, interrupt, menu pause,
       combat cancel and generation invalidation as in the flat lane.
+- [ ] Same-world Halt restart retains the latest acknowledged save ancestry;
+      an earlier disk save retains its own isolated history after load.
 - [ ] `SYNTH_custom.ini` configuration and hotkeys/controller bindings work without Menu
       Framework.
 - [ ] Sustained in-headset session with no freeze, crash or growing queue.
 
 Wait/restraint is not implemented for VR.
+
+## Conversation movement and hearing
+
+The long-play session reproduced follower speech restraint and distant NPC rechat.
+The candidate preserves native AI movement during speech and checks mutual NPC
+proximity for every continuation. This requires new flat gameplay acceptance:
+
+- [x] User observed followers keep moving while talking after the first combined update; this evidence does not accept ordinary-NPC approach.
+- [ ] Repeat follower walking conversation after the continuous Follow/errand update without a SYNTH wait restraint.
+- [ ] Ordinary eligible NPCs hear typed and voice input from behind the player within the configured radius.
+- [ ] A Handy/Protectron/Assaultron/Eyebot/Sentry Bot can open typed chat and hear voice behind the player without a crosshair pick; an explicit eligible pick still wins.
+- [ ] Rechat stops when the next NPC is more than 784 units from the previous speaker.
+- [ ] Explicit Wait Here retains ownership; speech, Stop and save/load do not release somebody else's hold.
+- [x] Flat: Sturges physically approached the player during conversation; the user confirmed it and the log verifies the active owned package (4 November 2026).
+- [ ] An ordinary player-engaged NPC can continue walking with the player during conversation.
+- [ ] NPC rechat and combat barks never pull bystanders into player approach.
+- [ ] Approach stops/restores native AI on completion, Stop, combat, death, load and timeout; existing Wait ownership remains isolated.
+- [ ] Exterior walking crosses loaded cells in the same worldspace; entering a different interior releases the approach.
+- [ ] An unreachable NPC times out without teleporting, recruiting, or changing factions.
+- [x] Actual owned package activation is observed during Sturges approach; the current package matches the expected SYNTH approach package.
+
+Sturges now physically approaches the player during conversation, with the expected
+owned navigation package confirmed in the runtime log. The revised repeating
+Follow procedure resolves the tested approach failure. Walking together, cleanup,
+cell transitions and unreachable destinations remain separate unchecked cases above.
+
+Saved follower errands additionally require:
+
+- [ ] An explicit named recipient/topic is saved under the correct NPC and playthrough; ambiguous recipients are rejected.
+- [ ] A ready follower navigates to the exact loaded NPC; dialogue starts only after fresh owned-package arrival and mutual hearing checks.
+- [ ] A deferred return waits for departure and the exact saved location identity, then revalidates loaded actors before visiting.
+- [ ] Save/load and branching cannot replay a finished errand or let an old execution release a newer visit.
+- [ ] Stop, combat, unreachable target, scene change and a player action on the same performer cleanly release only the visit aliases and restore native follow AI.
+
+- [ ] NPC-to-NPC reply and fresh saved relationship publication pass after the exact paired update is installed.
+
+## Ordinary dialogue delivery receipts
+
+The optional protocol v2 grant requires turn ownership. Ordinary NPC lines with pending
+or ready speech can be enrolled. Check the stored exact line and confirm that only
+an accepted heard receipt adds its history. Known text-only responses keep their
+existing history. If enrolled audio fails later, the line stays unheard without an
+explicit accepted presentation receipt. A caption timer supplies no receipt for an ordinary line;
+only a native `/talk` line reports `text_presented` for a fully shown text-only caption.
+
+Exercise cancellation both before and after receipt commit. An accepted heard row
+survives cancellation. When cancellation revokes a pending line first, a late receipt
+cannot promote it. Owned rechat waits for the exact enrolled parent to be accepted
+as heard before reserving the child. For Whisper and Close, verify hearers against
+the frozen origin capture.

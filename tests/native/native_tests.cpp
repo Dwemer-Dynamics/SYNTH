@@ -1,4 +1,5 @@
 #include "core/cancellation.hpp"
+#include "core/event_witness.hpp"
 #include "core/priority_event_queue.hpp"
 #include "core/runtime_identity.hpp"
 #include "core/snapshot.hpp"
@@ -70,6 +71,37 @@ void test_runtime_identity() {
     CHECK(!parse_runtime_variant("VR"));
 }
 
+void test_combat_target_identity_and_unavailable_evidence() {
+    using namespace synth::core;
+    const ActorSnapshot source{0x0001A4D7, "Preston", {}, "Fallout4.esm", "save:one", true, false, true};
+    const CombatTargetSnapshot observed{"identified", CombatantIdentity{0xFF000123, "Fallout4.esm", "save:one", "Raider", "HumanRace"}};
+    const auto enriched = source.with_combat_target(observed);
+    CHECK(source.combat_target().observation == "unavailable");
+    CHECK(enriched.combat_target() == observed);
+    CHECK(source.with_details_from(enriched).combat_target() == observed);
+    const ActorSnapshot peaceful{source.form_id(), source.name(), {}, source.origin_plugin(), source.playthrough_id()};
+    CHECK(peaceful.with_details_from(enriched).combat_target().observation == "unavailable");
+    CHECK(source.with_combat_target({"none", std::nullopt}).combat_target().observation == "none");
+    for (int bad = 0; bad < 9; ++bad) {
+        auto value = observed;
+        if (bad == 0) value.observation = "unavailable";
+        if (bad == 1) value.observation = "none";
+        if (bad == 2) value.observation = "guessed";
+        if (bad == 3) value.actor.reset();
+        if (bad == 4) value.actor->form_id = source.form_id();
+        if (bad == 5) value.actor->playthrough_id = "foreign:save";
+        if (bad == 6) value.actor->origin_plugin = "../Fallout4.esm";
+        if (bad == 7) value.actor->display_name.clear();
+        if (bad == 8) value.actor->form_id = 0;
+        check_throws<std::invalid_argument>([&] { (void)source.with_combat_target(value); });
+    }
+    check_throws<std::invalid_argument>([&] { (void)peaceful.with_combat_target(observed); });
+    for (const auto state : {std::pair{false, false}, std::pair{true, true}}) {
+        const ActorSnapshot unavailable{source.form_id(), source.name(), {}, source.origin_plugin(), source.playthrough_id(), state.first, state.second, true};
+        check_throws<std::invalid_argument>([&] { (void)unavailable.with_combat_target(observed); });
+    }
+}
+
 void test_generation_and_cancellation() {
     using namespace synth::core;
     GenerationClock clock;
@@ -84,6 +116,13 @@ void test_generation_and_cancellation() {
     CancellationSource turn_b{token};
     CHECK(turn_a.token().generation() == first);
     CancellationSource child{turn_a.token()};
+    CancellationSource grandchild{child.token()};
+    CHECK(turn_a.contains(turn_a.token()));
+    CHECK(turn_a.contains(child.token()));
+    CHECK(turn_a.contains(grandchild.token()));
+    CHECK(!turn_a.contains(turn_b.token()));
+    CHECK(!turn_a.contains(token));
+    CHECK(!turn_a.contains(CancellationToken{}));
     CHECK(!turn_a.cancel_if_owner(turn_b.token()));
     CHECK(!turn_a.cancel_if_owner(token));
     CHECK(!turn_a.cancel_if_owner(child.token()));
@@ -91,6 +130,8 @@ void test_generation_and_cancellation() {
     CHECK(!turn_a.is_cancelled());
     CHECK(turn_a.cancel_if_owner(turn_a.token()));
     CHECK(child.is_cancelled());
+    CHECK(grandchild.is_cancelled());
+    CHECK(turn_a.contains(grandchild.token())); // Identity ownership is separate from cancellation state.
     CHECK(!turn_b.cancel_if_owner(turn_a.token()));
     CHECK(turn_a.token().is_cancelled());
     CHECK(!turn_b.is_cancelled());
@@ -428,15 +469,74 @@ void test_voice_archive_bounds_and_cancellation() {
     index.scan(root, {"Fallout4.esm"}, [] { return false; });
     CHECK(index.samples().at("npcmpaladindanse").loose);
     CHECK(SampleIndex::read(index.samples().at("npcmpaladindanse")).front() == 'y');
+    const auto rejected_file = root / "rejected.txt";
+    { std::ofstream output{rejected_file}; output << "# Reject the bad loose sample only\nSound\\Voice\\Fallout4.esm\\NPCMPaladinDanse\\override.fuz\n"; }
+    const auto rejected = SampleIndex::read_rejected_sources(rejected_file);
+    index.scan(root, {"Fallout4.esm"}, [] { return false; }, rejected);
+    CHECK(index.samples().size() == 1);
+    CHECK(!index.samples().at("npcmpaladindanse").loose);
+    CHECK(SampleIndex::read(index.samples().at("npcmpaladindanse")).front() == 'x');
+    auto all_rejected = rejected;
+    all_rejected.push_back(lower(name));
+    index.scan(root, {"Fallout4.esm"}, [] { return false; }, all_rejected);
+    CHECK(index.samples().empty());
+    CHECK(SampleIndex::read_rejected_sources(root / "missing.txt").empty());
+    { std::ofstream output{rejected_file}; output << "sound/voice/../npc/test.fuz\n"; }
+    bool rejected_unsafe{};
+    try { (void)SampleIndex::read_rejected_sources(rejected_file); }
+    catch (const std::runtime_error&) { rejected_unsafe = true; }
+    CHECK(rejected_unsafe);
+    { std::ofstream output{rejected_file}; output << std::string(65'537, 'x'); }
+    bool rejected_oversized{};
+    try { (void)SampleIndex::read_rejected_sources(rejected_file); }
+    catch (const std::runtime_error&) { rejected_oversized = true; }
+    CHECK(rejected_oversized);
     CHECK(!safe_component("../outside"));
     CHECK(!safe_component(std::string(129, 'a')));
 }
 
 }  // namespace
 
+// Sampled residency: baseline on arm, unavailable never ends a line, absence then the same line is new.
+void test_dialogue_residency_tracker() {
+    using synth::core::DialogueLine;
+    synth::core::DialogueResidencyTracker tracker;
+    const DialogueLine line{{0x2F1E, "Fallout4.esm", "save-001", "Piper"}, 0xF1A2B, "Fallout4.esm", "Get it while it's hot."};
+    auto other = line;
+    other.speaker = {0x2F1F, "Fallout4.esm", "save-001", "Piper"}; // Same display name, distinct identity.
+    CHECK(!tracker.present(0, line));
+    tracker.arm(1);
+    CHECK(!tracker.present(1, line)); // Already resident when armed: a delayed first sample claims nothing.
+    CHECK(!tracker.present(1, line));
+    CHECK(tracker.present(1, other));
+    CHECK(!tracker.present(1, other)); // Unavailable samples are simply not reported to the tracker.
+    tracker.absent(1);
+    CHECK(tracker.present(1, other));
+    tracker.absent(2);                 // A stale owner cannot invent an absence.
+    CHECK(!tracker.present(1, other));
+    CHECK(tracker.present(1, line));
+    tracker.arm(2);                    // Load/session replacement re-baselines.
+    CHECK(!tracker.present(1, other) && !tracker.present(2, line));
+    tracker.absent(2);
+    CHECK(tracker.present(2, line));
+    auto renamed = line;
+    renamed.speaker.display_name = "Piper Wright"; // A name change mid-line is the same residency.
+    CHECK(!tracker.present(2, renamed));
+    tracker.excluded(2);               // A positively observed player line ends NPC residency...
+    CHECK(tracker.present(2, line));   // ...so identical NPC speech after it is a new observation.
+    tracker.excluded(1);               // A stale owner cannot invent a transition.
+    CHECK(!tracker.present(2, line));
+    auto invalid = line;
+    invalid.text = std::string{"bad"} + char{0x0A} + "control";
+    CHECK(!invalid.valid() && !tracker.present(2, invalid));
+    tracker.invalidate();
+    CHECK(!tracker.present(2, other));
+}
+
 int main() {
     try {
         test_runtime_identity();
+        test_combat_target_identity_and_unavailable_evidence();
         test_generation_and_cancellation();
         test_snapshot_values_and_immutability();
         test_priority_queue_reservations_and_halt();
@@ -444,6 +544,7 @@ int main() {
         test_fake_runtime_flat_and_vr_pose_freshness();
         test_game_thread_dispatcher();
         test_voice_archive_bounds_and_cancellation();
+        test_dialogue_residency_tracker();
         std::cout << "native tests passed (" << assertions << " assertions)\n";
         return 0;
     } catch (const std::exception& error) {

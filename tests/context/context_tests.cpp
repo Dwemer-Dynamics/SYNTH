@@ -1,8 +1,12 @@
 #include "context/context.hpp"
 #include "client/quest_event_delivery.hpp"
+#include "client/reading_event_delivery.hpp"
+#include "core/reading_event.hpp"
 #include "client/actor_event_binding.hpp"
 #include "client/actor_event_delivery.hpp"
+#include "client/actor_state_combat.hpp"
 #include "core/player_event_sampler.hpp"
+#include "core/companion_combat_comment.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -20,6 +24,87 @@ synth::context::TargetContext target(std::uint32_t id, std::uint64_t generation,
                                                          context::PlaythroughIdentity{"save-a"}},
                                   "actor", {double(id), 0, 0}, double(id),
                                   core::RuntimeGeneration::from_value(generation), frame};
+}
+
+// Reading capture: copied text is cleaned and bounded in code points, repeats are not new readings, and the
+// delivery keeps the original capture through retries without ever waiting on the game thread.
+void test_reading_events() {
+    using namespace synth;
+    // Markup, page breaks and placeholders go; malformed bytes are dropped, never repaired.
+    const auto cleaned = core::bound_reading_text("<font size='20'>Dear Nate,</font>\r\n  The key is under the mat.[pagebreak]Burn this.\n\n\n\nP.S. 3 < 4 and 5 > 2 <Alias=Player>  \n");
+    CHECK(cleaned.text == "Dear Nate,\nThe key is under the mat.\n\nBurn this.\n\nP.S. 3 < 4 and 5 > 2");
+    CHECK(!cleaned.truncated);
+    CHECK(core::bound_reading_text(std::string{"ab\xC3"} + "\x28" + "cd\x01\x7F").text == "ab(cd");
+    CHECK(core::bound_reading_text("  \n\t ").text.empty());
+    CHECK(core::bound_reading_title("  Sanctuary\nHills\tNote ") == "Sanctuary Hills Note");
+    // The limit counts code points: 4000 two-byte characters fit, one more is cut at a character boundary.
+    std::string wide;
+    for (int i = 0; i < 4001; ++i) wide += "\xC3\xA9";
+    const auto cut = core::bound_reading_text(wide);
+    CHECK(cut.truncated && cut.text.size() == 8000);
+    CHECK(!core::bound_reading_text(wide.substr(0, 8000)).truncated);
+    CHECK(core::bound_reading_title(std::string(300, 'x')).size() == core::reading_title_limit);
+
+    const auto now = core::SnapshotClock::time_point{std::chrono::seconds{100}};
+    core::ReadingEvent event{1, core::ReadingKind::book, 0x1F2A3, "Fallout4.esm", "Note", "Hello", false, now};
+    CHECK(event.valid());
+    auto bad = event; bad.serial = 0; CHECK(!bad.valid());
+    bad = event; bad.serial = core::RuntimeGeneration::maximum_wire_value + 1; CHECK(!bad.valid());
+    bad = event; bad.form_id = 0; CHECK(!bad.valid());
+    bad = event; bad.form_id = UINT32_MAX; CHECK(!bad.valid());
+    bad = event; bad.origin_plugin = "../Fallout4.esm"; CHECK(!bad.valid());
+    bad = event; bad.origin_plugin = "Fallout4.dll"; CHECK(!bad.valid());
+    bad = event; bad.title.clear(); CHECK(!bad.valid());
+    bad = event; bad.title = "two\nlines"; CHECK(!bad.valid());
+    bad = event; bad.text = "<b>markup</b>"; CHECK(!bad.valid());
+    bad = event; bad.text.clear(); bad.text_truncated = true; CHECK(!bad.valid());
+    auto title_only = event; title_only.kind = core::ReadingKind::holotape; title_only.text.clear();
+    CHECK(title_only.valid());
+
+    core::ReadingRecents recents;
+    using core::ReadingKind;
+    CHECK(recents.fresh(ReadingKind::book, 0x1F2A3, "Note", now));
+    CHECK(recents.fresh(ReadingKind::book, 0x1F2A3, "Note", now)); // Checking alone records nothing: a dropped read stays readable.
+    recents.remember(ReadingKind::book, 0x1F2A3, "Note", now);
+    CHECK(!recents.fresh(ReadingKind::book, 0x1F2A3, "Note", now + std::chrono::minutes{5}));
+    recents.remember(ReadingKind::book, 0x1F2A3, "Note", now + std::chrono::minutes{5});
+    CHECK(!recents.fresh(ReadingKind::book, 0x1F2A3, "Note", now + std::chrono::minutes{14})); // Refreshed by the accepted repeat.
+    CHECK(recents.fresh(ReadingKind::book, 0x1F2A3, "Note", now + std::chrono::minutes{30}));
+    CHECK(recents.fresh(ReadingKind::terminal, 0x1F2A3, "Note", now)); // Another kind of reading.
+    CHECK(recents.fresh(ReadingKind::terminal, 0x1F2A3, "Other entry", now));
+    for (std::uint32_t id = 1; id <= core::ReadingRecents::capacity + 1; ++id) recents.remember(ReadingKind::book, id, "t", now);
+    CHECK(recents.fresh(ReadingKind::book, 0x1F2A3, "Note", now)); // Oldest entry rotated out.
+    recents.clear();
+    CHECK(recents.fresh(core::ReadingKind::terminal, 0x1F2A3, "Note", now));
+
+    const core::WorldPose pose{{},core::UnitVector3::from({1,0,0}),core::UnitVector3::from({0,0,1})};
+    const auto scene = [&](core::RuntimeVariant variant, std::uint64_t generation) {
+        return std::make_shared<const core::RuntimeSnapshot>(core::RuntimeSnapshot{core::Game::fallout4, variant,
+            core::RuntimeGeneration::from_value(generation), 1, core::SnapshotClock::now(), pose, {}, {}, {},
+            core::ActorSnapshot{0x14,"Player",{},"Fallout4.esm","save-a"}, {}, 42});
+    };
+    client::ReadingEventDelivery delivery{core::RuntimeGeneration::initial()};
+    const auto first = scene(core::RuntimeVariant::flat, 1);
+    CHECK(!delivery.enqueue(scene(core::RuntimeVariant::vr, 1), event));
+    CHECK(!delivery.enqueue(scene(core::RuntimeVariant::flat, 2), event));
+    CHECK(!delivery.enqueue(first, bad));
+    CHECK(!delivery.pending() && !delivery.prepare());
+    CHECK(delivery.enqueue(first, event));
+    auto prepared = delivery.prepare();
+    CHECK(prepared && prepared->scene == first && prepared->event.serial == 1);
+    CHECK(delivery.prepare() == prepared); // A retry sees the same capture.
+    for (std::uint64_t serial = 2; serial <= client::ReadingEventDelivery::capacity; ++serial) {
+        auto next = event; next.serial = serial;
+        CHECK(delivery.enqueue(first, next));
+    }
+    CHECK(delivery.full());
+    auto overflow = event; overflow.serial = 9;
+    CHECK(!delivery.enqueue(first, overflow) && delivery.dropped() == 1);
+    CHECK(delivery.finish(prepared, true) && !delivery.finish(prepared, true));
+    CHECK(delivery.prepare()->event.serial == 2); // Order is preserved.
+    CHECK(delivery.finish(delivery.prepare(), false) && delivery.dropped() == 2);
+    delivery.stop();
+    CHECK(!delivery.prepare() && !delivery.enqueue(first, event));
 }
 
 // The callback is historical evidence; a later scene and nearby/visible actors cannot manufacture witnesses.
@@ -63,6 +148,24 @@ void test_actor_event_binding() {
     CHECK(first && first->capture->scene==current && first->capture->events.size()==2 && first->actors.size()==2);
     const auto retained_states=first->resolve_actor_states();
     CHECK(retained_states.size()==2 && retained_states[0]==&current->player() && retained_states[1]==&current->actors()[0]);
+    // The real context projection must deliver a death batch even with visual-contact support negotiated.
+    protocol_native::ActorState dead_state{};
+    dead_state.actor={"0x00001234","Actors.esm","save-a","Settler"};
+    dead_state.alive=false;dead_state.life_state="dead";
+    client::append_actor_combat_observations(dead_state,current->actors()[0],true,true);
+    CHECK(!dead_state.combat_contacts && !dead_state.enemy_awareness);
+    CHECK(!json::write(protocol_native::actor_state_value(dead_state)).empty());
+    auto invalid_dead=dead_state;invalid_dead.combat_contacts=std::vector<protocol_native::CombatContactState>{};
+    throws<std::invalid_argument>([&]{(void)protocol_native::actor_state_value(invalid_dead);});
+    protocol_native::ActorState living_state{};
+    living_state.actor={"0x00002345","Actors.esm","save-a","Living"};living_state.alive=true;
+    const core::ActorSnapshot living{0x2345,"Living",{},"Actors.esm","save-a"};
+    client::append_actor_combat_observations(living_state,living,true,true);
+    CHECK(living_state.combat_contacts && living_state.combat_contacts->empty());
+    CHECK(!json::write(protocol_native::actor_state_value(living_state)).empty());
+    protocol_native::ActorState player_state{};
+    client::append_actor_combat_observations(player_state,current->player(),true,true);
+    CHECK(!player_state.combat_contacts && !player_state.enemy_awareness);
     auto wrong_fragment=*first;wrong_fragment.actors.clear();
     throws<std::invalid_argument>([&]{(void)wrong_fragment.resolve_actor_states();});
     wrong_fragment=*first;wrong_fragment.actors.push_back(wrong_fragment.actors.back());
@@ -118,6 +221,12 @@ void test_actor_event_binding() {
     CHECK(text.find("player_equipment")!=std::string::npos && text.find("witnesses")==std::string::npos);
     CHECK(protocol_native::encode_context(wire,"save-a",1,player,std::nullopt,{}, {},std::nullopt,{},{},{},
         std::nullopt,"","","","",std::nullopt,std::nullopt,packet).find("actor_events")!=std::string::npos);
+    // Full context encoding keeps the original death batch and dead state without a false live-observer claim.
+    const auto death_context=json::parse(protocol_native::encode_context(wire,"save-a",1,player,std::nullopt,{},
+        {dead_state},std::nullopt,{},{},{},std::nullopt,"","","","",std::nullopt,std::nullopt,packet));
+    const auto& death_payload=protocol_native::required(death_context,"payload");
+    CHECK(protocol_native::required(death_payload,"actor_events").is_object());
+    CHECK(!protocol_native::required(protocol_native::required(death_payload,"actor_states").as_array()[0],"alive").as_bool());
     for (int invalid=0;invalid<8;++invalid) {
         auto transport=wire;auto bad=packet;auto recipient=player;
         if(invalid==0)transport.session_id="other";
@@ -197,6 +306,7 @@ void test_actor_event_binding() {
 int main() {
     try {
         using namespace synth;
+        test_reading_events();
         test_actor_event_binding();
         throws<std::invalid_argument>([] { context::FormIdentity{0, "Actors.esm"}; });
         throws<std::invalid_argument>([] { context::FormIdentity{1, "../Actors.esm"}; });
@@ -466,6 +576,97 @@ int main() {
         CHECK(reactions.acknowledge(reactions.front()->serial,true,true));
         switched.observed_at+=std::chrono::seconds{1};--switched.game_time_ticks;
         CHECK(reactions.observe(switched)==0 && !reactions.reaction(switched.observed_at));
+
+        // Companion remark evidence: only teammates a scene shows fighting inside the owner's sampled encounter.
+        const auto companion_pose=core::WorldPose{{},core::UnitVector3::from({1,0,0}),core::UnitVector3::from({0,0,1})};
+        const auto fighter=[](std::uint32_t form,double x,bool combat,bool teammate=true,std::optional<bool> held=std::nullopt) {
+            return core::ActorSnapshot{form,"Companion",core::Vec3{x,0,0},"Fallout4.esm","save-a",true,false,combat,false,false,1,
+                {},{},{},teammate,100,100,{},std::nullopt,{},"unavailable","alive","normal",false,0,false,false,false,std::nullopt,
+                0,{},"unavailable",{},false,false,false,{},{},{},false,held};
+        };
+        const auto fight=[&](double tick,bool player_combat,std::vector<core::ActorSnapshot> actors) {
+            return core::RuntimeSnapshot{core::Game::fallout4,core::RuntimeVariant::flat,core::RuntimeGeneration::initial(),2,
+                epoch+std::chrono::milliseconds{static_cast<int>(tick*1000)},companion_pose,{},{},{},
+                core::ActorSnapshot{0x14,"Player",{},"Fallout4.esm","save-a",true,false,player_combat},std::move(actors),
+                static_cast<std::uint64_t>(tick)+100};
+        };
+        Sampler encounter{core::RuntimeGeneration::initial(),core::RuntimeVariant::flat};
+        CHECK(encounter.observe(player_sample(0,5,false))==0);
+        encounter.observe_participants(fight(0,true,{fighter(0x400,1,true)})); // No open encounter yet.
+        CHECK(encounter.observe(player_sample(1,5,true))==0);
+        std::vector<core::ActorSnapshot> crowd{fighter(0x100,10,true),fighter(0xA0,10,true),fighter(0x200,5,false),
+            fighter(0x300,3,true,false)};
+        for (std::uint32_t extra=0x500;extra<0x50A;++extra) crowd.push_back(fighter(extra,50,true));
+        encounter.observe_participants(fight(1,true,crowd));
+        CHECK(encounter.observe(player_sample(2,6,false))==2); // Level-up, then the encounter's single combat end.
+        CHECK(encounter.acknowledge(encounter.front()->serial,true,true));
+        const auto ended=*encounter.front();
+        CHECK(ended.kind==Kind::combat_end && ended.participants.size()==Sampler::participant_capacity);
+        CHECK(ended.participants[0].form_id==0x100 && ended.participants[1].form_id==0xA0 &&
+              ended.participants[0].game_time_ticks==101 && ended.participants[0].playthrough_id=="save-a");
+        CHECK(std::ranges::none_of(ended.participants,[](const auto& value){return value.form_id==0x200 || value.form_id==0x300 ||
+            value.form_id==0x400;})); // Calm teammate, fighting non-teammate and pre-encounter scene are not participants.
+        CHECK(encounter.acknowledge(ended.serial,true,true));
+        CHECK(encounter.latest_combat_end(epoch+std::chrono::seconds{3})->serial==ended.serial);
+        CHECK(encounter.reaction(epoch+std::chrono::seconds{3},false)->kind==Kind::level_up);
+
+        // Duplicate ends collapse onto the newest; consumption keeps level-up reactions.
+        CHECK(encounter.observe(player_sample(3,6,true))==0);
+        encounter.observe_participants(fight(3,true,{fighter(0x100,4,true)}));
+        CHECK(encounter.observe(player_sample(4,6,false))==1);
+        const auto renewed=*encounter.front();
+        CHECK(renewed.participants.size()==1 && renewed.participants[0].form_id==0x100); // A new encounter starts empty.
+        CHECK(encounter.acknowledge(renewed.serial,true,true));
+        CHECK(encounter.latest_combat_end(epoch+std::chrono::seconds{5})->serial==renewed.serial);
+        CHECK(encounter.consume_combat_ends_through(renewed.serial)==2 && !encounter.latest_combat_end(epoch+std::chrono::seconds{5}));
+        CHECK(encounter.reaction(epoch+std::chrono::seconds{5})->kind==Kind::level_up);
+        CHECK(!encounter.reaction(epoch+std::chrono::seconds{63})); // Original 60-second lifetime still applies.
+
+        // Input, pause or newer combat consumes pending ACKs as well as already acknowledged ends.
+        Sampler delayed{core::RuntimeGeneration::initial(),core::RuntimeVariant::flat};
+        CHECK(delayed.observe(player_sample(0,5,true))==0);
+        CHECK(delayed.observe(player_sample(1,5,false))==1);
+        const auto stale_end=delayed.front()->serial;
+        delayed.discard_combat_reactions();
+        CHECK(delayed.acknowledge(stale_end,true,true));
+        CHECK(!delayed.latest_combat_end(epoch+std::chrono::seconds{2}));
+        CHECK(delayed.observe(player_sample(2,5,true))==0);
+        CHECK(delayed.observe(player_sample(3,5,false))==1);
+        CHECK(delayed.acknowledge(delayed.front()->serial,true,true));
+        CHECK(delayed.latest_combat_end(epoch+std::chrono::seconds{4})); // A genuinely newer end remains eligible.
+
+        // Three seconds of continuous quiet after the newest end; renewed combat or missing evidence drops it.
+        core::CompanionCommentQuiet quiet;
+        const auto quiet_scene=fight(2,false,{fighter(0x100,4,false)});
+        const auto at=[&](double seconds){return epoch+std::chrono::milliseconds{static_cast<int>(seconds*1000)};};
+        CHECK(core::companion_comment_step(quiet,ended,quiet_scene,false,at(4.9))==core::CompanionCommentStep::wait);
+        CHECK(core::companion_comment_step(quiet,ended,quiet_scene,false,at(5))==core::CompanionCommentStep::decide);
+        CHECK(core::companion_comment_step(quiet,ended,fight(4.5,false,{fighter(0xA0,4,true)}),false,at(5))==
+              core::CompanionCommentStep::wait); // A participant still fighting restarts quiet.
+        CHECK(core::companion_comment_step(quiet,ended,quiet_scene,false,at(7.4))==core::CompanionCommentStep::wait);
+        CHECK(core::companion_comment_step(quiet,ended,quiet_scene,false,at(7.5))==core::CompanionCommentStep::decide);
+        CHECK(core::companion_comment_step(quiet,renewed,quiet_scene,false,at(6.9))==core::CompanionCommentStep::wait); // Newer end.
+        CHECK(core::companion_comment_step(quiet,ended,quiet_scene,true,at(9))==core::CompanionCommentStep::drop);
+        CHECK(core::companion_comment_step(quiet,ended,fight(8,true,{}),false,at(9))==core::CompanionCommentStep::drop);
+        auto unproven=ended;unproven.participants.clear();
+        CHECK(core::companion_comment_step(quiet,unproven,quiet_scene,false,at(9))==core::CompanionCommentStep::drop);
+
+        // Nearest still-following participant, ties by reference ID; never a nonparticipant or departed companion.
+        const auto all=[](const core::ActorSnapshot&){return true;};
+        const auto pick=[&](std::vector<core::ActorSnapshot> actors) {
+            const auto scene=fight(6,false,std::move(actors));
+            const auto* chosen=core::select_companion_speaker(scene,ended,500,all);
+            return chosen ? chosen->form_id() : 0U;
+        };
+        CHECK(pick({fighter(0x100,5,false),fighter(0xA0,5,false)})==0xA0);
+        CHECK(pick({fighter(0x100,4,false),fighter(0xA0,5,false),fighter(0x200,1,false)})==0x100);
+        CHECK(pick({fighter(0x200,1,false)})==0); // Following teammate without encounter evidence.
+        CHECK(pick({fighter(0x100,4,false,false)})==0); // Dismissed: teammate bit gone.
+        CHECK(pick({fighter(0x100,4,false,true,true)})==0); // SYNTH-held wait.
+        CHECK(pick({fighter(0x100,4,true)})==0 && pick({fighter(0x100,501,false)})==0); // Renewed combat; out of hearing.
+        const auto registered_only=fight(6,false,{fighter(0x100,4,false),fighter(0xA0,5,false)});
+        CHECK(core::select_companion_speaker(registered_only,ended,500,[](const auto& actor){return actor.form_id()!=0x100;})
+              ->form_id()==0xA0);
         std::cout << "context tests passed (" << checks << " checks)\n";
         return 0;
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

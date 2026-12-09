@@ -1,5 +1,102 @@
 # SYNTH protocol v1
 
+Optional v2 post-combat companion comments use negotiated participant evidence and
+the `companion_combat_comment` trigger. See [the feature contract](COMPANION-COMBAT-COMMENTS.md).
+The v1 contract remains unchanged.
+
+## Actor SPECIAL observations
+
+The optional v2 `context.actor_stats` capability adds seven exact-actor SPECIAL base/current pairs or unknown entries to the bound session snapshot. Clients require the explicit `actor_stats: true` init acknowledgement, including specialized `init_*_accepted` status codes. Wholly unread observations are `unavailable`. Values are never profile fields or generic history. See `protocol/v2/README.md` for the mirrored shape and bounds.
+
+## Actor condition (radiation, addictions, effects, limbs)
+
+The optional v2 `context.actor_condition` capability adds one `actor_states[].actor_condition` object for the
+deep-captured actors (the player and the selected NPC): `radiation_percent`, up to eight `addictions`, up to
+eight active `effects` (`chem` or `effect`), unique `crippled_limbs` and `truncated`. Clients send it only after
+the explicit `actor_condition: true` init acknowledgement, so older servers never see the key and older clients
+never send it. Low health and power armor are not repeated: they reuse `health_percent` (when attested) and
+`in_power_armor`. See `protocol/v2/README.md` for the mirrored shape and bounds.
+
+The server projects at most one condition line for the player and the exact responder
+(`lib/synth_actor_condition.php`, `ContextManager::situation`): clauses are fixed templates, names are plain
+text normalised to 64 characters, deduplicated case-insensitively and capped, the line is capped at 700
+characters, and an actor with nothing noteworthy is omitted. The values are copied from the turn's claimed
+snapshot only (exact form, origin plugin and playthrough, never a name), are not live and are never written
+to a profile or history. A client without the capability still gets low health and power armor. The general
+setting `CONDITION_CONTEXT_ENABLED` (Context group, default on) removes the line. Nothing is stored beyond
+the existing snapshot and there are no new tables.
+
+Unverified in game: the radiation ratio and the limb rule (limb condition value driven to zero while its
+base is positive) have not been compared with the HUD; addictions are recognised by numeric spell type 10
+because the pinned CommonLibF4 only forward-declares the enum; the VR adapter does not read the active-effect
+list and reports `truncated: true`; chems are alchemy-item sources that are not food.
+
+## Installed generic gift menu
+
+The shared wording check is installed for every NPC. Named offers such as
+"take my pistol", "grab the submachine gun from my pack" or
+"I have a gift for you, a laser musket" use TakeItemFromPlayer.
+The coordinated candidate adds a separate flat v2 generic offer route:
+"I have a gift for you" exposes OpenInventory with empty model arguments.
+The server binds the captured NPC performer and Player target itself.
+
+The menu requires action.open_inventory plus action.gift_menu_inventory and the
+existing paired-transfer/inventory/turn ownership dependencies. Only
+init_gift_menu_inventory_accepted grants client readiness. Older ACKs and VR
+cannot open this menu through SYNTH. Existing separately negotiated actions retain
+their readiness under the higher ACK.
+
+The owned Papyrus ticket calls the engine Actor.OpenInventory(True) API, using
+only captured form IDs and rechecking cancellation/cell/actor state. The native
+adapter confirms ContainerMenu belongs to the exact NPC, waits for closure within
+the original bounded two-minute window, and verifies complete paired inventory
+conservation. Queueing the script and opening an empty menu are not received gifts.
+The normal UI controls item choice; SYNTH does not remove/add items itself.
+
+The existing paired action receipt carries the final Player/NPC inventories.
+Conserved actual donations become synth.player-gift-batch.v1 facts, including any
+NPC items taken in the same exchange so the model can judge the whole interaction.
+Empty, unobserved, wrong-owner, failed or cancelled exchanges award no gift facts.
+The existing personality-based relationship evaluator accepts the batch and
+deduplicates by action ID. No fixed gratitude/caps-price bonus is assigned.
+
+The coordinated DLL, PEX and backend update is installed and hash verified.
+Automated validation remains separate from the required flat gameplay check. The older Jun post-transfer
+continuation cancellation still has no saved personal appraisal; this change does
+not weaken cancellation or saved-frontier rules to force one.
+
+
+## Player-pack gifts (installed flat; gameplay pending)
+
+`take_item_from_player` / `TakeItemFromPlayer` accepts an explicitly offered item
+from the captured player into the addressed NPC's inventory. Flat protocol v2
+requires `action.take_item_from_player`, `action.player_item_inventory` and the
+paired transfer/inventory/turn ownership dependencies. Only
+`init_player_item_inventory_accepted` grants client readiness. Older ACKs and VR
+cannot execute it; the new ACK preserves separately advertised existing contracts.
+
+NPC actor and Player target retain dialogue roles. Physical receipt inventories
+are Player donor and NPC recipient. Exact observed item/quantity, stack/quest
+ownership, native cancellation, loaded participants, deadline and conservation
+checks apply. Equipped player gear is excluded; caps retain their own contract.
+Direct input text or its owner-bound raw speech transcription must explicitly
+offer the item. Rechat, action-result continuations and narrator input cannot
+authorize a new player-pack debit.
+
+A successful, accepted, conserved paired handoff produces `synth.player-gift.v1`
+facts. Offers, failures and unknown inventory counts do not establish gifts.
+The recipient's save-scoped biography and dynamic personality/goals are frozen
+with dedicated relationship evidence. The model judges practical/sentimental
+value and may choose positive, negative or zero change; no fixed price, NPC bonus
+or automatic maximum affinity is assigned. Existing relationship bounds, locks,
+saved frontiers and history ownership remain in force. One action owns one gift
+evaluation even if a receipt is retried under another request ID.
+
+Automated client, protocol and disposable-database checks are separate from the
+pending flat gameplay test: ask Jun to take an unequipped weapon from your pack,
+then verify both inventories, the receipt and his personal reaction.
+
+
 ## Current transfer status (2026-09-08)
 
 Equipment, Consume, paired GiveItemTo and GiveCapsTo are locally installed in
@@ -272,6 +369,23 @@ to text/audio/trigger context and the native main prompt. An omission must not b
 interpreted as departure, death or world absence. Complete attests only this
 capture's discovery set. Deploy server first: older strict servers reject the new
 optional field until their coordinated schema/ingress update is installed.
+
+## Current NPC combat target observations
+
+Optional v2 capability `context.combat_targets` permits actor-state `combat_target`.
+Its closed fields are `observation` (`identified|none|unavailable`), `actor` (exact
+canonical identity with displayed name, or null) and `race` (captured label, or
+empty). Identified targets require a live, enabled combat owner, a distinct target
+in the same playthrough and a nonzero form ID. None/unavailable carries no identity.
+The observation never adds the opponent to audience, witnesses or history readers.
+
+The client sends this field only after a complete correlated v2 init explicitly
+acknowledges `combat_targets: true`. An older server leaves it omitted; v1 remains
+unchanged. Only the actual response speaker receives its own current observation,
+including a prepared NPC different from the scene focus. Generic prompt states and
+structured internal/history copies omit the field. Missing or ambiguous frames
+render unavailable, without substituting nearby names or older history. See
+[COMBAT-TARGETS.md](COMBAT-TARGETS.md) for capture and independent gameplay gates.
 
 ## Health and action-point observation availability (2026-09-05)
 
@@ -552,3 +666,24 @@ turn-cancel lane before image processing. A cancelled anchor blocks late server 
 Gallery active/delete/lock controls remain respected; locking only extends scene TTL, never
 ancestry visibility. Current-generation edited descriptions remain supported. Versioned
 manual visual-knowledge edits across saved timelines are still unfinished parity work.
+
+## Conversation continuity and line lifecycle
+
+The optional `dialogue.conversation` capability (v2, with `dialogue.turn_ownership`; acknowledged by `conversation: true` on the init status) gives each conversation a client-created UUID, sent on `input_text`, `input_audio` and every `trigger` and echoed by the server on every `response_start`; the client refuses a response that echoes anything else. `ConversationContinuity` keeps it in memory: a new generation (load or reconnect), a player cell change (observed when a context is acknowledged), an explicit cancel, a halt or ten idle minutes retire it, and the next player request starts a new one. A line discarded before it started playing is reported `skipped`; one cut off after it started is `interrupted` (an older server is sent `interrupted` for both). The `CancelConversation` hotkey (`[Hotkeys]`, unbound by default, flat and VR) drops the conversation's local work like a superseding line and sends `cancel` with `scope: conversation`; `StopTalking` still halts. The v2 protocol README is the normative text.
+
+## Optional wake-up channel
+
+The optional v2 `notify.wake` capability, listed only when `[Server] WakeChannel=true`, lets the server send content-free
+hints over a WebSocket so the wait for ready speech ends early. A server that runs the channel acknowledges with init
+status `notify_wake: {"port": N}`; otherwise nothing is sent and the client polls as before. Hints are
+`synth.notify.hint.v1` (`welcome`, then `wake` with topic `speech`, or `message_available` with a `message_id`) and change no
+response. See [WAKE-CHANNEL.md](WAKE-CHANNEL.md) and `protocol/v2/README.md`.
+
+## Queued speech results (`message.queue`)
+
+The optional v2 capability `message.queue`, listed unless `[Server] MessageQueue=false`, lets the server hand a speech
+result over through its durable queue. When the server queues the line, the dialogue `speech` block carries `message_id`
+and the client fetches `GET /api/v1/messages/<message_id>` instead of polling the cache-key status: the first fetch of a
+completed message answers 200 (`synth.message.v1`, `status: delivered`, the owner session and generation, and the
+`synth.tts_status.v1` payload), every later fetch answers 409 `delivered`, a message still being made answers 409
+`pending`, and a cancelled, expired or unknown one answers 404. See [QUEUED-SPEECH.md](QUEUED-SPEECH.md).

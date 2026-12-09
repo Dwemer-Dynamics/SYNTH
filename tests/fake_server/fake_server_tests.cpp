@@ -1,6 +1,19 @@
 #include "client/fake_http.hpp"
 #include "client/synth_client.hpp"
+#include "client/private_narrator.hpp"
 #include "client/rechat_prefetch.hpp"
+#include "client/server_control.hpp"
+#include "client/location_export.hpp"
+#if defined(_WIN32)
+// The real player-input owner holds a NativeMicrophone; these checks never open a device.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "client/player_dialogue.hpp"
+#if defined(_MSC_VER)
+#pragma comment(lib, "winmm.lib")
+#endif
+#endif
 
 #include <iostream>
 #include <array>
@@ -8,10 +21,51 @@
 #include <chrono>
 #include <stdexcept>
 #include <string>
+#include <filesystem>
+#include <fstream>
 
 namespace {
 int checks{};
 #define CHECK(x) do { ++checks; if (!(x)) throw std::runtime_error{std::string{"check failed: "} + #x}; } while (false)
+
+// Rebind the published narrator fixtures to the real client's request IDs; no provider or playback is simulated here.
+class NarratorFixtureTransport final : public synth::client::IHttpTransport {
+public:
+    synth::client::HttpResult send(const synth::client::HttpRequest& request, const synth::client::Cancelled&) override {
+        using namespace synth;
+        const auto event = json::parse(request.body);
+        const auto type = protocol_native::text(event, "type");
+        const auto file = type == "init" || type == "context" ? "response-init-private-narrator.ndjson" :
+            type == "narrator_receipt" ? "response-narrator-receipt.ndjson" : "response-narrator-turn.ndjson";
+        std::ifstream input{std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path() / "protocol/v2/fixtures/valid" / file};
+        if (!input) throw std::runtime_error{"missing narrator fixture"};
+        const auto replace = [](const json::Value& object, std::string_view key, json::Value replacement) {
+            auto fields = object.as_object();
+            for (auto& [name, value] : fields) if (name == key) value = replacement;
+            return json::Value{std::move(fields)};
+        };
+        std::string wire, row;
+        while (std::getline(input, row)) {
+            auto line = json::parse(row);
+            const auto line_type = protocol_native::text(line, "type");
+            if (type == "narrator_command" && line_type == "narrator_reply") continue;
+            const auto id = protocol_native::text(event, "request_id");
+            for (const auto key : {"request_id", "turn_id", "generation", "runtime_variant", "context_sequence"})
+                line = replace(line, key, protocol_native::required(event, key));
+            line = replace(line, "line_id", id + (line_type == "narrator_reply" ? ":narrator" : ":" + line_type));
+            if (type == "context" && line_type == "status")
+                line = replace(line, "payload", json::Value{protocol_native::object({{"code","context_accepted"}})});
+            if (line_type == "narrator_reply") {
+                auto payload = protocol_native::required(line, "payload");
+                payload = replace(payload, "speech", replace(protocol_native::required(payload, "speech"), "utterance_id", id + ":narrator"));
+                line = replace(line, "payload", std::move(payload));
+            }
+            wire += json::write(line) + "\n";
+        }
+        return {client::TransportFailure::none, {200, "application/x-ndjson", std::move(wire)}};
+    }
+    void cancel_all() noexcept override {}
+};
 
 // Echoes correlation fields so native v2 tests can corrupt a late line without hard-coded request counters.
 class BindingEchoTransport final : public synth::client::IHttpTransport {
@@ -22,20 +76,41 @@ public:
     std::size_t chunk_size{};
     bool response_returned{};
     std::string diary_ack{"diary_queued"};
+    std::string audio_ack;
     bool quest_support{};
     bool quest_tracking_support{};
     bool quest_reaction_support{};
     bool player_support{};
     bool player_reaction_support{};
+    bool companion_support{};
     bool actor_support{};
+    bool social_support{};
+    bool location_ancestry_support{};
+    bool location_catalog_support{};
+    bool location_catalog_stores{true};
+    std::optional<synth::runtime::SocialTaskDescriptor> social_offer;
     bool inventory_support{};
     bool action_inventory_support{};
     bool consumption_support{};
     bool transfer_support{};
     bool caps_support{};
     bool player_caps_support{};
+    bool player_item_support{};
+    bool gift_menu_support{};
+    bool actor_stats_support{};
+    bool actor_condition_support{};
     bool rechat_scene_support{};
+    bool combat_targets_support{};
+    std::optional<synth::json::Value> combat_contacts_ack;
+    std::optional<synth::json::Value> enemy_awareness_ack;
+    bool ambient_npc_support{};
+    bool conversation_support{};      // init conversation ACK, and the carrier's conversation echoed on response_start
+    bool corrupt_conversation_echo{}; // echo another conversation
+    std::optional<synth::json::Value> ambient_npc_ack;
     std::optional<synth::protocol_native::Identity> dialogue_listener;
+    std::optional<synth::json::Value> everyone_ack;      // init control_audience
+    std::string control_detail{"STANDARD|1"};            // control_state MODE|SLOT
+    std::optional<synth::json::Value> control_audience;  // control_state control_audience
     std::string player_ack{"context_accepted"};
     std::vector<synth::client::HttpRequest> requests;
     synth::client::HttpResult send(const synth::client::HttpRequest& request,
@@ -70,12 +145,38 @@ public:
                 protocol_native::integer(event, "context_sequence") + std::uint64_t{last && fault == Fault::sequence ? 1U : 0U});
             return json::write(json::Value{std::move(fields)}) + "\n";
         };
-        std::string body = line("response_start", json::Value{protocol_native::object({{"server_version", "test"}})});
-        if ((rechat_scene_support || player_caps_support || caps_support || transfer_support || consumption_support || action_inventory_support || inventory_support || actor_support || quest_support || quest_tracking_support || quest_reaction_support || player_support || player_reaction_support) && protocol_native::text(event, "type") == "init") {
-            const auto code = player_caps_support ? "init_player_caps_inventory_accepted" : caps_support ? "init_caps_inventory_accepted" : transfer_support ? "init_transfer_inventory_accepted" : consumption_support ? "init_consume_inventory_accepted" : action_inventory_support ? "init_action_inventory_accepted" : inventory_support ? "init_inventory_512_accepted" : actor_support ? "init_actor_events_accepted" : player_reaction_support ? "init_player_reactions_accepted" : player_support ? "init_player_events_accepted" : quest_reaction_support ? "init_quest_reactions_accepted" : quest_support ? (quest_tracking_support ? "init_quest_events_tracking_accepted" : "init_quest_events_accepted")
+        auto start = protocol_native::object({{"server_version", "test"}});
+        if (conversation_support) {
+            const auto type = protocol_native::text(event, "type");
+            const auto* sent = type == "input_text" || type == "input_audio" || type == "trigger"
+                ? protocol_native::required(event, "payload").find("conversation_id") : nullptr;
+            if (sent) start.emplace_back("conversation_id", corrupt_conversation_echo
+                ? std::string{"b8e2a470-1c9d-4f63-a5e8-0d7c3b6a2f94"} : sent->as_string());
+        }
+        std::string body = line("response_start", json::Value{std::move(start)});
+        if ((conversation_support || location_catalog_support || everyone_ack || social_support || location_ancestry_support || enemy_awareness_ack || combat_contacts_ack || ambient_npc_ack || ambient_npc_support || combat_targets_support || rechat_scene_support || gift_menu_support || player_item_support || player_caps_support || caps_support || transfer_support || consumption_support || action_inventory_support || inventory_support || actor_support || quest_support || quest_tracking_support || quest_reaction_support || player_support || player_reaction_support) && protocol_native::text(event, "type") == "init") {
+            const auto code = gift_menu_support ? "init_gift_menu_inventory_accepted" : player_item_support ? "init_player_item_inventory_accepted" : player_caps_support ? "init_player_caps_inventory_accepted" : caps_support ? "init_caps_inventory_accepted" : transfer_support ? "init_transfer_inventory_accepted" : consumption_support ? "init_consume_inventory_accepted" : action_inventory_support ? "init_action_inventory_accepted" : inventory_support ? "init_inventory_512_accepted" : actor_support ? "init_actor_events_accepted" : player_reaction_support ? "init_player_reactions_accepted" : player_support ? "init_player_events_accepted" : quest_reaction_support ? "init_quest_reactions_accepted" : quest_support ? (quest_tracking_support ? "init_quest_events_tracking_accepted" : "init_quest_events_accepted")
                                             : quest_tracking_support ? "init_quest_tracking_accepted" : "init_accepted";
             auto payload=protocol_native::object({{"code", code}});
+            if (actor_stats_support) payload.emplace_back("actor_stats",true);
+            if (conversation_support) payload.emplace_back("conversation",true);
+            if (actor_condition_support) payload.emplace_back("actor_condition",true);
+            if(social_support)payload.emplace_back("social_tasks",true);
+            if(location_ancestry_support)payload.emplace_back("location_ancestry",true);
+            if(location_catalog_support)payload.emplace_back("location_catalog",true);
             if (rechat_scene_support) payload.emplace_back("rechat_scene",true);
+            if (combat_targets_support) payload.emplace_back("combat_targets",true);
+            if (combat_contacts_ack) payload.emplace_back("combat_contacts",*combat_contacts_ack);
+            if (enemy_awareness_ack) payload.emplace_back("enemy_awareness",*enemy_awareness_ack);
+            if (ambient_npc_ack) payload.emplace_back("ambient_npc",*ambient_npc_ack);
+            else if (ambient_npc_support) payload.emplace_back("ambient_npc",true);
+            if (companion_support) payload.emplace_back("companion_combat_comments",true);
+            if (everyone_ack) payload.emplace_back("control_audience",*everyone_ack);
+            body += line("status", json::Value{std::move(payload)});
+        }
+        if (protocol_native::text(event, "type") == "control") {
+            auto payload=protocol_native::object({{"code","control_state"},{"detail",control_detail}});
+            if (control_audience) payload.emplace_back("control_audience",*control_audience);
             body += line("status", json::Value{std::move(payload)});
         }
         if (protocol_native::text(event, "type") == "input_text") {
@@ -85,10 +186,20 @@ public:
             if (dialogue_listener) payload.emplace_back("listener",protocol_native::identity_value(*dialogue_listener));
             body += line("dialogue",json::Value{std::move(payload)});
         }
+        if (protocol_native::text(event, "type") == "location_catalog") {
+            const auto& locations = protocol_native::required(protocol_native::required(event, "payload"), "locations").as_array();
+            body += line("status", json::Value{protocol_native::object({{"code", "location_catalog_accepted"},
+                {"detail", "{\"received\":" + std::to_string(locations.size()) + ",\"valid\":" + std::to_string(locations.size()) +
+                    ",\"markers\":0,\"refused\":[],\"stored\":" + std::string{location_catalog_stores ? "true" : "false"} + "}"}})});
+        }
         if (protocol_native::text(event, "type") == "diary_request" && !diary_ack.empty())
             body += line("status", json::Value{protocol_native::object({{"code", diary_ack}})});
+        if (protocol_native::text(event, "type") == "input_audio" && !audio_ack.empty())
+            body += line("status", json::Value{protocol_native::object({{"code", audio_ack}})});
         if ((actor_support || player_support) && protocol_native::text(event, "type") == "context" && !player_ack.empty())
             body += line("status", json::Value{protocol_native::object({{"code", player_ack}})});
+        if(social_offer&&protocol_native::text(event,"type")=="context")
+            body+=line("social_task",json::Value{protocol_native::object({{"task",runtime::encode_social_task(*social_offer)}})});
         body += line("response_end", json::Value{protocol_native::object({
             {"status", fault == Fault::failed ? "error" : "complete"}})}, true);
         if (fault == Fault::truncated) body.pop_back();
@@ -125,6 +236,41 @@ public:
     void cancel_all() noexcept override {}
 };
 
+// The queue endpoint as the server serves it: message 7 is pending for two fetches, then the first fetch after completion gets
+// the result (200) and every later one gets 409 "delivered"; 8 was cancelled, 9 is unknown, 10 answers a different id.
+class MessageProbeTransport final : public synth::client::IHttpTransport {
+public:
+    BindingEchoTransport echo;
+    std::vector<std::string> targets;
+    int fetches_of_seven{};
+    static std::string owner(const std::string& session) {
+        return R"("message_type":"speech","session_id":")" + session +
+               R"(","request_id":"req-1","generation":1,"completed_at":"2026-11-20T10:00:01Z","delivered_at":"2026-11-20T10:00:02Z")";
+    }
+    synth::client::HttpResult send(const synth::client::HttpRequest& request,
+                                  const synth::client::Cancelled& cancelled) override {
+        if (request.method != synth::client::HttpMethod::get) return echo.send(request, cancelled);
+        targets.push_back(request.target);
+        const auto reply = [](int status, std::string body) {
+            return synth::client::HttpResult{synth::client::TransportFailure::none, {status, "application/json", std::move(body)}};
+        };
+        if (request.target == "/api/v1/messages/7") {
+            const auto count = ++fetches_of_seven;
+            if (count <= 2) return reply(409, R"({"schema":"synth.message.v1","message_id":7,"status":"pending"})");
+            if (count == 3)
+                return reply(200, R"({"schema":"synth.message.v1","message_id":7,"status":"delivered",)" + owner("session:message-queue") +
+                    R"(,"payload":{"schema":"synth.tts_status.v1","cache_key":"0123456789abcdef0123456789abcdef","status":"failed","error_code":"synthesis_failed"}})");
+            return reply(409, R"({"schema":"synth.message.v1","message_id":7,"status":"delivered"})");
+        }
+        if (request.target == "/api/v1/messages/8") return reply(404, R"({"schema":"synth.message.v1","message_id":8,"status":"cancelled"})");
+        if (request.target == "/api/v1/messages/9") return reply(404, "not json");
+        if (request.target == "/api/v1/messages/10") return reply(409, R"({"schema":"synth.message.v1","message_id":11,"status":"pending"})");
+        if (request.target == "/api/v1/messages/12") return reply(200, R"({"schema":"synth.message.v1","message_id":12,"status":"pending"})");
+        return reply(500, "");
+    }
+    void cancel_all() noexcept override {}
+};
+
 // Hold a dialogue RPC open while a separate control RPC must complete.
 class BlockingTurnTransport final : public synth::client::IHttpTransport {
     std::atomic_bool block_next_{true};
@@ -146,7 +292,210 @@ public:
 };
 }
 
+// dialogue.conversation through the real SynthClient and a fake server: negotiation, one id across turns, a reset,
+// the echo contract and the scoped cancel.
+void conversation_client_tests() {
+    using namespace synth;
+    const std::vector<std::string> caps{"dialogue.text","dialogue.turn_ownership","dialogue.conversation"};
+    const protocol_native::Identity player{"0x00000014","Fallout4.esm","save:conv","Player"};
+    const protocol_native::Identity jun{"0x0001A4D7","Fallout4.esm","save:conv","Jun"};
+    const auto make = [&](BindingEchoTransport& wire, std::vector<std::string> capabilities) {
+        return std::make_unique<client::SynthClient>(wire, client::SessionOptions{.runtime_session_id="conv:client",.runtime_variant="flat",
+            .client_version="test",.runtime_version="1.11.240",.capabilities=std::move(capabilities),.protocol_version=2});
+    };
+    const auto sent_ids = [](const BindingEchoTransport& wire) {
+        std::vector<std::string> ids;
+        for (const auto& request : wire.requests) {
+            const auto event = json::parse(request.body);
+            const auto type = protocol_native::text(event, "type");
+            if (type != "input_text" && type != "trigger") continue;
+            const auto* id = protocol_native::required(event, "payload").find("conversation_id");
+            ids.push_back(id ? id->as_string() : std::string{});
+        }
+        return ids;
+    };
+    const auto publish = [&](client::SynthClient& session) {
+        const auto scene = session.publish_context(0,"save:conv",player,jun,{},{},std::nullopt,{},{},{});
+        CHECK(scene.status == client::RequestStatus::complete);
+        return scene.context_binding;
+    };
+    {
+        // Negotiated: three turns and a trigger keep one conversation; its echo is verified.
+        BindingEchoTransport wire; wire.conversation_support = true;
+        auto session = make(wire, caps);
+        CHECK(session->initialize(1,false).status == client::RequestStatus::complete);
+        CHECK(session->conversation_ready());
+        auto binding = publish(*session);
+        CHECK(session->send_text("one",{},binding).status == client::RequestStatus::complete);
+        CHECK(session->send_text("two",{},binding).status == client::RequestStatus::complete);
+        CHECK(session->trigger("bored",jun,{},std::nullopt,std::nullopt,binding).status == client::RequestStatus::complete);
+        CHECK(session->send_text("three",{},binding).status == client::RequestStatus::complete);
+        const auto ids = sent_ids(wire);
+        CHECK(ids.size() == 4 && !ids[0].empty() && protocol_native::valid_conversation_id(ids[0]));
+        CHECK(ids[0] == ids[1] && ids[1] == ids[2] && ids[2] == ids[3]);
+        // A cell change, then the next request, starts a different conversation.
+        CHECK(session->conversation().observe_cell("Sanctuary Hills") == std::nullopt);
+        CHECK(session->conversation().observe_cell("Red Rocket") == ids[0]);
+        CHECK(session->send_text("four",{},binding).status == client::RequestStatus::complete);
+        const auto after_cell = sent_ids(wire);
+        CHECK(after_cell.size() == 5 && after_cell[4] != ids[0] && protocol_native::valid_conversation_id(after_cell[4]));
+        // A reload or reconnect (a new generation) ends it too.
+        CHECK(session->initialize(2,false).status == client::RequestStatus::complete);
+        binding = publish(*session);
+        CHECK(session->send_text("five",{},binding).status == client::RequestStatus::complete);
+        const auto after_load = sent_ids(wire);
+        CHECK(after_load.size() == 6 && after_load[5] != after_cell[4] && after_load[5] != ids[0]);
+        // An explicit cancel names the live conversation and why, retires it, and the next input starts a new one.
+        const auto live = after_load[5];
+        // The key press retires the conversation and captures its id; the network task later names exactly that id.
+        const auto ended = session->end_conversation_for_cancel();
+        CHECK(ended && *ended == live && session->conversation().current().empty());
+        // Speech right after the cancel starts a NEW conversation, and a cell change before the cancel is sent loses
+        // nothing: the cancel still names the id captured at the key press.
+        CHECK(session->send_text("quick",{},binding).status == client::RequestStatus::complete);
+        const auto quick = sent_ids(wire).back();
+        CHECK(quick != live && session->conversation().current() == quick);
+        CHECK(session->conversation().observe_cell("Concord") == quick);
+        const auto cancelled = session->cancel_conversation(*ended, protocol_native::ConversationCancelReason::player_cancel);
+        CHECK(cancelled && cancelled->status == client::RequestStatus::complete);
+        const auto cancel = json::parse(wire.requests.back().body);
+        CHECK(protocol_native::text(cancel,"type") == "cancel");
+        CHECK(protocol_native::text(protocol_native::required(cancel,"payload"),"scope") == "conversation");
+        CHECK(protocol_native::text(protocol_native::required(cancel,"payload"),"reason") == "player_cancel");
+        CHECK(protocol_native::text(protocol_native::required(cancel,"payload"),"conversation_id") == live);
+        CHECK(protocol_native::required(cancel,"payload").find("cancel_request_id") == nullptr);
+        CHECK(!session->end_conversation_for_cancel());  // nothing live: nothing to cancel
+        CHECK(session->send_text("six",{},binding).status == client::RequestStatus::complete);
+        const auto after_cancel = sent_ids(wire);
+        CHECK(after_cancel.size() == 8 && after_cancel[7] != live && after_cancel[7] != quick);
+    }
+    {
+        // A response that echoes another conversation is refused, not delivered.
+        BindingEchoTransport wire; wire.conversation_support = true;
+        auto session = make(wire, caps);
+        CHECK(session->initialize(1,false).status == client::RequestStatus::complete);
+        const auto binding = publish(*session);
+        wire.corrupt_conversation_echo = true;
+        CHECK(session->send_text("one",{},binding).status == client::RequestStatus::stale_response);
+    }
+    {
+        // An old server (no acknowledgement) or an old client (no capability): no field, no cancel, no skipped.
+        for (const bool advertised : {true, false}) {
+            BindingEchoTransport wire; wire.conversation_support = false; wire.rechat_scene_support = true;
+            auto session = make(wire, advertised ? caps : std::vector<std::string>{"dialogue.text","dialogue.turn_ownership"});
+            CHECK(session->initialize(1,false).status == client::RequestStatus::complete);
+            CHECK(!session->conversation_ready());
+            const auto binding = publish(*session);
+            CHECK(session->send_text("one",{},binding).status == client::RequestStatus::complete);
+            CHECK(sent_ids(wire) == std::vector<std::string>{std::string{}});
+            CHECK(!session->end_conversation_for_cancel());
+            CHECK(wire.requests.back().body.find("\"conversation_id\"") == std::string::npos);
+        }
+    }
+    // Idle ends a conversation; only a request that carried the id counts as activity.
+    {
+        client::ConversationContinuity continuity{std::chrono::seconds{60}};
+        const auto start = client::ConversationContinuity::Clock::now();
+        const auto first = continuity.touch(start);
+        CHECK(protocol_native::valid_conversation_id(first));
+        CHECK(continuity.touch(start + std::chrono::seconds{50}) == first);
+        CHECK(continuity.touch(start + std::chrono::seconds{100}) == first);   // 50 s after the last request
+        const auto second = continuity.touch(start + std::chrono::seconds{200});
+        CHECK(second != first && continuity.last_end() == client::ConversationEnd::idle);
+        CHECK(continuity.current() == second && continuity.end(client::ConversationEnd::halt) == second && continuity.current().empty());
+        CHECK(client::ConversationContinuity::format_uuid_v4({}) == "00000000-0000-4000-8000-000000000000");
+    }
+}
+
 int main() {
+    conversation_client_tests();
+    // Full flat clients receive a specialized accepted code, not the minimal loopback's init_accepted.
+    for (int mode=0;mode<4;++mode) {
+        BindingEchoTransport wire;wire.gift_menu_support=true;wire.actor_stats_support=mode!=1;wire.actor_condition_support=mode!=1;
+        synth::client::SessionOptions options{.runtime_session_id="stats:full-flat",.runtime_variant="flat",
+            .client_version="test",.runtime_version="1.11.240",
+            .capabilities={"context.actor_stats","action.gift_menu_inventory","action.open_inventory",
+                "action.inventory_observation","dialogue.turn_ownership","context.actor_condition"},.protocol_version=2};
+        if (mode==2) options.capabilities.erase(options.capabilities.begin());
+        if (mode==3) wire.fault=BindingEchoTransport::Fault::truncated;
+        synth::client::SynthClient candidate{wire,options};
+        (void)candidate.initialize(1,false);
+        CHECK(candidate.actor_stats_ready()==(mode==0));
+        // The condition acknowledgement is independent: accepted, listed and not faulted.
+        CHECK(candidate.actor_condition_ready()==(mode==0 || mode==2));
+        wire.actor_stats_support=false;wire.actor_condition_support=false;wire.fault=BindingEchoTransport::Fault::none;
+        (void)candidate.initialize(2,false);
+        CHECK(!candidate.actor_stats_ready());
+        CHECK(!candidate.actor_condition_ready());
+    }
+    try {
+        using namespace synth;
+        NarratorFixtureTransport wire;
+        client::SynthClient narrator{wire, client::SessionOptions{
+            .runtime_session_id="private-client-test", .runtime_variant="flat", .client_version="test", .runtime_version="1.10.163",
+            .capabilities={"narrator.private.v1","context.saved_anchor","dialogue.turn_ownership"}, .protocol_version=2}};
+        CHECK(narrator.initialize(1,false).status==client::RequestStatus::complete);
+        CHECK(narrator.private_narrator_ready());
+        core::CancellationSource owner{core::RuntimeGeneration::initial()};
+        const protocol_native::Identity player{"0x00000014","Fallout4.esm","save:private","Player"};
+        const auto scene=narrator.publish_context(0,"save:private",player,std::nullopt,{}, {},std::nullopt,{}, {},{});
+        CHECK(scene.status==client::RequestStatus::complete);
+        auto binding=scene.context_binding;
+        binding.cancellation=owner.token();
+        binding.turn_id="private-turn";
+        const auto selected=narrator.send_narrator("narrator_command",binding,[](const auto& event) {
+            return protocol_native::encode_narrator_command(event,protocol_native::NarratorAction::state);
+        });
+        CHECK(selected.status==client::RequestStatus::complete);
+        CHECK(std::holds_alternative<protocol_native::NarratorState>(selected.lines[1].payload));
+        const auto response=narrator.send_narrator("narrator_turn",binding,[](const auto& event) {
+            return protocol_native::encode_narrator_turn(event,{protocol_native::NarratorTurnKind::typed,
+                "nd-0123456789abcdef0123456789abcdef",12,"Private question",std::nullopt});
+        });
+        CHECK(response.status==client::RequestStatus::complete);
+        const auto& reply=std::get<protocol_native::NarratorReply>(response.lines[2].payload);
+        const auto received=narrator.send_narrator("narrator_receipt",binding,[&](const auto& event) {
+            return protocol_native::encode_narrator_receipt(event,{response.request_id,reply.narrator,reply.parent_state_id,
+                protocol_native::NarratorReceiptOutcome::audio_completed});
+        });
+        CHECK(received.status==client::RequestStatus::complete);
+        CHECK(std::get<protocol_native::Status>(received.lines[1].payload).code=="narrator_receipt_accepted");
+        owner.cancel();
+        const auto stale=narrator.send_narrator("narrator_command",binding,[](const auto& event) {
+            return protocol_native::encode_narrator_command(event,protocol_native::NarratorAction::state);
+        });
+        CHECK(stale.status!=client::RequestStatus::complete);
+        {
+            // Private narrator work holds the shared response count from admission until its task is destroyed.
+            tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 4, 1, 3}}, 1};
+            std::atomic_bool terminal{};
+            client::ConversationHolds holds;
+            client::DialogueRequests requests{{narrator, lanes, terminal, holds,
+                [](const auto&, const auto&, core::CancellationToken, const auto&) { return client::RequestOutcome{}; },
+                [](const auto&, const auto&, const auto&) {}, [](const auto&) { return false; }, [](std::string) {},
+                [](const client::RequestOutcome&) {}}};
+            core::CancellationSource session{core::RuntimeGeneration::initial()};
+            std::promise<void> entered, release;
+            const auto gate = release.get_future().share();
+            client::PrivateNarrator private_narrator{{narrator, lanes, requests, terminal, session.token(),
+                [&](const auto&, core::CancellationToken) { entered.set_value(); gate.wait(); return client::RequestOutcome{}; },
+                [](const auto&, const auto&, const auto&, const auto&, auto) {}, [](std::uint64_t, const auto&) {},
+                [](std::string) {}}};
+            const auto snapshot = std::make_shared<const core::RuntimeSnapshot>(core::Game::fallout4, core::RuntimeVariant::flat,
+                session.token().generation(), 1, core::SnapshotClock::now(),
+                core::WorldPose{{}, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})},
+                std::nullopt, std::nullopt, std::nullopt, core::ActorSnapshot{0x14, "Player", {}, "Fallout4.esm", "save:private"},
+                std::vector<core::ActorSnapshot>{});
+            CHECK(private_narrator.refresh(snapshot));
+            entered.get_future().wait();
+            CHECK(requests.responses() == 1);
+            release.set_value();
+            lanes.shutdown(tasks::ShutdownMode::drain);
+            CHECK(requests.responses() == 0);
+            CHECK(!private_narrator.refresh(snapshot));
+            CHECK(requests.responses() == 0);
+        }
+    } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
     {
         using namespace synth;
         const auto now = client::RechatPrefetch::Clock::now();
@@ -312,6 +661,46 @@ int main() {
             CHECK(speech_client.fetch_tts_status(cache_key, {}, Clock::now() + 1s).status == RequestStatus::complete);
             CHECK(speech_client.fetch_media(media_id, [] { return true; }).failure == TransportFailure::cancelled);
             CHECK(speech_client.fetch_tts_status(cache_key, [] { return true; }).status == RequestStatus::cancelled);
+        }
+        {
+            // The queued-result fetch: exactly-once delivery as the client sees it, and every refusal it must not trust.
+            using Clock = std::chrono::steady_clock;
+            using namespace std::chrono_literals;
+            MessageProbeTransport wire;
+            SynthClient queue_client{wire, SessionOptions{
+                .runtime_session_id = "session:message-queue", .runtime_variant = "flat",
+                .client_version = "test", .runtime_version = "1.11.240",
+                .capabilities = {"dialogue.text", "message.queue"}, .protocol_version = 2}};
+            CHECK(queue_client.message_queue_enabled());
+            CHECK(queue_client.initialize(1, false).status == RequestStatus::complete);
+            const auto deadline = Clock::now() + 2s;
+            for (int pending = 0; pending < 2; ++pending) {
+                const auto waiting = queue_client.fetch_message(7, {}, deadline);
+                CHECK(waiting.status == RequestStatus::complete && waiting.http_status == 409);
+                CHECK(waiting.value && waiting.value->status == "pending" && !waiting.value->payload);
+            }
+            const auto first = queue_client.fetch_message(7, {}, deadline);
+            CHECK(first.status == RequestStatus::complete && first.http_status == 200);
+            CHECK(first.value && first.value->status == "delivered" && first.value->session_id == "session:message-queue");
+            CHECK(first.value && first.value->payload && first.value->payload->status == "failed");
+            const auto taken = queue_client.fetch_message(7, {}, deadline);
+            CHECK(taken.status == RequestStatus::complete && taken.http_status == 409 && taken.value && taken.value->status == "delivered");
+            CHECK(!taken.value->payload); // a repeat never carries the result again
+            const auto gone = queue_client.fetch_message(8, {}, deadline);
+            CHECK(gone.status == RequestStatus::complete && gone.http_status == 404 && gone.value && gone.value->status == "cancelled");
+            CHECK(queue_client.fetch_message(9, {}, deadline).status == RequestStatus::malformed_response);
+            CHECK(queue_client.fetch_message(10, {}, deadline).status == RequestStatus::stale_response);
+            CHECK(queue_client.fetch_message(12, {}, deadline).status == RequestStatus::malformed_response); // 200 must deliver
+            CHECK(queue_client.fetch_message(13, {}, deadline).status == RequestStatus::http_failure);
+            CHECK(queue_client.fetch_message(7, [] { return true; }).status == RequestStatus::cancelled);
+            CHECK(wire.targets.front() == "/api/v1/messages/7");
+            bool refused = false;
+            try { (void)queue_client.fetch_message(0, {}, deadline); } catch (const std::invalid_argument&) { refused = true; }
+            CHECK(refused);
+            // A session that did not offer the capability never uses the queue.
+            SynthClient plain{wire, SessionOptions{.runtime_session_id = "session:plain", .runtime_variant = "flat",
+                .client_version = "test", .runtime_version = "1.11.240", .protocol_version = 2}};
+            CHECK(!plain.message_queue_enabled());
         }
         FakeHttpServer server;
         FakeHttpTransport transport{server};
@@ -618,6 +1007,143 @@ int main() {
             CHECK(scene_client.initialize(2,false).status==RequestStatus::malformed_response);
             CHECK(!scene_client.rechat_scene_ready());
         }
+        for (const auto* lane : {"flat", "vr"}) for (const bool offered : {false, true}) for (const bool supported : {false, true}) {
+            BindingEchoTransport wire;
+            wire.rechat_scene_support = true;  // A complete legacy init still lacks the combat-target ACK.
+            wire.combat_targets_support = supported;
+            SynthClient combat_client{wire, SessionOptions{
+                .runtime_session_id = "session:combat", .runtime_variant = lane, .client_version = "test",
+                .runtime_version = "1.11.240", .capabilities = offered ? std::vector<std::string>{"context.combat_targets"} : std::vector<std::string>{}, .protocol_version = 2}};
+            CHECK(combat_client.initialize(1, false).status == RequestStatus::complete);
+            CHECK(combat_client.combat_targets_ready() == (offered && supported));
+            synth::protocol_native::ActorState observed;
+            observed.actor = actor;
+            observed.alive = true;
+            observed.in_combat = true;
+            observed.combat_target = synth::protocol_native::CombatTargetState{"identified",
+                synth::protocol_native::Identity{"0xFF000123", "Fallout4.esm", "save:one", "Raider"}, "HumanRace"};
+            CHECK(combat_client.publish_context(0, "save:one", player, actor, {actor}, {observed}, std::nullopt, {}, {}, {}).status == RequestStatus::complete);
+            const auto event = synth::json::parse(wire.requests.back().body);
+            const auto& state = synth::protocol_native::required(synth::protocol_native::required(event, "payload"), "actor_states").as_array().front();
+            CHECK((state.find("combat_target") != nullptr) == (offered && supported));
+            CHECK(observed.combat_target.has_value());  // Negotiation trims the wire copy only.
+            wire.combat_targets_support = false;
+            CHECK(combat_client.initialize(2, false).status == RequestStatus::complete);
+            CHECK(!combat_client.combat_targets_ready());
+        }
+        for (const auto fault : {BindingEchoTransport::Fault::request, BindingEchoTransport::Fault::turn,
+                BindingEchoTransport::Fault::generation, BindingEchoTransport::Fault::sequence, BindingEchoTransport::Fault::version,
+                BindingEchoTransport::Fault::variant, BindingEchoTransport::Fault::truncated, BindingEchoTransport::Fault::failed,
+                BindingEchoTransport::Fault::duplicate_id, BindingEchoTransport::Fault::http_error, BindingEchoTransport::Fault::timeout}) {
+            BindingEchoTransport wire;
+            wire.combat_targets_support = true;
+            wire.fault = fault;
+            SynthClient combat_client{wire, SessionOptions{.runtime_session_id = "session:combat-fault", .runtime_variant = "flat",
+                .client_version = "test", .runtime_version = "1.11.240", .capabilities = {"context.combat_targets"}, .protocol_version = 2}};
+            CHECK(combat_client.initialize(1, false).status != RequestStatus::complete);
+            CHECK(!combat_client.combat_targets_ready());
+        }
+        // Incoming contacts require an explicit flat ACK plus every ownership capability.
+        for (int mode=0; mode<8; ++mode) {
+            BindingEchoTransport wire;wire.combat_targets_support=mode!=3;
+            if (mode!=1) wire.combat_contacts_ack=mode==7 ? synth::json::Value{"true"} : synth::json::Value{mode!=2};
+            std::vector<std::string> caps{"context.combat_contacts","context.combat_targets","dialogue.turn_ownership"};
+            if (mode==4) caps.erase(caps.begin());
+            if (mode==5) caps.pop_back();
+            SynthClient contacts_client{wire,SessionOptions{.runtime_session_id="session:contacts",.runtime_variant=mode==6?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",.capabilities=caps,.protocol_version=2}};
+            const auto init=contacts_client.initialize(1,false);
+            CHECK((init.status==RequestStatus::complete)==(mode!=7));
+            CHECK(contacts_client.combat_contacts_ready()==(mode==0));
+            if (mode==7) continue;
+            synth::protocol_native::ActorState observed;
+            observed.actor=actor;observed.alive=true;
+            observed.combat_contacts=std::vector<synth::protocol_native::CombatContactState>{{
+                {"0x002377B6","Fallout4.esm","save:one","Mole Rat"},player,"MoleratRace",350,true,true,"visible"}};
+            CHECK(contacts_client.publish_context(0,"save:one",player,actor,{actor},{observed},std::nullopt,{}, {}, {}).status==RequestStatus::complete);
+            const auto event=synth::json::parse(wire.requests.back().body);
+            const auto& payload=synth::protocol_native::required(event,"payload");
+            const auto& state=synth::protocol_native::required(payload,"actor_states").as_array().front();
+            CHECK((state.find("combat_contacts")!=nullptr)==(mode==0));
+            CHECK(synth::protocol_native::required(payload,"audience").as_array().size()==1);
+            CHECK(observed.combat_contacts->size()==1);
+            wire.combat_contacts_ack=false;
+            CHECK(contacts_client.initialize(2,false).status==RequestStatus::complete);
+            CHECK(!contacts_client.combat_contacts_ready());
+        }
+        // Broader observations require their own explicit ACK; contacts ACK alone cannot enable them.
+        for (int mode=0;mode<9;++mode) {
+            BindingEchoTransport wire;wire.combat_targets_support=mode!=3;wire.combat_contacts_ack=true;
+            if(mode!=1)wire.enemy_awareness_ack=mode==7 ? synth::json::Value{"true"} : synth::json::Value{mode!=2};
+            std::vector<std::string> caps{"context.enemy_awareness","context.combat_targets","dialogue.turn_ownership"};
+            if(mode==4)caps.erase(caps.begin());
+            if(mode==5)caps.pop_back();
+            SynthClient awareness_client{wire,SessionOptions{.runtime_session_id="session:awareness",.runtime_variant=mode==6?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",.capabilities=caps,.protocol_version=static_cast<std::uint32_t>(mode==8?1:2)}};
+            const auto init=awareness_client.initialize(1,false);
+            CHECK((init.status==RequestStatus::complete)==(mode!=7 && mode!=8));
+            CHECK(awareness_client.enemy_awareness_ready()==(mode==0));
+            if(mode==7 || mode==8)continue;
+            synth::protocol_native::ActorState observed;observed.actor=actor;observed.alive=true;
+            observed.enemy_awareness=synth::protocol_native::EnemyAwarenessState{{{{"0x002377B6","Fallout4.esm","save:one","Mole Rat"},"MoleratRace",350,true,false,"visible"}}, {}};
+            CHECK(awareness_client.publish_context(0,"save:one",player,actor,{actor},{observed},std::nullopt,{}, {}, {}).status==RequestStatus::complete);
+            const auto event=synth::json::parse(wire.requests.back().body);
+            const auto& payload=synth::protocol_native::required(event,"payload");
+            const auto& state=synth::protocol_native::required(payload,"actor_states").as_array().front();
+            CHECK((state.find("enemy_awareness")!=nullptr)==(mode==0));
+            CHECK(synth::protocol_native::required(payload,"audience").as_array().size()==1);
+            CHECK(observed.enemy_awareness->current.size()==1);
+            wire.enemy_awareness_ack=false;
+            CHECK(awareness_client.initialize(2,false).status==RequestStatus::complete);
+            CHECK(!awareness_client.enemy_awareness_ready());
+        }
+        const std::vector<std::string> ambient_caps{"dialogue.ambient_npc", "dialogue.turn_ownership",
+            "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity"};
+        for (const auto* lane : {"flat", "vr"}) for (const bool offered : {false, true}) for (const bool supported : {false, true}) {
+            BindingEchoTransport wire; wire.rechat_scene_support = true; wire.ambient_npc_support = supported;
+            auto caps = ambient_caps;
+            if (!offered) caps.erase(caps.begin());
+            SynthClient ambient_client{wire, SessionOptions{.runtime_session_id="session:ambient", .runtime_variant=lane,
+                .client_version="test", .runtime_version="test", .capabilities=caps, .protocol_version=2}};
+            CHECK(ambient_client.initialize(1, false).status == RequestStatus::complete);
+            CHECK(ambient_client.ready()); // Missing optional ambient ACK does not break ordinary dialogue.
+            CHECK(ambient_client.ambient_npc_ready() == (offered && supported));
+            const auto capture = ambient_client.publish_context(0,"save:one",player,actor,{}, {},std::nullopt,{}, {},{});
+            const auto before = wire.requests.size();
+            bool refused{};
+            try { CHECK(ambient_client.trigger("bored",actor,{},std::nullopt,std::nullopt,capture.context_binding).status==RequestStatus::complete); }
+            catch (const std::invalid_argument&) { refused=true; }
+            CHECK(refused == (offered && !supported));
+            CHECK(wire.requests.size() == before + (refused ? 0 : 1));
+            wire.ambient_npc_support = false;
+            CHECK(ambient_client.initialize(2, false).status == RequestStatus::complete);
+            CHECK(!ambient_client.ambient_npc_ready());
+        }
+        for (std::size_t missing=0; missing<ambient_caps.size(); ++missing) {
+            BindingEchoTransport wire; wire.rechat_scene_support=true; wire.ambient_npc_support=true;
+            auto caps=ambient_caps; caps.erase(caps.begin()+static_cast<std::ptrdiff_t>(missing));
+            SynthClient incomplete{wire,SessionOptions{.runtime_session_id="session:ambient-incomplete",.runtime_variant="flat",
+                .client_version="test",.runtime_version="test",.capabilities=caps,.protocol_version=2}};
+            CHECK(incomplete.initialize(1,false).status==RequestStatus::complete);
+            CHECK(!incomplete.ambient_npc_ready());
+        }
+        for (const auto fault : {BindingEchoTransport::Fault::request, BindingEchoTransport::Fault::turn,
+                BindingEchoTransport::Fault::generation, BindingEchoTransport::Fault::sequence, BindingEchoTransport::Fault::version,
+                BindingEchoTransport::Fault::variant, BindingEchoTransport::Fault::truncated, BindingEchoTransport::Fault::failed,
+                BindingEchoTransport::Fault::duplicate_id, BindingEchoTransport::Fault::http_error, BindingEchoTransport::Fault::timeout}) {
+            BindingEchoTransport wire; wire.rechat_scene_support=true; wire.ambient_npc_support=true; wire.fault=fault;
+            SynthClient damaged{wire,SessionOptions{.runtime_session_id="session:ambient-damaged",.runtime_variant="flat",
+                .client_version="test",.runtime_version="test",.capabilities=ambient_caps,.protocol_version=2}};
+            CHECK(damaged.initialize(1,false).status!=RequestStatus::complete);
+            CHECK(!damaged.ambient_npc_ready());
+        }
+        for (const auto ack : {synth::json::Value{false}, synth::json::Value{"true"}}) {
+            BindingEchoTransport wire; wire.rechat_scene_support=true; wire.ambient_npc_ack=ack;
+            SynthClient explicit_ack{wire,SessionOptions{.runtime_session_id="session:ambient-ack",.runtime_variant="flat",
+                .client_version="test",.runtime_version="test",.capabilities=ambient_caps,.protocol_version=2}};
+            CHECK((explicit_ack.initialize(1,false).status==RequestStatus::complete)==ack.is_bool());
+            CHECK(!explicit_ack.ambient_npc_ready());
+        }
         CHECK(bound_client.send_action_result("action:one", "idem:one", "succeeded", "done", {}, first.context_binding).status == RequestStatus::complete);
         {
             BindingEchoTransport observed_transport;
@@ -704,6 +1230,49 @@ int main() {
         bound_transport.diary_ack = "diary_queued";
         CHECK(bound_client.send_audio({"media/" + hash, "audio/wav", hash, 44}, {}, first.context_binding).status == RequestStatus::complete);
         CHECK(synth::protocol_native::text(synth::json::parse(bound_transport.requests.back().body), "turn_id") == first.turn_id);
+        // A successful STT response with no recognized words completes without dialogue/actions or retries.
+        bound_transport.audio_ack = "speech_not_recognized";
+        for (const auto chunk_size : {std::size_t{0}, std::size_t{1}, std::size_t{17}}) {
+            bound_transport.chunk_size = chunk_size;
+            callbacks = 0;
+            std::size_t notices{};
+            const auto requests_before = bound_transport.requests.size();
+            const auto unrecognized = bound_client.send_audio({"media/" + hash, "audio/wav", hash, 44},
+                [&](const auto& line) {
+                    CHECK(bound_transport.response_returned);
+                    CHECK(!std::holds_alternative<synth::protocol_native::Dialogue>(line.payload));
+                    CHECK(!std::holds_alternative<synth::protocol_native::Action>(line.payload));
+                    if (const auto* status = std::get_if<synth::protocol_native::Status>(&line.payload)) {
+                        CHECK(status->code == "speech_not_recognized");
+                        ++notices;
+                    }
+                    ++callbacks;
+                }, streaming_binding);
+            CHECK(unrecognized.status == RequestStatus::complete);
+            CHECK(unrecognized.detail.empty());
+            CHECK(unrecognized.lines.size() == 3 && callbacks == 3 && notices == 1);
+            CHECK(std::holds_alternative<synth::protocol_native::Start>(unrecognized.lines.front().payload));
+            CHECK(std::get<synth::protocol_native::End>(unrecognized.lines.back().payload).status == "complete");
+            CHECK(bound_transport.requests.size() == requests_before + 1);
+        }
+        // The same status cannot convert a failed response into success or deliver its notice early.
+        bound_transport.fault = BindingEchoTransport::Fault::failed;
+        callbacks = 0;
+        const auto failed_audio = bound_client.send_audio({"media/" + hash, "audio/wav", hash, 44}, receive, streaming_binding);
+        CHECK(failed_audio.status == RequestStatus::server_failure);
+        CHECK(failed_audio.detail == "server response error");
+        CHECK(callbacks == 0);
+        bound_transport.fault = BindingEchoTransport::Fault::none;
+        synth::core::CancellationSource empty_speech_owner{synth::core::RuntimeGeneration::initial()};
+        auto empty_speech_binding = streaming_binding;
+        empty_speech_binding.cancellation = empty_speech_owner.token();
+        bound_transport.before_reply = [&] { empty_speech_owner.cancel(); };
+        CHECK(bound_client.send_audio({"media/" + hash, "audio/wav", hash, 44}, receive,
+            empty_speech_binding).status == RequestStatus::cancelled);
+        CHECK(callbacks == 0);
+        bound_transport.before_reply = {};
+        bound_transport.audio_ack.clear();
+        bound_transport.chunk_size = 0;
         const auto before_unbound = bound_transport.requests.size();
         rejected = false;
         try { (void)bound_client.send_text("unbound"); } catch (const std::invalid_argument&) { rejected = true; }
@@ -1152,6 +1721,134 @@ int main() {
             CHECK(player_client.initialize(2,false).status==RequestStatus::malformed_response);
             CHECK(!player_client.player_events_ready());
         }
+        // Companion remarks need the server flag, both reaction capabilities and the opt-in capability.
+        // Participant evidence is sent only after that ACK; re-init clears it.
+        for (int mode=0; mode<4; ++mode) {
+            BindingEchoTransport companion_transport;companion_transport.player_support=true;
+            companion_transport.player_reaction_support=true;companion_transport.companion_support=mode!=1;
+            SessionOptions options{.runtime_session_id="session:companion",.runtime_variant=mode==3?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",.capabilities={"context.player_events","dialogue.player_reactions",
+                    "dialogue.companion_combat_comments"},.protocol_version=2};
+            if (mode==2) options.capabilities.pop_back();
+            SynthClient companion_client{companion_transport,options};
+            CHECK(companion_client.initialize(1,false).status==RequestStatus::complete);
+            CHECK(companion_client.companion_comments_ready()==(mode==0));
+            const synth::protocol_native::Identity owner{"0x00000014","Fallout4.esm","save:one","Player"};
+            const synth::protocol_native::Identity companion{"0x0001A4D7","Fallout4.esm","save:one","Preston"};
+            const auto attempt=[&](const ContextBinding& binding) {
+                return companion_client.trigger("companion_combat_comment",companion,{},std::nullopt,std::nullopt,binding,
+                    std::nullopt,std::nullopt,7);
+            };
+            if (mode==3) {
+                bool refused=false;try{(void)attempt({});}catch(const std::invalid_argument&){refused=true;}
+                CHECK(refused && !companion_client.player_reactions_ready());continue;
+            }
+            const auto now=synth::core::SnapshotClock::now();
+            synth::core::PlayerEventSample before{synth::core::RuntimeGeneration::initial(),synth::core::RuntimeVariant::flat,
+                0x14,"Fallout4.esm","save:one",now,100,10,true};
+            auto after=before;after.observed_at+=std::chrono::seconds{1};after.game_time_ticks=101;after.in_combat=false;
+            synth::protocol_native::NativePlayerEvent ended{{7,synth::core::PlayerEventKind::combat_end,before,after,
+                {{0x1A4D7,"Fallout4.esm","save:one",100,now}}},200};
+            const auto publish=[&] {
+                return companion_client.publish_context(0,"save:one",owner,companion,{companion},{},std::nullopt,
+                    {},{},{},{},{},std::nullopt,{},{},{},{},std::nullopt,ended);
+            };
+            const auto published=publish();
+            CHECK(published.status==RequestStatus::complete);
+            const auto evidence=synth::protocol_native::required(synth::protocol_native::required(
+                synth::json::parse(companion_transport.requests.back().body),"payload"),"player_event");
+            CHECK(static_cast<bool>(evidence.find("participants"))==(mode==0));
+            if (mode!=0) {
+                bool refused=false;try{(void)attempt(published.context_binding);}catch(const std::invalid_argument&){refused=true;}
+                CHECK(refused);continue;
+            }
+            const auto& participant=synth::protocol_native::required(evidence,"participants").as_array().at(0);
+            CHECK(synth::protocol_native::text(participant,"form_id")=="0x0001A4D7" &&
+                  synth::protocol_native::integer(participant,"observed_game_time_ticks")==100);
+            CHECK(attempt(published.context_binding).status==RequestStatus::complete);
+            const auto payload=synth::protocol_native::required(synth::json::parse(companion_transport.requests.back().body),"payload");
+            CHECK(payload.as_object().size()==3 && synth::protocol_native::text(payload,"kind")=="companion_combat_comment" &&
+                  synth::protocol_native::text(payload,"event_id")=="player:7");
+            for (auto invalid : {std::uint32_t{0},std::uint32_t{0x14}}) { // Unknown or player identity is never evidence.
+                ended.transition.participants[0].form_id=invalid;
+                bool refused=false;try{(void)publish();}catch(const std::invalid_argument&){refused=true;}CHECK(refused);
+            }
+            ended.transition.participants[0].form_id=0x1A4D7;ended.transition.participants[0].game_time_ticks=102;
+            bool late=false;try{(void)publish();}catch(const std::invalid_argument&){late=true;}CHECK(late); // After the end.
+            companion_transport.fault=BindingEchoTransport::Fault::truncated;
+            CHECK(companion_client.initialize(2,false).status==RequestStatus::malformed_response && !companion_client.companion_comments_ready());
+        }
+        for(int mode=0;mode<4;++mode) {
+            // Ancestry reaches only a flat server that acknowledged it; others keep the runtime location_ref.
+            BindingEchoTransport wire;wire.location_ancestry_support=mode!=1;
+            SessionOptions options{.runtime_session_id="session:location",.runtime_variant=mode==3?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",.capabilities={"context.location_identity","context.location_ancestry"},
+                .protocol_version=2};
+            if(mode==2)options.capabilities.pop_back();
+            SynthClient location_client{wire,options};
+            CHECK(location_client.initialize(1,false).status==RequestStatus::complete);
+            CHECK(location_client.location_ancestry_ready()==(mode==0));
+            const synth::protocol_native::WorldState world{"Basement","BasementCell","","",true,42,std::nullopt,
+                synth::core::LocationIdentity{0x21000801,"Interiors.esp"},synth::core::LocationAncestry{
+                    {{"Interiors.esp",0x000801,"Basement"},{"Fallout4.esm",0x0001F2A3,"Diamond City"}},synth::core::LocationAncestryEnd::root}};
+            CHECK(location_client.publish_context(0,"save:one",{"0x00000014","Fallout4.esm","save:one","Player"},
+                {},{},{},world,{},{},{}).status==RequestStatus::complete);
+            const auto& body=wire.requests.back().body;
+            CHECK((body.find("\"location_ancestry\"")!=std::string::npos)==(mode==0));
+            CHECK((body.find("\"location_ref\"")!=std::string::npos)==(mode!=3));
+        }
+        for(int mode=0;mode<4;++mode) {
+            // The catalog is sent only by a flat session whose init listed it and whose server acknowledged it.
+            BindingEchoTransport wire;wire.location_catalog_support=mode!=1;
+            SessionOptions options{.runtime_session_id="session:catalog",.runtime_variant=mode==3?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",.capabilities={"world.location_catalog"},.protocol_version=2};
+            if(mode==2)options.capabilities.clear();
+            SynthClient catalog_client{wire,options};
+            CHECK(catalog_client.initialize(1,false).status==RequestStatus::complete);
+            CHECK(catalog_client.location_catalog_ready()==(mode==0));
+            synth::core::CatalogLocation place;place.ref={"Fallout4.esm",0x395C};place.name="Dugout Inn";
+            place.markers.push_back({synth::core::CatalogMarkerType::location_center,{"Fallout4.esm",0x0A1B10},std::nullopt,true,std::nullopt,{0.0,128.0,64.0},false});
+            const synth::protocol_native::LocationCatalogRequest request{synth::protocol_native::LocationCatalogMode::upsert,"save:one","",0,false,{place}};
+            if(catalog_client.location_catalog_ready()) {
+                const auto sent=catalog_client.send_location_catalog(request);
+                CHECK(sent.status==RequestStatus::complete);
+                const auto answer=synth::client::location_catalog_answer(sent);
+                CHECK(answer.accepted && answer.received==1 && answer.valid==1 && answer.refused==0 && answer.stored);
+                wire.location_catalog_stores=false; // A storage-less server answers accepted but not stored.
+                const auto unstored=synth::client::location_catalog_answer(catalog_client.send_location_catalog(request));
+                CHECK(unstored.accepted && !unstored.stored);
+                CHECK(wire.requests.back().body.find("\"context_sequence\":0")!=std::string::npos);
+            } else {
+                bool refused=false;try{(void)catalog_client.send_location_catalog(request);}catch(const std::invalid_argument&){refused=true;}
+                CHECK(refused);
+            }
+        }
+        for(int mode=0;mode<4;++mode) {
+            BindingEchoTransport wire;wire.player_support=true;wire.social_support=mode!=1;
+            SessionOptions options{.runtime_session_id="session:social-ack",.runtime_variant=mode==2?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",.capabilities={"context.player_events","social.tasks.v1",
+                    "context.saved_anchor","context.location_identity"},.protocol_version=2};
+            if(mode==3)options.capabilities.pop_back();
+            SynthClient social_client{wire,options};
+            CHECK(social_client.initialize(1,false).status==RequestStatus::complete);
+            CHECK(social_client.social_tasks_ready()==(mode==0));
+            wire.social_offer=synth::runtime::SocialTaskDescriptor{"social:0123456789abcdef0123456789abcdef",1,
+                {0x15,"Fallout4.esm","save:one"},{0x16,"Fallout4.esm","save:one"},"the water pump","now","","ready",{},{},"Codsworth","Jun"};
+            const auto published=social_client.publish_context(0,"save:one",{"0x00000014","Fallout4.esm","save:one","Player"},
+                {},{},{},{},{},{},{ });
+            CHECK(published.status==(mode==0?RequestStatus::complete:RequestStatus::malformed_response));
+            if(mode==0) {
+                const auto now=synth::core::SnapshotClock::now();
+                synth::core::PlayerEventSample before{synth::core::RuntimeGeneration::initial(),synth::core::RuntimeVariant::flat,
+                    0x14,"Fallout4.esm","save:one",now,100,10,true};
+                auto after=before;after.observed_at+=std::chrono::seconds{1};after.game_time_ticks=101;after.level=11;
+                const synth::protocol_native::NativePlayerEvent observed{{1,synth::core::PlayerEventKind::level_up,before,after},200};
+                const auto with_event=[&] {return social_client.publish_context(0,"save:one",{"0x00000014","Fallout4.esm","save:one","Player"},
+                    {},{},{},{},{},{},{},{},{},{},{},{},{},{},std::nullopt,observed);};
+                CHECK(with_event().status==RequestStatus::complete); // ACK plus authoritative offer, not fixed three lines.
+                wire.player_ack="wrong_ack";CHECK(with_event().status==RequestStatus::malformed_response);
+            }
+        }
         for (int mode=0;mode<7;++mode) {
             BindingEchoTransport wire;wire.actor_support=mode!=0;
             SessionOptions options{.runtime_session_id="session:actor-event",.runtime_variant=mode==3?"vr":"flat",
@@ -1321,7 +2018,7 @@ int main() {
                 .client_version="test",.runtime_version="1.11.240",
                 .capabilities={"action.consume_inventory","action.consume","action.inventory_observation","dialogue.turn_ownership",
                     "context.inventory_512","context.actor_events","context.quest_events"},.protocol_version=2};
-            if(mode>=3 && mode<=6) options.capabilities.erase(options.capabilities.begin()+mode-3);
+            if(mode>=3 && mode<=6) options.capabilities.erase(options.capabilities.begin()+(mode-3));
             if(mode==8) options.protocol_version=1;
             if(mode==9) wire.fault=BindingEchoTransport::Fault::truncated;
             if(mode==10) wire.fault=BindingEchoTransport::Fault::sequence;
@@ -1359,7 +2056,7 @@ int main() {
                 .client_version="test",.runtime_version="1.11.240",
                 .capabilities={"action.transfer_inventory","action.give_item_to","action.inventory_observation","dialogue.turn_ownership",
                     "context.inventory_512","context.actor_events","context.quest_events"},.protocol_version=2};
-            if(mode>=3 && mode<=6) options.capabilities.erase(options.capabilities.begin()+mode-3);
+            if(mode>=3 && mode<=6) options.capabilities.erase(options.capabilities.begin()+(mode-3));
             if(mode==8) options.protocol_version=1;
             if(mode==9) wire.fault=BindingEchoTransport::Fault::truncated;
             if(mode==10) wire.fault=BindingEchoTransport::Fault::sequence;
@@ -1420,7 +2117,7 @@ int main() {
                 .client_version="test",.runtime_version="1.11.240",
                 .capabilities={"action.caps_inventory","action.give_caps_to","action.transfer_inventory","action.give_item_to",
                     "action.inventory_observation","dialogue.turn_ownership"},.protocol_version=mode==12?1ULL:2ULL};
-            if(mode>=5 && mode<=10) options.capabilities.erase(options.capabilities.begin()+mode-5);
+            if(mode>=5 && mode<=10) options.capabilities.erase(options.capabilities.begin()+(mode-5));
             if(mode>=13 && mode<=19) wire.fault=std::array{BindingEchoTransport::Fault::truncated,BindingEchoTransport::Fault::sequence,
                 BindingEchoTransport::Fault::timeout,BindingEchoTransport::Fault::failed,BindingEchoTransport::Fault::http_error,
                 BindingEchoTransport::Fault::version,BindingEchoTransport::Fault::duplicate_id}[mode-13];
@@ -1467,7 +2164,7 @@ int main() {
                 .capabilities={"action.player_caps_inventory","action.take_caps_from_player","action.caps_inventory","action.give_caps_to",
                     "action.transfer_inventory","action.give_item_to","action.inventory_observation","dialogue.turn_ownership"},
                 .protocol_version=mode==15?1ULL:2ULL};
-            if(mode>=6 && mode<=13) options.capabilities.erase(options.capabilities.begin()+mode-6);
+            if(mode>=6 && mode<=13) options.capabilities.erase(options.capabilities.begin()+(mode-6));
             if(mode>=16 && mode<=22) wire.fault=std::array{BindingEchoTransport::Fault::truncated,BindingEchoTransport::Fault::sequence,
                 BindingEchoTransport::Fault::timeout,BindingEchoTransport::Fault::failed,BindingEchoTransport::Fault::http_error,
                 BindingEchoTransport::Fault::version,BindingEchoTransport::Fault::duplicate_id}[mode-16];
@@ -1511,6 +2208,481 @@ int main() {
             CHECK(candidate.initialize(3,false).status!=RequestStatus::complete && !candidate.player_caps_ready());
             wire.fault=BindingEchoTransport::Fault::none;
             CHECK(candidate.initialize(4,false).status==RequestStatus::complete && candidate.player_caps_ready());
+        }
+        // Player payments cannot borrow NPC-giving-caps readiness, including after a save-generation change.
+        for (int mode=0;mode<28;++mode) {
+            BindingEchoTransport wire;wire.player_item_support=mode==0 || mode>=6;
+            wire.caps_support=mode==1;wire.transfer_support=mode==2;
+            wire.consumption_support=mode==3;wire.action_inventory_support=mode==4;
+            SessionOptions options{.runtime_session_id="player-items:ready",.runtime_variant=mode==14?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",
+                .capabilities={"action.player_item_inventory","action.take_item_from_player","action.caps_inventory","action.give_caps_to",
+                    "action.transfer_inventory","action.give_item_to","action.inventory_observation","dialogue.turn_ownership"},
+                .protocol_version=mode==15?1ULL:2ULL};
+            if(mode>=6 && mode<=11) options.capabilities.erase(options.capabilities.begin()+(mode<=7 ? mode-6 : mode-4));
+            if(mode>=16 && mode<=22) wire.fault=std::array{BindingEchoTransport::Fault::truncated,BindingEchoTransport::Fault::sequence,
+                BindingEchoTransport::Fault::timeout,BindingEchoTransport::Fault::failed,BindingEchoTransport::Fault::http_error,
+                BindingEchoTransport::Fault::version,BindingEchoTransport::Fault::duplicate_id}[mode-16];
+            if(mode==23) for(const auto* cap:{"action.consume","action.consume_inventory","context.inventory_512","context.actor_events"})
+                options.capabilities.emplace_back(cap);
+            if(mode>=24) wire.fault=std::array{BindingEchoTransport::Fault::request,BindingEchoTransport::Fault::turn,
+                BindingEchoTransport::Fault::generation,BindingEchoTransport::Fault::variant}[mode-24];
+            SynthClient candidate{wire,options};CHECK(!candidate.player_item_ready());
+            const auto payment_initialized=candidate.initialize(1,false);const bool ready=mode==0 || mode==12 || mode==13 || mode==23;
+            CHECK(candidate.player_item_ready()==ready);
+            CHECK(candidate.caps_ready()==(ready || mode==1));
+            CHECK(candidate.transfer_ready()==(ready || mode==1 || mode==2));
+            CHECK(candidate.consumption_ready()==(mode==23));
+            if(mode==23) CHECK(candidate.extended_inventory_ready() && candidate.actor_events_ready());
+            if(payment_initialized.status!=RequestStatus::complete) continue;
+            const auto scene=candidate.publish_context(0,"save:one",player,actor,{}, {},std::nullopt,{}, {},{});
+            const synth::protocol_native::ActionTransferObservation observed{{player,{},"unavailable"},{actor,{},"complete"}};
+            const auto before=wire.requests.size();bool refused=false;
+            try{(void)candidate.send_action_result("payment:action","payment:key","failed","unknown",{},scene.context_binding,std::nullopt,observed,false,false,true);}
+            catch(const std::invalid_argument&){refused=true;}
+            CHECK(refused==!ready);CHECK(wire.requests.size()==before+(ready?1:0));
+            if(!ready)continue;
+            const auto payment_result=synth::protocol_native::required(synth::protocol_native::required(synth::json::parse(wire.requests.back().body),"payload"),"result");
+            CHECK(synth::protocol_native::text(payment_result,"schema")=="synth.action.transfer-result.v2");
+            const auto donor=synth::protocol_native::required(synth::protocol_native::required(payment_result,"inventory"),"actor");
+            const auto receiver=synth::protocol_native::required(synth::protocol_native::required(payment_result,"recipient_inventory"),"actor");
+            CHECK(synth::protocol_native::text(donor,"form_id")==player.form_id);
+            CHECK(synth::protocol_native::text(receiver,"form_id")==actor.form_id);
+            for(bool missing_pair:{false,true}) {
+                bool missing=false;const auto sent=wire.requests.size();
+                try{(void)candidate.send_action_result("payment:missing","payment:missing-key","failed","missing evidence",{},scene.context_binding,
+                    std::nullopt,std::nullopt,false,false,true);}
+                catch(const std::invalid_argument&){missing=true;}
+                CHECK(missing && wire.requests.size()==sent);
+            }
+            CHECK(candidate.hard_halt().status==RequestStatus::complete && !candidate.player_item_ready());
+            wire.player_item_support=false;wire.caps_support=true;
+            wire.before_reply=[&]{CHECK(!candidate.player_item_ready() && !candidate.caps_ready());};
+            CHECK(candidate.initialize(2,false).status==RequestStatus::complete && !candidate.player_item_ready() && candidate.caps_ready());
+            wire.before_reply={};wire.player_item_support=true;wire.fault=BindingEchoTransport::Fault::failed;
+            CHECK(candidate.initialize(3,false).status!=RequestStatus::complete && !candidate.player_item_ready());
+            wire.fault=BindingEchoTransport::Fault::none;
+            CHECK(candidate.initialize(4,false).status==RequestStatus::complete && candidate.player_item_ready());
+        }
+        // A gift inventory menu needs its own ACK; the ordinary item transfer ACK grants no menu authority.
+        for (int mode=0;mode<28;++mode) {
+            BindingEchoTransport wire;wire.gift_menu_support=mode==0 || mode>=6;
+            wire.caps_support=mode==1;wire.transfer_support=mode==2;
+            wire.consumption_support=mode==3;wire.action_inventory_support=mode==4;
+            SessionOptions options{.runtime_session_id="gift-menu:ready",.runtime_variant=mode==14?"vr":"flat",
+                .client_version="test",.runtime_version="1.11.240",
+                .capabilities={"action.gift_menu_inventory","action.open_inventory","action.caps_inventory","action.give_caps_to",
+                    "action.transfer_inventory","action.give_item_to","action.inventory_observation","dialogue.turn_ownership"},
+                .protocol_version=mode==15?1ULL:2ULL};
+            if(mode>=6 && mode<=11) options.capabilities.erase(options.capabilities.begin()+(mode<=7 ? mode-6 : mode-4));
+            if(mode>=16 && mode<=22) wire.fault=std::array{BindingEchoTransport::Fault::truncated,BindingEchoTransport::Fault::sequence,
+                BindingEchoTransport::Fault::timeout,BindingEchoTransport::Fault::failed,BindingEchoTransport::Fault::http_error,
+                BindingEchoTransport::Fault::version,BindingEchoTransport::Fault::duplicate_id}[mode-16];
+            if(mode==23) for(const auto* cap:{"action.consume","action.consume_inventory","context.inventory_512","context.actor_events"})
+                options.capabilities.emplace_back(cap);
+            if(mode>=24) wire.fault=std::array{BindingEchoTransport::Fault::request,BindingEchoTransport::Fault::turn,
+                BindingEchoTransport::Fault::generation,BindingEchoTransport::Fault::variant}[mode-24];
+            SynthClient candidate{wire,options};CHECK(!candidate.gift_menu_ready());
+            const auto payment_initialized=candidate.initialize(1,false);const bool ready=mode==0 || mode==12 || mode==13 || mode==23;
+            CHECK(candidate.gift_menu_ready()==ready);
+            CHECK(candidate.caps_ready()==(ready || mode==1));
+            CHECK(candidate.transfer_ready()==(ready || mode==1 || mode==2));
+            CHECK(candidate.consumption_ready()==(mode==23));
+            if(mode==23) CHECK(candidate.extended_inventory_ready() && candidate.actor_events_ready());
+            if(payment_initialized.status!=RequestStatus::complete) continue;
+            const auto scene=candidate.publish_context(0,"save:one",player,actor,{}, {},std::nullopt,{}, {},{});
+            const synth::protocol_native::ActionTransferObservation observed{{player,{},"unavailable"},{actor,{},"complete"}};
+            const auto before=wire.requests.size();bool refused=false;
+            try{(void)candidate.send_action_result("payment:action","payment:key","failed","unknown",{},scene.context_binding,std::nullopt,observed,false,false,false,true);}
+            catch(const std::invalid_argument&){refused=true;}
+            CHECK(refused==!ready);CHECK(wire.requests.size()==before+(ready?1:0));
+            if(!ready)continue;
+            const auto payment_result=synth::protocol_native::required(synth::protocol_native::required(synth::json::parse(wire.requests.back().body),"payload"),"result");
+            CHECK(synth::protocol_native::text(payment_result,"schema")=="synth.action.transfer-result.v2");
+            const auto donor=synth::protocol_native::required(synth::protocol_native::required(payment_result,"inventory"),"actor");
+            const auto receiver=synth::protocol_native::required(synth::protocol_native::required(payment_result,"recipient_inventory"),"actor");
+            CHECK(synth::protocol_native::text(donor,"form_id")==player.form_id);
+            CHECK(synth::protocol_native::text(receiver,"form_id")==actor.form_id);
+            for(bool missing_pair:{false,true}) {
+                bool missing=false;const auto sent=wire.requests.size();
+                try{(void)candidate.send_action_result("payment:missing","payment:missing-key","failed","missing evidence",{},scene.context_binding,
+                    std::nullopt,std::nullopt,false,false,false,true);}
+                catch(const std::invalid_argument&){missing=true;}
+                CHECK(missing && wire.requests.size()==sent);
+            }
+            CHECK(candidate.hard_halt().status==RequestStatus::complete && !candidate.gift_menu_ready());
+            wire.gift_menu_support=false;wire.caps_support=true;
+            wire.before_reply=[&]{CHECK(!candidate.gift_menu_ready() && !candidate.caps_ready());};
+            CHECK(candidate.initialize(2,false).status==RequestStatus::complete && !candidate.gift_menu_ready() && candidate.caps_ready());
+            wire.before_reply={};wire.gift_menu_support=true;wire.fault=BindingEchoTransport::Fault::failed;
+            CHECK(candidate.initialize(3,false).status!=RequestStatus::complete && !candidate.gift_menu_ready());
+            wire.fault=BindingEchoTransport::Fault::none;
+            CHECK(candidate.initialize(4,false).status==RequestStatus::complete && candidate.gift_menu_ready());
+        }
+        // Everyone audience: one acknowledged ServerControl state, the real client encoder and, on Windows, the real
+        // PlayerDialogue admission path for flat and VR scenes.
+        {
+            using namespace synth;
+            using protocol_native::AudienceIntent;
+            using namespace std::chrono_literals;
+            const auto audience = [](const char* intent, std::uint64_t epoch) {
+                return json::Value{protocol_native::object({{"intent", intent}, {"reset_epoch", epoch}})};
+            };
+            const auto options = [](std::string id) {
+                return client::SessionOptions{.runtime_session_id = std::move(id), .runtime_variant = "flat",
+                    .client_version = "test", .runtime_version = "1.10.163",
+                    .capabilities = {"control.menu", "dialogue.everyone", "dialogue.text", "dialogue.audio"}, .protocol_version = 2};
+            };
+            const config::Config configuration;
+            std::atomic_bool terminal{};
+            core::CancellationSource session{core::RuntimeGeneration::initial()};
+            const protocol_native::Identity player{"0x00000014", "Fallout4.esm", "save-e", "Player"};
+            const auto payload_of = [](const client::HttpRequest& request) {
+                return protocol_native::required(json::parse(request.body), "payload");
+            };
+            // Old peer: no structured init acknowledgement, so Everyone is refused visibly and never encoded.
+            {
+                BindingEchoTransport wire;
+                client::SynthClient old_peer{wire, options("everyone-old-peer")};
+                CHECK(old_peer.initialize(1, false).status == RequestStatus::complete && !old_peer.everyone_ready());
+                tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 4, 1, 3}}, 1};
+                client::ServerControl control{{configuration, old_peer, lanes, terminal, session.token()}};
+                const auto sent = wire.requests.size();
+                CHECK(control.audience_refusal("everyone") == "This server does not support the Everyone audience");
+                CHECK(control.dialogue_selection().audience == AudienceIntent::normal);
+                // The refused choice keeps new input refused, not directed; Normal is an explicit local escape.
+                CHECK(!control.request("audience", "everyone") && wire.requests.size() == sent);
+                CHECK(control.dialogue_selection().audience == AudienceIntent::everyone_unconfirmed);
+                const auto scene = old_peer.publish_context(0, "save-e", player, std::nullopt, {}, {}, std::nullopt, {}, {}, {});
+                bool refused{};
+                try { (void)old_peer.send_text("hi", {}, scene.context_binding, {"STANDARD", 1, AudienceIntent::everyone, 0}); }
+                catch (const std::invalid_argument&) { refused = true; }
+                CHECK(refused && wire.requests.size() == sent + 1);
+                CHECK(control.request("status", ""));
+                for (int attempt = 0; attempt < 500 && control.state().pending; ++attempt) std::this_thread::sleep_for(10ms);
+                CHECK(control.state().status == "Server settings confirmed" &&
+                      control.dialogue_selection().audience == AudienceIntent::everyone_unconfirmed);
+                const auto refreshed = wire.requests.size();
+                CHECK(!control.audience_refusal("normal") && control.request("audience", "normal") && wire.requests.size() == refreshed);
+                CHECK(control.state().status == "Audience set to Normal" && control.dialogue_selection().audience == AudienceIntent::normal);
+                lanes.shutdown();
+            }
+            BindingEchoTransport wire;
+            wire.everyone_ack = audience("normal", 0);
+            wire.control_audience = audience("normal", 0);
+            client::SynthClient synth_client{wire, options("everyone-client")};
+            CHECK(synth_client.initialize(1, false).status == RequestStatus::complete && synth_client.everyone_ready());
+            tasks::TaskLanes lanes{{tasks::LaneConfig{"network", 4, 1, 3}}, 1};
+            client::ServerControl control{{configuration, synth_client, lanes, terminal, session.token()}};
+            const auto settle = [&] {
+                for (int attempt = 0; attempt < 500 && control.state().pending; ++attempt) std::this_thread::sleep_for(10ms);
+                CHECK(!control.state().pending);
+            };
+            CHECK(control.request("status", "")); settle();
+            CHECK(control.state().status == "Server settings confirmed" && !control.state().everyone);
+            // Delayed acknowledgement: Everyone stays unconfirmed (refused, not Normal) until the matching reply.
+            std::promise<void> release;
+            const auto released = release.get_future().share();
+            wire.control_audience = audience("everyone", 3);
+            wire.before_reply = [released] { released.wait(); };
+            CHECK(control.request("audience", "everyone"));
+            CHECK(control.state().pending && control.dialogue_selection().audience == AudienceIntent::everyone_unconfirmed);
+            release.set_value(); settle(); wire.before_reply = {};
+            const auto request = payload_of(wire.requests.back());
+            CHECK(protocol_native::text(request, "setting") == "audience" && protocol_native::text(request, "value") == "everyone");
+            auto selection = control.dialogue_selection();
+            CHECK(control.state().status == "Server settings confirmed" && control.state().everyone);
+            CHECK(selection.audience == AudienceIntent::everyone && selection.audience_reset_epoch == 3 && selection.mode == "STANDARD");
+            // External and untargeted callers read State::selection, which never carries the audience.
+            CHECK(control.state().selection.audience == AudienceIntent::normal);
+            // Typed and voice share one encoder rule: Everyone adds its paired fields; Normal bytes stay unchanged.
+            const auto scene = synth_client.publish_context(0, "save-e", player, std::nullopt, {}, {}, std::nullopt, {}, {}, {});
+            CHECK(synth_client.send_text("hello all", {}, scene.context_binding, selection).status == RequestStatus::complete);
+            const auto everyone_text = payload_of(wire.requests.back());
+            CHECK(protocol_native::text(everyone_text, "audience_intent") == "everyone" &&
+                  protocol_native::integer(everyone_text, "audience_reset_epoch") == 3);
+            protocol_native::closed_object(protocol_native::required(everyone_text, "control"), {"mode", "model_slot"});
+            CHECK(synth_client.send_audio({"media/" + std::string(64, 'a'), "audio/wav", std::string(64, 'a'), 4}, {},
+                scene.context_binding, selection).status == RequestStatus::complete);
+            CHECK(protocol_native::integer(payload_of(wire.requests.back()), "audience_reset_epoch") == 3);
+            CHECK(synth_client.send_text("hello one", {}, scene.context_binding, {"STANDARD", 1}).status == RequestStatus::complete);
+            const auto normal_text = payload_of(wire.requests.back());
+            CHECK(!normal_text.find("audience_intent") && !normal_text.find("audience_reset_epoch"));
+#if defined(_WIN32)
+            {
+                tasks::TaskLanes control_lane{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
+                std::vector<std::string> notices;
+                client::PlayerDialogue dialogue{configuration, synth_client, control_lane, session.token(),
+                    std::make_shared<diagnostics::ConversationTrace>(), [&](std::string message) { notices.push_back(std::move(message)); }};
+                const client::PlayerDialogue::Controls controls = [&] { return control.dialogue_selection(); };
+                const auto npc = [](std::uint32_t id, core::Vec3 at, bool hostile = false) {
+                    return core::ActorSnapshot{id, "NPC", at, "Fallout4.esm", "save-e", true, false, false, hostile, false, 1,
+                        "HumanRace", "male", "Voice", false, 100, 100, {}, std::nullopt, {}, "unavailable", "alive", "normal",
+                        false, 0, false, false, false, {}, id, "Fallout4.esm", "unavailable", "unavailable", true, true, true};
+                };
+                const auto pose = [](core::Vec3 at) {
+                    return core::WorldPose{at, core::UnitVector3::from({1, 0, 0}), core::UnitVector3::from({0, 0, 1})};
+                };
+                const auto scene_of = [&](std::vector<core::ActorSnapshot> actors, std::optional<core::ActorSnapshot> picked,
+                                          core::RuntimeVariant lane = core::RuntimeVariant::flat,
+                                          std::optional<core::TimedPose> hmd = std::nullopt) {
+                    const core::RuntimeSnapshot built{core::Game::fallout4, lane, core::RuntimeGeneration::initial(), 4,
+                        core::SnapshotClock::now(), pose({}), std::move(hmd), {}, {},
+                        core::ActorSnapshot{0x14, "Player", {}, "Fallout4.esm", "save-e"}, std::move(actors)};
+                    return picked ? built.with_picked_actor(picked) : built;
+                };
+                const auto distant = npc(0xA1, {1200, 0, 0}), nearest = npc(0xA2, {400, 0, 0});
+                const auto beyond = npc(0xA3, {1800, 0, 0}), hostile = npc(0xA4, {100, 0, 0}, true);
+                const auto form = [](const std::optional<context::TargetContext>& target) {
+                    return target ? target->identity().form().form_id() : 0U;
+                };
+                const auto prompt = [](const std::optional<integration::PromptTarget>& target) { return target ? target->form_id : 0U; };
+                // Normal keeps the existing crosshair choice; Everyone ignores the crosshair and every later crosshair
+                // move: nearest eligible hearer, hostile and out-of-range actors excluded.
+                const protocol_native::ControlSelection normal{"STANDARD", 1};
+                CHECK(prompt(dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(
+                    scene_of({distant, nearest}, distant)), [normal] { return normal; })) == 0xA1);
+                for (const auto& pointed : {distant, nearest, beyond, hostile})
+                    CHECK(prompt(dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(
+                        scene_of({distant, nearest, beyond, hostile}, pointed)), controls)) == 0xA2);
+                // Typed Send freezes Everyone at submission, not from the paused draft's crosshair actor.
+                const auto draft = integration::PromptTarget{session.token(), 0xA1, 0xA1, "Fallout4.esm", "Fallout4.esm",
+                    "save-e", "NPC", true, "STANDARD", 1, false};
+                const auto typed = dialogue.admit_text(scene_of({distant, nearest}, distant), "hello all", &draft, false, controls);
+                CHECK(typed && form(typed->target) == 0xA2 && typed->controls.audience == AudienceIntent::everyone &&
+                      typed->controls.audience_reset_epoch == 3);
+                // Voice freezes intent, epoch and anchor at speech admission; later crosshair and control changes do not
+                // move it, and an anchor that leaves hearing range fails instead of retargeting.
+                const auto frozen = controls();
+                const auto anchor = dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(
+                    scene_of({distant, nearest}, distant)), [frozen] { return frozen; });
+                CHECK(prompt(anchor) == 0xA2 && anchor->nearby_conversation);
+                CHECK(form(dialogue.revalidate_target(scene_of({distant, nearest}, nearest), frozen, *anchor)) == 0xA2);
+                CHECK(!dialogue.revalidate_target(scene_of({distant, npc(0xA2, {1900, 0, 0})}, distant), frozen, *anchor));
+                // Zero eligible hearers: visible refusal and no request.
+                const auto sent = wire.requests.size();
+                notices.clear();
+                CHECK(!dialogue.admit_text(scene_of({beyond, hostile}, beyond), "anyone?", nullptr, false, controls));
+                CHECK(notices.size() == 1 && notices[0].find("no eligible NPC") != std::string::npos && wire.requests.size() == sent);
+                // VR: gaze does not choose the anchor; a stale HMD admits nothing; the anchor must hear from the body pose.
+                const auto vr = [&](std::vector<core::ActorSnapshot> actors, core::Vec3 head, std::uint64_t frame = 4) {
+                    return scene_of(std::move(actors), std::nullopt, core::RuntimeVariant::vr,
+                        core::TimedPose{pose(head), core::SnapshotClock::now(), 50ms, frame});
+                };
+                const auto side = npc(0xA5, {0, 400, 0});
+                CHECK(prompt(dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(vr({distant, side}, {})),
+                    [normal] { return normal; })) == 0xA1);
+                CHECK(prompt(dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(vr({distant, side}, {})), controls)) == 0xA5);
+                CHECK(!dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(vr({distant, side}, {}, 3)), controls));
+                CHECK(!dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(
+                    vr({npc(0xA6, {1900, 0, 0})}, {1000, 0, 0})), controls));
+                // While a refresh is pending over Everyone, admission refuses visibly instead of sending Normal.
+                std::promise<void> hold;
+                const auto held = hold.get_future().share();
+                wire.before_reply = [held] { held.wait(); };
+                CHECK(control.request("status", ""));
+                notices.clear();
+                CHECK(!dialogue.admit_text(scene_of({nearest}, nearest), "hello", nullptr, false, controls));
+                CHECK(notices.size() == 1 && notices[0].find("not confirmed") != std::string::npos);
+                hold.set_value(); settle(); wire.before_reply = {};
+                CHECK(control.dialogue_selection().audience == AudienceIntent::everyone);
+                // A lost acknowledgement never turns Everyone into directed input: admission stays refused, with no
+                // request, until a valid reply or an explicit Normal choice.
+                const auto refused = [&] {
+                    const auto before = wire.requests.size();
+                    notices.clear();
+                    const bool admitted = dialogue.admit_text(scene_of({nearest}, nearest), "hello", nullptr, false, controls).has_value();
+                    return !admitted && notices.size() == 1 && notices[0].find("not confirmed") != std::string::npos &&
+                        wire.requests.size() == before && control.dialogue_selection().audience == AudienceIntent::everyone_unconfirmed;
+                };
+                wire.fault = BindingEchoTransport::Fault::failed;
+                CHECK(control.request("status", "")); settle();
+                CHECK(control.state().everyone && refused());
+                wire.fault = BindingEchoTransport::Fault::none;
+                CHECK(control.request("status", "")); settle();
+                CHECK(control.dialogue_selection().audience == AudienceIntent::everyone);
+                wire.control_audience = audience("normal", 3);
+                CHECK(control.request("audience", "normal")); settle();
+                CHECK(control.dialogue_selection().audience == AudienceIntent::normal);
+                // A failed first Everyone choice keeps the requested intent, refused rather than Normal.
+                wire.fault = BindingEchoTransport::Fault::failed;
+                CHECK(control.request("audience", "everyone")); settle();
+                CHECK(refused());
+                wire.fault = BindingEchoTransport::Fault::none;
+                // Real 15 s deadline: the timed-out Everyone request stays refused. Its late Normal reply, arriving
+                // while a newer request is pending, neither clears the refusal nor overwrites the newer reply.
+                std::promise<void> late_hold, newer_hold;
+                const auto late_held = late_hold.get_future().share(), newer_held = newer_hold.get_future().share();
+                std::atomic_int replies{};
+                wire.before_reply = [&, late_held, newer_held] { (replies++ == 0 ? late_held : newer_held).wait(); };
+                const auto executed = [&] { return lanes.health().lanes.front().executed; };
+                const auto executed_before = executed();
+                const auto started = std::chrono::steady_clock::now();
+                CHECK(control.request("audience", "everyone"));
+                while (control.state().pending && std::chrono::steady_clock::now() - started < 17s) std::this_thread::sleep_for(50ms);
+                CHECK(std::chrono::steady_clock::now() - started >= 15s && !control.state().pending);
+                CHECK(control.state().status == "Settings request timed out; reopen the menu to refresh" && refused());
+                wire.control_audience = audience("everyone", 9);
+                CHECK(control.request("status", ""));
+                late_hold.set_value();
+                for (int attempt = 0; attempt < 500 && executed() == executed_before; ++attempt) std::this_thread::sleep_for(10ms);
+                CHECK(executed() == executed_before + 1 && control.state().pending &&
+                      control.state().status == "Waiting for server confirmation..." &&
+                      control.dialogue_selection().audience == AudienceIntent::everyone_unconfirmed);
+                newer_hold.set_value(); settle(); wire.before_reply = {};
+                selection = control.dialogue_selection();
+                CHECK(selection.audience == AudienceIntent::everyone && selection.audience_reset_epoch == 9);
+                wire.control_audience = audience("everyone", 3);
+                // Auto Chat is a Normal target mode: typed Send keeps the retained draft's mode and exact actor, voice
+                // binding keeps the speech-admission mode, and /talk is refused visibly instead of running Standard.
+                {
+                    using Status = runtime::RuntimeConversationActorStatus;
+                    const protocol_native::ControlSelection autochat{"AUTOCHAT", 2};
+                    const client::PlayerDialogue::Controls autochat_controls = [autochat] { return autochat; };
+                    const client::PlayerDialogue::Controls standard_controls = [normal] { return normal; };
+                    const auto autochat_draft = integration::PromptTarget{session.token(), 0xA2, 0xA2, "Fallout4.esm",
+                        "Fallout4.esm", "save-e", "NPC", true, "AUTOCHAT", 2, false};
+                    const auto typed_auto = dialogue.admit_text(scene_of({distant, nearest}, distant), "ask about the caravan",
+                        &autochat_draft, true, standard_controls);
+                    CHECK(typed_auto && typed_auto->controls.mode == "AUTOCHAT" && typed_auto->controls.model_slot == 2 &&
+                          form(typed_auto->target) == 0xA2 && typed_auto->intent == protocol_native::TextIntent::unmarked);
+                    const auto before_talk = wire.requests.size();
+                    for (const auto* retained : {&autochat_draft, static_cast<const integration::PromptTarget*>(nullptr)}) {
+                        notices.clear();
+                        CHECK(!dialogue.admit_text(scene_of({nearest}, nearest), "/talk hello", retained, true, autochat_controls));
+                        CHECK(notices.size() == 1 && notices[0].find("not available in Auto Chat") != std::string::npos);
+                    }
+                    CHECK(wire.requests.size() == before_talk);
+                    const auto standard_talk = dialogue.admit_text(scene_of({nearest}, nearest), "/talk hello", nullptr, true, standard_controls);
+                    CHECK(standard_talk && standard_talk->intent == protocol_native::TextIntent::conversation &&
+                          standard_talk->controls.mode == "STANDARD");
+                    const auto voice_anchor = dialogue.prepare_chat_target(std::make_shared<const core::RuntimeSnapshot>(
+                        scene_of({distant, nearest}, nearest)), autochat_controls);
+                    CHECK(prompt(voice_anchor) == 0xA2 && voice_anchor->conversation_mode == "AUTOCHAT" &&
+                          voice_anchor->conversation_model_slot == 2);
+                    CHECK(form(dialogue.revalidate_target(scene_of({distant, nearest}, distant), autochat, *voice_anchor)) == 0xA2);
+
+                    // Departure watch: exact actor and turn retained at admission, bounded cadence, unavailable and
+                    // present non-destructive, stale frames/generations/probes ignored, and only the owned turn cancelled.
+                    const auto admitted = scene_of({distant, nearest}, nearest);
+                    const auto target = client::PlayerDialogue::identity(nearest);
+                    const auto start = core::SnapshotClock::now();
+                    const auto never_idle = [] { return false; };
+                    const auto observed = [&](Status status, std::uint64_t frame,
+                                              core::RuntimeGeneration generation = core::RuntimeGeneration::initial(),
+                                              std::optional<core::SnapshotClock::time_point> at = std::nullopt) {
+                        return runtime::RuntimeConversationActorObservation{status, generation, frame,
+                            at.value_or(core::SnapshotClock::now())};
+                    };
+                    const auto standard_turn = dialogue.replace_turn();
+                    dialogue.watch_autochat(admitted, target, normal, standard_turn);
+                    CHECK(!dialogue.autochat_probe(start, never_idle)); // Non-Auto Chat turns are never watched.
+                    const auto other_save = core::ActorSnapshot{0xA2, "NPC", {400, 0, 0}, "Fallout4.esm", "save-other"};
+                    dialogue.watch_autochat(admitted, client::PlayerDialogue::identity(other_save), autochat, standard_turn);
+                    CHECK(!dialogue.autochat_probe(start, never_idle)); // Same form, other playthrough: no retained actor.
+                    const auto turn = dialogue.replace_turn();
+                    dialogue.watch_autochat(admitted, target, autochat, turn);
+                    const auto probe = dialogue.autochat_probe(start, never_idle);
+                    CHECK(probe && probe->actor.form_id == 0xA2 && probe->actor.base_form_id == 0xA2 &&
+                          probe->actor.origin_plugin == "Fallout4.esm" && probe->actor.playthrough_id == "save-e" &&
+                          probe->actor.generation == core::RuntimeGeneration::initial());
+                    CHECK(!dialogue.autochat_probe(start + 100ms, never_idle) && dialogue.autochat_probe(start + 250ms, never_idle));
+                    CHECK(!dialogue.observe_autochat(*probe, observed(Status::unavailable, 5)));
+                    CHECK(!dialogue.observe_autochat(*probe, observed(Status::departed, 4))); // Admission frame is not newer.
+                    CHECK(!dialogue.observe_autochat(*probe, observed(Status::present, 6)));
+                    CHECK(!dialogue.observe_autochat(*probe, observed(Status::departed, 6))); // Same frame is not fresh.
+                    CHECK(!dialogue.observe_autochat(*probe, observed(Status::unavailable, 7)));
+                    CHECK(!dialogue.observe_autochat(*probe, observed(Status::departed, 8, core::RuntimeGeneration::from_value(2))));
+                    CHECK(!dialogue.observe_autochat(*probe, observed(Status::departed, 8, core::RuntimeGeneration::initial(),
+                        admitted.captured_at() - 1s)));
+                    CHECK(!turn.is_cancelled());
+                    // The first fresh, fenced departed frame cancels the still-owned turn; there is no grace count.
+                    CHECK(dialogue.observe_autochat(*probe, observed(Status::departed, 8)) && turn.is_cancelled());
+                    CHECK(!dialogue.autochat_probe(start + 1s, never_idle));
+                    // A pending text-only caption keeps the flow busy, so the watch survives and departure still cancels.
+                    const bool caption_pending = true;
+                    const auto flow_idle = [&] { return !caption_pending; };
+                    const auto captioned = dialogue.replace_turn();
+                    dialogue.watch_autochat(admitted, target, autochat, captioned);
+                    const auto caption_probe = dialogue.autochat_probe(start, flow_idle);
+                    CHECK(caption_probe && dialogue.autochat_probe(start + 250ms, flow_idle));
+                    CHECK(dialogue.observe_autochat(*caption_probe, observed(Status::departed, 9)) && captioned.is_cancelled());
+                    // A late observation never cancels the replacement turn, whatever mode replaced it.
+                    const auto watched = dialogue.replace_turn();
+                    dialogue.watch_autochat(admitted, target, autochat, watched);
+                    const auto stale = dialogue.autochat_probe(start, never_idle);
+                    const auto replacement = dialogue.replace_turn();
+                    CHECK(stale && !dialogue.observe_autochat(*stale, observed(Status::departed, 20)) && !replacement.is_cancelled());
+                    const auto next = dialogue.replace_turn();
+                    dialogue.watch_autochat(admitted, target, autochat, next);
+                    CHECK(!dialogue.observe_autochat(*stale, observed(Status::departed, 21)) && !next.is_cancelled());
+                    // A drained flow releases the watch at its safe end.
+                    CHECK(!dialogue.autochat_probe(start, [] { return true; }) && !dialogue.autochat_probe(start + 1s, never_idle));
+                    CHECK(!next.is_cancelled());
+                }
+                control_lane.shutdown();
+            }
+#endif
+            // Auto Chat is a closed control value and encodes as the ordinary control object; it never carries Everyone
+            // and never takes the native /talk route.
+            CHECK(synth_client.send_text("ask about the caravan", {}, scene.context_binding, {"AUTOCHAT", 2}).status ==
+                  RequestStatus::complete);
+            const auto autochat_text = payload_of(wire.requests.back());
+            CHECK(protocol_native::text(protocol_native::required(autochat_text, "control"), "mode") == "AUTOCHAT" &&
+                  !autochat_text.find("audience_intent") && !autochat_text.find("intent"));
+            {
+                bool thrown{};
+                try { (void)synth_client.send_text("hello all", {}, scene.context_binding, {"AUTOCHAT", 1, AudienceIntent::everyone, 3}); }
+                catch (const std::invalid_argument&) { thrown = true; }
+                CHECK(thrown);
+            }
+            // Incompatible mode resets the server audience; returning to Standard never resurrects Everyone.
+            wire.control_detail = "WHISPER|1"; wire.control_audience = audience("normal", 4);
+            CHECK(control.request("mode", "WHISPER")); settle();
+            CHECK(!control.state().everyone && control.state().audience_reset_epoch == 4);
+            CHECK(control.dialogue_selection().audience == AudienceIntent::normal);
+            CHECK(control.audience_refusal("everyone") == "Everyone needs Standard or Shout chat mode" &&
+                  !control.request("audience", "everyone"));
+            wire.control_detail = "STANDARD|1";
+            CHECK(control.request("mode", "STANDARD")); settle();
+            CHECK(!control.state().everyone && control.dialogue_selection().audience == AudienceIntent::normal);
+            // A negotiated reply without a coherent audience confirms nothing and drops a stale Everyone visibly.
+            wire.control_audience = audience("everyone", 5);
+            CHECK(control.request("audience", "everyone")); settle();
+            CHECK(control.state().everyone && control.state().audience_reset_epoch == 5);
+            wire.control_audience.reset();
+            CHECK(control.request("status", "")); settle();
+            CHECK(control.state().everyone && control.dialogue_selection().audience == AudienceIntent::everyone_unconfirmed);
+            CHECK(control.state().status.starts_with("Server settings unavailable; Everyone is unconfirmed"));
+            wire.control_audience = audience("everyone", 6);
+            CHECK(control.request("status", "")); settle();
+            CHECK(control.dialogue_selection().audience == AudienceIntent::everyone);
+            wire.control_detail = "CLOSE|1";
+            CHECK(control.request("status", "")); settle();
+            CHECK(control.dialogue_selection().audience == AudienceIntent::everyone_unconfirmed);
+            // A valid Close acknowledgement resets Normal; returning to Standard never resurrects Everyone.
+            wire.control_audience = audience("normal", 7);
+            CHECK(control.request("mode", "CLOSE")); settle();
+            CHECK(!control.state().everyone && control.dialogue_selection().audience == AudienceIntent::normal);
+            wire.control_detail = "STANDARD|1";
+            CHECK(control.request("mode", "STANDARD")); settle();
+            CHECK(!control.state().everyone && control.dialogue_selection().audience == AudienceIntent::normal);
+            // Auto Chat is an incompatible mode too: its acknowledgement resets Everyone like Whisper and Close.
+            wire.control_audience = audience("everyone", 8);
+            CHECK(control.request("audience", "everyone")); settle();
+            CHECK(control.state().everyone);
+            wire.control_detail = "AUTOCHAT|1"; wire.control_audience = audience("normal", 9);
+            CHECK(control.request("mode", "AUTOCHAT")); settle();
+            CHECK(!control.state().everyone && control.state().selection.mode == "AUTOCHAT" &&
+                  control.dialogue_selection().audience == AudienceIntent::normal);
+            CHECK(control.audience_refusal("everyone") == "Everyone needs Standard or Shout chat mode");
+            wire.control_detail = "STANDARD|1";
+            CHECK(control.request("mode", "STANDARD")); settle();
+            CHECK(!control.state().everyone && control.dialogue_selection().audience == AudienceIntent::normal);
+            // Load, new game and retirement replace the session; its replacement control starts Normal.
+            client::ServerControl replacement{{configuration, synth_client, lanes, terminal, session.token()}};
+            CHECK(!replacement.state().everyone && replacement.dialogue_selection().audience == AudienceIntent::normal);
+            lanes.shutdown();
         }
         std::cout << "fake server tests passed (" << checks << " checks)\n";
         return 0;

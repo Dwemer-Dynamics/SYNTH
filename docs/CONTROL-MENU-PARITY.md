@@ -4,11 +4,34 @@ Source: `codex/response-flow-parity`, preserving the response-flow, subtitle and
 
 ## In-game surface
 
-The existing `Hotkeys.SYNTHControl` scan-code binding opens SYNTH's own F4SE Menu Framework window. The saved P binding is retained. It no longer launches a browser. An explicit Open Server Dashboard row remains available.
+In the flat lane the `Hotkeys.SYNTHControl` scan-code binding opens SYNTH's own F4SE Menu Framework window. Like every SYNTH hotkey it ships as 0 (unbound) in `config/SYNTH.ini`. It no longer launches a browser. An explicit Open Server Dashboard row remains available.
 
-The menu exposes Chat Mode, LLM Mode, Dynamic Profiles, Wait Here, Release Wait and Close. The existing Hotkeys, Auto Activate, Behavior, Sound and Tools settings pages remain separate. The renderer owns framework registration/rendering; it passes bounded, generation-tagged requests to the game thread. Save/load or retirement invalidates drafts and queued actions.
+The menu exposes Chat Mode, Model Slot (server-configured Standard/Fast/Powerful/Experimental slots), Audience (see below), Dynamic Profiles, Wait Here, Release Wait, Write NPC Diary, Open Server Dashboard and Close. The Hotkeys, NPC Activation, Hearing & Awareness, Behavior, Sound and Tools settings pages remain separate. The renderer owns framework registration/rendering; it passes bounded, generation-tagged requests to the game thread. Save/load or retirement invalidates drafts and queued actions.
 
 Mode/model selectors wait for a validated server acknowledgement. Profile refresh waits until the menu closes. Wait Here and Release Wait close the menu automatically and execute on the next menu-free game pump, revalidating the originally displayed NPC. They cannot switch to a new target if that actor disappears.
+
+## Layout and first use
+
+Open **SYNTH > Hotkeys** and bind **Chatbox** or **Hold to Talk**, plus **SYNTH Control**. All nine keys remain unbound by default. Hold to Talk also needs its toggle enabled on Sound. Without the flat Menu Framework, configure keys in `SYNTH_custom.ini`; VR keeps the limits below.
+
+Chat Mode groups the same nine choices under Conversation, Narration, Direction and Context Injection. These headings do not create independent switches: exactly one mode remains selected, with unchanged wire values and acknowledgement behavior. Model Slot selects a server-configured slot; provider/model setup stays in the server dashboard and availability depends on the NPC profile. Dynamic Profiles rebuilds profile details after Control closes.
+
+NPC Activation holds the activation distances and hostile/creature policy. Hearing & Awareness holds the three existing hearing ranges. Behavior holds response timeout, interruption, combat dialogue, barks and companion combat comments. Sound keeps voice playback and input together, with advanced tuning in its own section. INI keys, defaults, ranges and persistence remain unchanged. Reporting the active microphone device name is deferred.
+
+## Bindings and lanes
+
+All nine `[Hotkeys]` scan codes (`TalkToNPC`, `ToggleVoice`, `StopTalking`, `SYNTHControl`, `OpenMicMute`, `ManualActivate`, `PipVision`, `WriteDiary`, `CancelConversation`) ship as 0, meaning unbound. SYNTH's INI chain is authoritative and the game thread polls it in both lanes.
+
+| Surface | Flat with Menu Framework | Flat without framework | VR |
+|---|---|---|---|
+| Rebinding | SYNTH Hotkeys page or `SYNTH_custom.ini` | `SYNTH_custom.ini` | `SYNTH_custom.ini` only |
+| Conflict check | Framework registry only, on SYNTH's page | None | None |
+| `TalkToNPC` | Native chatbox with To: NPC picker | Clipboard text | Clipboard text |
+| `SYNTHControl` | This control menu | Unavailable | Opens the server dashboard and retries the server status request |
+| `WriteDiary` | Dispatched | Dispatched | Dispatched for the NPC under the right-controller ray, else HMD gaze |
+| `PipVision` | Dispatched | Dispatched | Dispatched; VR capture acceptance unverified |
+
+SYNTH registers its hotkeys in the framework registry for conflict awareness only; their callbacks are inert and the registry is never read back into SYNTH's configuration (its binding lookup is read only to validate an explicit key selection). Editing a SYNTH entry on the framework's generic Hotkeys page therefore does not change the key SYNTH uses, and the SYNTH Hotkeys page says so. Duplicate keys typed into the INI and game or other-mod key conflicts are not universally detected. VR has no framework, MCM, ESP or controller rebinding surface and polls the desktop keyboard. After a VR session is created or recreated, dialogue and `WriteDiary` stay blocked until the server confirms the saved chat mode and model slot; a failed or busy status reply is reported once and needs a `SYNTHControl` press to retry. VR `WriteDiary` targets the right-controller ray, then HMD gaze, with no nearest-NPC fallback. The `WriteDiary` key held when a session is adopted needs a fresh press, and a `WriteDiary` press made while a menu, combat policy or unconfirmed status blocks dialogue is consumed rather than queued. No controller or headset behavior has been verified.
 
 ## Settings and response ownership
 
@@ -16,18 +39,30 @@ The coordinator loads local configuration without accessing game objects. Valid 
 
 `control.menu` adds a closed v2 control RPC with no dialogue context sequence. Mode/model preferences reuse `conf_opts`. Text/audio requests carry their copied selection. Old or malformed control requests are rejected by the initialized-session/generation checks. Existing dialogue cancellation and response envelopes remain authoritative.
 
+## Everyone audience
+
+The flat root menu has an Audience row: Normal is the existing automatic and targeted behavior; Everyone addresses eligible NPCs within Standard or Shout hearing range, and one NPC replies. VR has no in-game picker: choose the audience in the server dashboard, then press `SYNTHControl`; each completed refresh reports the acknowledged audience, and the `Server settings confirmed` status that opens VR dialogue is unchanged.
+
+- The client offers Everyone only after the init acknowledgement carries `control_audience` (`dialogue.everyone`). An older server, or Whisper, Close or an untargeted mode, is refused on the status line; nothing falls back to Normal silently.
+- Typed and voice input read one acknowledged `ServerControl` state. Push-to-talk keydown, open-microphone speech start and typed Send freeze the intent, reset epoch and anchor; later crosshair moves and menu changes do not alter that turn.
+- The anchor is the nearest eligible NPC by body distance, then form identity, using the existing nearby rules (availability, playthrough, conversation area, cooldown, race, hostility, combat, range); crosshair, ray and gaze are ignored. VR needs a fresh HMD pose and the anchor must also hear from the body pose. Zero hearers, an unconfirmed change or an anchor that leaves range is a visible refusal with no request.
+- Only Everyone adds top-level `audience_intent`/`audience_reset_epoch` beside the closed `control` object; Normal requests are byte-identical to before. The audience starts Normal with each session (load, new game, retirement). An incompatible-mode reset returns it to Normal; returning to Standard never restores Everyone. A missing, incoherent or timed-out acknowledgement does not fall back to Normal: the unconfirmed Everyone intent is kept and input is visibly refused until a valid acknowledgement (including a reset to Normal) arrives or Normal is chosen explicitly. Normal traffic that never touched the audience is unchanged.
+- External requests, diary/profile targets, ambient modes, rechat and native `/talk` routing are unchanged. Speech, history and witness behavior belong to the paired server.
+
 ## Limits requiring manual verification
 
-- Wait Here applies the original `SYNTH.esp` package to any selected live, loaded NPC. No companion, combat, hostility or scene admission filter applies to wait/release. The package waits five minutes, with Release Wait for earlier release. Engine behavior still requires manual acceptance; see `WAIT-HERE.md`.
+- Wait Here uses the original `SYNTH.esp` aliases and matching HoldPosition package for 90 seconds of unpaused gameplay. Terminal success requires the active owned package and stable stopped-position proof; Release Wait requires empty owned aliases and fresh package absence. Existing foreign restraint is preserved. See `WAIT-ALIAS-CHAT.md`; `WAIT-HERE.md` records historical implementations.
 - Native Director sends an instruction through the selected NPC's structured response/action pipeline. It does not yet provide Dialectic's full multi-NPC scene orchestration or legacy global role-command queue.
-- Whisper/Close publish a private, 200-unit audience; Shout expands the normal hearing radius. Provider-specific vocal whisper/shout effects are not added.
-- Model slots must be configured in the server. A native selection does not silently substitute another empty profile slot. In-flight text/audio requests retain their selected slot; automatic follow-up model inheritance needs a separate audit.
+- Whisper reaches only the selected listener within 200 game units. Close allows nearby NPCs within 200 game units to overhear. Shout expands the normal hearing radius. Provider-specific vocal whisper/shout effects are not added.
+- Model Slot 1/2/3/4 maps to the profile's primary/secondary/tertiary/quaternary connector. The control stores the selection server-side; a request may also carry its own copied `model_slot`. With the profile randomizer disabled and no forced connector override, ordinary unmarked dialogue (`main_synth_pipeline`) uses the request's copied slot, else the stored selection. A stored selection that is empty for the NPC's profile falls back to the first configured connector in that order.
+- On that ordinary unmarked path, a copied slot that is empty for the addressed NPC's profile is rejected with `model_slot_unconfigured`, without a fallback dialogue-provider call. The control accepts a slot when any profile has it, so its acknowledgement does not confirm the addressed NPC's profile has it. In-flight requests keep their copied slot; automatic follow-up inheritance is unaudited.
+- Marked native `/talk` currently uses the profile's primary connector and ignores the selected slot.
 - Native menu visual behavior, all nine provider-backed modes, NPC waiting and save/load acceptance require manual Fallout 4 testing. No game was launched for this implementation. VR wait-package support is not enabled by the flat deployment.
 
 ## Manual acceptance
 
 1. Start Fallout 4 manually, load a save, and press your configured SYNTH Control hotkey. Confirm an in-game menu opens rather than a browser.
-2. Rebind P while settings are open; confirm the pages remain populated and the AI connection is not restarted. Close, release the key, and reopen.
+2. Rebind SYNTH Control on SYNTH's Hotkeys page while settings are open; confirm the pages remain populated and the AI connection is not restarted. Close, release the key, and reopen.
 3. Select a chat mode/model. Wait for confirmation, close the menu, and send a new message.
-4. Exercise Target/Nearby/Narrator refresh separately. Select Wait Here with Preston and a non-companion; the menu closes automatically. Verify each stops, then use Release Wait to resume. Also test a hostile/combat NPC and five-minute expiry.
+4. Exercise Target/Nearby/Narrator refresh separately. Select Wait Here with Preston and a non-companion; the menu closes automatically. Verify each stops, then use Release Wait to resume. Also test a hostile/combat NPC and the expiry described in `WAIT-ALIAS-CHAT.md`.
 5. Reload a save with a menu open or an action pending. Confirm no stale action executes. Recheck voice identity, player TTS, real subtitles and dialogue interruption.
