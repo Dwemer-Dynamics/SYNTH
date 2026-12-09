@@ -188,6 +188,20 @@ struct VisualResponse {
     std::uint64_t generation{};
     bool ok{};
 };
+// The five actions the player confirms first (protocol/v2/README.md, "Player-confirmed actions and action receipts").
+inline constexpr std::array<std::string_view, 5> player_confirm_actions{
+    "director_command", "spawn_caps", "spawn_item", "teleport_actor", "kill_target"};
+[[nodiscard]] inline bool is_player_confirm_action(std::string_view name) noexcept {
+    return std::ranges::find(player_confirm_actions, name) != player_confirm_actions.end();
+}
+struct ActionConfirmation { std::string mode, summary; };
+// Code points, as JSON Schema's maxLength counts them; continuation bytes are not counted.
+[[nodiscard]] inline std::size_t utf8_length(std::string_view text) noexcept {
+    return static_cast<std::size_t>(std::ranges::count_if(text, [](unsigned char ch) { return (ch & 0xC0) != 0x80; }));
+}
+[[nodiscard]] inline bool is_player_form_id(std::string_view form_id) noexcept {
+    return form_id == "0x00000014" || form_id == "0X00000014";
+}
 struct Action {
     std::string action_id, idempotency_key, name, capability;
     Identity actor;
@@ -196,6 +210,8 @@ struct Action {
     std::uint64_t deadline_ms{};
     // Companion orders only: the line_id of the reply dialogue line this order rides on.
     std::string reply_line_id;
+    // Player-confirmed actions only (action.player_confirm): the box text the server wrote. Never run on receipt.
+    std::optional<ActionConfirmation> confirmation;
 };
 // conversation_id is the request's own id echoed by the server (dialogue.conversation); empty when none.
 struct Start { std::string server_version; std::string conversation_id; };
@@ -216,7 +232,7 @@ struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -575,7 +591,7 @@ inline Line decode_line(std::string_view wire) {
         closed_object(payload, {"action"});
         const auto& a=required(payload,"action");
         closed_object(a, {"schema", "action_id", "idempotency_key", "name", "capability", "actor",
-                          "target", "arguments", "deadline_ms", "reply_line_id"});
+                          "target", "arguments", "deadline_ms", "reply_line_id", "confirmation"});
         if (text(a, "schema") != "synth.action.v1")
             throw std::invalid_argument{"invalid action schema"};
         std::optional<Identity> target;
@@ -584,9 +600,28 @@ inline Line decode_line(std::string_view wire) {
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
                                   "item_form_id", "item_origin_plugin", "count", "price"});
-        line.payload=Action{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
-                            text(a,"capability"),identity(required(a,"actor")),std::move(target),
-                            arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
+        Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
+                       text(a,"capability"),identity(required(a,"actor")),std::move(target),
+                       arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
+        // A player-confirmed action (action.player_confirm) is only ever the captured player's, flat, bound, with its box
+        // text and the 60 s confirm deadline; the confirmation block on any other action is malformed.
+        const auto* confirmation = a.find("confirmation");
+        if (is_player_confirm_action(decoded.name)) {
+            if (!confirmation || line.runtime_variant != "flat" || line.context_sequence == 0 || line.protocol_version != 2 ||
+                decoded.capability != "action." + decoded.name || decoded.deadline_ms != 60000 ||
+                !is_player_form_id(decoded.actor.form_id) || !decoded.reply_line_id.empty())
+                throw std::invalid_argument{"invalid player-confirmed action"};
+            closed_object(*confirmation, {"mode", "summary"});
+            ActionConfirmation box{text(*confirmation, "mode"), text(*confirmation, "summary")};
+            if (box.mode != "player_confirm" || box.summary.empty() || utf8_length(box.summary) > 200)
+                throw std::invalid_argument{"invalid player confirmation"};
+            closed_object(arguments, {"amount", "item", "item_form_id", "location", "location_form_id", "instruction", "message", "target_name"});
+            if (arguments.as_object().size() > 8) throw std::invalid_argument{"too many confirm action arguments"};
+            decoded.confirmation = std::move(box);
+        } else if (confirmation) {
+            throw std::invalid_argument{"confirmation on an action that is not player-confirmed"};
+        }
+        line.payload=std::move(decoded);
     }
     else if(type=="social_task") {
         if (line.protocol_version!=2 || line.runtime_variant!="flat") throw std::invalid_argument{"social tasks require v2 flat responses"};
@@ -607,7 +642,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -646,6 +681,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).location_catalog = boolean(payload, "location_catalog");
         if (payload.find("runtime_actors"))
             std::get<Status>(line.payload).runtime_actors = boolean(payload, "runtime_actors");
+        if (payload.find("player_confirm"))
+            std::get<Status>(line.payload).player_confirm = boolean(payload, "player_confirm");
         if (const auto* sync = payload.find("location_sync")) {
             closed_object(*sync, {"needs_sync", "reason"});
             const auto needs = boolean(*sync, "needs_sync");
@@ -734,6 +771,25 @@ struct ActionInventoryObservation {
 struct ActionTransferObservation {
     ActionInventoryObservation donor, recipient;
 };
+// Terminal outcome of one action as the game reports it (action-receipt.schema.json): closed outcome and reason codes.
+struct ActionReceipt {
+    std::string outcome, reason;
+    [[nodiscard]] bool operator==(const ActionReceipt&) const = default;
+};
+// True when `reason` is allowed beside `outcome`; an empty reason is "no reason".
+[[nodiscard]] inline bool valid_action_receipt(const ActionReceipt& receipt) noexcept {
+    const auto among = [&](std::initializer_list<std::string_view> reasons) {
+        return receipt.reason.empty() || std::ranges::find(reasons, std::string_view{receipt.reason}) != reasons.end();
+    };
+    if (receipt.outcome == "applied") return among({"command_run"});
+    if (receipt.outcome == "cancelled")
+        return among({"player_cancel", "new_line", "push_to_talk", "interrupted", "expired", "replaced"});
+    if (receipt.outcome == "refused")
+        return among({"binding_mismatch", "superseded", "command_refused", "confirm_unavailable", "cooldown"});
+    if (receipt.outcome == "expired") return among({"expired"});
+    if (receipt.outcome == "failed" || receipt.outcome == "unknown") return receipt.reason.empty();
+    return false;
+}
 struct ActionResultEvent {
     std::string session_id, request_id, turn_id, runtime_variant, client_version, runtime_version;
     std::uint64_t generation{};
@@ -743,6 +799,10 @@ struct ActionResultEvent {
     std::uint64_t context_sequence{};
     std::optional<ActionInventoryObservation> inventory;
     std::optional<ActionTransferObservation> transfer;
+    // Optional on synth.action.result.v2 and synth.action.transfer-result.v2; required on a confirm result.
+    std::optional<ActionReceipt> receipt;
+    // synth.action.confirm-result.v2: the answer to a player-confirmed action (action.player_confirm).
+    bool confirm{};
 };
 inline json::Value::Object object(std::initializer_list<std::pair<std::string,json::Value>> items){ return {items}; }
 inline json::Value identity_value(const Identity& value) {
@@ -2084,9 +2144,32 @@ inline json::Value action_inventory_value(const ActionInventoryObservation& obse
     return json::Value{object({{"actor",std::move(actor)},{"items",std::move(items)},{"observation",observed.observation}})};
 }
 
+inline json::Value action_receipt_value(const ActionReceipt& receipt) {
+    if (!valid_action_receipt(receipt)) throw std::invalid_argument{"invalid action receipt"};
+    auto value = object({{"outcome", receipt.outcome}});
+    if (!receipt.reason.empty()) value.emplace_back("reason", receipt.reason);
+    return json::Value{std::move(value)};
+}
 inline std::string encode_action_result(const ActionResultEvent& e) {
     if (e.inventory && e.transfer) throw std::invalid_argument{"conflicting inventory receipt types"};
     const auto supports = [&](std::string_view capability) { return std::ranges::find(e.capabilities, capability) != e.capabilities.end(); };
+    if (e.confirm) {
+        // A confirm result carries no inventories and always carries its receipt; only Yes-and-run is a success.
+        if (e.inventory || e.transfer || !e.receipt || e.protocol_version != 2 || e.runtime_variant != "flat" || e.context_sequence == 0 ||
+            !supports("action.player_confirm") || !supports("dialogue.turn_ownership"))
+            throw std::invalid_argument{"invalid player confirm result"};
+        const bool applied = e.receipt->outcome == "applied";
+        if ((e.status == "succeeded") != applied || (applied && e.receipt->reason != "command_run"))
+            throw std::invalid_argument{"confirm result status contradicts its receipt"};
+        auto result = object({{"schema", "synth.action.confirm-result.v2"}, {"action_id", e.action_id},
+                              {"idempotency_key", e.idempotency_key}, {"status", e.status}, {"detail", e.detail},
+                              {"receipt", action_receipt_value(*e.receipt)}});
+        return encode_event(EventContext{e.session_id,e.request_id,e.turn_id,e.runtime_variant,e.client_version,e.runtime_version,e.generation,
+                                         e.capabilities,e.protocol_version,e.context_sequence},
+                            "action_result", json::Value{object({{"result", json::Value{std::move(result)}}})});
+    }
+    // A v1 result never carries a receipt; the v2 results may.
+    if (e.receipt && !e.inventory && !e.transfer) throw std::invalid_argument{"a v1 action result carries no receipt"};
     if (e.transfer && (e.runtime_variant != "flat" || !supports("action.transfer_inventory") || !supports("action.give_item_to")))
         throw std::invalid_argument{"unnegotiated transfer receipt"};
     auto result=object({{"schema",e.transfer ? "synth.action.transfer-result.v2" : e.inventory ? "synth.action.result.v2" : "synth.action.result.v1"},{"action_id",e.action_id},{"idempotency_key",e.idempotency_key},{"status",e.status},{"detail",e.detail}});
@@ -2108,6 +2191,7 @@ inline std::string encode_action_result(const ActionResultEvent& e) {
         result.emplace_back("inventory", std::move(donor));
         result.emplace_back("recipient_inventory", std::move(recipient));
     }
+    if (e.receipt) result.emplace_back("receipt", action_receipt_value(*e.receipt));
     auto payload=json::Value{object({{"result",json::Value{std::move(result)}}})};
     auto encoded = encode_event(EventContext{e.session_id,e.request_id,e.turn_id,e.runtime_variant,e.client_version,e.runtime_version,e.generation,e.capabilities,e.protocol_version,e.context_sequence},"action_result",std::move(payload));
     // Match ingress's byte budget; never silently truncate observations after snapshot preparation.

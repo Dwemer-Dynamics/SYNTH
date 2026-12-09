@@ -274,6 +274,18 @@ public:
     [[nodiscard]] bool trade_ready() const noexcept {
         return trade_negotiated_.load(std::memory_order_acquire) && player_caps_ready();
     }
+    // Player-confirmed actions (action.player_confirm): a flat session with turn ownership that listed the capability.
+    // Granted only by an init acknowledgement carrying player_confirm; VR never lists it, older servers never grant it.
+    [[nodiscard]] bool uses_player_confirm_contract() const noexcept {
+        const auto listed = [&](std::string_view capability) {
+            return std::ranges::find(options_.capabilities, capability) != options_.capabilities.end();
+        };
+        return options_.runtime_variant == "flat" && options_.protocol_version == 2 && listed("action.player_confirm") &&
+            listed("dialogue.turn_ownership");
+    }
+    [[nodiscard]] bool player_confirm_ready() const noexcept {
+        return player_confirm_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool observed_dialogue_ready() const noexcept {
         return observed_dialogue_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -419,6 +431,7 @@ public:
             location_sync_request_.store(0, std::memory_order_release);
             observed_dialogue_negotiated_.store(false, std::memory_order_release);
             trade_negotiated_.store(false, std::memory_order_release);
+            player_confirm_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
             ambient_npc_negotiated_.store(false, std::memory_order_release);
             quest_events_negotiated_.store(false, std::memory_order_release);
@@ -523,6 +536,8 @@ public:
                 status->code.ends_with("_accepted") && status->runtime_actors &&
                 std::ranges::find(options_.capabilities,"identity.runtime_actors")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
+            player_confirm_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->player_confirm && uses_player_confirm_contract(), std::memory_order_release);
             const bool catalog_granted = supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_catalog &&
                 std::ranges::find(options_.capabilities,"world.location_catalog")!=options_.capabilities.end();
@@ -1384,7 +1399,8 @@ public:
                                                     LineCallback callback = {}, ContextBinding binding = {},
                                                     std::optional<protocol_native::ActionInventoryObservation> inventory = std::nullopt,
                                                     std::optional<protocol_native::ActionTransferObservation> transfer = std::nullopt,
-                                                    bool caps_transfer = false, bool player_caps_transfer = false, bool player_item_transfer = false, bool gift_menu_transfer = false) {
+                                                    bool caps_transfer = false, bool player_caps_transfer = false, bool player_item_transfer = false, bool gift_menu_transfer = false,
+                                                    std::optional<protocol_native::ActionReceipt> receipt = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1406,13 +1422,47 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             const auto bound_context = context(request_id, turn_id, binding);
+            // Only the v2 results (an inventory or a paired transfer) carry a receipt; a v1 result never does.
+            if (!inventory && !transfer) receipt.reset();
             body = protocol_native::encode_action_result(protocol_native::ActionResultEvent{
                 options_.runtime_session_id, request_id, turn_id, options_.runtime_variant, options_.client_version,
                 options_.runtime_version, generation, options_.capabilities, std::move(action_id),
                 std::move(idempotency_key), std::move(status), std::move(detail),
-                bound_context.protocol_version, bound_context.context_sequence, std::move(inventory), std::move(transfer)});
+                bound_context.protocol_version, bound_context.context_sequence, std::move(inventory), std::move(transfer),
+                std::move(receipt)});
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
+    }
+
+    // The one answer to a player-confirmed action (synth.action.confirm-result.v2). `owns_turn` is false once the turn
+    // the action rode on has ended: the answer is still owed, but it must not anchor or continue a later turn.
+    [[nodiscard]] RequestOutcome send_confirm_result(std::string action_id, std::string idempotency_key, std::string status,
+                                                     std::string detail, protocol_native::ActionReceipt receipt,
+                                                     ContextBinding binding, LineCallback callback, bool owns_turn) {
+        std::scoped_lock request_lock{request_mutex_};
+        std::string request_id;
+        std::string turn_id;
+        std::string body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!player_confirm_ready()) throw std::invalid_argument{"player confirmation is not acknowledged"};
+            request_id = next_id("action-result");
+            turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
+            generation = generation_;
+            const auto bound_context = context(request_id, turn_id, binding);
+            protocol_native::ActionResultEvent event{
+                options_.runtime_session_id, request_id, turn_id, options_.runtime_variant, options_.client_version,
+                options_.runtime_version, generation, options_.capabilities, std::move(action_id),
+                std::move(idempotency_key), std::move(status), std::move(detail),
+                bound_context.protocol_version, bound_context.context_sequence};
+            event.receipt = std::move(receipt);
+            event.confirm = true;
+            body = protocol_native::encode_action_result(event);
+        }
+        if (!owns_turn) callback = {};
+        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, owns_turn);
     }
 
     [[nodiscard]] RequestOutcome hard_halt() {
@@ -1754,6 +1804,7 @@ private:
     std::atomic_bool location_ancestry_negotiated_{};
     std::atomic_bool location_catalog_negotiated_{};
     std::atomic_bool runtime_actors_negotiated_{};
+    std::atomic_bool player_confirm_negotiated_{};
     std::mutex runtime_actor_mutex_;
     std::atomic<std::uint8_t> location_sync_request_{};
     std::mutex save_created_mutex_;
