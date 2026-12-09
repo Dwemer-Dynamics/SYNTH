@@ -1,5 +1,96 @@
 # SYNTH feature parity matrix
 
+This file has two parts:
+
+1. **[CHIM 4 client parity](#chim-4-client-parity-2026-12-08)**: the current measure, against CHIM_4 (the CHIM 4
+   client) and its server, chevo.
+2. **[Dialectic-era ledger](#dialectic-era-ledger-historical)**: SYNTH's earlier parity work against Dialectic and its
+   own dated acceptance checkpoints. It is kept as evidence. It is not a CHIM 4 measure.
+
+## CHIM 4 client parity (2026-12-08)
+
+Baselines: CHIM_4 `8043f03` and chevo `ceb8d16d` (both `abeiro` `unstable`), SYNTH `08fda83` and Synthserver
+`1a7878a` (Dwemer-Dynamics `unstable`). From reading code only: no build, flat or VR check backs any row, and nothing
+here is claimed in game.
+
+- **Live tracker:** the SYNTH Full Parity Plan (https://claude.ai/artifact/VdZkSSrR4gzo7kQtzqGNif): decisions D1–D6 and
+  work packages P01–P51.
+- **Server and UI detail:** Synthserver's `docs/CHEVO-PARITY.md` and `docs/FEATURE-PARITY-MATRIX.md`.
+- **Summary:** SYNTH matches CHIM_4 on push-to-talk, TTS playback, subtitles, voice samples, trade and reading events,
+  and is ahead on VR presentation. It trails on menus, actions, context events, quests and game calls.
+
+### Transport (D1)
+
+The two clients use different transports, and SYNTH keeps its own (decision D1, 2026-12-08).
+
+| | CHIM_4 `8043f03` | SYNTH `08fda83` |
+| --- | --- | --- |
+| Requests | chevo `/api/v1` REST | v1/v2 protocol, byte-identical with Synthserver's `protocol/` |
+| Socket | One socket to chevo, used for pushes and game calls | Optional notify socket (`[Server] WakeChannel=false` by default) for wake hints |
+| Game calls (server asks the game) | About 30 methods registered with `RpcDispatcher` (inventory, nearby items, quests, quest progress, game state, books, player summary, schedules, and Background Life merchants, letters, drive and positions) | `[Server] GameRpc=false` by default. `src/transport/game_rpc.hpp` lists four method names (`ping`, `session.info`, `inventory.player`, `world.nearby_items`) but registers handlers for only `ping` and `session.info` |
+
+P02 turns the wake channel and GameRpc on by default and registers `inventory.player`, `world.nearby_items`,
+`game.state`, `quests.active` and `actor.inventory`.
+
+### Location catalog
+
+`src/client/location_export.hpp` (`LocationExport`) is written and covered by `protocol_native` tests, but no
+production code calls it, and the game-thread `BGSLocation` reader and the export trigger it needs are not written. `ContextPublication::capabilities()` takes `location_catalog_available` (default `false`),
+and `plugin_session.hpp` passes a literal `false`, so `world.location_catalog` is never advertised. P03 wires the
+reader and the flag; see [LOCATION-CATALOG.md](LOCATION-CATALOG.md).
+
+### Features
+
+| CHIM_4 feature | SYNTH today | Status | Package |
+| --- | --- | --- | --- |
+| Push-to-talk, TTS queue, spoken receipts, subtitles | Present | parity | — |
+| Context events: location, combat, deaths, level-up | Present (flat) | parity | — |
+| Actions: inspect, inventory, consume, equip, give, caps, barter | Present (flat; VR read-only subset) | parity | — |
+| In-game chat (history, drawers, mood, Continue Speaking, delete) | Flat ImGui chatbox and Control menu; nothing in VR | partial | P48 |
+| In-game NPC editor and embedded server pages | Web UI only | missing | P48 |
+| Hypnosis, Cheat console execution, Smart Wait, Director | Chat mode names only | missing | P18, P06 |
+| Interact chooser | — | missing | P19 |
+| Open mic (picker, ducking, calibration) | VAD open mic on the default device | partial | P49 |
+| Lip sync, facial animation, head tracking, gestures | Jaw from the audio envelope, one-shot facing | partial | P49 |
+| Context events: crime, fast travel, furniture, pickups, bleedout, follower container exchange | No events. Bleedout life state and furniture references appear only as snapshot observations | missing | P20 |
+| NPC perception scan (CHIM_4 #55, draft) | — | missing | P21 |
+| Quest milestones, progress, vanilla decide | Stage events and tracking only | missing | P22 |
+| Location auto-sync and "save this place" | Export state written, never called; no game reader (see above) | partial | P03 |
+| Actions: come_closer, follow_actor, make_follower, sleep, return home, pickup | Follow, wait, seat, take item only | missing | P15 |
+| move_to, set_pace, travel_to (CHIM_4 #58, draft) | — | missing | P16 |
+| Scheduled tasks and timed stays | Social visit tasks | partial | P17 |
+| PipVision capture (HUD hide, FOV, background frames, policy) | Describe, portrait, first person, HMD modes | partial | P26 |
+| Private narrator (welcomes, books, idle, inline, pairing) | Private narrator and talking objects | partial | P24 |
+| Co-save (orders, quest progress, relationship checkpoints) | Playthrough and save context only | partial | P16 |
+| Rollback Keep or Delete prompt | — | missing | P50 |
+| Background Life game calls and map capture | — | missing | P28–P32 |
+| Mod API (context events, action registry) | Native ABI and Papyrus calls; no event injection | partial | P51 |
+
+Protocol messages CHIM_4 uses that SYNTH lacks: interact, director, hypnosis, edit, quest progress, watch and decide,
+rollback decision, vision policy, open mic, history read and delete, location place and sync status, narrator web,
+stats, and all Background Life calls.
+
+### SYNTH-only, kept through every port
+
+- Capability negotiation, flat and VR gating, the closed game-call list, wake hints and the native mod ABI.
+- Transfer receipts, trade confirmation, the gift menu, social tasks, enemy awareness and conversation ids.
+- Whisper, Close, Shout and Everyone audiences; conversation holds; the Auto Chat player rewrite.
+- Combat targets, companion combat comments and follower attack.
+- Private narrator talking objects (terminals, radios, holotapes) and reading events for holotapes and terminals.
+- A separate VR DLL with HMD gaze and the controller ray.
+
+Skyrim-only CHIM_4 features (bounty and arrest, training, shouts, brawl, carriages, Skyrim stats, player dialogue-menu
+voicing) are skipped or mapped to a Fallout 4 equivalent in the tracker. Decision D4 (2026-12-08) authorizes a SYNTH
+ESP for follow, travel and pace packages, flat first; see [ESP-DEFERRED-SETUP.md](ESP-DEFERRED-SETUP.md).
+
+---
+
+## Dialectic-era ledger (historical)
+
+Everything below is the earlier ledger. Its parity target was Dialectic/DialecticServer (branch names such as
+`codex/dialectic-parity-core` refer to that work) together with SYNTH's own acceptance checkpoints. Dates, hashes and
+limits are original. Use the CHIM 4 section above for current parity.
+
 ## NPC biography candidate
 
 Short description, Background (including legacy expertise), Appearance, Personality, Occupation, Speech style and authored Goals remain distinct. Both lanes support optional actor-owned SPECIAL observations; flat and VR gameplay acceptance remain open. Save/history ownership is unchanged.
