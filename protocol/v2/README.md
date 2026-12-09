@@ -27,7 +27,8 @@ poll interval.
 ## Game RPC over the wake-up channel (2026-11-20)
 
 `rpc.game` is an optional v2 capability that lets the server make a bounded, allowlisted call to the running game over the
-wake-up channel's WebSocket. It requires `notify.wake`; a client lists both only when its INI opts in (`Server.GameRpc`). A
+wake-up channel's WebSocket. It requires `notify.wake`; a client lists both unless its INI turns them off (`Server.WakeChannel`,
+`Server.GameRpc`, both on by default since 2026-12-08). A
 server that runs the channel and its RPC bridge answers the init status with `rpc_game: {"token": "<64 hex>"}` beside
 `notify_wake`; otherwise no key is sent and the client never sends an RPC frame. Frames are `schema/rpc-frame.schema.json`
 (`synth.rpc.v1`), one JSON object per text frame, at most 16384 bytes:
@@ -36,10 +37,37 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   when the token was minted for that session; it then answers `hello_ack`. Any other first frame, or a wrong token, closes the
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
-  `ping`, `session.info`, `inventory.player`, `world.nearby_items`. A client answers a method it does not implement, or whose
-  game feature is unavailable, with `method_unavailable` (fail closed).
+  `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`. A client
+  answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
+  `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
+  `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
+  takes `form_id` (`0x` and eight uppercase hex digits), `origin_plugin` and `playthrough_id`, and optional `request_id`; the
+  others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
+
+Results (`$defs/result`, each a closed object):
+
+- `ping`: `{"pong": true}`.
+- `session.info`: `client_version`, `runtime_variant`, `runtime_version` and `methods`, the sorted list of methods this client
+  registered for the session. A server calls a method only when it is on that list; a client that omits `methods` answers
+  `ping` and `session.info` only.
+- `game.state`: `state` (`running` or `paused`), `menu_open` and `frame_age_ms`, the time since the game thread last ran the
+  client's frame hook. It never waits for the game thread, so it answers while the game is paused: a game menu, a SYNTH menu
+  with menu pause on, or a game thread that has not run for 2 seconds is `paused`.
+- `inventory.player` and `actor.inventory`: `items` (the same item object as the check_inventory action result),
+  `inventory_observation`, `truncated` and `caps` when the bottle-cap stack was observed. `actor.inventory` also carries the
+  `actor` identity and echoes `request_id`; an actor that is not loaded, or whose identity or playthrough differs, is `failed`.
+- `world.nearby_items`: `items` (reference and base form, plugin, name, distance, count, value, weight, stealing, looking at,
+  held), `nearby_items_observation` and `truncated`. At most 50 items; the client's own capture holds at most 32.
+- `quests.active`: `session_id`, `playthrough_id`, `quests` (`quest-state.schema.json`), `active_quests_observation`,
+  `truncated`, and `request_id` when the request carried one. A `playthrough_id` that is not the running playthrough is `failed`.
+
+Every result fits one 16384-byte frame: the client drops list entries from the end until it fits and then sets `truncated`.
+The VR client keeps its native 32-item inventory limit. Reads of game state run on the game thread and wait at most the
+request's `deadline_ms`; a read the game thread did not run in time (for example while the game is paused) is answered `busy`
+at the deadline, which normally arrives after the server's own timeout. The channel thread never waits longer than the
+deadline, so wake-up hints keep flowing. No v2 version change: an older client answers the new methods `method_unavailable`.
 
 The server keeps at most 8 requests open, drops a request at its deadline, ignores a response whose id it did not send, and
 rejects an oversized or malformed frame by closing the connection. The client answers only requests that arrive after

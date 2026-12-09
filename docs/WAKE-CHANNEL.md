@@ -1,11 +1,11 @@
 # Wake-up channel (optional)
 
 The server can push a content-free hint that stored speech state changed, so the client's wait for ready speech ends
-early instead of running out its poll interval. It is opt-in and never required: polling is the default and the
-fallback, and with the channel off, absent or broken the client behaves exactly as it did before.
+early instead of running out its poll interval. It is on by default but never required: polling is the fallback, and with
+the channel off, absent or broken the client behaves exactly as it did before.
 
-- **Setting.** `[Server] WakeChannel=false` by default. Set it to `true` in `SYNTH_custom.ini` to opt in. The client then
-  lists the v2 capability `notify.wake` in its init.
+- **Setting.** `[Server] WakeChannel=true` by default (decision D1, 2026-12-08). Set it to `false` in `SYNTH_custom.ini` to
+  turn it off. The client then lists the v2 capability `notify.wake` in its init.
 - **Negotiation.** The server acknowledges with init status `notify_wake: {"port": N}` only while its notification
   channel runs. No acknowledgement (old server, channel stopped, or an old client that never asked) means no connection
   is ever attempted. Wire text: `protocol/v2/README.md`; schema `protocol/v2/schemas/notify-hint.schema.json`.
@@ -28,25 +28,41 @@ fallback, and with the channel off, absent or broken the client behaves exactly 
 - **Remote hosting.** The plugin connects to the host of `BaseUrl` on the acknowledged port with plain `ws://`; frames
   carry nothing sensitive. A remote installation must forward that port as for the HTTP port, or leave the setting off.
 
-## Game RPC (optional, `[Server] GameRpc=true`, needs `WakeChannel=true`)
+## Game RPC (`[Server] GameRpc=true` by default, needs `WakeChannel=true`)
 
 The server may ask the running game a small closed set of questions over the same WebSocket (protocol capability `rpc.game`,
-`protocol/v2/README.md`, schema `rpc-frame.schema.json`). It is off by default and never required.
+`protocol/v2/README.md`, schema `rpc-frame.schema.json`). It is on by default (D1) and never required: the HTTP context pushes
+stay the main data path, and game calls are on-demand reads.
 
-- **Negotiation.** The client lists `rpc.game` beside `notify.wake` only when both INI options are on. The init status then
+- **Negotiation.** The client lists `rpc.game` beside `notify.wake` while both INI options are on. The init status then
   carries `rpc_game: {"token"}` only while the server's channel runs. No token means the client sends nothing.
 - **Binding.** After each welcome the channel thread sends `hello` with the session id and the token, and ignores every request
   until the server's `hello_ack` arrives. A wrong or expired token makes the server close the connection; the usual reconnect
   backoff applies.
-- **Methods.** Requests are parsed strictly (closed method list, bounded id, deadline and parameter count). The client answers
-  `ping` and `session.info` (client version, runtime variant, runtime version), which read only immutable session facts.
-  `inventory.player` and `world.nearby_items` are on the protocol list but are not registered: they answer `method_unavailable`
-  until a game-thread provider adds them. Anything else is not parsed as a request. Errors are closed codes, never text.
-- **Threading.** Requests are answered on the channel thread, one at a time, between receives. A method that must read game state
-  has to be registered by code that owns a thread-safe way to do it; nothing here touches game objects.
+- **Methods.** Requests are parsed strictly (closed method list, bounded id, deadline and parameter count; each method's
+  parameters are closed, so an unknown key is `invalid_params`). Flat and VR register the same read-only set
+  (`src/transport/game_rpc_reads.hpp`): `ping`, `session.info` (client version, runtime variant, runtime version and the sorted
+  `methods` list, so the server never calls what this client lacks), `game.state`, `inventory.player`, `world.nearby_items`,
+  `quests.active` and `actor.inventory`. Anything else is not parsed as a request. Errors are closed codes, never text.
+- **Threading.** Requests are answered on the channel thread, one at a time, between receives. Every game read is queued on the
+  game thread through `GameThreadDispatcher` (the same queue actions use) and the channel thread waits for it at most the
+  request's `deadline_ms`, less a small margin; a read that did not run in time answers `busy`, a full queue answers `busy` at
+  once, and a stale generation or a stopping session answers `failed`. So a wake hint waits at most one deadline.
+  `game.state` never waits: the game thread publishes menu mode, the session's own pause and the time of its last frame once
+  per frame (`PluginSession::observe_game_frame`), and the channel thread reads that. A menu, SYNTH's own menu pause or a game
+  thread that has not run a frame for 2 seconds is `paused`.
+- **Sizes.** Each result is cut to fit one 16 KiB frame and then carries `truncated: true`; a cut complete observation is
+  reported `partial`. Flat inventories hold up to 512 items before that cut; VR keeps its 32-item limit. Nearby items come from
+  the dialogue capture (at most 32), quests from the same capture (at most 16).
+- **Flat and VR captures.** `inventory.player` uses the flat isolated player-inventory capture, and the ordinary capture on VR.
+  `world.nearby_items` and `quests.active` use the dialogue capture. `actor.inventory` enriches the dialogue capture for one loaded
+  actor; an actor that is not loaded, or whose plugin or playthrough differs, is `failed`. Flat does not read inventories while
+  a game menu is open: the result is then `inventory_observation: unavailable`, never an empty list.
 
 Tests: `tests/transport` (hello after welcome, no answer before `hello_ack`, strict parsing, fail-closed methods, no sends without
-a binding), `tests/protocol_native` (the `rpc_game` status) and `tests/config`. Not run in game.
+a binding, each game read's shape and parameters, frame truncation, the VR 32-item limit, the dispatcher deadline, `game.state`
+without the game thread, and wake hints after a slow read), `tests/protocol_native` (the `rpc_game` status) and `tests/config`.
+Not run in game.
 
 Tests: `tests/transport` (hint parsing, signal, absent channel, backoff, drop and reconnect, stop), `tests/protocol_native`
 (status acknowledgement) and `tests/config`. Not run in game: the WinHTTP transport was exercised against the server's

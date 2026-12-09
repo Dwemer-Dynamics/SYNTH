@@ -33,6 +33,7 @@
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
+#include "transport/game_rpc_reads.hpp"
 #include "targeting/targeting.hpp"
 #include "tasks/task_lanes.hpp"
 #include "voice/voice_sample_worker.hpp"
@@ -218,6 +219,7 @@ public:
     PluginSession& operator=(const PluginSession&) = delete;
 
     ~PluginSession() {
+        rpc_reads_stopping_.store(true, std::memory_order_release); // A game read waiting on the channel thread gives up at once.
         notify_channel_.shutdown();
         request_stop();
         dialogue_.cancel_microphone();
@@ -229,14 +231,31 @@ public:
     }
 
     // Called by SynthClient after an init, before on_notify_wake: binds game RPC to the channel with the granted token, or unbinds it.
-    // Only ping and session.info are answered (immutable session facts); game-state methods stay method_unavailable.
+    // Flat and VR answer the same read-only methods (transport/game_rpc_reads.hpp): game reads run on the game thread through
+    // the dispatcher and wait at most the request's deadline; game.state reads the last frame's probe without waiting.
     void on_rpc_game(const std::string& token) {
         if (token.empty() || !configuration_.server.wake_channel || !configuration_.server.game_rpc) {
             notify_channel_.set_rpc(std::nullopt);
             return;
         }
+        const auto variant = client_.runtime_variant() == "vr" ? core::RuntimeVariant::vr : core::RuntimeVariant::flat;
+        auto reader = transport::dispatched_game_reader(
+            dispatcher_, [this] { return cancellation_.token().generation(); },
+            [this] {
+                return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
+                       cancellation_.token().is_cancelled();
+            },
+            variant);
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
-            transport::basic_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()}).handler()});
+            transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
+                                        {client_.runtime_session_id(), std::move(reader), &game_state_,
+                                         [this] { return client_.quest_tracking_ready(); }})
+                .handler()});
+    }
+
+    // Game thread, once per plugin frame: what game.state reports to the server (menu mode and this session's own pause).
+    void observe_game_frame(bool menu_open) noexcept {
+        game_state_.observe_frame(transport::GameStateProbe::Clock::now(), menu_open, runtime_paused());
     }
 
     // Called by SynthClient with the acknowledged port after an init, and with 0 when the session has none.
@@ -1286,6 +1305,9 @@ private:
     config::Config configuration_;
     WinHttpTransport transport_;
     SynthClient client_;
+    // Read by game RPC handlers on the channel thread; declared before notify_channel_ so they outlive it.
+    transport::GameStateProbe game_state_;
+    std::atomic_bool rpc_reads_stopping_{false};
     // Optional wake-up channel (Server.WakeChannel). Declared after client_ so it stops first; it only signals
     // client_.wake_signal() and polling works unchanged without it.
     WinHttpNotifyTransport notify_transport_{configuration_.server.connect_timeout_ms};

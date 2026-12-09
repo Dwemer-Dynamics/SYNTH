@@ -192,9 +192,9 @@ public:
             result.push_back("session.save_created");
             result.push_back("dialogue.quest_reactions");
         }
-        // Opt-in only (Server.WakeChannel): sessions that did not ask keep the previous wire contract.
+        // Server.WakeChannel (on by default): a server without the channel simply does not acknowledge it.
         if (notify_wake) result.push_back("notify.wake");
-        // Game RPC rides the wake-up channel, so it is listed only together with it and only on its own opt-in (Server.GameRpc).
+        // Game RPC rides the wake-up channel, so it is listed only together with it and only while Server.GameRpc is on.
         if (notify_wake && game_rpc) result.push_back("rpc.game");
         // Server.MessageQueue: the server may name a queued message id for speech and the client fetches it by that id.
         if (message_queue) result.push_back("message.queue");

@@ -27,8 +27,8 @@ struct ServerConfig {
     std::uint32_t request_timeout_ms{30'000};
     bool allow_remote{false};
     bool connection_notice{true}; // Tell the player when the server stops answering and when it returns.
-    bool wake_channel{false};     // Opt in to the server's wake-up channel; polling stays the fallback and the default.
-    bool game_rpc{false};         // Opt in to server calls to the game over that channel (needs WakeChannel); off by default.
+    bool wake_channel{true};      // Use the server's wake-up channel when it runs; polling stays the fallback without it.
+    bool game_rpc{true};          // Answer the server's read-only calls to the game over that channel (needs WakeChannel).
     bool message_queue{true};     // Ask the server for queued speech results fetched by message id (capability message.queue).
 };
 
