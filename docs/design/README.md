@@ -7,14 +7,14 @@ never flat or VR gameplay evidence.
 
 ## Start here
 
-- [README](../README.md): runtimes, package contents, configuration, build and test.
-- [CONTRIBUTING](../CONTRIBUTING.md): branches, rules, code and comment conventions, PR checks.
-- [AGENTS](../AGENTS.md): engineering boundaries. [BRANCHES](../BRANCHES.md): branch policy.
+- [README](../../README.md): runtimes, package contents, configuration, build and test.
+- [CONTRIBUTING](../../CONTRIBUTING.md): branches, rules, code and comment conventions, PR checks.
+- [AGENTS](../../AGENTS.md): engineering boundaries. [BRANCHES](../../BRANCHES.md): branch policy.
 - [HANDOFF.md](HANDOFF.md): current baseline, session ownership, known gaps.
 - [ARCHITECTURE.md](ARCHITECTURE.md): adapter, thread and protocol boundaries.
   Includes the [source map and where new code goes](ARCHITECTURE.md#source-map-and-where-new-code-goes).
 - [BUILD-AND-DEPLOY.md](BUILD-AND-DEPLOY.md): build, package and install quickstart.
-- [PROTOCOL.md](PROTOCOL.md) and [protocol/README.md](../protocol/README.md): the wire contract
+- [PROTOCOL.md](PROTOCOL.md) and [protocol/README.md](../../protocol/README.md): the wire contract
   mirrored with Synthserver.
 
 ## Components
@@ -48,16 +48,16 @@ in the handoff, matrix or source comments.
 | Voice samples | [VOICE-CLONING.md](VOICE-CLONING.md) | `src/voice/` | `tests/native` |
 | Server connection notice | [CONNECTION-NOTICE.md](CONNECTION-NOTICE.md) | `src/client/connection_notice.hpp`, `src/flat/plugin_entry.cpp`, `src/vr/plugin_entry.cpp` | `tests/tasks`, `tests/config` |
 | Optional wake-up channel (`notify.wake`) | [WAKE-CHANNEL.md](WAKE-CHANNEL.md) | `src/transport/notify_wake.hpp`, `src/client/winhttp_notify_transport.hpp`, `src/client/speech_delivery.hpp` | `tests/transport`, `tests/protocol_native`, `tests/config` |
-| Configuration, Control menu and settings pages | [README](../README.md#configuration), [CONTROL-MENU-PARITY.md](CONTROL-MENU-PARITY.md), [F4SEMENUFRAMEWORK.md](../provenance/F4SEMENUFRAMEWORK.md) | `config/SYNTH.ini`, `src/config/config.hpp`, `src/ui/`, `src/client/server_control.hpp` | `tests/config`, `tests/input`, `tests/build` |
+| Configuration, Control menu and settings pages | [README](../../README.md#configuration), [CONTROL-MENU-PARITY.md](CONTROL-MENU-PARITY.md), [F4SEMENUFRAMEWORK.md](../../provenance/F4SEMENUFRAMEWORK.md) | `config/SYNTH.ini`, `src/config/config.hpp`, `src/ui/`, `src/client/server_control.hpp` | `tests/config`, `tests/input`, `tests/build` |
 | Native and Papyrus APIs for other mods | [NATIVE-EVENT-API.md](NATIVE-EVENT-API.md), [PAPYRUS-API.md](PAPYRUS-API.md) | `src/integration/synth_external_api.h`, `src/integration/`, `scripts/papyrus/` | `tests/input`, `scripts/verify_papyrus.py` |
 | Gameplay records (`SYNTH.esp`) | [ESP-DEFERRED-SETUP.md](ESP-DEFERRED-SETUP.md), [WAIT-HERE.md](WAIT-HERE.md) | `scripts/build_gameplay.py`, `scripts/build_wait_script.py`, `scripts/papyrus/` | `tests/build`, `tests/packaging` |
 | Radio prototype (optional) | [RADIO-PROTOTYPE.md](RADIO-PROTOTYPE.md) | `src/radio/`, `scripts/build_radio_*.py` | `tests/radio` |
 | Diagnostics and fault capture | No dedicated note | `src/diagnostics/`, `src/adapters/native_fault_recorder.hpp` | `tests/diagnostics` |
-| Packaging, licensing and publication | [PUBLICATION-CHECKLIST.md](PUBLICATION-CHECKLIST.md), [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | `scripts/package_release.py`, `packaging/`, `tools/audit_release_tree.py` | `tests/packaging/test_release_audit.py` |
+| Packaging, licensing and publication | [PUBLICATION-CHECKLIST.md](PUBLICATION-CHECKLIST.md), [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) | `scripts/package_release.py`, `packaging/`, `tools/audit_release_tree.py` | `tests/packaging/test_release_audit.py` |
 
 Cross-cutting status: [FEATURE-PARITY-MATRIX.md](FEATURE-PARITY-MATRIX.md) and
 [CONVERSATION-PARITY-GOAL.md](CONVERSATION-PARITY-GOAL.md). Off-game client/server check:
-[tests/loopback_dialogue/README.md](../tests/loopback_dialogue/README.md).
+[tests/loopback_dialogue/README.md](../../tests/loopback_dialogue/README.md).
 
 ## Documentation audit (2026-11-13)
 
@@ -68,18 +68,18 @@ Cross-cutting status: [FEATURE-PARITY-MATRIX.md](FEATURE-PARITY-MATRIX.md) and
 - **Historical.** [PROGRAM-PLAN.md](PROGRAM-PLAN.md), [FALLOUT4-VR-PLAN.md](FALLOUT4-VR-PLAN.md)
   and [REFERENCE-STACK-DATAFLOW.md](REFERENCE-STACK-DATAFLOW.md) are marked historical.
   [PUBLIC-SNAPSHOT.md](PUBLIC-SNAPSHOT.md) records the 2026-10-06 snapshot; its branch paragraph
-  predates the current `unstable` policy in [BRANCHES.md](../BRANCHES.md), which wins.
+  predates the current `unstable` policy in [BRANCHES.md](../../BRANCHES.md), which wins.
 - **Gaps.** No dedicated note for follower errands, visual capture or diagnostics/fault
   capture. Some notes cite files from reference repositories (for example Dialectic's
   `ActionManager.cpp`); these are not SYNTH source. The layout block in
   [FALLOUT4-TOOLCHAIN.md](FALLOUT4-TOOLCHAIN.md) names superseded `scripts/build.ps1`,
   `scripts/package.ps1` and `scripts/test.ps1`; the current scripts are listed in the
-  [README](../README.md#build-and-test).
+  [README](../../README.md#build-and-test).
 - **Reference guidance** reused or excluded for the conventions:
-  [provenance/REFERENCES.md](../provenance/REFERENCES.md#engineering-guidance-references).
+  [provenance/REFERENCES.md](../../provenance/REFERENCES.md#engineering-guidance-references).
 
 ## Keeping docs current
 
 Update the feature note, the handoff and the acceptance checklist; do not start a chronological
 ledger. Add a row here only when a component gains a note or a new source root. Use relative
-links with the exact Git path case (for example `docs/HANDOFF.md`, `provenance/REFERENCES.md`).
+links with the exact Git path case (for example `docs/design/HANDOFF.md`, `provenance/REFERENCES.md`).

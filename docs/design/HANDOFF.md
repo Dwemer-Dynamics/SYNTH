@@ -71,7 +71,7 @@ not checked in game, and Pip-Boy inventory reads are not captured. See [READING-
 
 ## NPC biography and SPECIAL candidate
 
-Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../protocol/v2/README.md).
+Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../protocol/v2/README.md).
 
 ## Optional post-combat companion comments
 
@@ -392,7 +392,7 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.
 Start all work from `unstable` and target every topic PR at `unstable`. Promotions are only
 same-repository `unstable` -> `dev` and `dev` -> `synth`; `synth` is the main/release branch and
-`alpha` is a legacy lane. See [BRANCHES.md](../BRANCHES.md) and [CONTRIBUTING.md](../CONTRIBUTING.md).
+`alpha` is a legacy lane. See [BRANCHES.md](../../BRANCHES.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md).
 The public client source comes from private cleanup `618e924`; the paired server comes from
 `c12fb1b`. Older hashes and branch names below identify historical development checkpoints.
 
@@ -497,7 +497,7 @@ priority. See the paired server's native rechat ownership document for profile,
 listener and completed-parent proof. Close capture does not establish NPC-to-NPC
 line of sight or every vanilla speech state. Flat and VR gameplay remain open.
 
-See [README](../README.md#build-and-test) for the commands. Points to know:
+See [README](../../README.md#build-and-test) for the commands. Points to know:
 
 - Prepared Stop/save ancestry correction: a replacement session in the same
   loaded world inherits the latest acknowledged context. Each existing session

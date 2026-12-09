@@ -30,8 +30,11 @@ owns PHP, Apache, PostgreSQL, prompts, connectors, memory, TTS/STT services, and
 
 - Native targets: Windows x64 C++23 flat `SYNTH.dll` with pinned `libxse/CommonLibF4`, and VR
   `SYNTHVR.dll` with pinned `ArthurHub/CommonLibF4VR`, F4SEVR, and VR Address Library.
-- Put protocol, configuration, tasks, queues, media, conversation, and typed action logic in an
-  engine-free shared core. Flat and VR adapters must not leak conditional ABI code into that core.
+- Follow the CHIM_4 layout in `docs/design/ARCHITECTURE.md` (owner's order, 2026-12-08): `src/PCH.h`,
+  a shared `plugin.cpp` of `install()` calls, `core/`, `protocol/`, `net/`, `audio/`, `ui/`,
+  `fallout/{,flat,vr}` and `features/<name>/`. Only `fallout/` includes engine headers; features reach
+  the engine through `IFalloutRuntime`. Flat and VR code must not leak conditional ABI code into the
+  shared folders.
 - VR is first-class. Use HMD-effective position/view, semantic controller actions, handedness, and
   a VR-safe game-thread presentation path. Do not assume Windows virtual keys, flat camera/player
   transforms, flat UI hooks, or FRIK availability.
@@ -47,9 +50,9 @@ owns PHP, Apache, PostgreSQL, prompts, connectors, memory, TTS/STT services, and
 
 ## Workflow
 
-- Start from `docs/HANDOFF.md`. It records the current baseline, runtimes, deferred work and the
-  retired ledgers. Track open in-game items in `docs/ALPHA-ACCEPTANCE.md`. Find component notes
-  and source entry points in `docs/README.md`; code and comment conventions are in
+- Start from `docs/design/HANDOFF.md`. It records the current baseline, runtimes, deferred work and the
+  retired ledgers. Track open in-game items in `docs/design/ALPHA-ACCEPTANCE.md`. Find component notes
+  and source entry points in `docs/design/README.md`; code and comment conventions are in
   `CONTRIBUTING.md`.
 - Start all work from `origin/unstable` and target every draft topic PR at `unstable`.
   Promotions are only same-repository `unstable` -> `dev` and `dev` -> `synth`; `alpha` is a
@@ -58,7 +61,7 @@ owns PHP, Apache, PostgreSQL, prompts, connectors, memory, TTS/STT services, and
   and the acceptance checklist. Keep workstation paths, deployment receipts and private backup
   locations out of tracked files.
 - The project license is GNU GPL v3.0 (root `LICENSE`). Preserve `LICENSES/DIALECTIC-MIT.txt`
-  and every third-party notice. See `docs/PUBLICATION-CHECKLIST.md`.
+  and every third-party notice. See `docs/design/PUBLICATION-CHECKLIST.md`.
 - Hosted CI builds and tests source only. Release packaging and its audit are mandatory local
   steps; do not add hosted packaging that needs game script imports.
 

@@ -82,7 +82,7 @@ transport. It exposes six global functions through the existing native queue:
 Statuses match the native API: 0 queued, 1 invalid, 2 unavailable, 3 stale epoch,
 4 busy queue. Queued does not mean executed, heard or persisted. Do not retry an
 accepted request automatically. All exact-target, age, lifecycle, scene, combat,
-cooldown, one-shot and same-owner Ask gates in `docs/NATIVE-EVENT-API.md` apply.
+cooldown, one-shot and same-owner Ask gates in `docs/design/NATIVE-EVENT-API.md` apply.
 
 ## Value-only boundary
 
