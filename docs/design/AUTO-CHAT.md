@@ -63,6 +63,6 @@ replays the stored result or answers `request_pending`; the rewrite is not invok
   and caption-idle fencing.
 - `tests/adapters` and `tests/build/test_build_gates.py`: the observation seam and admission gates.
 - `tests/loopback_dialogue` `autochat` scenario with the paired server
-  ([README](../tests/loopback_dialogue/README.md#auto-chat-scenario-opt-in)).
+  ([README](../../tests/loopback_dialogue/README.md#auto-chat-scenario-opt-in)).
 
 Run these on the exact commits under review. None of them is flat or VR gameplay evidence.

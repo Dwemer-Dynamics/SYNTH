@@ -28,4 +28,4 @@
 
 ## Related
 
-<!-- Paired Synthserver PR, issues, docs/ALPHA-ACCEPTANCE.md items. -->
+<!-- Paired Synthserver PR, issues, docs/design/ALPHA-ACCEPTANCE.md items. -->

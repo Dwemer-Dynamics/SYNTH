@@ -24,7 +24,7 @@ Any future source reuse requires a separate exact-blob import commit, retained c
 ## Engineering guidance references
 
 Checked on 2026-11-13 for the code, comment and documentation conventions in `CONTRIBUTING.md`
-and the index in `docs/README.md`. No text or source was copied.
+and the index in `docs/design/README.md`. No text or source was copied.
 
 | Repository | Ref | Commit | Files read |
 | --- | --- | --- | --- |

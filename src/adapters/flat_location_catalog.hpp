@@ -1,6 +1,6 @@
 #pragma once
 
-// Flat-only reader of the location catalog (docs/LOCATION-CATALOG.md): the named BGSLocation records the game has
+// Flat-only reader of the location catalog (docs/design/LOCATION-CATALOG.md): the named BGSLocation records the game has
 // loaded and, for each, what the `location_catalog` event carries. Game thread only; it reads the declared members of
 // the pinned CommonLibF4 headers and no offset of its own. VR never includes this file and never advertises the export.
 //

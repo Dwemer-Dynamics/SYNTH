@@ -23,4 +23,4 @@ cd SYNTH
 git switch -c feature/my-change
 ```
 
-Read CONTRIBUTING.md, AGENTS.md and docs/HANDOFF.md before changing code.
+Read CONTRIBUTING.md, AGENTS.md and docs/design/HANDOFF.md before changing code.
