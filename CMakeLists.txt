@@ -14,9 +14,43 @@ option(SYNTH_BUILD_VR "Build the independent SYNTHVR plugin lane" OFF)
 option(SYNTH_FETCH_VR_DEPENDENCIES "Fetch the pinned CommonLibF4VR source" OFF)
 set(SYNTH_COMMONLIBF4VR_SOURCE_DIR "" CACHE PATH "Existing pinned CommonLibF4VR checkout")
 
-add_library(synth_core INTERFACE)
-target_include_directories(synth_core INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_compile_features(synth_core INTERFACE cxx_std_23)
+# Build information: the git commit and its date in a generated header (cmake/BuildInfo.cmake).
+# It is written once now, so the header exists for the first build, and refreshed before every build.
+find_package(Git QUIET)
+set(SYNTH_BUILD_INFO_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(SYNTH_BUILD_INFO_FILE "${SYNTH_BUILD_INFO_DIR}/synth_build_info.h")
+set(_synth_build_info_args
+  "-DSYNTH_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+  "-DSYNTH_BUILD_INFO_FILE=${SYNTH_BUILD_INFO_FILE}"
+  "-DSYNTH_GIT_EXECUTABLE=${GIT_EXECUTABLE}")
+execute_process(COMMAND "${CMAKE_COMMAND}" ${_synth_build_info_args}
+  -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildInfo.cmake")
+add_custom_target(synth_build_info
+  COMMAND "${CMAKE_COMMAND}" ${_synth_build_info_args} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/BuildInfo.cmake"
+  BYPRODUCTS "${SYNTH_BUILD_INFO_FILE}"
+  COMMENT "Refreshing the SYNTH build information header"
+  VERBATIM)
+
+# synth_core: the engine-free code, compiled once into a static library that the tests and the
+# plugin link. Every .cpp under these folders is picked up without editing this file; they must
+# not include game headers.
+set(_synth_core_folders core net protocol)
+set(_synth_core_globs "")
+foreach(_synth_core_folder IN LISTS _synth_core_folders)
+  list(APPEND _synth_core_globs "${CMAKE_CURRENT_SOURCE_DIR}/src/${_synth_core_folder}/*.cpp")
+endforeach()
+file(GLOB_RECURSE _synth_core_sources CONFIGURE_DEPENDS ${_synth_core_globs})
+add_library(synth_core STATIC ${_synth_core_sources})
+add_dependencies(synth_core synth_build_info)
+target_include_directories(synth_core
+  PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  PRIVATE "${SYNTH_BUILD_INFO_DIR}")
+target_compile_features(synth_core PUBLIC cxx_std_23)
+if(MSVC)
+  target_compile_options(synth_core PRIVATE /W4 /permissive- /EHsc)
+else()
+  target_compile_options(synth_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 
 if(SYNTH_BUILD_CORE_TESTS)
   set(_synth_test_suites
@@ -84,7 +118,8 @@ if(SYNTH_BUILD_CORE_TESTS)
       target_link_libraries("${_synth_test_target}" PRIVATE Threads::Threads)
     endif()
     if(MSVC)
-      target_compile_options("${_synth_test_target}" PRIVATE /W4 /permissive- /EHsc)
+      # /bigobj: the larger suites (fake-server) exceed the standard COFF section limit.
+      target_compile_options("${_synth_test_target}" PRIVATE /W4 /permissive- /EHsc /bigobj)
     else()
       target_compile_options("${_synth_test_target}" PRIVATE -Wall -Wextra -Wpedantic)
     endif()
@@ -193,5 +228,60 @@ if(SYNTH_BUILD_VR)
     # The shared session templates exceed the standard COFF section limit.
     target_compile_options(SYNTHVR PRIVATE /bigobj)
   endif()
+  # src/PCH.h picks the CommonLibF4VR headers from SYNTH_WITH_F4SEVR.
+  target_precompile_headers(SYNTHVR PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src/PCH.h")
   set_target_properties(SYNTHVR PROPERTIES PREFIX "" OUTPUT_NAME "SYNTHVR")
+endif()
+
+# Papyrus: compiles papyrus/Source/SYNTHNative.psc with the pinned Caprica compiler through
+# scripts/build_papyrus.py, which checks the compiler hash and compiles twice for reproducibility.
+# Game script imports are never distributed, so both paths are local cache variables; without them
+# the papyrus target does nothing.
+set(SYNTH_PAPYRUS_COMPILER "" CACHE FILEPATH "Pinned Caprica.exe (v0.1.5) used by the papyrus target")
+set(SYNTH_PAPYRUS_IMPORTS "" CACHE PATH "Folder of Fallout 4 .pex imports for the papyrus target (ScriptObject.pex and friends)")
+set(SYNTH_PAPYRUS_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/papyrus")
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(SYNTH_PAPYRUS_COMPILER AND SYNTH_PAPYRUS_IMPORTS AND Python3_Interpreter_FOUND)
+  add_custom_target(papyrus
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build_papyrus.py"
+      --compiler "${SYNTH_PAPYRUS_COMPILER}" --imports "${SYNTH_PAPYRUS_IMPORTS}"
+      --output "${SYNTH_PAPYRUS_OUTPUT_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMENT "Compiling the SYNTH Papyrus scripts into ${SYNTH_PAPYRUS_OUTPUT_DIR}"
+    VERBATIM)
+else()
+  add_custom_target(papyrus
+    COMMAND "${CMAKE_COMMAND}" -E echo
+      "papyrus: set SYNTH_PAPYRUS_COMPILER and SYNTH_PAPYRUS_IMPORTS (and have Python 3) to compile the SYNTH Papyrus scripts."
+    VERBATIM)
+endif()
+
+# Deploy: copies SYNTHVR.dll, its PDB, the default SYNTH.ini and the compiled Papyrus scripts to an
+# MO2 mod folder (cmake/Deploy.cmake). Off by default: nothing is deployed until SYNTH_DEPLOY_DIR
+# names a folder. Run it with: cmake --build <dir> --config <config> --target deploy
+set(SYNTH_DEPLOY_DIR "" CACHE PATH "MO2 mod folder the deploy target copies the plugin into (empty: deploy off)")
+option(SYNTH_DEPLOY_ON_BUILD "Deploy on every build, not only with --target deploy" OFF)
+if(TARGET SYNTHVR)
+  if(SYNTH_DEPLOY_DIR)
+    set(_synth_deploy_in_all "")
+    if(SYNTH_DEPLOY_ON_BUILD)
+      set(_synth_deploy_in_all ALL)
+    endif()
+    add_custom_target(deploy ${_synth_deploy_in_all}
+      COMMAND "${CMAKE_COMMAND}"
+        "-DSYNTH_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DSYNTH_DEPLOY_DIR=${SYNTH_DEPLOY_DIR}"
+        "-DSYNTH_PLUGIN_FILE=$<TARGET_FILE:SYNTHVR>"
+        "-DSYNTH_SYMBOL_FILE=$<TARGET_PDB_FILE:SYNTHVR>"
+        "-DSYNTH_PAPYRUS_OUTPUT_DIR=${SYNTH_PAPYRUS_OUTPUT_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Deploy.cmake"
+      COMMENT "Deploying SYNTHVR to ${SYNTH_DEPLOY_DIR}"
+      VERBATIM)
+    add_dependencies(deploy SYNTHVR papyrus)
+  else()
+    add_custom_target(deploy
+      COMMAND "${CMAKE_COMMAND}" -E echo
+        "deploy is off: set SYNTH_DEPLOY_DIR to an MO2 mod folder to deploy SYNTHVR."
+      VERBATIM)
+  endif()
 endif()

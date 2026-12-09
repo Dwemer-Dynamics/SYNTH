@@ -51,6 +51,32 @@ Packages are `SYNTH-FO4.zip` (flat) and `SYNTH-FO4VR.zip` (VR), each with the DL
 `Data/F4SE/Plugins/SYNTH.ini`, licenses and manifests. Package from the DLL you just built, never from
 a stale build directory.
 
+## Build layout
+
+- `src/PCH.h` is the precompiled header of both DLLs (`set_pcxxheader` in `xmake.lua`,
+  `target_precompile_headers` in `CMakeLists.txt`). It picks CommonLibF4 or CommonLibF4VR from the lane
+  macro (`SYNTH_WITH_F4SE` or `SYNTH_WITH_F4SEVR`). `synth_core` and the tests do not use it and never see
+  game headers.
+- `synth_core` is a static library of every `.cpp` under `src/core`, `src/net` and `src/protocol`. The
+  tests and both DLLs link it. Code there must stay engine-free.
+- The flat DLL compiles every other `src/**.cpp` except `src/vr`. New files need no build-file edit.
+- Both build systems write the same generated header, `synth_build_info.h`, with the git commit and its
+  date. `src/core/build_info.hpp` reads it.
+
+## Development deploy (VR lane, CMake)
+
+```powershell
+cmake -S . -B <build> ... -DSYNTH_BUILD_VR=ON -DSYNTH_DEPLOY_DIR=<MO2>/mods/SYNTH-VR `
+  -DSYNTH_PAPYRUS_COMPILER=<path-to>/Caprica.exe -DSYNTH_PAPYRUS_IMPORTS=<path-to-pex-imports>
+cmake --build <build> --config RelWithDebInfo --target deploy
+```
+
+`deploy` copies `SYNTHVR.dll`, its PDB, `SYNTH.ini` and any Papyrus scripts the `papyrus` target compiled
+into the mod folder (`cmake/Deploy.cmake`). It is off until `SYNTH_DEPLOY_DIR` is set, never deletes
+anything and never writes `SYNTH_custom.ini`. `SYNTH_DEPLOY_ON_BUILD=ON` runs it on every build. For the
+flat lane, run `cmake/Deploy.cmake` directly with `cmake -P`; its header lists the variables. A deploy
+is not a release package: use step 4 for that.
+
 ## 5. Install (local test)
 
 1. Install the package as a mod (for example a Mod Organizer 2 mod, or extract into `Data/`).
