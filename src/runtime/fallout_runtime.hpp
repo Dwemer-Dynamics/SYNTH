@@ -5,6 +5,7 @@
 #include "../core/cancellation.hpp"
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
+#include "../features/vision/NpcPerception.h"
 #include "../radio/diagnostic.hpp"
 
 #include <algorithm>
@@ -398,6 +399,12 @@ public:
     }
     // Game thread: one location as the catalog sends it, or empty when it is gone, unnamed or unreadable.
     [[nodiscard]] virtual std::optional<core::CatalogLocation> read_catalog_location(const core::PluginForm&) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+    // Game thread: what one loaded NPC has in front of its eyes (game RPC actor.perception). Only the flat adapter has a
+    // reader; every other adapter returns nothing and the method is never advertised there.
+    [[nodiscard]] virtual std::optional<NpcPerception::Scan> scan_perception(std::uint32_t) {
         assert_game_thread();
         return std::nullopt;
     }

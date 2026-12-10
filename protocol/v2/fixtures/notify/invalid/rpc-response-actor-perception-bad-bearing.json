@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"response","id":6,"ok":true,"result":{"actor":{"form_id":"0x0001A4D7","origin_plugin":"Fallout4.esm","playthrough_id":"playthrough-7f3a"},"tags":[{"kind":"person","display_name":"Nate","bearing":"behind","distance":210.5,"height":"level","flags":[]}],"perception_observation":"complete","fov_degrees":110,"range":2048,"truncated":false}}

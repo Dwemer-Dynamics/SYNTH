@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/snapshot.hpp"
+#include "features/vision/NpcPerception.h"
 #include "json/json.hpp"
 #include "protocol_native/v1_codec.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
@@ -65,15 +66,17 @@ private:
     std::atomic_bool dialogue_paused_{false};
 };
 
-enum class GameRead : unsigned char { scene, player_inventory, actor };
+enum class GameRead : unsigned char { scene, player_inventory, actor, perception };
 enum class GameReadStatus : unsigned char { ok, busy, failed };
 
 struct GameReadOutcome final {
     GameReadStatus status{GameReadStatus::failed};
     std::shared_ptr<const core::RuntimeSnapshot> snapshot;
+    std::optional<NpcPerception::Scan> perception;  // GameRead::perception only; the snapshot is then empty.
 };
 
-// One fresh copied capture taken on the game thread, or busy/failed. `actor_form_id` is used only by GameRead::actor.
+// One fresh copied capture taken on the game thread, or busy/failed. `actor_form_id` is used only by GameRead::actor and
+// GameRead::perception.
 using GameReader = std::function<GameReadOutcome(GameRead read, std::uint32_t actor_form_id, std::chrono::milliseconds deadline)>;
 
 // The reader the plugin uses: the capture runs as a dispatcher command on the game thread; this thread waits for it until a
@@ -86,30 +89,37 @@ using GameReader = std::function<GameReadOutcome(GameRead read, std::uint32_t ac
     return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping), variant](
                GameRead read, std::uint32_t actor_form_id, std::chrono::milliseconds deadline) -> GameReadOutcome {
         using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
+        struct Captured final {
+            Snapshot snapshot;
+            std::optional<NpcPerception::Scan> perception;
+        };
         const auto started = std::chrono::steady_clock::now();
         // Answer a little before the server's own deadline so the response is not dropped as late.
         const auto margin = std::min(std::chrono::milliseconds{50}, deadline / 10);
         const auto until = started + deadline - margin;
         if (stopping && stopping()) return {GameReadStatus::failed, nullptr};
-        auto promise = std::make_shared<std::promise<Snapshot>>();
+        auto promise = std::make_shared<std::promise<Captured>>();
         auto future = promise->get_future();
         runtime::DispatchResult dispatch{};
         try {
             dispatch = dispatcher.try_enqueue(generation(), [promise, read, actor_form_id, variant](runtime::IFalloutRuntime& fallout) {
-                Snapshot captured;
+                Captured captured;
                 try {
                     const auto now = core::SnapshotClock::now();
-                    if (read == GameRead::player_inventory) {
+                    if (read == GameRead::perception) {
+                        captured.perception = fallout.scan_perception(actor_form_id);
+                    } else if (read == GameRead::player_inventory) {
                         // Flat has an isolated inventory capture; VR reads the player (32-item cap) with its ordinary capture.
-                        captured = fallout.capture_snapshot(now, variant == core::RuntimeVariant::flat
-                                                                     ? runtime::RuntimeCapturePurpose::player_inventory
-                                                                     : runtime::RuntimeCapturePurpose::dialogue);
+                        captured.snapshot = fallout.capture_snapshot(now, variant == core::RuntimeVariant::flat
+                                                                              ? runtime::RuntimeCapturePurpose::player_inventory
+                                                                              : runtime::RuntimeCapturePurpose::dialogue);
                     } else {
-                        captured = fallout.capture_snapshot(now, runtime::RuntimeCapturePurpose::dialogue);
-                        if (read == GameRead::actor && captured) captured = fallout.enrich_actor_snapshot(captured, actor_form_id);
+                        captured.snapshot = fallout.capture_snapshot(now, runtime::RuntimeCapturePurpose::dialogue);
+                        if (read == GameRead::actor && captured.snapshot)
+                            captured.snapshot = fallout.enrich_actor_snapshot(captured.snapshot, actor_form_id);
                     }
                 } catch (...) {
-                    captured.reset();
+                    captured = {};
                 }
                 promise->set_value(std::move(captured));
             });
@@ -122,9 +132,13 @@ using GameReader = std::function<GameReadOutcome(GameRead read, std::uint32_t ac
             if (stopping && stopping()) return {GameReadStatus::failed, nullptr};
             if (std::chrono::steady_clock::now() >= until) return {GameReadStatus::busy, nullptr};
         }
-        auto snapshot = future.get();
-        if (!snapshot) return {GameReadStatus::failed, nullptr};
-        return {GameReadStatus::ok, std::move(snapshot)};
+        auto captured = future.get();
+        if (read == GameRead::perception) {
+            if (!captured.perception) return {GameReadStatus::failed, nullptr};
+            return {GameReadStatus::ok, nullptr, std::move(captured.perception)};
+        }
+        if (!captured.snapshot) return {GameReadStatus::failed, nullptr};
+        return {GameReadStatus::ok, std::move(captured.snapshot)};
     };
 }
 
@@ -288,6 +302,46 @@ template <class Make>
     return game_rpc_detail::inventory_result(*found, limit, {{"actor", json::Value{std::move(identity)}}}, std::move(tail));
 }
 
+// The actor.perception result for the exact NPC, or nullopt when the scan is of another actor (plugin or playthrough).
+[[nodiscard]] inline std::optional<json::Value> actor_perception_result(const NpcPerception::Scan& scan,
+                                                                        std::string_view origin_plugin,
+                                                                        std::string_view playthrough_id,
+                                                                        const std::optional<std::string>& request_id) {
+    if (!game_rpc_detail::same_plugin(scan.originPlugin, origin_plugin) || scan.playthroughId != playthrough_id) return std::nullopt;
+    json::Value::Object identity{{"form_id", game_rpc_detail::hex_form(scan.formId)},
+                                 {"origin_plugin", scan.originPlugin},
+                                 {"playthrough_id", scan.playthroughId}};
+    if (!scan.displayName.empty() && scan.displayName.size() <= 255) identity.emplace_back("display_name", scan.displayName);
+    json::Value::Array rows;
+    for (const auto& tag : scan.tags) {
+        if (rows.size() == NpcPerception::MAX_TAGS) break;
+        json::Value::Array flags;
+        for (const auto& flag : tag.flags) flags.emplace_back(flag);
+        json::Value::Object row{{"kind", tag.kind},
+                                {"display_name", tag.displayName},
+                                {"bearing", tag.bearing},
+                                {"distance", std::clamp(tag.distance, 0.0, 8192.0)},
+                                {"height", tag.height},
+                                {"flags", std::move(flags)}};
+        if (tag.formId != 0 && game_rpc_detail::valid_plugin(tag.originPlugin)) {
+            row.emplace_back("form_id", game_rpc_detail::hex_form(tag.formId));
+            row.emplace_back("origin_plugin", tag.originPlugin);
+        }
+        rows.emplace_back(std::move(row));
+    }
+    const auto truncated = scan.truncated || rows.size() < scan.tags.size();
+    return game_rpc_detail::fit(std::move(rows), truncated, [&](json::Value::Array tags, bool cut) {
+        json::Value::Object object{{"actor", json::Value{identity}},
+                                   {"tags", std::move(tags)},
+                                   {"perception_observation", scan.partial || cut ? "partial" : "complete"},
+                                   {"fov_degrees", static_cast<std::uint64_t>(scan.fovDegrees)},
+                                   {"range", scan.range},
+                                   {"truncated", cut}};
+        if (request_id) object.emplace_back("request_id", *request_id);
+        return json::Value{std::move(object)};
+    });
+}
+
 // The world.nearby_items result: items within `radius` (game units), nearest first as captured, at most `limit`.
 [[nodiscard]] inline json::Value nearby_items_result(const core::RuntimeSnapshot& snapshot, std::optional<double> radius,
                                                      std::size_t limit) {
@@ -353,6 +407,7 @@ struct GameRpcReads final {
     GameReader reader;                       // Empty: no game-state read is registered.
     const GameStateProbe* state{};           // Null: game.state is not registered.
     std::function<bool()> quest_tracking;    // Whether quest tracking is negotiated, for the `tracked` member.
+    bool perception{};                       // Whether actor.perception is offered (flat only; VR has no scan).
 };
 
 namespace game_rpc_detail {
@@ -431,6 +486,26 @@ namespace game_rpc_detail {
             const auto read = reader(*form_id == 0x14 ? GameRead::player_inventory : GameRead::actor, *form_id, deadline);
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
             auto result = actor_inventory_result(*read.snapshot, *form_id, plugin->as_string(), playthrough->as_string(), request_id(params));
+            if (!result) return RpcResult::failure("failed");
+            return RpcResult::success(std::move(*result));
+        });
+    }
+    if (reads.reader && reads.perception) {
+        table.add("actor.perception", [reader = reads.reader](const json::Value& params, std::chrono::milliseconds deadline) {
+            if (!only_keys(params, {"form_id", "origin_plugin", "playthrough_id", "request_id"})) return RpcResult::failure("invalid_params");
+            const auto* form = params.find("form_id");
+            const auto* plugin = params.find("origin_plugin");
+            const auto* playthrough = params.find("playthrough_id");
+            const auto* request = params.find("request_id");
+            if (!form || !form->is_string() || !plugin || !plugin->is_string() || !valid_plugin(plugin->as_string()) ||
+                !playthrough || !valid_scoped_id(*playthrough) || (request && !valid_scoped_id(*request)))
+                return RpcResult::failure("invalid_params");
+            const auto form_id = parse_hex_form(form->as_string());
+            if (!form_id || *form_id == 0x14) return RpcResult::failure("invalid_params");
+            const auto read = reader(GameRead::perception, *form_id, deadline);
+            if (read.status != GameReadStatus::ok) return read_failure(read.status);
+            if (!read.perception) return RpcResult::failure("failed");
+            auto result = actor_perception_result(*read.perception, plugin->as_string(), playthrough->as_string(), request_id(params));
             if (!result) return RpcResult::failure("failed");
             return RpcResult::success(std::move(*result));
         });
