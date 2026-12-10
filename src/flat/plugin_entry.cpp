@@ -19,6 +19,7 @@
 #include "adapters/flat_actor_event_capture.hpp"
 #include "adapters/flat_vanilla_dialogue.hpp"
 #include "adapters/flat_reading_events.hpp"
+#include "adapters/flat_world_events.hpp"
 #include "adapters/flat_location_catalog.hpp"
 #include "adapters/commonlib_actions.hpp"
 #include "adapters/commonlib_capture.hpp"
@@ -448,7 +449,8 @@ void queue_session_initialization(
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
         synth::adapters::FlatRestEvents::available(), synth::adapters::FlatQuestEvents::available(),
         synth::adapters::FlatActorEvents::available(), synth::adapters::FlatVanillaDialogue::supported(),
-        synth::adapters::FlatReadingEvents::available(), runtime && runtime->location_catalog_available());
+        synth::adapters::FlatReadingEvents::available(), runtime && runtime->location_catalog_available(),
+        synth::adapters::FlatWorldEvents::available());
     if (pending_session_request != 0) {
         REX::INFO("SYNTH runtime: session initialization queued off the game thread");
     }
@@ -974,6 +976,28 @@ void pump_runtime_impl() {
                 }
             }
             session->pump_reading_events();
+        }
+        if (!session->world_events_ready()) {
+            synth::adapters::FlatWorldEvents::reset();
+        } else {
+            const bool crimes=session->configuration().behavior.crime_events;
+            if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
+            // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
+            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes);
+            if (!polled.events.empty() && session->world_event_capture_ready()) {
+                const auto owner_session=session.get();const auto generation=runtime->generation();
+                auto scene=runtime->capture_snapshot(now,synth::runtime::RuntimeCapturePurpose::actor_events);
+                // Capture can re-enter lifecycle callbacks; a superseded owner keeps nothing.
+                if (session.get()!=owner_session || runtime->generation()!=generation) return;
+                if (scene && scene->generation()==generation &&
+                    scene->player().playthrough_id()==synth::adapters::commonlib::playthrough_id()) {
+                    for (auto& event:polled.events) event.serial=session->next_world_event_serial();
+                    const auto count=polled.events.size();
+                    const bool accepted=session->observe_world_events(scene,std::move(polled.events));
+                    REX::INFO("SYNTH world events: {} observed, admitted {}, dropped {}",count,accepted,session->dropped_world_events());
+                }
+            }
+            session->pump_world_events();
         }
         if (!menu_mode && session->player_event_sample_due(now)) {
             trace_pump_phase("player event sample");
@@ -1555,6 +1579,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         (void)synth::adapters::FlatActorEvents::install();
         (void)synth::adapters::FlatInventoryChanges::install();
         (void)synth::adapters::FlatReadingEvents::install();
+        (void)synth::adapters::FlatWorldEvents::install();
         // F4SE maps every plugin before dispatching this, so the optional
         // F4SE Menu Framework module resolves regardless of plugins.txt order.
         // Registration is a no-op when the framework is not installed.

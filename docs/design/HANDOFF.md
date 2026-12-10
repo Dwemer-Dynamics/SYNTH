@@ -94,6 +94,13 @@ terminal entry or terminal-launched holotape the player just read, one per conte
 observation timeline on the server. The off-game contract, codec and queue are tested; the adapter is
 not checked in game, and Pip-Boy inventory reads are not captured. See [READING-EVENTS.md](READING-EVENTS.md).
 
+## World events candidate
+
+Flat-only `context.world_events` sends furniture used, items picked up, exchanges with a companion and the player or a
+teammate going down as one closed list on its own context; witnessed crimes are behind `[RpgEvents] CrimeEvents`
+(off). Fast travel and the package procedure are not sent. Nothing is checked in game. See
+[WORLD-EVENTS.md](WORLD-EVENTS.md).
+
 ## NPC biography and SPECIAL candidate
 
 Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../protocol/v2/README.md).

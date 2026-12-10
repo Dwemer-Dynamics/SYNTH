@@ -172,6 +172,9 @@
     },
     "player_confirm": {
       "type": "boolean"
+    },
+    "world_events": {
+      "type": "boolean"
     }
   }
 }

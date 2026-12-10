@@ -7,6 +7,7 @@
 #include "client/player_dialogue.hpp"
 #include "client/quest_event_delivery.hpp"
 #include "client/reading_event_delivery.hpp"
+#include "client/world_event_delivery.hpp"
 #include "client/save_checkpoint.hpp"
 #include "client/social_task_delivery.hpp"
 #include "client/synth_client.hpp"
@@ -133,7 +134,8 @@ public:
                                                              bool game_rpc = false,
                                                              bool message_queue = false,
                                                              bool runtime_actors = false,
-                                                             bool player_confirm_available = false) {
+                                                             bool player_confirm_available = false,
+                                                             bool world_events_available = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -197,6 +199,8 @@ public:
             if (observed_dialogue_available) result.push_back("context.observed_dialogue");
             // Reading capture is an audited flat adapter; VR never advertises it.
             if (reading_events_available) result.push_back("context.reading_events");
+            // World events come from audited flat observers only; VR never advertises them.
+            if (world_events_available) result.push_back("context.world_events");
             // Only a flat adapter that can read the BGSLocation set offers the catalog export; VR never does yet.
             if (location_catalog_available) result.push_back("world.location_catalog");
             result.push_back("context.quest_tracking");
@@ -407,8 +411,13 @@ public:
                                          const protocol_native::ControlSelection& controls = {},
                                          const runtime::SocialTaskDescriptor* social_pair = nullptr,
                                          const DialogueObservationDelivery::Prepared& observed_dialogue = {},
-                                         const ReadingEventDelivery::Prepared& reading = {}) {
+                                         const ReadingEventDelivery::Prepared& reading = {},
+                                         const WorldEventDelivery::Prepared& world_events = {}) {
         const auto& snapshot = *owned_snapshot;
+        // World events own their scene and share the publication with nothing else.
+        if (world_events && (world_events->scene != owned_snapshot || target || quest_events || player_event || actor_events ||
+            social_pair || observed_dialogue || reading))
+            throw std::invalid_argument{"world event context does not own this scene"};
         // A reading owns its scene and shares the publication with nothing else. It is recorded for the one
         // addressed actor only, so a context without that actor is refused here and never sent.
         if (reading && (reading->scene != owned_snapshot || !target || quest_events || player_event || actor_events ||
@@ -644,7 +653,8 @@ public:
                                                          : std::nullopt,
                                        reading ? std::optional{protocol_native::NativeReadingEvent{
                                            reading->event, reading_age_ms(reading->event)}}
-                                               : std::nullopt);
+                                               : std::nullopt,
+                                       world_event_packet(world_events));
         if (!cancellation.is_cancelled() && !save_writer_current()) {
             outcome.status = RequestStatus::stale_response;
             outcome.detail = "save writer revoked";
@@ -708,6 +718,19 @@ private:
         if (now < scene.captured_at()) throw std::invalid_argument{"observed dialogue clock moved backwards"};
         return static_cast<std::uint64_t>(
             std::chrono::duration_cast<std::chrono::milliseconds>(now - scene.captured_at()).count());
+    }
+
+    // Each event's age runs from its own observation, so a retry reports the delay it really had.
+    [[nodiscard]] static std::vector<protocol_native::NativeWorldEvent> world_event_packet(const WorldEventDelivery::Prepared& capture) {
+        std::vector<protocol_native::NativeWorldEvent> result;
+        if (!capture) return result;
+        const auto now = core::SnapshotClock::now();
+        for (const auto& event : capture->events) {
+            if (now < event.observed_at) throw std::invalid_argument{"world event clock moved backwards"};
+            result.push_back({event, static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - event.observed_at).count())});
+        }
+        return result;
     }
 
     [[nodiscard]] static std::uint64_t reading_age_ms(const core::ReadingEvent& reading) {

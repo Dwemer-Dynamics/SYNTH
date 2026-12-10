@@ -1,5 +1,25 @@
 # SYNTH protocol v2
 
+## World events (2026-12-09)
+
+Capability `context.world_events`, flat and v2 only. Only an init whose status carries `world_events: true` grants it; VR
+and older servers never do, so no `world_events` key reaches a closed context schema without that grant. A context may
+carry `world_events` (`world-events.schema.json`): 1 to 8 events, each with `event_id` `world:<n>` (unique in the list,
+wire-safe), a `kind` from a closed list and `age_ms`. Forms are `{form_id, origin_plugin, display_name}` (never `0x00000000`
+or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without control characters). Per kind, exactly:
+
+- `crime_witnessed`: `crime` (`murder`, `assault`, `theft`, `pickpocket`) and 1 to 4 `witnesses`.
+- `fast_travel`: `game_hours` (above 0, at most 8760) and optional `destination` (1 to 128 characters).
+- `furniture_used`: `actor` (the player or a teammate) and `object` (the furniture's base form).
+- `item_picked_up`: `object` (the item's base form) and `count` (1 to 65535).
+- `container_exchange`: `actor` (the partner), `given` and `taken` (0 to 8 stacks of a form plus `count`, at least one
+  stack in all) and `truncated`.
+- `downed`: `actor`.
+
+Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
+`event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per
+event. Design: `docs/WORLD-EVENTS.md` in Synthserver and `docs/design/WORLD-EVENTS.md` in SYNTH.
+
 ## Runtime actors (2026-12-08)
 
 Capability `identity.runtime_actors`, granted with `dialogue.turn_ownership` on a flat or VR v2 session; the init answer
