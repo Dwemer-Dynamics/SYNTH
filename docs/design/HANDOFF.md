@@ -101,6 +101,13 @@ teammate going down as one closed list on its own context; witnessed crimes are 
 (off). Fast travel and the package procedure are not sent. Nothing is checked in game. See
 [WORLD-EVENTS.md](WORLD-EVENTS.md).
 
+## PipVision capture presentation candidate
+
+Flat only and off by default: `[PipVision] HideHUD` hides the menus and `PortraitFOV` narrows the view for a portrait
+capture, two frames before the picture is frozen, and both are put back right after it, or at once on a menu, a load,
+another session or after two seconds. Only the exact 1.11.240 runtime is touched. No protocol change; the server keeps
+the looks (SynthServer P26). Nothing is checked in game. See ALPHA-ACCEPTANCE.md.
+
 ## NPC biography and SPECIAL candidate
 
 Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../protocol/v2/README.md).
