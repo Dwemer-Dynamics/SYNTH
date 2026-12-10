@@ -238,7 +238,7 @@ struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -648,7 +648,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -691,6 +691,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).player_confirm = boolean(payload, "player_confirm");
         if (payload.find("world_events"))
             std::get<Status>(line.payload).world_events = boolean(payload, "world_events");
+        if (payload.find("event_comments"))
+            std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
         if (const auto* sync = payload.find("location_sync")) {
             closed_object(*sync, {"needs_sync", "reason"});
             const auto needs = boolean(*sync, "needs_sync");
@@ -2003,7 +2005,8 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
                                   std::optional<std::string> capture_id = std::nullopt,
                                   std::optional<std::uint64_t> previous_context_sequence = std::nullopt,
                                   std::optional<std::uint64_t> player_event_serial = std::nullopt,
-                                  std::optional<RechatParent> rechat_parent = std::nullopt) {
+                                  std::optional<RechatParent> rechat_parent = std::nullopt,
+                                  const std::vector<Identity>& candidates = {}) {
     const bool owned_rechat = context.protocol_version == 2 &&
         std::ranges::find(context.capabilities, "dialogue.rechat.ownership") != context.capabilities.end();
     const bool scene_rechat = std::ranges::find(context.capabilities, "dialogue.rechat.scene") != context.capabilities.end();
@@ -2037,7 +2040,29 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
             (kind == "companion_combat_comment" &&
              std::ranges::find(context.capabilities, "dialogue.companion_combat_comments") == context.capabilities.end()))
             throw std::invalid_argument{"player reaction requires owned flat event evidence"};
+    } else if (kind == "world_reaction") {
+        // player_event_serial carries the world event's serial here.
+        if (context.protocol_version != 2 || context.runtime_variant != "flat" || instruction || text || capture_id || game_time_ticks ||
+            !player_event_serial || *player_event_serial == 0 || *player_event_serial > core::RuntimeGeneration::maximum_wire_value ||
+            candidates.empty() || std::ranges::find(context.capabilities, "context.world_events") == context.capabilities.end())
+            throw std::invalid_argument{"world reaction requires an owned flat world event"};
     } else if (player_event_serial) throw std::invalid_argument{"unexpected player event identity"};
+    // Offered speakers (dialogue.event_comments): the actor among 1 to 8 distinct NPCs of its playthrough.
+    if (!candidates.empty()) {
+        const auto same = [](const Identity& left, const Identity& right) {
+            return left.form_id == right.form_id && left.origin_plugin == right.origin_plugin && left.playthrough_id == right.playthrough_id;
+        };
+        if ((kind != "player_reaction" && kind != "world_reaction") || candidates.size() > 8 ||
+            std::ranges::find(context.capabilities, "dialogue.event_comments") == context.capabilities.end() ||
+            std::ranges::none_of(candidates, [&](const Identity& candidate) { return same(candidate, actor); }))
+            throw std::invalid_argument{"event comment candidates must include the actor"};
+        for (std::size_t index = 0; index < candidates.size(); ++index) {
+            if (candidates[index].playthrough_id != actor.playthrough_id || !candidates[index].runtime_actor_id.empty() ||
+                std::any_of(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(index),
+                    [&](const Identity& earlier) { return same(earlier, candidates[index]); }))
+                throw std::invalid_argument{"event comment candidates must be distinct actors of one playthrough"};
+        }
+    }
     if (kind == "quest_updated") {
         if (context.protocol_version != 2 || context.runtime_variant != "flat" || instruction || text || capture_id ||
             !previous_context_sequence || *previous_context_sequence == 0 || *previous_context_sequence >= context.context_sequence ||
@@ -2047,13 +2072,21 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
     } else if (previous_context_sequence) throw std::invalid_argument{"unexpected previous quest observation"};
     if (capture_id && (context.protocol_version != 2 || kind != "external_reaction" || capture_id->empty()))
         throw std::invalid_argument{"capture binding requires a native visual reaction"};
+    const auto event_prefix = kind == "world_reaction" ? "world:" : "player:";
     auto payload = object({{"kind",std::move(kind)}, {"actor",identity_value(actor)}});
     if (game_time_ticks) payload.emplace_back("game_time_ticks", *game_time_ticks);
     if (instruction) payload.emplace_back("instruction", std::move(*instruction));
     if (text) payload.emplace_back("text", std::move(*text));
     if (capture_id) payload.emplace_back("capture_id", std::move(*capture_id));
     if (previous_context_sequence) payload.emplace_back("previous_context_sequence", *previous_context_sequence);
-    if (player_event_serial) payload.emplace_back("event_id", "player:" + std::to_string(*player_event_serial));
+    if (player_event_serial)
+        payload.emplace_back("event_id", event_prefix + std::to_string(*player_event_serial));
+    if (!candidates.empty()) {
+        json::Value::Array offered;
+        offered.reserve(candidates.size());
+        for (const auto& candidate : candidates) offered.emplace_back(identity_value(candidate));
+        payload.emplace_back("candidates", std::move(offered));
+    }
     if (rechat_parent) {
         payload.emplace_back("reply_to_request_id", std::move(rechat_parent->request_id));
         payload.emplace_back("reply_to_line_id", std::move(rechat_parent->line_id));

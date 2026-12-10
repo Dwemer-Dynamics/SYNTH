@@ -714,11 +714,14 @@ std::string encode_trigger(const json::Value& f, const pn::EventContext& c) {
         return std::nullopt;
     };
     std::optional<std::uint64_t> player_serial;
-    if (const auto* id = opt(p, "event_id")) player_serial = serial_after(id->as_string(), "player:");
+    if (const auto* id = opt(p, "event_id"))
+        player_serial = serial_after(id->as_string(), str(p, "kind") == "world_reaction" ? "world:" : "player:");
     std::optional<pn::RechatParent> parent;
     if (const auto* r = opt(p, "reply_to_request_id")) parent = pn::RechatParent{r->as_string(), str(p, "reply_to_line_id"), ou64("scene_context_sequence")};
+    std::vector<pn::Identity> candidates;
+    if (const auto* list = opt(p, "candidates")) candidates = identities(*list);
     return pn::encode_trigger(c, str(p, "kind"), identity(req(p, "actor")), ou64("game_time_ticks"), ostr("instruction"), ostr("text"),
-                              ostr("capture_id"), ou64("previous_context_sequence"), player_serial, parent);
+                              ostr("capture_id"), ou64("previous_context_sequence"), player_serial, parent, candidates);
 }
 
 std::string encode_diary(const json::Value& f, const pn::EventContext& c) {
@@ -1024,6 +1027,8 @@ json::Value describe(const pn::Payload& payload) {
             if (p.player_confirm) description.emplace_back("player_confirm", true);
             // Only an init that granted world events records it; every older status golden stays as it was.
             if (p.world_events) description.emplace_back("world_events", true);
+            // Only an init that granted event comments records it; every older status golden stays as it was.
+            if (p.event_comments) description.emplace_back("event_comments", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};

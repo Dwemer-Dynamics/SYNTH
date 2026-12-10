@@ -67,6 +67,16 @@ CommonLibF4, so the hooks forward `self/event/source` unchanged and only set a f
   unwitnessed crimes, and whether the witness test matches who reports the crime, is not checked in game. This is why
   the kind is off by default and its slots are written only after the INI turns it on.
 
+## Comments on world events
+
+With the flat-only `dialogue.event_comments` (init status `event_comments: true`), an acknowledged `downed`,
+`container_exchange`, `item_picked_up` or `furniture_used` may get one companion remark. After the server acknowledges a
+batch, the client keeps its most important commentable event for 45 seconds and, on a quiet pump, sends a
+`world_reaction` trigger with that `world:<n>` ID and up to 8 idle NPCs nearby as `candidates` (the crosshair or nearest
+one first, the others nearest first). The server picks who speaks, or no one, under its unprompted-line pacing; the
+client plays the line only from an offered NPC. Player reactions offer candidates the same way. VR advertises nothing.
+Source: `src/client/plugin_session.hpp` (`maybe_trigger_world_reaction`), `src/client/activation_triggers.hpp`.
+
 ## Not sent
 
 - **fast_travel**: CommonLibF4 pins no fast-travel event, and the executable has no event sink type for it

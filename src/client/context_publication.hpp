@@ -193,6 +193,8 @@ public:
             result.push_back("context.inventory_512");
             result.push_back("context.player_events");
             result.push_back("dialogue.player_reactions");
+            // The flat client offers several speakers for an event comment; VR never lists it.
+            result.push_back("dialogue.event_comments");
             // Advertised only for the INI opt-in, so opt-out sessions keep the previous wire contract.
             if (companion_comments) result.push_back("dialogue.companion_combat_comments");
             // Only an audited flat sampler offers first-observed vanilla dialogue; VR never does.
