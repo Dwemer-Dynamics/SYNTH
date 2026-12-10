@@ -264,6 +264,9 @@ public:
     [[nodiscard]] bool reading_events_ready() const noexcept {
         return reading_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    [[nodiscard]] bool world_events_ready() const noexcept {
+        return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Confirmed NPC sales: granted only by an init whose acknowledgement carries trade_confirmation, over the
     // player-payment contract it extends. Older servers and VR never acknowledge it.
     [[nodiscard]] bool uses_trade_contract() const noexcept {
@@ -433,6 +436,7 @@ public:
             trade_negotiated_.store(false, std::memory_order_release);
             player_confirm_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
+            world_events_negotiated_.store(false, std::memory_order_release);
             ambient_npc_negotiated_.store(false, std::memory_order_release);
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
@@ -520,6 +524,11 @@ public:
             reading_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->reading_events &&
                 std::ranges::find(options_.capabilities,"context.reading_events")!=options_.capabilities.end(),
+                std::memory_order_release);
+            // World events are flat-only and need both the capability and the server's explicit grant.
+            world_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->world_events &&
+                std::ranges::find(options_.capabilities,"context.world_events")!=options_.capabilities.end(),
                 std::memory_order_release);
             // Game RPC needs the channel and its own listing; a token is kept only when the server granted both.
             if (options_.rpc_game_changed) options_.rpc_game_changed(supported_init && status->code.starts_with("init_") &&
@@ -631,7 +640,8 @@ public:
         const std::optional<protocol_native::NativePlayerEvent>& player_event = std::nullopt,
         const std::optional<protocol_native::NativeActorBatch>& actor_events = std::nullopt,
         const std::optional<protocol_native::NativeDialogueObservation>& observed_dialogue = std::nullopt,
-        const std::optional<protocol_native::NativeReadingEvent>& reading_event = std::nullopt) {
+        const std::optional<protocol_native::NativeReadingEvent>& reading_event = std::nullopt,
+        const std::vector<protocol_native::NativeWorldEvent>& world_events = {}) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -661,6 +671,8 @@ public:
                 throw std::invalid_argument{"server did not acknowledge observed dialogue support"};
             if (reading_event && !reading_events_ready())
                 throw std::invalid_argument{"server did not acknowledge reading event support"};
+            if (!world_events.empty() && !world_events_ready())
+                throw std::invalid_argument{"server did not acknowledge world event support"};
             if (cancellation.generation().valid() && cancellation.generation().value() != generation_)
                 throw std::invalid_argument{"context owner belongs to another runtime generation"};
             if (sequence == 0) sequence = publication_sequence_ + 1;
@@ -728,7 +740,7 @@ public:
                     typed_audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
                     active_quests_observation, nearby_items_observation,
                     points_of_interest_observation, audience_observation, quest_events, negotiated_player_event, actor_events,
-                    observed_dialogue, reading_event);
+                    observed_dialogue, reading_event, world_events);
                 if (body.size() <= 1'048'576) break;
             } catch (const json::ByteLimitError&) {
                 // The bounded writer stops before allocating an oversized body. Other errors propagate.
@@ -741,7 +753,7 @@ public:
         }
         auto outcome = send_event(request_id, turn_id, generation, std::move(body),
                                   std::move(callback), true, "/main.php", {generation, 0, cancellation});
-        if ((player_event || actor_events || observed_dialogue || reading_event) && outcome.status == RequestStatus::complete && !context_accepted(outcome)) {
+        if ((player_event || actor_events || observed_dialogue || reading_event || !world_events.empty()) && outcome.status == RequestStatus::complete && !context_accepted(outcome)) {
             outcome.status = RequestStatus::malformed_response;
             outcome.detail = "native event context acknowledgement is missing";
         }
@@ -1811,6 +1823,7 @@ private:
     std::atomic_bool observed_dialogue_negotiated_{};
     std::atomic_bool trade_negotiated_{};
     std::atomic_bool reading_events_negotiated_{};
+    std::atomic_bool world_events_negotiated_{};
     void set_notify_wake_port(std::uint16_t port) {
         if (notify_wake_port_.exchange(port, std::memory_order_acq_rel) == port && port == 0) return;
         if (options_.notify_wake_changed) options_.notify_wake_changed(port);

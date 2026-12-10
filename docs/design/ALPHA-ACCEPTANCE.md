@@ -91,6 +91,19 @@ See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). No gameplay 
 
 See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
 
+## World events
+
+- [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue, VR never advertises.
+- [ ] Flat in game: a companion sitting down, the player picking up an item, and giving or taking items in a companion's
+  inventory each report once; a second pickup of the same item within 30 seconds does not.
+- [ ] Flat in game: the player or a companion entering bleedout reports `downed`; the bleedout slot log line says installed.
+- [ ] Flat in game with `CrimeEvents=true`: stealing in sight of a guard reports `crime_witnessed` with that guard; an
+  unseen theft reports nothing.
+- [ ] Model answers: a nearby NPC can refer to these events.
+- [ ] VR: builds, and no world event is sent.
+
+See [WORLD-EVENTS.md](WORLD-EVENTS.md). No gameplay or deployment proof.
+
 ## Actor condition
 
 See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs). Off-game evidence only.

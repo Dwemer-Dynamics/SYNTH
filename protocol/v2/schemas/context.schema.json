@@ -237,6 +237,9 @@
     "reading_event": {
       "$ref": "reading-event.schema.json"
     },
+    "world_events": {
+      "$ref": "world-events.schema.json"
+    },
     "active_quests_observation": {
       "type": "string",
       "enum": [

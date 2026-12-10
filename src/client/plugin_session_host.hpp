@@ -77,7 +77,7 @@ public:
         runtime::GameThreadDispatcher& dispatcher, std::uint64_t save_lifetime, bool rest_events_available = false,
         bool quest_events_available = false, bool actor_events_available = false,
         bool observed_dialogue_available = false, bool reading_events_available = false,
-        bool location_catalog_available = false) {
+        bool location_catalog_available = false, bool world_events_available = false) {
         if (!snapshot) return 0;
         std::scoped_lock lock{mutex_};
         if (stopping_) return 0;
@@ -92,7 +92,7 @@ public:
         }
         const auto request_id = ++next_request_id_;
         pending_ = Request{request_id, epoch_, save_lifetime, std::move(snapshot), &dispatcher, std::move(save_binding), rest_events_available, quest_events_available, actor_events_available,
-            observed_dialogue_available, reading_events_available, location_catalog_available};
+            observed_dialogue_available, reading_events_available, location_catalog_available, world_events_available};
         condition_.notify_one();
         return request_id;
     }
@@ -203,6 +203,7 @@ private:
         bool observed_dialogue_available{};
         bool reading_events_available{};
         bool location_catalog_available{};
+        bool world_events_available{};
     };
 
     // Host epoch and request id: a request invalidated or superseded after the worker popped it.
@@ -292,7 +293,7 @@ private:
                         request->snapshot->generation(), save_context_, std::move(request->save_binding),
                         request->rest_events_available, request->quest_events_available, request->actor_events_available,
                         request->observed_dialogue_available, false, request->reading_events_available,
-                        request->location_catalog_available);
+                        request->location_catalog_available, request->world_events_available);
                     if (request_stale(*request) || writer_lost()) {
                         retire_and_destroy(result.session);
                     } else if (!result.session->initialize(request->snapshot)) {

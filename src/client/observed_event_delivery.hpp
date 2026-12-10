@@ -6,6 +6,7 @@
 #include "client/player_dialogue.hpp"
 #include "client/quest_event_delivery.hpp"
 #include "client/reading_event_delivery.hpp"
+#include "client/world_event_delivery.hpp"
 #include "client/synth_client.hpp"
 #include "config/config.hpp"
 #include "core/enemy_awareness.hpp"
@@ -79,6 +80,7 @@ public:
         bool actor_events_available;
         bool observed_dialogue_available;
         bool reading_events_available;
+        bool world_events_available;
         Busy busy;
         CurrentTurn current_turn;
         Notify notify;
@@ -107,6 +109,8 @@ public:
           dialogue_observations_{session_.generation()},
           reading_events_enabled_{dependencies.variant == core::RuntimeVariant::flat && dependencies.reading_events_available},
           reading_events_{session_.generation()},
+          world_events_enabled_{dependencies.variant == core::RuntimeVariant::flat && dependencies.world_events_available},
+          world_events_{session_.generation()},
           player_events_{session_.generation(), dependencies.variant} {
         if (!busy_ || !current_turn_ || !notify_)
             throw std::invalid_argument{"observed event delivery requires busy, turn and notification sinks"};
@@ -125,6 +129,7 @@ public:
         actor_events_.stop();
         dialogue_observations_.stop();
         reading_events_.stop();
+        world_events_.stop();
     }
 
     void clear_enemy_awareness() noexcept {
@@ -341,6 +346,57 @@ public:
             }));
     }
 
+    [[nodiscard]] bool world_events_ready() const noexcept {
+        return world_events_enabled_ && client_.world_events_ready() && !terminal_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool world_event_capture_ready() const noexcept { return world_events_ready() && !world_events_.full(); }
+    [[nodiscard]] std::uint64_t dropped_world_events() const noexcept { return world_events_.dropped(); }
+    // Game pump only: one serial per observed world event of this session, consumed even if capture fails.
+    [[nodiscard]] std::uint64_t next_world_event_serial() noexcept { return ++world_event_serial_; }
+    [[nodiscard]] bool observe_world_events(Snapshot scene, std::vector<core::WorldEvent> events) {
+        return world_event_capture_ready() && world_events_.enqueue(std::move(scene), std::move(events));
+    }
+
+    // Same delivery rules as the other observed events: only an exact ACK or a definitive rejection retires a capture.
+    void pump_world_events() {
+        if (!world_events_ready() || !world_events_.pending() || paused_.load(std::memory_order_acquire) ||
+            busy_() || world_event_tasks_.load(std::memory_order_acquire) != 0) return;
+        const auto now = tasks::TaskLanes::Clock::now();
+        if (now < next_world_event_attempt_) return;
+        next_world_event_attempt_ = now + std::chrono::seconds{5};
+        (void)network_.try_submit("network", tasks::TaskClass::background,
+            now + std::chrono::milliseconds{request_timeout_ms()}, current_turn_(),
+            tasks::TaskLanes::track_activity(world_event_tasks_, [this](const core::CancellationToken& cancellation) {
+                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+                    paused_.load(std::memory_order_acquire)) return;
+                WorldEventDelivery::Prepared capture;
+                try {
+                    capture = world_events_.prepare();
+                    if (!capture) return;
+                    const auto context_turn = client_.begin_context_turn();
+                    if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                    const auto result = context_.publish(capture->scene, std::nullopt, cancellation, nullptr, std::nullopt,
+                        std::nullopt, {}, {}, nullptr, {}, {}, capture);
+                    if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
+                    if (result.status == RequestStatus::complete) {
+                        (void)world_events_.finish(capture, true);
+                        world_event_failure_reported_.store(false, std::memory_order_release);
+                    } else if (result.status == RequestStatus::http_failure && result.http_status >= 400 &&
+                        result.http_status < 500 && result.http_status != 408 && result.http_status != 429) {
+                        (void)world_events_.finish(capture, false);
+                        notify_("SYNTH world events rejected; check logs");
+                    } else if (!world_event_failure_reported_.exchange(true, std::memory_order_acq_rel))
+                        notify_("SYNTH world events not acknowledged; retaining original capture for retry");
+                } catch (const std::invalid_argument&) {
+                    (void)world_events_.finish(capture, false);
+                    notify_("SYNTH world events failed validation and were not sent");
+                } catch (const std::exception&) {
+                    if (!world_event_failure_reported_.exchange(true, std::memory_order_acq_rel))
+                        notify_("SYNTH world event delivery failed; retaining original capture for retry");
+                }
+            }));
+    }
+
     // Game-pump-only capture cadence: independent of networking, microphone and dialogue activity.
     [[nodiscard]] bool player_event_sample_due(core::SnapshotClock::time_point now) {
         return !terminal_.load(std::memory_order_acquire) && client_.player_events_ready() && player_events_.due(now);
@@ -520,6 +576,12 @@ private:
     std::atomic_bool reading_event_failure_reported_{};
     tasks::TaskLanes::Deadline next_reading_attempt_{};
     std::uint64_t reading_serial_{};
+    const bool world_events_enabled_;
+    WorldEventDelivery world_events_;
+    std::atomic_size_t world_event_tasks_{};
+    std::atomic_bool world_event_failure_reported_{};
+    tasks::TaskLanes::Deadline next_world_event_attempt_{};
+    std::uint64_t world_event_serial_{};
     core::PlayerEventSampler player_events_;
     std::optional<core::CancellationSource> player_event_owner_;
     core::SnapshotClock::time_point next_player_event_attempt_{};
