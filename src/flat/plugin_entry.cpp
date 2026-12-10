@@ -42,6 +42,7 @@
 #include "adapters/flat_readable_notes.hpp"
 #include "adapters/native_fault_recorder.hpp"
 #include "fallout/flat/FlatLookAt.h"
+#include "fallout/flat/FlatPerceptionScan.h"
 #include "ui/menu_framework_ui.hpp"
 #include "ui/settings_store.hpp"
 
@@ -293,6 +294,7 @@ void bind_runtime_to_game_thread() {
                                   synth::adapters::commonlib::FlatRadioProbe::execute);
     runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
                                         synth::adapters::commonlib::FlatLocationCatalog::read);
+    runtime->set_perception_pump(synth::FlatPerceptionScan::scan);
     dispatcher = std::make_unique<synth::runtime::GameThreadDispatcher>(*runtime, 256);
     REX::INFO("SYNTH runtime: bound adapter to Fallout main thread");
 }
