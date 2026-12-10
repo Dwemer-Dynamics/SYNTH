@@ -19,7 +19,7 @@
 namespace synth::adapters {
 
 // Read-only game-pump sampler of the NPC line Fallout itself selected for subtitle display. Audited
-// 1.11.240 (docs/VANILLA-DIALOGUE-WITNESSES.md): selection RVA 107E520 picks one in-range priority
+// 1.11.240 (docs/design/VANILLA-DIALOGUE-WITNESSES.md): selection RVA 107E520 picks one in-range priority
 // entry, stores its handle in currentSpeaker and publishes that entry's text through the source
 // display value (+30/+38, active +40, spin lock +48) under the manager write lock. Retained or
 // out-of-range entries are never treated as spoken; only the entry matching both currentSpeaker

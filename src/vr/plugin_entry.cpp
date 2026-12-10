@@ -9,11 +9,13 @@
 #include "adapters/vr_fallout_runtime.hpp"
 #include "adapters/commonlib_actions.hpp"
 #include "adapters/commonlib_capture.hpp"
+#include "adapters/commonlib_runtime_actors.hpp"
 #include "adapters/commonlib_external_requests.hpp"
 #include "adapters/commonlib_papyrus_api.hpp"
 #include "adapters/commonlib_save_context.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
 #include "client/plugin_session.hpp"
+#include "client/connection_notice.hpp"
 #include "client/plugin_session_host.hpp"
 #include "input/press_gesture.hpp"
 #include "presentation/commonlib_face_animation.hpp"
@@ -24,6 +26,7 @@
 #include <spdlog/spdlog.h>
 
 #include <memory>
+#include <optional>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -39,6 +42,11 @@ std::unique_ptr<synth::adapters::VrFalloutRuntime> runtime;
 std::unique_ptr<synth::runtime::GameThreadDispatcher> dispatcher;
 std::unique_ptr<synth::client::PluginSession> session;
 std::unique_ptr<synth::client::PluginSessionHost> session_host;
+// Server up/down notices; independent of the session so an outage is reported while no session exists.
+synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerConfig& server) {
+    return std::make_unique<synth::client::WinHttpTransport>(server.base_url, server.connect_timeout_ms);
+}};
+std::optional<synth::config::ServerConfig> watched_server;
 std::uint64_t pending_session_request{};
 bool runtime_disabled{};
 std::array<bool, 256> hotkey_down{};
@@ -46,6 +54,7 @@ bool voice_capture_down{};
 bool player_was_in_combat{};
 bool control_status_confirmed{};
 std::uint64_t control_failure_revision{};
+std::uint64_t control_audience_revision{};
 auto next_context_publish = synth::core::SnapshotClock::time_point{};
 auto next_profile_refresh = synth::core::SnapshotClock::time_point{};
 auto profile_timer_paused_at = synth::core::SnapshotClock::time_point{};
@@ -159,6 +168,26 @@ void rearm_initialize_control() {
     settings_revision_initialized = true;
 }
 
+// Same re-arm as the initialization control, for the settings-page microphone calibration button.
+void rearm_calibrate_control() {
+    if (!synth::ui::write_setting("OpenMic", "Calibrate", "false")) {
+        present_notification("SYNTHVR could not reset the microphone calibration control");
+        return;
+    }
+    settings_revision = synth::config::inspect_file_revision(synth::ui::settings_override_path());
+    settings_revision_initialized = true;
+}
+
+// Saves a finished microphone calibration as [OpenMic] Sensitivity; the settings reload applies it.
+void save_calibrated_sensitivity() {
+    const auto sensitivity = session ? session->take_calibrated_sensitivity() : std::nullopt;
+    if (!sensitivity) return;
+    if (!synth::ui::write_setting("OpenMic", "Sensitivity", std::to_string(*sensitivity))) {
+        spdlog::warn("SYNTHVR microphone calibration: could not save sensitivity {}", *sensitivity);
+        present_notification("SYNTHVR could not save the calibrated microphone sensitivity");
+    }
+}
+
 // Drain a bounded diagnostic batch without creating any in-game notifications.
 void log_conversation_trace() noexcept {
     if (!session) return;
@@ -180,6 +209,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     runtime_disabled = false;
     control_status_confirmed = false;
     control_failure_revision = 0;
+    control_audience_revision = 0;
     if (session_host) session_host->invalidate();
     if (dispatcher) dispatcher->discard_pending();
     if (session) {
@@ -225,6 +255,10 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         rearm_initialize_control();
         present_notification("SYNTHVR initialization requested");
     }
+    if (session->configuration().audio.calibrate_requested) {
+        rearm_calibrate_control();
+        session->request_microphone_calibration(now);
+    }
     if (session->configuration().behavior.companion_combat_comments)
         spdlog::info("SYNTHVR companion combat comments are flat-only; the opt-in is ignored on VR");
     (void)session->request_control();
@@ -247,6 +281,15 @@ void track_control_status() {
                                  "; press SYNTH Control to retry");
         }
     }
+    // VR selects the audience in the dashboard; each completed SYNTH Control refresh after confirmation reports
+    // what the server acknowledged for future speech, without changing the exact status text the gate reads.
+    if (!controls.pending && control_status_confirmed && controls.revision != control_audience_revision) {
+        control_audience_revision = controls.revision;
+        const std::string audience = controls.everyone
+            ? "Everyone (eligible NPCs within Standard/Shout hearing range)" : "Normal";
+        present_notification(controls.status == "Server settings confirmed" ? "SYNTHVR audience: " + audience
+            : "SYNTHVR server settings: " + controls.status + "; audience: " + audience);
+    }
 }
 
 // Recreates only SYNTHVR's in-memory session when the authoritative settings
@@ -264,6 +307,8 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now) {
     }
     if (revision == settings_revision) return;
     settings_revision = revision;
+    // The notice follows the edited INI even while no session can start (the server may be what is down).
+    try { watched_server = synth::client::PluginSession::load_configuration().server; } catch (const std::exception&) {}
     invalidate_sessions();
     (void)runtime->invalidate();
     if (runtime) face_animation.reset(*runtime);
@@ -299,6 +344,8 @@ void pump_runtime_impl() {
     }
     reload_settings_if_changed(now);
     adopt_session_result(now);
+    if (session) watched_server = session->configuration().server;
+    if (watched_server) connection_watch.pump(*watched_server, now, present_notification);
     if (session && session->initialization_failed()) {
         session->drain_notifications(present_notification);
         invalidate_sessions();
@@ -310,6 +357,7 @@ void pump_runtime_impl() {
         const auto& configuration = session->configuration();
         const auto runtime_paused = configuration.behavior.pause_dialogue_in_menus && menu_mode;
         session->set_runtime_paused(runtime_paused);
+        session->observe_game_frame(menu_mode);
         track_control_status();
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
             profile_timer_paused_at = now;
@@ -333,6 +381,12 @@ void pump_runtime_impl() {
             session->submit_presentation_capture(caption,snapshot);
         }
         session->pump(runtime->generation().value(), *runtime);
+        // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
+        synth::adapters::commonlib::pump_runtime_actors();
+        try {
+            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty())
+                session->pump_runtime_actors(std::move(playthrough));
+        } catch (...) {}
         log_conversation_trace();
         if (const auto target=session->rechat_capture_target()) {
             const auto* owner=session.get();
@@ -340,6 +394,13 @@ void pump_runtime_impl() {
             auto snapshot=runtime->capture_actor_snapshot(now,target->form_id);
             if (session.get()!=owner || runtime->generation()!=generation) return;
             session->submit_rechat_capture(std::move(snapshot),*target);
+        }
+        if (const auto probe=session->autochat_departure_probe(now)) {
+            const auto* owner=session.get();
+            const auto generation=runtime->generation();
+            const auto observed=runtime->observe_conversation_actor(now,probe->actor);
+            if (session.get()!=owner || runtime->generation()!=generation) return;
+            session->submit_autochat_departure(*probe,observed);
         }
         const auto playback_frame = session->playback_frame();
         // The shared frame keeps FIFO, pause and scene admission; each validated caption is posted once.
@@ -453,7 +514,10 @@ void pump_runtime_impl() {
                 if (event == MicrophoneEvent::speech_started) session->bind_voice_target(snapshot);
                 else (void)session->end_voice_capture(std::move(snapshot));
             }
+        } else {
+            session->set_open_mic_duck(false);
         }
+        save_calibrated_sensitivity();
         if (hotkey_pressed(configuration.hotkeys.open_mic_mute)) {
             session->toggle_open_mic_mute();
         }
@@ -473,6 +537,7 @@ void pump_runtime_impl() {
             (void)session->request_control();
             session->open_control_panel();
         }
+        if (session && hotkey_pressed(configuration.hotkeys.cancel_conversation)) session->cancel_conversation();
         if (session && hotkey_pressed(configuration.hotkeys.hard_halt)) {
             session->hard_halt();
             voice_capture_down = false;
@@ -543,6 +608,7 @@ void apply_lifecycle(LifecycleAction action) {
     switch (action) {
     case LifecycleAction::ready:
         runtime_ready_after = synth::core::SnapshotClock::now() + std::chrono::seconds{2};
+        connection_watch.game_loaded(synth::core::SnapshotClock::now());
         break;
     case LifecycleAction::invalidate:
         invalidate_sessions(true);
@@ -558,9 +624,11 @@ void apply_lifecycle(LifecycleAction action) {
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};
         runtime_ready_after = synth::core::SnapshotClock::now() + std::chrono::seconds{2};
+        connection_watch.game_loaded(synth::core::SnapshotClock::now());
         (void)runtime->invalidate();
         break;
     case LifecycleAction::stop:
+        connection_watch.stop();
         if (dispatcher != nullptr) {
             dispatcher->stop_accepting(true);
         }
@@ -622,6 +690,16 @@ void on_save_write_failed() noexcept {
     try {
         spdlog::warn("SYNTHVR playthrough identity: the co-save record could not be written; loading this save "
                   "later starts a separate history");
+    } catch (...) {}
+}
+
+// Logs the connected recording devices once at load, so [OpenMic] MicrophoneDevice can be set by hand
+// (VR has no in-game picker). The IDs name audio hardware, not the player.
+void log_microphone_devices() noexcept {
+    try {
+        for (const auto& device : synth::input::NativeMicrophone::devices())
+            spdlog::info("SYNTHVR microphone device: name=\"{}\" id={}{}", device.name, device.id,
+                device.is_default ? " (Windows default)" : "");
     } catch (...) {}
 }
 
@@ -723,6 +801,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
     runtime->set_actor_detail_pump(synth::adapters::commonlib::selected_actor_details);
     runtime->set_speech_spatial_pump(synth::adapters::commonlib::speech_spatial_snapshot);
     runtime->set_requested_actor_pump(synth::adapters::commonlib::requested_actor_snapshot);
+    runtime->set_conversation_actor_pump(synth::adapters::commonlib::conversation_actor_presence);
     runtime->set_facing_pump(synth::adapters::commonlib::face_speech_listener);
     // Ordinary capture and enrichment belong to one world lifetime; PreLoadGame, NewGame and Revert change it
     // at once, before any lifecycle teardown reaches the pump.
@@ -738,6 +817,7 @@ F4SE_PLUGIN_LOAD(const F4SE::LoadInterface* load) {
         apply_lifecycle(lifecycle.handle(synth::adapters::LifecycleEvent::shutdown));
         return false;
     }
+    log_microphone_devices();
     try {
         session_host = std::make_unique<synth::client::PluginSessionHost>(
             synth::core::RuntimeVariant::vr, "1.2.72", [](const synth::client::RequestOutcome& outcome) {

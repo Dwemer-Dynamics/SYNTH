@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"request","id":3,"method":"world.nearby_items","params":{"limit":51},"deadline_ms":800}

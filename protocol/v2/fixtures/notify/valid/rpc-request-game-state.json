@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"request","id":2,"method":"game.state","params":{},"deadline_ms":500}

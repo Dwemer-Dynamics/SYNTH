@@ -27,6 +27,7 @@ enum class SettingKind : unsigned char {
     decimal,   // double within [minimum, maximum]
     keybind,   // DirectInput scan code within [minimum, maximum]
     action,    // momentary control that sets a bool the runtime re-arms
+    microphone,  // Windows recording-device endpoint ID, chosen from a list of connected devices
 };
 
 struct Setting final {
@@ -66,18 +67,20 @@ struct ControlOption final {
     const char* label;  // what the player reads
     const char* value;  // what travels to the game thread, verbatim
     const char* help;
+    const char* group{};  // optional presentation heading; never sent to the server
 };
 
-inline constexpr std::array<ControlOption, 9> chat_modes{{
-    {"Standard", "STANDARD", "Normal conversational replies."},
-    {"Whisper", "WHISPER", "Private dialogue with the selected listener within 200 game units."},
-    {"Close", "CLOSE", "Small-group dialogue within 200 game units; nearby NPCs may overhear."},
-    {"Shout", "SHOUT", "Raised replies that carry further than normal speech."},
-    {"Narrator", "NARRATOR", "Route the exchange through The Narrator."},
-    {"Director", "DIRECTOR", "Direct the selected NPC using supported dialogue and actions. Multi-NPC scene orchestration is not available yet."},
-    {"Injection Log", "INJECTION_LOG", "Record injected context without producing a reply."},
-    {"Injection Chat", "INJECTION_CHAT", "Inject context and continue the conversation."},
-    {"Cheat Mode", "CHEATMODE", "Give direct instructions using SYNTH's supported actions; unsupported commands remain blocked."},
+inline constexpr std::array<ControlOption, 10> chat_modes{{
+    {"Standard", "STANDARD", "Normal conversational replies.", "Conversation"},
+    {"Whisper", "WHISPER", "Only the selected listener hears you, within 200 game units.", "Conversation"},
+    {"Close", "CLOSE", "Nearby NPCs within 200 game units may overhear you.", "Conversation"},
+    {"Shout", "SHOUT", "Raised replies that carry further than normal speech.", "Conversation"},
+    {"Auto Chat", "AUTOCHAT", "Rewrite your instruction as a line for your character, then send it to the selected NPC immediately.", "Conversation"},
+    {"Narrator", "NARRATOR", "Route the exchange through The Narrator.", "Narration"},
+    {"Director", "DIRECTOR", "Direct the selected NPC using supported dialogue and actions. Multi-NPC scene orchestration is not available yet.", "Direction"},
+    {"Cheat Mode", "CHEATMODE", "Give direct instructions using SYNTH's supported actions; unsupported commands remain blocked.", "Direction"},
+    {"Injection Log", "INJECTION_LOG", "Record injected context without producing a reply.", "Context Injection"},
+    {"Injection Chat", "INJECTION_CHAT", "Inject context and continue the conversation.", "Context Injection"},
 }};
 
 inline constexpr std::array<ControlOption, 4> llm_models{{
@@ -85,6 +88,12 @@ inline constexpr std::array<ControlOption, 4> llm_models{{
     {"Fast", "fast", "The server-configured Fast model slot."},
     {"Powerful", "powerful", "The server-configured Powerful model slot."},
     {"Experimental", "experimental", "The server-configured Experimental model slot."},
+}};
+
+// Who player speech and typed text address. Everyone needs server support and Standard or Shout chat mode.
+inline constexpr std::array<ControlOption, 2> audiences{{
+    {"Normal", "normal", "Existing automatic and targeted conversation behavior."},
+    {"Everyone", "everyone", "Address eligible NPCs within Standard or Shout hearing range; one NPC replies."},
 }};
 
 // Who a dynamic profile refresh is asked for. The Control menu maps each of
@@ -106,7 +115,7 @@ struct HotkeyBinding final {
 
 // `SYNTH.VoiceChat` keeps its original identifier although the control is now
 // labelled Hold to Talk, so saved framework bindings still resolve.
-inline constexpr std::array<HotkeyBinding, 8> hotkey_bindings{{
+inline constexpr std::array<HotkeyBinding, 9> hotkey_bindings{{
     {"SYNTH.Chatbox", "TalkToNPC", "Chatbox"},
     {"SYNTH.VoiceChat", "ToggleVoice", "Hold to Talk"},
     {"SYNTH.HaltActions", "StopTalking", "Halt AI Actions"},
@@ -115,16 +124,21 @@ inline constexpr std::array<HotkeyBinding, 8> hotkey_bindings{{
     {"SYNTH.ManualActivate", "ManualActivate", "Manual AI Activate"},
     {"SYNTH.PipVision", "PipVision", "Use PipVision"},
     {"SYNTH.WriteDiary", "WriteDiary", "Write NPC Diary"},
+    {"SYNTH.CancelConversation", "CancelConversation", "Cancel Conversation"},
 }};
 
 namespace detail {
 
-// All eight keyboard bindings live on this page, each exactly once. Target text
+// All nine keyboard bindings live on this page, each exactly once. Target text
 // follows the flat conversation policy: the crosshair NPC first, otherwise the
 // nearest eligible NPC within hearing range for the current chat mode. The
 // visible notes say where a rebind takes effect: the framework registry only
 // mirrors SYNTH's INI for conflict checks and is never read back.
 inline constexpr Setting hotkeys_page[] = {
+    {"Start here: bind Chatbox or Hold to Talk, plus SYNTH Control.",
+     "Open SYNTH > Hotkeys to assign keys. All nine start unbound. Chatbox opens text dialogue; "
+     "Hold to Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
+     "", "", SettingKind::note},
     {"Bindings", "", "", "", SettingKind::section},
     {"Change SYNTH keys here or in SYNTH_custom.ini.",
      "SYNTH reads its keys from SYNTH_custom.ini, and a change on this page is saved there. "
@@ -170,6 +184,10 @@ inline constexpr Setting hotkeys_page[] = {
      "Hotkeys", "PipVision", SettingKind::keybind, 0, 255, 1},
     {"Write NPC Diary", "Point at an NPC and press once to request a diary entry. Unbound by default.",
      "Hotkeys", "WriteDiary", SettingKind::keybind, 0, 255, 1},
+    {"Cancel Conversation",
+     "Stop the current conversation: pending replies are dropped, a line being spoken is cut off, and the "
+     "next thing you say starts a new conversation. Unlike Halt AI Actions it keeps SYNTH running. Unbound by default.",
+     "Hotkeys", "CancelConversation", SettingKind::keybind, 0, 255, 1},
 };
 
 inline constexpr Setting auto_activate_page[] = {
@@ -181,6 +199,14 @@ inline constexpr Setting auto_activate_page[] = {
      "Distance", "ActivatingNpcInterior", SettingKind::integer, 200, 4000, 100},
     {"Exterior Auto Activate Distance", "AI actors within this distance outside are auto activated.",
      "Distance", "ActivatingNpcExterior", SettingKind::integer, 200, 6000, 100},
+    {"Policy", "", "", "", SettingKind::section},
+    {"Add Hostile NPCs", "Allow hostile NPCs to be auto activated.",
+     "AutoActivate", "AutoAddHostile", SettingKind::toggle},
+    {"Include creatures in auto-activation", "Allow creatures as well as humanoid NPCs to be auto activated.",
+     "AutoActivate", "AutoAddCreatures", SettingKind::toggle},
+};
+
+inline constexpr Setting hearing_page[] = {
     {"Spatial Hearing", "", "", "", SettingKind::section},
     {"Interior Spatial Hearing Distance",
      "How far AI actors can hear spoken dialogue in interiors.",
@@ -190,11 +216,23 @@ inline constexpr Setting auto_activate_page[] = {
     {"Auto Hearing Radius",
      "Default hearing radius used by automatic listener and rechat selection.",
      "SpatialAudio", "AutoHearingDistance", SettingKind::integer, 100, 4000, 50},
-    {"Policy", "", "", "", SettingKind::section},
-    {"Add Hostile NPCs", "Allow hostile NPCs to be auto activated.",
-     "AutoActivate", "AutoAddHostile", SettingKind::toggle},
-    {"Add All Races", "Allow auto activation for all actor categories, including creatures.",
-     "AutoActivate", "AutoAddCreatures", SettingKind::toggle},
+};
+
+inline constexpr Setting behavior_page[] = {
+    {"Dialogue", "", "", "", SettingKind::section},
+    {"AI response timeout", "Maximum time to wait for an AI response, in seconds.",
+     "Behavior", "AIResponseTimeout", SettingKind::integer, 5, 180, 5},
+    {"Pause Dialogue in Menus",
+     "Pause active AI dialogue audio while menus or the Pip-Boy are open.",
+     "Behavior", "PauseDialogueOnMenu", SettingKind::toggle},
+    {"Show AI Subtitles", "Display passive Fallout-style subtitles while AI audio plays.",
+     "Behavior", "ShowAISubtitles", SettingKind::toggle},
+    {"Scene Safety", "Avoid actors currently controlled by active scene or dialogue packages.",
+     "Behavior", "SceneSafety", SettingKind::toggle},
+    {"Server", "", "", "", SettingKind::section},
+    {"Server Connection Notice",
+     "Show a notice when the SYNTH server stops answering and another when it answers again.",
+     "Server", "ConnectionNotice", SettingKind::toggle},
     {"Combat", "", "", "", SettingKind::section},
     {"Allow Combat Dialogue", "Allow regular AI dialogue requests while the player is in combat.",
      "Behavior", "EnableCombatDialogue", SettingKind::toggle},
@@ -207,19 +245,6 @@ inline constexpr Setting auto_activate_page[] = {
      "RpgEvents", "CombatBarkPeriodSeconds", SettingKind::integer, 5, 120, 5},
     {"Companion Combat Comments", "After combat, let one following companion who fought nearby comment (flat).",
      "RpgEvents", "CompanionCombatComments", SettingKind::toggle},
-};
-
-inline constexpr Setting behavior_page[] = {
-    {"Dialogue", "", "", "", SettingKind::section},
-    {"Connection Timeout", "Maximum response wait in seconds.",
-     "Behavior", "AIResponseTimeout", SettingKind::integer, 5, 180, 5},
-    {"Pause Dialogue in Menus",
-     "Pause active AI dialogue audio while menus or the Pip-Boy are open.",
-     "Behavior", "PauseDialogueOnMenu", SettingKind::toggle},
-    {"Show AI Subtitles", "Display passive Fallout-style subtitles while AI audio plays.",
-     "Behavior", "ShowAISubtitles", SettingKind::toggle},
-    {"Scene Safety", "Avoid actors currently controlled by active scene or dialogue packages.",
-     "Behavior", "SceneSafety", SettingKind::toggle},
     {"Dynamic Profiles", "", "", "", SettingKind::section},
     {"Dynamic Profile Timer", "Minutes between automatic dynamic profile refreshes.",
      "DynamicProfile", "TimerMinutes", SettingKind::integer, 5, 240, 5},
@@ -244,10 +269,10 @@ inline constexpr Setting sound_page[] = {
     {"Enable 3D Audio Playback", "Control player-heard spatial voice playback.",
      "Audio", "Enable3DPlayback", SettingKind::toggle},
     {"Voice Input", "", "", "", SettingKind::section},
-    {"Microphone: Windows default recording device",
-     "SYNTH records from the Windows default input device. Change it in Windows sound "
-     "settings; SYNTH does not choose a microphone automatically.",
-     "", "", SettingKind::note},
+    {"Microphone",
+     "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input "
+     "device in Windows sound settings. A chosen device that is unplugged is not replaced by another.",
+     "OpenMic", "MicrophoneDevice", SettingKind::microphone},
     {"Enable Hold to Talk",
      "Allow the Hold to Talk hotkey to record voice input. Set the key on the Hotkeys page.",
      "Input", "PushToTalkEnabled", SettingKind::toggle},
@@ -266,6 +291,33 @@ inline constexpr Setting sound_page[] = {
      "OpenMic", "Sensitivity", SettingKind::integer, 100, 10000, 100},
     {"Open Mic End Delay", "Seconds of silence before open mic recording is submitted.",
      "OpenMic", "EndDelaySeconds", SettingKind::decimal, 0.1, 5.0, 0.1},
+    {"Calibrate Microphone",
+     "Measure your room and voice, then save a matching Open Mic Sensitivity. After the settings "
+     "reload, stay quiet for 3 seconds, then speak normally for 4 seconds. Needs Open Mic on and unmuted.",
+     "OpenMic", "Calibrate", SettingKind::action},
+    {"Open Mic Barge-In Delay",
+     "Milliseconds your speech must last over an NPC line before it interrupts the NPC. "
+     "0 interrupts at once.",
+     "OpenMic", "BargeInConfirmMs", SettingKind::integer, 0, 1000, 50},
+    {"Open Mic Barge-In Duck",
+     "NPC voice volume, in percent, while speech over it is being confirmed. Needs a barge-in delay. "
+     "100 leaves the voice unchanged.",
+     "OpenMic", "BargeInDuckPercent", SettingKind::integer, 0, 100, 5},
+    {"NPC Speech", "", "", "", SettingKind::section},
+    {"Hold Head Tracking",
+     "Flat only. Keep the speaking NPC and the NPC it addresses looking at each other for the whole "
+     "exchange, not just the first line.",
+     "Audio", "HeadTracking", SettingKind::toggle},
+    {"Head Tracking Release",
+     "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.",
+     "Audio", "HeadTrackingReleaseSeconds", SettingKind::integer, 0, 60, 1},
+    {"Vanilla Voice Hold",
+     "Flat only. Seconds an NPC's own game voice stays silent after its SYNTH line, so it does not "
+     "bark between lines. 0 gives the voice back at once.",
+     "Audio", "VanillaVoiceRestoreSeconds", SettingKind::integer, 0, 30, 1},
+    {"Mute Listener's Vanilla Voice",
+     "Flat only. Also silence the game voice of the NPC a SYNTH line is addressed to.",
+     "Audio", "MuteListenerVoice", SettingKind::toggle},
     {"Advanced", "", "", "", SettingKind::section},
     {"AI Voice Distance Scale", "Adjust AI NPC voice volume at distance.",
      "Audio", "DistanceScale", SettingKind::decimal, 0.1, 20.0, 0.1},
@@ -296,9 +348,10 @@ inline constexpr Setting tools_page[] = {
 
 }  // namespace detail
 
-inline constexpr std::array<Page, 5> pages{{
+inline constexpr std::array<Page, 6> pages{{
     {"Hotkeys", detail::hotkeys_page},
-    {"Auto Activate", detail::auto_activate_page},
+    {"NPC Activation", detail::auto_activate_page},
+    {"Hearing & Awareness", detail::hearing_page},
     {"Behavior", detail::behavior_page},
     {"Sound", detail::sound_page},
     {"Tools", detail::tools_page},
@@ -322,6 +375,7 @@ inline constexpr std::array<Page, 5> pages{{
         if (key == "PipVision") return configuration.hotkeys.pip_vision;
         if (key == "OpenMicMute") return configuration.hotkeys.open_mic_mute;
         if (key == "WriteDiary") return configuration.hotkeys.write_diary;
+        if (key == "CancelConversation") return configuration.hotkeys.cancel_conversation;
     } else if (section == "AutoActivate") {
         if (key == "Enabled") return boolean(configuration.activation.enabled);
         if (key == "AutoAddHostile") return boolean(configuration.activation.include_hostile);
@@ -336,6 +390,8 @@ inline constexpr std::array<Page, 5> pages{{
             return configuration.activation.exterior_hearing_distance;
         if (key == "AutoHearingDistance")
             return configuration.activation.automatic_hearing_distance;
+    } else if (section == "Server") {
+        if (key == "ConnectionNotice") return boolean(configuration.server.connection_notice);
     } else if (section == "Behavior") {
         if (key == "AIResponseTimeout") return configuration.behavior.ai_response_timeout_seconds;
         if (key == "PauseDialogueOnMenu")
@@ -374,11 +430,20 @@ inline constexpr std::array<Page, 5> pages{{
         if (key == "PostClipMs") return configuration.audio.post_clip_ms;
         if (key == "AnimationResolution") return configuration.audio.lip_animation_resolution;
         if (key == "AnimationIntensity") return configuration.audio.lip_animation_intensity;
+        if (key == "HeadTracking") return boolean(configuration.audio.head_tracking);
+        if (key == "HeadTrackingReleaseSeconds") return configuration.audio.head_tracking_release_seconds;
+        if (key == "VanillaVoiceRestoreSeconds") return configuration.audio.vanilla_voice_restore_seconds;
+        if (key == "MuteListenerVoice") return boolean(configuration.audio.mute_listener_voice);
     } else if (section == "OpenMic") {
         if (key == "Enabled") return boolean(configuration.input.open_microphone);
         if (key == "Muted") return boolean(configuration.audio.open_mic_muted);
         if (key == "Sensitivity") return configuration.audio.open_mic_sensitivity;
         if (key == "EndDelaySeconds") return configuration.audio.open_mic_end_delay_seconds;
+        if (key == "Calibrate") return boolean(configuration.audio.calibrate_requested);
+        if (key == "BargeInConfirmMs") return configuration.audio.barge_in_confirm_ms;
+        if (key == "BargeInDuckPercent") return configuration.audio.barge_in_duck_percent;
+        // The device is text; the picker reads configuration.audio.microphone_device directly.
+        if (key == "MicrophoneDevice") return 0.0;
     } else if (section == "Tools") {
         if (key == "InitializeSYNTH") return boolean(configuration.tools.initialize_requested);
     }

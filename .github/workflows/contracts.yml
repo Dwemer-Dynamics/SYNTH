@@ -29,8 +29,10 @@ jobs:
         run: cmake -S . -B out/ci-core -DSYNTH_BUILD_CORE_TESTS=ON -DSYNTH_BUILD_VR=OFF
       - name: Build engine-independent tests
         run: cmake --build out/ci-core --parallel 2
-      - name: Run all engine-independent tests
-        run: ctest --test-dir out/ci-core --output-on-failure
+      - name: Wire golden-byte gate
+        run: ctest --test-dir out/ci-core -R '^synth-wire-golden-tests$' --output-on-failure --verbose
+      - name: Run all other engine-independent tests
+        run: ctest --test-dir out/ci-core -E '^synth-wire-golden-tests$' --output-on-failure
       - name: Validate protocol and build gates
         run: |
           python3 scripts/verify_protocol.py
@@ -39,5 +41,6 @@ jobs:
         if: always()
         run: |
           printf '%s\n' 'This job proves the engine-independent C++ suites, protocol fixtures, settings-catalog contracts, and build gates.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'The wire golden-byte gate pins the exact bytes every C++ v2 encoder emits and what every v2 decoder keeps, per fixture.' >> "$GITHUB_STEP_SUMMARY"
           printf '%s\n' 'It does not run packaging tests; release packages are built and audited locally.' >> "$GITHUB_STEP_SUMMARY"
           printf '%s\n' 'It does not claim a Windows DLL build or Fallout 4 gameplay.' >> "$GITHUB_STEP_SUMMARY"

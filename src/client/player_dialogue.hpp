@@ -6,9 +6,12 @@
 #include "client/wire_identity.hpp"
 #include "config/config.hpp"
 #include "diagnostics/conversation_trace.hpp"
+#include "features/speech/BargeInGate.h"
+#include "features/speech/MicCalibration.h"
 #include "input/native_microphone.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
+#include "runtime/fallout_runtime.hpp"
 #include "targeting/targeting.hpp"
 #include "tasks/task_lanes.hpp"
 
@@ -74,7 +77,16 @@ public:
     struct OpenMicrophonePump final {
         MicrophoneEvent event{MicrophoneEvent::none};
         bool voiced{};
+        // Lower NPC voices: speech over an NPC line is waiting to be confirmed.
+        bool duck{};
     };
+
+    // One copied Auto Chat departure observation request, fenced to the watch that issued it.
+    struct AutoChatProbe final {
+        std::uint64_t watch{};
+        runtime::RuntimeConversationActorRequest actor;
+    };
+    static constexpr std::chrono::milliseconds autochat_poll_interval{250};
 
     PlayerDialogue(const config::Config& configuration, SynthClient& client, tasks::TaskLanes& control,
                    core::CancellationToken session, std::shared_ptr<diagnostics::ConversationTrace> trace,
@@ -275,7 +287,7 @@ public:
         if (!snapshot || snapshot->generation() != session_.generation() || suspended || microphone_.recording()) {
             return false;
         }
-        const auto started = microphone_.start();
+        const auto started = microphone_.start(120, configuration_.audio.microphone_device);
         if (started) {
             open_mic_passive_recording_ = false;
             publish_voice_activity();
@@ -340,30 +352,49 @@ public:
         const auto selected = retained ? conversation_target(*snapshot, controls, &*retained, nullptr) : std::nullopt;
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
         if (!selected && !untargeted) {
-            notify_("SYNTH voice input needs an eligible target");
+            if (!refuse_everyone(controls, retained ? &*retained : nullptr))
+                notify_("SYNTH voice input needs an eligible target");
             return std::nullopt;
         }
         return VoiceTurn{std::move(*wave), controls, untargeted ? std::nullopt : selected, voice_turn_};
     }
 
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
+    // npc_speaking: a SYNTH NPC line is playing or queued, so speech over it goes through the barge-in gate.
     template <class BeginTurn>
     [[nodiscard]] OpenMicrophonePump pump_open_microphone(core::SnapshotClock::time_point now, bool suspended,
-                                                          BeginTurn&& begin_turn) {
+                                                          bool npc_speaking, BeginTurn&& begin_turn) {
         if (!configuration_.input.open_microphone || configuration_.audio.open_mic_muted || suspended) {
+            barge_in_.reset();
+            if (calibration_.active()) {
+                calibration_.cancel();
+                notify_("SYNTH microphone calibration stopped");
+            }
             return {};
         }
         if (!microphone_.recording()) {
-            if (microphone_.start(30)) {
+            // A missing or busy device is retried every few seconds, not every frame.
+            if (now < open_mic_retry_at_) return {};
+            if (microphone_.start(30, configuration_.audio.microphone_device)) {
                 open_mic_passive_recording_ = true;
                 open_mic_started_at_ = now;
                 open_mic_voice_detected_ = false;
                 publish_voice_activity();
                 voice_target_.reset();
+            } else {
+                open_mic_retry_at_ = now + std::chrono::seconds{5};
             }
             return {};
         }
-        if (microphone_.recent_peak() >= configuration_.audio.open_mic_sensitivity) {
+        if (calibration_.active()) {
+            pump_calibration(now);
+            return {};
+        }
+        barge_in_.configure(std::chrono::milliseconds{configuration_.audio.barge_in_confirm_ms});
+        const auto loud = microphone_.recent_peak() >= configuration_.audio.open_mic_sensitivity;
+        const auto barge_in = open_mic_voice_detected_ ? BargeInGate::Decision{} : barge_in_.sample(now, loud, npc_speaking);
+        if (!open_mic_voice_detected_ && !barge_in.startTurn && barge_in.duck) return {MicrophoneEvent::none, false, true};
+        if (open_mic_voice_detected_ ? loud : barge_in.startTurn) {
             if (!open_mic_voice_detected_) {
                 // Publish before the callbacks: the network worker may recheck activation during them.
                 open_mic_voice_detected_ = true;
@@ -395,6 +426,33 @@ public:
         return {};
     }
 
+    // Starts open mic calibration on the next open mic pump: the passive recording restarts so the
+    // measurement holds only fresh samples. Needs open mic on and unmuted; says why when it cannot run.
+    void request_calibration(core::SnapshotClock::time_point now) {
+        if (!configuration_.input.open_microphone || configuration_.audio.open_mic_muted) {
+            notify_("SYNTH microphone calibration needs Open Mic on and unmuted");
+            return;
+        }
+        if (open_mic_voice_detected_ || (microphone_.recording() && !open_mic_passive_recording_)) {
+            notify_("SYNTH microphone calibration waits until you stop talking; try again");
+            return;
+        }
+        microphone_.cancel();
+        open_mic_passive_recording_ = false;
+        publish_voice_inactive();
+        open_mic_retry_at_ = {};
+        barge_in_.reset();
+        calibration_.start(now);
+        notify_("SYNTH microphone calibration: stay quiet for 3 seconds");
+    }
+
+    // The sensitivity a finished calibration measured, once; the host saves it.
+    [[nodiscard]] std::optional<std::uint32_t> take_calibrated_sensitivity() noexcept {
+        auto result = calibrated_sensitivity_;
+        calibrated_sensitivity_.reset();
+        return result;
+    }
+
     // `/talk <message>` explicitly selects the native conversation-only turn; unmarked text keeps
     // existing action-capable routing. The prefix is stripped here and never reaches the server.
     [[nodiscard]] std::optional<TextTurn> admit_text(const core::RuntimeSnapshot& snapshot, std::string text,
@@ -418,20 +476,69 @@ public:
             text = text.substr(begin, end - begin + 1);
             intent = protocol_native::TextIntent::conversation;
         }
-        const auto controls = retained && !retained->conversation_mode.empty()
+        // Everyone is frozen here, at Send, from the acknowledged selection: the paused draft's actor and mode
+        // do not apply. Normal keeps the draft's retained actor and controls exactly as before.
+        const auto current = current_controls();
+        const bool everyone = current.audience != protocol_native::AudienceIntent::normal;
+        const auto controls = !everyone && retained && !retained->conversation_mode.empty()
             ? protocol_native::ControlSelection{retained->conversation_mode, retained->conversation_model_slot}
-            : current_controls();
-        const auto selected = conversation_target(snapshot, controls, retained, nullptr);
+            : current;
+        const auto selected = conversation_target(snapshot, controls, everyone ? nullptr : retained, nullptr);
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
+        if (intent == protocol_native::TextIntent::conversation && controls.mode == "AUTOCHAT") {
+            notify_("SYNTH /talk is not available in Auto Chat; nothing was sent");
+            return std::nullopt;
+        }
         if (intent == protocol_native::TextIntent::conversation && untargeted) {
             notify_("SYNTH /talk needs a targeted conversation mode, not " + controls.mode);
             return std::nullopt;
         }
         if (!selected && !untargeted) {
-            notify_("SYNTH text input needs an eligible target");
+            if (!refuse_everyone(controls, nullptr)) notify_("SYNTH text input needs an eligible target");
             return std::nullopt;
         }
         return TextTurn{TextCommand::text, std::move(text), controls, intent, untargeted ? std::nullopt : selected};
+    }
+
+    // Auto Chat departure watch, game thread only: the exact actor and turn token of one successful typed/voice
+    // admission. Any later turn, Stop, load or session end cancels that token and so releases the watch.
+    void watch_autochat(const core::RuntimeSnapshot& snapshot, const protocol_native::Identity& target,
+                        const protocol_native::ControlSelection& controls, core::CancellationToken turn) {
+        if (controls.mode != "AUTOCHAT" || turn.is_cancelled() || snapshot.generation() != session_.generation()) return;
+        const auto key = actor_key(target);
+        const auto found = std::ranges::find_if(snapshot.actors(), [&](const auto& actor) { return actor_key(identity(actor)) == key; });
+        if (found == snapshot.actors().end()) return;
+        autochat_ = AutoChatWatch{++autochat_sequence_, {snapshot.generation(), found->form_id(), found->base_form_id(),
+            found->origin_plugin(), found->base_origin_plugin(), found->playthrough_id()}, std::move(turn),
+            snapshot.frame(), snapshot.captured_at()};
+    }
+
+    // Bounded cadence; `flow_idle()` is read only while a watch exists and ends it once the turn's work drains.
+    template <class FlowIdle>
+    [[nodiscard]] std::optional<AutoChatProbe> autochat_probe(core::SnapshotClock::time_point now, FlowIdle&& flow_idle) {
+        if (!autochat_) return {};
+        if (autochat_->turn.is_cancelled() || autochat_->actor.generation != session_.generation() ||
+            std::forward<FlowIdle>(flow_idle)()) {
+            autochat_.reset();
+            return {};
+        }
+        if (now < autochat_->next_poll) return {};
+        autochat_->next_poll = now + autochat_poll_interval;
+        return AutoChatProbe{autochat_->id, autochat_->actor};
+    }
+
+    // True only when the first fresh departed frame for this watch cancelled its still-owned turn.
+    // Unavailable and present samples are non-destructive; a stale probe can never cancel a replacement turn.
+    [[nodiscard]] bool observe_autochat(const AutoChatProbe& probe, const runtime::RuntimeConversationActorObservation& observed) {
+        if (!autochat_ || probe.watch != autochat_->id || observed.generation != autochat_->actor.generation ||
+            observed.generation != session_.generation() || observed.frame <= autochat_->frame ||
+            observed.captured_at < autochat_->admitted_at) return false;
+        autochat_->frame = observed.frame;
+        if (observed.status != runtime::RuntimeConversationActorStatus::departed) return false;
+        const auto turn = std::exchange(autochat_, std::nullopt)->turn;
+        if (!cancel_turn_if_owner(turn)) return false;
+        cancel_interrupted_turn();
+        return true;
     }
 
     // Retain only identity before opening the pausing UI, never the old world snapshot.
@@ -542,6 +649,12 @@ public:
         return std::move(selected.target);
     }
 
+    // Revalidates the actor retained at speech admission under that admission's frozen controls; never retargets.
+    [[nodiscard]] std::optional<context::TargetContext> revalidate_target(const core::RuntimeSnapshot& snapshot,
+        const protocol_native::ControlSelection& controls, const integration::PromptTarget& retained) {
+        return conversation_target(snapshot, controls, &retained, nullptr);
+    }
+
     // Pointed subject for diary and portrait commands: availability only, no cooldown or range policy.
     [[nodiscard]] static std::optional<context::TargetContext> pointed_subject(const core::RuntimeSnapshot& snapshot) {
         const context::PlaythroughIdentity playthrough{snapshot.player().playthrough_id()};
@@ -581,6 +694,18 @@ private:
     // Capture has definitively stopped; safe from teardown without reading game-thread state.
     void publish_voice_inactive() noexcept { voice_active_.store(false, std::memory_order_release); }
 
+    // Explains a failed Everyone admission; nothing is sent. False leaves Normal's existing message to the caller.
+    bool refuse_everyone(const protocol_native::ControlSelection& controls, const integration::PromptTarget* anchor) {
+        if (controls.audience == protocol_native::AudienceIntent::normal) return false;
+        if (controls.audience == protocol_native::AudienceIntent::everyone_unconfirmed)
+            notify_("SYNTH Everyone audience is not confirmed by the server; nothing was sent");
+        else if (anchor)
+            notify_("SYNTH Everyone: " + anchor->display_name + " is no longer an eligible listener; nothing was sent");
+        else
+            notify_("SYNTH Everyone: no eligible NPC is within hearing range; nothing was sent");
+        return true;
+    }
+
     // Player conversation only: commands retain their existing pointed/explicit selection semantics.
     [[nodiscard]] std::optional<context::TargetContext> conversation_target(
         const core::RuntimeSnapshot& snapshot, const protocol_native::ControlSelection& controls,
@@ -613,11 +738,20 @@ private:
                 targeting::automatic_actor_class_supported(actor.race(), configuration_.activation.include_creatures) &&
                 targeting::player_speech_audible(range, targeting::distance(origin, actor.position()));
         };
+        // Everyone ignores crosshair, ray and gaze. Its one transport anchor must be an actual Standard/Shout hearer
+        // under the nearby rules, from both the selection origin and the body pose the published context measures.
+        const bool everyone = controls.audience == protocol_native::AudienceIntent::everyone;
+        if (controls.audience == protocol_native::AudienceIntent::everyone_unconfirmed ||
+            (everyone && !protocol_native::everyone_audience_mode(controls.mode))) return {};
+        const auto everyone_hearer = [&](const core::ActorSnapshot& actor) {
+            return nearby_eligible(actor) &&
+                targeting::player_speech_audible(range, targeting::distance(snapshot.player_pose().position(), actor.position()));
+        };
         if (retained) {
             if (retained->session.is_cancelled() || retained->session.generation() != snapshot.generation()) return {};
             for (const auto& actor : snapshot.actors()) {
                 if (!retained->matches(actor) || !direct_eligible(actor) ||
-                    (retained->nearby_conversation && !nearby_eligible(actor))) continue;
+                    (retained->nearby_conversation && !nearby_eligible(actor)) || (everyone && !everyone_hearer(actor))) continue;
                 const auto distance = targeting::distance(origin, actor.position());
                 if (distance > range) return {};
                 return context::TargetContext{context::identity_of(actor), actor.name(), actor.position(),
@@ -625,11 +759,27 @@ private:
             }
             return {}; // A draft/recording never silently switches to another nearby actor.
         }
+        if (everyone) {
+            // Deterministic: nearest by body distance, then form identity; never one request per hearer.
+            auto selected = targeting::select_nearest(snapshot, playthrough, snapshot.player_pose().position(), range,
+                everyone_hearer);
+            if (nearby) *nearby = selected.target.has_value();
+            return std::move(selected.target);
+        }
         const targeting::SelectionBounds bounds{range, 75.0};
         auto selected = targeting::select_conversation(snapshot, playthrough, now, bounds,
             direct_eligible, nearby_eligible, nearby);
         return std::move(selected.target);
     }
+
+    struct AutoChatWatch final {
+        std::uint64_t id{};
+        runtime::RuntimeConversationActorRequest actor;
+        core::CancellationToken turn;
+        std::uint64_t frame{};
+        core::SnapshotClock::time_point admitted_at{};
+        core::SnapshotClock::time_point next_poll{};
+    };
 
     const config::Config& configuration_;
     SynthClient& client_;
@@ -644,7 +794,29 @@ private:
     std::unordered_set<std::string> suppressed_rechat_actors_;
     std::shared_ptr<diagnostics::ConversationTrace> trace_;
     Notify notify_;
+    // One calibration step per open mic frame; nothing is detected as speech meanwhile.
+    void pump_calibration(core::SnapshotClock::time_point now) {
+        switch (calibration_.feed(now, microphone_.recent_peak())) {
+        case MicCalibration::Step::SPEAK_NOW:
+            notify_("SYNTH microphone calibration: now speak normally for 4 seconds");
+            break;
+        case MicCalibration::Step::FINISHED:
+            calibrated_sensitivity_ = calibration_.sensitivity();
+            notify_("SYNTH microphone calibrated; saving the new open mic sensitivity");
+            break;
+        case MicCalibration::Step::FAILED:
+            notify_("SYNTH microphone calibration failed: your voice was not clearly louder than the room");
+            break;
+        case MicCalibration::Step::NONE:
+            break;
+        }
+    }
+
     input::NativeMicrophone microphone_;
+    BargeInGate barge_in_;
+    MicCalibration calibration_;
+    std::optional<std::uint32_t> calibrated_sensitivity_;
+    core::SnapshotClock::time_point open_mic_retry_at_{};
     core::CancellationToken voice_turn_;
     std::optional<integration::PromptTarget> voice_target_;
     protocol_native::ControlSelection voice_controls_;
@@ -653,6 +825,8 @@ private:
     bool open_mic_voice_detected_{};
     bool open_mic_passive_recording_{};
     std::atomic_bool voice_active_{};
+    std::optional<AutoChatWatch> autochat_;
+    std::uint64_t autochat_sequence_{};
 };
 
 }  // namespace synth::client

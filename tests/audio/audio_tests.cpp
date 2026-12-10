@@ -1,7 +1,14 @@
 #include "audio/dialogue_audio.hpp"
 #include "audio/speech_animation.hpp"
 #include "audio/speech_lease.hpp"
+#include "audio/wave_silence.hpp"
+#include "features/speech/BargeInGate.h"
+#include "features/speech/HeadTracking.h"
+#include "features/speech/MicCalibration.h"
+#include "features/speech/VoiceMuteHold.h"
+#include <cstdint>
 #include <limits>
+#include <vector>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -9,6 +16,58 @@
 using namespace synth::audio;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error{#x}; } while(false)
 int main() try {
+    { // P49 speech polish: calibration, barge-in duck, exchange head tracking and the vanilla voice hold.
+        using namespace std::chrono_literals;
+        const auto t0 = std::chrono::steady_clock::now();
+        synth::MicCalibration calibration;
+        calibration.start(t0);
+        auto now = t0;
+        for (; now < t0 + 3s; now += 20ms) CHECK(calibration.feed(now, 200) == synth::MicCalibration::Step::NONE);
+        CHECK(calibration.feed(now, 200) == synth::MicCalibration::Step::SPEAK_NOW);
+        const auto speak = now;
+        for (now += 20ms; now < speak + 4s; now += 20ms) (void)calibration.feed(now, 5000);
+        CHECK(calibration.feed(now, 5000) == synth::MicCalibration::Step::FINISHED);
+        CHECK(calibration.sensitivity() == 1000U); // sqrt(200 * 5000) = 1000
+        calibration.start(now);
+        for (auto quiet = now; quiet < now + 8s; quiet += 20ms) (void)calibration.feed(quiet, 900);
+        CHECK(calibration.phase() == synth::MicCalibration::Phase::FAILED && !calibration.sensitivity());
+
+        synth::BargeInGate gate;
+        CHECK(gate.sample(t0, true, true).startTurn); // No confirm time: interrupts at once, as before.
+        gate.configure(400ms);
+        CHECK(gate.sample(t0, true, false).startTurn); // No NPC line: starts at once.
+        auto decision = gate.sample(t0, true, true);
+        CHECK(!decision.startTurn && decision.duck);
+        CHECK(gate.sample(t0 + 100ms, false, true).duck); // Short gap keeps the duck.
+        CHECK(!gate.sample(t0 + 500ms, false, true).duck && !gate.pending()); // Dropped: full volume again.
+        (void)gate.sample(t0 + 1s, true, true);
+        CHECK(gate.sample(t0 + 1s + 400ms, true, true).startTurn);
+
+        auto& tracking = synth::HeadTracking::get();
+        tracking.forgetAll();
+        tracking.configure(true, 10s);
+        const synth::HeadTracking::Actor npc{0x101, "Fallout4.esm", "save:a"}, player{0x14, "Fallout4.esm", "save:a"};
+        const synth::HeadTracking::Exchange exchange{npc, player};
+        auto commands = tracking.update(t0, exchange);
+        CHECK(commands.size() == 1 && commands[0].kind == synth::HeadTracking::Command::Kind::LOOK_AT &&
+              commands[0].actor == npc && commands[0].target == player); // The player is never turned.
+        CHECK(tracking.isCurrent(0x101, commands[0].token));
+        const auto look = commands[0].token;
+        CHECK(tracking.update(t0 + 1s, exchange).empty()); // Same target: the head stays still.
+        CHECK(tracking.update(t0 + 2s, std::nullopt).empty());
+        commands = tracking.update(t0 + 12s, std::nullopt);
+        CHECK(commands.size() == 1 && commands[0].kind == synth::HeadTracking::Command::Kind::RELEASE);
+        CHECK(!tracking.isCurrent(0x101, look) && tracking.isCurrent(0x101, commands[0].token));
+        tracking.configure(false, 10s);
+        CHECK(tracking.update(t0 + 13s, exchange).empty() && tracking.trackedCount() == 0);
+        tracking.forgetAll();
+
+        synth::VoiceMuteHold hold;
+        hold.configure(4s, true);
+        hold.hold({0x101, "Fallout4.esm", "save:a"}, t0 + 4s);
+        hold.hold({0x14, "Fallout4.esm", "save:a"}, t0 + 4s); // The player is never held.
+        CHECK(hold.active(t0 + 3s).size() == 1 && hold.active(t0 + 4s).empty());
+    }
     {
         const auto generation = synth::core::RuntimeGeneration::initial();
         synth::core::CancellationSource cancellation{generation};
@@ -109,5 +168,27 @@ int main() try {
     CHECK(!scene.has_listener()); CHECK(!scene.distance_to("npc"));
     stale_hmd.sample = 5; CHECK(scene.update_listener(RuntimeView::vr, flat, stale_hmd, 5) == ListenerResult::accepted);
     CHECK(std::abs(*scene.distance_to("npc") - std::sqrt(65.0)) < 1e-9);
+    // Digital silence is not playable speech; any non-zero sample, bad container or missing data is not "silent".
+    {
+        const auto wave = [](std::uint16_t tag, std::uint16_t bits, std::size_t samples, std::uint8_t fill) {
+            std::vector<std::byte> out;
+            const auto put = [&out](std::uint64_t value, int count) { for (int i = 0; i < count; ++i) out.push_back(static_cast<std::byte>((value >> (8 * i)) & 0xFFU)); };
+            const auto text = [&out](const char* value) { for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::byte>(value[i])); };
+            const auto bytes = samples * (bits / 8U);
+            text("RIFF"); put(36 + bytes, 4); text("WAVE"); text("fmt "); put(16, 4); put(tag, 2); put(1, 2); put(8000, 4);
+            put(8000U * (bits / 8U), 4); put(bits / 8U, 2); put(bits, 2); text("data"); put(bytes, 4);
+            out.insert(out.end(), bytes, static_cast<std::byte>(fill));
+            return out;
+        };
+        using synth::audio::wave_is_silent;
+        CHECK(wave_is_silent(wave(1, 16, 2000, 0)) && wave_is_silent(wave(1, 24, 1000, 0)) && wave_is_silent(wave(3, 32, 1000, 0)));
+        CHECK(wave_is_silent(wave(1, 8, 2000, 0x80)) && !wave_is_silent(wave(1, 8, 2000, 0)));
+        auto quiet = wave(1, 16, 2000, 0); quiet[quiet.size() - 2] = static_cast<std::byte>(1);
+        CHECK(!wave_is_silent(quiet));
+        auto tail = wave(1, 8, 2000, 0x80); tail.back() = static_cast<std::byte>(0x81);
+        CHECK(!wave_is_silent(tail));
+        auto truncated = wave(1, 16, 2000, 0); truncated.resize(truncated.size() - 1);
+        CHECK(!wave_is_silent(truncated) && !wave_is_silent({}) && !wave_is_silent(wave(1, 16, 0, 0)));
+    }
     std::cout << "audio tests passed\n";
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

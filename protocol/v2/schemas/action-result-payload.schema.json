@@ -17,6 +17,9 @@
         },
         {
           "$ref": "action-transfer-result.schema.json"
+        },
+        {
+          "$ref": "action-confirm-result.schema.json"
         }
       ]
     }

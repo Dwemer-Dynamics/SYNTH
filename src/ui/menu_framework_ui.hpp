@@ -65,6 +65,8 @@
 #include "config/config.hpp"
 #include "integration/prompt_target.hpp"
 #include "ui/control_menu.hpp"
+#include "ui/trade_prompt.hpp"
+#include "ui/confirm_prompt.hpp"
 #include "ui/settings_catalog.hpp"
 
 #if defined(SYNTH_WITH_F4SE) && defined(__has_include)
@@ -88,6 +90,7 @@
 #include <vector>
 
 #if SYNTH_HAS_MENU_FRAMEWORK
+#include "input/native_microphone.hpp"
 #include "ui/settings_store.hpp"
 
 // The consumer header declares an input-event callback over `RE::InputEvent`,
@@ -603,6 +606,44 @@ inline void draw_keybind(const Setting& setting, double authoritative) {
 #endif
 }
 
+// Connected recording devices, read when the picker opens and kept for showing the saved device's name.
+inline std::vector<input::MicrophoneDevice> microphone_choices;
+inline bool microphone_choices_fresh{};
+
+// Microphone picker: Windows Default plus every connected recording device. The saved value is the
+// device's Windows endpoint ID; a saved device that is not connected stays selected and is named so.
+inline void draw_microphone(const Setting& setting, const config::Config& configuration) {
+    const auto& saved = configuration.audio.microphone_device;
+    std::string shown = saved.empty() ? "Windows Default" : "Saved microphone (not connected)";
+    for (const auto& device : microphone_choices) {
+        if (!saved.empty() && device.id == saved) shown = device.name.empty() ? device.id : device.name;
+    }
+    const auto choose = [&setting, &saved](const std::string& id) {
+        if (id == saved) return;
+        std::scoped_lock lock{edit_mutex};
+        if (write_setting(setting.section, setting.key, id)) last_write_error.clear();
+        else last_write_error = "SYNTH could not write " + edit_key(setting) + " to SYNTH_custom.ini";
+    };
+    const auto identifier = widget_id(setting);
+    if (ImGuiMCP::BeginCombo(identifier.c_str(), shown.c_str())) {
+        // Read the device list once per opening, never every frame.
+        if (!microphone_choices_fresh) {
+            microphone_choices = input::NativeMicrophone::devices();
+            microphone_choices_fresh = true;
+        }
+        if (ImGuiMCP::Selectable("Windows Default", saved.empty())) choose({});
+        for (const auto& device : microphone_choices) {
+            const auto label = (device.name.empty() ? device.id : device.name) +
+                (device.is_default ? " (Windows default)" : "") + "##" + device.id;
+            if (ImGuiMCP::Selectable(label.c_str(), device.id == saved)) choose(device.id);
+        }
+        ImGuiMCP::EndCombo();
+    } else {
+        microphone_choices_fresh = false;
+    }
+    describe(setting);
+}
+
 inline void draw_setting(const Setting& setting, const config::Config& configuration) {
     switch (setting.kind) {
     case SettingKind::section:
@@ -619,6 +660,10 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
         break;
     }
 
+    if (setting.kind == SettingKind::microphone) {
+        draw_microphone(setting, configuration);
+        return;
+    }
     const auto authoritative = current_value(configuration, setting);
     if (setting.kind == SettingKind::keybind) {
         draw_keybind(setting, authoritative);
@@ -738,14 +783,15 @@ inline void draw_voice_import_controls() {
 
 inline void __stdcall render_hotkeys() { draw_page(pages[0]); }
 inline void __stdcall render_auto_activate() { draw_page(pages[1]); }
-inline void __stdcall render_behavior() { draw_page(pages[2]); }
-inline void __stdcall render_sound() { draw_page(pages[3]); }
+inline void __stdcall render_hearing() { draw_page(pages[2]); }
+inline void __stdcall render_behavior() { draw_page(pages[3]); }
+inline void __stdcall render_sound() { draw_page(pages[4]); }
 
 // `draw_page` returns early before a configuration is published; the controls
 // still draw, because queueing an action needs no settings and the status line
 // is the one place the player can see what an earlier press did.
 inline void __stdcall render_tools() {
-    draw_page(pages[4]);
+    draw_page(pages[5]);
     draw_voice_import_controls();
 }
 
@@ -993,6 +1039,10 @@ inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type typ
     // same reason. It reads only its own bridge, so it adds no framework state
     // read and no configuration read to this callback.
     control_menu_tick();
+    // The confirmed-sale box is a third window on the same lifecycle; it exists only while a sale awaits its answer.
+    trade_prompt_tick();
+    // The player-confirm box is a fourth; it exists only while a narrator action awaits the player's Yes.
+    confirm_prompt_tick();
 }
 
 }  // namespace detail
@@ -1151,7 +1201,8 @@ public:
         try {
             F4SEMenuFramework::SetSection("SYNTH");
             F4SEMenuFramework::AddSectionItem("Hotkeys", detail::render_hotkeys);
-            F4SEMenuFramework::AddSectionItem("Auto Activate", detail::render_auto_activate);
+            F4SEMenuFramework::AddSectionItem("NPC Activation", detail::render_auto_activate);
+            F4SEMenuFramework::AddSectionItem("Hearing & Awareness", detail::render_hearing);
             F4SEMenuFramework::AddSectionItem("Behavior", detail::render_behavior);
             F4SEMenuFramework::AddSectionItem("Sound", detail::render_sound);
             F4SEMenuFramework::AddSectionItem("Tools", detail::render_tools);
@@ -1173,6 +1224,10 @@ public:
                 // poll owns every dispatch, including capture-before-pause targeting.
                 (void)F4SEMenuFramework::Hotkeys::Register(binding.framework_id, 0, detail::on_hotkey);
             }
+            // A presenter now exists, so the flat client may offer confirmed sales (the window follows on the lifecycle).
+            trade::prompt().set_installed(true);
+            // The same presenter lets the flat client offer player-confirmed actions (action.player_confirm).
+            actions::confirm::prompt().set_installed(true);
             registered = true;
         } catch (...) {
             // Registration is best effort: without it SYNTH simply has no

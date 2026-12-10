@@ -13,6 +13,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT / "tools"))
+sys.path.insert(0, str(REPOSITORY_ROOT / "plugin"))
 from audit_release_tree import AuditError, LANES, audit_path, build_file_manifest, _directory_entries  # noqa: E402
 from verify_papyrus_pex import verify_bundle
 from build_gameplay import build_plugin
@@ -34,16 +35,16 @@ def stage_release(lane: str, dll: Path, stage: Path, papyrus_build: Path | None 
         raise AuditError(f"built artifact is missing or empty: {dll}")
 
     _copy(dll, stage / "Data/F4SE/Plugins" / lane_config["artifact"])
-    _copy(REPOSITORY_ROOT / "config/SYNTH.ini", stage / "Data/F4SE/Plugins/SYNTH.ini")
+    _copy(REPOSITORY_ROOT / "Data/F4SE/Plugins/SYNTH.ini", stage / "Data/F4SE/Plugins/SYNTH.ini")
     _copy(REPOSITORY_ROOT / f"packaging/README-{lane}.txt", stage / "README.txt")
     _copy(REPOSITORY_ROOT / f"packaging/manifests/{lane}.json", stage / "dependency-manifest.json")
     if lane == "flat":
         (stage / 'Data/SYNTH.esp').write_bytes(build_plugin())
         wait_build = REPOSITORY_ROOT / 'out/wait-papyrus'
         wait_data = ((wait_build / 'SYNTHWait.pex').read_bytes(),
-                     (REPOSITORY_ROOT / 'scripts/papyrus/SYNTHWait.psc').read_bytes(),
+                     (REPOSITORY_ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes(),
                      (wait_build / 'wait-build-manifest.json').read_bytes(),
-                     (REPOSITORY_ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes())
+                     (REPOSITORY_ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes())
         verify_wait_bundle(wait_data[0], wait_data[2], wait_data[1], wait_data[3])
         for name, data in zip(WAIT_FILES, wait_data):
             target = stage / name
@@ -58,8 +59,8 @@ def stage_release(lane: str, dll: Path, stage: Path, papyrus_build: Path | None 
     if papyrus_build is not None:
         pex = (papyrus_build / 'SYNTHNative.pex').read_bytes()
         provenance = (papyrus_build / 'build-manifest.json').read_bytes()
-        source = (REPOSITORY_ROOT / 'scripts/papyrus/SYNTHNative.psc').read_bytes()
-        flags = (REPOSITORY_ROOT / 'scripts/papyrus/SYNTHNative.flg').read_bytes()
+        source = (REPOSITORY_ROOT / 'papyrus/Source/SYNTHNative.psc').read_bytes()
+        flags = (REPOSITORY_ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes()
         try:
             verify_bundle(pex, provenance, source, flags)
         except (ValueError, UnicodeError) as error:

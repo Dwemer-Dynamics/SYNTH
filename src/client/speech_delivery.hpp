@@ -2,6 +2,7 @@
 
 #include "audio/dialogue_audio.hpp"
 #include "audio/native_playback.hpp"
+#include "audio/wave_silence.hpp"
 #include "client/conversation_holds.hpp"
 #include "client/rechat_prefetch.hpp"
 #include "client/speech_facing_binding.hpp"
@@ -98,6 +99,8 @@ public:
     [[nodiscard]] bool captions_idle() { return captions_.idle(); }
     [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept { return playback_.active_frame(); }
     void set_paused(bool paused) noexcept { playback_.set_paused(paused); }
+    // Scales every SYNTH voice line (1 = full volume) for the open mic barge-in duck.
+    void set_duck(float factor) noexcept { playback_.set_duck(factor); }
 
     // Copied presentation ownership for the host's native capture, which runs outside the session.
     [[nodiscard]] presentation::DialogueCaptions::Caption presentation_capture_candidate(
@@ -166,7 +169,7 @@ public:
             holds.add(facing->speaker,cancellation);
             holds.add(facing->listener,cancellation);
         }
-        auto on_terminal = private_terminal ? std::move(private_terminal) : receipt_hook(line, dialogue);
+        auto on_terminal = private_terminal ? std::move(private_terminal) : receipt_hook(line, dialogue, snapshot);
         return std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
             .generation = line.generation,
             .speaker = std::visit([](const auto& value) {
@@ -208,9 +211,20 @@ public:
         flush_speech_receipts(generation);
     }
 
-    // Terminal caption hook for native v2 turns. Only completed native audio becomes audio_completed.
-    [[nodiscard]] TerminalHook receipt_hook(const protocol_native::Line& line, const protocol_native::Dialogue& dialogue) {
+    // Terminal caption hook for native v2 turns and enrolled ordinary NPC lines (receipt_required, with the
+    // response snapshot's canonical player). Only completed native audio becomes audio_completed.
+    [[nodiscard]] TerminalHook receipt_hook(const protocol_native::Line& line, const protocol_native::Dialogue& dialogue,
+                                            const Snapshot& snapshot = {}) {
+        if (dialogue.receipt_required)
+            return snapshot ? ordinary_speech_receipt_hook(speech_receipts_, line, dialogue, wire_identity(snapshot->player()),
+                client_.delivery_receipts_ready()) : TerminalHook{};
         return speech_receipt_hook(speech_receipts_, line, dialogue, client_.native_turn_ready());
+    }
+
+    // Rechat release gate for an enrolled parent line: its exchanged receipt outcome, nullopt until then.
+    [[nodiscard]] std::optional<bool> receipt_settled(std::uint64_t generation, const std::string& request_id,
+                                                      const std::string& line_id) const {
+        return speech_receipts_->settled(generation, request_id, line_id);
     }
 
     // Text-only and failed speech go straight to captions; ready/pending speech joins the ordered lane.
@@ -254,7 +268,7 @@ private:
         auto lease = SpeechReceiptOutbox::try_begin_drain(speech_receipts_);
         if (!lease) return;
         auto pending = speech_receipts_->take(generation);
-        if (pending.empty() || !client_.native_turn_ready()) return;
+        if (pending.empty() || (!client_.native_turn_ready() && !client_.delivery_receipts_ready())) return;
         const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::seconds{10};
         (void)network_.try_submit("network", tasks::TaskClass::background, deadline, session_,
             [this, lease = std::move(lease), pending = std::move(pending)](const core::CancellationToken& cancellation) {
@@ -263,10 +277,12 @@ private:
                     try {
                         // Each terminal hook pushes once and receipts are never retried, so heard fires once per line.
                         const auto exchange = exchange_speech_receipt(client_, value, cancellation, terminal_, heard_receipt_);
+                        speech_receipts_->settle(value, exchange.heard);
                         trace_->record(exchange.accepted_state
                             ? diagnostics::ConversationStage::receipt_accepted : diagnostics::ConversationStage::receipt_rejected,
                             value.generation, value.context_sequence, value.receipt.dialogue_request_id, value.receipt.line_id);
                     } catch (const std::exception&) {
+                        speech_receipts_->settle(value, false);
                         trace_->record(diagnostics::ConversationStage::receipt_rejected, value.generation,
                             value.context_sequence, value.receipt.dialogue_request_id, value.receipt.line_id);
                     }
@@ -327,14 +343,57 @@ private:
         }
     }
 
+    // Waits for the queued result of one line and takes it once. The first fetch of a completed message returns it and the
+    // server never returns it again, so a result is kept or dropped here, never fetched twice. A `message_available` hint
+    // ends the wait at once; without a live channel the loop polls every 100 ms, with one it keeps a slow safety poll. A
+    // result of another session or generation, or of another line, is stale and dropped. Returns true with speech.media set
+    // when the line's audio is ready; false for text only (failed, stale, cancelled, expired, already delivered, deadline).
+    [[nodiscard]] bool await_queued_speech(const protocol_native::Line& line, protocol_native::Speech& speech,
+                                           const core::CancellationToken& cancellation,
+                                           tasks::TaskLanes::Clock::time_point deadline) {
+        const auto cancelled = [this, cancellation] { return stopped(cancellation); };
+        while (!stopped(cancellation) && tasks::TaskLanes::Clock::now() < deadline) {
+            // Read before the fetch: a hint that lands during it ends the wait below at once.
+            const auto wake_epoch = client_.wake_signal().epoch();
+            const auto outcome = client_.fetch_message(speech.message_id, cancelled, deadline);
+            if (outcome.status == RequestStatus::cancelled) return false;
+            if (outcome.status == RequestStatus::complete && outcome.value) {
+                const auto& result = *outcome.value;
+                if (outcome.http_status == 200) {
+                    // Stale and failed both end in the caller's single media_failed and the text-only caption.
+                    if (protocol_native::judge_queued_speech(result, client_.runtime_session_id(), line.generation,
+                                                             speech.cache_key) != protocol_native::QueuedSpeechVerdict::ready)
+                        return false;
+                    speech.status = "ready";
+                    speech.media = result.payload->media;
+                    return true;
+                }
+                // Only "pending" is worth waiting for; delivered (taken by an earlier fetch), cancelled, expired and
+                // unknown are final for this line.
+                if (result.status != "pending") return false;
+            }
+            // Pending, a busy server and a failed request all wait the same: for a hint or the poll interval.
+            (void)client_.wake_signal().wait_until(std::min(
+                deadline, tasks::TaskLanes::Clock::now() + client_.wake_signal().message_poll_interval()), wake_epoch);
+        }
+        return false;
+    }
+
     // Poll and verify immutable WAV bytes on a worker; this never presents text/audio or executes actions.
     [[nodiscard]] RechatPrefetch::MediaBytes prepare_speech_media(
         const protocol_native::Line& line, protocol_native::Speech speech,
         const core::CancellationToken& cancellation, tasks::TaskLanes::Clock::time_point deadline) {
         trace_->record(diagnostics::ConversationStage::media_prepare_started,
             line.generation,line.context_sequence,line.request_id,line.line_id);
+        // A queued line (the server named a message id and this session offered message.queue) is fetched by id; any other
+        // line, and any server that does not queue, keeps the status poll below.
+        if (speech.message_id != 0 && client_.message_queue_enabled()) {
+            if (!await_queued_speech(line, speech, cancellation, deadline)) return {};
+        }
         while (!stopped(cancellation) &&
                tasks::TaskLanes::Clock::now() < deadline && speech.status != "ready") {
+            // Read before the status request: a wake-up hint that lands during it ends the wait below at once.
+            const auto wake_epoch = client_.wake_signal().epoch();
             const auto status = client_.fetch_tts_status(speech.cache_key, [this, cancellation] {
                 return stopped(cancellation);
             }, deadline);
@@ -346,8 +405,9 @@ private:
                     break;
                 }
             }
-            std::this_thread::sleep_until(std::min(
-                deadline, tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{100}));
+            // Polling is the default; a live wake-up channel only makes the wait end early and the interval longer.
+            (void)client_.wake_signal().wait_until(std::min(
+                deadline, tasks::TaskLanes::Clock::now() + client_.wake_signal().poll_interval()), wake_epoch);
         }
         if (stopped(cancellation) ||
             tasks::TaskLanes::Clock::now() >= deadline || speech.status != "ready" || !speech.media) return {};
@@ -374,6 +434,9 @@ private:
         if (media_fetch::sha256_hex(bytes) != media.sha256) {
             throw std::runtime_error{"native TTS media hash mismatch"};
         }
+        // Digital silence is no speech: the empty result sends the line to its text-only caption.
+        // The caller records media_failed and notifies once, as for every other failed preparation.
+        if (audio::wave_is_silent(bytes)) return {};
         if (stopped(cancellation) ||
             tasks::TaskLanes::Clock::now() >= deadline) return {};
         trace_->record(diagnostics::ConversationStage::media_prepared,
@@ -464,12 +527,15 @@ private:
             captions_.enqueue(caption);
             return;
         }
+        auto facing = bind_speech_facing(line, dialogue, *snapshot, cancellation);
+        // The flat adapter may also silence the addressed NPC's vanilla voice ([Audio] MuteListenerVoice).
+        if (speech_owner && facing && facing->listener.form_id != 0x14) speech_owner->listener = facing->listener;
         if (!playback_.enqueue(audio::NativeClip{line.generation, line.request_id, line.turn_id,
                                                  dialogue.speech->utterance_id, std::move(speaker_id),
                                                  std::move(shared), volume, pan,
                                                  audio_.pre_clip_ms,
                                                  audio_.post_clip_ms, cancellation,
-                                                 bind_speech_facing(line, dialogue, *snapshot, cancellation),
+                                                 std::move(facing),
                                                  caption, {}, std::move(speech_owner), std::move(spatial_settings)})) {
             throw std::runtime_error{"native playback queue rejected speech"};
         }

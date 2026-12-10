@@ -467,10 +467,16 @@ bool write_saved_context(const Serialization& serialization, const SaveContextSt
                                                bytes->data(), static_cast<std::uint32_t>(bytes->size()));
 }
 
+// Records of other types in the same co-save (RACT) are handed to this sink, which reads or skips each one.
+struct IgnoreOtherSavedRecords final {
+    template <class Serialization>
+    void operator()(const Serialization&, std::uint32_t, std::uint32_t, std::uint32_t) const noexcept {}
+};
+
 // Claims the open load at entry, then reads at most 64 records outside the store lock and stages one
 // bounded outcome for PostLoadGame. A throw leaves the claim to stage a malformed outcome.
-template <class Serialization>
-void read_saved_context(const Serialization& serialization, SaveContextStore& store) {
+template <class Serialization, class OtherRecords = IgnoreOtherSavedRecords>
+void read_saved_context(const Serialization& serialization, SaveContextStore& store, OtherRecords other = {}) {
     auto callback = store.enter_load();
     if (!callback.open()) return;
     std::optional<SavedRecord> restored;
@@ -479,7 +485,7 @@ void read_saved_context(const Serialization& serialization, SaveContextStore& st
     unsigned record = 0;
     for (; record < 64; ++record) {
         if (!serialization.GetNextRecordInfo(type, version, length)) break;
-        if (type != saved_context_record_type) continue;
+        if (type != saved_context_record_type) { other(serialization, type, version, length); continue; }
         if (status != LoadedIdentity::missing) { status = LoadedIdentity::duplicate; break; }
         status = LoadedIdentity::malformed;
         if (version == legacy_saved_context_record_version) { status = LoadedIdentity::legacy; break; }

@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"response","id":6,"ok":true,"result":{"client_version":"0.1.0","runtime_variant":"vr","runtime_version":"1.2.72","methods":["actor.inventory","game.state","inventory.player","ping","quests.active","session.info","world.nearby_items"]}}

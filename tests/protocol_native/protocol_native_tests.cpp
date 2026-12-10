@@ -1,6 +1,7 @@
 #include "protocol_native/v1_codec.hpp"
 #include "client/wait_action.hpp"
 #include "client/speech_receipts.hpp"
+#include "client/location_export.hpp"
 #include "tasks/task_lanes.hpp"
 #include <fstream>
 #include <iostream>
@@ -35,6 +36,249 @@ void actor_stats_tests() {
     values[0]=core::ActorStatValue{0,std::numeric_limits<double>::infinity()};refused=false;
     try { (void)actor.with_actor_stats(values); } catch (const std::invalid_argument&) { refused=true; }
     if (!refused) throw std::runtime_error{"non-finite stat accepted"};
+}
+
+// identity.runtime_actors: the register wire equals the shared fixture, the other events need the capability, the result
+// detail parses, the init grant is read, and only a named 0xFF context reference is typed.
+void runtime_actor_tests(const std::string& root) {
+    using namespace synth;
+    const auto read=[&](const std::string& name){
+        std::ifstream in{root+"/protocol/v2/fixtures/valid/"+name};std::stringstream text;text<<in.rdbuf();return text.str();};
+    protocol_native::EventContext context{"session:flat:fixture","req-ract-register-1","turn-req-ract-register-1","flat","0.1.0",
+        "1.10.163",2,{"dialogue.text","dialogue.turn_ownership","identity.runtime_actors"},2,0};
+    core::RuntimeActorRegistration settler;
+    settler.id=*core::parse_runtime_actor_id("0b9c1d2e-3f40-4a51-8b62-73c84d95e6f7");
+    settler.details.form_id=0xFF001234;settler.details.name="Settler";settler.details.sex="female";
+    settler.details.race=core::PluginLocal{"Fallout4.esm",0x013746};
+    settler.details.template_root=core::PluginLocal{"Fallout4.esm",0x0A1B2C};
+    std::array<std::uint8_t,32> print{};print.fill(0xAA);settler.details.fingerprint=print;
+    settler.claim_hint=0xFF001111;settler.details.spawn_kind="workshop_settler";
+    settler.details.cell=core::PluginLocal{"Fallout4.esm",0x0A5F60};settler.details.worldspace=core::PluginLocal{"Fallout4.esm",0x3C};
+    settler.details.gamets=123456;
+    const std::vector one{settler};
+    const auto encoded=json::parse(protocol_native::encode_runtime_actor_register(context,"playthrough-001",one));
+    const auto fixture=json::parse(read("runtime-actor-register.json"));
+    if (json::write(protocol_native::required(encoded,"payload"))!=json::write(protocol_native::required(fixture,"payload")) ||
+        protocol_native::text(encoded,"type")!="runtime_actor_register")
+        throw std::runtime_error{"runtime actor register wire differs from fixture"};
+    const auto refused=[](auto&& call){ try { call(); } catch (const std::invalid_argument&) { return true; } return false; };
+    auto plain=context;plain.capabilities={"dialogue.text","dialogue.turn_ownership"};
+    if (!refused([&]{ (void)protocol_native::encode_runtime_actor_register(plain,"playthrough-001",one); }) ||
+        !refused([&]{ auto bound=context;bound.context_sequence=3;(void)protocol_native::encode_runtime_actor_register(bound,"playthrough-001",one); }) ||
+        !refused([&]{ (void)protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector<core::RuntimeActorRegistration>(33,settler)); }) ||
+        !refused([&]{ auto bad=settler;bad.details.form_id=0x00001234;(void)protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector{bad}); }) ||
+        !refused([&]{ auto bad=settler;bad.details.spawn_kind="dragon";(void)protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector{bad}); }) ||
+        !refused([&]{ (void)protocol_native::encode_runtime_actor_retire(context,"playthrough-001",core::RuntimeActorRetirement{settler.id,"dead"}); }))
+        throw std::runtime_error{"unbounded or unnegotiated runtime actor event accepted"};
+    const auto batch=json::parse(protocol_native::encode_runtime_actor_register(context,"playthrough-001",std::vector{settler,settler}));
+    if (protocol_native::required(protocol_native::required(batch,"payload"),"actors").as_array().size()!=2)
+        throw std::runtime_error{"runtime actor batch lost entries"};
+    const auto retire=json::parse(protocol_native::encode_runtime_actor_retire(context,"playthrough-001",core::RuntimeActorRetirement{settler.id,"deleted"}));
+    const std::vector<std::pair<core::PlaythroughUuid,std::uint32_t>> synced{{settler.id,0xFF001299}};
+    const auto sync=json::parse(protocol_native::encode_runtime_actor_sync(context,"playthrough-001",synced));
+    if (protocol_native::text(protocol_native::required(retire,"payload"),"reason")!="deleted" ||
+        protocol_native::text(protocol_native::required(protocol_native::required(sync,"payload"),"actors").as_array().at(0),"form_id")!="0xFF001299")
+        throw std::runtime_error{"runtime actor retire or sync wire is wrong"};
+
+    std::istringstream register_lines{read("response-runtime-actor-register.ndjson")};
+    std::vector<protocol_native::RuntimeActorResult> results;
+    for (std::string line; std::getline(register_lines,line);) {
+        if (line.empty()) continue;
+        const auto decoded=protocol_native::decode_line(line);
+        if (const auto* status=std::get_if<protocol_native::Status>(&decoded.payload))
+            if (auto result=protocol_native::runtime_actor_result(*status)) results.push_back(*result);
+    }
+    if (results.size()!=2 || results[0].status!="registered" || results[0].actor_ref!="chr:41" ||
+        results[1].status!="rejected" || results[1].reason!="registry_full" || !results[1].actor_ref.empty())
+        throw std::runtime_error{"runtime actor results not read"};
+    if (protocol_native::runtime_actor_result(protocol_native::Status{"save_created_accepted","{}"}) ||
+        protocol_native::runtime_actor_result(protocol_native::Status{"runtime_actor_result","not json"}))
+        throw std::runtime_error{"a foreign status read as a runtime actor result"};
+    std::istringstream init_lines{read("response-init-runtime-actors.ndjson")};
+    bool granted=false;
+    for (std::string line; std::getline(init_lines,line);) {
+        if (line.empty()) continue;
+        const auto decoded=protocol_native::decode_line(line);
+        if (const auto* status=std::get_if<protocol_native::Status>(&decoded.payload)) granted=status->runtime_actors;
+    }
+    if (!granted) throw std::runtime_error{"init runtime_actors grant not read"};
+
+    protocol_native::Identity runtime{"0xFF001234","Fallout4.esm","playthrough-001","Settler","0b9c1d2e-3f40-4a51-8b62-73c84d95e6f7"};
+    const auto typed=protocol_native::context_identity_value(runtime,true);
+    if (protocol_native::text(typed,"reference_kind")!="runtime_actor" || protocol_native::text(typed,"runtime_actor_id")!=runtime.runtime_actor_id ||
+        protocol_native::context_identity_value(runtime,false).find("reference_kind") ||
+        protocol_native::context_identity_value(protocol_native::Identity{"0x0001A4B2","Fallout4.esm","playthrough-001","Preston","0b9c1d2e-3f40-4a51-8b62-73c84d95e6f7"},true).find("reference_kind"))
+        throw std::runtime_error{"context reference typing is wrong"};
+}
+
+// The location catalog request: wire shape equal to the shared fixture's, bounds enforced before the server sees a record,
+// and the export state machine's batching, pacing, answer counting and first-entry rules, all without an engine.
+void location_catalog_tests(const std::string& root) {
+    using namespace synth;
+    using core::PluginForm;
+    const auto form=[](std::uint32_t id){return PluginForm{"Fallout4.esm",id};};
+    const auto location=[&](std::uint32_t id){
+        core::CatalogLocation value;value.ref=form(id);value.name="Place";value.markers.push_back(
+            core::CatalogMarker{core::CatalogMarkerType::location_center,form(0x0A1B10),form(0x1E5D),true,std::nullopt,{0.0,128.0,64.0},false});
+        return value;
+    };
+    // Same data as protocol/v2/fixtures/valid/location-catalog-upsert.json (Dugout Inn), compared field by field.
+    core::CatalogLocation dugout=location(0x395C);
+    dugout.name="Dugout Inn";dugout.parent=form(0x2CEF);dugout.keywords={"LocTypeInn"};
+    protocol_native::EventContext context{"session-flat-001","request-locations-002","turn-locations-001","flat","0.1.0","1.10.163",7,
+        {"world.location_catalog"},2,0};
+    protocol_native::LocationCatalogRequest upsert{protocol_native::LocationCatalogMode::upsert,"playthrough-001","",0,false,{dugout}};
+    const auto encoded=json::parse(protocol_native::encode_location_catalog(context,upsert));
+    std::ifstream in{root+"/protocol/v2/fixtures/valid/location-catalog-upsert.json"};
+    std::stringstream fixture_text;fixture_text<<in.rdbuf();
+    const auto fixture=json::parse(fixture_text.str());
+    const auto& have=protocol_native::required(protocol_native::required(encoded,"payload"),"locations").as_array().at(0);
+    const auto& want=protocol_native::required(protocol_native::required(fixture,"payload"),"locations").as_array().at(0);
+    for(const auto key:{"ref","name","parent_ref","keywords","markers"})
+        if(json::write(protocol_native::required(have,key))!=json::write(protocol_native::required(want,key)))
+            throw std::runtime_error{std::string{"location catalog wire differs from fixture: "}+key};
+    if(protocol_native::text(encoded,"type")!="location_catalog" || protocol_native::integer(encoded,"context_sequence")!=0 ||
+       protocol_native::required(protocol_native::required(encoded,"payload"),"mode").as_string()!="upsert" ||
+       protocol_native::required(encoded,"payload").find("export_id"))
+        throw std::runtime_error{"location catalog upsert envelope"};
+    const auto refused=[&](auto change){
+        auto bad=upsert;change(bad);bool thrown=false;
+        try{(void)protocol_native::encode_location_catalog(context,bad);}catch(const std::invalid_argument&){thrown=true;}
+        return thrown;
+    };
+    if(!refused([](auto& r){r.locations[0].name.clear();}) || !refused([](auto& r){r.locations[0].markers[0].worldspace=core::CatalogWorldspace{};}) ||
+       !refused([](auto& r){r.locations[0].ref.local_form_id=0xFF000123U;}) || !refused([](auto& r){r.locations[0].markers[0].position.x=1e12;}) ||
+       !refused([](auto& r){r.export_id="export-001";}) || !refused([](auto& r){r.locations.push_back(r.locations[0]);}) ||
+       !refused([](auto& r){r.locations[0].keywords={"A","A"};}))
+        throw std::runtime_error{"location catalog bound accepted"};
+    auto unnegotiated=context;unnegotiated.capabilities.clear();bool thrown=false;
+    try{(void)protocol_native::encode_location_catalog(unnegotiated,upsert);}catch(const std::invalid_argument&){thrown=true;}
+    if(!thrown) throw std::runtime_error{"location catalog sent without the capability"};
+    auto bound=context;bound.context_sequence=3;thrown=false;
+    try{(void)protocol_native::encode_location_catalog(bound,upsert);}catch(const std::invalid_argument&){thrown=true;}
+    if(!thrown) throw std::runtime_error{"location catalog bound to a context"};
+
+    // Export: 120 readable, 3 unreadable and one record that breaks a bound -> batches of 50, final on the last.
+    client::LocationExport run{"playthrough-001"};
+    std::vector<PluginForm> ids;for(std::uint32_t id=1;id<=124;++id) ids.push_back(form(id));
+    const client::LocationExport::Reader reader=[&](const PluginForm& f)->std::optional<core::CatalogLocation>{
+        if(f.local_form_id%40==0) return std::nullopt;                     // 40, 80, 120: unreadable
+        auto value=location(f.local_form_id);if(f.local_form_id==7) value.name.clear();return value; // 7: unnamed, dropped
+    };
+    if(!run.begin("export-001",ids) || run.begin("export-002",ids)) throw std::runtime_error{"export start rules"};
+    std::size_t batches=0,carried=0;bool final_seen=false;
+    while(auto batch=run.next_batch(reader)){
+        if(run.next_batch(reader)) throw std::runtime_error{"a batch was built before the previous answer"};
+        if(batch->sequence!=batches || batch->locations.size()>core::maximum_catalog_batch || final_seen) throw std::runtime_error{"batch order"};
+        final_seen=batch->final;carried+=batch->locations.size();++batches;
+        const bool bad_answer=batches==2;                                  // the second batch fails at the server
+        const std::size_t server_refused=batches==1?1U:0U;
+        run.answered(client::LocationCatalogAnswer{!bad_answer,batch->locations.size(),batch->locations.size()-server_refused,server_refused,!bad_answer});
+    }
+    const auto& progress=run.progress();
+    if(progress.running || !final_seen || batches!=3 || carried!=120 || progress.total!=124 || progress.sent!=124)
+        throw std::runtime_error{"export batching"};
+    if(progress.accepted!=69 || progress.refused!=55) throw std::runtime_error{"export counts"};
+    // Stop ends the run after the batch on its way.
+    client::LocationExport stopping{"playthrough-001"};
+    if(!stopping.begin("export-003",ids)) throw std::runtime_error{"stopping export start"};
+    auto first=stopping.next_batch(reader);stopping.stop();stopping.answered({true,first->locations.size(),first->locations.size(),0,true});
+    if(stopping.next_batch(reader) || stopping.progress().running || stopping.progress().message!="Stopped") throw std::runtime_error{"export stop"};
+    // An accepted-but-not-stored answer counts nothing as accepted, ends the run and leaves it re-runnable.
+    client::LocationExport unstored{"playthrough-001"};
+    if(!unstored.begin("export-004",ids)) throw std::runtime_error{"unstored export start"};
+    auto held=unstored.next_batch(reader);unstored.answered({true,held->locations.size(),held->locations.size(),0,false});
+    if(unstored.progress().running || !unstored.progress().server_not_storing || unstored.progress().accepted!=0 ||
+       unstored.progress().message!="Server not storing locations yet" || unstored.next_batch(reader) || !unstored.begin("export-005",ids))
+        throw std::runtime_error{"export against a server that does not store"};
+    // First entry: once per session, never an unreadable or invalid location.
+    client::LocationExport entry{"playthrough-001"};
+    const auto once=entry.upsert_on_first_entry(form(0x395C),reader);
+    if(!once || once->mode!=protocol_native::LocationCatalogMode::upsert || once->locations.size()!=1 || entry.upsert_on_first_entry(form(0x395C),reader) ||
+       entry.upsert_on_first_entry(form(40),reader) || entry.upsert_on_first_entry(form(7),reader))
+        throw std::runtime_error{"first-entry upsert"};
+    // A malformed, truncated or foreign acknowledgement is a failed batch.
+    client::RequestOutcome outcome;outcome.status=client::RequestStatus::complete;
+    if(client::location_catalog_answer(outcome).accepted) throw std::runtime_error{"empty outcome accepted"};
+    // A storing server's answer: stored true and the extra upsert counts are read as a stored batch.
+    outcome.lines.push_back(protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"response_start","line_id":"l:start","request_id":"l","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"server_version":"0.1.0"},"context_sequence":0})"));
+    outcome.lines.push_back(protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"status","line_id":"l:status","request_id":"l","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"code":"location_catalog_accepted","detail":"{\"received\":3,\"valid\":2,\"markers\":4,\"refused\":[{\"index\":1,\"reason\":\"unknown_plugin\"}],\"stored\":true,\"inserted\":1,\"updated\":0,\"unchanged\":1}"},"context_sequence":0})"));
+    outcome.lines.push_back(protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"response_end","line_id":"l:end","request_id":"l","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"status":"complete"},"context_sequence":0})"));
+    const auto stored=client::location_catalog_answer(outcome);
+    if(!stored.accepted || !stored.stored || stored.received!=3 || stored.valid!=2 || stored.refused!=1)
+        throw std::runtime_error{"stored catalog answer"};
+    client::LocationExport counted{"playthrough-001"};
+    if(!counted.begin("export-006",{form(1),form(2),form(3)})) throw std::runtime_error{"counted export start"};
+    auto three=counted.next_batch(reader);counted.answered(stored);
+    if(!three || counted.progress().running || counted.progress().accepted!=2 || counted.progress().refused!=1 ||
+       counted.progress().server_not_storing) throw std::runtime_error{"stored answer counts"};
+
+    // location_sync, as the shared fixtures carry it: a verdict beside the grant, its reason present exactly when needed.
+    const auto read=[&](const std::string& name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const auto status_of=[&](const std::string& name){
+        std::istringstream in{read(name)};std::string raw;std::getline(in,raw);std::getline(in,raw);
+        return std::get<protocol_native::Status>(protocol_native::decode_line(raw).payload);
+    };
+    const auto needed=status_of("valid/response-init-location-sync.ndjson");
+    if(!needed.location_catalog || !needed.location_sync || !needed.location_sync->needs_sync ||
+       needed.location_sync->reason!=protocol_native::LocationSyncReason::load_order_changed) throw std::runtime_error{"location_sync needed"};
+    const auto synced=status_of("valid/response-init-location-synced.ndjson");
+    if(!synced.location_sync || synced.location_sync->needs_sync || synced.location_sync->reason!=protocol_native::LocationSyncReason::none)
+        throw std::runtime_error{"location_sync synced"};
+    for(const auto* name:{"invalid/response-init-location-sync-no-reason.ndjson","invalid/response-init-location-sync-stale-reason.ndjson",
+                          "invalid/response-init-location-sync-unknown-reason.ndjson","invalid/response-init-location-sync-extra-key.ndjson",
+                          "invalid/response-init-location-sync-without-catalog.ndjson"}){
+        bool malformed=false;
+        try{(void)status_of(name);}catch(const std::exception&){malformed=true;}
+        if(!malformed) throw std::runtime_error{std::string{"malformed location_sync accepted: "}+name};
+    }
+}
+
+// Condition wire shape, bounds and the capability gate, without an engine.
+void actor_condition_tests() {
+    using namespace synth;
+    const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
+    core::ActorCondition condition;
+    condition.observed=true;condition.radiation_percent=62.5;
+    condition.addictions.push_back({0x57A4C,"Fallout4.esm","Jet Addiction",false});
+    condition.effects.push_back({0x57A4B,"Fallout4.esm","Psycho",true});
+    condition.effects.push_back({0x10E8A2,"Fallout4.esm","Rad-X",false});
+    condition.crippled_limbs={core::ActorCondition::Limb::left_leg,core::ActorCondition::Limb::right_arm};
+    core::ActorSnapshot actor{0x2F1F,"Piper",{},"Fallout4.esm","cond-save"};
+    auto observed=actor.with_actor_condition(condition);
+    require(!actor.actor_condition() && actor.with_details_from(observed).actor_condition(),"condition enrichment leaked or lost");
+    protocol_native::ActorState state;state.actor_condition=observed.actor_condition();
+    const auto wire=protocol_native::actor_state_value(state);
+    const auto& cond=protocol_native::required(wire,"actor_condition");
+    require(protocol_native::text(cond,"observation")=="observed" && protocol_native::required(cond,"radiation_percent").as_double()==62.5,"radiation lost");
+    require(json::write(protocol_native::required(cond,"crippled_limbs"))=="[\"left_leg\",\"right_arm\"]","limbs lost");
+    require(json::write(protocol_native::required(cond,"effects")).find("\"kind\":\"chem\"")!=std::string::npos,"chem kind lost");
+    require(json::write(protocol_native::required(cond,"addictions")).find("\"kind\"")==std::string::npos,"addiction carries a kind");
+    core::ActorCondition none;
+    state.actor_condition=none;
+    require(json::write(protocol_native::required(protocol_native::actor_state_value(state),"actor_condition"))=="{\"observation\":\"unavailable\"}","unobserved read claimed an observation");
+    auto expect_refused=[&](core::ActorCondition bad,const char* message) {
+        bool refused=false;
+        try { (void)core::ActorSnapshot{0x2F1F,"Piper",{},"Fallout4.esm","cond-save"}.with_actor_condition(std::move(bad)); }
+        catch (const std::invalid_argument&) { refused=true; }
+        require(refused,message);
+    };
+    auto bad=condition;bad.radiation_percent=101;expect_refused(bad,"out-of-range radiation accepted");
+    bad=condition;bad.crippled_limbs={core::ActorCondition::Limb::head,core::ActorCondition::Limb::head};expect_refused(bad,"duplicate limb accepted");
+    bad=condition;bad.effects.assign(9,condition.effects[0]);expect_refused(bad,"unbounded effects accepted");
+    bad=condition;bad.addictions[0].name.assign(65,'x');expect_refused(bad,"long name accepted");
+    bad=condition;bad.addictions[0].origin_plugin="a/b.esm";expect_refused(bad,"path-like plugin accepted");
+    bad=none;bad.truncated=true;expect_refused(bad,"unobserved read carried a value");
+    // Truncation never splits a multibyte character: 63 ASCII bytes then a 2-byte letter cuts back to 63.
+    const auto cut=core::ActorConditionEntry::truncate_name(std::string(63,'a')+"Ã©Ã©");
+    require(cut==std::string(63,'a'),"multibyte name split");
+    require(core::ActorConditionEntry::truncate_name(std::string(64,'b')).size()==64,"short name shortened");
+    // The game reports plugin file names as installed: an upper-case suffix is valid and serialised unchanged.
+    auto upper=condition;upper.addictions[0].origin_plugin="Foo.ESP";upper.effects[0].origin_plugin="Bar.Esl";
+    require(upper.valid(),"upper-case plugin suffix refused");
+    state.actor_condition=upper;
+    require(json::write(protocol_native::required(protocol_native::actor_state_value(state),"actor_condition")).find("\"Foo.ESP\"")!=std::string::npos,"upper-case plugin altered");
+    upper.addictions[0].origin_plugin="Foo.esx";require(!upper.valid(),"unknown suffix accepted");
 }
 
 void verified_wait_tests() {
@@ -251,7 +495,91 @@ void observed_dialogue_tests(const std::string& root) {
     require(std::get<protocol_native::Status>(status.payload).observed_dialogue,"observed_dialogue ACK lost");
 }
 
+// Reading events: the golden fixtures are the contract; unnegotiated, VR and oversized readings never encode.
+void reading_event_tests(const std::string& root) {
+    using namespace synth;
+    const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
+    const auto load=[&](const char* name){
+        std::ifstream in{root+"/protocol/v2/fixtures/valid/"+name};
+        return json::parse(std::string{std::istreambuf_iterator<char>{in},{}});};
+    protocol_native::EventContext context{"session-reading-001","request-reading-001","turn-reading-001","flat","0.1.0","1.11.240",7,
+        {"context.reading_events"},2,0};
+    const protocol_native::Identity player{"0x00000014","Fallout4.esm","save-001","Sole Survivor"};
+    core::ReadingEvent note{1,core::ReadingKind::book,0x1F2A3,"Fallout4.esm","Grognak the Barbarian #5","The barbarian raised his axe.\nThe cave fell silent.",false,{}};
+    require(json::write(protocol_native::reading_event_value({note,120},context,player))==
+        json::write(protocol_native::required(protocol_native::required(load("context-reading-event.json"),"payload"),"reading_event")),
+        "reading event does not match the mirrored fixture");
+    core::ReadingEvent tape{1,core::ReadingKind::holotape,0x1F2A3,"Fallout4.esm","Holotape: Vault-Tec Orientation","",false,{}};
+    require(json::write(protocol_native::reading_event_value({tape,120},context,player))==
+        json::write(protocol_native::required(protocol_native::required(load("context-reading-event-holotape-title-only.json"),"payload"),"reading_event")),
+        "title-only holotape does not match the mirrored fixture");
+    const auto rejected=[&](protocol_native::NativeReadingEvent value,protocol_native::EventContext owner){
+        try{(void)protocol_native::reading_event_value(value,owner,player);}catch(const std::invalid_argument&){return true;}
+        return false;};
+    auto unnegotiated=context;unnegotiated.capabilities.clear();
+    auto vr=context;vr.runtime_variant="vr";
+    auto v1=context;v1.protocol_version=1;
+    auto unbounded=note;unbounded.text=std::string(4001,'x');
+    auto markup=note;markup.text="<b>x</b>";
+    require(rejected({note,0},unnegotiated) && rejected({note,0},vr) && rejected({note,0},v1) && rejected({unbounded,0},context) &&
+        rejected({markup,0},context) && rejected({note,core::RuntimeGeneration::maximum_wire_value+1},context),
+        "unnegotiated, VR, oversized or malformed reading was encoded");
+    const auto status=protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"status","line_id":"r:status","request_id":"r","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"code":"init_accepted","reading_events":true},"context_sequence":0})");
+    require(std::get<protocol_native::Status>(status.payload).reading_events,"reading_events ACK lost");
+    const auto plain=protocol_native::decode_line(R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"status","line_id":"r:status","request_id":"r","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":{"code":"init_accepted"},"context_sequence":0})");
+    require(!std::get<protocol_native::Status>(plain.payload).reading_events,"reading_events granted without the server's flag");
+}
+
 // Native-turn receipts: exact owner encoding, first terminal outcome only, bounded copy-only outbox.
+// Talking objects (narrator.object.v1): the encoded requests carry exactly the fixture identity, and state and status
+// decode with their bindings; every missing grant or malformed identity is refused before anything is sent.
+void talking_object_tests(const std::string& root) {
+    using namespace synth;
+    namespace pn=protocol_native;
+    const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
+    const auto read=[&](const char* name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const auto line=[&](const char* name,std::size_t index){std::istringstream in{read(name)};std::string raw;for(std::size_t at=0;std::getline(in,raw);++at)if(at==index)return raw;return std::string{};};
+    const auto same=[](const json::Value& left,const json::Value& right){return json::write(left)==json::write(right);};
+    const auto ack=pn::decode_line(line("valid/response-init-narrator-object.ndjson",1));
+    require(std::get<pn::Status>(ack.payload).narrator_object && std::get<pn::Status>(ack.payload).private_narrator,"narrator_object status lost");
+    const auto state_line=pn::decode_line(line("valid/response-narrator-object-state.ndjson",1));
+    const auto& state=std::get<pn::NarratorState>(state_line.payload);
+    require(state.objects.size()==1 && state.object_definitions.size()==1 && state.available.empty(),"object state shape");
+    const auto fixture_object=pn::NarratorObjectRef{std::string{"Fallout4.esm"},"0x000A1B2C","Fallout4.esm","0x000A1B2D"};
+    require(state.objects[0].object==fixture_object && state.objects[0].definition_id==state.object_definitions[0].definition_id,"object binding lost");
+    pn::EventContext context{"session:vr:fixture","narrator-bind-1","narrator-turn-1","vr","0.1.0","1.2.72",3,
+        {"context.saved_anchor","dialogue.text","dialogue.turn_ownership","narrator.object.v1","narrator.private.v1"},2,7};
+    const auto definition=std::string{"nd-0123456789abcdef0123456789abcdef"};
+    const auto bind=json::parse(pn::encode_narrator_command(context,pn::NarratorAction::bind_object,definition,{},fixture_object));
+    const auto expected_bind=json::parse(read("valid/narrator-command-bind-object.json"));
+    require(same(pn::required(bind,"payload"),pn::required(expected_bind,"payload")),"bind_object payload differs from fixture");
+    pn::NarratorTurn turn{pn::NarratorTurnKind::typed,definition,12,"Who left you running?",std::nullopt,fixture_object,"Wall Terminal"};
+    const auto encoded=json::parse(pn::encode_narrator_turn(context,turn));
+    require(same(pn::required(encoded,"payload"),pn::required(json::parse(read("valid/narrator-turn-object-typed.json")),"payload")),"object turn payload differs from fixture");
+    const auto refused=[&](auto&& call){try{(void)call();}catch(const std::invalid_argument&){return true;}return false;};
+    auto without=context;
+    std::erase(without.capabilities,"narrator.object.v1");
+    require(refused([&]{return pn::encode_narrator_turn(without,turn);}),"object turn without grant");
+    require(refused([&]{return pn::encode_narrator_command(without,pn::NarratorAction::bind_object,definition,{},fixture_object);}),"bind without grant");
+    auto scene=turn; scene.kind=pn::NarratorTurnKind::scene; scene.text.clear();
+    require(refused([&]{return pn::encode_narrator_turn(context,scene);}),"object scene turn");
+    auto blank=turn; blank.object_name=" \t ";
+    require(pn::required(pn::required(json::parse(pn::encode_narrator_turn(context,blank)),"payload"),"object").is_object() &&
+        !pn::required(json::parse(pn::encode_narrator_turn(context,blank)),"payload").find("object_name"),"blank object name is omitted");
+    auto upper=turn; upper.object->ref_plugin="Foo.ESP"; upper.object->base_plugin="BASE.Esm";
+    require(!refused([&]{return pn::encode_narrator_turn(context,upper);}),"upper-case plugin suffix");
+    auto lower=turn; lower.object->ref_id="0x000a1b2c";
+    require(refused([&]{return pn::encode_narrator_turn(context,lower);}),"lower-case object id");
+    auto named=turn; named.object.reset();
+    require(refused([&]{return pn::encode_narrator_turn(context,named);}),"object name without object");
+    require(refused([&]{return pn::encode_narrator_command(context,pn::NarratorAction::bind_object,definition,{},std::nullopt);}),"bind without object");
+    require(refused([&]{return pn::encode_narrator_command(context,pn::NarratorAction::state,{},{},fixture_object);}),"object on a state command");
+    auto runtime=turn; runtime.object=pn::NarratorObjectRef{std::nullopt,"0xFF001234","Fallout4.esm","0x00014E3A"};
+    require(json::write(pn::required(pn::required(json::parse(pn::encode_narrator_turn(context,runtime)),"payload"),"object")).find("\"ref_plugin\":null")!=std::string::npos,"runtime object keeps a null plugin");
+    runtime.object->ref_plugin="Fallout4.esm";
+    require(refused([&]{return pn::encode_narrator_turn(context,runtime);}),"plugin with a runtime id");
+}
+
 void native_turn_receipt_tests(const std::string& root) {
     using namespace synth;
     const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
@@ -295,13 +623,32 @@ void native_turn_receipt_tests(const std::string& root) {
     require(client::speech_receipt_outcome(DialogueDelivery::spoken,false)==protocol_native::SpeechReceiptOutcome::audio_completed,"spoken");
     require(client::speech_receipt_outcome(DialogueDelivery::discarded,true)==protocol_native::SpeechReceiptOutcome::interrupted,"interrupted");
     require(client::speech_receipt_outcome(DialogueDelivery::discarded,false)==protocol_native::SpeechReceiptOutcome::failed,"failed");
-    require(!client::speech_receipt_outcome(DialogueDelivery::text_complete,false),"reading timer claimed text_presented");
+    // A caption shown for its whole reading window (text-only, failed or silent voice) is text_presented; one still
+    // queued or reading, or cancelled, claims nothing.
+    require(client::speech_receipt_outcome(DialogueDelivery::text_complete,false)==protocol_native::SpeechReceiptOutcome::text_presented,"shown text reported no receipt");
+    require(!client::speech_receipt_outcome(DialogueDelivery::text_complete,true),"cancelled text claimed text_presented");
+    require(!client::speech_receipt_outcome(DialogueDelivery::reading,false) && !client::speech_receipt_outcome(DialogueDelivery::pending,false) &&
+        !client::speech_receipt_outcome(DialogueDelivery::playing,false),"unfinished caption claimed a receipt");
     // Receipts follow the explicit server marker only; a legacy typed line without it never owns one.
     std::istringstream native_lines{read("valid/response-native-turn.ndjson")};
     std::vector<bool> markers;
     while(std::getline(native_lines,raw)) if(auto line=protocol_native::decode_line(raw);std::holds_alternative<protocol_native::Dialogue>(line.payload))
         markers.push_back(std::get<protocol_native::Dialogue>(line.payload).native_turn);
     require(markers==std::vector<bool>{true,true},"native-turn marker lost");
+    // Voice is optional: a turn whose lines carry no speech block decodes as text-only native lines.
+    std::istringstream text_only_lines{read("valid/response-native-turn-text-only.ndjson")};
+    int text_only_count{};
+    while(std::getline(text_only_lines,raw)) if(auto line=protocol_native::decode_line(raw);std::holds_alternative<protocol_native::Dialogue>(line.payload)) {
+        const auto& dialogue=std::get<protocol_native::Dialogue>(line.payload);
+        require(dialogue.native_turn && !dialogue.speech && !dialogue.text.empty(),"text-only native line lost its text or gained speech");
+        ++text_only_count;
+    }
+    require(text_only_count==2,"text-only native turn lost a line");
+    // The presented receipt fixture is exactly what the client encodes for a fully shown text-only line.
+    auto presented=receipt; presented.line_id="req-text-1:dialogue:2"; presented.outcome=protocol_native::SpeechReceiptOutcome::text_presented;
+    const auto presented_fixture=json::parse(read("valid/speech-receipt-text-presented.json"));
+    auto presented_context=context; presented_context.request_id="receipt:2:2";
+    require(json::write(json::parse(protocol_native::encode_speech_receipt(presented_context,presented)))==json::write(presented_fixture),"text_presented receipt differs from its fixture");
     auto legacy=read("valid/response-native-turn.ndjson");
     legacy=legacy.substr(legacy.find(10)+1); legacy=legacy.substr(0,legacy.find(10));
     const auto marker=legacy.find(",\"native_turn\":true");
@@ -346,7 +693,197 @@ void native_turn_receipt_tests(const std::string& root) {
     const auto taken=outbox->take(2);
     require(taken.size()==1 && taken.front().receipt.outcome==protocol_native::SpeechReceiptOutcome::audio_completed
         && outbox->dropped()==2 && outbox->take(2).empty(),"stale or overflow receipts survived");
+    // Ordinary delivery receipts: a separate ACK, an explicit per-line marker and the same receipt encoder.
+    std::istringstream ordinary_ack{read("valid/response-init-delivery-receipts.ndjson")};
+    lines.clear();
+    while(std::getline(ordinary_ack,raw)) lines.push_back(protocol_native::decode_line(raw));
+    const auto& granted=std::get<protocol_native::Status>(lines[1].payload);
+    require(lines.size()==3 && granted.delivery_receipts && !granted.native_turn,"delivery_receipts ACK lost or implied native_turn");
+    const auto ordinary_fixture=json::parse(read("valid/speech-receipt-ordinary.json"));
+    protocol_native::EventContext ordinary_context{"session:flat:fixture","receipt:2:3","turn-text-2","flat","0.1.0","1.10.163",2,
+        {"dialogue.text","dialogue.turn_ownership","dialogue.delivery_receipts"},2,7};
+    protocol_native::SpeechReceipt ordinary{"req-text-2","req-text-2:dialogue:1",character,protocol_native::SpeechReceiptOutcome::audio_completed};
+    require(json::write(json::parse(protocol_native::encode_speech_receipt(ordinary_context,ordinary)))==json::write(ordinary_fixture),
+        "ordinary speech receipt does not match the mirrored fixture");
+    auto unowned=ordinary_context; unowned.capabilities={"dialogue.text","dialogue.delivery_receipts"};
+    require(rejects(unowned,ordinary),"ordinary receipt encoded without turn ownership");
+    require(protocol_native::encode_input_text(ordinary_context,"Hi").find("\"intent\"")==std::string::npos,
+        "delivery receipts selected the native route");
+    std::istringstream marked{read("valid/response-delivery-receipts.ndjson")};
+    std::vector<protocol_native::Line> dialogue_lines;
+    while(std::getline(marked,raw)) if(auto line=protocol_native::decode_line(raw);std::holds_alternative<protocol_native::Dialogue>(line.payload))
+        dialogue_lines.push_back(line);
+    require(dialogue_lines.size()==2,"marked fixture lines lost");
+    const auto player=protocol_native::Identity{"0x00000014","Fallout4.esm","save-1","Nora"};
+    const auto& first_line=dialogue_lines.front();
+    const auto& spoken=std::get<protocol_native::Dialogue>(first_line.payload);
+    require(spoken.receipt_required && !spoken.native_turn,"receipt_required marker lost");
+    require(static_cast<bool>(client::ordinary_speech_receipt_hook(outbox,first_line,spoken,player,true))
+        && !client::ordinary_speech_receipt_hook(outbox,first_line,spoken,player,false)
+        && !client::speech_receipt_hook(outbox,first_line,spoken,true),"ordinary hook not bound to the marker and its own negotiation");
+    // An enrolled ordinary line whose speech fails keeps its caption timer out of history: a shown caption sends no
+    // text_presented, while completed audio and an interruption still report (only /talk lines may report presented).
+    {
+        const auto ordinary_outbox=std::make_shared<client::SpeechReceiptOutbox>();
+        const auto report=[&](presentation::DialogueDelivery terminal,bool cancelled) {
+            auto hook=client::ordinary_speech_receipt_hook(ordinary_outbox,first_line,spoken,player,true);
+            hook(terminal,cancelled);
+            return ordinary_outbox->take(first_line.generation);
+        };
+        require(report(presentation::DialogueDelivery::text_complete,false).empty(),"ordinary caption timer sent text_presented");
+        const auto done=report(presentation::DialogueDelivery::spoken,false);
+        require(done.size()==1 && done.front().receipt.outcome==protocol_native::SpeechReceiptOutcome::audio_completed,"ordinary audio receipt lost");
+        const auto cut=report(presentation::DialogueDelivery::discarded,true);
+        require(cut.size()==1 && cut.front().receipt.outcome==protocol_native::SpeechReceiptOutcome::interrupted,"ordinary interrupted receipt lost");
+    }
+    const auto& text_line=dialogue_lines.back();
+    const auto& text_only=std::get<protocol_native::Dialogue>(text_line.payload);
+    require(!text_only.receipt_required && !text_only.speech
+        && !client::ordinary_speech_receipt_hook(outbox,text_line,text_only,player,true),"text-only fixture owned a receipt");
+    require(std::get<protocol_native::Dialogue>(first_line.payload).speech->utterance_id!=first_line.line_id,
+        "fixture must keep speech utterance distinct from the line");
+    // An unmarked ordinary line, or the captured player speaking (a generated player line), never owns a receipt.
+    auto plain=std::get<protocol_native::Dialogue>(first_line.payload); plain.receipt_required=false;
+    auto as_player=std::get<protocol_native::Dialogue>(first_line.payload);
+    as_player.speaker=protocol_native::Identity{"0x00000014","FALLOUT4.ESM","save-1","Nora"};
+    require(!client::ordinary_speech_receipt_hook(outbox,first_line,plain,player,true)
+        && !client::ordinary_speech_receipt_hook(outbox,first_line,as_player,player,true),"unmarked or player line owned a receipt");
+    auto marked_raw=read("valid/response-delivery-receipts.ndjson");
+    marked_raw=marked_raw.substr(marked_raw.find(10)+1); marked_raw=marked_raw.substr(0,marked_raw.find(10));
+    const auto marker_at=marked_raw.find("\"receipt_required\":true");
+    const auto bad_marker=[&](std::string value){try{(void)protocol_native::decode_line(value);return false;}catch(const std::invalid_argument&){return true;}};
+    auto falsy_marker=marked_raw; falsy_marker.replace(marker_at,23,"\"receipt_required\":false");
+    auto both_markers=marked_raw; both_markers.replace(marker_at,23,"\"receipt_required\":true,\"native_turn\":true");
+    auto unbound_marker=marked_raw; unbound_marker.replace(unbound_marker.rfind("\"context_sequence\":7"),20,"\"context_sequence\":0");
+    require(bad_marker(falsy_marker) && bad_marker(both_markers) && bad_marker(unbound_marker),"invalid receipt marker accepted");
+    // Only an exchanged outcome settles a gated parent; a retired generation never answers for its replacement.
+    client::PendingSpeechReceipt settled_value{2,7,"turn-text-2",ordinary};
+    require(!outbox->settled(2,"req-text-2","req-text-2:dialogue:1"),"unsent receipt already settled");
+    outbox->settle(settled_value,true);
+    require(outbox->settled(2,"req-text-2","req-text-2:dialogue:1")==true && !outbox->settled(3,"req-text-2","req-text-2:dialogue:1"),
+        "settled outcome not generation scoped");
 }
+}
+
+// dialogue.conversation: ids, echo, the cancel scope and the skipped outcome, against the mirrored fixtures.
+void conversation_tests(const std::string& root) {
+    using namespace synth;
+    const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
+    const auto read=[&](const char* name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const std::string id="3f6c1d52-8a74-4b1e-9c3a-5d2e7f0a9b11";
+    const std::vector<std::string> caps{"dialogue.text","dialogue.turn_ownership","dialogue.delivery_receipts","dialogue.conversation"};
+    protocol_native::EventContext context{"session:flat:fixture","req-text-3","turn-text-3","flat","0.1.0","1.10.163",2,caps,2,7,id};
+    require(json::write(json::parse(protocol_native::encode_input_text(context,"Any word from the Minutemen?")))
+        ==json::write(json::parse(read("valid/input-text-conversation.json"))),"conversation input_text does not match the mirrored fixture");
+    // No id, no field: a session without the acknowledgement keeps the released payloads byte for byte.
+    auto none=context; none.conversation_id.clear();
+    require(protocol_native::encode_input_text(none,"Hi").find("conversation_id")==std::string::npos,"conversation id sent unprompted");
+    auto uncapable=context; uncapable.capabilities={"dialogue.text","dialogue.turn_ownership"};
+    bool refused=false;
+    try{(void)protocol_native::encode_input_text(uncapable,"Hi");}catch(const std::invalid_argument&){refused=true;}
+    require(refused,"conversation id encoded without the capability");
+    auto bad=context; bad.conversation_id="NOT-A-UUID"; refused=false;
+    try{(void)protocol_native::encode_input_text(bad,"Hi");}catch(const std::invalid_argument&){refused=true;}
+    require(refused,"malformed conversation id encoded");
+    const protocol_native::Identity jun{"0x0001A4D7","Fallout4.esm","save-1","Jun"};
+    auto trigger_context=context; trigger_context.request_id="req-trigger-4";
+    require(json::write(json::parse(protocol_native::encode_trigger(trigger_context,"bored",jun)))
+        ==json::write(json::parse(read("valid/trigger-ambient-conversation.json"))),"ambient trigger does not carry the conversation");
+    // The explicit cancel names its scope, the conversation and why.
+    protocol_native::EventContext cancel_context{"session:flat:fixture","req-cancel-3","turn-cancel-3","flat","0.1.0","1.10.163",2,caps,2,0};
+    require(json::write(json::parse(protocol_native::encode_conversation_cancel(cancel_context,id,protocol_native::ConversationCancelReason::player_cancel)))
+        ==json::write(json::parse(read("valid/cancel-conversation.json"))),"conversation cancel does not match the mirrored fixture");
+    refused=false;
+    try{(void)protocol_native::encode_conversation_cancel(cancel_context,"nope",protocol_native::ConversationCancelReason::player_cancel);}
+    catch(const std::invalid_argument&){refused=true;}
+    require(refused,"cancel of a malformed conversation encoded");
+    // The skipped outcome is only ever sent to a server that acknowledged it; otherwise it is the released interrupted.
+    const protocol_native::Identity character{"0x0001A4D7","Fallout4.esm","save-1","Jun"};
+    protocol_native::EventContext receipt_context{"session:flat:fixture","receipt:2:5","turn-text-3","flat","0.1.0","1.10.163",2,caps,2,7};
+    const protocol_native::SpeechReceipt skipped{"req-text-3","req-text-3:dialogue:2",character,protocol_native::SpeechReceiptOutcome::skipped};
+    require(json::write(json::parse(protocol_native::encode_speech_receipt(receipt_context,skipped)))
+        ==json::write(json::parse(read("valid/speech-receipt-skipped.json"))),"skipped receipt does not match the mirrored fixture");
+    receipt_context.capabilities={"dialogue.text","dialogue.turn_ownership","dialogue.delivery_receipts"};
+    require(protocol_native::encode_speech_receipt(receipt_context,skipped).find("\"outcome\":\"interrupted\"")!=std::string::npos,
+        "skipped reached a server that did not acknowledge it");
+    // A line cut off after it started is interrupted; one that never started is skipped; the reading timer proves nothing.
+    using presentation::DialogueDelivery;
+    require(client::speech_receipt_outcome(DialogueDelivery::skipped,true)==protocol_native::SpeechReceiptOutcome::skipped,"skipped cancelled");
+    require(client::speech_receipt_outcome(DialogueDelivery::skipped,false)==protocol_native::SpeechReceiptOutcome::failed,"skipped uncancelled");
+    require(client::speech_receipt_outcome(DialogueDelivery::discarded,true)==protocol_native::SpeechReceiptOutcome::interrupted,"started line cut off");
+    // The caption itself reports which: a queued line discarded by a cancel never played (skipped); one cut mid-play is
+    // reported discarded (interrupted). The state it stores stays discarded either way.
+    {
+        core::CancellationSource turn{core::RuntimeGeneration::from_value(2)};
+        std::vector<DialogueDelivery> reported;
+        const auto caption=[&]{return presentation::DialogueCaption{.generation=2,.cancellation=turn.token(),
+            .on_terminal=[&](DialogueDelivery terminal,bool){reported.push_back(terminal);}};};
+        const auto queued=caption();
+        queued.mark_delivery(DialogueDelivery::discarded);
+        const auto started=caption();
+        started.mark_delivery(DialogueDelivery::playing);
+        started.mark_delivery(DialogueDelivery::discarded);
+        const auto read_cut=caption();
+        read_cut.mark_delivery(DialogueDelivery::reading);
+        read_cut.mark_delivery(DialogueDelivery::discarded);
+        require(reported==std::vector<DialogueDelivery>{DialogueDelivery::skipped,DialogueDelivery::discarded,DialogueDelivery::discarded},
+            "skipped and interrupted are not told apart");
+        require(queued.delivery->load()==DialogueDelivery::discarded,"skipped changed the stored delivery state");
+    }
+    // The server echoes the conversation on response_start only; the init ACK carries the grant.
+    std::istringstream echoed{read("valid/response-conversation.ndjson")}; std::string raw;
+    std::getline(echoed,raw);
+    const auto start=protocol_native::decode_line(raw);
+    require(std::get<protocol_native::Start>(start.payload).conversation_id==id,"conversation echo lost");
+    std::istringstream ack{read("valid/response-init-conversation.ndjson")}; std::vector<protocol_native::Line> lines;
+    while(std::getline(ack,raw)) lines.push_back(protocol_native::decode_line(raw));
+    require(lines.size()==3 && std::get<protocol_native::Status>(lines[1].payload).conversation,"conversation ACK lost");
+    require(std::get<protocol_native::Start>(lines[0].payload).conversation_id.empty(),"ack start carried a conversation");
+    std::istringstream unrelated{read("valid/response-init-delivery-receipts.ndjson")}; lines.clear();
+    while(std::getline(unrelated,raw)) lines.push_back(protocol_native::decode_line(raw));
+    require(!std::get<protocol_native::Status>(lines[1].payload).conversation,"conversation implied by delivery receipts");
+    std::istringstream invalid{read("invalid/response-start-bad-conversation.ndjson")}; std::getline(invalid,raw); refused=false;
+    try{(void)protocol_native::decode_line(raw);}catch(const std::invalid_argument&){refused=true;}
+    require(refused,"malformed conversation echo accepted");
+    // The sender's own id is what a response must echo; a cancel never expects one.
+    require(protocol_native::carrier_conversation_id(protocol_native::encode_input_text(context,"Hi"))==id,"carrier id not recovered");
+    require(protocol_native::carrier_conversation_id(protocol_native::encode_conversation_cancel(cancel_context,id,protocol_native::ConversationCancelReason::player_cancel)).empty(),
+        "a cancel expected an echo");
+    require(protocol_native::carrier_conversation_id(protocol_native::encode_input_text(none,"Hi")).empty(),"absent id expected an echo");
+}
+
+// Optional wake-up channel (notify.wake): the init status carries the port only when the server runs the channel; an
+// older server sends no key, and a malformed or out-of-range value is refused rather than guessed.
+void notify_wake_tests() {
+    using namespace synth;
+    const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
+    const auto status_line = [](const char* payload) {
+        return std::string{R"({"schema":"synth.response.line.v2","protocol_version":2,"type":"status","line_id":"r:status","request_id":"r","turn_id":"t","generation":2,"game":"fo4","runtime_variant":"flat","payload":)"} + payload + R"(,"context_sequence":0})";
+    };
+    const auto granted = protocol_native::decode_line(status_line(R"({"code":"init_accepted","notify_wake":{"port":8091}})"));
+    require(std::get<protocol_native::Status>(granted.payload).notify_wake_port == 8091, "notify_wake port lost");
+    const auto older = protocol_native::decode_line(status_line(R"({"code":"init_accepted"})"));
+    require(std::get<protocol_native::Status>(older.payload).notify_wake_port == 0, "wake-up port invented for a server that sent none");
+    const auto refused = [&](const char* payload) {
+        try { (void)protocol_native::decode_line(status_line(payload)); } catch (const std::invalid_argument&) { return true; }
+        return false;
+    };
+    require(refused(R"({"code":"init_accepted","notify_wake":{"port":80}})") &&
+            refused(R"({"code":"init_accepted","notify_wake":{"port":70000}})") &&
+            refused(R"({"code":"init_accepted","notify_wake":{}})") &&
+            refused(R"({"code":"init_accepted","notify_wake":{"port":8091,"host":"x"}})") &&
+            refused(R"({"code":"init_accepted","notify_wake":true})"),
+        "malformed notify_wake accepted");
+    // Game RPC (rpc.game): the init status may carry the session token beside notify_wake; only a 64 hex token is accepted.
+    const auto token = std::string(64, 'a');
+    const auto rpc = protocol_native::decode_line(status_line((std::string{R"({"code":"init_accepted","notify_wake":{"port":8091},"rpc_game":{"token":")"} + token + R"("}})").c_str()));
+    require(std::get<protocol_native::Status>(rpc.payload).rpc_game_token == token, "rpc_game token lost");
+    require(std::get<protocol_native::Status>(older.payload).rpc_game_token.empty(), "rpc token invented for a server that sent none");
+    require(refused(R"({"code":"init_accepted","rpc_game":{"token":"abc"}})") &&
+            refused(R"({"code":"init_accepted","rpc_game":{}})") &&
+            refused(R"({"code":"init_accepted","rpc_game":true})") &&
+            refused((std::string{R"({"code":"init_accepted","rpc_game":{"token":")"} + token + R"(","extra":1}})").c_str()),
+        "malformed rpc_game accepted");
 }
 
 // Readable notes: exact closed payloads, flat-only negotiated bound contexts, and the strict init grant flag.
@@ -398,10 +935,17 @@ void readable_note_codec_tests() {
 int main(int argc,char** argv){
  try{
   actor_stats_tests();
+  notify_wake_tests();
+  actor_condition_tests();
   readable_note_codec_tests();
   enemy_awareness_tests();
   if(argc==2) native_turn_receipt_tests(argv[1]);
+  if(argc==2) talking_object_tests(argv[1]);
   if(argc==2) observed_dialogue_tests(argv[1]);
+  if(argc==2) conversation_tests(argv[1]);
+  if(argc==2) reading_event_tests(argv[1]);
+  if(argc==2) location_catalog_tests(argv[1]);
+  if(argc==2) runtime_actor_tests(argv[1]);
   verified_wait_tests();
   if(argc!=2) throw std::runtime_error{"root required"};
   std::ifstream in{std::string{argv[1]}+"/protocol/v1/fixtures/valid/response.ndjson"};
@@ -868,6 +1412,43 @@ int main(int argc,char** argv){
   rejected=false; try{ (void)synth::protocol_native::decode_line("{\"schema\":\"synth.response.line.v1\",\"protocol_version\":1,\"type\":\"response_end\",\"line_id\":\"line:1\",\"request_id\":\"req:1\",\"turn_id\":\"turn:1\",\"generation\":1,\"game\":\"fo4\",\"runtime_variant\":\"flat\",\"payload\":{\"status\":\"complete\"},\"unexpected\":true}"); }catch(...){rejected=true;} if(!rejected) throw std::runtime_error{"unknown response field accepted"};
   const auto ready=synth::protocol_native::decode_tts_status("{\"schema\":\"synth.tts_status.v1\",\"cache_key\":\"0123456789abcdef0123456789abcdef\",\"status\":\"ready\",\"media\":{\"schema\":\"synth.media.v1\",\"media_id\":\"media/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"content_type\":\"audio/wav\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":44}}");
   if(!ready.media || ready.status!="ready") throw std::runtime_error{"ready TTS status"};
+  {
+    // Queued speech: the id rides on the speech block; the result comes back once from /api/v1/messages/<id>.
+    using namespace synth::protocol_native;
+    const std::string speech_base="{\"schema\":\"synth.speech.v1\",\"utterance_id\":\"u:1\",\"cache_key\":\"0123456789abcdef0123456789abcdef\",\"status\":\"pending\",\"deadline_ms\":30000";
+    if(speech(synth::json::parse(speech_base+"}")).message_id!=0) throw std::runtime_error{"speech without a message id"};
+    if(speech(synth::json::parse(speech_base+",\"message_id\":42}")).message_id!=42) throw std::runtime_error{"speech message id"};
+    for(const char* bad:{",\"message_id\":0}",",\"message_id\":\"42\"}",",\"message_id\":-1}",",\"message_id\":9007199254740992}"}) {
+      bool refused=false; try{ (void)speech(synth::json::parse(speech_base+bad)); }catch(...){refused=true;}
+      if(!refused) throw std::runtime_error{"bad speech message id accepted"};
+    }
+    const std::string media_json="{\"schema\":\"synth.media.v1\",\"media_id\":\"media/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"content_type\":\"audio/wav\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":44}";
+    const std::string ready_payload="{\"schema\":\"synth.tts_status.v1\",\"cache_key\":\"0123456789abcdef0123456789abcdef\",\"status\":\"ready\",\"media\":"+media_json+"}";
+    const std::string owner="\"message_id\":42,\"message_type\":\"speech\",\"session_id\":\"session-1\",\"request_id\":\"req-1\",\"generation\":3,\"status\":\"delivered\",\"completed_at\":\"2026-11-20T10:00:01Z\",\"delivered_at\":\"2026-11-20T10:00:02Z\"";
+    const auto delivered=decode_message_result("{\"schema\":\"synth.message.v1\","+owner+",\"payload\":"+ready_payload+"}");
+    if(delivered.message_id!=42 || delivered.session_id!="session-1" || delivered.generation!=3 || !delivered.payload || !delivered.payload->media)
+      throw std::runtime_error{"delivered message result"};
+    if(judge_queued_speech(delivered,"session-1",3,"0123456789abcdef0123456789abcdef")!=QueuedSpeechVerdict::ready) throw std::runtime_error{"ready queued speech"};
+    // Stale: another session, an older generation, or another line's cache key is dropped, never played.
+    if(judge_queued_speech(delivered,"session-2",3,"0123456789abcdef0123456789abcdef")!=QueuedSpeechVerdict::stale) throw std::runtime_error{"stale session accepted"};
+    if(judge_queued_speech(delivered,"session-1",4,"0123456789abcdef0123456789abcdef")!=QueuedSpeechVerdict::stale) throw std::runtime_error{"stale generation accepted"};
+    if(judge_queued_speech(delivered,"session-1",3,"ffffffffffffffffffffffffffffffff")!=QueuedSpeechVerdict::stale) throw std::runtime_error{"other line accepted"};
+    const auto failed=decode_message_result("{\"schema\":\"synth.message.v1\","+owner+",\"payload\":{\"schema\":\"synth.tts_status.v1\",\"cache_key\":\"0123456789abcdef0123456789abcdef\",\"status\":\"failed\",\"error_code\":\"synthesis_failed\"}}");
+    if(judge_queued_speech(failed,"session-1",3,"0123456789abcdef0123456789abcdef")!=QueuedSpeechVerdict::failed) throw std::runtime_error{"failed queued speech"};
+    for(const char* state:{"pending","delivered","cancelled","expired","unknown","unavailable"}) {
+      const auto bare=decode_message_result(std::string{"{\"schema\":\"synth.message.v1\",\"message_id\":42,\"status\":\""}+state+"\"}");
+      if(bare.status!=state || bare.payload || judge_queued_speech(bare,"session-1",3,"0123456789abcdef0123456789abcdef")!=QueuedSpeechVerdict::stale) throw std::runtime_error{"bare message state"};
+    }
+    for(const std::string& bad:{std::string{"{\"schema\":\"synth.message.v1\",\"message_id\":42,\"status\":\"delivered\",\"session_id\":\"session-1\"}"},
+                                std::string{"{\"schema\":\"synth.message.v1\",\"message_id\":42,\"status\":\"pending\",\"payload\":"}+ready_payload+"}",
+                                std::string{"{\"schema\":\"synth.message.v2\",\"message_id\":42,\"status\":\"pending\"}"},
+                                std::string{"{\"schema\":\"synth.message.v1\",\"message_id\":0,\"status\":\"pending\"}"},
+                                std::string{"{\"schema\":\"synth.message.v1\",\"message_id\":42,\"status\":\"bogus\"}"},
+                                std::string{"{\"schema\":\"synth.message.v1\",\"message_id\":42,\"status\":\"pending\",\"text\":\"hi\"}"}}) {
+      bool refused=false; try{ (void)decode_message_result(bad); }catch(...){refused=true;}
+      if(!refused) throw std::runtime_error{"bad message result accepted"};
+    }
+  }
   rejected=false; try{ (void)synth::protocol_native::decode_tts_status("{\"schema\":\"synth.tts_status.v1\",\"cache_key\":\"0123456789abcdef0123456789abcdef\",\"status\":\"pending\",\"path\":\"/tmp/voice.wav\"}"); }catch(...){rejected=true;} if(!rejected) throw std::runtime_error{"TTS path leak accepted"};
   rejected=false; try{ (void)synth::protocol_native::decode_visual_response("{\"schema\":\"synth.visual_context.response.v1\",\"request_id\":\"visual:2:1\",\"turn_id\":\"turn:2:2\",\"generation\":2,\"capture_id\":\"capture:2:3\",\"ok\":true,\"status\":\"success\",\"replayed\":\"yes\"}"); }catch(...){rejected=true;} if(!rejected) throw std::runtime_error{"invalid visual replay flag accepted"};
   std::ifstream v2_in{std::string{argv[1]}+"/protocol/v2/fixtures/valid/response.ndjson"};
@@ -981,10 +1562,86 @@ int main(int argc,char** argv){
     try { (void)encode_input_text(control_context, "Hello", {"invalid", 5}); }
     catch (const std::invalid_argument&) { bad = true; }
     if (!bad) throw std::runtime_error{"invalid control selection accepted"};
+    // Auto Chat is one closed mode value: an ordinary control object, never the native conversation intent.
+    const auto autochat = required(synth::json::parse(encode_input_text(control_context, "Ask about the caravan", {"AUTOCHAT", 3})), "payload");
+    closed_object(required(autochat, "control"), {"mode", "model_slot"});
+    if (text(required(autochat, "control"), "mode") != "AUTOCHAT" || autochat.find("intent"))
+      throw std::runtime_error{"Auto Chat selection was not frozen into the turn"};
+    auto native_context = control_context;
+    native_context.capabilities.insert(native_context.capabilities.end(), {"dialogue.turn_ownership", "dialogue.native_turn"});
+    bad = false;
+    try { (void)encode_input_text(native_context, "Hello", {"AUTOCHAT", 1}, TextIntent::conversation); }
+    catch (const std::invalid_argument&) { bad = true; }
+    if (!bad) throw std::runtime_error{"Auto Chat took the native conversation route"};
     control_context.context_sequence = 0;
+    if (text(required(synth::json::parse(encode_control(control_context, "mode", "AUTOCHAT")), "payload"), "value") != "AUTOCHAT")
+      throw std::runtime_error{"Auto Chat mode control was not exact"};
     const auto rpc = synth::json::parse(encode_control(control_context, "status", ""));
     if (integer(rpc, "context_sequence") != 0 || text(rpc, "type") != "control")
       throw std::runtime_error{"control RPC incorrectly owns a dialogue context"};
+    // Everyone (dialogue.everyone): explicit paired top-level fields only for STANDARD/SHOUT; Normal adds no bytes.
+    const auto rejects = [](auto&& encode) {
+      try { (void)encode(); } catch (const std::invalid_argument&) { return true; }
+      return false;
+    };
+    if (!rejects([&] { return encode_control(control_context, "audience", "everyone"); }))
+      throw std::runtime_error{"audience control accepted without dialogue.everyone"};
+    control_context.capabilities.push_back("dialogue.everyone");
+    const auto audience_rpc = required(synth::json::parse(encode_control(control_context, "audience", "everyone")), "payload");
+    if (text(audience_rpc, "setting") != "audience" || text(audience_rpc, "value") != "everyone" ||
+        !rejects([&] { return encode_control(control_context, "audience", "all"); }))
+      throw std::runtime_error{"audience control request was not exact"};
+    control_context.context_sequence = 1;
+    if (encode_input_text(control_context, "Hello", {"STANDARD", 1}) !=
+        encode_input_text(control_context, "Hello", {"STANDARD", 1, AudienceIntent::normal, 0}))
+      throw std::runtime_error{"Normal audience changed existing turn bytes"};
+    const auto normal = required(synth::json::parse(encode_input_text(control_context, "Hello", {"STANDARD", 1})), "payload");
+    if (normal.find("audience_intent") || normal.find("audience_reset_epoch"))
+      throw std::runtime_error{"Normal turn gained audience fields"};
+    const auto everyone = required(synth::json::parse(encode_input_text(control_context, "Hello",
+        {"SHOUT", 1, AudienceIntent::everyone, 7})), "payload");
+    closed_object(required(everyone, "control"), {"mode", "model_slot"});
+    if (text(everyone, "audience_intent") != "everyone" || integer(everyone, "audience_reset_epoch") != 7)
+      throw std::runtime_error{"Everyone audience was not frozen into the turn"};
+    const Media voice{"media/" + std::string(64, 'b'), "audio/wav", std::string(64, 'b'), 8};
+    if (integer(required(synth::json::parse(encode_input_audio(control_context, voice, {"STANDARD", 2, AudienceIntent::everyone, 0})),
+        "payload"), "audience_reset_epoch") != 0)
+      throw std::runtime_error{"Everyone voice turn lost its epoch"};
+    for (const ControlSelection invalid : {ControlSelection{"WHISPER", 1, AudienceIntent::everyone, 1},
+             ControlSelection{"CLOSE", 1, AudienceIntent::everyone, 1}, ControlSelection{"NARRATOR", 1, AudienceIntent::everyone, 1},
+             ControlSelection{"AUTOCHAT", 1, AudienceIntent::everyone, 1},
+             ControlSelection{"STANDARD", 1, AudienceIntent::everyone_unconfirmed, 1}, ControlSelection{"STANDARD", 1, AudienceIntent::normal, 2},
+             ControlSelection{"", 1, AudienceIntent::everyone, 1}, ControlSelection{"STANDARD", 1, AudienceIntent::everyone, 9'007'199'254'740'992ULL}}) {
+      if (!rejects([&] { return encode_input_text(control_context, "Hello", invalid); }) ||
+          !rejects([&] { return encode_input_audio(control_context, voice, invalid); }))
+        throw std::runtime_error{"invalid Everyone selection accepted"};
+    }
+    auto unnegotiated = control_context;
+    std::erase(unnegotiated.capabilities, std::string{"dialogue.everyone"});
+    if (!rejects([&] { return encode_input_text(unnegotiated, "Hello", {"STANDARD", 1, AudienceIntent::everyone, 1}); }))
+      throw std::runtime_error{"Everyone encoded without dialogue.everyone"};
+    // Acknowledged audience: an exact closed object on v2 status only.
+    const auto status_line = [](std::uint64_t version, synth::json::Value audience) {
+      auto fields = object({{"schema", "synth.response.line.v" + std::to_string(version)}, {"protocol_version", version},
+          {"type", "status"}, {"line_id", "control:1:status"}, {"request_id", "control:1"}, {"turn_id", "settings:1"},
+          {"generation", std::uint64_t{1}}, {"game", "fo4"}, {"runtime_variant", "flat"},
+          {"payload", synth::json::Value{object({{"code", "control_state"}, {"detail", "STANDARD|1"}, {"control_audience", std::move(audience)}})}}});
+      if (version == 2) fields.emplace_back("context_sequence", std::uint64_t{0});
+      return synth::json::write(synth::json::Value{std::move(fields)});
+    };
+    const auto acknowledged = std::get<Status>(decode_line(status_line(2,
+        synth::json::Value{object({{"intent", "everyone"}, {"reset_epoch", std::uint64_t{4}}})})).payload).control_audience;
+    if (!acknowledged || !acknowledged->everyone || acknowledged->reset_epoch != 4)
+      throw std::runtime_error{"control audience was not decoded"};
+    for (auto malformed : {synth::json::Value{object({{"intent", "all"}, {"reset_epoch", std::uint64_t{1}}})},
+             synth::json::Value{object({{"intent", "normal"}})},
+             synth::json::Value{object({{"intent", "normal"}, {"reset_epoch", std::uint64_t{1}}, {"extra", true}})},
+             synth::json::Value{object({{"intent", "normal"}, {"reset_epoch", std::int64_t{-1}}})}}) {
+      if (!rejects([&] { return decode_line(status_line(2, malformed)); }))
+        throw std::runtime_error{"malformed control audience accepted"};
+    }
+    if (!rejects([&] { return decode_line(status_line(1, synth::json::Value{object({{"intent", "normal"}, {"reset_epoch", std::uint64_t{0}}})})); }))
+      throw std::runtime_error{"v1 status accepted a control audience"};
   }
   std::cout<<"protocol native tests passed\n"; return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

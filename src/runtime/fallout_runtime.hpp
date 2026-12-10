@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/generation.hpp"
+#include "../core/location_catalog.hpp"
 #include "../core/cancellation.hpp"
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
@@ -42,6 +43,14 @@ enum class RuntimeActionName : unsigned char {
     wait_here,
     release_wait,
     attack,
+    follow_player,
+    stop_following,
+    take_a_seat,
+    // Player-confirmed actions (action.player_confirm), run only after the player's Yes; flat only.
+    spawn_caps,
+    spawn_item,
+    teleport_actor,
+    kill_target,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -121,6 +130,8 @@ struct RuntimeActionRequest final {
     std::uint32_t amount{1};
     // Wait execution is turn-owned; an accepted hold survives later input until Stop/load or its existing timeout.
     std::optional<core::CancellationToken> wait_session;
+    // Player-confirmed actions only: the base item to create (spawn_item) or the destination form (teleport_actor).
+    std::uint32_t form{};
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
@@ -201,6 +212,23 @@ struct RuntimeWaitObservation final {
     }
 };
 
+// Current physical companion-order evidence. Queue admission is never a successful order.
+struct RuntimeOrderObservation final {
+    core::RuntimeGeneration generation;
+    RuntimeActorIdentity actor;
+    std::string action_id;
+    RuntimeActionName name{};
+    // Game-owned AI state read after the order was applied; the server never supplies any of it.
+    bool follows_player{}, seated{}, released{};
+    std::uint32_t owned_package{}, seat_form{};
+    [[nodiscard]] static bool order_name(RuntimeActionName value) noexcept {
+        return value==RuntimeActionName::follow_player || value==RuntimeActionName::stop_following ||
+            value==RuntimeActionName::take_a_seat;
+    }
+    [[nodiscard]] bool valid_for(const RuntimeActionRequest& request) const noexcept;
+    [[nodiscard]] bool confirms_success(const RuntimeActionRequest& request) const noexcept;
+};
+
 struct RuntimeActionResult final {
     RuntimeActionStatus status{RuntimeActionStatus::failed};
     std::string detail;
@@ -209,10 +237,39 @@ struct RuntimeActionResult final {
     // Async script admission is not completion; the worker polls again off the game thread.
     bool pending{};
     std::optional<RuntimeWaitObservation> wait{};
+    std::optional<RuntimeOrderObservation> order{};
     [[nodiscard]] bool verified_wait_for(const RuntimeActionRequest& request) const noexcept {
         return !pending && status==RuntimeActionStatus::succeeded && wait && wait->confirms_success(request);
     }
+    [[nodiscard]] bool verified_order_for(const RuntimeActionRequest& request) const noexcept {
+        return !pending && status==RuntimeActionStatus::succeeded && order && order->confirms_success(request);
+    }
 };
+
+inline bool RuntimeOrderObservation::valid_for(const RuntimeActionRequest& request) const noexcept {
+    const auto same_plugin=[](std::string_view a,std::string_view b) {
+        return std::ranges::equal(a,b,[](unsigned char x,unsigned char y) {
+            const auto fold=[](unsigned char c){return c>='A'&&c<='Z'?c+('a'-'A'):c;};
+            return fold(x)==fold(y);
+        });
+    };
+    return order_name(name) && name==request.name && generation.valid() && generation==request.cancellation.generation() &&
+        !request.cancellation.is_cancelled() && !action_id.empty() && action_id.size()<=128 && action_id==request.action_id &&
+        actor.form_id!=0 && actor.form_id!=0x14 && actor.form_id==request.actor.form_id &&
+        !actor.origin_plugin.empty() && same_plugin(actor.origin_plugin,request.actor.origin_plugin) &&
+        !actor.playthrough_id.empty() && actor.playthrough_id==request.actor.playthrough_id;
+}
+
+// Follow and Sit succeed only on an owned game package; Stop only once no owned package remains.
+inline bool RuntimeOrderObservation::confirms_success(const RuntimeActionRequest& request) const noexcept {
+    if(!valid_for(request)) return false;
+    switch(name) {
+    case RuntimeActionName::follow_player: return follows_player && !seated && !released && owned_package!=0;
+    case RuntimeActionName::take_a_seat: return seated && !follows_player && !released && owned_package!=0 && seat_form!=0;
+    case RuntimeActionName::stop_following: return released && !follows_player && !seated && owned_package==0 && seat_form==0;
+    default: return false;
+    }
+}
 
 // Immutable, response-owned identities; no engine pointers or mutable target lookup.
 struct RuntimeFacingRequest final {
@@ -245,6 +302,8 @@ struct RuntimeSpeechOwner final {
     std::string request_id, turn_id, utterance_id;
     RuntimeActorIdentity speaker;
     core::CancellationToken cancellation;
+    // The NPC the line addresses, when it is an NPC; never part of ownership identity.
+    std::optional<RuntimeActorIdentity> listener{};
 };
 
 // Fresh immutable coordinates for one owning clip, copied only on the game thread.
@@ -252,6 +311,22 @@ struct RuntimeSpeechSpatial final {
     core::Vec3 speaker_position;
     core::WorldPose listener_pose;
     bool interior{};
+};
+
+// Exact retained conversation actor. Unavailable (missing prerequisites, unresolved actor, identity mismatch,
+// generation/epoch/frame race) never implies departure; departed is only a current-frame observation that the
+// exact actor is dead, disabled, deleted or outside the player's conversation area.
+enum class RuntimeConversationActorStatus : unsigned char { unavailable, present, departed };
+struct RuntimeConversationActorRequest final {
+    core::RuntimeGeneration generation;
+    std::uint32_t form_id{}, base_form_id{};
+    std::string origin_plugin, base_origin_plugin, playthrough_id;
+};
+struct RuntimeConversationActorObservation final {
+    RuntimeConversationActorStatus status{RuntimeConversationActorStatus::unavailable};
+    core::RuntimeGeneration generation;
+    std::uint64_t frame{};
+    core::SnapshotClock::time_point captured_at{};
 };
 
 class IFalloutRuntime {
@@ -278,6 +353,12 @@ public:
         const RuntimeFacingRequest& request) = 0;
     [[nodiscard]] virtual std::shared_ptr<const core::RuntimeSnapshot> capture_actor_snapshot(
         core::SnapshotClock::time_point now, std::uint32_t actor_form_id) = 0;
+    // Status-bearing companion to capture_actor_snapshot; adapters without the seam report unavailable.
+    [[nodiscard]] virtual RuntimeConversationActorObservation observe_conversation_actor(
+        core::SnapshotClock::time_point, const RuntimeConversationActorRequest&) {
+        assert_game_thread();
+        return {RuntimeConversationActorStatus::unavailable, generation()};
+    }
     [[nodiscard]] virtual std::shared_ptr<const core::RuntimeSnapshot> enrich_actor_snapshot(
         const std::shared_ptr<const core::RuntimeSnapshot>& snapshot, std::uint32_t actor_form_id) = 0;
     virtual void present_notification(std::string_view message) = 0;
@@ -296,6 +377,8 @@ public:
         assert_game_thread();
     }
     [[nodiscard]] virtual bool conversation_actions_ready() { assert_game_thread(); return true; }
+    // True only for an adapter that applies Follow/Sit orders through original game packages and observes them.
+    [[nodiscard]] virtual bool orders_ready() const noexcept { return false; }
     // Optional original native-radio diagnostic seam; VR and other adapters fail closed.
     [[nodiscard]] virtual radio::ProbeObservation capture_radio_probe() {
         assert_game_thread();
@@ -304,6 +387,19 @@ public:
     [[nodiscard]] virtual radio::ProbeResult execute_radio_probe(const radio::ProbeRequest&) {
         assert_game_thread();
         return {};
+    }
+    // Location catalog export (docs/design/LOCATION-CATALOG.md). Only an adapter that can read the BGSLocation set says
+    // true here; VR and every other adapter fail closed, list nothing and read nothing, and never advertise the export.
+    [[nodiscard]] virtual bool location_catalog_available() const noexcept { return false; }
+    // Game thread: the named, plugin-local locations the game has loaded, in load order. Runtime-created forms are left out.
+    [[nodiscard]] virtual std::vector<core::PluginForm> list_catalog_locations() {
+        assert_game_thread();
+        return {};
+    }
+    // Game thread: one location as the catalog sends it, or empty when it is gone, unnamed or unreadable.
+    [[nodiscard]] virtual std::optional<core::CatalogLocation> read_catalog_location(const core::PluginForm&) {
+        assert_game_thread();
+        return std::nullopt;
     }
 };
 

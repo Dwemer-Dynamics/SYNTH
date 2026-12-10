@@ -1,14 +1,17 @@
 #pragma once
 
+#include "client/conversation_continuity.hpp"
 #include "client/http.hpp"
 #include "core/cancellation.hpp"
 #include "protocol_native/v1_codec.hpp"
+#include "transport/notify_wake.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <charconv>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -32,6 +35,10 @@ struct SessionOptions final {
     std::uint32_t request_timeout_ms{30'000};
     std::size_t maximum_response_bytes{4U * 1024U * 1024U};
     std::uint64_t protocol_version{1};
+    // Called with the acknowledged wake-up port after an init, and with 0 when the session no longer has one.
+    std::function<void(std::uint16_t)> notify_wake_changed;
+    // Called after an init with the game RPC token the server granted, or an empty string when it granted none.
+    std::function<void(const std::string&)> rpc_game_changed;
 };
 
 // Immutable acknowledgement owned by a turn, never inferred from the latest client state.
@@ -60,6 +67,9 @@ enum class RequestStatus : unsigned char {
     malformed_response,
     stale_response,
 };
+
+// The detail of the only outcome that certainly never reached the transport.
+inline constexpr std::string_view request_cancelled_before_send{"request cancelled before send"};
 
 struct RequestOutcome final {
     RequestStatus status{RequestStatus::transport_failure};
@@ -93,6 +103,15 @@ struct TtsStatusOutcome final {
     std::optional<protocol_native::TtsStatus> value;
 };
 
+// One GET /api/v1/messages/<id>. `http_status` is the server's answer: 200 delivered the result (once), 409 pending or already
+// delivered, 404 cancelled, expired or unknown; the body names which. `value` is set whenever the body decoded.
+struct MessageOutcome final {
+    RequestStatus status{RequestStatus::transport_failure};
+    std::string detail;
+    unsigned http_status{};
+    std::optional<protocol_native::MessageResult> value;
+};
+
 struct VisualOutcome final {
     RequestStatus status{RequestStatus::transport_failure};
     std::string request_id;
@@ -117,6 +136,9 @@ public:
     }
 
     [[nodiscard]] const std::string& runtime_session_id() const noexcept { return options_.runtime_session_id; }
+    [[nodiscard]] const std::string& client_version() const noexcept { return options_.client_version; }
+    [[nodiscard]] const std::string& runtime_variant() const noexcept { return options_.runtime_variant; }
+    [[nodiscard]] const std::string& runtime_version() const noexcept { return options_.runtime_version; }
     // The parent-bound wire contract fails closed if the server cannot honor owned continuation.
     [[nodiscard]] bool uses_rechat_parent_contract() const noexcept {
         return options_.protocol_version == 2 &&
@@ -138,8 +160,39 @@ public:
     [[nodiscard]] bool native_turn_ready() const noexcept {
         return native_turn_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Ordinary NPC delivery receipts are a separate grant of this init; they never select the /talk route.
+    [[nodiscard]] bool uses_delivery_receipts_contract() const noexcept {
+        return options_.protocol_version == 2 &&
+            std::ranges::find(options_.capabilities, "dialogue.delivery_receipts") != options_.capabilities.end() &&
+            std::ranges::find(options_.capabilities, "dialogue.turn_ownership") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool delivery_receipts_ready() const noexcept {
+        return delivery_receipts_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // Conversation continuity and the uniform line lifecycle are a separate grant of this init. Without the
+    // acknowledgement no request carries a conversation_id, no cancel is scoped and skipped is never sent.
+    [[nodiscard]] bool uses_conversation_contract() const noexcept {
+        return options_.protocol_version == 2 &&
+            std::ranges::find(options_.capabilities, "dialogue.conversation") != options_.capabilities.end() &&
+            std::ranges::find(options_.capabilities, "dialogue.turn_ownership") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool conversation_ready() const noexcept {
+        return conversation_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // Game thread, at the key press: retires the live conversation and returns the id the cancel must name; nullopt when
+    // the server did not acknowledge the capability or no conversation is live. The id is captured here, not later.
+    [[nodiscard]] std::optional<std::string> end_conversation_for_cancel() {
+        if (!conversation_ready()) return std::nullopt;
+        return conversation_.end(ConversationEnd::player_cancel);
+    }
+    // The player's conversation for this runtime. Game-thread observers (cell change) and the network lane share it.
+    [[nodiscard]] ConversationContinuity& conversation() noexcept { return conversation_; }
     [[nodiscard]] bool actor_stats_ready() const noexcept {
         return actor_stats_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // Condition facts (radiation, addictions, effects, limbs) need this init's exact acknowledgement.
+    [[nodiscard]] bool actor_condition_ready() const noexcept {
+        return actor_condition_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
     // Private narrator commands, turns and receipts require this init's exact acknowledgement.
     [[nodiscard]] bool uses_private_narrator_contract() const noexcept {
@@ -151,6 +204,24 @@ public:
     }
     [[nodiscard]] bool private_narrator_ready() const noexcept {
         return private_narrator_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // Talking objects (narrator.object.v1) are an additional grant on top of the private narrator.
+    [[nodiscard]] bool uses_private_narrator_object_contract() const noexcept {
+        return uses_private_narrator_contract() &&
+            std::ranges::find(options_.capabilities, "narrator.object.v1") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool private_narrator_object_ready() const noexcept {
+        return private_narrator_object_negotiated_.load(std::memory_order_acquire) && private_narrator_ready();
+    }
+    // Everyone is offered and encoded only after this init carried a structured control_audience acknowledgement.
+    [[nodiscard]] bool uses_everyone_contract() const noexcept {
+        const auto has = [this](std::string_view value) {
+            return std::ranges::find(options_.capabilities, value) != options_.capabilities.end();
+        };
+        return options_.protocol_version == 2 && has("dialogue.everyone") && has("control.menu");
+    }
+    [[nodiscard]] bool everyone_ready() const noexcept {
+        return everyone_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
     // Readable notes are flat only and need the read and share capabilities, saved anchors and the plugin manifest.
     [[nodiscard]] bool uses_readable_notes_contract() const noexcept {
@@ -197,11 +268,56 @@ public:
     [[nodiscard]] bool enemy_awareness_ready() const noexcept {
         return enemy_awareness_negotiated_.load(std::memory_order_acquire) && combat_targets_ready();
     }
+    // The optional wake-up channel: signalled by its thread, waited on by speech polling. Never required.
+    [[nodiscard]] transport::WakeSignal& wake_signal() noexcept { return wake_signal_; }
+    [[nodiscard]] std::uint16_t notify_wake_port() const noexcept { return notify_wake_port_.load(std::memory_order_acquire); }
+
+    [[nodiscard]] bool reading_events_ready() const noexcept {
+        return reading_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    [[nodiscard]] bool world_events_ready() const noexcept {
+        return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // Confirmed NPC sales: granted only by an init whose acknowledgement carries trade_confirmation, over the
+    // player-payment contract it extends. Older servers and VR never acknowledge it.
+    [[nodiscard]] bool uses_trade_contract() const noexcept {
+        return uses_player_caps_contract() &&
+            std::ranges::find(options_.capabilities, "action.barter") != options_.capabilities.end() &&
+            std::ranges::find(options_.capabilities, "action.trade_confirmation") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool trade_ready() const noexcept {
+        return trade_negotiated_.load(std::memory_order_acquire) && player_caps_ready();
+    }
+    // Player-confirmed actions (action.player_confirm): a flat session with turn ownership that listed the capability.
+    // Granted only by an init acknowledgement carrying player_confirm; VR never lists it, older servers never grant it.
+    [[nodiscard]] bool uses_player_confirm_contract() const noexcept {
+        const auto listed = [&](std::string_view capability) {
+            return std::ranges::find(options_.capabilities, capability) != options_.capabilities.end();
+        };
+        return options_.runtime_variant == "flat" && options_.protocol_version == 2 && listed("action.player_confirm") &&
+            listed("dialogue.turn_ownership");
+    }
+    [[nodiscard]] bool player_confirm_ready() const noexcept {
+        return player_confirm_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool observed_dialogue_ready() const noexcept {
         return observed_dialogue_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
     [[nodiscard]] bool location_ancestry_ready() const noexcept {
         return location_ancestry_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // identity.runtime_actors: granted by an init acknowledgement that carried runtime_actors (flat or VR).
+    [[nodiscard]] bool runtime_actors_ready() const noexcept {
+        return runtime_actors_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+    // Granted by an init acknowledgement that carried location_catalog, for a session that listed the capability.
+    [[nodiscard]] bool location_catalog_ready() const noexcept {
+        return location_catalog_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+
+    // Game thread: the reason the last init gave for exporting the catalog again, taken once; none when it needs nothing.
+    [[nodiscard]] protocol_native::LocationSyncReason take_location_sync_request() noexcept {
+        return static_cast<protocol_native::LocationSyncReason>(location_sync_request_.exchange(0, std::memory_order_acq_rel));
     }
     [[nodiscard]] bool action_inventory_ready() const noexcept {
         return action_inventory_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -311,14 +427,28 @@ public:
             rechat_scene_negotiated_.store(false, std::memory_order_release);
             social_tasks_negotiated_.store(false, std::memory_order_release);
             native_turn_negotiated_.store(false, std::memory_order_release);
+            delivery_receipts_negotiated_.store(false, std::memory_order_release);
+            conversation_negotiated_.store(false, std::memory_order_release);
+            // A new generation is a load or reconnect: the old conversation never carries over.
+            (void)conversation_.end(ConversationEnd::reconnect);
             actor_stats_negotiated_.store(false, std::memory_order_release);
+            actor_condition_negotiated_.store(false, std::memory_order_release);
             private_narrator_negotiated_.store(false, std::memory_order_release);
+            private_narrator_object_negotiated_.store(false, std::memory_order_release);
+            everyone_negotiated_.store(false, std::memory_order_release);
             readable_notes_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
             location_ancestry_negotiated_.store(false, std::memory_order_release);
+            location_catalog_negotiated_.store(false, std::memory_order_release);
+            runtime_actors_negotiated_.store(false, std::memory_order_release);
+            location_sync_request_.store(0, std::memory_order_release);
             observed_dialogue_negotiated_.store(false, std::memory_order_release);
+            trade_negotiated_.store(false, std::memory_order_release);
+            player_confirm_negotiated_.store(false, std::memory_order_release);
+            reading_events_negotiated_.store(false, std::memory_order_release);
+            world_events_negotiated_.store(false, std::memory_order_release);
             ambient_npc_negotiated_.store(false, std::memory_order_release);
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
@@ -356,11 +486,26 @@ public:
             actor_stats_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->actor_stats &&
                 std::ranges::find(options_.capabilities,"context.actor_stats")!=options_.capabilities.end(),std::memory_order_release);
+            actor_condition_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->actor_condition &&
+                std::ranges::find(options_.capabilities,"context.actor_condition")!=options_.capabilities.end(),std::memory_order_release);
             native_turn_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->native_turn && uses_native_turn_contract(),
                 std::memory_order_release);
+            delivery_receipts_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->delivery_receipts && uses_delivery_receipts_contract(),
+                std::memory_order_release);
+            conversation_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->conversation && uses_conversation_contract(),
+                std::memory_order_release);
             private_narrator_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->private_narrator && uses_private_narrator_contract(),
+                std::memory_order_release);
+            private_narrator_object_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->private_narrator && status->narrator_object &&
+                uses_private_narrator_object_contract(), std::memory_order_release);
+            everyone_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->control_audience && uses_everyone_contract(),
                 std::memory_order_release);
             readable_notes_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->readable_notes && uses_readable_notes_contract(),
@@ -390,10 +535,41 @@ public:
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->observed_dialogue &&
                 std::ranges::find(options_.capabilities,"context.observed_dialogue")!=options_.capabilities.end(),
                 std::memory_order_release);
+            // Reading context is flat-only and needs both the capability and the server's explicit grant.
+            reading_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->reading_events &&
+                std::ranges::find(options_.capabilities,"context.reading_events")!=options_.capabilities.end(),
+                std::memory_order_release);
+            // World events are flat-only and need both the capability and the server's explicit grant.
+            world_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->world_events &&
+                std::ranges::find(options_.capabilities,"context.world_events")!=options_.capabilities.end(),
+                std::memory_order_release);
+            // Game RPC needs the channel and its own listing; a token is kept only when the server granted both.
+            if (options_.rpc_game_changed) options_.rpc_game_changed(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && std::ranges::find(options_.capabilities,"rpc.game")!=options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->rpc_game_token : std::string{});
+            // Only a server that runs the channel acknowledges it, and only to a client that opted in and listed it.
+            set_notify_wake_port(supported_init && status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
+                std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->notify_wake_port : 0);
             location_ancestry_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->location_ancestry &&
                 std::ranges::find(options_.capabilities,"context.location_ancestry")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"context.location_identity")!=options_.capabilities.end(),std::memory_order_release);
+            runtime_actors_negotiated_.store(framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->runtime_actors &&
+                std::ranges::find(options_.capabilities,"identity.runtime_actors")!=options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
+            player_confirm_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->player_confirm && uses_player_confirm_contract(), std::memory_order_release);
+            const bool catalog_granted = supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->location_catalog &&
+                std::ranges::find(options_.capabilities,"world.location_catalog")!=options_.capabilities.end();
+            location_catalog_negotiated_.store(catalog_granted,std::memory_order_release);
+            // The server's verdict on its stored catalog. The session reads it once, on the game thread, and may export;
+            // a later init replaces it, and no verdict (or no grant) clears an earlier one.
+            location_sync_request_.store(catalog_granted && status->location_sync && status->location_sync->needs_sync
+                ? static_cast<std::uint8_t>(status->location_sync->reason) : std::uint8_t{0}, std::memory_order_release);
             rechat_scene_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->rechat_scene && uses_rechat_scene_contract(),
                 std::memory_order_release);
@@ -406,6 +582,7 @@ public:
             player_item_negotiated_.store(player_item_support, std::memory_order_release);
             const bool player_caps_support = supported_init && (player_item_support || status->code == "init_player_caps_inventory_accepted") && uses_player_caps_contract();
             player_caps_negotiated_.store(player_caps_support, std::memory_order_release);
+            trade_negotiated_.store(player_caps_support && status->trade_confirmation && uses_trade_contract(), std::memory_order_release);
             const bool caps_support = supported_init && (gift_menu_support || player_item_support || player_caps_support || status->code == "init_caps_inventory_accepted") && uses_caps_contract();
             caps_negotiated_.store(caps_support, std::memory_order_release);
             const bool transfer_support = supported_init && (gift_menu_support || player_item_support || caps_support || status->code == "init_transfer_inventory_accepted") && uses_transfer_contract();
@@ -477,7 +654,9 @@ public:
         const std::optional<protocol_native::NativeQuestBatch>& quest_events = std::nullopt,
         const std::optional<protocol_native::NativePlayerEvent>& player_event = std::nullopt,
         const std::optional<protocol_native::NativeActorBatch>& actor_events = std::nullopt,
-        const std::optional<protocol_native::NativeDialogueObservation>& observed_dialogue = std::nullopt) {
+        const std::optional<protocol_native::NativeDialogueObservation>& observed_dialogue = std::nullopt,
+        const std::optional<protocol_native::NativeReadingEvent>& reading_event = std::nullopt,
+        const std::vector<protocol_native::NativeWorldEvent>& world_events = {}) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -491,6 +670,7 @@ public:
         bool combat_contacts_supported{};
         bool enemy_awareness_supported{};
         bool actor_stats_supported{};
+        bool actor_condition_supported{};
         bool location_ancestry_supported{};
         {
             std::scoped_lock state_lock{state_mutex_};
@@ -504,6 +684,10 @@ public:
                 throw std::invalid_argument{"server did not acknowledge native actor event support"};
             if (observed_dialogue && !observed_dialogue_ready())
                 throw std::invalid_argument{"server did not acknowledge observed dialogue support"};
+            if (reading_event && !reading_events_ready())
+                throw std::invalid_argument{"server did not acknowledge reading event support"};
+            if (!world_events.empty() && !world_events_ready())
+                throw std::invalid_argument{"server did not acknowledge world event support"};
             if (cancellation.generation().valid() && cancellation.generation().value() != generation_)
                 throw std::invalid_argument{"context owner belongs to another runtime generation"};
             if (sequence == 0) sequence = publication_sequence_ + 1;
@@ -521,6 +705,7 @@ public:
             combat_contacts_supported = combat_contacts_ready();
             enemy_awareness_supported = enemy_awareness_ready();
             actor_stats_supported = actor_stats_ready();
+            actor_condition_supported = actor_condition_ready();
             companion_supported = companion_comments_ready();
             location_ancestry_supported = location_ancestry_ready();
         }
@@ -540,20 +725,37 @@ public:
             if (!combat_contacts_supported) state.combat_contacts.reset();
             if (!enemy_awareness_supported) state.enemy_awareness.reset();
             if (!actor_stats_supported) state.actor_stats.reset();
+            if (!actor_condition_supported) state.actor_condition.reset();
             if (state.inventory.size() <= inventory_limit) continue;
             state.inventory.resize(inventory_limit);
             state.inventory_observation = "partial";
+        }
+        // identity.runtime_actors: an 0xFF talk target or audience member carries its SYNTH id; one without an id yet is
+        // asked for, and the game thread names it before a later snapshot (the server keeps the untyped one pending).
+        auto typed_target = target;
+        auto typed_audience = audience;
+        if (runtime_actors_ready()) {
+            const auto attach = [](protocol_native::Identity& actor) {
+                std::uint32_t form{};
+                if (actor.form_id.size() != 10 || !actor.form_id.starts_with("0xFF")) return;
+                const auto parsed = std::from_chars(actor.form_id.data() + 2, actor.form_id.data() + 10, form, 16);
+                if (parsed.ec != std::errc{} || parsed.ptr != actor.form_id.data() + 10) return;
+                actor.runtime_actor_id = core::runtime_actor_store().id_for(form);
+                if (actor.runtime_actor_id.empty()) (void)core::runtime_actor_store().want(form);
+            };
+            if (typed_target) attach(*typed_target);
+            for (auto& actor : typed_audience) attach(actor);
         }
         // Run only on the worker: bound the actual encoded request, including escaped names.
         // Never mutate the captured snapshot or describe a trimmed inventory as complete.
         for (;;) {
             try {
                 body = protocol_native::encode_context(
-                    publication_context, playthrough_id, sequence, player, target,
-                    audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
+                    publication_context, playthrough_id, sequence, player, typed_target,
+                    typed_audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
                     active_quests_observation, nearby_items_observation,
                     points_of_interest_observation, audience_observation, quest_events, negotiated_player_event, actor_events,
-                    observed_dialogue);
+                    observed_dialogue, reading_event, world_events);
                 if (body.size() <= 1'048'576) break;
             } catch (const json::ByteLimitError&) {
                 // The bounded writer stops before allocating an oversized body. Other errors propagate.
@@ -566,7 +768,7 @@ public:
         }
         auto outcome = send_event(request_id, turn_id, generation, std::move(body),
                                   std::move(callback), true, "/main.php", {generation, 0, cancellation});
-        if ((player_event || actor_events || observed_dialogue) && outcome.status == RequestStatus::complete && !context_accepted(outcome)) {
+        if ((player_event || actor_events || observed_dialogue || reading_event || !world_events.empty()) && outcome.status == RequestStatus::complete && !context_accepted(outcome)) {
             outcome.status = RequestStatus::malformed_response;
             outcome.detail = "native event context acknowledgement is missing";
         }
@@ -610,10 +812,12 @@ public:
             if (text.empty() || text.size() > 4096) throw std::invalid_argument{"dialogue text is out of bounds"};
             if (intent == protocol_native::TextIntent::conversation && !native_turn_ready())
                 throw std::invalid_argument{"the server did not accept native conversation turns"};
+            if (selection.audience != protocol_native::AudienceIntent::normal && !everyone_ready())
+                throw std::invalid_argument{"the server did not acknowledge the Everyone audience"};
             request_id = next_id("text");
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
-            body = protocol_native::encode_input_text(context(request_id, turn_id, binding), std::move(text), selection, intent);
+            body = protocol_native::encode_input_text(carrier_context(request_id, turn_id, binding), std::move(text), selection, intent);
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }
@@ -628,7 +832,9 @@ public:
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if (!native_turn_ready() || binding.generation != generation_ || binding.sequence == 0 || binding.turn_id.empty())
+            // Either negotiated receipt contract (/talk or ordinary delivery receipts) may send; the encoder rechecks it.
+            if ((!native_turn_ready() && !delivery_receipts_ready()) || binding.generation != generation_ || binding.sequence == 0 ||
+                binding.turn_id.empty())
                 throw std::invalid_argument{"speech receipt owner is not current"};
             request_id = next_id("receipt");
             turn_id = binding.turn_id;
@@ -636,6 +842,72 @@ public:
             body = protocol_native::encode_speech_receipt(context(request_id, turn_id, binding), receipt);
         }
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", binding, false, 5000);
+    }
+
+    // Network worker: one location catalog batch or first-entry upsert. Unbound to a context, so it needs only the
+    // negotiated capability and a live generation. Never retried here: the export decides what to do with a failed batch.
+    [[nodiscard]] RequestOutcome send_location_catalog(const protocol_native::LocationCatalogRequest& request) {
+        // Its own lock: a slow export batch must never hold the dialogue request mutex. Ids come from next_id under the
+        // short state lock, and the event is unbound, so nothing here orders against dialogue requests.
+        std::scoped_lock catalog_lock{location_request_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!location_catalog_ready()) throw std::invalid_argument{"location catalog is not negotiated"};
+            request_id = next_id("locations");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_location_catalog(context(request_id, turn_id), request);
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 15000);
+    }
+
+    // Network worker: one runtime_actor_register, _retire or _sync event (identity.runtime_actors). Unbound, its own lock, and
+    // never retried here; the caller requeues what a failed send did not deliver. Results are the runtime_actor_result lines.
+    [[nodiscard]] std::vector<protocol_native::RuntimeActorResult> send_runtime_actor(
+        const std::function<std::string(const protocol_native::EventContext&)>& encode, bool& delivered) {
+        std::scoped_lock actor_lock{runtime_actor_mutex_};
+        delivered = false;
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!runtime_actors_ready()) throw std::invalid_argument{"runtime actors are not negotiated"};
+            request_id = next_id("runtime-actor");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = encode(context(request_id, turn_id));
+        }
+        const auto outcome = send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 10000);
+        std::vector<protocol_native::RuntimeActorResult> results;
+        if (outcome.status != RequestStatus::complete) return results;
+        delivered = true;
+        for (const auto& line : outcome.lines) {
+            const auto* status = std::get_if<protocol_native::Status>(&line.payload);
+            if (!status) continue;
+            if (auto result = protocol_native::runtime_actor_result(*status)) results.push_back(std::move(*result));
+        }
+        return results;
+    }
+
+    // Network worker: tells the server the game finished writing a save of this playthrough. Unbound and never retried: a
+    // missed signal costs nothing. Its own lock, so a slow request never holds the dialogue request mutex.
+    [[nodiscard]] RequestOutcome send_save_created(std::string_view playthrough_id) {
+        std::scoped_lock save_lock{save_created_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            request_id = next_id("save-created");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_save_created(context(request_id, turn_id), playthrough_id);
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 5000);
     }
 
     // Worker-only private narrator request bound to an acknowledged context of this generation. Narrator lines are
@@ -758,7 +1030,9 @@ public:
             request_id = next_id("trigger");
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
-            body = protocol_native::encode_trigger(context(request_id, turn_id, binding),
+            // External TTS is voiced by its own endpoint and is not part of a conversation.
+            body = protocol_native::encode_trigger(kind == "external_tts" ? context(request_id, turn_id, binding)
+                                                                           : carrier_context(request_id, turn_id, binding),
                                                    kind, actor, game_time_ticks,
                                                    kind == "external_reaction" ? external_text : std::nullopt,
                                                    kind == "external_tts" ? external_text : std::nullopt, capture_id, previous_context_sequence, player_event_serial, std::move(rechat_parent));
@@ -795,10 +1069,12 @@ public:
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
+            if (selection.audience != protocol_native::AudienceIntent::normal && !everyone_ready())
+                throw std::invalid_argument{"the server did not acknowledge the Everyone audience"};
             request_id = next_id("audio");
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
-            body = protocol_native::encode_input_audio(context(request_id, turn_id, binding), media, selection);
+            body = protocol_native::encode_input_audio(carrier_context(request_id, turn_id, binding), media, selection);
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
     }
@@ -1073,6 +1349,54 @@ public:
         }
     }
 
+    // Whether the session offered the queue (capability message.queue): only then does the server name a message id.
+    [[nodiscard]] bool message_queue_enabled() const {
+        return std::ranges::find(options_.capabilities, "message.queue") != options_.capabilities.end();
+    }
+
+    // Fetches one queued result by id. The server hands a completed message out exactly once, so the caller must keep what
+    // a 200 returns; a later fetch of the same id is a 409 "delivered".
+    [[nodiscard]] MessageOutcome fetch_message(std::uint64_t message_id,
+                                               const Cancelled& cancelled = {},
+                                               std::chrono::steady_clock::time_point deadline =
+                                                   std::chrono::steady_clock::time_point::max()) {
+        if (message_id == 0 || message_id > 9'007'199'254'740'991ULL) {
+            throw std::invalid_argument{"invalid message id"};
+        }
+        const auto result = send_speech_request(HttpRequest{
+            .method = HttpMethod::get,
+            .target = "/api/v1/messages/" + std::to_string(message_id),
+            .content_type = {},
+            .body = {},
+            .timeout_ms = options_.request_timeout_ms,
+            .accept = "application/json",
+            .maximum_response_bytes = 64U * 1024U,
+        }, cancelled, deadline);
+        if (!result.delivered()) {
+            return {result.failure == TransportFailure::cancelled ? RequestStatus::cancelled
+                                                                  : RequestStatus::transport_failure,
+                    {}, 0, std::nullopt};
+        }
+        const auto http_status = static_cast<unsigned>(result.response.status);
+        const bool answered = http_status == 200 || http_status == 404 || http_status == 409 || http_status == 503;
+        if (!answered) {
+            return {RequestStatus::http_failure, "HTTP " + std::to_string(http_status), http_status, std::nullopt};
+        }
+        try {
+            auto value = protocol_native::decode_message_result(result.response.body);
+            if (value.message_id != message_id) {
+                return {RequestStatus::stale_response, "message id mismatch", http_status, std::nullopt};
+            }
+            // Only a 200 carries a result, and a 200 always does.
+            if ((http_status == 200) != value.payload.has_value()) {
+                return {RequestStatus::malformed_response, "message payload does not match HTTP status", http_status, std::nullopt};
+            }
+            return {RequestStatus::complete, {}, http_status, std::move(value)};
+        } catch (const std::exception& error) {
+            return {RequestStatus::malformed_response, error.what(), http_status, std::nullopt};
+        }
+    }
+
     // Admission is state-only: the game thread never waits on a request holding the HTTP mutex.
     [[nodiscard]] std::optional<InterruptedTurn> take_interrupted_turn() {
         std::scoped_lock lock{state_mutex_};
@@ -1099,6 +1423,32 @@ public:
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 2000);
     }
 
+    // Explicit player cancel (dialogue.conversation): stops every in-flight request of one conversation on the server,
+    // which records the reason. The caller names the conversation it retired itself (end_conversation_for_cancel() on
+    // the game thread at the key press); this never reads the live id, so speech right after the cancel starts a new
+    // conversation that is not cancelled, and a cell change in between cannot lose the cancel. Like cancel() it
+    // overtakes the serial dialogue lane. Nothing is sent when the server did not acknowledge the capability.
+    // A receipt for a line of a revoked request is refused by the server (409 receipt_owner_mismatch); receipts are
+    // never retried, so that refusal is final.
+    [[nodiscard]] std::optional<RequestOutcome> cancel_conversation(
+        std::string conversation_id,
+        protocol_native::ConversationCancelReason reason = protocol_native::ConversationCancelReason::player_cancel,
+        std::uint64_t expected_generation = 0) {
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            if (!initialized_ || !conversation_ready()) return std::nullopt;
+            if (expected_generation != 0 && expected_generation != generation_)
+                return RequestOutcome{RequestStatus::cancelled, {}, {}, "cancel belongs to a retired generation"};
+            request_id = next_id("cancel");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_conversation_cancel(context(request_id, turn_id), conversation_id, reason);
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 2000);
+    }
+
     [[nodiscard]] RequestOutcome send_action_result(std::string action_id,
                                                     std::string idempotency_key,
                                                     std::string status,
@@ -1106,7 +1456,8 @@ public:
                                                     LineCallback callback = {}, ContextBinding binding = {},
                                                     std::optional<protocol_native::ActionInventoryObservation> inventory = std::nullopt,
                                                     std::optional<protocol_native::ActionTransferObservation> transfer = std::nullopt,
-                                                    bool caps_transfer = false, bool player_caps_transfer = false, bool player_item_transfer = false, bool gift_menu_transfer = false) {
+                                                    bool caps_transfer = false, bool player_caps_transfer = false, bool player_item_transfer = false, bool gift_menu_transfer = false,
+                                                    std::optional<protocol_native::ActionReceipt> receipt = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1128,13 +1479,47 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             const auto bound_context = context(request_id, turn_id, binding);
+            // Only the v2 results (an inventory or a paired transfer) carry a receipt; a v1 result never does.
+            if (!inventory && !transfer) receipt.reset();
             body = protocol_native::encode_action_result(protocol_native::ActionResultEvent{
                 options_.runtime_session_id, request_id, turn_id, options_.runtime_variant, options_.client_version,
                 options_.runtime_version, generation, options_.capabilities, std::move(action_id),
                 std::move(idempotency_key), std::move(status), std::move(detail),
-                bound_context.protocol_version, bound_context.context_sequence, std::move(inventory), std::move(transfer)});
+                bound_context.protocol_version, bound_context.context_sequence, std::move(inventory), std::move(transfer),
+                std::move(receipt)});
         }
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, true);
+    }
+
+    // The one answer to a player-confirmed action (synth.action.confirm-result.v2). `owns_turn` is false once the turn
+    // the action rode on has ended: the answer is still owed, but it must not anchor or continue a later turn.
+    [[nodiscard]] RequestOutcome send_confirm_result(std::string action_id, std::string idempotency_key, std::string status,
+                                                     std::string detail, protocol_native::ActionReceipt receipt,
+                                                     ContextBinding binding, LineCallback callback, bool owns_turn) {
+        std::scoped_lock request_lock{request_mutex_};
+        std::string request_id;
+        std::string turn_id;
+        std::string body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!player_confirm_ready()) throw std::invalid_argument{"player confirmation is not acknowledged"};
+            request_id = next_id("action-result");
+            turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
+            generation = generation_;
+            const auto bound_context = context(request_id, turn_id, binding);
+            protocol_native::ActionResultEvent event{
+                options_.runtime_session_id, request_id, turn_id, options_.runtime_variant, options_.client_version,
+                options_.runtime_version, generation, options_.capabilities, std::move(action_id),
+                std::move(idempotency_key), std::move(status), std::move(detail),
+                bound_context.protocol_version, bound_context.context_sequence};
+            event.receipt = std::move(receipt);
+            event.confirm = true;
+            body = protocol_native::encode_action_result(event);
+        }
+        if (!owns_turn) callback = {};
+        return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, "/main.php", binding, owns_turn);
     }
 
     [[nodiscard]] RequestOutcome hard_halt() {
@@ -1213,6 +1598,15 @@ private:
                 options_.protocol_version == 2 ? binding.sequence : 0};
     }
 
+    // Player input and triggers belong to the live conversation (started here when there is none). Every other
+    // event, and every request of a session that did not negotiate the capability, carries no conversation.
+    [[nodiscard]] protocol_native::EventContext carrier_context(const std::string& request_id,
+                                                                const std::string& turn_id, ContextBinding binding = {}) {
+        auto stamped = context(request_id, turn_id, binding);
+        if (conversation_ready()) stamped.conversation_id = conversation_.touch();
+        return stamped;
+    }
+
     [[nodiscard]] RequestOutcome send_event(const std::string& request_id,
                                             const std::string& turn_id,
                                             std::uint64_t expected_generation,
@@ -1250,6 +1644,8 @@ private:
         std::string parse_error;
         std::unordered_set<std::string> line_ids;
         const bool incremental = owns_turn && callback && binding.invalidate_response;
+        // A response to a request that carried a conversation echoes it on its start line, and only then.
+        const auto expected_conversation = protocol_native::carrier_conversation_id(body);
         // Any unsuccessful exit invalidates only this request owner's pending speech.
         struct AdmissionGuard final {
             const RequestOutcome& outcome;
@@ -1293,8 +1689,12 @@ private:
                     }
                     if (!line_ids.insert(line.line_id).second)
                         throw std::invalid_argument{"duplicate response line ID"};
-                    if (std::holds_alternative<protocol_native::Start>(line.payload)) {
+                    if (const auto* start = std::get_if<protocol_native::Start>(&line.payload)) {
                         if (started) throw std::invalid_argument{"duplicate response start"};
+                        if (start->conversation_id != expected_conversation) {
+                            outcome.status = RequestStatus::stale_response;
+                            throw std::invalid_argument{"response does not echo this request's conversation"};
+                        }
                         started = true;
                     } else if (!started) {
                         throw std::invalid_argument{"response has no start line"};
@@ -1443,6 +1843,8 @@ private:
     IHttpTransport& transport_;
     SessionOptions options_;
     mutable std::recursive_mutex request_mutex_;
+    // Serializes location catalog requests only, apart from the dialogue request mutex.
+    mutable std::mutex location_request_mutex_;
     mutable std::mutex state_mutex_;
     std::uint64_t generation_{};
     std::uint64_t context_sequence_{};
@@ -1457,7 +1859,22 @@ private:
     std::atomic_bool combat_contacts_negotiated_{};
     std::atomic_bool enemy_awareness_negotiated_{};
     std::atomic_bool location_ancestry_negotiated_{};
+    std::atomic_bool location_catalog_negotiated_{};
+    std::atomic_bool runtime_actors_negotiated_{};
+    std::atomic_bool player_confirm_negotiated_{};
+    std::mutex runtime_actor_mutex_;
+    std::atomic<std::uint8_t> location_sync_request_{};
+    std::mutex save_created_mutex_;
     std::atomic_bool observed_dialogue_negotiated_{};
+    std::atomic_bool trade_negotiated_{};
+    std::atomic_bool reading_events_negotiated_{};
+    std::atomic_bool world_events_negotiated_{};
+    void set_notify_wake_port(std::uint16_t port) {
+        if (notify_wake_port_.exchange(port, std::memory_order_acq_rel) == port && port == 0) return;
+        if (options_.notify_wake_changed) options_.notify_wake_changed(port);
+    }
+    std::atomic<std::uint16_t> notify_wake_port_{};
+    transport::WakeSignal wake_signal_;
     std::atomic_bool ambient_npc_negotiated_{};
     std::atomic_bool action_inventory_negotiated_{};
     std::atomic_bool consumption_negotiated_{};
@@ -1473,8 +1890,14 @@ private:
     std::atomic_bool rechat_scene_negotiated_{};
     std::atomic_bool social_tasks_negotiated_{};
     std::atomic_bool native_turn_negotiated_{};
+    std::atomic_bool delivery_receipts_negotiated_{};
+    std::atomic_bool conversation_negotiated_{};
+    ConversationContinuity conversation_;
     std::atomic_bool actor_stats_negotiated_{};
+    std::atomic_bool actor_condition_negotiated_{};
     std::atomic_bool private_narrator_negotiated_{};
+    std::atomic_bool private_narrator_object_negotiated_{};
+    std::atomic_bool everyone_negotiated_{};
     std::atomic_bool readable_notes_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;

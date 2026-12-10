@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/confirm-action.schema.json",
+  "title": "Player-confirmed action: the game shows the summary, runs the action only on Yes, and answers with a confirm result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "action_id",
+    "idempotency_key",
+    "name",
+    "capability",
+    "actor",
+    "arguments",
+    "deadline_ms",
+    "confirmation"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.action.v1"
+    },
+    "action_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "name": {
+      "enum": [
+        "director_command",
+        "spawn_caps",
+        "spawn_item",
+        "teleport_actor",
+        "kill_target"
+      ]
+    },
+    "capability": {
+      "enum": [
+        "action.director_command",
+        "action.spawn_caps",
+        "action.spawn_item",
+        "action.teleport_actor",
+        "action.kill_target"
+      ]
+    },
+    "actor": {
+      "allOf": [
+        {
+          "$ref": "../../v1/schemas/identity.schema.json"
+        },
+        {
+          "properties": {
+            "form_id": {
+              "enum": [
+                "0x00000014",
+                "0X00000014"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "target": {
+      "$ref": "../../v1/schemas/identity.schema.json"
+    },
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "maxProperties": 8,
+      "properties": {
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "item": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "item_form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-Fa-f]{8}$"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "location_form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-Fa-f]{8}$"
+        },
+        "instruction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "target_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      }
+    },
+    "deadline_ms": {
+      "const": 60000
+    },
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "summary"
+      ],
+      "properties": {
+        "mode": {
+          "const": "player_confirm"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "director_command"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.director_command"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "spawn_caps"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.spawn_caps"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "spawn_item"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.spawn_item"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "teleport_actor"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.teleport_actor"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "name": {
+            "const": "kill_target"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capability": {
+            "const": "action.kill_target"
+          }
+        }
+      }
+    }
+  ]
+}
