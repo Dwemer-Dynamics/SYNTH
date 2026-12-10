@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/message-replay.schema.json",
+  "title": "SYNTH queued reply lines of one request (GET /api/v1/messages?session_id=&request_id=, capability message.outbox): the unacknowledged lines, oldest first, and the request's state",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "session_id",
+    "request_id",
+    "request_state",
+    "messages"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.message.replay.v1"
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "request_state": {
+      "enum": [
+        "claimed",
+        "streaming",
+        "complete",
+        "failed",
+        "cancelled",
+        "unknown"
+      ]
+    },
+    "messages": {
+      "type": "array",
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "message_id",
+          "message_type",
+          "payload"
+        ],
+        "properties": {
+          "message_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "message_type": {
+            "type": "string",
+            "pattern": "^[a-z_]{1,64}$"
+          },
+          "payload": {
+            "$ref": "response-line.schema.json"
+          }
+        }
+      }
+    }
+  }
+}

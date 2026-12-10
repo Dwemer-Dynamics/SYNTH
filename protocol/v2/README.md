@@ -141,6 +141,30 @@ rejects an oversized or malformed frame by closing the connection. The client an
 `hello_ack`, and never reads or writes game state outside the method it was asked for. Everything is still fetched and
 delivered over the ordinary HTTP protocol; the channel carries no dialogue or speech.
 
+## Every reply through the queue (2026-12-10)
+
+`message.outbox` is an optional v2 capability, listed with `message.queue` (`[Server] MessageQueue`). Only an init whose
+status carries `message_outbox: true` grants it; an older server never sends the key, so the client behaves as before.
+With the grant, every reply the server sends this session (response start, dialogue lines, actions, status, social tasks,
+narrator lines, response end) is also stored, line by line in sending order, as a queue message with its own id, typed by its
+line type and keyed by its line id. The reply still streams as before; the queue is how the client gets it again:
+
+- **Replay.** When a stream breaks before its terminal line, the client reads `GET /api/v1/messages?session_id=&request_id=`
+  (`schemas/message-replay.schema.json`, `synth.message.replay.v1`): the request's unacknowledged lines, oldest first, each
+  `{message_id, message_type, payload}` with the response line as `payload`, and `request_state` (`claimed`, `streaming`,
+  `complete`, `failed`, `cancelled`, `unknown`). Lines are stored when the request's outcome commits, so the client keeps
+  reading while the request is `claimed` or `streaming`, a `message_available` hint naming the reply's last line ends each
+  wait early, and `unknown` or `cancelled` ends it. Lines it already took are skipped by `line_id`; the rest are handled
+  exactly as streamed lines, so ordering and receipts are unchanged.
+- **At least once.** A queued line or speech result is returned again, by replay or by `GET /api/v1/messages/<id>` (200
+  `delivered` again), until it is acknowledged.
+- **Acknowledgement.** `POST /api/v1/messages/ack` (`schemas/message-ack.schema.json`, `synth.message.ack.v1`) with the
+  session and `request_ids` (every reply line of those requests) and/or `message_ids` (speech results), at most 64 of each;
+  204. The client batches them: after a reply ends and after a queued speech result is taken. An acknowledged message is
+  never returned again; an unacknowledged one expires with the queue (600 seconds).
+- **Load and reconnect.** A new generation cancels the session's queued work from older generations, so nothing from
+  before a load is replayed. Within a generation, a reconnect replays only the request the client is still reading.
+
 ## Queued speech results (2026-11-20)
 
 `message.queue` is an optional v2 capability (`[Server] MessageQueue` in the client INI). When the server's durable queue is

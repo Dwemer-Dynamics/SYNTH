@@ -238,7 +238,7 @@ struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool message_outbox{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -383,6 +383,71 @@ inline MessageResult decode_message_result(std::string_view wire) {
         throw std::invalid_argument{"invalid delivered message owner"};
     result.payload = decode_tts_status_value(required(root, "payload"));
     return result;
+}
+// GET /api/v1/messages?session_id=&request_id= (protocol/v2/schemas/message-replay.schema.json, capability message.outbox): the
+// queued lines of one reply the client has not acknowledged, oldest first, each kept as its compact response-line JSON so it
+// goes through decode_line like a streamed line, and the request's state.
+struct ReplayedLine {
+    std::uint64_t message_id{};
+    std::string message_type, wire;
+};
+struct MessageReplay {
+    std::string session_id, request_id, request_state;
+    std::vector<ReplayedLine> messages;
+};
+inline MessageReplay decode_message_replay(std::string_view wire) {
+    const auto root = json::parse(wire);
+    closed_object(root, {"schema", "session_id", "request_id", "request_state", "messages"});
+    if (text(root, "schema") != "synth.message.replay.v1") throw std::invalid_argument{"invalid message replay schema"};
+    MessageReplay replay{text(root, "session_id"), text(root, "request_id"), text(root, "request_state"), {}};
+    const auto& state = replay.request_state;
+    if (replay.session_id.empty() || replay.session_id.size() > 128 || replay.request_id.empty() || replay.request_id.size() > 256 ||
+        (state != "claimed" && state != "streaming" && state != "complete" && state != "failed" && state != "cancelled" &&
+         state != "unknown"))
+        throw std::invalid_argument{"invalid message replay owner"};
+    const auto& messages = required(root, "messages");
+    if (!messages.is_array() || messages.as_array().size() > 64) throw std::invalid_argument{"invalid message replay list"};
+    std::uint64_t previous{};
+    for (const auto& item : messages.as_array()) {
+        closed_object(item, {"message_id", "message_type", "payload"});
+        ReplayedLine line{integer(item, "message_id"), text(item, "message_type"), json::write(required(item, "payload"))};
+        // Ids grow in the order the lines were stored, which is the order they were sent.
+        if (line.message_id <= previous || line.message_id > 9'007'199'254'740'991ULL || line.message_type.empty() ||
+            line.message_type.size() > 64 || !std::ranges::all_of(line.message_type, [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; }) ||
+            !required(item, "payload").is_object())
+            throw std::invalid_argument{"invalid replayed message"};
+        previous = line.message_id;
+        replay.messages.push_back(std::move(line));
+    }
+    return replay;
+}
+// POST /api/v1/messages/ack (protocol/v2/schemas/message-ack.schema.json): the reply lines of the listed requests and the
+// listed message ids are acknowledged and never returned again.
+inline std::string encode_message_ack(std::string_view session_id, const std::vector<std::string>& request_ids,
+                                      const std::vector<std::uint64_t>& message_ids) {
+    if (session_id.empty() || session_id.size() > 128 || (request_ids.empty() && message_ids.empty()) ||
+        request_ids.size() > 64 || message_ids.size() > 64)
+        throw std::invalid_argument{"invalid message acknowledgement"};
+    json::Value::Object ack{{"schema", "synth.message.ack.v1"}, {"session_id", std::string{session_id}}};
+    if (!request_ids.empty()) {
+        json::Value::Array ids;
+        for (const auto& id : request_ids) {
+            if (id.empty() || id.size() > 256 || std::ranges::count(request_ids, id) != 1)
+                throw std::invalid_argument{"invalid acknowledged request id"};
+            ids.emplace_back(id);
+        }
+        ack.emplace_back("request_ids", std::move(ids));
+    }
+    if (!message_ids.empty()) {
+        json::Value::Array ids;
+        for (const auto id : message_ids) {
+            if (id == 0 || id > 9'007'199'254'740'991ULL || std::ranges::count(message_ids, id) != 1)
+                throw std::invalid_argument{"invalid acknowledged message id"};
+            ids.emplace_back(id);
+        }
+        ack.emplace_back("message_ids", std::move(ids));
+    }
+    return json::write(json::Value{std::move(ack)});
 }
 // What a delivered queue message means for the line that waits for it. A result is kept only when it belongs to this session
 // and generation and to this line's cache key: the server returns a completed message once, so a result of a retired session
@@ -648,7 +713,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "message_outbox"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -693,6 +758,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).world_events = boolean(payload, "world_events");
         if (payload.find("event_comments"))
             std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
+        if (payload.find("message_outbox"))
+            std::get<Status>(line.payload).message_outbox = boolean(payload, "message_outbox");
         if (const auto* sync = payload.find("location_sync")) {
             closed_object(*sync, {"needs_sync", "reason"});
             const auto needs = boolean(*sync, "needs_sync");

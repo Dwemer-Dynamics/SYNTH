@@ -216,6 +216,8 @@ public:
         if (notify_wake && game_rpc) result.push_back("rpc.game");
         // Server.MessageQueue: the server may name a queued message id for speech and the client fetches it by that id.
         if (message_queue) result.push_back("message.queue");
+        // The same setting puts every reply through the queue: lost lines are read again and acknowledged (message.outbox).
+        if (message_queue) result.push_back("message.outbox");
         // 0xFF actors named by a co-saved SYNTH id (flat and VR); granted only together with dialogue.turn_ownership.
         if (runtime_actors) result.push_back("identity.runtime_actors");
         if (variant == core::RuntimeVariant::vr) {

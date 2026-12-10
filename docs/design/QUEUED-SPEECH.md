@@ -9,8 +9,8 @@ or a line the server did not queue, the client polls `GET /api/v1/messages/<cach
   only while its own queue is on (`SYNTH_MESSAGE_QUEUE`).
 - **The id.** A voiced dialogue line's `speech` block carries `message_id`. `SpeechDelivery::await_queued_speech` fetches
   `GET /api/v1/messages/<id>` (`SynthClient::fetch_message`, schema `protocol/v2/schemas/message-result.schema.json`).
-- **Exactly once.** The first fetch of a completed message answers 200 and the server never returns it again, so the
-  client keeps what it gets: later fetches answer 409 `delivered`, and a client that lost the first answer shows the line
+- **Exactly once.** Without `message.outbox`, the first fetch of a completed message answers 200 and the server never
+  returns it again, so the client keeps what it gets: later fetches answer 409 `delivered`, and a client that lost the first answer shows the line
   as text only. 409 `pending` means keep waiting; 404 (`cancelled`, `expired`, `unknown`) ends the wait with text only.
 - **Fetch on wake-up.** A `message_available` hint on the wake-up channel ends the wait at once, and the client fetches. The
   epoch is read before each fetch, so a hint that lands during it is never lost.
@@ -19,5 +19,15 @@ or a line the server did not queue, the client polls `GET /api/v1/messages/<cach
 - **Stale results.** A delivered result carries its `session_id` and `generation`. A result whose session is not this
   runtime session, whose generation is not the line's, or whose cache key is not the line's is dropped
   (`protocol_native::judge_queued_speech`) and the line shows as text only; it is never played.
+- **Every reply (`message.outbox`).** The same setting lists `message.outbox`. When the init grants it (`message_outbox:
+  true`), the server also stores every reply line of the session in the queue and repeats queued lines and speech results
+  until they are acknowledged. If a reply's stream breaks before its terminal line, `SynthClient::send_event` reads the rest
+  from `GET /api/v1/messages?session_id=&request_id=` (`fetch_replay`, `protocol_native::decode_message_replay`), skips lines
+  it already took by line id and feeds the others through the same line handling, so ordering, callbacks and receipts match
+  an unbroken stream. It keeps reading while the request is `claimed` or `streaming`, a `message_available` hint ends each
+  wait early, and the request's deadline, `unknown` or `cancelled` end it. Finished replies (by request id) and taken speech
+  results (by message id) are acknowledged in one `POST /api/v1/messages/ack` at most every five seconds
+  (`flush_acknowledgements`, `encode_message_ack`). A load starts a new generation, so nothing from before it is replayed.
+  Schemas: `protocol/v2/schemas/message-replay.schema.json` and `message-ack.schema.json`.
 - **Tests.** `tests/protocol_native` (message decode and the stale judgement), `tests/transport` (the hint and the poll
   intervals), `tests/fake_server` (`fetch_message` outcomes, exactly-once and refusals) and `tests/config`.

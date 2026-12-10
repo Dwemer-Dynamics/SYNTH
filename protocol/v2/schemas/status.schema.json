@@ -107,6 +107,9 @@
     "private_narrator": {
       "type": "boolean"
     },
+    "message_outbox": {
+      "type": "boolean"
+    },
     "notify_wake": {
       "type": "object",
       "additionalProperties": false,
