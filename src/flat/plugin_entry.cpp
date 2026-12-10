@@ -38,6 +38,7 @@
 #include "adapters/flat_speech_exclusion.hpp"
 #include "adapters/commonlib_speech_facing.hpp"
 #include "adapters/flat_menu_pause.hpp"
+#include "adapters/flat_capture_presentation.hpp"
 #include "adapters/native_fault_recorder.hpp"
 #include "fallout/flat/FlatLookAt.h"
 #include "ui/menu_framework_ui.hpp"
@@ -117,6 +118,21 @@ std::uint64_t control_status_revision{};
 std::string control_locations_status;
 bool trace_first_background_cycle{};
 synth::input::PressGesture pip_vision_gesture;
+// A PipVision capture waiting for the frames after the HUD was hidden or the view narrowed. Any other session,
+// generation, a menu, a lifecycle change or the deadline restores the screen and drops it.
+struct PendingPipVision final {
+    std::string mode;
+    const void* owner{};
+    std::uint64_t generation{};
+    std::uint32_t frames{};
+    synth::core::SnapshotClock::time_point deadline{};
+};
+std::optional<PendingPipVision> pip_vision_pending;
+synth::adapters::FlatCapturePresentation pip_vision_presentation;
+void drop_pip_vision_capture() noexcept {
+    pip_vision_presentation.end();
+    pip_vision_pending.reset();
+}
 synth::presentation::CommonlibFaceAnimation face_animation;
 synth::presentation::SpeechFacingOnce speech_facing;
 synth::adapters::FlatDialogueSubtitles dialogue_subtitles;
@@ -374,6 +390,7 @@ void log_conversation_trace() noexcept {
 // the coordinator instead of performing that work inside the main-thread pump.
 void retire_session(bool discard_speech = false) noexcept {
     cancel_control_wait();
+    drop_pip_vision_capture();
     synth::ui::Chatbox::set_voice_session_available(false);
     synth::ui::Chatbox::close();
     synth::ui::ControlMenu::invalidate();
@@ -617,6 +634,15 @@ void pump_runtime_impl() {
     synth::adapters::NativeFaultRecorder::phase("apply deferred lifecycle");
     bind_runtime_to_game_thread();
     apply_lifecycle(deferred_lifecycle.take());
+    if (pip_vision_pending) {
+        if (lifecycle.state() != synth::adapters::LifecycleState::ready || !runtime || session.get() != pip_vision_pending->owner ||
+            runtime->generation().value() != pip_vision_pending->generation || synth::adapters::commonlib::menu_mode_active() ||
+            synth::core::SnapshotClock::now() >= pip_vision_pending->deadline) {
+            drop_pip_vision_capture();
+        } else if (pip_vision_pending->frames != 0) {
+            --pip_vision_pending->frames;
+        }
+    }
     synth::adapters::FlatMenuPause::sync(lifecycle.state() == synth::adapters::LifecycleState::ready &&
         (synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open()));
     // Local options are readable even before a world/session is ready. No engine capture here.
@@ -1336,21 +1362,42 @@ void pump_runtime_impl() {
             session->hard_halt();
             voice_capture_down = false;
             pip_vision_gesture.reset();
+            drop_pip_vision_capture();
             return;
         }
         const auto pip_vision = pip_vision_gesture.update(
             hotkey_held(hotkeys.pip_vision), now);
-        if (!regular_dialogue_blocked && pip_vision != synth::input::PressGestureEvent::none) {
-            const auto mode = pip_vision == synth::input::PressGestureEvent::double_tap
-                                  ? "npc_portrait"
-                                  : pip_vision == synth::input::PressGestureEvent::hold
-                                        ? "describe"
-                                        : "store_only";
+        std::optional<std::string> pip_vision_mode;
+        if (pip_vision_pending && pip_vision_pending->frames == 0) {
+            pip_vision_mode = std::move(pip_vision_pending->mode);
+            pip_vision_pending.reset();
+        } else if (!pip_vision_pending && !regular_dialogue_blocked && pip_vision != synth::input::PressGestureEvent::none) {
+            const std::string mode = pip_vision == synth::input::PressGestureEvent::double_tap
+                                         ? "npc_portrait"
+                                         : pip_vision == synth::input::PressGestureEvent::hold
+                                               ? "describe"
+                                               : "store_only";
+            const auto& behavior = session->configuration().behavior;
+            // Hide the HUD and narrow a portrait's view first, then take the picture two frames later.
+            if (pip_vision_presentation.begin(behavior.pip_vision_hide_hud,
+                    mode == "npc_portrait" ? behavior.pip_vision_portrait_fov : 0)) {
+                pip_vision_pending = PendingPipVision{mode, session.get(), runtime->generation().value(), 2,
+                    now + std::chrono::seconds{2}};
+            } else {
+                pip_vision_mode = mode;
+            }
+        }
+        if (pip_vision_mode) {
             const auto* owner = session.get();
             const auto generation = runtime->generation();
             auto snapshot = runtime->capture_snapshot(now);
-            if (session.get() != owner || runtime->generation() != generation) return;
-            (void)session->submit_visual_capture(std::move(snapshot), mode);
+            if (session.get() != owner || runtime->generation() != generation) {
+                drop_pip_vision_capture();
+                return;
+            }
+            // The pixels are frozen inside submit, so the screen is restored right after it.
+            (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode);
+            pip_vision_presentation.end();
         }
         if (!menu_mode && player_inventory_refresh.due(runtime->generation().value(), now,
                 session->acknowledged_inventory_frame()) && session->context_observation_ready()) {
@@ -1588,6 +1635,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         log_microphone_devices();
         return;
     case F4SE::MessagingInterface::kPreLoadGame:
+        drop_pip_vision_capture();
         synth::HeadTracking::get().forgetAll();
         synth::adapters::commonlib::save_context_store.begin_load();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
@@ -1613,6 +1661,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         save_created_pending.store(true, std::memory_order_release);
         return;
     case F4SE::MessagingInterface::kNewGame: {
+        drop_pip_vision_capture();
         synth::HeadTracking::get().forgetAll();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {
