@@ -690,12 +690,35 @@ public:
         if (snapshot->generation() != observed.generation || snapshot->player().form_id() != observed.form_id ||
             snapshot->player().origin_plugin() != observed.origin_plugin || snapshot->player().playthrough_id() != observed.playthrough_id)
             return false;
-        const auto selected = activation_.select_observation_reactor(*snapshot, now);
+        std::vector<protocol_native::Identity> candidates;
+        const auto selected = activation_.select_observation_reactor(*snapshot, now,
+            client_.event_comments_ready() ? &candidates : nullptr);
         if (!selected) return false;
         const auto serial = event->serial;
         if (!activation_.queue_context_trigger("player_reaction", identity(*selected), std::move(snapshot),
-            "player reaction stopped", std::nullopt, std::nullopt, serial, observed.observed_at + std::chrono::seconds{60})) return false;
+            "player reaction stopped", std::nullopt, std::nullopt, serial, observed.observed_at + std::chrono::seconds{60},
+            std::nullopt, std::move(candidates))) return false;
         (void)observations_.consume_player_reaction(serial);
+        return true;
+    }
+
+    // A companion's comment on an acknowledged world event (downed, an exchange, a pickup, furniture). The client offers
+    // every idle NPC nearby and the server picks who speaks, or no one.
+    [[nodiscard]] bool maybe_trigger_world_reaction(Snapshot snapshot, core::SnapshotClock::time_point now) {
+        if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat || !client_.event_comments_ready() ||
+            !observations_.world_events_ready() || snapshot->player().in_combat() ||
+            dialogue_.recording() || runtime_paused() || terminal_.load(std::memory_order_acquire) ||
+            !client_.ready() || !speech_.playback_idle() || speech_.jobs_active() ||
+            requests_.responses() != 0 || actions_.active() != 0) return false;
+        const auto serial = observations_.world_reaction(now);
+        if (!serial) return false;
+        std::vector<protocol_native::Identity> candidates;
+        const auto selected = activation_.select_observation_reactor(*snapshot, now, &candidates);
+        if (!selected || candidates.empty()) return false;
+        if (!activation_.queue_context_trigger("world_reaction", identity(*selected), std::move(snapshot),
+            "world reaction stopped", std::nullopt, std::nullopt, *serial, now + std::chrono::seconds{15},
+            std::nullopt, std::move(candidates))) return false;
+        observations_.consume_world_reaction(*serial);
         return true;
     }
 

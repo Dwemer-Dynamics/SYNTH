@@ -104,6 +104,15 @@ See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
 
 See [WORLD-EVENTS.md](WORLD-EVENTS.md). No gameplay or deployment proof.
 
+## Event comment speakers
+
+- [x] Off game: `candidates` and `world_reaction` schema, fixtures and golden bytes; a line from an NPC that was not
+  offered is dropped; VR never advertises `dialogue.event_comments`.
+- [ ] Flat in game: with two companions nearby, a level-up or a companion going down gets at most one remark, sometimes
+  from the companion that was not first in the offer.
+- [ ] Flat in game: giving a companion an item, picking something up and a companion using a workbench each get a remark
+  only when that event is ticked in the NPC's profile comment list, and never more than one per 30 seconds.
+
 ## Actor condition
 
 See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs). Off-game evidence only.

@@ -175,6 +175,9 @@
     },
     "world_events": {
       "type": "boolean"
+    },
+    "event_comments": {
+      "type": "boolean"
     }
   }
 }

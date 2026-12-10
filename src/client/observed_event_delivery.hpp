@@ -379,7 +379,7 @@ public:
                         std::nullopt, {}, {}, nullptr, {}, {}, capture);
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                     if (result.status == RequestStatus::complete) {
-                        (void)world_events_.finish(capture, true);
+                        if (world_events_.finish(capture, true)) note_world_reaction(capture->events);
                         world_event_failure_reported_.store(false, std::memory_order_release);
                     } else if (result.status == RequestStatus::http_failure && result.http_status >= 400 &&
                         result.http_status < 500 && result.http_status != 408 && result.http_status != 429) {
@@ -395,6 +395,17 @@ public:
                         notify_("SYNTH world event delivery failed; retaining original capture for retry");
                 }
             }));
+    }
+
+    // The newest acknowledged world event a companion may comment on, while it is fresh; null otherwise.
+    [[nodiscard]] std::optional<std::uint64_t> world_reaction(core::SnapshotClock::time_point now) {
+        std::scoped_lock lock{world_reaction_mutex_};
+        if (world_reaction_ && now - world_reaction_->second > world_reaction_window) world_reaction_.reset();
+        return world_reaction_ ? std::optional{world_reaction_->first} : std::nullopt;
+    }
+    void consume_world_reaction(std::uint64_t serial) {
+        std::scoped_lock lock{world_reaction_mutex_};
+        if (world_reaction_ && world_reaction_->first == serial) world_reaction_.reset();
     }
 
     // Game-pump-only capture cadence: independent of networking, microphone and dialogue activity.
@@ -576,8 +587,27 @@ private:
     std::atomic_bool reading_event_failure_reported_{};
     tasks::TaskLanes::Deadline next_reading_attempt_{};
     std::uint64_t reading_serial_{};
+    // The server comments on these world event kinds, most important first, within 60 s of the event; the client asks
+    // within 45 s so a slow publication still lands inside that window.
+    static constexpr std::array world_reaction_kinds{core::WorldEventKind::downed, core::WorldEventKind::container_exchange,
+        core::WorldEventKind::item_picked_up, core::WorldEventKind::furniture_used};
+    static constexpr auto world_reaction_window = std::chrono::seconds{45};
+    // Network worker: after an exact ACK, the most important commentable event of the batch replaces any older one.
+    void note_world_reaction(const std::vector<core::WorldEvent>& events) {
+        const core::WorldEvent* best{};
+        const auto rank = [](core::WorldEventKind kind) {
+            return static_cast<std::size_t>(std::ranges::find(world_reaction_kinds, kind) - world_reaction_kinds.begin());
+        };
+        for (const auto& event : events)
+            if (rank(event.kind) < world_reaction_kinds.size() && (!best || rank(event.kind) < rank(best->kind))) best = &event;
+        if (!best) return;
+        std::scoped_lock lock{world_reaction_mutex_};
+        world_reaction_.emplace(best->serial, best->observed_at);
+    }
     const bool world_events_enabled_;
     WorldEventDelivery world_events_;
+    std::mutex world_reaction_mutex_;
+    std::optional<std::pair<std::uint64_t, core::SnapshotClock::time_point>> world_reaction_;
     std::atomic_size_t world_event_tasks_{};
     std::atomic_bool world_event_failure_reported_{};
     tasks::TaskLanes::Deadline next_world_event_attempt_{};

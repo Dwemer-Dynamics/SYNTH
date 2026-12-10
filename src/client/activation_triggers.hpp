@@ -211,8 +211,11 @@ public:
     }
 
     // Shared current-owner, crosshair, then nearest selection; never auto-activate an actor to manufacture a reaction.
+    // With `offered`, also lists up to 8 eligible speakers for the server to pick from: the selected one first, then
+    // the others nearest first. Runtime (0xFF) actors are never offered.
     [[nodiscard]] std::optional<context::TargetContext> select_observation_reactor(
-        const core::RuntimeSnapshot& snapshot, core::SnapshotClock::time_point now) {
+        const core::RuntimeSnapshot& snapshot, core::SnapshotClock::time_point now,
+        std::vector<protocol_native::Identity>* offered = nullptr) {
         std::optional<context::TargetContext> selected;
         std::unique_lock lock{active_quest_actors_mutex_, std::try_to_lock};
         if (!lock.owns_lock()) return std::nullopt;
@@ -237,7 +240,21 @@ public:
             if (!selected) selected = targeting::select_flat_crosshair(snapshot, playthrough, {}, eligible).target;
             if (!selected) selected = targeting::select_nearest(snapshot, playthrough, snapshot.player_pose().position(),
                 configuration_.activation.automatic_hearing_distance, eligible).target;
+            if (!selected || !offered) return;
+            const auto first = PlayerDialogue::identity(*selected);
+            offered->assign(1, first);
+            std::vector<const core::ActorSnapshot*> others;
+            for (const auto& actor : snapshot.actors())
+                if (eligible(actor) && actor_key(identity(actor)) != actor_key(first) && identity(actor).runtime_actor_id.empty())
+                    others.push_back(&actor);
+            std::ranges::sort(others, {}, [&](const core::ActorSnapshot* actor) {
+                return targeting::distance(snapshot.player_pose().position(), actor->position()); });
+            for (const auto* actor : others) {
+                if (offered->size() == 8) break;
+                offered->push_back(identity(*actor));
+            }
         })) return std::nullopt;
+        if (offered && (!selected || !offered->front().runtime_actor_id.empty())) offered->clear();
         return selected;
     }
 
@@ -308,7 +325,8 @@ public:
                                              std::optional<std::uint64_t> previous_sequence = std::nullopt,
                                              std::optional<std::uint64_t> player_event_serial = std::nullopt,
                                              std::optional<core::SnapshotClock::time_point> event_deadline = std::nullopt,
-                                             std::optional<core::CancellationToken> owner_turn = std::nullopt) {
+                                             std::optional<core::CancellationToken> owner_turn = std::nullopt,
+                                             std::vector<protocol_native::Identity> candidates = {}) {
         if (!observations_.enrich_selected_actor(snapshot, actor)) return false;
         if (kind == "bored") {
             const auto captured_deadline = snapshot->captured_at() + std::chrono::seconds{2};
@@ -331,7 +349,7 @@ public:
             requests_.track_response(
             [this, kind = std::move(kind), actor = std::move(actor),
              snapshot = std::move(snapshot), failure_label = std::move(failure_label), external_text = std::move(external_text), previous_sequence,
-             player_event_serial, event_deadline](
+             player_event_serial, event_deadline, candidates = std::move(candidates)](
                 const core::CancellationToken& cancellation) {
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
 
@@ -350,10 +368,16 @@ public:
                     if (event_deadline && (core::SnapshotClock::now() > *event_deadline || cancellation.is_cancelled() ||
                         paused_.load(std::memory_order_acquire))) return;
                     if (kind == "bored" && (composing_.load(std::memory_order_acquire) || !ambient_ready_())) return;
-                    const auto one_shot=kind=="external_tts" || kind=="external_comment" || kind=="external_reaction" || kind=="quest_updated" || kind=="player_reaction" || kind=="combat_bark" || kind=="companion_combat_comment";
+                    const auto one_shot=kind=="external_tts" || kind=="external_comment" || kind=="external_reaction" || kind=="quest_updated" || kind=="player_reaction" || kind=="combat_bark" || kind=="companion_combat_comment" || kind=="world_reaction";
                     const auto start_by = kind == "companion_combat_comment" ? event_deadline : std::nullopt;
                     const auto outcome = client_.trigger(
-                        kind, actor, [this, snapshot, cancellation, actor, one_shot, combat_bark = kind == "combat_bark", start_by](const protocol_native::Line& line) {
+                        kind, actor, [this, snapshot, cancellation, actor, one_shot, combat_bark = kind == "combat_bark", start_by, candidates](const protocol_native::Line& line) {
+                            // The server names which offered NPC speaks; a line from anyone else is never presented.
+                            if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload); dialogue && !candidates.empty()) {
+                                const auto* speaker = std::get_if<protocol_native::Identity>(&dialogue->speaker);
+                                if (!speaker || std::ranges::none_of(candidates, [&](const auto& offered) {
+                                        return actor_key(offered) == actor_key(*speaker); })) return;
+                            }
                             if (start_by) {
                                 if (core::SnapshotClock::now() > *start_by || cancellation.is_cancelled()) return;
                                 if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload)) {
@@ -362,7 +386,8 @@ public:
                                 }
                             }
                             line_(line, snapshot, cancellation, !one_shot, combat_bark, start_by);
-                        }, std::nullopt, external_text, context_outcome.context_binding, std::nullopt, previous_sequence, player_event_serial);
+                        }, std::nullopt, external_text, context_outcome.context_binding, std::nullopt, previous_sequence, player_event_serial,
+                        std::nullopt, candidates);
                     if (outcome.status != RequestStatus::complete && outcome.status != RequestStatus::cancelled) {
                         notify_("SYNTH " + failure_label + ": " + outcome.detail);
                     }

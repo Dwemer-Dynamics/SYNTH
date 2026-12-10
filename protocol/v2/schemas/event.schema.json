@@ -593,6 +593,72 @@
       "if": {
         "properties": {
           "type": {
+            "const": "trigger"
+          },
+          "payload": {
+            "properties": {
+              "kind": {
+                "const": "world_reaction"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "dialogue.event_comments"
+                }
+              },
+              {
+                "contains": {
+                  "const": "context.world_events"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "trigger"
+          },
+          "payload": {
+            "required": [
+              "candidates"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "capabilities": {
+            "contains": {
+              "const": "dialogue.event_comments"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
             "const": "context"
           },
           "payload": {
