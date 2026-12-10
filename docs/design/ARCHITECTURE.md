@@ -128,7 +128,8 @@ package has replaced a file, the old file is deleted (owner's blanket approval, 
 
 | Today | Target | Package |
 | --- | --- | --- |
-| `src/flat/plugin_entry.cpp`, `src/vr/plugin_entry.cpp`; no `PCH.h` | `src/PCH.h` and a shared `src/plugin.cpp`, `synth_core` as a static library | R21 |
+| No `PCH.h`; header-only `synth_core` | `src/PCH.h` (both lanes) and `synth_core` as a static library of `src/{core,features,net,protocol}/**.cpp`; done in R21 | R21 |
+| `src/flat/plugin_entry.cpp`, `src/vr/plugin_entry.cpp` | a shared `src/plugin.cpp` | R25 |
 | `src/core/`, `src/config/`, `src/diagnostics/`, `src/tasks/` | `src/core/` | R22 |
 | `src/json/`, `src/protocol_native/` | `src/protocol/` | R22 |
 | `src/transport/`, `src/client/winhttp_*.hpp`, `src/client/http.hpp` | `src/net/` (ApiClient, ServerSocket) | R22 |
