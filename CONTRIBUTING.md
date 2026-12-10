@@ -1,6 +1,6 @@
 # Contributing to SYNTH
 
-Read [AGENTS.md](AGENTS.md) for the engineering rules and [docs/HANDOFF.md](docs/HANDOFF.md)
+Read [AGENTS.md](AGENTS.md) for the engineering rules and [docs/design/HANDOFF.md](docs/design/HANDOFF.md)
 for the current state.
 
 ## Branches
@@ -45,10 +45,15 @@ These apply to new and changed code. Do not reformat or re-comment untouched cod
   cancellation rules, save compatibility and deliberate limits. Do not restate the code. There
   is no comment-per-function or per-line quota.
 - Use descriptive names and straightforward flow. Give each piece of state one clear owner (see
-  the [session ownership table](docs/HANDOFF.md#client-session-ownership)). Do not add a helper
+  the [session ownership table](docs/design/HANDOFF.md#client-session-ownership)). Do not add a helper
   that is used once and makes the flow harder to follow.
-- Match the surrounding style: `snake_case` functions and members, `PascalCase` types, the
-  file's existing indentation and brace placement. There is no repository-wide formatter.
+- New code and code moved by an R-series package follow the CHIM_4 layout and naming in
+  [docs/design/ARCHITECTURE.md](docs/design/ARCHITECTURE.md): `.h`/`.cpp` pairs, PascalCase files and
+  types, camelCase methods and variables, `arg`-prefixed parameters, `get()` singletons with
+  `install()`. When you fix legacy code that has not moved yet, match the surrounding style
+  (`snake_case` functions and members) instead. There is no repository-wide formatter.
+- Do not move or rename files in an ordinary PR; only an R-series package does that. Once a merged
+  R package has replaced a file, the old file is deleted.
 - Engine access stays behind the selected `IFalloutRuntime` and runs on the game thread.
   Workers get copied snapshots, check the runtime generation before queueing work, honour
   cancellation and never block the game thread.
@@ -68,9 +73,9 @@ are not obvious from its name.
 
 ## Documentation
 
-Find component notes and their source entry points in [docs/README.md](docs/README.md). Update the
-relevant feature note, [docs/HANDOFF.md](docs/HANDOFF.md) and
-[docs/ALPHA-ACCEPTANCE.md](docs/ALPHA-ACCEPTANCE.md); do not start a chronological ledger. State
+Find component notes and their source entry points in [docs/design/README.md](docs/design/README.md). Update the
+relevant feature note, [docs/design/HANDOFF.md](docs/design/HANDOFF.md) and
+[docs/design/ALPHA-ACCEPTANCE.md](docs/design/ALPHA-ACCEPTANCE.md); do not start a chronological ledger. State
 what was checked and what remains unchecked. Use relative links with the exact Git path case.
 
 ## Checks before opening a PR
@@ -97,12 +102,12 @@ ctest --test-dir out/ci-core -R synth-tasks-tests --output-on-failure
 
 For native changes, also build and test the affected lane(s). See
 [README](README.md#build-and-test). Report flat and VR results separately. Never infer in-game
-behavior from builds; use [docs/ALPHA-ACCEPTANCE.md](docs/ALPHA-ACCEPTANCE.md).
+behavior from builds; use [docs/design/ALPHA-ACCEPTANCE.md](docs/design/ALPHA-ACCEPTANCE.md).
 
 ## Licensing
 
 Submit project contributions under the GNU GPL v3.0 (root `LICENSE`). Preserve third-party
 notices: reused Dialectic material keeps its MIT notice in `LICENSES/DIALECTIC-MIT.txt`, and
 every notice in `packaging/licenses/` stays with its lane (see
-[docs/PUBLICATION-CHECKLIST.md](docs/PUBLICATION-CHECKLIST.md)). Do not add third-party code
+[docs/design/PUBLICATION-CHECKLIST.md](docs/design/PUBLICATION-CHECKLIST.md)). Do not add third-party code
 without its license notice and a provenance entry in `provenance/`.

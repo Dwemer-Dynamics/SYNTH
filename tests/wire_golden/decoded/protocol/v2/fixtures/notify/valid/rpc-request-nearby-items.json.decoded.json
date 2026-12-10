@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":3,"method":"world.nearby_items","params":{"radius":1500,"limit":12},"deadline_ms":800}}]

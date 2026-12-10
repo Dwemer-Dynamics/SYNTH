@@ -37,6 +37,12 @@
     "native_turn": {
       "type": "boolean"
     },
+    "delivery_receipts": {
+      "type": "boolean"
+    },
+    "conversation": {
+      "type": "boolean"
+    },
     "actor_stats": {
       "type": "boolean"
     },
@@ -46,10 +52,128 @@
     "location_ancestry": {
       "type": "boolean"
     },
+    "location_catalog": {
+      "type": "boolean"
+    },
+    "runtime_actors": {
+      "type": "boolean"
+    },
+    "location_sync": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "needs_sync",
+        "reason"
+      ],
+      "properties": {
+        "needs_sync": {
+          "type": "boolean"
+        },
+        "reason": {
+          "enum": [
+            "empty",
+            "never_exported",
+            "load_order_changed",
+            null
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "needs_sync": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "reason": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
     "private_narrator": {
       "type": "boolean"
     },
+    "notify_wake": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "port"
+      ],
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        }
+      }
+    },
+    "rpc_game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "token"
+      ],
+      "properties": {
+        "token": {
+          "type": "string",
+          "pattern": "[0-9a-f]{64}"
+        }
+      }
+    },
+    "control_audience": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "intent",
+        "reset_epoch"
+      ],
+      "properties": {
+        "intent": {
+          "enum": [
+            "normal",
+            "everyone"
+          ]
+        },
+        "reset_epoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
     "observed_dialogue": {
+      "type": "boolean"
+    },
+    "trade_confirmation": {
+      "type": "boolean"
+    },
+    "actor_condition": {
+      "type": "boolean"
+    },
+    "narrator_object": {
+      "type": "boolean"
+    },
+    "reading_events": {
+      "type": "boolean"
+    },
+    "player_confirm": {
+      "type": "boolean"
+    },
+    "world_events": {
       "type": "boolean"
     }
   }

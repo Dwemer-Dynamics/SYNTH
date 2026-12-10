@@ -18,7 +18,7 @@ cd SYNTH
 git switch -c feature/my-change
 ```
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/design/HANDOFF.md](docs/design/HANDOFF.md).
 GitHub may preselect the default `synth` branch for a new PR: change its base to `unstable`.
 The repository's PR branch-policy check rejects any other topic base and every reverse,
 skipped or fork promotion.
@@ -27,7 +27,7 @@ skipped or fork promotion.
 
 Open-alpha preparation. Source builds, native unit suites, protocol fixtures and local package
 audits pass for both lanes. **Flat in-game and VR in-headset acceptance have not been performed.**
-See [docs/ALPHA-ACCEPTANCE.md](docs/ALPHA-ACCEPTANCE.md) and [docs/HANDOFF.md](docs/HANDOFF.md).
+See [docs/design/ALPHA-ACCEPTANCE.md](docs/design/ALPHA-ACCEPTANCE.md) and [docs/design/HANDOFF.md](docs/design/HANDOFF.md).
 
 ## Supported runtimes
 
@@ -59,7 +59,8 @@ shipped.
 folder. Git ignores it, and the in-game pages write to it.
 
 - `[Server] BaseUrl=http://127.0.0.1:8087/Synthserver/` is the default. `AllowRemote=false`
-  keeps the client on loopback.
+  keeps the client on loopback. `ConnectionNotice=true` shows one notice when the server stops
+  answering and one when it returns ([docs/design/CONNECTION-NOTICE.md](docs/design/CONNECTION-NOTICE.md)).
 - `[Hotkeys]` takes DirectInput scan codes. All hotkeys are unbound by default.
 - `[Input]`, `[OpenMic]`, `[Audio]`, `[Behavior]`, `[AutoActivate]` and `[Distance]` control
   speech input, playback, pause, combat and NPC selection.
@@ -75,7 +76,7 @@ launcher, set `BaseUrl` to match. Setup is described in the Synthserver README.
 ## Build and test
 
 Windows x64 with Visual Studio 2022 (C++23), Python 3, xmake (flat) and CMake with vcpkg (VR).
-See [docs/FALLOUT4-TOOLCHAIN.md](docs/FALLOUT4-TOOLCHAIN.md).
+See [docs/design/FALLOUT4-TOOLCHAIN.md](docs/design/FALLOUT4-TOOLCHAIN.md).
 
 The flat package and the packaging tests need the compiled original `SYNTHWait` script in
 `out/wait-papyrus/` (`SYNTHWait.pex` and `wait-build-manifest.json`). The native build scripts
@@ -88,7 +89,7 @@ only check the Papyrus source; they do not compile it. Compile it first. This ne
   taken from your own game install. This repository does not include them.
 
 ```powershell
-python scripts/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
+python plugin/build_wait_script.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>
 python scripts/build_papyrus.py --compiler <path-to>/Caprica.exe --imports <path-to-pex-imports>  # optional SYNTHNative bridge
 ./scripts/build-flat.ps1 -Mode releasedbg                       # fetches pinned CommonLibF4, runs native suites
 ./scripts/build-vr.ps1 -Configuration RelWithDebInfo            # needs VCPKG_ROOT; pinned CommonLibF4VR
@@ -120,17 +121,17 @@ Hosted CI builds and tests source only: the portable job runs the checks above, 
 Windows jobs build each DLL and run its native suites. Hosted CI does not package. Release
 packaging is a mandatory local step: run the packaging tests, build both packages and audit
 them on a host with the compiled `out/wait-papyrus/` (see
-[docs/ALPHA-ACCEPTANCE.md](docs/ALPHA-ACCEPTANCE.md)).
+[docs/design/ALPHA-ACCEPTANCE.md](docs/design/ALPHA-ACCEPTANCE.md)).
 
 ## Documents
 
-- [Documentation index](docs/README.md): components, notes, source entry points and tests
-- [Developer handoff](docs/HANDOFF.md) and [alpha acceptance](docs/ALPHA-ACCEPTANCE.md)
-- [Native architecture](docs/ARCHITECTURE.md) and [client/server protocol](docs/PROTOCOL.md)
-- [Fallout 4/F4SE toolchain](docs/FALLOUT4-TOOLCHAIN.md) and [gameplay records](docs/ESP-DEFERRED-SETUP.md)
-- [Feature parity matrix](docs/FEATURE-PARITY-MATRIX.md)
-- Historical: [program plan](docs/PROGRAM-PLAN.md), [VR plan](docs/FALLOUT4-VR-PLAN.md),
-  [reference stack](docs/REFERENCE-STACK-DATAFLOW.md)
+- [Documentation index](docs/design/README.md): components, notes, source entry points and tests
+- [Developer handoff](docs/design/HANDOFF.md) and [alpha acceptance](docs/design/ALPHA-ACCEPTANCE.md)
+- [Native architecture](docs/design/ARCHITECTURE.md) and [client/server protocol](docs/design/PROTOCOL.md)
+- [Fallout 4/F4SE toolchain](docs/design/FALLOUT4-TOOLCHAIN.md) and [gameplay records](docs/design/ESP-DEFERRED-SETUP.md)
+- [Feature parity matrix](docs/design/FEATURE-PARITY-MATRIX.md)
+- Historical: [program plan](docs/design/PROGRAM-PLAN.md), [VR plan](docs/design/FALLOUT4-VR-PLAN.md),
+  [reference stack](docs/design/REFERENCE-STACK-DATAFLOW.md)
 
 ## Contributing and license
 
@@ -143,4 +144,4 @@ Bethesda game content is not covered by this license and is not distributed here
 Reused Dialectic material keeps its MIT notice in `LICENSES/DIALECTIC-MIT.txt`. The flat
 `SYNTH.dll` compiles in GPL-3.0-or-later CommonLibF4 code. Both release packages ship the root
 `LICENSE` with every lane notice. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and
-[docs/PUBLICATION-CHECKLIST.md](docs/PUBLICATION-CHECKLIST.md).
+[docs/design/PUBLICATION-CHECKLIST.md](docs/design/PUBLICATION-CHECKLIST.md).

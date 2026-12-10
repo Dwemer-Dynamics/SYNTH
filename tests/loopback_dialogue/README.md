@@ -40,7 +40,7 @@ initializers, so that warning is disabled. Clang doesn't need the flag.
 
 The harness starts the driver as `loopback_dialogue_driver http://127.0.0.1:PORT`, which runs the
 default `dialogue` scenario (13 requests). An optional second argument selects the scenario:
-`dialogue` (same as omitting it) or `companion` (see below). At each
+`dialogue` (same as omitting it), `companion`, `witness`, `autochat` or `voice` (see below). At each
 `PHASE <name> <json>` line on stdout, the driver waits for `GO` on stdin. Any other reply, or
 stdin closing, aborts the run.
 
@@ -58,6 +58,15 @@ exact target form with the `Fallout4.esm` origin plugin and the run's playthroug
 The driver prints evidence on lines that start with `LOOPBACK `. It prints `DONE` and exits 0
 only if every client-side check passed. Otherwise it prints `FAILED <reason>` and exits 1. A bad
 argument prints usage and exits 2.
+
+## Voice scenario
+
+`voice` runs against a target whose profile has no TTS connector (voice is optional). Phases: `context`
+(the harness registers the NPC with no TTS connector and scripts the provider's answer) and `receipt`
+(the harness checks that the line was stored, that exactly one `presented` utterance and one heard history row
+exist, and that the receipt ran once). The driver checks that the reply line has no speech block, that a cancelled
+caption sends no receipt and that a fully shown caption sends one `text_presented` receipt the server accepts as
+`presented`. It uses the shared `speech_receipt_hook`; the Windows caption timer is not compiled here.
 
 ## Companion scenario (opt-in)
 
@@ -85,7 +94,7 @@ Limits of the companion scenario:
 - Nothing is executed in a game. The actor state and the scene that `prepare_wait_action` validates
   are synthetic. The executor outcome is simulated and is reported honestly as `unavailable`, with
   a `SIMULATED` detail. `verified_wait_result` is not exercised, and no physical Wait is claimed.
-  Flat and VR in-game evidence remain open in `docs/ALPHA-ACCEPTANCE.md`.
+  Flat and VR in-game evidence remain open in `docs/design/ALPHA-ACCEPTANCE.md`.
 - `ActionExecution`, `ActivationTriggers`, `DialogueRequests` and `ContextPublication` need Windows
   headers, so the driver calls the engine-free `SynthClient` APIs in their order instead. It
   doesn't route lines, apply hold suspension, or prove the game-thread dispatch.
@@ -99,3 +108,39 @@ Limits of the companion scenario:
   load, a new game or the main menu, and it doesn't cover a cancellation that arrives while a
   request is in flight. The native fake-server suite covers the in-flight case.
 - VR is not covered. Wait capabilities are flat-only.
+
+## Auto Chat scenario (opt-in)
+
+`loopback_dialogue_driver http://127.0.0.1:PORT autochat` runs one flat session,
+`loopback-autochat`, with the dialogue capabilities plus `control.menu`,
+`dialogue.turn_cancel` and `dialogue.listener_identity`. Every root is sent with the `AUTOCHAT`
+control selection and no `/talk` intent. Most are typed `input_text`. Two are voice roots sent as
+`DialogueRequests::submit_voice` sends them: `upload_media` of a tiny WAV under its sha256
+reference, then a context and `send_audio`. The driver never knows the server's transcript. The
+phases, in order:
+
+| Phase | Driver work before it |
+| --- | --- |
+| `autochat_context` | Init and context 1 for the Settler target. |
+| `autochat_typed` | One root whose reply must hold exactly one player line (the 4096-byte generated line, addressed to the target) before the target's reply, and no raw intent. Its context ACK becomes the older anchor. The driver then resends the exact request bytes once. |
+| `autochat_grunt` | One root whose generated line is `Hmm!`. |
+| `autochat_voice` | One voice root whose generated line is `The generator hums again LGV250.`. The evidence records the player line's `speech` status, utterance id and media identity, which it doesn't fetch or play. |
+| `autochat_sibling` | A checkpoint context (the newer anchor), then one root for a same-named Settler with another reference. |
+| `autochat_failed` | A refused voice root, then four typed roots with refused rewrites. Each must return `provider_failed` and no dialogue. The provider failure is resent once. |
+| `autochat_rewrite_held` / `_cancelled` | One root sent on a worker thread while the harness holds the rewrite. The driver resends the in-flight bytes, which must get `409 request_pending`. It cancels the turn token, takes `SynthClient`'s interrupted-turn anchor and sends `cancel`, which must be `cancel_accepted`. The worker's request must end `cancelled`. |
+| `autochat_npc_held` / `_cancelled` | The same, with the NPC call held instead, and no resend. |
+| `autochat_older_talk`, `autochat_newer_talk` | Replacement sessions restored from the older and newer co-saves each make one `/talk`. |
+
+Limits of the Auto Chat scenario:
+
+- `PlayerDialogue` (the departure watch, its stale-observation and replacement fencing, and the
+  control lane) needs Windows headers. The driver runs only the `SynthClient` sequence that
+  `cancel_interrupted_turn` performs after the decision. The decision is covered by
+  `tests/fake_server`.
+- A rechat continuation is not covered. The server README explains why. The voice roots stand in
+  for the microphone with fixed WAV bytes. No recording, playback or game audio is involved.
+- The resends are duplicate-delivery probes. Production never retries a request.
+
+## Conversation scenario
+
+`loopback_dialogue_driver URL conversation` drives `dialogue.conversation` on both dialogue lanes against a fixture companion (Piper, SYNTHETIC captured state): three turns (ordinary, `/talk`, ordinary) in one conversation whose id every response echoes; a heard, an interrupted and a skipped line reported through the shipped caption hooks and receipt exchange; the next prompt on each lane; a cell change that starts a new conversation (the driver calls `observe_cell` as `ContextPublication` does); a scoped cancel of a request held at the provider; and a client without the capability. The hotkey and `PluginSession::cancel_conversation` need Windows headers and are covered only by the flat build.

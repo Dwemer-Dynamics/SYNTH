@@ -303,6 +303,16 @@ public:
         if (active_->awaiting_pose) active_->wait_sample = now;
     }
 
+    // Open mic barge-in duck: scales every line's volume (0 to 1, 1 = unchanged). A plain line changes at
+    // once; a spatial line on its next mix update.
+    void set_duck(float factor) noexcept {
+        std::scoped_lock lock{mutex_};
+        factor = std::clamp(factor, 0.0F, 1.0F);
+        if (terminal_ || factor == duck_) return;
+        duck_ = factor;
+        if (active_ && !active_->clip.spatial) (void)active_->voice->SetVolume(std::clamp(active_->clip.volume, 0.0F, 2.0F) * duck_);
+    }
+
     [[nodiscard]] bool paused() const noexcept {
         std::scoped_lock lock{mutex_};
         return paused_;
@@ -387,7 +397,7 @@ public:
             const auto matrix = point_source_matrix(active_->signal.channels, destination_channels_,
                                                     destination_channel_mask_, next.pan);
             if (!matrix || FAILED(active_->voice->SetOutputMatrix(mastering_, active_->signal.channels,
-                    destination_channels_, matrix->data())) || FAILED(active_->voice->SetVolume(next.volume))) {
+                    destination_channels_, matrix->data())) || FAILED(active_->voice->SetVolume(next.volume * duck_))) {
                 (void)active_->voice->Stop();
                 active_->running = false;
                 active_->mix_failed = true; // pump retires ownership and enqueues truthful text fallback.
@@ -679,7 +689,7 @@ private:
         const auto destroy_voice = [](IXAudio2SourceVoice* owned) { if (owned) owned->DestroyVoice(); };
         std::unique_ptr<IXAudio2SourceVoice, decltype(destroy_voice)> voice_guard{voice, destroy_voice};
         // Spatial speech is submitted without Start until the host supplies current fenced poses.
-        const auto volume = clip.spatial ? 0.0F : std::clamp(clip.volume, 0.0F, 2.0F);
+        const auto volume = clip.spatial ? 0.0F : std::clamp(clip.volume, 0.0F, 2.0F) * duck_;
         const auto volume_result = voice->SetVolume(volume);
         if (clip.spatial && FAILED(volume_result))
             throw std::runtime_error{"spatial speech volume initialization failed"};
@@ -775,6 +785,7 @@ private:
     EngineState engine_state_{EngineState::idle};
     bool engine_failure_reported_{};
     bool paused_{};
+    float duck_{1.0F};
     bool terminal_{};
     SpeechLease speech_lease_; // Game-thread only; never observed by speech/engine workers.
     bool ownership_retired_{}; // Game-thread retirement is idempotent, including discard replays.

@@ -6,6 +6,7 @@
 #include "runtime/pickup_progress.hpp"
 #include "runtime/wait_recovery.hpp"
 #include "wait_verification_cases.hpp"
+#include "order_action_cases.hpp"
 #include "client/action_inventory.hpp"
 #include "actions/gift_menu.hpp"
 #include "client/wait_action.hpp"
@@ -15,6 +16,8 @@
 #include "social_visit_cases.hpp"
 #include "social_task_cases.hpp"
 #include "social_delivery_cases.hpp"
+#include "trade_cases.hpp"
+#include "confirm_cases.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -83,8 +86,11 @@ int main() {
         }
         checks += synth::tests::social_visit_contract_checks();
         checks += synth::tests::wait_verification_checks();
+        checks += synth::tests::order_action_checks();
         checks += synth::tests::social_task_contract_checks();
         checks += synth::tests::social_delivery_contract_checks();
+        checks += synth::tests::trade_contract_checks();
+        checks += synth::tests::player_confirm_checks();
         {
             using namespace synth;
             using Kind=runtime::ConversationApproachKind;

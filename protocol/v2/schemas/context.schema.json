@@ -234,6 +234,12 @@
     "quest_events": {
       "$ref": "quest-events.schema.json"
     },
+    "reading_event": {
+      "$ref": "reading-event.schema.json"
+    },
+    "world_events": {
+      "$ref": "world-events.schema.json"
+    },
     "active_quests_observation": {
       "type": "string",
       "enum": [
@@ -282,14 +288,14 @@
       "$ref": "../../v1/schemas/identity.schema.json"
     },
     "target": {
-      "$ref": "../../v1/schemas/identity.schema.json"
+      "$ref": "actor-ref.schema.json"
     },
     "audience": {
       "type": "array",
       "maxItems": 16,
       "uniqueItems": true,
       "items": {
-        "$ref": "../../v1/schemas/identity.schema.json"
+        "$ref": "actor-ref.schema.json"
       }
     },
     "actor_states": {

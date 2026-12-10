@@ -18,13 +18,18 @@
 #include "adapters/flat_pickup_inspection.hpp" // Read-only preparation; not a pickup capability.
 #include "adapters/flat_actor_event_capture.hpp"
 #include "adapters/flat_vanilla_dialogue.hpp"
+#include "adapters/flat_reading_events.hpp"
+#include "adapters/flat_world_events.hpp"
+#include "adapters/flat_location_catalog.hpp"
 #include "adapters/commonlib_actions.hpp"
 #include "adapters/commonlib_capture.hpp"
+#include "adapters/commonlib_runtime_actors.hpp"
 #include "adapters/commonlib_external_requests.hpp"
 #include "adapters/commonlib_papyrus_api.hpp"
 #include "adapters/commonlib_save_context.hpp"
 #include "adapters/flat_social_visit.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
+#include "client/connection_notice.hpp"
 #include "client/plugin_session_host.hpp"
 #include "core/player_inventory_refresh.hpp"
 #include "input/press_gesture.hpp"
@@ -35,6 +40,7 @@
 #include "adapters/flat_menu_pause.hpp"
 #include "adapters/flat_readable_notes.hpp"
 #include "adapters/native_fault_recorder.hpp"
+#include "fallout/flat/FlatLookAt.h"
 #include "ui/menu_framework_ui.hpp"
 #include "ui/settings_store.hpp"
 
@@ -59,6 +65,10 @@ std::unique_ptr<synth::adapters::FlatFalloutRuntime> runtime;
 std::unique_ptr<synth::runtime::GameThreadDispatcher> dispatcher;
 std::unique_ptr<synth::client::PluginSession> session;
 std::unique_ptr<synth::client::PluginSessionHost> session_host;
+// Server up/down notices; independent of the session so an outage is reported while no session exists.
+synth::client::ConnectionWatch connection_watch{[](const synth::config::ServerConfig& server) {
+    return std::make_unique<synth::client::WinHttpTransport>(server.base_url, server.connect_timeout_ms);
+}};
 std::unique_ptr<synth::client::ActorEventSceneBinder> actor_event_binder;
 std::uint64_t actor_event_epoch{};
 std::uint64_t actor_event_binding_losses{};
@@ -66,12 +76,17 @@ std::uint64_t actor_event_binding_losses{};
 synth::core::DialogueResidencyTracker vanilla_dialogue_tracker;
 const void* vanilla_dialogue_session{};
 std::uint64_t vanilla_dialogue_generation{}, vanilla_dialogue_epoch{}, vanilla_dialogue_losses{};
+// Game-pump-owned: what the player read recently (repeat reads are not new news) and what could not be kept.
+synth::core::ReadingRecents reading_recents;
+std::uint64_t reading_losses{};
 synth::core::PlayerInventoryRefresh player_inventory_refresh;
 std::uint64_t inventory_change_revision{};
 std::uint64_t pending_session_request{};
 bool runtime_disabled{};
 std::array<bool, 256> hotkey_down{};
 bool voice_capture_down{};
+// Set by the F4SE message callback when a save finished writing; the game-thread pump sends the signal.
+std::atomic_bool save_created_pending{};
 bool player_was_in_combat{};
 auto next_context_publish = synth::core::SnapshotClock::time_point{};
 auto next_profile_refresh = synth::core::SnapshotClock::time_point{};
@@ -100,6 +115,7 @@ void cancel_control_wait() {
     pending_control_wait.reset();
 }
 std::uint64_t control_status_revision{};
+std::string control_locations_status;
 bool trace_first_background_cycle{};
 synth::input::PressGesture pip_vision_gesture;
 synth::presentation::CommonlibFaceAnimation face_animation;
@@ -247,6 +263,7 @@ void bind_runtime_to_game_thread() {
     runtime->set_player_inventory_pump(synth::adapters::commonlib::selected_player_inventory);
     runtime->set_capture_epoch_reader([] { return synth::adapters::FlatPickedReference::stamp(); });
     runtime->set_requested_actor_pump(synth::adapters::commonlib::requested_actor_snapshot);
+    runtime->set_conversation_actor_pump(synth::adapters::commonlib::conversation_actor_presence);
     runtime->set_facing_pump(synth::adapters::commonlib::face_speech_listener);
     runtime->set_conversation_hold_pump(synth::adapters::commonlib::FlatConversationApproach::update,
         synth::adapters::commonlib::FlatConversationApproach::actions_ready);
@@ -258,6 +275,8 @@ void bind_runtime_to_game_thread() {
     runtime->set_speech_spatial_pump(synth::adapters::commonlib::speech_spatial_snapshot);
     runtime->set_radio_probe_pumps(synth::adapters::commonlib::FlatRadioProbe::capture,
                                   synth::adapters::commonlib::FlatRadioProbe::execute);
+    runtime->set_location_catalog_pumps(synth::adapters::commonlib::FlatLocationCatalog::list,
+                                        synth::adapters::commonlib::FlatLocationCatalog::read);
     dispatcher = std::make_unique<synth::runtime::GameThreadDispatcher>(*runtime, 256);
     REX::INFO("SYNTH runtime: bound adapter to Fallout main thread");
 }
@@ -310,6 +329,26 @@ void rearm_initialize_control() {
     settings_revision_initialized = true;
 }
 
+// Same re-arm as the initialization control, for the settings-page microphone calibration button.
+void rearm_calibrate_control() {
+    if (!synth::ui::write_setting("OpenMic", "Calibrate", "false")) {
+        present_notification("SYNTH could not reset the microphone calibration control");
+        return;
+    }
+    settings_revision = synth::config::inspect_file_revision(synth::ui::settings_override_path());
+    settings_revision_initialized = true;
+}
+
+// Saves a finished microphone calibration as [OpenMic] Sensitivity; the settings reload applies it.
+void save_calibrated_sensitivity() {
+    const auto sensitivity = session ? session->take_calibrated_sensitivity() : std::nullopt;
+    if (!sensitivity) return;
+    if (!synth::ui::write_setting("OpenMic", "Sensitivity", std::to_string(*sensitivity))) {
+        REX::WARN("SYNTH microphone calibration: could not save sensitivity {}", *sensitivity);
+        present_notification("SYNTH could not save the calibrated microphone sensitivity");
+    }
+}
+
 // Hands the settings pages an immutable copy of the authoritative configuration.
 // The render thread never touches the live session.
 void publish_ui_configuration() {
@@ -342,6 +381,7 @@ void retire_session(bool discard_speech = false) noexcept {
     control_target.reset();
     deferred_control_action.reset();
     control_status_revision = 0;
+    control_locations_status.clear();
     synth::adapters::FlatMenuPause::sync(false);
     synth::adapters::FlatInventoryChanges::invalidate();
     inventory_change_revision = 0;
@@ -382,6 +422,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     control_target.reset();
     deferred_control_action.reset();
     control_status_revision = 0;
+    control_locations_status.clear();
     synth::adapters::FlatQuestEvents::invalidate();
     synth::adapters::FlatPickedReference::invalidate();
     synth::integration::external_requests.set_available(false);
@@ -406,7 +447,9 @@ void queue_session_initialization(
     }
     pending_session_request = session_host->request_initialize(snapshot, *dispatcher, lifetime,
         synth::adapters::FlatRestEvents::available(), synth::adapters::FlatQuestEvents::available(),
-        synth::adapters::FlatActorEvents::available(), synth::adapters::FlatVanillaDialogue::supported());
+        synth::adapters::FlatActorEvents::available(), synth::adapters::FlatVanillaDialogue::supported(),
+        synth::adapters::FlatReadingEvents::available(), runtime && runtime->location_catalog_available(),
+        synth::adapters::FlatWorldEvents::available());
     if (pending_session_request != 0) {
         REX::INFO("SYNTH runtime: session initialization queued off the game thread");
     }
@@ -442,6 +485,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     if (local_configuration) {
         auto effective = session->configuration();
         effective.hotkeys = local_configuration->hotkeys;
+        effective.server.connection_notice = local_configuration->server.connection_notice;
         configuration_reconnect_pending = effective != *local_configuration;
     }
     player_inventory_refresh.reset(runtime->generation().value(), now);
@@ -456,6 +500,10 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     if (session->configuration().tools.initialize_requested) {
         rearm_initialize_control();
         present_notification("SYNTH initialization requested");
+    }
+    if (session->configuration().audio.calibrate_requested) {
+        rearm_calibrate_control();
+        session->request_microphone_calibration(now);
     }
     publish_ui_configuration();
     (void)session->request_control();
@@ -480,6 +528,7 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             auto session_settings = session->configuration();
             // Hotkeys are game-thread-owned; active workers retain their immutable session config.
             session_settings.hotkeys = local_configuration->hotkeys;
+            session_settings.server.connection_notice = local_configuration->server.connection_notice;
             configuration_reconnect_pending = session_settings != *local_configuration;
         }
         publish_ui_configuration();
@@ -535,6 +584,29 @@ void finish_pump_trace() noexcept {
               "phase markers disabled",
               pump_trace_phases);
     pump_trace = PumpTrace::done;
+}
+
+// Flat P49 speech exchange, once per frame: the vanilla voice hold and exchange-long head tracking, both
+// driven by the copied facing pair of the line playing now. Nothing here waits or reaches a worker.
+void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFacingRequest>& facing,
+                          const synth::config::Config& configuration, bool paused,
+                          synth::core::SnapshotClock::time_point now) {
+    synth::adapters::FlatSpeechExclusion::configure_hold(configuration.audio.vanilla_voice_restore_seconds,
+                                                         configuration.audio.mute_listener_voice);
+    synth::adapters::FlatSpeechExclusion::pump_holds(now);
+    auto& tracking = synth::HeadTracking::get();
+    tracking.configure(configuration.audio.head_tracking,
+                       std::chrono::seconds{configuration.audio.head_tracking_release_seconds});
+    std::optional<synth::HeadTracking::Exchange> exchange;
+    if (facing && !paused && !facing->cancellation.is_cancelled() && facing->generation == runtime->generation().value()) {
+        exchange = synth::HeadTracking::Exchange{
+            {facing->speaker.form_id, facing->speaker.origin_plugin, facing->speaker.playthrough_id},
+            {facing->listener.form_id, facing->listener.origin_plugin, facing->listener.playthrough_id}};
+    }
+    for (const auto& command : tracking.update(now, exchange)) {
+        if (!synth::FlatLookAt::apply(command) && command.kind == synth::HeadTracking::Command::Kind::LOOK_AT)
+            REX::INFO("SYNTH head tracking: look-at not queued for {:08X}", command.actor.formId);
+    }
 }
 
 void pump_runtime_impl() {
@@ -600,6 +672,8 @@ void pump_runtime_impl() {
     reload_settings_if_changed(now);
     trace_pump_phase("session adoption");
     adopt_session_result(now);
+    if (local_configuration) connection_watch.pump(local_configuration->server, now, present_notification);
+    else if (session) connection_watch.pump(session->configuration().server, now, present_notification);
     if (session && session->initialization_failed()) {
         session->drain_notifications(present_notification);
         invalidate_sessions();
@@ -620,6 +694,7 @@ void pump_runtime_impl() {
         }
         session->set_composing(synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
         session->set_runtime_paused(runtime_paused);
+        session->observe_game_frame(menu_mode);
         if (runtime_paused && profile_timer_paused_at.time_since_epoch().count() == 0) {
             profile_timer_paused_at = now;
         } else if (!runtime_paused && profile_timer_paused_at.time_since_epoch().count() != 0) {
@@ -643,6 +718,27 @@ void pump_runtime_impl() {
             session->submit_presentation_capture(caption,snapshot);
         }
         session->pump(runtime->generation().value(), *runtime);
+        // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
+        synth::adapters::commonlib::pump_runtime_actors();
+        try {
+            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty())
+                session->pump_runtime_actors(std::move(playthrough));
+        } catch (...) {}
+        // The location catalog export: starts on the Control menu, the init verdict or the server's hint; one batch per answer.
+        if (runtime->location_catalog_available()) {
+            // playthrough_id() throws until the save identity resolves; until then there is no playthrough to export for.
+            std::string playthrough;
+            try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
+            session->pump_location_catalog(*runtime, playthrough);
+        }
+        if (const auto locations = session->location_export_status(); locations != control_locations_status) {
+            control_locations_status = locations;
+            synth::ui::ControlMenu::publish_locations(locations, session->location_export_running());
+        }
+        if (save_created_pending.exchange(false, std::memory_order_acq_rel)) {
+            auto playthrough = synth::adapters::commonlib::playthrough_id();
+            if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
+        }
         if (session->social_task_capture_due(now)) {
             const auto* owner=session.get();
             const auto generation=runtime->generation();
@@ -657,6 +753,13 @@ void pump_runtime_impl() {
             auto snapshot=runtime->capture_actor_snapshot(now,target->form_id);
             if (session.get()!=owner || runtime->generation()!=generation) return;
             session->submit_rechat_capture(std::move(snapshot),*target);
+        }
+        if (const auto probe=session->autochat_departure_probe(now)) {
+            const auto* owner=session.get();
+            const auto generation=runtime->generation();
+            const auto observed=runtime->observe_conversation_actor(now,probe->actor);
+            if (session.get()!=owner || runtime->generation()!=generation) return;
+            session->submit_autochat_departure(*probe,observed);
         }
         if (!menu_mode && !runtime_paused) {
             if (const auto observer=session->enemy_awareness_capture_target(now,player_in_combat)) {
@@ -684,8 +787,10 @@ void pump_runtime_impl() {
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,
                             now, *runtime);
+        pump_speech_exchange(facing_request, configuration, menu_mode || runtime_paused, now);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {
+            for (const auto& command : synth::HeadTracking::get().releaseAll()) (void)synth::FlatLookAt::apply(command);
             retire_session();
             publish_ui_configuration();
             if (runtime) face_animation.reset(*runtime);
@@ -845,6 +950,54 @@ void pump_runtime_impl() {
             }
         }
         session->pump_observed_dialogue();
+        if (!session->reading_events_ready()) {
+            synth::adapters::FlatReadingEvents::reset();reading_recents.clear();
+        } else {
+            // Reading happens inside menus that pause the world, so it is sampled on every pump like first-observed dialogue.
+            if (session->reading_event_capture_ready()) {
+                if (auto reading=synth::adapters::FlatReadingEvents::poll(now)) {
+                    const auto owner_session=session.get();const auto generation=runtime->generation();
+                    auto scene=runtime->capture_snapshot(now,synth::runtime::RuntimeCapturePurpose::actor_events);
+                    // Capture can re-enter lifecycle callbacks; a superseded owner keeps nothing.
+                    if (session.get()!=owner_session || runtime->generation()!=generation) return;
+                    const bool fresh=scene && scene->generation()==generation &&
+                        scene->player().playthrough_id()==synth::adapters::commonlib::playthrough_id() &&
+                        reading_recents.fresh(reading->kind,reading->form_id,reading->title,now);
+                    if (fresh) {
+                        reading->serial=session->next_reading_serial();
+                        const auto kind=reading->kind;const auto form=reading->form_id;const auto title=reading->title;
+                        const bool accepted=session->observe_reading(scene,std::move(*reading));
+                        // Only an accepted reading suppresses a re-read; a dropped one stays readable.
+                        if (accepted) reading_recents.remember(kind,form,title,now);
+                        else ++reading_losses;
+                        REX::INFO("SYNTH reading: {} observation admitted {} losses {}",synth::core::reading_kind_name(kind),accepted,reading_losses);
+                    }
+                }
+            }
+            session->pump_reading_events();
+        }
+        if (!session->world_events_ready()) {
+            synth::adapters::FlatWorldEvents::reset();
+        } else {
+            const bool crimes=session->configuration().behavior.crime_events;
+            if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
+            // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
+            auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes);
+            if (!polled.events.empty() && session->world_event_capture_ready()) {
+                const auto owner_session=session.get();const auto generation=runtime->generation();
+                auto scene=runtime->capture_snapshot(now,synth::runtime::RuntimeCapturePurpose::actor_events);
+                // Capture can re-enter lifecycle callbacks; a superseded owner keeps nothing.
+                if (session.get()!=owner_session || runtime->generation()!=generation) return;
+                if (scene && scene->generation()==generation &&
+                    scene->player().playthrough_id()==synth::adapters::commonlib::playthrough_id()) {
+                    for (auto& event:polled.events) event.serial=session->next_world_event_serial();
+                    const auto count=polled.events.size();
+                    const bool accepted=session->observe_world_events(scene,std::move(polled.events));
+                    REX::INFO("SYNTH world events: {} observed, admitted {}, dropped {}",count,accepted,session->dropped_world_events());
+                }
+            }
+            session->pump_world_events();
+        }
         if (!menu_mode && session->player_event_sample_due(now)) {
             trace_pump_phase("player event sample");
             const auto* owner_session = session.get();
@@ -884,13 +1037,21 @@ void pump_runtime_impl() {
         const auto& model_names = synth::ui::llm_models;
         const std::string model{model_names[std::clamp<std::uint64_t>(
             controls.selection.model_slot, 1, model_names.size()) - 1].value};
+        const std::string audience{controls.everyone ? "everyone" : "normal"};
         if (controls.revision != control_status_revision && !controls.pending) {
-            synth::ui::ControlMenu::publish_status(controls.selection.mode, model, controls.status);
+            synth::ui::ControlMenu::publish_status(controls.selection.mode, model, controls.status, audience);
             control_status_revision = controls.revision;
         }
         if (const auto request = synth::ui::ControlMenu::take_request()) {
             if (request->generation != runtime->generation().value()) {
                 synth::ui::ControlMenu::invalidate();
+            } else if (request->action == synth::ui::ControlAction::audience) {
+                // Refuse an old server or an incompatible mode visibly; nothing falls back to Normal silently. The
+                // session records an old server's refused Everyone so new input stays refused until Normal is chosen.
+                const auto refusal = session->audience_refusal(request->value);
+                if (!session->request_control("audience", request->value))
+                    synth::ui::ControlMenu::publish_status(controls.selection.mode, model,
+                        refusal.value_or("Server settings are busy or unavailable; try again"), audience);
             } else if (request->action == synth::ui::ControlAction::chat_mode || request->action == synth::ui::ControlAction::model_slot) {
                 const bool mode_change = request->action == synth::ui::ControlAction::chat_mode;
                 std::string value = request->value;
@@ -900,6 +1061,8 @@ void pump_runtime_impl() {
                 }
                 if (value.empty() || !session->request_control(mode_change ? "mode" : "model_slot", value))
                     synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server settings are busy or unavailable; try again");
+            } else if (request->action == synth::ui::ControlAction::send_locations) {
+                synth::ui::ControlMenu::publish_status(controls.selection.mode, model, session->request_location_export(*runtime), audience);
             } else if (request->action == synth::ui::ControlAction::open_dashboard) {
                 session->open_control_panel();
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server dashboard opened in your browser");
@@ -1026,12 +1189,19 @@ void pump_runtime_impl() {
                 if (submission->target) {
                     const auto& target=*submission->target;
                     const auto valid=!target.session.is_cancelled() && target.session.generation()==runtime->generation();
-                    const auto snapshot = valid ? runtime->capture_actor_snapshot(now,target.form_id) : nullptr;
+                    // Everyone chooses its anchor from the scene at Send, not from the draft's actor; refusals are
+                    // explained by the session.
+                    const auto everyone = target.manual_chat && (controls.everyone || controls.pending_audience == "everyone");
+                    synth::client::PluginSession::Snapshot snapshot;
+                    if (valid && everyone) snapshot = runtime->capture_snapshot(now);
+                    else if (valid) snapshot = runtime->capture_actor_snapshot(now,target.form_id);
                     if (session.get() != owner || runtime->generation() != generation) return;
                     if (!valid || !(target.manual_chat
                         ? session->submit_text(snapshot, std::move(submission->text), &target)
-                        : session->submit_prompt(snapshot, target, std::move(submission->text))))
-                        present_notification("SYNTH targeted prompt is no longer valid; no message was sent");
+                        : session->submit_prompt(snapshot, target, std::move(submission->text)))) {
+                        if (!valid || !everyone || !snapshot)
+                            present_notification("SYNTH targeted prompt is no longer valid; no message was sent");
+                    }
                 } else {
                     auto snapshot = runtime->capture_snapshot(now);
                     if (session.get() != owner || runtime->generation() != generation) return;
@@ -1099,7 +1269,10 @@ void pump_runtime_impl() {
                 if (event == MicrophoneEvent::speech_started) session->bind_voice_target(snapshot);
                 else (void)session->end_voice_capture(std::move(snapshot));
             }
+        } else {
+            session->set_open_mic_duck(false);
         }
+        save_calibrated_sensitivity();
         if (hotkey_pressed(hotkeys.open_mic_mute)) {
             session->toggle_open_mic_mute();
         }
@@ -1152,10 +1325,12 @@ void pump_runtime_impl() {
             if (session.get() != owner || runtime->generation() != generation) return;
             control_target = session->prepare_control_target(snapshot);
             if (synth::ui::ControlMenu::request_open(generation.value(),
-                    control_target ? control_target->display_name : "", controls.selection.mode, model)) {
+                    control_target ? control_target->display_name : "", controls.selection.mode, model, audience)) {
                 (void)session->request_control();
             } else present_notification("SYNTH control menu unavailable; check F4SE Menu Framework");
         }
+        // Explicit player cancel of the live conversation. Unlike Halt it leaves the session running.
+        if (session && hotkey_pressed(hotkeys.cancel_conversation)) session->cancel_conversation();
         if (session && hotkey_pressed(hotkeys.hard_halt)) {
             cancel_control_wait();
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
@@ -1215,6 +1390,8 @@ void pump_runtime_impl() {
             if (trace_background) {
                 REX::INFO("SYNTH runtime: first background shallow capture returned");
             }
+            // First entry into a named location: its catalog record is queued before this snapshot's context.
+            session->note_location_entry(*runtime, snapshot);
             session->observe_companion_encounter(snapshot);
             const auto player_history = periodic && !manual && session->publish_player_event(snapshot);
             const auto combat_bark = periodic && !manual && !player_history &&
@@ -1280,6 +1457,7 @@ void apply_lifecycle(LifecycleAction action) {
     switch (action) {
     case LifecycleAction::ready:
         runtime_ready_after = synth::core::SnapshotClock::now() + std::chrono::seconds{2};
+        connection_watch.game_loaded(synth::core::SnapshotClock::now());
         break;
     case LifecycleAction::invalidate:
         invalidate_sessions(true);
@@ -1297,9 +1475,11 @@ void apply_lifecycle(LifecycleAction action) {
         pip_vision_gesture.reset();
         profile_timer_paused_at = {};
         runtime_ready_after = synth::core::SnapshotClock::now() + std::chrono::seconds{2};
+        connection_watch.game_loaded(synth::core::SnapshotClock::now());
         (void)runtime->invalidate();
         break;
     case LifecycleAction::stop:
+        connection_watch.stop();
         EngineMainUpdatePump::request_stop();
         if (dispatcher != nullptr) {
             dispatcher->stop_accepting(true);
@@ -1375,6 +1555,16 @@ void on_save_write_failed() noexcept {
     } catch (...) {}
 }
 
+// Logs the connected recording devices once at load, so [OpenMic] MicrophoneDevice can be set by hand
+// (VR has no in-game picker). The IDs name audio hardware, not the player.
+void log_microphone_devices() noexcept {
+    try {
+        for (const auto& device : synth::input::NativeMicrophone::devices())
+            REX::INFO("SYNTH microphone device: name=\"{}\" id={}{}", device.name, device.id,
+                device.is_default ? " (Windows default)" : "");
+    } catch (...) {}
+}
+
 void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     if (message == nullptr) {
         return;
@@ -1387,12 +1577,16 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         (void)synth::adapters::FlatQuestEvents::install();
         (void)synth::adapters::FlatActorEvents::install();
         (void)synth::adapters::FlatInventoryChanges::install();
+        (void)synth::adapters::FlatReadingEvents::install();
+        (void)synth::adapters::FlatWorldEvents::install();
         // F4SE maps every plugin before dispatching this, so the optional
         // F4SE Menu Framework module resolves regardless of plugins.txt order.
         // Registration is a no-op when the framework is not installed.
         synth::ui::MenuFramework::register_surface();
+        log_microphone_devices();
         return;
     case F4SE::MessagingInterface::kPreLoadGame:
+        synth::HeadTracking::get().forgetAll();
         synth::adapters::commonlib::save_context_store.begin_load();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
@@ -1412,7 +1606,12 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         action = lifecycle.handle(synth::adapters::LifecycleEvent::post_load_game);
         break;
     }
+    case F4SE::MessagingInterface::kPostSaveGame:
+        // F4SE reports the finished write of a save; the pump sends the one best-effort signal.
+        save_created_pending.store(true, std::memory_order_release);
+        return;
     case F4SE::MessagingInterface::kNewGame: {
+        synth::HeadTracking::get().forgetAll();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {
             identity = synth::adapters::commonlib::save_context_store.start_new_game(

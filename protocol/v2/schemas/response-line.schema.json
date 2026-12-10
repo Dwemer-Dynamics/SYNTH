@@ -86,10 +86,16 @@
         "native_turn": {
           "type": "boolean"
         },
+        "receipt_required": {
+          "const": true
+        },
         "companion_combat_comments": {
           "type": "boolean"
         },
         "private_narrator": {
+          "type": "boolean"
+        },
+        "narrator_object": {
           "type": "boolean"
         }
       },
@@ -168,6 +174,56 @@
                 ],
                 "properties": {
                   "name": {
+                    "enum": [
+                      "follow_player",
+                      "stop_following",
+                      "take_a_seat"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "order-action.schema.json"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
                     "const": "attack"
                   }
                 }
@@ -188,6 +244,52 @@
             "properties": {
               "action": {
                 "$ref": "attack-action.schema.json"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "barter"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "barter-action.schema.json"
               }
             }
           }
@@ -219,6 +321,59 @@
             "properties": {
               "task": {
                 "$ref": "social-task.schema.json"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "$comment": "player-confirm-action",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "enum": [
+                      "director_command",
+                      "spawn_caps",
+                      "spawn_item",
+                      "teleport_actor",
+                      "kill_target"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "context_sequence": {
+            "minimum": 1
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "confirm-action.schema.json"
               }
             }
           }

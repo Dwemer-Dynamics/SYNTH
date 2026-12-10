@@ -113,6 +113,17 @@ class BuildDefinitionTests(unittest.TestCase):
             cmake,
         )
 
+    def test_wire_golden_gate_is_registered_and_gated_in_ci(self) -> None:
+        cmake = read("CMakeLists.txt")
+        self.assertIn("list(APPEND _synth_test_suites wire-golden)", cmake)
+        self.assertIn('_synth_test_suite STREQUAL "wire-golden"', cmake)
+        self.assertIn('name = "wire-golden"', read("xmake.lua"))
+        contracts = read(".github/workflows/contracts.yml")
+        self.assertIn("-R '^synth-wire-golden-tests$'", contracts)
+        attributes = read(".gitattributes")
+        self.assertIn("/tests/wire_golden/golden/** -text", attributes)
+        self.assertIn("/tests/wire_golden/decoded/** -text", attributes)
+
     def test_cmake_links_threads_only_to_threaded_suites(self) -> None:
         cmake = read("CMakeLists.txt")
         self.assertIn("find_package(Threads REQUIRED)", cmake)
@@ -619,9 +630,40 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("synth::ui::Chatbox::request_open()", entry)
         self.assertNotIn("session->submit_text(runtime->capture_snapshot(now)", entry)
 
+    def test_autochat_session_admission_and_flow_idle(self) -> None:
+        session = read("src/client/plugin_session.hpp")
+        # External Ask and submit_prompt reach Auto Chat only through queue_text_for_actor without retained controls.
+        external = session[session.index("bool submit_external(") : session.index("bool submit_prompt(")]
+        self.assertIn("return queue_text_for_actor(std::move(snapshot),std::string{request.text},target);", external)
+        prompt = session[session.index("bool submit_prompt(") : session.index("private:", session.index("bool submit_prompt("))]
+        self.assertIn("return queue_text_for_actor(std::move(snapshot),std::move(text),actor);", prompt)
+        queue = session[session.index("bool queue_text_for_actor(") : session.index("public:", session.index("bool queue_text_for_actor("))]
+        refusal = queue.index('if (!retained_controls && controls.mode == "AUTOCHAT") {')
+        # Refused visibly before enrichment, request submission or turn replacement; never rerouted to Standard.
+        self.assertLess(refusal, queue.index("enrich_selected_actor("))
+        self.assertLess(refusal, queue.index("requests_.submit_text("))
+        self.assertIn("push_notification(", queue[refusal : queue.index("return false;", refusal)])
+        self.assertNotIn('"STANDARD"', queue)
+        self.assertIn("if (retained_controls) dialogue_.watch_autochat(", queue)
+        # A text-only queued caption keeps the watched flow busy.
+        probe = session[session.index("autochat_departure_probe(") : session.index("void submit_autochat_departure(")]
+        for check in ("requests_.responses() == 0", "actions_.active() == 0", "!speech_.jobs_active()",
+                      "speech_.playback_idle()", "speech_.captions_idle()", "rechat_.try_idle()"):
+            with self.subTest(check=check):
+                self.assertIn(check, probe)
+        dialogue = read("src/client/player_dialogue.hpp")
+        observe = dialogue[dialogue.index("bool observe_autochat(") : dialogue.index("prepare_chat_target(")]
+        self.assertNotIn("departures", observe)
+        capture = read("src/adapters/commonlib_capture.hpp")
+        presence = capture[capture.index("conversation_actor_presence(") :]
+        presence = presence[: presence.index("\n}\n")]
+        # Missing player/actor cell is unavailable before any dead/disabled/deleted departure.
+        self.assertLess(presence.index("if (!player_cell || !actor_cell) return Status::unavailable;"),
+                        presence.index("IsDead(false)"))
+
     def test_pages_and_hotkeys_are_preserved(self) -> None:
         catalog = read("src/ui/settings_catalog.hpp")
-        for title in ("Hotkeys", "Auto Activate", "Behavior", "Sound", "Tools"):
+        for title in ("Hotkeys", "NPC Activation", "Hearing & Awareness", "Behavior", "Sound", "Tools"):
             with self.subTest(page=title):
                 self.assertIn(f'{{"{title}", detail::', catalog)
         for key in (
@@ -633,6 +675,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
             "PipVision",
             "OpenMicMute",
             "WriteDiary",
+            "CancelConversation",
         ):
             with self.subTest(hotkey=key):
                 self.assertIn(f'"{key}"', catalog)
@@ -649,14 +692,14 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         store = read("src/ui/settings_store.hpp")
         self.assertIn("Data/F4SE/Plugins/SYNTH_custom.ini", store)
 
-        shipped = read("config/SYNTH.ini")
+        shipped = read("Data/F4SE/Plugins/SYNTH.ini")
         for section in ("[Hotkeys]", "[AutoActivate]", "[Behavior]", "[Audio]", "[Tools]"):
             with self.subTest(section=section):
                 self.assertIn(section, shipped)
         # Unbound is the shipped default for every hotkey.
         hotkeys = shipped.split("[Hotkeys]", 1)[1].split("[AutoActivate]", 1)[0]
         bindings = [line for line in hotkeys.splitlines() if "=" in line]
-        self.assertEqual(len(bindings), 8)
+        self.assertEqual(len(bindings), 9)
         for line in bindings:
             with self.subTest(line=line):
                 self.assertTrue(line.strip().endswith("=0"))
@@ -824,6 +867,21 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             manual_halt = entry.split(f"hotkey_pressed({binding})", 1)[1].split("return;", 1)[0]
             self.assertIn("session->hard_halt();", manual_halt)
 
+    def test_confirmed_trade_is_advertised_only_with_a_presenter_and_never_on_vr(self) -> None:
+        publication = read("src/client/context_publication.hpp")
+        flat = publication.split("if (variant == core::RuntimeVariant::flat) {", 1)[1].split("if (variant == core::RuntimeVariant::vr) {", 1)[0]
+        self.assertIn("if (trade_confirmation_available) {", flat)
+        session = read("src/client/plugin_session.hpp")
+        # The presenter state is the trade_confirmation_available argument; tolerate argument-list reflow.
+        self.assertRegex(session, r"orders_available,\s*trade::prompt\(\)\.installed\(\)\s*,")
+        self.assertIn("observed_dialogue_available, orders_available,", session)
+        self.assertIn('action->name == "barter" && !order_replies_.claim(line, *action, cancellation)', session)
+        self.assertIn('result.push_back("action.trade_confirmation");', flat)
+        self.assertEqual(publication.count('"action.barter"'), 1)
+        framework = read("src/ui/menu_framework_ui.hpp")
+        self.assertIn("trade::prompt().set_installed(true);", framework)
+        self.assertIn("trade_prompt_tick();", framework)
+
     def test_microphone_turn_publishes_owned_context_before_dialogue(self) -> None:
         session = read("src/client/plugin_session.hpp")
         voice = session.split("bool end_voice_capture(", 1)[1].split("prepare_chat_target(const Snapshot& snapshot)", 1)[0]
@@ -911,6 +969,23 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         drain = delivery.split("void flush_speech_receipts(", 1)[1].split("void queue_speech(", 1)[0]
         self.assertIn("exchange_speech_receipt(client_, value, cancellation, terminal_, heard_receipt_);", drain)
         self.assertIn("return speech_receipt_hook(speech_receipts_, line, dialogue, client_.native_turn_ready());", delivery)
+        # Ordinary delivery receipts: only an explicitly marked line gets a hook, with the snapshot's canonical player,
+        # and only the exchanged (validated) outcome settles a gated rechat parent.
+        hook = delivery.split("TerminalHook receipt_hook(", 1)[1].split("std::optional<bool> receipt_settled(", 1)[0]
+        self.assertLess(hook.index("if (dialogue.receipt_required)"), hook.index("ordinary_speech_receipt_hook(speech_receipts_, line, dialogue, wire_identity(snapshot->player()),"))
+        self.assertIn("client_.delivery_receipts_ready()", hook)
+        self.assertLess(drain.index("exchange_speech_receipt(client_, value, cancellation, terminal_, heard_receipt_);"),
+                        drain.index("speech_receipts_->settle(value, exchange.heard);"))
+        ordinary = receipts.split("ordinary_speech_receipt_hook(", 1)[1].split("accepted_receipt_state(", 1)[0]
+        self.assertIn("!dialogue.receipt_required", ordinary)
+        self.assertIn("if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), cancellation);", session)
+        # A dispatched player input raises its own possible-history frontier from the exact input outcome.
+        requests = read("src/client/dialogue_requests.hpp")
+        self.assertEqual(requests.count("input_outcome_(outcome);"), 2)
+        self.assertIn("context_.note_possible_input_history(*possible, cancellation_.token());", session)
+        rechat = read("src/client/rechat_continuation.hpp")
+        self.assertIn("pending_->receipt_gated = said && said->receipt_required && client_.delivery_receipts_ready();", rechat)
+        self.assertIn("speech_.receipt_settled(rechat.binding.generation, rechat.parent.request_id,", rechat)
         self.assertNotIn("send_speech_receipt(", delivery)
         self.assertIn("context_.note_heard_receipt(generation, cancellation);", session)
         # The loopback driver runs the same shared receipt path and checkpoint, never a copied facsimile.
@@ -980,7 +1055,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         promote = rechat.split('bool promote_playing_parent() {', 1)[1].split('bool pump_delivered_parent(', 1)[0]
         self.assertIn('playing->caption == pending_->caption && pending_->response_complete', promote)
         self.assertIn('return actions_.while_idle([&] {', promote)
-        self.assertIn('if (!capture_ && pending_ && playing &&', promote)
+        self.assertIn('if (!capture_ && pending_ && !pending_->receipt_gated && playing &&', promote)
         self.assertIn('if (rechat_.pump_prefetched()) return;', session)
         self.assertIn('if (rechat_.promote_playing_parent()) return;', session)
         self.assertIn('return actions_.try_while_idle([&] {', rechat)
@@ -1340,7 +1415,7 @@ class WaitPackageGates(unittest.TestCase):
 
     def test_wait_requires_owned_alias_package_and_physical_completion(self):
         adapter=read('src/adapters/flat_wait_package.hpp')
-        script=read('scripts/papyrus/SYNTHWait.psc')
+        script=read('papyrus/Source/SYNTHWait.psc')
         for forbidden in ('PutCreatedPackage','SetPlayerTeammate','ProcessLists::GetSingleton()'):
             self.assertNotIn(forbidden,adapter)
         self.assertIn('return pending(releasing?',adapter)
@@ -1377,7 +1452,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('std::bit_cast<std::int32_t>(lease.form)',adapter)
         for borrowed in ('actor.get()', 'callback,ticket,owner)', 'owner,actor', 'anchor,cell'):
             self.assertNotIn(borrowed,dispatch)
-        script=read('scripts/papyrus/SYNTHWait.psc')
+        script=read('papyrus/Source/SYNTHWait.psc')
         for method in ('ApplyByFormIds','ResetByFormId','ReleaseByFormIds'):
             function=script.split('Function '+method+'(',1)[1].split('EndFunction',1)[0]
             signature=function.split(') Global',1)[0]
@@ -1407,7 +1482,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('static void note_menu_pause(',source)
 
     def test_stale_wait_stack_cannot_clear_restraint_without_a_current_receipt(self):
-        script=read('scripts/papyrus/SYNTHWait.psc')
+        script=read('papyrus/Source/SYNTHWait.psc')
         hold=script.split('Bool Function HoldActor(',1)[1].split('EndFunction',1)[0]
         for branch in hold.split('If !Current(ticket)\n')[1:]:
             self.assertNotIn('SetRestrained(False)',branch.split('EndIf',1)[0],

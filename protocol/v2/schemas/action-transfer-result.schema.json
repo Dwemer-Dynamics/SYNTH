@@ -46,6 +46,9 @@
     },
     "recipient_inventory": {
       "$ref": "action-result.schema.json#/properties/inventory"
+    },
+    "receipt": {
+      "$ref": "action-receipt.schema.json"
     }
   }
 }

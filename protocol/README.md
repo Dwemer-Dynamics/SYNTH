@@ -1,6 +1,6 @@
 # SYNTH protocol artifacts
 
-This tree is the executable companion to `docs/PROTOCOL.md`. Every file under `protocol/` is mirrored byte-for-byte between SYNTH and Synthserver.
+This tree is the executable companion to the human-readable protocol note (`docs/PROTOCOL.md` in Synthserver, `docs/design/PROTOCOL.md` in SYNTH). Every file under `protocol/` is mirrored byte-for-byte between SYNTH and Synthserver.
 
 ## Version 1 decisions
 

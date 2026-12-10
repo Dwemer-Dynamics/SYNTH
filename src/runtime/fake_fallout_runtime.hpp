@@ -69,6 +69,27 @@ public:
         return {}; // The fake has no independent loaded-actor lookup.
     }
 
+    // Unavailable unless a test names the exact actor and its status; each observation is a new frame.
+    [[nodiscard]] RuntimeConversationActorObservation observe_conversation_actor(
+        core::SnapshotClock::time_point now, const RuntimeConversationActorRequest& request) override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        const auto current = generation_clock_.current();
+        const auto& actor = conversation_actor_;
+        if (!actor || request.generation != current || request.playthrough_id != player_.playthrough_id() ||
+            request.form_id != actor->form_id || request.base_form_id != actor->base_form_id ||
+            request.origin_plugin != actor->origin_plugin || request.base_origin_plugin != actor->base_origin_plugin)
+            return {RuntimeConversationActorStatus::unavailable, current};
+        return {conversation_actor_status_, current, ++frame_, now};
+    }
+
+    void set_conversation_actor_status(RuntimeConversationActorRequest actor, RuntimeConversationActorStatus status) {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        conversation_actor_ = std::move(actor);
+        conversation_actor_status_ = status;
+    }
+
     [[nodiscard]] std::shared_ptr<const core::RuntimeSnapshot> enrich_actor_snapshot(
         const std::shared_ptr<const core::RuntimeSnapshot>&, std::uint32_t) override {
         assert_game_thread();
@@ -94,6 +115,7 @@ public:
         player_pose_ = origin_pose();
         hmd_pose_.reset();
         actors_.clear();
+        conversation_actor_.reset();
         return generation_clock_.advance();
     }
 
@@ -136,6 +158,36 @@ public:
         return notifications_;
     }
 
+    // Scripted location catalog: flat only, like the real adapters. An empty list keeps the export unavailable.
+    void set_catalog_locations(std::vector<core::CatalogLocation> locations) {
+        std::scoped_lock lock{state_mutex_};
+        catalog_ = std::move(locations);
+    }
+    [[nodiscard]] bool location_catalog_available() const noexcept override {
+        std::scoped_lock lock{state_mutex_};
+        return variant_ == core::RuntimeVariant::flat && !catalog_.empty();
+    }
+    [[nodiscard]] std::vector<core::PluginForm> list_catalog_locations() override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        std::vector<core::PluginForm> forms;
+        if (variant_ != core::RuntimeVariant::flat) return forms;
+        for (const auto& location : catalog_) forms.push_back(location.ref);
+        return forms;
+    }
+    [[nodiscard]] std::optional<core::CatalogLocation> read_catalog_location(const core::PluginForm& form) override {
+        assert_game_thread();
+        std::scoped_lock lock{state_mutex_};
+        ++catalog_reads_;
+        if (variant_ != core::RuntimeVariant::flat) return std::nullopt;
+        for (const auto& location : catalog_) if (location.ref.same_form(form)) return location;
+        return std::nullopt;
+    }
+    [[nodiscard]] std::size_t catalog_reads() const {
+        std::scoped_lock lock{state_mutex_};
+        return catalog_reads_;
+    }
+
 private:
     static core::WorldPose origin_pose() {
         return core::WorldPose{
@@ -156,7 +208,11 @@ private:
     std::optional<core::TimedPose> hmd_pose_;
     core::ActorSnapshot player_{0x14, "Sole Survivor", {}, "Fallout4.esm", "fake-playthrough"};
     std::vector<core::ActorSnapshot> actors_;
+    std::optional<RuntimeConversationActorRequest> conversation_actor_;
+    RuntimeConversationActorStatus conversation_actor_status_{RuntimeConversationActorStatus::unavailable};
     std::vector<std::string> notifications_;
+    std::vector<core::CatalogLocation> catalog_;
+    std::size_t catalog_reads_{};
 };
 
 }  // namespace synth::runtime

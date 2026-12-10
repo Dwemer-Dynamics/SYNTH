@@ -1,17 +1,20 @@
 #pragma once
 
 #include "actions/equipment.hpp"
+#include "actions/player_confirm.hpp"
 #include "client/action_inventory.hpp"
 #include "client/attack_action.hpp"
 #include "client/context_publication.hpp"
 #include "client/player_dialogue.hpp"
 #include "client/synth_client.hpp"
+#include "client/order_action.hpp"
 #include "client/wait_action.hpp"
 #include "config/config.hpp"
 #include "core/snapshot.hpp"
 #include "runtime/action_completion.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
 #include "tasks/task_lanes.hpp"
+#include "trade/confirmed_trade.hpp"
 
 #include <atomic>
 #include <charconv>
@@ -22,6 +25,7 @@
 #include <deque>
 #include <exception>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -32,6 +36,8 @@
 #include <utility>
 
 namespace synth::client {
+
+namespace confirm = actions::confirm;
 
 // Owns one session's server-requested actions: the bounded pending queue, the Wait/attack replay
 // guard, the Wait lifetime, the active-action count read by every idle and admission gate, and the
@@ -90,7 +96,8 @@ public:
           dialogue_{dependencies.dialogue},
           context_{dependencies.context},
           terminal_{dependencies.terminal},
-          wait_lifetime_{std::move(dependencies.session)},
+          session_{std::move(dependencies.session)},
+          wait_lifetime_{session_},
           route_line_{std::move(dependencies.route_line)},
           end_conversation_{std::move(dependencies.end_conversation)},
           release_social_{std::move(dependencies.release_social)},
@@ -108,10 +115,23 @@ public:
     [[nodiscard]] core::CancellationToken wait_lifetime() { return wait_lifetime_.token(); }
     void stop_wait() { wait_lifetime_.stop(); }
 
-    // Turn replacement and hard halt drop queued actions; the replay guard and Wait lifetime remain.
-    void clear() {
-        std::scoped_lock lock{action_mutex_};
-        pending_actions_.clear();
+    // Turn replacement and hard halt drop queued actions; the replay guard and Wait lifetime remain. `reason` is why the
+    // player's turn ended (new speech, push-to-talk, or any other interruption): an open confirm box closes with it, and
+    // a confirm action still queued is answered with it, because every player-confirmed action is owed one result.
+    void clear(std::optional<confirm::Interrupt> reason = std::nullopt) {
+        const auto ended = reason.value_or(confirm::Interrupt::interrupted);
+        turn_end_reason_.store(ended, std::memory_order_release);
+        std::deque<PendingAction> dropped;
+        {
+            std::scoped_lock lock{action_mutex_};
+            dropped.swap(pending_actions_);
+        }
+        confirm::prompt().interrupt(ended);
+        if (terminal_.load(std::memory_order_acquire)) return;
+        for (auto& pending : dropped) {
+            if (!protocol_native::is_player_confirm_action(pending.action.name)) continue;
+            if (const auto owed = confirm::outcome_for(confirm::answer_for(ended))) deliver_confirm(std::move(pending), *owed);
+        }
     }
 
     // Runs `check` under the queue lock only while no action is queued; false when not idle.
@@ -133,13 +153,17 @@ public:
         // Human menu selection has its own bounded window, independent of the HTTP timeout.
         const auto action_budget=action.name=="open_inventory" && action.capability=="action.open_inventory" && client_.gift_menu_ready()
             ? std::uint64_t{120000} : request_timeout_ms();
-        const auto action_deadline = runtime::action_start_deadline(action.deadline_ms, action_budget);
+        // A player-confirmed action keeps its own 60 s confirm window, independent of the HTTP timeout.
+        const auto action_deadline = protocol_native::is_player_confirm_action(action.name)
+            ? tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{std::min<std::uint64_t>(action.deadline_ms, 60000)}
+            : runtime::action_start_deadline(action.deadline_ms, action_budget);
         std::scoped_lock lock{action_mutex_};
         if (pending_actions_.size() >= 32) {
             notify_("SYNTH action queue is full");
             return;
         }
-        if ((action.name == "wait_here" || action.name == "release_wait" || action.name == "attack") && !wait_replays_.claim(action)) {
+        if ((action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || action.name == "barter" || is_order_action(action.name) ||
+             protocol_native::is_player_confirm_action(action.name)) && !wait_replays_.claim(action)) {
             notify_("SYNTH action was repeated or its session limit was reached");
             return;
         }
@@ -190,6 +214,10 @@ private:
     using RuntimeActionCompletion = runtime::ActionCompletion;
 
     void execute_action(PendingAction pending) {
+        if (protocol_native::is_player_confirm_action(pending.action.name)) {
+            execute_confirm(std::move(pending));
+            return;
+        }
         const auto turn = pending.binding.cancellation;
         if (turn.is_cancelled()) return;
         const auto deadline = pending.deadline;
@@ -207,6 +235,9 @@ private:
                 std::string detail{"action capability is not implemented by this runtime"};
                 std::optional<runtime::RuntimeInventoryObservation> inventory_observation;
                 std::optional<runtime::RuntimeTransferObservation> transfer_observation;
+                // A confirmed sale reports its own paired inventories; it never reuses a single native transfer's.
+                std::optional<protocol_native::ActionTransferObservation> trade_observation;
+                Snapshot trade_snapshot;
                 if (tasks::TaskLanes::Clock::now() >= deadline) {
                     status = "timed_out";
                     detail = "action expired while awaiting presentation or worker dispatch";
@@ -231,6 +262,17 @@ private:
                     detail = "server has not acknowledged player item inventories; no action was executed";
                 } else if (action.name=="open_inventory" && action.capability=="action.open_inventory" && !client_.gift_menu_ready()) {
                     status="rejected";detail="server has not acknowledged gift menu inventory observations";
+                } else if (action.name == "barter" && action.capability == "action.barter" && !client_.trade_ready()) {
+                    status = "rejected";
+                    detail = "server has not acknowledged confirmed trading; no action was executed";
+                } else if (action.name == "barter" && action.capability == "action.barter") {
+                    // The player's own Yes/Cancel answer decides; this worker waits for it and sends exactly one receipt.
+                    auto trade = run_barter(pending, cancellation, deadline);
+                    if (!trade) return;  // the turn ended or the session retired while the box was open
+                    status = std::move(trade->status);
+                    detail = std::move(trade->detail);
+                    trade_observation = std::move(trade->transfer);
+                    trade_snapshot = std::move(trade->snapshot);
                 } else if (action.name == "end_conversation" &&
                     action.capability == "action.end_conversation") {
                     const auto matches = [&](const core::ActorSnapshot& actor) {
@@ -260,7 +302,7 @@ private:
                             detail = "SYNTH conversation ended and reactivation cooldown applied";
                         }
                     }
-                } else if ((action.name == "sheathe_weapon" || action.name == "equip_item" || action.name == "unequip_item" || action.name == "consume" || action.name == "give_item_to" || action.name == "give_caps_to" || action.name == "take_caps_from_player" || action.name == "take_item_from_player" || action.name == "open_inventory" || action.name == "wait_here" || action.name == "release_wait" || action.name == "attack") &&
+                } else if ((action.name == "sheathe_weapon" || action.name == "equip_item" || action.name == "unequip_item" || action.name == "consume" || action.name == "give_item_to" || action.name == "give_caps_to" || action.name == "take_caps_from_player" || action.name == "take_item_from_player" || action.name == "open_inventory" || action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || is_order_action(action.name)) &&
                     action.capability == "action." + action.name) {
                     std::uint32_t form_id{};
                     if (action.actor.form_id.size() != 10 ||
@@ -287,6 +329,9 @@ private:
                                 catch (const std::invalid_argument& error) {
                                     request_valid = false; status = "rejected"; detail = error.what();
                                 }
+                            } else if (is_order_action(action.name)) {
+                                try { request = prepare_order_action(*snapshot, action, cancellation, deadline); }
+                                catch (const std::invalid_argument& error) { request_valid = false; status = "rejected"; detail = error.what(); }
                             } else if (action.name=="open_inventory") {
                                 try {request=prepare_gift_menu_action(*snapshot,action,cancellation,deadline);}
                                 catch(const std::invalid_argument& error){request_valid=false;status="rejected";detail=error.what();}
@@ -389,6 +434,12 @@ private:
                                             try {
                                                 if(!completion->result->wait)throw std::invalid_argument{"wait action lacks a physical receipt"};
                                                 detail=verified_wait_result(action,request,*completion->result->wait);
+                                            } catch(const std::invalid_argument& error) {status="failed";detail=error.what();}
+                                        }
+                                        if(!action_pending && status=="succeeded" && is_order_action(action.name)) {
+                                            try {
+                                                if(!completion->result->order)throw std::invalid_argument{"order action lacks a physical receipt"};
+                                                detail=verified_order_result(action,request,*completion->result->order);
                                             } catch(const std::invalid_argument& error) {status="failed";detail=error.what();}
                                         }
                                     }
@@ -581,6 +632,9 @@ private:
                     detail = std::move(result.second);
                 }
                 if (detail.size() > 1024) detail.resize(1024);
+                // The v2 results (with inventories) also carry the action's receipt; send_action_result drops it on v1.
+                const auto receipt_status = status;
+                const auto receipt_detail = detail;
                 try {
                     auto continuation_snapshot=snapshot;
                     std::optional<protocol_native::ActionInventoryObservation> inventory;
@@ -590,6 +644,11 @@ private:
                             (action.name=="consume" && client_.consumption_ready())) && action.capability=="action."+action.name) {
                         auto prepared=prepare_action_inventory(snapshot,action,cancellation,inventory_observation,client_.extended_inventory_ready());
                         continuation_snapshot=std::move(prepared.snapshot);inventory=std::move(prepared.inventory);
+                    }
+                    if (action.name == "barter" && action.capability == "action.barter") {
+                        // The server only accepts a sale's receipt as a paired observation, so even a refusal carries one.
+                        transfer = trade_observation ? std::move(trade_observation) : unavailable_pair(action);
+                        if (trade_snapshot) continuation_snapshot = std::move(trade_snapshot);
                     }
                     if (((client_.transfer_ready() && action.name=="give_item_to") || (client_.caps_ready() && action.name=="give_caps_to") ||
                         (client_.player_caps_ready() && action.name=="take_caps_from_player") ||
@@ -604,7 +663,12 @@ private:
                         std::move(detail), [this, continuation_snapshot, cancellation](const protocol_native::Line& continuation) {
                             route_line_(continuation, continuation_snapshot, cancellation);
                         }, pending.binding, std::move(inventory), std::move(transfer),
-                        action.name=="give_caps_to" || action.name=="take_caps_from_player", action.name=="take_caps_from_player", action.name=="take_item_from_player", action.name=="open_inventory");
+                        action.name=="give_caps_to" || action.name=="take_caps_from_player", action.name=="take_caps_from_player", action.name=="take_item_from_player", action.name=="open_inventory",
+                        receipt_for_result(receipt_status, receipt_detail));
+                    if (client_.delivery_receipts_ready()) {
+                        if (const auto possible=possible_input_history_generation(outcome))
+                            context_.note_possible_input_history(*possible, session_);
+                    }
                     if (outcome.status != RequestStatus::complete) {
                         notify_("SYNTH action result delivery failed: " + outcome.detail);
                     } else if(action.name=="wait_here"||action.name=="release_wait") {
@@ -632,6 +696,210 @@ private:
         }
     }
 
+    // Player-confirmed actions. The worker waits on the session, not the turn: a turn that ends while the box is open is
+    // answered with the reason the session posted, never dropped. The answer is one confirm result on the network lane.
+    void execute_confirm(PendingAction pending) {
+        const auto delivery_deadline = tasks::TaskLanes::Clock::now() + confirm::confirmation_window +
+            std::chrono::milliseconds{request_timeout_ms()};
+        const auto accepted = network_.try_submit(
+            "network", tasks::TaskClass::current_turn, delivery_deadline, session_,
+            tasks::TaskLanes::track_activity(active_actions_, [this, pending = std::move(pending)](const core::CancellationToken&) mutable {
+                if (terminal_.load(std::memory_order_acquire) || session_.is_cancelled()) return;
+                auto owed = decide_confirm(pending);
+                if (!owed) return;  // the session retired with the box open: nothing can be answered
+                send_confirm(pending, *owed);
+            }));
+        if (accepted != tasks::SubmitResult::accepted) notify_("SYNTH action dispatch queue is full");
+    }
+
+    // Answer a confirm action without asking (it was dropped from the queue when its turn ended).
+    void deliver_confirm(PendingAction pending, confirm::Outcome owed) {
+        const auto accepted = network_.try_submit(
+            "network", tasks::TaskClass::current_turn, tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms()}, session_,
+            tasks::TaskLanes::track_activity(active_actions_, [this, pending = std::move(pending), owed = std::move(owed)](const core::CancellationToken&) {
+                if (terminal_.load(std::memory_order_acquire) || session_.is_cancelled()) return;
+                send_confirm(pending, owed);
+            }));
+        if (accepted != tasks::SubmitResult::accepted) notify_("SYNTH action dispatch queue is full");
+    }
+
+    // Worker thread. Empty only when the session retired with the box open.
+    [[nodiscard]] std::optional<confirm::Outcome> decide_confirm(const PendingAction& pending) {
+        const auto& action = pending.action;
+        const auto& turn = pending.binding.cancellation;
+        const auto deadline = pending.deadline;
+        if (tasks::TaskLanes::Clock::now() >= deadline) return confirm::outcome("timed_out", "expired", "expired");
+        if (!client_.player_confirm_ready() || !confirm::prompt().installed())
+            return confirm::refused("confirm_unavailable", "unavailable", "no confirmation box is available; nothing ran");
+        // The turn ended before the action reached the box: answered with the session's reason, nothing is asked.
+        if (turn.is_cancelled()) return confirm::outcome_for(confirm::answer_for(turn_end_reason_.load(std::memory_order_acquire)));
+        confirm::Binding binding;
+        try { binding = confirm::bind(*pending.snapshot, action); }
+        catch (const std::invalid_argument& error) { return confirm::refused("command_refused", "rejected", error.what()); }
+        const auto generation = pending.snapshot->generation();
+        confirm::Io io;
+        io.capture = [&] { return capture_fresh(generation, session_); };
+        io.ask = [&](const confirm::Binding& shown) {
+            if (turn.is_cancelled()) return confirm::answer_for(turn_end_reason_.load(std::memory_order_acquire));
+            const auto window = std::min<std::chrono::steady_clock::duration>(
+                confirm::confirmation_window, std::max<std::chrono::steady_clock::duration>(
+                    deadline - tasks::TaskLanes::Clock::now(), std::chrono::milliseconds{1}));
+            return confirm::prompt().ask(shown.summary, session_, terminal_, window);
+        };
+        io.execute = [&](const runtime::RuntimeActionRequest& request) { return run_native(request, session_, deadline); };
+        auto decided = confirm::run(binding, io, session_, deadline);
+        if (!decided) return std::nullopt;
+        if (decided->receipt.outcome == "applied" && action.name != "director_command") notify_("Done: " + binding.summary);
+        else if (decided->receipt.outcome == "failed" || decided->receipt.outcome == "unknown")
+            notify_("SYNTH could not confirm that the action ran. Check the game.");
+        else if (decided->receipt.reason == "binding_mismatch" || decided->receipt.reason == "superseded")
+            notify_("That request no longer matches the scene. Nothing happened.");
+        return decided;
+    }
+
+    // Worker thread. Exactly one confirm result. While the action's turn is still current the result keeps the turn's
+    // binding and may carry the server's continuation; once the turn has ended it is sent under the session alone.
+    void send_confirm(const PendingAction& pending, const confirm::Outcome& owed) {
+        const auto& action = pending.action;
+        const auto send = [&](bool owns_turn) {
+            auto binding = pending.binding;
+            if (!owns_turn) {
+                binding.cancellation = session_;
+                binding.invalidate_response = {};
+            }
+            const auto cancellation = pending.binding.cancellation;
+            auto snapshot = pending.snapshot;
+            return client_.send_confirm_result(action.action_id, action.idempotency_key, owed.status, owed.detail, owed.receipt, std::move(binding),
+                [this, snapshot, cancellation](const protocol_native::Line& continuation) {
+                    route_line_(continuation, snapshot, cancellation);
+                }, owns_turn);
+        };
+        try {
+            auto outcome = send(!pending.binding.cancellation.is_cancelled());
+            // The turn ended between the check and the send: the result is still owed, once, under the session.
+            if (outcome.status == RequestStatus::cancelled && pending.binding.cancellation.is_cancelled() && !session_.is_cancelled())
+                outcome = send(false);
+            if (outcome.status != RequestStatus::complete) notify_("SYNTH confirm result delivery failed: " + outcome.detail);
+        } catch (const std::exception& error) {
+            notify_(std::string{"SYNTH confirm result: "} + error.what());
+        }
+    }
+
+    // The receipt an ordinary action result carries (synth.action.result.v2 / transfer-result.v2): the same closed codes
+    // as the confirm results, derived from the status the client already reports. Trade's own reasons keep their meaning.
+    [[nodiscard]] static protocol_native::ActionReceipt receipt_for_result(std::string_view status, std::string_view detail) {
+        if (status == "succeeded") return {"applied", "command_run"};
+        if (status == "timed_out") return {"expired", "expired"};
+        if (status == "failed") return {"failed", ""};
+        if (status == "cancelled") {
+            if (detail == trade::reason_declined) return {"cancelled", "player_cancel"};
+            if (detail.starts_with("stale_")) return {"refused", "binding_mismatch"};
+            return {"cancelled", "interrupted"};
+        }
+        if (status == "rejected" || status == "unavailable" || status == "unsupported_runtime" || status == "unsupported_without_esp")
+            return {"refused", "command_refused"};
+        return {"unknown", ""};
+    }
+
+    struct BarterOutcome final {
+        std::string status, detail;
+        std::optional<protocol_native::ActionTransferObservation> transfer;
+        Snapshot snapshot;
+    };
+
+    [[nodiscard]] static protocol_native::ActionTransferObservation unavailable_pair(const protocol_native::Action& action) {
+        return {{action.actor, {}, "unavailable"}, {action.target.value_or(protocol_native::Identity{}), {}, "unavailable"}};
+    }
+
+    // Worker thread. One fresh copied capture of the scene, taken on the game thread; null when none was taken.
+    [[nodiscard]] Snapshot capture_fresh(core::RuntimeGeneration generation, const core::CancellationToken& cancellation) {
+        auto promise = std::make_shared<std::promise<Snapshot>>();
+        auto future = promise->get_future();
+        const auto dispatch = dispatcher_.try_enqueue(generation, [promise](runtime::IFalloutRuntime& fallout) {
+            try { promise->set_value(fallout.capture_snapshot(core::SnapshotClock::now(), runtime::RuntimeCapturePurpose::dialogue)); }
+            catch (...) { promise->set_value(nullptr); }
+        });
+        if (dispatch != runtime::DispatchResult::accepted) return nullptr;
+        const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds{5};
+        while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
+            if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+                std::chrono::steady_clock::now() >= limit) return nullptr;
+        }
+        return future.get();
+    }
+
+    // Worker thread. One native request on the game thread with the same completion, deadline and pending
+    // rules as every other action; null when it was not dispatched or did not complete.
+    [[nodiscard]] std::optional<runtime::RuntimeActionResult> run_native(const runtime::RuntimeActionRequest& request,
+                                                                         const core::CancellationToken& cancellation,
+                                                                         core::SnapshotClock::time_point deadline) {
+        for (;;) {
+            auto completion = std::make_shared<RuntimeActionCompletion>();
+            const auto dispatch = dispatcher_.try_enqueue(cancellation.generation(),
+                [completion, request, cancellation, deadline](runtime::IFalloutRuntime& fallout) {
+                    completion->execute([&] { return fallout.execute_action(request); }, cancellation, deadline);
+                });
+            if (dispatch != runtime::DispatchResult::accepted) return std::nullopt;
+            std::unique_lock lock{completion->mutex};
+            while (completion->phase != RuntimeActionCompletion::Phase::complete) {
+                if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+                    tasks::TaskLanes::Clock::now() >= deadline) {
+                    if (completion->phase == RuntimeActionCompletion::Phase::pending)
+                        completion->phase = RuntimeActionCompletion::Phase::abandoned;
+                    if (completion->phase != RuntimeActionCompletion::Phase::executing) return std::nullopt;
+                }
+                completion->changed.wait_for(lock, std::chrono::milliseconds{10});
+            }
+            if (!completion->result) return std::nullopt;
+            if (!completion->result->pending) return completion->result;
+            lock.unlock();
+            if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
+                tasks::TaskLanes::Clock::now() >= deadline) return std::nullopt;
+            std::this_thread::sleep_for(std::chrono::milliseconds{25});
+        }
+    }
+
+    // Worker thread. Binds the offer to its captured scene, asks the player, and carries out only an
+    // answered Yes that still matches. Null means the turn ended and no receipt is owed.
+    [[nodiscard]] std::optional<BarterOutcome> run_barter(const PendingAction& pending, const core::CancellationToken& cancellation,
+                                                          core::SnapshotClock::time_point deadline) {
+        const auto& action = pending.action;
+        if (trade::trading_stopped().load(std::memory_order_acquire))
+            return BarterOutcome{"rejected", "trading is stopped for this game session; nothing was bought", std::nullopt, nullptr};
+        trade::TradeOffer offer;
+        try { offer = trade::prepare_trade_offer(*pending.snapshot, action, cancellation); }
+        catch (const std::invalid_argument& error) {
+            return BarterOutcome{"rejected", error.what(), std::nullopt, nullptr};
+        }
+        const auto generation = pending.snapshot->generation();
+        trade::TradeIo io;
+        io.ask = [&](const trade::TradeOffer& shown) {
+            const auto window = std::min<std::chrono::steady_clock::duration>(
+                trade::confirmation_window, std::max<std::chrono::steady_clock::duration>(
+                    deadline - tasks::TaskLanes::Clock::now(), std::chrono::milliseconds{1}));
+            return trade::prompt().ask(shown, cancellation, terminal_, window);
+        };
+        io.capture = [&] { return capture_fresh(generation, cancellation); };
+        io.transfer = [&](const runtime::RuntimeActionRequest& request) { return run_native(request, cancellation, deadline); };
+        auto run = trade::run_trade(offer, pending.snapshot, io, cancellation, deadline);
+        if (!run) return std::nullopt;
+        if (run->stop_trading) {
+            trade::trading_stopped().store(true, std::memory_order_release);
+            notify_("SYNTH trading stopped: the last sale could not be verified. Check your inventory.");
+        } else if (run->status == "succeeded") {
+            notify_("Bought " + std::to_string(offer.count) + " " + offer.item.display_name + " from " + offer.seller_name +
+                    " for " + std::to_string(offer.price) + " caps.");
+        } else if (run->status == "cancelled" && run->detail == trade::reason_declined) {
+            notify_("You declined. Nothing changed.");
+        } else if (run->status == "cancelled" || run->status == "timed_out") {
+            notify_("That offer is no longer valid. Nothing changed.");
+        }
+        BarterOutcome outcome{std::move(run->status), std::move(run->detail), std::nullopt, run->snapshot};
+        if (run->snapshot && action.target)
+            outcome.transfer = trade::observe_pair(*run->snapshot, offer, action.actor, *action.target, client_.extended_inventory_ready());
+        return outcome;
+    }
+
     [[nodiscard]] static protocol_native::Identity identity(const core::ActorSnapshot& actor) {
         return PlayerDialogue::identity(actor);
     }
@@ -651,6 +919,7 @@ private:
     PlayerDialogue& dialogue_;
     ContextPublication& context_;
     const std::atomic_bool& terminal_;
+    core::CancellationToken session_;
     WaitActionLifetime wait_lifetime_;
     WaitActionReplayGuard wait_replays_;
     RouteLine route_line_;
@@ -658,6 +927,7 @@ private:
     ReleaseSocial release_social_;
     Notify notify_;
     std::atomic_size_t active_actions_{};
+    std::atomic<confirm::Interrupt> turn_end_reason_{confirm::Interrupt::interrupted};
     std::mutex action_mutex_;
     std::deque<PendingAction> pending_actions_;
     std::uint64_t next_serial_{};

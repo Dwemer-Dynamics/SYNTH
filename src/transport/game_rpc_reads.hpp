@@ -1,0 +1,442 @@
+#pragma once
+
+#include "core/snapshot.hpp"
+#include "json/json.hpp"
+#include "protocol_native/v1_codec.hpp"
+#include "runtime/game_thread_dispatcher.hpp"
+#include "transport/game_rpc.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <future>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// Game-reading RPC methods (protocol v2 capability rpc.game; protocol/v2/README.md "Game RPC"). Every read of game state is
+// queued on the game thread through GameThreadDispatcher and waited for at most the request's deadline_ms, so the channel
+// thread that answers requests never blocks longer than that and wake hints keep flowing. game.state is the exception: it reads
+// only what the game thread published at its last frame (GameStateProbe), so it answers even while the game is paused.
+// Each result is sized to fit one 16 KiB frame; anything dropped sets `truncated`.
+namespace synth::transport {
+
+// What the game thread last saw, published once per plugin frame and read from the channel thread without waiting.
+class GameStateProbe final {
+public:
+    using Clock = std::chrono::steady_clock;
+    // A game thread that has not run the plugin's frame hook for this long is paused (load screen, pause, minimised game).
+    static constexpr std::chrono::milliseconds stall_after{2'000};
+
+    // Game thread, once per frame. `menu_open` is the game's menu mode; `dialogue_paused` is the session's own pause (a SYNTH
+    // menu, or a game menu with menu pause on).
+    void observe_frame(Clock::time_point now, bool menu_open, bool dialogue_paused) noexcept {
+        menu_open_.store(menu_open, std::memory_order_relaxed);
+        dialogue_paused_.store(dialogue_paused, std::memory_order_relaxed);
+        last_frame_.store(now.time_since_epoch().count(), std::memory_order_release);
+    }
+
+    [[nodiscard]] json::Value read(Clock::time_point now) const {
+        const auto stamp = last_frame_.load(std::memory_order_acquire);
+        const auto menu_open = menu_open_.load(std::memory_order_relaxed);
+        const auto dialogue_paused = dialogue_paused_.load(std::memory_order_relaxed);
+        std::uint64_t age_ms = 4'294'967'295ULL;
+        if (stamp != 0) {
+            const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(now - Clock::time_point{Clock::duration{stamp}});
+            age_ms = std::min<std::uint64_t>(age.count() < 0 ? 0 : static_cast<std::uint64_t>(age.count()), 4'294'967'295ULL);
+        }
+        const auto paused = stamp == 0 || menu_open || dialogue_paused ||
+                            age_ms >= static_cast<std::uint64_t>(stall_after.count());
+        return json::Value{json::Value::Object{{"state", paused ? "paused" : "running"},
+                                               {"menu_open", menu_open},
+                                               {"frame_age_ms", age_ms}}};
+    }
+
+private:
+    std::atomic<Clock::rep> last_frame_{0};
+    std::atomic_bool menu_open_{false};
+    std::atomic_bool dialogue_paused_{false};
+};
+
+enum class GameRead : unsigned char { scene, player_inventory, actor };
+enum class GameReadStatus : unsigned char { ok, busy, failed };
+
+struct GameReadOutcome final {
+    GameReadStatus status{GameReadStatus::failed};
+    std::shared_ptr<const core::RuntimeSnapshot> snapshot;
+};
+
+// One fresh copied capture taken on the game thread, or busy/failed. `actor_form_id` is used only by GameRead::actor.
+using GameReader = std::function<GameReadOutcome(GameRead read, std::uint32_t actor_form_id, std::chrono::milliseconds deadline)>;
+
+// The reader the plugin uses: the capture runs as a dispatcher command on the game thread; this thread waits for it until a
+// little before the request's deadline. A read not run in time (the game thread is busy or paused) is busy; a stale
+// generation, a stopped dispatcher, a stopping session or a capture that threw is failed. A late capture is dropped.
+[[nodiscard]] inline GameReader dispatched_game_reader(runtime::GameThreadDispatcher& dispatcher,
+                                                       std::function<core::RuntimeGeneration()> generation,
+                                                       std::function<bool()> stopping,
+                                                       core::RuntimeVariant variant) {
+    return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping), variant](
+               GameRead read, std::uint32_t actor_form_id, std::chrono::milliseconds deadline) -> GameReadOutcome {
+        using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
+        const auto started = std::chrono::steady_clock::now();
+        // Answer a little before the server's own deadline so the response is not dropped as late.
+        const auto margin = std::min(std::chrono::milliseconds{50}, deadline / 10);
+        const auto until = started + deadline - margin;
+        if (stopping && stopping()) return {GameReadStatus::failed, nullptr};
+        auto promise = std::make_shared<std::promise<Snapshot>>();
+        auto future = promise->get_future();
+        runtime::DispatchResult dispatch{};
+        try {
+            dispatch = dispatcher.try_enqueue(generation(), [promise, read, actor_form_id, variant](runtime::IFalloutRuntime& fallout) {
+                Snapshot captured;
+                try {
+                    const auto now = core::SnapshotClock::now();
+                    if (read == GameRead::player_inventory) {
+                        // Flat has an isolated inventory capture; VR reads the player (32-item cap) with its ordinary capture.
+                        captured = fallout.capture_snapshot(now, variant == core::RuntimeVariant::flat
+                                                                     ? runtime::RuntimeCapturePurpose::player_inventory
+                                                                     : runtime::RuntimeCapturePurpose::dialogue);
+                    } else {
+                        captured = fallout.capture_snapshot(now, runtime::RuntimeCapturePurpose::dialogue);
+                        if (read == GameRead::actor && captured) captured = fallout.enrich_actor_snapshot(captured, actor_form_id);
+                    }
+                } catch (...) {
+                    captured.reset();
+                }
+                promise->set_value(std::move(captured));
+            });
+        } catch (...) {
+            return {GameReadStatus::failed, nullptr};
+        }
+        if (dispatch == runtime::DispatchResult::saturated) return {GameReadStatus::busy, nullptr};
+        if (dispatch != runtime::DispatchResult::accepted) return {GameReadStatus::failed, nullptr};
+        while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
+            if (stopping && stopping()) return {GameReadStatus::failed, nullptr};
+            if (std::chrono::steady_clock::now() >= until) return {GameReadStatus::busy, nullptr};
+        }
+        auto snapshot = future.get();
+        if (!snapshot) return {GameReadStatus::failed, nullptr};
+        return {GameReadStatus::ok, std::move(snapshot)};
+    };
+}
+
+namespace game_rpc_detail {
+
+// The response frame around a result: {"schema":"synth.rpc.v1","type":"response","id":4294967295,"ok":true,"result":...}.
+inline constexpr std::size_t frame_overhead = 96;
+inline constexpr std::size_t result_budget = maximum_rpc_frame_bytes - frame_overhead;
+inline constexpr std::uint32_t caps_form_id = 0x0000000F;
+
+[[nodiscard]] inline std::string hex_form(std::uint32_t form_id) {
+    char text[11]{};
+    std::snprintf(text, sizeof(text), "0x%08X", form_id);
+    return text;
+}
+
+[[nodiscard]] inline std::optional<std::uint32_t> parse_hex_form(std::string_view text) noexcept {
+    if (text.size() != 10 || !text.starts_with("0x")) return std::nullopt;
+    std::uint32_t value{};
+    for (const char c : text.substr(2)) {
+        value <<= 4;
+        if (c >= '0' && c <= '9') value |= static_cast<std::uint32_t>(c - '0');
+        else if (c >= 'A' && c <= 'F') value |= static_cast<std::uint32_t>(c - 'A' + 10);
+        else return std::nullopt;
+    }
+    if (value == 0) return std::nullopt;
+    return value;
+}
+
+[[nodiscard]] inline bool valid_plugin(std::string_view plugin) noexcept {
+    return !plugin.empty() && plugin.size() <= 255 && plugin.find_first_of("/\\") == std::string_view::npos &&
+           (plugin.ends_with(".esm") || plugin.ends_with(".esp") || plugin.ends_with(".esl"));
+}
+
+// Dropping rows can lower a complete observation to partial; it never raises one.
+[[nodiscard]] inline std::string kept_observation(std::string_view observation, bool cut) {
+    return observation == "complete" && cut ? std::string{"partial"} : std::string{observation};
+}
+
+[[nodiscard]] inline bool valid_scoped_id(const json::Value& value) noexcept {
+    return value.is_string() && !value.as_string().empty() && value.as_string().size() <= 128;
+}
+
+[[nodiscard]] inline bool same_plugin(std::string_view left, std::string_view right) noexcept {
+    return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(), [](char a, char b) {
+               const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+               return lower(a) == lower(b);
+           });
+}
+
+// Returns the members of `params` only when every key is one of `allowed`; unknown keys are refused, never dropped.
+[[nodiscard]] inline bool only_keys(const json::Value& params, std::initializer_list<std::string_view> allowed) {
+    for (const auto& [key, value] : params.as_object()) {
+        if (std::ranges::find(allowed, std::string_view{key}) == allowed.end()) return false;
+    }
+    return true;
+}
+
+// Builds `make(rows)` with the longest prefix of `rows` that fits the frame budget; `truncated` turns true when any row was
+// dropped. Rows are measured one by one first, so a 512-item inventory is not re-encoded once per dropped item.
+template <class Make>
+[[nodiscard]] json::Value fit(json::Value::Array rows, bool truncated, Make make) {
+    std::size_t fixed = json::write(make(json::Value::Array{}, true)).size();
+    std::size_t used = fixed;
+    std::size_t keep = 0;
+    for (const auto& row : rows) {
+        const auto size = json::write(row).size() + 1;
+        if (used + size > result_budget) break;
+        used += size;
+        ++keep;
+    }
+    if (keep < rows.size()) {
+        rows.resize(keep);
+        truncated = true;
+    }
+    for (;;) {
+        auto value = make(rows, truncated);
+        if (json::write(value).size() <= result_budget || rows.empty()) return value;
+        rows.pop_back();
+        truncated = true;
+    }
+}
+
+[[nodiscard]] inline json::Value::Array inventory_rows(const std::vector<core::InventoryItemSnapshot>& items, std::size_t limit,
+                                                       bool& truncated) {
+    json::Value::Array rows;
+    for (const auto& item : items) {
+        if (rows.size() == limit) {
+            truncated = true;
+            break;
+        }
+        rows.emplace_back(json::Value::Object{{"form_id", hex_form(item.form_id)},
+                                              {"origin_plugin", item.origin_plugin},
+                                              {"display_name", item.display_name},
+                                              {"count", static_cast<std::uint64_t>(item.count)},
+                                              {"value", static_cast<std::int64_t>(item.value)},
+                                              {"weight", item.weight},
+                                              {"form_type", static_cast<std::uint64_t>(item.form_type)},
+                                              {"equipped", item.equipped}});
+    }
+    return rows;
+}
+
+[[nodiscard]] inline std::optional<std::uint64_t> observed_caps(const std::vector<core::InventoryItemSnapshot>& items) {
+    for (const auto& item : items) {
+        if (item.form_id == caps_form_id && same_plugin(item.origin_plugin, "Fallout4.esm")) return item.count;
+    }
+    return std::nullopt;
+}
+
+// Inventory body shared by inventory.player and actor.inventory: items, observation, caps and truncation.
+[[nodiscard]] inline json::Value inventory_result(const core::ActorSnapshot& actor, std::size_t limit,
+                                                  json::Value::Object head, json::Value::Object tail) {
+    const auto& observation = actor.inventory_observation();
+    const auto observed = observation == "complete" || observation == "partial";
+    bool truncated = observation == "partial";
+    auto rows = observed ? inventory_rows(actor.inventory(), limit, truncated) : json::Value::Array{};
+    const auto caps = observed ? observed_caps(actor.inventory()) : std::nullopt;
+    const auto quality = observed ? observation : std::string{"unavailable"};
+    return fit(std::move(rows), truncated, [&](json::Value::Array items, bool cut) {
+        auto object = head;
+        object.emplace_back("items", std::move(items));
+        object.emplace_back("inventory_observation", kept_observation(quality, cut));
+        if (caps) object.emplace_back("caps", *caps);
+        object.emplace_back("truncated", cut);
+        for (const auto& member : tail) object.push_back(member);
+        return json::Value{std::move(object)};
+    });
+}
+
+}  // namespace game_rpc_detail
+
+// The inventory.player result from a fresh capture. VR keeps its native 32-item limit; flat allows 512 before the frame cap.
+[[nodiscard]] inline json::Value player_inventory_result(const core::RuntimeSnapshot& snapshot) {
+    const auto limit = snapshot.variant() == core::RuntimeVariant::vr ? std::size_t{32} : std::size_t{512};
+    return game_rpc_detail::inventory_result(snapshot.player(), limit, {}, {});
+}
+
+// The actor.inventory result for the exact actor, or nullopt when that actor (form, plugin and playthrough) is not in the capture.
+[[nodiscard]] inline std::optional<json::Value> actor_inventory_result(const core::RuntimeSnapshot& snapshot, std::uint32_t form_id,
+                                                                       std::string_view origin_plugin,
+                                                                       std::string_view playthrough_id,
+                                                                       const std::optional<std::string>& request_id) {
+    const core::ActorSnapshot* found{};
+    const auto matches = [&](const core::ActorSnapshot& actor) {
+        return actor.form_id() == form_id && game_rpc_detail::same_plugin(actor.origin_plugin(), origin_plugin) &&
+               actor.playthrough_id() == playthrough_id;
+    };
+    if (matches(snapshot.player())) found = &snapshot.player();
+    for (const auto& actor : snapshot.actors()) {
+        if (found == nullptr && matches(actor)) found = &actor;
+    }
+    if (found == nullptr) return std::nullopt;
+    json::Value::Object identity{{"form_id", game_rpc_detail::hex_form(found->form_id())},
+                                 {"origin_plugin", found->origin_plugin()},
+                                 {"playthrough_id", found->playthrough_id()}};
+    if (!found->name().empty() && found->name().size() <= 255) identity.emplace_back("display_name", found->name());
+    json::Value::Object tail;
+    if (request_id) tail.emplace_back("request_id", *request_id);
+    const auto limit = snapshot.variant() == core::RuntimeVariant::vr ? std::size_t{32} : std::size_t{512};
+    return game_rpc_detail::inventory_result(*found, limit, {{"actor", json::Value{std::move(identity)}}}, std::move(tail));
+}
+
+// The world.nearby_items result: items within `radius` (game units), nearest first as captured, at most `limit`.
+[[nodiscard]] inline json::Value nearby_items_result(const core::RuntimeSnapshot& snapshot, std::optional<double> radius,
+                                                     std::size_t limit) {
+    bool truncated = false;
+    json::Value::Array rows;
+    for (const auto& item : snapshot.nearby_items()) {
+        if (radius && item.distance > *radius) continue;
+        if (rows.size() == limit) {
+            truncated = true;
+            break;
+        }
+        rows.emplace_back(json::Value::Object{{"reference_id", game_rpc_detail::hex_form(item.reference_id)},
+                                              {"base_form_id", game_rpc_detail::hex_form(item.base_form_id)},
+                                              {"base_origin_plugin", item.base_origin_plugin},
+                                              {"display_name", item.display_name},
+                                              {"distance", item.distance},
+                                              {"count", static_cast<std::uint64_t>(item.count)},
+                                              {"value", static_cast<std::int64_t>(item.value)},
+                                              {"weight", item.weight},
+                                              {"stealing", item.stealing},
+                                              {"looking_at", item.looking_at},
+                                              {"held", item.held}});
+    }
+    const auto observation = snapshot.nearby_items_observation();
+    return game_rpc_detail::fit(std::move(rows), truncated, [&](json::Value::Array items, bool cut) {
+        return json::Value{json::Value::Object{
+            {"items", std::move(items)},
+            {"nearby_items_observation", game_rpc_detail::kept_observation(observation, cut)},
+            {"truncated", cut}}};
+    });
+}
+
+// The quests.active result, echoing the session, playthrough and request ids.
+[[nodiscard]] inline json::Value active_quests_result(const core::RuntimeSnapshot& snapshot, std::string_view session_id,
+                                                      const std::optional<std::string>& request_id, bool include_tracking) {
+    json::Value::Array rows;
+    for (const auto& quest : snapshot.active_quests()) {
+        rows.push_back(protocol_native::quest_state_value({game_rpc_detail::hex_form(quest.form_id), quest.origin_plugin,
+                                                           quest.display_name, quest.editor_id, quest.current_stage,
+                                                           quest.active_objectives, quest.objectives,
+                                                           quest.objectives_observation, quest.tracked},
+                                                          include_tracking));
+    }
+    bool truncated = snapshot.active_quests_observation() == "partial";
+    if (rows.size() > 64) {
+        rows.resize(64);
+        truncated = true;
+    }
+    const auto observation = snapshot.active_quests_observation();
+    return game_rpc_detail::fit(std::move(rows), truncated, [&](json::Value::Array quests, bool cut) {
+        json::Value::Object object{{"session_id", std::string{session_id}}, {"playthrough_id", snapshot.player().playthrough_id()}};
+        if (request_id) object.emplace_back("request_id", *request_id);
+        object.emplace_back("quests", std::move(quests));
+        object.emplace_back("active_quests_observation", game_rpc_detail::kept_observation(observation, cut));
+        object.emplace_back("truncated", cut);
+        return json::Value{std::move(object)};
+    });
+}
+
+// What the game-reading methods need from the session.
+struct GameRpcReads final {
+    std::string session_id;
+    GameReader reader;                       // Empty: no game-state read is registered.
+    const GameStateProbe* state{};           // Null: game.state is not registered.
+    std::function<bool()> quest_tracking;    // Whether quest tracking is negotiated, for the `tracked` member.
+};
+
+namespace game_rpc_detail {
+
+[[nodiscard]] inline RpcResult read_failure(GameReadStatus status) {
+    return RpcResult::failure(status == GameReadStatus::busy ? "busy" : "failed");
+}
+
+[[nodiscard]] inline std::optional<std::string> request_id(const json::Value& params) {
+    const auto* value = params.find("request_id");
+    if (value == nullptr) return std::nullopt;
+    return value->as_string();
+}
+
+}  // namespace game_rpc_detail
+
+// The full method table of a session: the game reads it can serve, then ping and session.info listing them.
+[[nodiscard]] inline RpcMethodTable game_rpc_methods(SessionFacts facts, GameRpcReads reads) {
+    using namespace game_rpc_detail;
+    RpcMethodTable table;
+    if (reads.state != nullptr) {
+        table.add("game.state", [state = reads.state](const json::Value& params) {
+            if (!params.as_object().empty()) return RpcResult::failure("invalid_params");
+            return RpcResult::success(state->read(GameStateProbe::Clock::now()));
+        });
+    }
+    if (reads.reader) {
+        const auto reader = reads.reader;
+        table.add("inventory.player", [reader](const json::Value& params, std::chrono::milliseconds deadline) {
+            if (!params.as_object().empty()) return RpcResult::failure("invalid_params");
+            const auto read = reader(GameRead::player_inventory, 0, deadline);
+            if (read.status != GameReadStatus::ok) return read_failure(read.status);
+            return RpcResult::success(player_inventory_result(*read.snapshot));
+        });
+        table.add("world.nearby_items", [reader](const json::Value& params, std::chrono::milliseconds deadline) {
+            if (!only_keys(params, {"radius", "limit"})) return RpcResult::failure("invalid_params");
+            std::optional<double> radius;
+            std::size_t limit = 50;
+            if (const auto* value = params.find("radius")) {
+                const auto* number = std::get_if<std::uint64_t>(&value->storage());
+                if (!number || *number < 1 || *number > 5'000) return RpcResult::failure("invalid_params");
+                radius = static_cast<double>(*number);
+            }
+            if (const auto* value = params.find("limit")) {
+                const auto* number = std::get_if<std::uint64_t>(&value->storage());
+                if (!number || *number < 1 || *number > 50) return RpcResult::failure("invalid_params");
+                limit = static_cast<std::size_t>(*number);
+            }
+            const auto read = reader(GameRead::scene, 0, deadline);
+            if (read.status != GameReadStatus::ok) return read_failure(read.status);
+            return RpcResult::success(nearby_items_result(*read.snapshot, radius, limit));
+        });
+        table.add("quests.active", [reader, session = reads.session_id, tracking = reads.quest_tracking](
+                                       const json::Value& params, std::chrono::milliseconds deadline) {
+            if (!only_keys(params, {"playthrough_id", "request_id"})) return RpcResult::failure("invalid_params");
+            const auto* playthrough = params.find("playthrough_id");
+            const auto* request = params.find("request_id");
+            if ((playthrough && !valid_scoped_id(*playthrough)) || (request && !valid_scoped_id(*request)))
+                return RpcResult::failure("invalid_params");
+            const auto read = reader(GameRead::scene, 0, deadline);
+            if (read.status != GameReadStatus::ok) return read_failure(read.status);
+            if (playthrough && read.snapshot->player().playthrough_id() != playthrough->as_string()) return RpcResult::failure("failed");
+            return RpcResult::success(active_quests_result(*read.snapshot, session, request_id(params), tracking && tracking()));
+        });
+        table.add("actor.inventory", [reader](const json::Value& params, std::chrono::milliseconds deadline) {
+            if (!only_keys(params, {"form_id", "origin_plugin", "playthrough_id", "request_id"})) return RpcResult::failure("invalid_params");
+            const auto* form = params.find("form_id");
+            const auto* plugin = params.find("origin_plugin");
+            const auto* playthrough = params.find("playthrough_id");
+            const auto* request = params.find("request_id");
+            if (!form || !form->is_string() || !plugin || !plugin->is_string() || !valid_plugin(plugin->as_string()) ||
+                !playthrough || !valid_scoped_id(*playthrough) || (request && !valid_scoped_id(*request)))
+                return RpcResult::failure("invalid_params");
+            const auto form_id = parse_hex_form(form->as_string());
+            if (!form_id) return RpcResult::failure("invalid_params");
+            const auto read = reader(*form_id == 0x14 ? GameRead::player_inventory : GameRead::actor, *form_id, deadline);
+            if (read.status != GameReadStatus::ok) return read_failure(read.status);
+            auto result = actor_inventory_result(*read.snapshot, *form_id, plugin->as_string(), playthrough->as_string(), request_id(params));
+            if (!result) return RpcResult::failure("failed");
+            return RpcResult::success(std::move(*result));
+        });
+    }
+    add_session_rpc_methods(table, std::move(facts));
+    return table;
+}
+
+}  // namespace synth::transport

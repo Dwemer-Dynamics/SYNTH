@@ -29,13 +29,29 @@
 // granted witness), then retries it, and asks Piper, Nick (absent) and a same-name Piper (absent) on the ordinary and
 // /talk routes so the harness can inspect the actual provider messages. No game supplied any of this evidence.
 //
-// Usage: loopback_dialogue_driver http://127.0.0.1:PORT [dialogue|companion|witness]   (any non-loopback address is refused)
+// The opt-in "autochat" scenario sends explicitly selected AUTOCHAT typed roots over the ordinary route, and two voice
+// roots whose WAV is uploaded to /media.php and sent as input_audio exactly as DialogueRequests::submit_voice does:
+// accepted, refused, resent byte for byte, and held at the rewrite or NPC provider while SynthClient's interrupted-turn cancel
+// runs. Two replacement sessions restored from co-saves before and after the generated lines then make one /talk each.
+// The PlayerDialogue departure watch that decides to cancel needs Windows headers and is not compiled here.
+//
+// The opt-in "conversation" scenario drives dialogue.conversation on both lanes against a fixture companion, Piper, with
+// SYNTHETIC captured actor state: three turns (ordinary, /talk, ordinary) in one conversation whose id every response echoes;
+// a heard, an interrupted and a skipped line reported through the shipped caption hooks and receipt exchange; the next prompt on
+// each lane; a player cell change that starts a new conversation (the driver calls observe_cell as ContextPublication does);
+// an explicit scoped cancel of a request held at the provider; and an older client without the capability on the same server.
+//
+// The opt-in "voice" scenario is one /talk to a target whose profile has no TTS connector: its line has no speech block,
+// a cancelled caption sends no receipt, and a fully shown caption sends one text_presented receipt the server must store.
+//
+// Usage: loopback_dialogue_driver http://127.0.0.1:PORT [dialogue|companion|witness|autochat|voice|conversation]   (any non-loopback address is refused)
 #include "client/http.hpp"
 #include "client/save_checkpoint.hpp"
 #include "client/speech_receipts.hpp"
 #include "client/synth_client.hpp"
 #include "client/wait_action.hpp"
 #include "core/save_context.hpp"
+#include "media_fetch/media_fetch.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "runtime/action_completion.hpp"
 
@@ -57,9 +73,11 @@
 #include <functional>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -87,6 +105,11 @@ public:
 
     client::HttpResult send(const client::HttpRequest& request, const client::Cancelled& cancelled) override {
         if (request.timeout_ms == 0 || !request.target.starts_with('/')) throw std::invalid_argument{"invalid HTTP request"};
+        if (request.method == client::HttpMethod::post) {
+            std::scoped_lock lock{mutex_};
+            last_post_ = request;
+            last_post_.response_chunk = {};
+        }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{request.timeout_ms};
         if (cancelled && cancelled()) return {client::TransportFailure::cancelled, {}};
         Socket socket{::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0)};
@@ -212,6 +235,12 @@ public:
 
     void cancel_all() noexcept override {}
 
+    // The latest POST as sent, without its line callback, so a scenario can resend exactly those bytes.
+    [[nodiscard]] client::HttpRequest last_post() const {
+        std::scoped_lock lock{mutex_};
+        return last_post_;
+    }
+
 private:
     struct Socket final {
         int fd;
@@ -229,6 +258,8 @@ private:
         }
     }
     std::uint16_t port_{};
+    mutable std::mutex mutex_;
+    client::HttpRequest last_post_;
 };
 
 json::Value text(std::string value) { return json::Value{std::move(value)}; }
@@ -383,11 +414,11 @@ struct Writer final {
     struct Exchange final {
         client::RequestOutcome context, reply;
     };
-    Exchange ask(std::string text, protocol_native::TextIntent intent) {
+    Exchange ask(std::string text, protocol_native::TextIntent intent, const protocol_native::ControlSelection& selection = {}) {
         Exchange result;
         const auto turn = synth.begin_context_turn();
         result.context = publish();
-        result.reply = synth.send_text(std::move(text), {}, result.context.context_binding, {}, intent);
+        result.reply = synth.send_text(std::move(text), {}, result.context.context_binding, selection, intent);
         return result;
     }
 };
@@ -758,16 +789,521 @@ int run_witness(std::string_view base) {
     return 0;
 }
 
+// ---- Voice-optional scenario (opt-in) ----
+// One /talk to a target whose profile has no TTS connector: the line arrives without a speech block, and the shared
+// terminal-delivery hook turns a fully shown caption into one text_presented receipt (a cancelled caption sends
+// nothing). The receipt is sent to the server, which must store it as presented and add one heard history row.
+int run_voice(std::string_view base) {
+    LoopbackHttpTransport transport{base};
+    core::SaveContextStore store;
+    const auto fill = [] { core::PlaythroughUuid bytes{}; bytes.fill(0x5b); return std::optional{bytes}; };
+    CHECK(store.start_new_game(fill).resolution == core::IdentityResolution::new_game);
+    Writer first{transport, "loopback-voice", 1, store};
+    first.capture_stats(4);
+    const auto initial = first.publish();
+    phase("context", {{"session", first.session}, {"playthrough_id", first.playthrough},
+        {"target_form", std::string{target_form}}, {"sequence", initial.context_binding.sequence}});
+
+    const auto shown = first.talk("Loopback voiceless question?");
+    const auto& said = std::get<protocol_native::Dialogue>(shown.line.payload);
+    CHECK(!said.speech && !said.text.empty());
+    evidence("voiceless", {{"line_id", shown.line.line_id}, {"speech", json::Value{false}}, {"text", said.text}});
+
+    const auto outbox = std::make_shared<client::SpeechReceiptOutbox>();
+    // A caption cancelled before its reading window completes claims nothing.
+    {
+        core::CancellationSource gone{first.generation};
+        presentation::DialogueCaption caption{.generation = shown.line.generation, .text = said.text, .cancellation = gone.token(),
+            .request_id = shown.line.request_id, .line_id = shown.line.line_id, .context_sequence = shown.line.context_sequence,
+            .on_terminal = client::speech_receipt_hook(outbox, shown.line, said, first.synth.native_turn_ready())};
+        CHECK(caption.on_terminal);
+        caption.mark_delivery(presentation::DialogueDelivery::reading);
+        gone.cancel();
+        caption.mark_delivery(presentation::DialogueDelivery::text_complete);
+    }
+    CHECK(outbox->take(first.generation.value()).empty());
+    // The shown caption: one text_presented receipt, however often the terminal state is reported.
+    {
+        presentation::DialogueCaption caption{.generation = shown.line.generation, .text = said.text, .cancellation = first.owner.token(),
+            .request_id = shown.line.request_id, .line_id = shown.line.line_id, .context_sequence = shown.line.context_sequence,
+            .on_terminal = client::speech_receipt_hook(outbox, shown.line, said, first.synth.native_turn_ready())};
+        caption.mark_delivery(presentation::DialogueDelivery::reading);
+        caption.mark_delivery(presentation::DialogueDelivery::text_complete);
+        caption.mark_delivery(presentation::DialogueDelivery::text_complete);
+    }
+    auto pending = outbox->take(first.generation.value());
+    CHECK(pending.size() == 1 && pending.front().receipt.outcome == protocol_native::SpeechReceiptOutcome::text_presented);
+    const auto exchange = client::exchange_speech_receipt(first.synth, pending.front(), first.owner.token(), first.terminal,
+        client::HeardReceipt{std::bind_front(&client::SaveCheckpoint::note_heard_receipt, &first.checkpoint)});
+    evidence("receipt", {{"request_id", exchange.outcome.request_id}, {"line_id", pending.front().receipt.line_id},
+        {"accepted_state", text(exchange.accepted_state.value_or(""))}});
+    CHECK(exchange.accepted_state == "presented" && exchange.heard && first.checkpoint.due());
+    const auto checkpoint = first.publish();
+    CHECK(!first.checkpoint.due());
+    phase("receipt", {{"session", first.session}, {"dialogue_request_id", shown.line.request_id}, {"line_id", shown.line.line_id},
+        {"heard_text", said.text}, {"receipt_request_id", exchange.outcome.request_id}, {"checkpoint_sequence", checkpoint.context_binding.sequence}});
+    std::cout << "DONE" << std::endl;
+    return 0;
+}
+
+// ---- Auto Chat scenario (opt-in) ----
+
+// Raw intents carry LAI tokens and generated lines LAC/LG tokens, so the harness can tell which text reached which
+// prompt. The first generated line is exactly the 4096-byte wire bound, in two-byte UTF-8 characters.
+std::string autochat_long_line() {
+    std::string line{"LAC4096 "};
+    while (line.size() < 4096) line += "\xC3\xA9";
+    return line;
+}
+
+constexpr std::string_view sibling_form{"0x0001A4E1"};
+
+// The explicit selection: the closed control object only, never /talk intent or Everyone.
+protocol_native::ControlSelection autochat_selection() { return {"AUTOCHAT", 1}; }
+
+// One explicitly selected root on the ordinary route, as DialogueRequests::submit_text sends it. An accepted root
+// returns the player's one generated line, addressed to the exact target, before the target's reply; a refused root
+// returns no dialogue. The raw intent is never on the wire as dialogue.
+Writer::Exchange autochat_lines(Writer& s, Writer::Exchange exchange, std::string_view label, const std::optional<std::string>& line) {
+    const auto& reply = exchange.reply;
+    const protocol_native::Dialogue* player{};
+    std::size_t players{}, npcs{};
+    std::string code, detail;
+    for (const auto& item : reply.lines) {
+        if (const auto* status = std::get_if<protocol_native::Status>(&item.payload)) { code = status->code; detail = status->detail; }
+        const auto* said = std::get_if<protocol_native::Dialogue>(&item.payload);
+        if (!said) continue;
+        const auto* speaker = std::get_if<protocol_native::Identity>(&said->speaker);
+        CHECK(speaker && speaker->origin_plugin == "Fallout4.esm" && speaker->playthrough_id == s.playthrough && !said->native_turn);
+        CHECK(said->text.find("LAI") == std::string::npos);
+        if (same_form(speaker->form_id, player_form)) { player = said; ++players; CHECK(npcs == 0); }
+        else { CHECK(same_form(speaker->form_id, s.target_form_id)); ++npcs; }
+    }
+    evidence("autochat_root", {{"label", text(std::string{label})}, {"request_id", reply.request_id},
+        {"status", static_cast<std::uint64_t>(reply.status)}, {"code", code}, {"detail", detail},
+        {"player_lines", static_cast<std::uint64_t>(players)}, {"npc_lines", static_cast<std::uint64_t>(npcs)},
+        {"text", text(player ? player->text : "")}, {"speech", json::Value{player && player->speech.has_value()}},
+        {"speech_status", text(player && player->speech ? player->speech->status : "")},
+        {"media", json::Value{player && (player->media || (player->speech && player->speech->media))}},
+        {"speech_utterance", text(player && player->speech ? player->speech->utterance_id : "")},
+        {"speech_media", text(player && player->speech && player->speech->media ? player->speech->media->media_id : "")},
+        {"speech_sha256", text(player && player->speech && player->speech->media ? player->speech->media->sha256 : "")}});
+    if (line) {
+        CHECK(reply.status == client::RequestStatus::complete && players == 1 && npcs >= 1 && player->text == *line);
+        CHECK(player->listener && same_form(player->listener->form_id, s.target_form_id) && player->listener->origin_plugin == "Fallout4.esm");
+    } else {
+        CHECK(players == 0 && npcs == 0 && code == "provider_failed");
+    }
+    return exchange;
+}
+
+Writer::Exchange autochat_root(Writer& s, std::string intent, std::string_view label, const std::optional<std::string>& line) {
+    return autochat_lines(s, s.ask(std::move(intent), protocol_native::TextIntent::unmarked, autochat_selection()), label, line);
+}
+
+// A tiny valid 16-bit mono PCM WAV standing in for the microphone; the server's own STT connector transcribes it. The
+// driver never knows the transcript and sends no text.
+std::vector<std::byte> autochat_wave(std::uint8_t sample) {
+    std::vector<std::byte> wave;
+    const auto le = [&wave](std::uint32_t value, int bytes) {
+        for (int index = 0; index < bytes; ++index) wave.push_back(static_cast<std::byte>((value >> (8 * index)) & 0xffU));
+    };
+    const auto tag = [&wave](std::string_view chars) { for (const char c : chars) wave.push_back(static_cast<std::byte>(c)); };
+    tag("RIFF"); le(40, 4); tag("WAVEfmt ");
+    le(16, 4); le(1, 2); le(1, 2); le(8000, 4); le(16000, 4); le(2, 2); le(16, 2);
+    tag("data"); le(4, 4); le(sample, 2); le(sample, 2);
+    return wave;
+}
+
+// One voice root as DialogueRequests::submit_voice sends it: upload the bytes to /media.php under their opaque sha256
+// reference, then publish context and send input_audio with the explicit selection.
+Writer::Exchange autochat_voice(Writer& s, std::uint8_t sample, std::string_view label, const std::optional<std::string>& line) {
+    const auto wave = autochat_wave(sample);
+    const auto sha256 = media_fetch::sha256_hex(wave);
+    const protocol_native::Media media{"media/" + sha256, "audio/wav", sha256, static_cast<std::uint64_t>(wave.size())};
+    const auto upload = s.synth.upload_media(media, std::string(reinterpret_cast<const char*>(wave.data()), wave.size()));
+    CHECK(upload.delivered() && (upload.response.status == 200 || upload.response.status == 201));
+    evidence("autochat_upload", {{"label", text(std::string{label})}, {"media_id", media.media_id},
+        {"status", static_cast<std::uint64_t>(upload.response.status)}, {"size", media.size}});
+    Writer::Exchange exchange;
+    {
+        const auto turn = s.synth.begin_context_turn();
+        exchange.context = s.publish();
+        exchange.reply = s.synth.send_audio(media, {}, exchange.context.context_binding, autochat_selection());
+    }
+    return autochat_lines(s, std::move(exchange), label, line);
+}
+
+json::Value::Object autochat_phase(const Writer& s, const Writer::Exchange& exchange, std::string intent) {
+    return {{"session", s.session}, {"request_id", exchange.reply.request_id}, {"intent", std::move(intent)},
+        {"context_sequence", exchange.context.context_binding.sequence}, {"target_form", s.target_form_id}};
+}
+
+// The compiled client's own last POST, resent byte for byte: a duplicate-delivery probe only, production never retries.
+client::HttpResponse resend(LoopbackHttpTransport& transport, const client::HttpRequest& request) {
+    const auto result = transport.send(request, {});
+    CHECK(result.delivered());
+    return result.response;
+}
+
+// A root sent on a worker, as DialogueRequests does, while the harness holds one provider. The departure path once
+// PlayerDialogue::observe_autochat has decided: cancel the exact owned turn token, then cancel_interrupted_turn takes
+// SynthClient's interrupted-turn anchor and sends cancel. The driver runs that SynthClient sequence directly.
+json::Value::Object autochat_held(LoopbackHttpTransport& transport, Writer& s, std::string intent, const std::string& label, bool duplicate) {
+    core::CancellationSource turn{s.owner.token()};
+    client::RequestOutcome context;
+    {
+        const auto hold = s.synth.begin_context_turn();
+        context = s.publish();
+    }
+    auto binding = context.context_binding;
+    binding.cancellation = turn.token();
+    client::RequestOutcome reply;
+    std::string failure;
+    std::thread worker{[&] {
+        try { reply = s.synth.send_text(intent, {}, binding, autochat_selection(), protocol_native::TextIntent::unmarked); }
+        catch (const std::exception& error) { failure = error.what(); }
+    }};
+    // On any failure below the turn is cancelled and the worker joined, so its request cannot outlive the run.
+    struct Join final {
+        core::CancellationSource& turn;
+        std::thread& worker;
+        ~Join() { turn.cancel(); if (worker.joinable()) worker.join(); }
+    } join{turn, worker};
+    phase(label + "_held", {{"session", s.session}, {"context_request_id", context.request_id}});
+    json::Value::Object result{{"session", s.session}, {"intent", intent}, {"context_request_id", context.request_id}};
+    std::string duplicated;
+    if (duplicate) {
+        // The in-flight bytes again: the server's claim answers request_pending and never reclaims or reinvokes.
+        const auto request = transport.last_post();
+        duplicated = request.body;
+        const auto pending = resend(transport, request);
+        CHECK(pending.status == 409 && pending.body.find("\"request_pending\"") != std::string::npos);
+        result.emplace_back("pending_status", static_cast<std::uint64_t>(pending.status));
+    }
+    turn.cancel();
+    const auto anchor = s.synth.take_interrupted_turn();
+    CHECK(anchor && anchor->context_request_id == context.request_id && anchor->generation == s.generation.value());
+    const auto ack = s.synth.cancel(anchor->context_request_id, anchor->generation);
+    const auto* accepted = only_status(ack);
+    CHECK(ack.status == client::RequestStatus::complete && accepted && accepted->code == "cancel_accepted");
+    worker.join();
+    CHECK(failure.empty() && reply.status == client::RequestStatus::cancelled);
+    CHECK(!duplicate || duplicated.find("\"" + reply.request_id + "\"") != std::string::npos);
+    evidence("autochat_cancel", {{"label", text(label)}, {"request_id", reply.request_id}, {"cancel_request_id", ack.request_id},
+        {"local_status", static_cast<std::uint64_t>(reply.status)}, {"detail", reply.detail}});
+    result.emplace_back("request_id", reply.request_id);
+    result.emplace_back("cancel_request_id", ack.request_id);
+    return result;
+}
+
+int run_autochat(std::string_view base) {
+    LoopbackHttpTransport transport{base};
+    core::SaveContextStore store;
+    const auto fill = [] { core::PlaythroughUuid bytes{}; bytes.fill(0x8d); return std::optional{bytes}; };
+    CHECK(store.start_new_game(fill).resolution == core::IdentityResolution::new_game);
+    auto capabilities = dialogue_capabilities();
+    capabilities.emplace_back("control.menu");
+    capabilities.emplace_back("dialogue.turn_cancel");
+    // The shipped client advertises this beside dialogue.turn_ownership; the server then emits the player line's listener.
+    capabilities.emplace_back("dialogue.listener_identity");
+    Writer s{transport, "loopback-autochat", 1, store, capabilities};
+    const auto first = s.publish();
+    phase("autochat_context", {{"session", s.session}, {"playthrough_id", s.playthrough}, {"target_form", std::string{target_form}},
+        {"sequence", first.context_binding.sequence}});
+
+    // 1. Typed root, no player TTS: the 4096-byte generated line. Its own context ACK is the older anchor; its exact
+    // request bytes are then resent once.
+    std::string intent{"LAI101 tell the settler the water pump is fixed, politely."};
+    const auto typed = autochat_root(s, intent, "typed", autochat_long_line());
+    const auto older_bytes = store.for_save();
+    CHECK(older_bytes && saved_anchor(*older_bytes) && saved_anchor(*older_bytes)->context_sequence == typed.context.context_binding.sequence);
+    const auto replay = resend(transport, transport.last_post());
+    evidence("autochat_replay", {{"label", text("typed")}, {"status", static_cast<std::uint64_t>(replay.status)}, {"body", replay.body}});
+    CHECK(replay.status == 200);
+    phase("autochat_typed", autochat_phase(s, typed, intent));
+
+    // 2. "Hmm!" through the player's configured TTS connector.
+    intent = "LAI202 grunt";
+    phase("autochat_grunt", autochat_phase(s, autochat_root(s, intent, "grunt", std::string{"Hmm!"}), intent));
+
+    // 2b. A voice root: the server's own transcript is the intent; the player's configured TTS voices the line.
+    auto voice = autochat_phase(s, autochat_voice(s, 0x11, "voice", std::string{"The generator hums again LGV250."}), "");
+    voice.emplace_back("media_id", "media/" + media_fetch::sha256_hex(autochat_wave(0x11)));
+    phase("autochat_voice", std::move(voice));
+
+    // 3. A checkpoint whose exact ACK covers both generated rows, then a same-named Settler with another reference.
+    const auto checkpoint = s.publish();
+    const auto newer_bytes = store.for_save();
+    CHECK(newer_bytes && saved_anchor(*newer_bytes)->context_sequence == checkpoint.context_binding.sequence);
+    s.target_form_id = std::string{sibling_form};
+    intent = "LAI303 greet the other settler";
+    auto sibling = autochat_phase(s, autochat_root(s, intent, "sibling", std::string{"Evening, neighbour LGS303."}), intent);
+    s.target_form_id = std::string{target_form};
+    sibling.emplace_back("older_anchor", anchor_value(saved_anchor(*older_bytes)));
+    sibling.emplace_back("newer_anchor", anchor_value(saved_anchor(*newer_bytes)));
+    phase("autochat_sibling", std::move(sibling));
+
+    // 4. Refused rewrites: each ends with provider_failed and no dialogue. The provider failure is resent once. A refused
+    // voice root comes first.
+    auto refused = autochat_phase(s, autochat_voice(s, 0x22, "voice_empty", std::nullopt), "");
+    refused.emplace_back("media_id", "media/" + media_fetch::sha256_hex(autochat_wave(0x22)));
+    refused.emplace_back("case", text("voice_empty"));
+    phase("autochat_failed", std::move(refused));
+    for (const auto* label : {"empty", "incomplete", "provider", "oversized"}) {
+        intent = "LAI40 " + std::string{label};
+        auto failed = autochat_phase(s, autochat_root(s, intent, label, std::nullopt), intent);
+        if (std::string_view{label} == "provider") {
+            const auto again = resend(transport, transport.last_post());
+            evidence("autochat_replay", {{"label", text(label)}, {"status", static_cast<std::uint64_t>(again.status)}, {"body", again.body}});
+        }
+        failed.emplace_back("case", text(label));
+        phase("autochat_failed", std::move(failed));
+    }
+
+    // 5. Cancelled while the rewrite is held (before any NPC dispatch), then while the NPC call is held.
+    phase("autochat_rewrite_cancelled", autochat_held(transport, s, "LAI505 rewrite held", "autochat_rewrite", true));
+    phase("autochat_npc_cancelled", autochat_held(transport, s, "LAI606 npc held", "autochat_npc", false));
+
+    // 6. Replacement sessions restored from the co-saves before and after the generated lines; one /talk each.
+    const auto load = [&](std::string id, std::uint64_t generation, const core::SavedRecordBytes& bytes, const std::string& name) {
+        core::SaveContextStore loaded;
+        loaded.begin_load();
+        core::read_saved_context(CoSave{bytes}, loaded);
+        CHECK(loaded.finish_load(true, fill).resolution == core::IdentityResolution::restored);
+        Writer writer{transport, std::move(id), generation, loaded};
+        CHECK(writer.checkpoint.binding().loaded_context == saved_anchor(bytes));
+        const auto reply = writer.talk("Loopback autochat question from the " + name + " save?");
+        phase("autochat_" + name + "_talk", {{"session", writer.session},
+            {"loaded_context", anchor_value(writer.checkpoint.binding().loaded_context)}, {"request_id", reply.reply.request_id}});
+    };
+    load("loopback-autochat-s2", 2, *older_bytes, "older");
+    load("loopback-autochat-s3", 3, *newer_bytes, "newer");
+    std::cout << "DONE" << std::endl;
+    return 0;
+}
+
 } // namespace
+
+// ---- Conversation scenario (opt-in): dialogue.conversation on both dialogue lanes ----
+
+// One conversation turn on either lane and its single receipt-owned NPC line.
+struct ConversationTurn final {
+    client::RequestOutcome context, reply;
+    protocol_native::Line line;
+    std::string conversation;  // what the response's start line echoed
+};
+
+std::string echoed_conversation(const client::RequestOutcome& reply) {
+    const auto* start = reply.lines.empty() ? nullptr : std::get_if<protocol_native::Start>(&reply.lines.front().payload);
+    CHECK(start);
+    return start->conversation_id;
+}
+
+// native: an explicit /talk. Otherwise an ordinary unmarked question on the legacy route.
+ConversationTurn converse(Writer& s, std::string question, bool native) {
+    ConversationTurn turn;
+    if (native) {
+        auto talk = s.talk(std::move(question));
+        turn.context = std::move(talk.context);
+        turn.reply = std::move(talk.reply);
+        turn.line = talk.line;
+    } else {
+        auto asked = s.ask(std::move(question), protocol_native::TextIntent::unmarked);
+        CHECK(asked.reply.status == client::RequestStatus::complete);
+        turn.context = std::move(asked.context);
+        turn.reply = std::move(asked.reply);
+        std::size_t owned{};
+        for (const auto& line : turn.reply.lines) {
+            const auto* said = std::get_if<protocol_native::Dialogue>(&line.payload);
+            if (said && said->receipt_required) { turn.line = line; ++owned; }
+        }
+        CHECK(owned == 1);
+    }
+    turn.conversation = echoed_conversation(turn.reply);
+    return turn;
+}
+
+const protocol_native::Dialogue& said_by(const ConversationTurn& turn) { return std::get<protocol_native::Dialogue>(turn.line.payload); }
+
+// The terminal delivery of a line through the shipped caption hook and the shared receipt exchange SpeechDelivery's drain
+// runs. heard: audio finished; interrupted: cut off after it started playing; skipped: discarded before it started.
+enum class Ending { heard, interrupted, skipped };
+client::SpeechReceiptExchange deliver(Writer& s, const ConversationTurn& turn, Ending ending, bool native) {
+    const auto outbox = std::make_shared<client::SpeechReceiptOutbox>();
+    core::CancellationSource line_turn{s.owner.token()};
+    const auto& said = said_by(turn);
+    const auto player = s.actor(player_form, "Sole Survivor");
+    presentation::DialogueCaption caption{.generation = turn.line.generation, .text = said.text, .cancellation = line_turn.token(),
+        .request_id = turn.line.request_id, .line_id = turn.line.line_id, .context_sequence = turn.line.context_sequence,
+        .on_terminal = native ? client::speech_receipt_hook(outbox, turn.line, said, s.synth.native_turn_ready())
+                              : client::ordinary_speech_receipt_hook(outbox, turn.line, said, player, s.synth.delivery_receipts_ready())};
+    CHECK(caption.on_terminal);
+    if (ending == Ending::heard) {
+        caption.mark_delivery(presentation::DialogueDelivery::playing);
+        caption.mark_delivery(presentation::DialogueDelivery::spoken);
+    } else {
+        if (ending == Ending::interrupted) caption.mark_delivery(presentation::DialogueDelivery::playing);
+        line_turn.cancel();  // the player cancelled or spoke over it
+        caption.mark_delivery(presentation::DialogueDelivery::discarded);
+    }
+    auto pending = outbox->take(turn.line.generation);
+    CHECK(pending.size() == 1);
+    const auto expected = ending == Ending::heard ? protocol_native::SpeechReceiptOutcome::audio_completed
+        : ending == Ending::interrupted ? protocol_native::SpeechReceiptOutcome::interrupted : protocol_native::SpeechReceiptOutcome::skipped;
+    // A server that did not negotiate dialogue.conversation is sent the released interrupted outcome for a skipped line.
+    CHECK(pending.front().receipt.outcome == expected);
+    return client::exchange_speech_receipt(s.synth, pending.front(), s.owner.token(), s.terminal, {});
+}
+
+json::Value::Object turn_fields(const Writer& s, const ConversationTurn& turn) {
+    return {{"session", s.session}, {"request_id", turn.reply.request_id}, {"line_id", turn.line.line_id},
+        {"context_sequence", turn.line.context_sequence}, {"conversation_id", turn.conversation},
+        {"text", said_by(turn).text}, {"receipt_required", json::Value{said_by(turn).receipt_required}},
+        {"native_turn", json::Value{said_by(turn).native_turn}}};
+}
+
+int run_conversation(std::string_view base) {
+    LoopbackHttpTransport transport{base};
+    core::SaveContextStore store;
+    const auto fill = [] { core::PlaythroughUuid bytes{}; bytes.fill(0x6c); return std::optional{bytes}; };
+    CHECK(store.start_new_game(fill).resolution == core::IdentityResolution::new_game);
+    auto capabilities = dialogue_capabilities();
+    capabilities.emplace_back("dialogue.turn_cancel");
+    capabilities.emplace_back("dialogue.delivery_receipts");
+    capabilities.emplace_back("dialogue.conversation");
+    client::append_wait_capabilities(capabilities, core::RuntimeVariant::flat);
+    Writer s{transport, "loopback-conversation", 1, store, capabilities};
+    CHECK(s.synth.conversation_ready() && s.synth.delivery_receipts_ready());
+    s.target_form_id = piper_form;
+    s.target_name = "Piper";
+    const auto piper = s.actor(piper_form, "Piper");
+    protocol_native::ActorState captured{.actor = piper, .base_form_id = std::string{piper_base_form},
+        .base_origin_plugin = "Fallout4.esm", .x = 96.0, .y = 128.0, .z = 0.0, .distance = 160.0, .alive = true, .level = 12,
+        .race = "HumanRace", .sex = "female", .teammate = true, .health_percent = 100.0, .action_points_percent = 100.0,
+        .line_of_sight = "visible", .life_state = "alive", .posture = "normal", .health_percent_available = true,
+        .action_points_percent_available = true, .wait_held = false};
+    captured.actor_stats = core::ActorStats{};
+    s.actor_states = {captured};
+    s.audience_observation = "complete";
+
+    const auto first = s.publish();
+    phase("conv_context", {{"session", s.session}, {"playthrough_id", s.playthrough}, {"context_request_id", first.request_id},
+        {"conversation_ready", json::Value{s.synth.conversation_ready()}}});
+    const auto activation = s.synth.activate(piper, "manual", first.context_binding);
+    CHECK(activation.status == client::RequestStatus::complete);
+
+    // Three turns on both lanes (ordinary, /talk, ordinary) belong to one conversation, echoed by every response.
+    const auto a = converse(s, "Piper, how is the settlement?", false);
+    phase("conv_turn_a", turn_fields(s, a));
+    const auto b = converse(s, "Piper, tell me about Diamond City.", true);
+    phase("conv_turn_b", turn_fields(s, b));
+    const auto c = converse(s, "Piper, any news from the Minutemen?", false);
+    phase("conv_turn_c", turn_fields(s, c));
+    CHECK(!a.conversation.empty() && a.conversation == b.conversation && b.conversation == c.conversation);
+    CHECK(a.conversation == s.synth.conversation().current());
+
+    // Line lifecycle across both lanes: heard (audio finished), interrupted (cut off after it started), skipped (never started).
+    const auto heard = deliver(s, a, Ending::heard, false);
+    const auto cut = deliver(s, b, Ending::interrupted, true);
+    const auto skipped = deliver(s, c, Ending::skipped, false);
+    CHECK(heard.accepted_state == "spoken" && cut.accepted_state == "interrupted" && skipped.accepted_state == "failed");
+    phase("conv_receipts", {{"session", s.session}, {"a", json::Value{turn_fields(s, a)}}, {"b", json::Value{turn_fields(s, b)}}, {"c", json::Value{turn_fields(s, c)}}});
+
+    // The next prompt on each lane keeps the heard line, keeps the cut-off line marked, and never carries the skipped one.
+    const auto d = converse(s, "Piper, one more thing about the settlement.", false);
+    CHECK(d.conversation == a.conversation);
+    phase("conv_followup_ordinary", turn_fields(s, d));
+    const auto e = converse(s, "Piper, tell me about Diamond City again.", true);
+    CHECK(e.conversation == a.conversation);
+    phase("conv_followup_native", turn_fields(s, e));
+
+    // A player cell change ends the conversation; the next request starts a new one.
+    CHECK(s.synth.conversation().observe_cell("Sanctuary Hills") == std::nullopt);
+    CHECK(s.synth.conversation().observe_cell("Concord") == a.conversation);
+    const auto f = converse(s, "Piper, we are in Concord now.", false);
+    CHECK(!f.conversation.empty() && f.conversation != a.conversation);
+    phase("conv_reset", turn_fields(s, f));
+
+    // An explicit player cancel stops a request held at the provider, and nothing it produces is delivered late.
+    json::Value::Object held_fields;
+    {
+        core::CancellationSource turn{s.owner.token()};
+        client::RequestOutcome context;
+        {
+            const auto hold = s.synth.begin_context_turn();
+            context = s.publish();
+        }
+        auto binding = context.context_binding;
+        binding.cancellation = turn.token();
+        client::RequestOutcome reply;
+        std::string failure;
+        std::thread worker{[&] {
+            try { reply = s.synth.send_text("Piper, hold that thought.", {}, binding, {}, protocol_native::TextIntent::unmarked); }
+            catch (const std::exception& error) { failure = error.what(); }
+        }};
+        struct Join final {
+            core::CancellationSource& turn;
+            std::thread& worker;
+            ~Join() { turn.cancel(); if (worker.joinable()) worker.join(); }
+        } join{turn, worker};
+        phase("conv_held", {{"session", s.session}, {"conversation_id", f.conversation}});
+        // What PluginSession::cancel_conversation does: the local turn first, then the scoped server cancel.
+        const auto ended = s.synth.end_conversation_for_cancel();
+        CHECK(ended && *ended == f.conversation);
+        turn.cancel();
+        const auto cancelled = s.synth.cancel_conversation(*ended, protocol_native::ConversationCancelReason::player_cancel);
+        const auto* accepted = cancelled ? only_status(*cancelled) : nullptr;
+        CHECK(cancelled && cancelled->status == client::RequestStatus::complete && accepted && accepted->code == "cancel_accepted");
+        worker.join();
+        CHECK(failure.empty() && reply.status == client::RequestStatus::cancelled);
+        CHECK(s.synth.conversation().current().empty());
+        held_fields = {{"session", s.session}, {"request_id", reply.request_id}, {"cancel_request_id", cancelled->request_id},
+            {"conversation_id", f.conversation}};
+    }
+    phase("conv_cancelled", std::move(held_fields));
+    const auto g = converse(s, "Piper, are you still there?", false);
+    CHECK(g.conversation != a.conversation && g.conversation != f.conversation);
+    phase("conv_after_cancel", turn_fields(s, g));
+
+    // An older client, one that never asked for dialogue.conversation, still works unchanged on the same server.
+    core::SaveContextStore old_store;
+    CHECK(old_store.start_new_game(fill).resolution == core::IdentityResolution::new_game);
+    auto old_capabilities = dialogue_capabilities();
+    old_capabilities.emplace_back("dialogue.delivery_receipts");
+    client::append_wait_capabilities(old_capabilities, core::RuntimeVariant::flat);
+    Writer old{transport, "loopback-conversation-old", 1, old_store, old_capabilities};
+    CHECK(!old.synth.conversation_ready() && old.synth.delivery_receipts_ready());
+    old.target_form_id = piper_form;
+    old.target_name = "Piper";
+    old.actor_states = {captured};
+    old.audience_observation = "complete";
+    const auto old_first = old.publish();
+    CHECK(old.synth.activate(piper, "manual", old_first.context_binding).status == client::RequestStatus::complete);
+    const auto old_a = converse(old, "Piper, how is the settlement?", false);
+    CHECK(old_a.conversation.empty() && !old.synth.end_conversation_for_cancel());
+    // An interrupted line is released behaviour for it: stored interrupted, never entering context.
+    const auto old_cut = deliver(old, old_a, Ending::interrupted, false);
+    CHECK(old_cut.accepted_state == "interrupted");
+    phase("conv_old_client", {{"session", old.session}, {"a", json::Value{turn_fields(old, old_a)}}});
+    const auto old_b = converse(old, "Piper, one more thing.", false);
+    CHECK(old_b.conversation.empty());
+    phase("conv_old_followup", turn_fields(old, old_b));
+    std::cout << "DONE" << std::endl;
+    return 0;
+}
 
 int main(int argc, char** argv) {
     const std::string_view scenario = argc == 3 ? argv[2] : "dialogue";
-    if ((argc != 2 && argc != 3) || (scenario != "dialogue" && scenario != "companion" && scenario != "witness")) {
-        std::cerr << "usage: loopback_dialogue_driver http://127.0.0.1:PORT [dialogue|companion|witness]\n";
+    if ((argc != 2 && argc != 3) || (scenario != "dialogue" && scenario != "companion" && scenario != "witness" && scenario != "autochat" && scenario != "voice" && scenario != "conversation")) {
+        std::cerr << "usage: loopback_dialogue_driver http://127.0.0.1:PORT [dialogue|companion|witness|autochat|voice|conversation]\n";
         return 2;
     }
     try {
+        if (scenario == "conversation") return run_conversation(argv[1]);
         if (scenario == "witness") return run_witness(argv[1]);
+        if (scenario == "autochat") return run_autochat(argv[1]);
+        if (scenario == "voice") return run_voice(argv[1]);
         return scenario == "companion" ? run_companion(argv[1]) : run(argv[1]);
     } catch (const std::exception& error) {
         std::cout << "FAILED " << error.what() << std::endl;

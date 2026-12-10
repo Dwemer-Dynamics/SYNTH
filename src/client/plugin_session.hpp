@@ -21,9 +21,11 @@
 #include "client/quest_event_delivery.hpp"
 #include "client/observed_event_delivery.hpp"
 #include "client/diary_requests.hpp"
+#include "client/location_catalog_sync.hpp"
 #include "client/visual_capture.hpp"
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
+#include "client/winhttp_notify_transport.hpp"
 #include "client/winhttp_transport.hpp"
 #include "config/config.hpp"
 #include "core/companion_combat_comment.hpp"
@@ -32,6 +34,7 @@
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
+#include "transport/game_rpc_reads.hpp"
 #include "targeting/targeting.hpp"
 #include "tasks/task_lanes.hpp"
 #include "voice/voice_sample_worker.hpp"
@@ -80,7 +83,9 @@ public:
                   core::SaveContextStore* save_context = nullptr,
                   core::SaveContextStore::Binding save_binding = {}, bool rest_events_available = false,
                   bool quest_events_available = false, bool actor_events_available = false,
-                  bool observed_dialogue_available = false)
+                  bool observed_dialogue_available = false, bool orders_available = false,
+                  bool reading_events_available = false, bool location_catalog_available = false,
+                  bool world_events_available = false)
         : dispatcher_{dispatcher},
           configuration_{std::move(configuration)},
           transport_{configuration_.server.base_url,
@@ -93,10 +98,15 @@ public:
                       .runtime_version = std::move(runtime_version),
                       .locale = "en-US",
                       .capabilities = ContextPublication::capabilities(variant, rest_events_available, quest_events_available, actor_events_available,
-                          configuration_.behavior.companion_combat_comments, observed_dialogue_available),
+                          configuration_.behavior.companion_combat_comments, observed_dialogue_available, orders_available,
+                          trade::prompt().installed(),
+                          reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
+                          configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
+                      .notify_wake_changed = [this](std::uint16_t port) { on_notify_wake(port); },
+                      .rpc_game_changed = [this](const std::string& token) { on_rpc_game(token); },
                   }},
           cancellation_{generation},
           network_({tasks::LaneConfig{"network", configuration_.limits.max_pending_requests, 1, 3}}, 2),
@@ -111,7 +121,14 @@ public:
                      [this](const protocol_native::Line& line, const Snapshot& snapshot,
                             const core::CancellationToken& cancellation) { handle_line(line, snapshot, cancellation); },
                      [this](const RequestOutcome& outcome) { return social_.notify_input(outcome); },
-                     [this](std::string message) { push_notification(std::move(message)); }}},
+                     [this](std::string message) { push_notification(std::move(message)); },
+                     // Enrolled reply lines raise no emission frontier, so a dispatched input raises its own under the
+                     // session token: the server may have stored it even if its turn later failed or was cancelled.
+                     [this](const RequestOutcome& outcome) {
+                         if (!client_.delivery_receipts_ready()) return;
+                         if (const auto possible = possible_input_history_generation(outcome))
+                             context_.note_possible_input_history(*possible, cancellation_.token());
+                     }}},
           speech_{configuration_, {client_, network_, cancellation_.token(), terminal_, trace_,
                                    [this](std::string message) { push_notification(std::move(message)); },
                                    // Invoked only by network-lane receipt drains, which the destructor joins first.
@@ -175,6 +192,7 @@ public:
                    [this](std::string message) { push_notification(std::move(message)); }}},
           observations_{{configuration_, client_, network_, context_, quest_events_, terminal_, runtime_paused_, cancellation_.token(),
                          variant, quest_events_available, actor_events_available, observed_dialogue_available,
+                         reading_events_available, world_events_available,
                          [this] {
                              return dialogue_.recording() || requests_.responses() != 0 || actions_.active() != 0 ||
                                  speech_.jobs_active() || !speech_.playback_idle();
@@ -203,13 +221,57 @@ public:
     PluginSession& operator=(const PluginSession&) = delete;
 
     ~PluginSession() {
+        rpc_reads_stopping_.store(true, std::memory_order_release); // A game read waiting on the channel thread gives up at once.
+        notify_channel_.shutdown();
         request_stop();
         dialogue_.cancel_microphone();
         transport_.cancel_all();
         network_.shutdown(tasks::ShutdownMode::cancel_pending);
+        locations_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.join_jobs();
         control_.shutdown(tasks::ShutdownMode::cancel_pending);
         speech_.halt_playback();
+    }
+
+    // Called by SynthClient after an init, before on_notify_wake: binds game RPC to the channel with the granted token, or unbinds it.
+    // Flat and VR answer the same read-only methods (transport/game_rpc_reads.hpp): game reads run on the game thread through
+    // the dispatcher and wait at most the request's deadline; game.state reads the last frame's probe without waiting.
+    void on_rpc_game(const std::string& token) {
+        if (token.empty() || !configuration_.server.wake_channel || !configuration_.server.game_rpc) {
+            notify_channel_.set_rpc(std::nullopt);
+            return;
+        }
+        const auto variant = client_.runtime_variant() == "vr" ? core::RuntimeVariant::vr : core::RuntimeVariant::flat;
+        auto reader = transport::dispatched_game_reader(
+            dispatcher_, [this] { return cancellation_.token().generation(); },
+            [this] {
+                return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
+                       cancellation_.token().is_cancelled();
+            },
+            variant);
+        notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
+            transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
+                                        {client_.runtime_session_id(), std::move(reader), &game_state_,
+                                         [this] { return client_.quest_tracking_ready(); }})
+                .handler()});
+    }
+
+    // Game thread, once per plugin frame: what game.state reports to the server (menu mode and this session's own pause).
+    void observe_game_frame(bool menu_open) noexcept {
+        game_state_.observe_frame(transport::GameStateProbe::Clock::now(), menu_open, runtime_paused());
+    }
+
+    // Called by SynthClient with the acknowledged port after an init, and with 0 when the session has none.
+    void on_notify_wake(std::uint16_t port) {
+        if (port == 0 || !configuration_.server.wake_channel || terminal_.load(std::memory_order_acquire)) {
+            notify_channel_.stop();
+            return;
+        }
+        try {
+            notify_channel_.start(config::detail::parse_url(configuration_.server.base_url).host, port);
+        } catch (...) {
+            notify_channel_.stop(); // The channel is optional: any failure leaves the client polling.
+        }
     }
 
     [[nodiscard]] bool initialize(Snapshot snapshot) { return context_.initialize(std::move(snapshot)); }
@@ -297,6 +359,22 @@ public:
         return observations_.observe_dialogue(std::move(capture));
     }
     void pump_observed_dialogue() { observations_.pump_observed_dialogue(); }
+    [[nodiscard]] bool reading_events_ready() const noexcept { return observations_.reading_events_ready(); }
+    [[nodiscard]] bool reading_event_capture_ready() const noexcept { return observations_.reading_event_capture_ready(); }
+    [[nodiscard]] std::uint64_t dropped_reading_events() const noexcept { return observations_.dropped_reading_events(); }
+    [[nodiscard]] std::uint64_t next_reading_serial() noexcept { return observations_.next_reading_serial(); }
+    [[nodiscard]] bool observe_reading(Snapshot scene, core::ReadingEvent event) {
+        return observations_.observe_reading(std::move(scene), std::move(event));
+    }
+    void pump_reading_events() { observations_.pump_reading_events(); }
+    [[nodiscard]] bool world_events_ready() const noexcept { return observations_.world_events_ready(); }
+    [[nodiscard]] bool world_event_capture_ready() const noexcept { return observations_.world_event_capture_ready(); }
+    [[nodiscard]] std::uint64_t dropped_world_events() const noexcept { return observations_.dropped_world_events(); }
+    [[nodiscard]] std::uint64_t next_world_event_serial() noexcept { return observations_.next_world_event_serial(); }
+    [[nodiscard]] bool observe_world_events(Snapshot scene, std::vector<core::WorldEvent> events) {
+        return observations_.observe_world_events(std::move(scene), std::move(events));
+    }
+    void pump_world_events() { observations_.pump_world_events(); }
 
     [[nodiscard]] bool player_event_sample_due(core::SnapshotClock::time_point now) {
         return observations_.player_event_sample_due(now);
@@ -343,7 +421,7 @@ public:
         const auto actor = identity(*target);
         // ActivationTriggers owns cadence, enrichment, the request and its ACK; only a manual turn is replaced.
         return activation_.submit_activation(std::move(snapshot), actor, manual,
-                                             [this, &actor] { return begin_player_turn(actor_key(actor)); });
+                                             [this, &actor] { return begin_player_turn(actor_key(actor), false, actions::confirm::Interrupt::new_line); });
     }
 
     // Combat cancels one response owner, not the session or its observation/activation state.
@@ -389,6 +467,35 @@ public:
         }
     }
 
+    // Explicit player cancel (the CancelConversation hotkey): drops the live conversation's local work like a
+    // superseding line does (queued speech is skipped, the line being spoken is cut off, actions and rechat are
+    // cleared) and tells the server to stop that conversation's in-flight work. Unlike a halt the session keeps
+    // running, and the next player request starts a new conversation. Needs the negotiated dialogue.conversation
+    // capability; without it nothing happens, so the released halt and interrupt behaviour is unchanged.
+    void cancel_conversation() noexcept {
+        try {
+            // The id is retired and captured here, on the game thread at the key press; the network task only names it.
+            auto ended = client_.end_conversation_for_cancel();
+            if (!ended) return;
+            (void)begin_player_turn();
+            const auto submitted = network_.try_submit(
+                "network", tasks::TaskClass::current_turn,
+                tasks::TaskLanes::Clock::now() + std::chrono::seconds{2}, cancellation_.token(),
+                [this, id = std::move(*ended)](const core::CancellationToken&) {
+                    try {
+                        const auto outcome = client_.cancel_conversation(id);
+                        if (outcome && outcome->status != RequestStatus::complete && outcome->status != RequestStatus::cancelled)
+                            push_notification("SYNTH conversation stopped locally; server cancellation was not acknowledged");
+                    } catch (const std::exception&) {
+                        push_notification("SYNTH conversation stopped locally; server cancellation failed");
+                    }
+                });
+            if (submitted != tasks::SubmitResult::accepted)
+                push_notification("SYNTH conversation stopped locally; server cancellation could not be queued");
+            else push_notification("SYNTH conversation cancelled");
+        } catch (...) {}
+    }
+
     template <class Present>
     void drain_notifications(Present&& present) { notifications_.drain(std::forward<Present>(present)); }
 
@@ -402,8 +509,101 @@ public:
         return server_control_.prepare_target(snapshot);
     }
 
+    // Network worker: the post-load sync first, then retirements, then up to 8 registration batches of 32.
+    void flush_runtime_actors(const std::string& playthrough_id) noexcept {
+        auto& store = core::runtime_actor_store();
+        try {
+            if (auto sync = store.take_sync()) {
+                bool delivered{};
+                try {
+                    (void)client_.send_runtime_actor([&](const protocol_native::EventContext& context) {
+                        return protocol_native::encode_runtime_actor_sync(context, playthrough_id, *sync); }, delivered);
+                } catch (...) {}
+                if (!delivered) store.sync_failed();
+            }
+            for (unsigned count = 0; count < 32; ++count) {
+                const auto retirement = store.take_retirement();
+                if (!retirement) break;
+                bool delivered{};
+                try {
+                    (void)client_.send_runtime_actor([&](const protocol_native::EventContext& context) {
+                        return protocol_native::encode_runtime_actor_retire(context, playthrough_id, *retirement); }, delivered);
+                } catch (...) {}
+            }
+            for (unsigned round = 0; round < 8; ++round) {
+                auto batch = store.take_registrations();
+                if (batch.empty()) break;
+                bool delivered{};
+                std::vector<protocol_native::RuntimeActorResult> results;
+                try {
+                    results = client_.send_runtime_actor([&](const protocol_native::EventContext& context) {
+                        return protocol_native::encode_runtime_actor_register(context, playthrough_id, batch); }, delivered);
+                } catch (...) {}
+                if (!delivered) {
+                    store.requeue_registrations(std::move(batch));
+                    break;
+                }
+                for (const auto& result : results)
+                    if (result.operation == "register") store.answered(result.runtime_actor_id, result.status, result.reason);
+            }
+        } catch (...) {}
+    }
+
+    // The game finished writing a save: one best-effort signal on the network lane. Dropped when the session is ending,
+    // the lane is full or the server does not take it; the save itself never depends on it.
+    void notify_save_created(std::string playthrough_id) noexcept {
+        try {
+            if (terminal_.load(std::memory_order_acquire) || !runtime::social_id(playthrough_id)) return;
+            (void)network_.try_submit(
+                "network", tasks::TaskClass::background,
+                tasks::TaskLanes::Clock::now() + std::chrono::seconds{10}, cancellation_.token(),
+                [this, id = std::move(playthrough_id)](const core::CancellationToken&) {
+                    try { (void)client_.send_save_created(id); } catch (...) {}
+                });
+        } catch (...) {}
+    }
+
+    // identity.runtime_actors, game thread: when names, retirements or a post-load sync are queued, one network task sends
+    // them (at most one submission a second). A failed send puts registrations and the sync back; nothing blocks the frame.
+    void pump_runtime_actors(std::string playthrough_id) noexcept {
+        try {
+            if (terminal_.load(std::memory_order_acquire) || !client_.runtime_actors_ready() ||
+                !runtime::social_id(playthrough_id) || !core::runtime_actor_store().has_work()) return;
+            const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+            auto last = runtime_actor_submitted_.load(std::memory_order_acquire);
+            if (now - last < std::chrono::steady_clock::duration{std::chrono::seconds{1}}.count() ||
+                !runtime_actor_submitted_.compare_exchange_strong(last, now, std::memory_order_acq_rel)) return;
+            (void)network_.try_submit(
+                "network", tasks::TaskClass::background,
+                tasks::TaskLanes::Clock::now() + std::chrono::seconds{30}, cancellation_.token(),
+                [this, id = std::move(playthrough_id)](const core::CancellationToken&) { flush_runtime_actors(id); });
+        } catch (...) {}
+    }
+
+    // Game thread, once per frame: starts, paces and finishes the location catalog export (LocationCatalogSync).
+    void pump_location_catalog(runtime::IFalloutRuntime& runtime, std::string_view playthrough_id) {
+        location_sync_.pump(runtime, playthrough_id, LocationCatalogSync::Clock::now());
+    }
+
+    // Game thread, with the snapshot about to be published: upserts a location the session enters for the first time.
+    void note_location_entry(runtime::IFalloutRuntime& runtime, const Snapshot& snapshot) {
+        if (snapshot && snapshot->generation() == cancellation_.token().generation()) location_sync_.note_entry(runtime, *snapshot);
+    }
+
+    // Game thread: the Control menu's Send Locations row; returns the line the menu shows.
+    [[nodiscard]] std::string request_location_export(const runtime::IFalloutRuntime& runtime) {
+        return location_sync_.request_manual(runtime);
+    }
+
+    [[nodiscard]] std::string location_export_status() const { return location_sync_.status(); }
+    [[nodiscard]] bool location_export_running() const noexcept { return location_sync_.running(); }
+
     [[nodiscard]] bool request_control(std::string setting = "status", std::string value = "") {
         return server_control_.request(std::move(setting), std::move(value));
+    }
+
+    [[nodiscard]] std::optional<std::string> audience_refusal(std::string_view value) const {
+        return server_control_.audience_refusal(value);
     }
 
     [[nodiscard]] std::optional<audio::PlaybackFrame> playback_frame() const noexcept {
@@ -706,11 +906,29 @@ public:
         rechat_.submit_capture(std::move(snapshot), target);
     }
 
+    // Auto Chat departure: the host observes outside the session and rechecks session and generation first.
+    [[nodiscard]] std::optional<PlayerDialogue::AutoChatProbe> autochat_departure_probe(core::SnapshotClock::time_point now) {
+        if (terminal_.load(std::memory_order_acquire) || runtime_paused()) return {};
+        return dialogue_.autochat_probe(now, [this] {
+            return requests_.responses() == 0 && actions_.active() == 0 && !speech_.jobs_active() &&
+                speech_.playback_idle() && speech_.captions_idle() && rechat_.try_idle();
+        });
+    }
+
+    // Confirmed departure cancels only the watched, still-owned turn and discards only already-cancelled work.
+    void submit_autochat_departure(const PlayerDialogue::AutoChatProbe& probe,
+                                   const runtime::RuntimeConversationActorObservation& observed) {
+        if (terminal_.load(std::memory_order_acquire) || !dialogue_.observe_autochat(probe, observed)) return;
+        (void)network_.discard_cancelled();
+        (void)speech_.discard_cancelled_jobs();
+        push_notification("SYNTH Auto Chat: the selected NPC left the conversation; the reply was cancelled");
+    }
+
     [[nodiscard]] bool begin_voice_capture(const Snapshot& snapshot) {
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
         return dialogue_.begin_voice_capture(snapshot,
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire),
-            [this] { return begin_player_turn(); }, [this] { mark_activity(); }, current_controls());
+            [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }, [this] { mark_activity(); }, current_controls());
     }
 
     void cancel_voice_capture() { dialogue_.cancel_voice_capture(); }
@@ -743,8 +961,10 @@ public:
         if (voice->target && !enrich_selected_actor(snapshot, target)) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
+        const auto admitted = snapshot;
         if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn))
             return false;
+        if (voice->target) dialogue_.watch_autochat(*admitted, target, controls, voice->turn);
         dialogue_.own_external_work(actor_key(target));
         mark_activity();
         return true;
@@ -779,7 +999,7 @@ public:
                 return view.available && view.loaded && view.state.selected.has_value();
             };
             if (!command || (command->command == PrivateNarrator::Command::scene && scene_ready()))
-                (void)begin_player_turn();
+                (void)begin_player_turn({}, false, actions::confirm::Interrupt::new_line);
             mark_activity();
             return narrator_.handle_text(std::move(snapshot), text);
         }
@@ -863,11 +1083,20 @@ private:
                                           std::optional<protocol_native::ControlSelection> retained_controls = {},
                                           protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked) {
         const auto controls = retained_controls.value_or(server_control_.state().selection);
+        // Auto Chat watches only typed and voice turns; external Ask and prompts are refused, never rerouted.
+        if (!retained_controls && controls.mode == "AUTOCHAT") {
+            push_notification("SYNTH Auto Chat accepts only typed or voice input; the external request was not sent");
+            return false;
+        }
         if (controls.mode != "NARRATOR" && controls.mode != "INJECTION_LOG" && !enrich_selected_actor(snapshot, target)) return false;
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
+        const auto admitted = snapshot;
         if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent,
-                                   deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE"))) return false;
+                                   deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line))) return false;
+        // Only typed player input retains its controls. Replacement is game-thread only, so the current turn here is
+        // the one just admitted.
+        if (retained_controls) dialogue_.watch_autochat(*admitted, target, controls, current_turn_token());
         claim_external_work(actor_key(target));
         mark_activity();
         return true;
@@ -906,9 +1135,24 @@ public:
     [[nodiscard]] MicrophoneEvent pump_open_microphone(core::SnapshotClock::time_point now) {
         const auto pumped = dialogue_.pump_open_microphone(now,
             runtime_paused_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
-            terminal_.load(std::memory_order_acquire), [this] { return begin_player_turn(); });
+            terminal_.load(std::memory_order_acquire), !speech_.playback_idle(), [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); });
         if (pumped.voiced) mark_activity(now);
+        set_open_mic_duck(pumped.duck);
         return pumped.event;
+    }
+
+    // Open mic barge-in duck: NPC voices play at [OpenMic] BargeInDuckPercent while speech over them is
+    // being confirmed. The host clears it on frames that skip the open mic pump.
+    void set_open_mic_duck(bool duck) noexcept {
+        speech_.set_duck(duck ? static_cast<float>(configuration_.audio.barge_in_duck_percent) / 100.0F : 1.0F);
+    }
+
+    // Settings-page calibration request ([OpenMic] Calibrate), started on the next open mic pump.
+    void request_microphone_calibration(core::SnapshotClock::time_point now) { dialogue_.request_calibration(now); }
+
+    // The sensitivity a finished calibration measured, once; the host writes it to the settings override.
+    [[nodiscard]] std::optional<std::uint32_t> take_calibrated_sensitivity() noexcept {
+        return dialogue_.take_calibrated_sensitivity();
     }
 
     void toggle_open_mic_mute() {
@@ -937,7 +1181,7 @@ public:
                 if (auto target = PlayerDialogue::pointed_subject(current)) return identity(*target);
                 return std::nullopt;
             },
-            [this](std::string actor) { return begin_player_turn(std::move(actor)); });
+            [this](std::string actor) { return begin_player_turn(std::move(actor), false, actions::confirm::Interrupt::new_line); });
     }
 
     // Copy the pointed actor and snapshot on the game thread; admission runs only on the network lane.
@@ -996,14 +1240,16 @@ private:
     // Per-call views of session state passed to the dialogue owner; never retained by it.
     [[nodiscard]] PlayerDialogue::Controls current_controls() {
         return [this] {
-            auto selection = server_control_.state().selection;
-            if (narrator_.talking()) selection.mode = "NARRATOR";
+            auto selection = server_control_.dialogue_selection();
+            if (narrator_.talking()) selection = {"NARRATOR", selection.model_slot}; // The private lane has no audience.
             return selection;
         };
     }
 
     // Game-thread admission only: invalidate old chains without HTTP or worker joins.
-    [[nodiscard]] core::CancellationToken begin_player_turn(std::string actor = {}, bool close_capture = false) {
+    // `reason` is what ended the player's previous turn; an open player-confirm box is answered with it.
+    [[nodiscard]] core::CancellationToken begin_player_turn(std::string actor = {}, bool close_capture = false,
+                                                            actions::confirm::Interrupt reason = actions::confirm::Interrupt::interrupted) {
         narrator_.cancel_local();
         if (configuration_.behavior.companion_combat_comments) observations_.discard_combat_reactions();
         cancel_companion_remark();
@@ -1017,7 +1263,7 @@ private:
         dialogue_.begin_external(std::move(actor));
         dialogue_.cancel_interrupted_turn();
         speech_.interrupt_playback();
-        actions_.clear();
+        actions_.clear(reason);
         rechat_.clear();
         return turn;
     }
@@ -1086,8 +1332,11 @@ private:
             return;
         }
         if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload)) {
-            context_.note_dialogue_history(snapshot->variant(), cancellation);
+            // An enrolled line has no emission-time server history; only its accepted heard receipt raises the frontier.
+            if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), cancellation);
             mark_activity();
+            if (const auto* reply_actor = std::get_if<protocol_native::Identity>(&dialogue->speaker))
+                order_replies_.note_reply(line, *reply_actor, cancellation);
             // VR shows this caption from its subtitle frame, so a cancelled or replaced turn never displays.
             const auto caption = speech_.make_caption(line, *dialogue, cancellation, snapshot, combat_bark, conversation_holds_,
                                                       companion_start_by);
@@ -1104,6 +1353,10 @@ private:
         if (line.generation != snapshot->generation().value()) {
             return;
         }
+        // A Follow/Sit/Stop order applies only for the exact reply line it rode on, once, in a live turn.
+        if (is_order_action(action->name) && !order_replies_.claim(line, *action, cancellation)) return;
+        // A sale offer likewise applies only for the exact reply line it rode on, once: no box for a line never accepted.
+        if (action->name == "barter" && !order_replies_.claim(line, *action, cancellation)) return;
         conversation_holds_.suspend(cancellation); // Release participants before any requested action is dispatched.
         actions_.enqueue(*action, snapshot, response_binding(line, cancellation));
     }
@@ -1155,14 +1408,29 @@ private:
     config::Config configuration_;
     WinHttpTransport transport_;
     SynthClient client_;
+    // Read by game RPC handlers on the channel thread; declared before notify_channel_ so they outlive it.
+    transport::GameStateProbe game_state_;
+    std::atomic_bool rpc_reads_stopping_{false};
+    // Optional wake-up channel (Server.WakeChannel). Declared after client_ so it stops first; it only signals
+    // client_.wake_signal() and polling works unchanged without it.
+    WinHttpNotifyTransport notify_transport_{configuration_.server.connect_timeout_ms};
+    transport::NotifyChannel notify_channel_{notify_transport_, client_.wake_signal(),
+        [this](std::string_view message) { push_notification(std::string{message}); }};
     core::CancellationSource cancellation_;
     tasks::TaskLanes network_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
     std::atomic_bool terminal_{};
+    // steady_clock ticks of the last runtime actor flush submission (pump_runtime_actors: at most one a second).
+    std::atomic<std::chrono::steady_clock::rep> runtime_actor_submitted_{};
     std::atomic_bool runtime_paused_{};
     std::atomic_bool composing_{};
     std::atomic_bool halting_{};
     std::atomic_size_t halt_requests_{};
+    // Location catalog export and first-entry upserts: one worker of its own, so a slow catalog batch never waits in
+    // front of, or behind, dialogue work. Joined by the destructor before the borrowed client is destroyed.
+    tasks::TaskLanes locations_{{tasks::LaneConfig{std::string{LocationCatalogSync::lane}, 4, 0, 1}}, 1};
+    LocationCatalogSync location_sync_{{client_, locations_, terminal_, cancellation_.token(),
+                                        [this](std::string message) { push_notification(std::move(message)); }}};
     ConversationHolds conversation_holds_;
     // Borrows configuration, client, network lane and the terminal flag; owns the confirmed control
     // selection and its pending revision. Its settings RPC captures it; ~PluginSession joins the
@@ -1207,6 +1475,7 @@ private:
     // flag. Its network tasks capture it and its callbacks capture this session; ~PluginSession joins
     // the network lane first. Dispatcher tasks never capture it.
     ActionExecution actions_;
+    OrderReplyBinding order_replies_;
     // Borrows configuration, client, network lane, response accounting, speech, context, social
     // tasks, the action queue (for the action-then-rechat gates), dialogue, holds, trace and the
     // terminal/pause flags. Its network tasks capture it and its callbacks capture this session;

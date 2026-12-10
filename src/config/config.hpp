@@ -26,6 +26,10 @@ struct ServerConfig {
     std::uint32_t connect_timeout_ms{2'000};
     std::uint32_t request_timeout_ms{30'000};
     bool allow_remote{false};
+    bool connection_notice{true}; // Tell the player when the server stops answering and when it returns.
+    bool wake_channel{true};      // Use the server's wake-up channel when it runs; polling stays the fallback without it.
+    bool game_rpc{true};          // Answer the server's read-only calls to the game over that channel (needs WakeChannel).
+    bool message_queue{true};     // Ask the server for queued speech results fetched by message id (capability message.queue).
 };
 
 struct RuntimeConfig {
@@ -57,6 +61,8 @@ struct HotkeysConfig {
     std::uint32_t pip_vision{};
     std::uint32_t open_mic_mute{};
     std::uint32_t write_diary{};
+    // Explicit player cancel of the live conversation (dialogue.conversation); unbound by default.
+    std::uint32_t cancel_conversation{};
 };
 
 struct ActivationConfig {
@@ -82,6 +88,8 @@ struct BehaviorConfig {
     bool combat_barks_enabled{true};
     std::uint32_t combat_bark_period_seconds{30};
     bool companion_combat_comments{};
+    // Flat world events: report witnessed crimes. Off by default; the crime hooks are not checked in game yet.
+    bool crime_events{};
     std::uint32_t dynamic_profile_minutes{30};
     bool dynamic_profile_include_narrator{true};
     std::uint32_t bored_event_seconds{60};
@@ -101,6 +109,21 @@ struct AudioConfig {
     bool open_mic_muted{};
     std::uint32_t open_mic_sensitivity{1000};
     double open_mic_end_delay_seconds{1.0};
+    // Windows endpoint ID of the recording device; empty uses the Windows default.
+    std::string microphone_device;
+    // Speech over an NPC line must last this long before it interrupts; 0 interrupts at once.
+    std::uint32_t barge_in_confirm_ms{};
+    // NPC voice volume while speech over it is being confirmed; 100 leaves it unchanged.
+    std::uint32_t barge_in_duck_percent{100};
+    // Momentary control: measure the room and voice once and save a sensitivity.
+    bool calibrate_requested{};
+    // Flat: seconds an NPC's vanilla voice stays silent after its SYNTH line; 0 gives it back at once.
+    std::uint32_t vanilla_voice_restore_seconds{};
+    // Flat: also silence the vanilla voice of the NPC a SYNTH line is addressed to.
+    bool mute_listener_voice{};
+    // Flat: keep speaker and listener heads on each other for the whole exchange.
+    bool head_tracking{};
+    std::uint32_t head_tracking_release_seconds{10};
     std::uint32_t pre_clip_ms{100};
     std::uint32_t post_clip_ms{100};
     std::uint32_t lip_animation_resolution{500};
@@ -309,6 +332,14 @@ inline void apply(Config& config,
         config.server.request_timeout_ms = parse_range(value, 1, 300'000, qualified);
     else if (section == "Server" && key == "AllowRemote")
         config.server.allow_remote = parse_bool(value, qualified);
+    else if (section == "Server" && key == "ConnectionNotice")
+        config.server.connection_notice = parse_bool(value, qualified);
+    else if (section == "Server" && key == "WakeChannel")
+        config.server.wake_channel = parse_bool(value, qualified);
+    else if (section == "Server" && key == "GameRpc")
+        config.server.game_rpc = parse_bool(value, qualified);
+    else if (section == "Server" && key == "MessageQueue")
+        config.server.message_queue = parse_bool(value, qualified);
     else if (section == "Runtime" && key == "Enabled")
         config.runtime.enabled = parse_bool(value, qualified);
     else if (section == "Runtime" && key == "LogLevel")
@@ -339,6 +370,8 @@ inline void apply(Config& config,
         config.hotkeys.open_mic_mute = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "WriteDiary")
         config.hotkeys.write_diary = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "CancelConversation")
+        config.hotkeys.cancel_conversation = parse_range(value, 0, 255, qualified);
     else if (section == "AutoActivate" && key == "Enabled")
         config.activation.enabled = parse_bool(value, qualified);
     else if (section == "AutoActivate" && key == "AutoAddHostile")
@@ -373,6 +406,8 @@ inline void apply(Config& config,
         config.behavior.combat_bark_period_seconds = parse_range(value, 5, 120, qualified);
     else if (section == "RpgEvents" && key == "CompanionCombatComments")
         config.behavior.companion_combat_comments = parse_bool(value, qualified);
+    else if (section == "RpgEvents" && key == "CrimeEvents")
+        config.behavior.crime_events = parse_bool(value, qualified);
     else if (section == "DynamicProfile" && key == "TimerMinutes")
         config.behavior.dynamic_profile_minutes = parse_range(value, 5, 240, qualified);
     else if (section == "DynamicProfile" && key == "IncludeNarrator")
@@ -413,6 +448,27 @@ inline void apply(Config& config,
         config.audio.open_mic_sensitivity = parse_range(value, 100, 10000, qualified);
     else if (section == "OpenMic" && key == "EndDelaySeconds")
         config.audio.open_mic_end_delay_seconds = parse_decimal(value, 0.1, 5.0, qualified);
+    else if (section == "OpenMic" && key == "MicrophoneDevice") {
+        auto device = trim(value);
+        if (device.size() > 256 || std::ranges::any_of(device, [](unsigned char ch) {
+                return ch < 0x20 || ch > 0x7E || ch == '"' || ch == ';'; }))
+            throw ConfigError{"invalid " + qualified};
+        config.audio.microphone_device = std::move(device);
+    }
+    else if (section == "OpenMic" && key == "BargeInConfirmMs")
+        config.audio.barge_in_confirm_ms = parse_range(value, 0, 1000, qualified);
+    else if (section == "OpenMic" && key == "BargeInDuckPercent")
+        config.audio.barge_in_duck_percent = parse_range(value, 0, 100, qualified);
+    else if (section == "OpenMic" && key == "Calibrate")
+        config.audio.calibrate_requested = parse_bool(value, qualified);
+    else if (section == "Audio" && key == "VanillaVoiceRestoreSeconds")
+        config.audio.vanilla_voice_restore_seconds = parse_range(value, 0, 30, qualified);
+    else if (section == "Audio" && key == "MuteListenerVoice")
+        config.audio.mute_listener_voice = parse_bool(value, qualified);
+    else if (section == "Audio" && key == "HeadTracking")
+        config.audio.head_tracking = parse_bool(value, qualified);
+    else if (section == "Audio" && key == "HeadTrackingReleaseSeconds")
+        config.audio.head_tracking_release_seconds = parse_range(value, 0, 60, qualified);
     else if (section == "Tools" && key == "InitializeSYNTH")
         config.tools.initialize_requested = parse_bool(value, qualified);
     else
