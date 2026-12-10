@@ -362,6 +362,15 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             raise ValidationError(f"{path}: extended inventory requires v2 flat capability")
     if payload_type == "trigger" and payload.get("kind") in {"player_reaction", "companion_combat_comment"} and int(payload["event_id"][7:]) > 9007199254740991:
         raise ValidationError(f"{path}: player reaction ID exceeds wire-safe integer")
+    if payload_type == "trigger" and payload.get("kind") == "world_reaction" and int(payload["event_id"][6:]) > 9007199254740991:
+        raise ValidationError(f"{path}: world reaction ID exceeds wire-safe integer")
+    if payload_type == "trigger" and "candidates" in payload:
+        # The asked actor is one of the offered speakers, and every offer belongs to its playthrough.
+        key = lambda actor: (actor["form_id"].upper(), actor["origin_plugin"].lower(), actor["playthrough_id"])
+        offered = [key(actor) for actor in payload["candidates"]]
+        if len(set(offered)) != len(offered) or key(payload["actor"]) not in offered \
+                or any(actor["playthrough_id"] != payload["actor"]["playthrough_id"] for actor in payload["candidates"]):
+            raise ValidationError(f"{path}: event comment candidates must be distinct, same-playthrough and include the actor")
     if payload_type == "context" and "actor_events" in payload:
         batch = payload["actor_events"]
         if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.actor_events" not in value.get("capabilities", []):

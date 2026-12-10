@@ -278,6 +278,10 @@ public:
     [[nodiscard]] bool world_events_ready() const noexcept {
         return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Server-picked event comment speakers: the client offers candidates and plays the line of whichever one the server named.
+    [[nodiscard]] bool event_comments_ready() const noexcept {
+        return event_comments_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Confirmed NPC sales: granted only by an init whose acknowledgement carries trade_confirmation, over the
     // player-payment contract it extends. Older servers and VR never acknowledge it.
     [[nodiscard]] bool uses_trade_contract() const noexcept {
@@ -449,6 +453,7 @@ public:
             player_confirm_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
+            event_comments_negotiated_.store(false, std::memory_order_release);
             ambient_npc_negotiated_.store(false, std::memory_order_release);
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
@@ -544,6 +549,10 @@ public:
             world_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->world_events &&
                 std::ranges::find(options_.capabilities,"context.world_events")!=options_.capabilities.end(),
+                std::memory_order_release);
+            event_comments_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->event_comments &&
+                std::ranges::find(options_.capabilities,"dialogue.event_comments")!=options_.capabilities.end(),
                 std::memory_order_release);
             // Game RPC needs the channel and its own listing; a token is kept only when the server granted both.
             if (options_.rpc_game_changed) options_.rpc_game_changed(supported_init && status->code.starts_with("init_") &&
@@ -994,7 +1003,8 @@ public:
                                          std::optional<std::string> capture_id = std::nullopt,
                                          std::optional<std::uint64_t> previous_context_sequence = std::nullopt,
                                          std::optional<std::uint64_t> player_event_serial = std::nullopt,
-                                         std::optional<protocol_native::RechatParent> rechat_parent = std::nullopt) {
+                                         std::optional<protocol_native::RechatParent> rechat_parent = std::nullopt,
+                                         const std::vector<protocol_native::Identity>& candidates = {}) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1006,7 +1016,7 @@ public:
             if (kind != "auto_greeting" && kind != "bored" && kind != "combat_bark" &&
                 kind != "rechat" && kind != "external_comment" && kind != "external_reaction" &&
                 kind != "external_tts" && kind != "quest_updated" && kind != "player_reaction" &&
-                kind != "companion_combat_comment") {
+                kind != "companion_combat_comment" && kind != "world_reaction") {
                 throw std::invalid_argument{"invalid dialogue trigger"};
             }
             if (kind == "companion_combat_comment" && !companion_comments_ready())
@@ -1015,6 +1025,10 @@ public:
                 throw std::invalid_argument{"quest reactions were not negotiated"};
             if (kind == "player_reaction" && !player_reactions_ready())
                 throw std::invalid_argument{"player reactions were not negotiated"};
+            if ((kind == "world_reaction" || !candidates.empty()) && !event_comments_ready())
+                throw std::invalid_argument{"event comments were not negotiated"};
+            if (kind == "world_reaction" && !world_events_ready())
+                throw std::invalid_argument{"world events were not negotiated"};
             if (kind == "bored" && std::ranges::find(options_.capabilities, "dialogue.ambient_npc") != options_.capabilities.end()
                 && !ambient_npc_ready()) throw std::invalid_argument{"ambient NPC exchange was not negotiated"};
             if (kind == "auto_greeting" && (!game_time_ticks || *game_time_ticks == 0)) {
@@ -1035,7 +1049,7 @@ public:
                                                                            : carrier_context(request_id, turn_id, binding),
                                                    kind, actor, game_time_ticks,
                                                    kind == "external_reaction" ? external_text : std::nullopt,
-                                                   kind == "external_tts" ? external_text : std::nullopt, capture_id, previous_context_sequence, player_event_serial, std::move(rechat_parent));
+                                                   kind == "external_tts" ? external_text : std::nullopt, capture_id, previous_context_sequence, player_event_serial, std::move(rechat_parent), candidates);
         }
         const auto target = kind == "external_tts" ? "/processor/npc_tts_play.php" : "/main.php";
         return send_event(request_id, turn_id, generation, std::move(body), std::move(callback), true, target, binding, true);
@@ -1869,6 +1883,7 @@ private:
     std::atomic_bool trade_negotiated_{};
     std::atomic_bool reading_events_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
+    std::atomic_bool event_comments_negotiated_{};
     void set_notify_wake_port(std::uint16_t port) {
         if (notify_wake_port_.exchange(port, std::memory_order_acq_rel) == port && port == 0) return;
         if (options_.notify_wake_changed) options_.notify_wake_changed(port);

@@ -39,6 +39,22 @@ a model. A shared note reaches only that recipient's later prompts, as quoted
 document text, from a save that contains the share.
 On the server a shared revision is also kept as a `note` readable, so its recipient
 can read it aloud on request like a terminal entry; that adds nothing to the wire.
+## Event comments (2026-12-09)
+
+Capability `dialogue.event_comments`, flat and v2 only. Only an init whose status carries `event_comments: true` grants
+it; VR and older servers never do, so the client never sends `candidates` or `world_reaction` without that grant.
+
+- `candidates` (`trigger.schema.json`): 1 to 8 distinct NPC identities of the trigger's playthrough, the asked `actor`
+  among them. Allowed on `player_reaction` and `world_reaction` only. The client offers the idle NPCs near the player;
+  the server picks the one who speaks (or none) and the dialogue line's `speaker` names it. The client presents a line
+  only from an offered NPC.
+- `world_reaction`: a comment on one acknowledged world event. `event_id` is the `world:<n>` of an event the client
+  sent in `context.world_events` (capability `context.world_events` too); `candidates` is required. The server comments
+  on `downed`, `item_picked_up`, `container_exchange` and `furniture_used` only, within 60 seconds of the event, once
+  per event; anything else is answered `world_reaction_suppressed`.
+
+The server keeps its unprompted-line pacing (a 30-second gap, at most 3 lines per 10 minutes, the event's cooldown and
+a 90-second per-NPC cooldown). Design: `managers/ContextManager/README.md` in Synthserver.
 
 ## World events (2026-12-09)
 
