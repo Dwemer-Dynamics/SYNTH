@@ -104,6 +104,16 @@ See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
 
 See [WORLD-EVENTS.md](WORLD-EVENTS.md). No gameplay or deployment proof.
 
+## PipVision capture presentation
+
+- [ ] Flat in game with `[PipVision] HideHUD=true`: a capture's picture has no HUD, and the HUD comes back right after,
+  also when a menu opens or a save loads in between.
+- [ ] Flat in game with `[PipVision] PortraitFOV=40`: a portrait capture (double tap) is zoomed on the NPC, and the view
+  goes back to normal right after.
+- [ ] VR: builds, and neither setting changes anything.
+
+Both settings are off by default and only act on Fallout 4 1.11.240. No gameplay or deployment proof.
+
 ## Event comment speakers
 
 - [x] Off game: `candidates` and `world_reaction` schema, fixtures and golden bytes; a line from an NPC that was not

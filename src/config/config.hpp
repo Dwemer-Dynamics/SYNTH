@@ -90,6 +90,10 @@ struct BehaviorConfig {
     bool companion_combat_comments{};
     // Flat world events: report witnessed crimes. Off by default; the crime hooks are not checked in game yet.
     bool crime_events{};
+    // Flat PipVision: hide the HUD while a picture is taken. Off by default; not checked in game yet.
+    bool pip_vision_hide_hud{};
+    // Flat PipVision: field of view in degrees for an NPC portrait capture; 0 keeps the current view. Not checked in game yet.
+    std::uint32_t pip_vision_portrait_fov{};
     std::uint32_t dynamic_profile_minutes{30};
     bool dynamic_profile_include_narrator{true};
     std::uint32_t bored_event_seconds{60};
@@ -408,6 +412,13 @@ inline void apply(Config& config,
         config.behavior.companion_combat_comments = parse_bool(value, qualified);
     else if (section == "RpgEvents" && key == "CrimeEvents")
         config.behavior.crime_events = parse_bool(value, qualified);
+    else if (section == "PipVision" && key == "HideHUD")
+        config.behavior.pip_vision_hide_hud = parse_bool(value, qualified);
+    else if (section == "PipVision" && key == "PortraitFOV") {
+        config.behavior.pip_vision_portrait_fov = parse_range(value, 0, 90, qualified);
+        if (config.behavior.pip_vision_portrait_fov != 0 && config.behavior.pip_vision_portrait_fov < 20)
+            throw ConfigError{"value out of range for " + std::string{qualified}};
+    }
     else if (section == "DynamicProfile" && key == "TimerMinutes")
         config.behavior.dynamic_profile_minutes = parse_range(value, 5, 240, qualified);
     else if (section == "DynamicProfile" && key == "IncludeNarrator")
