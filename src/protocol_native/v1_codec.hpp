@@ -9,6 +9,7 @@
 #include "core/event_witness.hpp"
 #include "core/location_catalog.hpp"
 #include "core/reading_event.hpp"
+#include "core/world_event.hpp"
 #include "client/actor_event_binding.hpp"
 #include "runtime/social_task_codec.hpp"
 
@@ -146,6 +147,11 @@ struct NativeReadingEvent {
     core::ReadingEvent event;
     std::uint64_t age_ms{};
 };
+// One world event; age is observation to encoding, so a retry keeps the original capture.
+struct NativeWorldEvent {
+    core::WorldEvent event;
+    std::uint64_t age_ms{};
+};
 struct NearbyItemState {
     std::string reference_id, base_form_id, cell_form_id;
     std::optional<std::string> reference_origin_plugin;
@@ -232,7 +238,7 @@ struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -642,7 +648,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -683,6 +689,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).runtime_actors = boolean(payload, "runtime_actors");
         if (payload.find("player_confirm"))
             std::get<Status>(line.payload).player_confirm = boolean(payload, "player_confirm");
+        if (payload.find("world_events"))
+            std::get<Status>(line.payload).world_events = boolean(payload, "world_events");
         if (const auto* sync = payload.find("location_sync")) {
             closed_object(*sync, {"needs_sync", "reason"});
             const auto needs = boolean(*sync, "needs_sync");
@@ -1816,6 +1824,59 @@ inline json::Value reading_event_value(const NativeReadingEvent& value, const Ev
     fields.emplace_back("age_ms", value.age_ms);
     return json::Value{std::move(fields)};
 }
+// The closed context.world_events list. Every event is re-checked on encode so no caller can widen the contract.
+inline json::Value world_events_value(const std::vector<NativeWorldEvent>& values, const EventContext& context, const Identity& player) {
+    if (values.empty() || values.size() > core::world_event_capacity || context.protocol_version != 2 ||
+        context.runtime_variant != "flat" || player.playthrough_id.empty() ||
+        std::ranges::find(context.capabilities, "context.world_events") == context.capabilities.end())
+        throw std::invalid_argument{"invalid or unnegotiated world events"};
+    const auto form = [](const core::WorldForm& value) {
+        char id[11]{};
+        std::snprintf(id, sizeof(id), "0x%08X", value.form_id);
+        return object({{"form_id", std::string{id}}, {"origin_plugin", value.origin_plugin}, {"display_name", value.display_name}});
+    };
+    const auto stacks = [&](const std::vector<core::WorldStack>& list) {
+        json::Value::Array result;
+        for (const auto& stack : list) {
+            auto fields = form(stack.item);
+            fields.emplace_back("count", std::uint64_t{stack.count});
+            result.emplace_back(json::Value{std::move(fields)});
+        }
+        return result;
+    };
+    json::Value::Array events;
+    std::vector<std::uint64_t> serials;
+    for (const auto& value : values) {
+        const auto& event = value.event;
+        if (!event.valid() || value.age_ms > core::RuntimeGeneration::maximum_wire_value ||
+            std::ranges::find(serials, event.serial) != serials.end())
+            throw std::invalid_argument{"invalid world event"};
+        serials.push_back(event.serial);
+        auto fields = object({{"event_id", "world:" + std::to_string(event.serial)},
+            {"kind", std::string{core::world_event_kind_name(event.kind)}}});
+        if (event.actor) fields.emplace_back("actor", json::Value{form(*event.actor)});
+        if (event.object) fields.emplace_back("object", json::Value{form(*event.object)});
+        if (event.kind == core::WorldEventKind::item_picked_up) fields.emplace_back("count", std::uint64_t{event.count});
+        if (event.kind == core::WorldEventKind::container_exchange) {
+            fields.emplace_back("given", stacks(event.given));
+            fields.emplace_back("taken", stacks(event.taken));
+            fields.emplace_back("truncated", event.truncated);
+        }
+        if (event.crime) {
+            fields.emplace_back("crime", std::string{core::world_crime_name(*event.crime)});
+            json::Value::Array witnesses;
+            for (const auto& witness : event.witnesses) witnesses.emplace_back(json::Value{form(witness)});
+            fields.emplace_back("witnesses", std::move(witnesses));
+        }
+        if (event.kind == core::WorldEventKind::fast_travel) {
+            fields.emplace_back("game_hours", event.game_hours);
+            if (!event.destination.empty()) fields.emplace_back("destination", event.destination);
+        }
+        fields.emplace_back("age_ms", value.age_ms);
+        events.emplace_back(json::Value{std::move(fields)});
+    }
+    return json::Value{std::move(events)};
+}
 inline std::string encode_context(const EventContext& context, std::string playthrough_id,
                                   std::uint64_t sequence, const Identity& player,
                                   const std::optional<Identity>& target,
@@ -1834,7 +1895,8 @@ inline std::string encode_context(const EventContext& context, std::string playt
                                   const std::optional<NativePlayerEvent>& player_event = std::nullopt,
                                   const std::optional<NativeActorBatch>& actor_events = std::nullopt,
                                   const std::optional<NativeDialogueObservation>& observed_dialogue = std::nullopt,
-                                  const std::optional<NativeReadingEvent>& reading_event = std::nullopt) {
+                                  const std::optional<NativeReadingEvent>& reading_event = std::nullopt,
+                                  const std::vector<NativeWorldEvent>& world_events = {}) {
     if (quest_events && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
         std::ranges::find(context.capabilities, "context.quest_events") == context.capabilities.end()))
         throw std::invalid_argument{"native quest batches require negotiated v2 flat capability"};
@@ -1855,6 +1917,7 @@ inline std::string encode_context(const EventContext& context, std::string playt
     if (player_event) payload.emplace_back("player_event", player_event_value(*player_event, context, player));
     if (observed_dialogue) payload.emplace_back("observed_dialogue", observed_dialogue_value(*observed_dialogue, context, player));
     if (reading_event) payload.emplace_back("reading_event", reading_event_value(*reading_event, context, player));
+    if (!world_events.empty()) payload.emplace_back("world_events", world_events_value(world_events, context, player));
     if (loaded_context) payload.emplace_back("loaded_context", json::Value{object({
         {"playthrough_id", loaded_context->playthrough_id}, {"session_id", loaded_context->session_id},
         {"generation", loaded_context->generation}, {"context_sequence", loaded_context->context_sequence}})});

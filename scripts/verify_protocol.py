@@ -411,6 +411,12 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             raise ValidationError(f"{path}: reading event requires negotiated v2 flat capability")
         if int(payload["reading_event"]["event_id"][8:]) > 9007199254740991:
             raise ValidationError(f"{path}: reading event ID exceeds wire-safe integer")
+    if payload_type == "context" and "world_events" in payload:
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.world_events" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: world events require negotiated v2 flat capability")
+        ids = [event["event_id"] for event in payload["world_events"]]
+        if len(set(ids)) != len(ids) or any(int(event_id[6:]) > 9007199254740991 for event_id in ids):
+            raise ValidationError(f"{path}: world event IDs must be unique wire-safe integers")
     if payload_type == "context" and "loaded_context" in payload:
         if "context.saved_anchor" not in value.get("capabilities", []) or payload["loaded_context"]["playthrough_id"] != payload["playthrough_id"]:
             raise ValidationError(f"{path}: unnegotiated or cross-playthrough loaded context")

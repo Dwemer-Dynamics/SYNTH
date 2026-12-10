@@ -477,6 +477,42 @@ pn::NativeReadingEvent reading_event(const json::Value& v) {
     return r;
 }
 
+std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
+    const auto named = [](const json::Value& v) {
+        return core::WorldForm{form(str(v, "form_id")), str(v, "origin_plugin"), str(v, "display_name")};
+    };
+    const auto stacks = [&](const json::Value& v) {
+        std::vector<core::WorldStack> result;
+        for (const auto& s : v.as_array()) result.push_back({named(s), static_cast<std::uint32_t>(u64(s, "count"))});
+        return result;
+    };
+    std::vector<pn::NativeWorldEvent> result;
+    for (const auto& v : list.as_array()) {
+        pn::NativeWorldEvent w;
+        auto& e = w.event;
+        e.serial = serial_after(str(v, "event_id"), "world:");
+        const auto kind = str(v, "kind");
+        for (auto k : {core::WorldEventKind::crime_witnessed, core::WorldEventKind::fast_travel, core::WorldEventKind::furniture_used,
+                       core::WorldEventKind::item_picked_up, core::WorldEventKind::container_exchange, core::WorldEventKind::downed})
+            if (core::world_event_kind_name(k) == kind) e.kind = k;
+        if (const auto* a = opt(v, "actor")) e.actor = named(*a);
+        if (const auto* o = opt(v, "object")) e.object = named(*o);
+        if (opt(v, "count")) e.count = static_cast<std::uint32_t>(u64(v, "count"));
+        if (const auto* g = opt(v, "given")) e.given = stacks(*g);
+        if (const auto* t = opt(v, "taken")) e.taken = stacks(*t);
+        if (opt(v, "truncated")) e.truncated = boolean(v, "truncated");
+        if (const auto* crime = opt(v, "crime"))
+            for (auto k : {core::WorldCrimeKind::murder, core::WorldCrimeKind::assault, core::WorldCrimeKind::theft, core::WorldCrimeKind::pickpocket})
+                if (core::world_crime_name(k) == crime->as_string()) e.crime = k;
+        if (const auto* list_of = opt(v, "witnesses")) for (const auto& x : list_of->as_array()) e.witnesses.push_back(named(x));
+        if (opt(v, "game_hours")) e.game_hours = dbl(v, "game_hours");
+        e.destination = str_or(v, "destination");
+        w.age_ms = u64(v, "age_ms");
+        result.push_back(std::move(w));
+    }
+    return result;
+}
+
 std::string encode_context(const json::Value& f, const pn::EventContext& c) {
     const auto& p = req(f, "payload");
     const auto player = identity(req(p, "player"));
@@ -505,10 +541,12 @@ std::string encode_context(const json::Value& f, const pn::EventContext& c) {
     if (const auto* d = opt(p, "observed_dialogue")) dialogue = observed_dialogue(*d);
     std::optional<pn::NativeReadingEvent> reading;
     if (const auto* r = opt(p, "reading_event")) reading = reading_event(*r);
+    std::vector<pn::NativeWorldEvent> world_list;
+    if (const auto* w = opt(p, "world_events")) world_list = world_events(*w);
     return pn::encode_context(c, str(p, "playthrough_id"), u64(p, "snapshot_sequence"), player, target, identities(req(p, "audience")),
         states, world, quests, items, pois, loaded, str_or(p, "active_quests_observation"), str_or(p, "nearby_items_observation"),
         str_or(p, "points_of_interest_observation"), str_or(p, "audience_observation"), quest_batch, player_evt, actor_batch, dialogue,
-        reading);
+        reading, world_list);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -984,6 +1022,8 @@ json::Value describe(const pn::Payload& payload) {
                 {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}});
             // Only an init that granted player_confirm records it; every older status golden stays as it was.
             if (p.player_confirm) description.emplace_back("player_confirm", true);
+            // Only an init that granted world events records it; every older status golden stays as it was.
+            if (p.world_events) description.emplace_back("world_events", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};
