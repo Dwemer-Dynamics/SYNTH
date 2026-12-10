@@ -53,7 +53,7 @@ reader and the flag; see [LOCATION-CATALOG.md](LOCATION-CATALOG.md).
 | Open mic (picker, ducking, calibration) | Picker (flat page; VR INI), barge-in duck and calibration; see [SPEECH-POLISH.md](SPEECH-POLISH.md) | parity (not in-game verified) | P49 |
 | Lip sync, facial animation, head tracking, gestures | Jaw from the audio envelope, one-shot facing; flat exchange-long head tracking and vanilla voice hold (P49). Gestures need a protocol field | partial | P49 |
 | Context events: crime, fast travel, furniture, pickups, bleedout, follower container exchange | No events. Bleedout life state and furniture references appear only as snapshot observations | missing | P20 |
-| NPC perception scan (CHIM_4 #55, draft) | — | missing | P21 |
+| NPC perception scan (CHIM_4 #55) | Text scan over game RPC `actor.perception`, flat only; no object sight ray, no view picture; see [NPC-PERCEPTION.md](NPC-PERCEPTION.md) | partial (not in-game verified) | P21 |
 | Quest milestones, progress, vanilla decide | Stage events and tracking only | missing | P22 |
 | Location auto-sync and "save this place" | Export state written, never called; no game reader (see above) | partial | P03 |
 | Actions: come_closer, follow_actor, make_follower, sleep, return home, pickup | Follow, wait, seat, take item only | missing | P15 |

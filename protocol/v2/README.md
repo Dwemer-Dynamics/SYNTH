@@ -104,12 +104,13 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   when the token was minted for that session; it then answers `hello_ack`. Any other first frame, or a wrong token, closes the
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
-  `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`. A client
+  `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
+  `actor.perception`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
-  takes `form_id` (`0x` and eight uppercase hex digits), `origin_plugin` and `playthrough_id`, and optional `request_id`; the
-  others take none.
+  takes `form_id` (`0x` and eight uppercase hex digits), `origin_plugin` and `playthrough_id`, and optional `request_id`;
+  `actor.perception` takes the same keys as `actor.inventory`; the others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
@@ -129,6 +130,17 @@ Results (`$defs/result`, each a closed object):
   held), `nearby_items_observation` and `truncated`. At most 50 items; the client's own capture holds at most 32.
 - `quests.active`: `session_id`, `playthrough_id`, `quests` (`quest-state.schema.json`), `active_quests_observation`,
   `truncated`, and `request_id` when the request carried one. A `playthrough_id` that is not the running playthrough is `failed`.
+
+- `actor.perception` (flat only; VR never lists it): what one loaded NPC has in front of its eyes. `actor` (as in
+  `actor.inventory`), `tags`, `perception_observation` (`complete`, or `partial` when the scan hit a bound), `fov_degrees`,
+  `range` (game units), `truncated`, and `request_id` when the request carried one. A tag is `kind` (`person`, `creature`,
+  `item`, `container`, `door`, `furniture`, `terminal`, `activator`), `display_name` (1 to 80 characters), `bearing` (`ahead`,
+  `ahead_left`, `ahead_right`, `left`, `right`, relative to the NPC's heading), `distance` (game units), `height` (`level`,
+  `above`, `below`), `flags` (`player`, `dead`, `hostile`, `in_combat`, `sitting`, `sleeping`, `weapon_drawn`, `teammate`,
+  `locked`, `in_reach`) and, for a person or creature only, its `form_id` and `origin_plugin`. A person or creature is kept
+  only when the NPC's own detection reports a line of sight to it; an object is kept when it is inside the cone and range,
+  without a sight ray. At most 24 tags, nearest first; the scan inspects at most 64 actors and 512 references of the NPC's
+  cell. An actor that is not loaded, or whose identity or playthrough differs, is `failed`.
 
 Every result fits one 16384-byte frame: the client drops list entries from the end until it fits and then sets `truncated`.
 The VR client keeps its native 32-item inventory limit. Reads of game state run on the game thread and wait at most the
