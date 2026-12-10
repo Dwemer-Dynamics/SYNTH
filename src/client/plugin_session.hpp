@@ -254,7 +254,8 @@ public:
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
             transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
                                         {client_.runtime_session_id(), std::move(reader), &game_state_,
-                                         [this] { return client_.quest_tracking_ready(); }})
+                                         [this] { return client_.quest_tracking_ready(); },
+                                         variant == core::RuntimeVariant::flat})
                 .handler()});
     }
 

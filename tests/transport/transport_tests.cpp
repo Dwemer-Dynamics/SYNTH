@@ -945,6 +945,62 @@ void test_a_slow_game_read_never_stops_wake_hints() {
     channel.stop();
 }
 
+void test_actor_perception_keeps_the_eye_cone_and_answers_flat_only() {
+    using synth::NpcPerception;
+    const NpcPerception::Point eye{0, 0, 0};
+    const auto ahead = NpcPerception::place(eye, 0.0, {0, 500, 0}, 110, 2048);
+    CHECK(ahead && ahead->bearing == "ahead" && ahead->height == "level" && ahead->distance == 500.0);
+    CHECK(NpcPerception::place(eye, 0.0, {300, 300, 0}, 110, 2048)->bearing == "right");        // 45 degrees clockwise.
+    CHECK(NpcPerception::place(eye, 0.0, {-200, 500, 0}, 110, 2048)->bearing == "ahead_left");  // About 22 degrees.
+    CHECK(NpcPerception::place(eye, 0.0, {0, 500, 300}, 110, 2048)->height == "above");
+    CHECK(!NpcPerception::place(eye, 0.0, {0, -500, 0}, 110, 2048));                              // Behind.
+    CHECK(!NpcPerception::place(eye, 0.0, {500, 100, 0}, 110, 2048));                             // 79 degrees: outside.
+    CHECK(!NpcPerception::place(eye, 0.0, {0, 3000, 0}, 110, 2048));                              // Out of range.
+    // Facing east (yaw pi/2), a target to the east is ahead.
+    CHECK(NpcPerception::place(eye, 1.5707963, {800, 0, 0}, 110, 2048)->bearing == "ahead");
+    CHECK(NpcPerception::cleanName("  Iron\x01 <b>Sword</b>  ") == "Iron bSword/b");
+    CHECK(NpcPerception::cleanName(std::string(100, 'x')).size() == NpcPerception::MAX_NAME);
+
+    NpcPerception::Scan scan{0x0001A4D7, "Fallout4.esm", "playthrough-7f3a", "Piper", {}, false, false, 110, 2048};
+    scan.tags.push_back({"door", "Diamond City Market", "right", "level", 740, {"locked"}, 0, {}});
+    scan.tags.push_back({"person", "Nate", "ahead", "level", 210.5, {"player"}, 0x14, "Fallout4.esm"});
+    scan.tags.push_back({"item", "10mm Pistol", "ahead_left", "below", 96, {"in_reach"}, 0, {}});
+    NpcPerception::finish(scan);
+    CHECK(scan.tags[0].displayName == "10mm Pistol" && !scan.truncated);
+    auto many = scan;
+    for (int index = 0; index < 30; ++index) many.tags.push_back({"item", "Can", "ahead", "level", 1000.0 + index, {}, 0, {}});
+    NpcPerception::finish(many);
+    CHECK(many.tags.size() == NpcPerception::MAX_TAGS && many.truncated);
+
+    std::vector<GameRead> asked;
+    GameReader reader = [&](GameRead read, std::uint32_t form_id, std::chrono::milliseconds) {
+        asked.push_back(read);
+        if (form_id != scan.formId) return GameReadOutcome{GameReadStatus::failed, nullptr};
+        return GameReadOutcome{GameReadStatus::ok, nullptr, scan};
+    };
+    const auto table = game_rpc_methods({"0.1.0", "flat", "1.11.0"}, {"s", reader, nullptr, {}, true});
+    const auto args = [](std::string form, std::string plugin) {
+        return params({{"form_id", std::move(form)}, {"origin_plugin", std::move(plugin)}, {"playthrough_id", "playthrough-7f3a"},
+                       {"request_id", "req-44"}});
+    };
+    const auto seen = table.handle("actor.perception", args("0x0001A4D7", "Fallout4.esm"));
+    CHECK(seen.ok && asked.back() == GameRead::perception);
+    // The same result as protocol/v2/fixtures/notify/valid/rpc-response-actor-perception.json.
+    CHECK(synth::json::write(seen.result) ==
+          R"({"actor":{"form_id":"0x0001A4D7","origin_plugin":"Fallout4.esm","playthrough_id":"playthrough-7f3a","display_name":"Piper"},"tags":[{"kind":"item","display_name":"10mm Pistol","bearing":"ahead_left","distance":96,"height":"below","flags":["in_reach"]},{"kind":"person","display_name":"Nate","bearing":"ahead","distance":210.5,"height":"level","flags":["player"],"form_id":"0x00000014","origin_plugin":"Fallout4.esm"},{"kind":"door","display_name":"Diamond City Market","bearing":"right","distance":740,"height":"level","flags":["locked"]}],"perception_observation":"complete","fov_degrees":110,"range":2048,"truncated":false,"request_id":"req-44"})");
+    CHECK(table.handle("actor.perception", args("0x0001A4D7", "SYNTH.esp")).error == "failed");      // Another actor.
+    CHECK(table.handle("actor.perception", args("0x00000099", "Fallout4.esm")).error == "failed");    // Not loaded.
+    CHECK(table.handle("actor.perception", args("0x00000014", "Fallout4.esm")).error == "invalid_params"); // Never the player.
+    CHECK(table.handle("actor.perception", params({{"form_id", "0x0001A4D7"}, {"origin_plugin", "Fallout4.esm"},
+                                                   {"playthrough_id", "playthrough-7f3a"}, {"radius", std::uint64_t{9}}}))
+              .error == "invalid_params");
+    // VR (or any session without the scan) neither lists nor answers the method.
+    const auto vr = game_rpc_methods({"0.1.0", "vr", "1.2.72"}, {"s", reader, nullptr, {}, false});
+    CHECK(vr.handle("actor.perception", args("0x0001A4D7", "Fallout4.esm")).error == "method_unavailable");
+    CHECK(synth::json::write(*vr.handle("session.info", empty_params()).result.find("methods")).find("actor.perception") ==
+          std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -971,6 +1027,7 @@ int main() {
         test_without_a_binding_the_channel_never_sends();
         test_session_info_lists_every_registered_method();
         test_each_game_read_answers_its_closed_shape();
+        test_actor_perception_keeps_the_eye_cone_and_answers_flat_only();
         test_results_fit_one_frame_and_vr_keeps_32_items();
         test_game_reads_wait_on_the_game_thread_at_most_the_deadline();
         test_game_state_answers_without_the_game_thread();

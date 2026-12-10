@@ -54,11 +54,22 @@ public:
         assert_game_thread();
         return catalog_read_ ? catalog_read_(form) : std::nullopt;
     }
+    // The flat perception reader (fallout/flat/FlatPerceptionScan). Without it no scan is answered.
+    using PerceptionPump = std::function<std::optional<NpcPerception::Scan>(std::uint32_t)>;
+    void set_perception_pump(PerceptionPump scan) {
+        assert_game_thread();
+        perception_ = std::move(scan);
+    }
+    [[nodiscard]] std::optional<NpcPerception::Scan> scan_perception(std::uint32_t form_id) override {
+        assert_game_thread();
+        return perception_ ? perception_(form_id) : std::nullopt;
+    }
 private:
     RadioCapturePump radio_capture_;
     RadioActionPump radio_action_;
     CatalogListPump catalog_list_;
     CatalogReadPump catalog_read_;
+    PerceptionPump perception_;
     std::atomic_bool catalog_available_{};
 
 };
