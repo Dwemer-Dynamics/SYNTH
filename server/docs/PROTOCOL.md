@@ -871,7 +871,7 @@ Schemas: `protocol/v2/schemas/message-result.schema.json`, `notify-hint.schema.j
 
 The optional v2 capability `message.outbox` (listed with `message.queue`) stores the reply lines of the session's dialogue and narrator turns (`input_text`, `input_audio`, `activate`, `trigger`, `action_result` and `narrator_turn`) in the
 durable queue when the request's outcome commits, with ids, and returns them again until the client acknowledges them. A
-client whose stream broke reads `GET /api/v1/messages?session_id=&request_id=` (`synth.message.replay.v1`) and acknowledges
+client whose stream broke reads `GET /api/v1/messages/?session_id=&request_id=` (`synth.message.replay.v1`) and acknowledges
 with `POST /api/v1/messages/ack` (`synth.message.ack.v1`); queued speech results also repeat until acknowledged. The init
 status carries `message_outbox: true` only when granted. Schemas: `protocol/v2/schemas/message-replay.schema.json` and
 `message-ack.schema.json`; see `protocol/v2/README.md` and `managers/MessageHandler/README.md`.

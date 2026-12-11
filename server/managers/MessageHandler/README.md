@@ -50,7 +50,7 @@ Migration `Version20261210150000` adds the delivery acknowledgement:
   returned again; no status was added.
 - `notify_clients`: whether `retryNotifications()` may announce the row.
 
-`GET /api/v1/messages?session_id=&request_id=` (`api/v1/messages/replay.php`, `synth.message.replay.v1`) returns the request's
+`GET /api/v1/messages/?session_id=&request_id=` (`api/v1/messages/replay.php`, `synth.message.replay.v1`) returns the request's
 unacknowledged reply lines, oldest first, with the request's state from `core_request_execution` (`unknown` when the session
 has no such request). The game reads it only when its stream broke before the terminal line. A load starts a new
 generation, which cancels the older generations' work, so nothing from before a load is replayed.

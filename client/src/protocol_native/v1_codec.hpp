@@ -384,7 +384,7 @@ inline MessageResult decode_message_result(std::string_view wire) {
     result.payload = decode_tts_status_value(required(root, "payload"));
     return result;
 }
-// GET /api/v1/messages?session_id=&request_id= (protocol/v2/schemas/message-replay.schema.json, capability message.outbox): the
+// GET /api/v1/messages/?session_id=&request_id= (protocol/v2/schemas/message-replay.schema.json, capability message.outbox): the
 // queued lines of one reply the client has not acknowledged, oldest first, each kept as its compact response-line JSON so it
 // goes through decode_line like a streamed line, and the request's state.
 struct ReplayedLine {

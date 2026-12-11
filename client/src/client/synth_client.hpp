@@ -1933,7 +1933,7 @@ private:
         try {
             result = send_speech_request(HttpRequest{
                 .method = HttpMethod::get,
-                .target = "/api/v1/messages?session_id=" + session + "&request_id=" + request_id,
+                .target = "/api/v1/messages/?session_id=" + session + "&request_id=" + request_id,
                 .content_type = {},
                 .body = {},
                 .timeout_ms = options_.request_timeout_ms,
