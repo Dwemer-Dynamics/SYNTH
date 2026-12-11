@@ -3,12 +3,14 @@
 // The one place that reads and changes core_message_queue. Every state change is one guarded statement
 // (UPDATE ... WHERE status = <expected> ... RETURNING), so concurrent callers cannot both win a transition: the shared
 // session refuses transactions and needs none. Statuses only move forward (docs/CHEVO-PARITY.md, MessageHandler):
-// pending -> completed -> delivered, and pending or completed -> cancelled or expired. Terminal rows never change.
+// pending -> completed -> delivered, and pending or completed -> cancelled or expired. Terminal rows never change, except
+// that a delivered row with ack_required stays deliverable until acknowledge() sets acknowledged_at (at-least-once).
 
 declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Doctrine\DBAL\ParameterType;
 use Synth\Core\Entities\Base\AbstractMessageQueueEntry;
 
 /** Admits, completes, delivers, cancels, expires and purges queued messages. */
@@ -18,6 +20,8 @@ final class MessageQueueDao
 
     /** The columns a delivery returns, in one place so the statements and the reader agree. */
     private const COLUMNS = 'id, message_type, session_id, request_id, generation, status, payload, completed_at, delivered_at, expires_at';
+    /** A delivered row that must stay fetchable: it asked for an acknowledgement and has none. */
+    private const UNACKNOWLEDGED = "(status = 'delivered' AND ack_required AND acknowledged_at IS NULL)";
 
     /** One row by id, or null. */
     public function find(int $id): ?AbstractMessageQueueEntry
@@ -35,13 +39,15 @@ final class MessageQueueDao
      * Admits one message as pending and returns its id. Admitting the same (session, request, dedup key) again returns the
      * existing id and changes nothing, so a retried admission never creates a second message.
      */
-    public function admit(string $type, string $sessionId, string $requestId, int $generation, string $dedupKey, int $lifetimeSeconds): int
+    public function admit(string $type, string $sessionId, string $requestId, int $generation, string $dedupKey, int $lifetimeSeconds,
+        bool $ackRequired = false): int
     {
         $row = $this->connection()->fetchAssociative(
-            'INSERT INTO public.core_message_queue (message_type, session_id, request_id, generation, dedup_key, expires_at)'
-            ." VALUES (?, ?, ?, ?, ?, now() + CAST(? AS integer) * interval '1 second')"
+            'INSERT INTO public.core_message_queue (message_type, session_id, request_id, generation, dedup_key, expires_at, ack_required)'
+            ." VALUES (?, ?, ?, ?, ?, now() + CAST(? AS integer) * interval '1 second', ?)"
             .' ON CONFLICT (session_id, request_id, dedup_key) DO UPDATE SET dedup_key = EXCLUDED.dedup_key RETURNING id',
-            [$type, $sessionId, $requestId, $generation, $dedupKey, $lifetimeSeconds]
+            [$type, $sessionId, $requestId, $generation, $dedupKey, $lifetimeSeconds, $ackRequired],
+            [6 => ParameterType::BOOLEAN]
         );
 
         return is_array($row) ? intval($row['id']) : 0;
@@ -73,15 +79,15 @@ final class MessageQueueDao
     /**
      * completed -> delivered, returning the row, or null when the message is not completed (pending, delivered, cancelled,
      * expired, past its expiry or unknown). The status change and the read are one statement: of any number of concurrent
-     * callers exactly one gets the row.
+     * callers exactly one gets the row. A row with ack_required is returned again until it is acknowledged.
      *
      * @return array<string,mixed>|null
      */
     public function deliver(int $id): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = now()"
-            ." WHERE id = ? AND status = 'completed' AND expires_at > now() RETURNING ".self::COLUMNS,
+            "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, now())"
+            ." WHERE id = ? AND expires_at > now() AND (status = 'completed' OR ".self::UNACKNOWLEDGED.') RETURNING '.self::COLUMNS,
             [$id]
         );
 
@@ -95,12 +101,83 @@ final class MessageQueueDao
     public function visibleStatus(int $id): ?string
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT CASE WHEN status IN ('pending', 'completed') AND expires_at <= now() THEN 'expired' ELSE status END AS status"
+            "SELECT CASE WHEN status IN ('pending', 'completed') AND expires_at <= now() THEN 'expired'"
+            .' WHEN '.self::UNACKNOWLEDGED." AND expires_at > now() THEN 'completed' ELSE status END AS status"
             .' FROM public.core_message_queue WHERE id = ?',
             [$id]
         );
 
         return is_array($row) ? strval($row['status']) : null;
+    }
+
+    /**
+     * Stores the lines of one reply as completed messages, in their order, and returns each id by line id. Every line asks for
+     * an acknowledgement; only $announcedLineId is announced. A line already stored (same session, request and line id) keeps
+     * its row, so recording the same reply again changes nothing.
+     *
+     * @param list<array{type: string, line_id: string, json: string}> $lines
+     * @return array<string,int>
+     */
+    public function recordLines(string $sessionId, string $requestId, int $generation, array $lines, string $announcedLineId,
+        int $lifetimeSeconds): array
+    {
+        $ids = [];
+        foreach ($lines as $line) {
+            $row = $this->connection()->fetchAssociative(
+                'INSERT INTO public.core_message_queue (message_type, session_id, request_id, generation, dedup_key, payload, status,'
+                .' completed_at, expires_at, ack_required, notify_clients)'
+                ." VALUES (?, ?, ?, ?, ?, CAST(? AS jsonb), 'completed', now(), now() + CAST(? AS integer) * interval '1 second', true, ?)"
+                .' ON CONFLICT (session_id, request_id, dedup_key) DO UPDATE SET dedup_key = EXCLUDED.dedup_key RETURNING id',
+                [$line['type'], $sessionId, $requestId, $generation, 'line:'.$line['line_id'], $line['json'], $lifetimeSeconds,
+                    $line['line_id'] === $announcedLineId],
+                [7 => ParameterType::BOOLEAN]
+            );
+            if (is_array($row)) {
+                $ids[$line['line_id']] = intval($row['id']);
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * The unacknowledged reply lines of one request, oldest first, marked delivered; at most $limit. Speech results are not
+     * reply lines; they are fetched by id.
+     *
+     * @return list<array<string,mixed>> id, message_type and payload of each line
+     */
+    public function replayRequest(string $sessionId, string $requestId, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, now())"
+            .' WHERE id IN (SELECT id FROM public.core_message_queue WHERE session_id = ? AND request_id = ?'
+            ." AND dedup_key LIKE 'line:%' AND expires_at > now() AND (status = 'completed' OR ".self::UNACKNOWLEDGED.')'
+            .' ORDER BY id LIMIT ?) RETURNING id, message_type, payload',
+            [$sessionId, $requestId, $limit]
+        );
+        usort($rows, static fn(array $a, array $b): int => intval($a['id']) <=> intval($b['id']));
+
+        return $rows;
+    }
+
+    /**
+     * Acknowledges messages of one session: the reply lines of the listed requests and the listed message ids. A message
+     * never fetched counts as delivered too; acknowledging again changes nothing. Returns how many it acknowledged.
+     *
+     * @param list<string> $requestIds
+     * @param list<int> $ids
+     */
+    public function acknowledge(string $sessionId, array $requestIds, array $ids): int
+    {
+        // PostgreSQL array literals: request ids are double-quoted with their quotes and backslashes escaped.
+        $requests = '{'.implode(',', array_map(static fn(string $id): string => '"'.addcslashes($id, '"\\').'"', $requestIds)).'}';
+        $messages = '{'.implode(',', array_map('intval', $ids)).'}';
+        return $this->connection()->executeStatement(
+            "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, now()), acknowledged_at = now()"
+            ." WHERE session_id = ? AND status IN ('completed', 'delivered') AND acknowledged_at IS NULL"
+            ." AND ((request_id = ANY(CAST(? AS text[])) AND dedup_key LIKE 'line:%') OR id = ANY(CAST(? AS bigint[])))",
+            [$sessionId, $requests, $messages]
+        );
     }
 
     /** pending or completed -> cancelled for one request of a session; returns the number of messages cancelled. */
@@ -195,8 +272,8 @@ final class MessageQueueDao
     public function unannounced(int $maximumAttempts, int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            "SELECT id FROM public.core_message_queue WHERE status = 'completed' AND expires_at > now() AND notified_at IS NULL"
-            .' AND notify_attempts < ? ORDER BY id LIMIT ?',
+            "SELECT id FROM public.core_message_queue WHERE status = 'completed' AND notify_clients AND expires_at > now()"
+            .' AND notified_at IS NULL AND notify_attempts < ? ORDER BY id LIMIT ?',
             [$maximumAttempts, $limit]
         );
 

@@ -344,7 +344,8 @@ private:
     }
 
     // Waits for the queued result of one line and takes it once. The first fetch of a completed message returns it and the
-    // server never returns it again, so a result is kept or dropped here, never fetched twice. A `message_available` hint
+    // server never returns it again (with message.outbox, not after the acknowledgement), so a result is kept or dropped here,
+    // never fetched twice. A `message_available` hint
     // ends the wait at once; without a live channel the loop polls every 100 ms, with one it keeps a slow safety poll. A
     // result of another session or generation, or of another line, is stale and dropped. Returns true with speech.media set
     // when the line's audio is ready; false for text only (failed, stale, cancelled, expired, already delivered, deadline).
@@ -360,6 +361,8 @@ private:
             if (outcome.status == RequestStatus::complete && outcome.value) {
                 const auto& result = *outcome.value;
                 if (outcome.http_status == 200) {
+                    // Taken: with message.outbox the server repeats it until this acknowledgement goes out.
+                    client_.note_message_received(speech.message_id);
                     // Stale and failed both end in the caller's single media_failed and the text-only caption.
                     if (protocol_native::judge_queued_speech(result, client_.runtime_session_id(), line.generation,
                                                              speech.cache_key) != protocol_native::QueuedSpeechVerdict::ready)

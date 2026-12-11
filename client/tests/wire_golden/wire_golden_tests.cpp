@@ -958,6 +958,20 @@ void check_rpc_frame(const std::string& rel) {
     covered["rpc." + type]++;
 }
 
+// The acknowledgement the client posts (POST /api/v1/messages/ack).
+void check_message_ack(const std::string& rel) {
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
+    const auto fixture = json::parse(bytes);
+    std::vector<std::string> requests;
+    std::vector<std::uint64_t> messages;
+    if (const auto* ids = opt(fixture, "request_ids")) for (const auto& id : ids->as_array()) requests.push_back(id.as_string());
+    if (const auto* ids = opt(fixture, "message_ids")) for (const auto& id : ids->as_array()) messages.push_back(u64(id));
+    const auto encoded = pn::encode_message_ack(str(fixture, "session_id"), requests, messages);
+    if (const auto diff = same(json::parse(encoded), fixture); !diff.empty()) { fail(rel + ": message ack differs at " + diff); return; }
+    pin_bytes("protocol/v2/fixtures/notify/" + rel, bytes, encoded);
+    covered["message.ack"]++;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Decoders: a canonical description of everything the production decoder kept, pinned per fixture.
 json::Value describe(const pn::Identity& v) {
@@ -1143,6 +1157,17 @@ void check_notify_inbound(const std::string& rel, bool valid) {
                 {"payload", r.payload ? describe(*r.payload) : json::Value{}}})};
         });
         kind = "message_result";
+    } else if (kind == "synth.message.replay.v1") {
+        entry = decode_entry([&] {
+            const auto r = pn::decode_message_replay(compact);
+            json::Value::Array messages;
+            for (const auto& m : r.messages)
+                messages.emplace_back(pn::object({{"message_id", m.message_id}, {"message_type", m.message_type},
+                    {"line", describe(pn::decode_line(m.wire))}}));
+            return json::Value{pn::object({{"session_id", r.session_id}, {"request_id", r.request_id},
+                {"request_state", r.request_state}, {"messages", json::Value{std::move(messages)}}})};
+        });
+        kind = "message_replay";
     } else if (kind == "synth.notify.hint.v1") {
         entry = decode_entry([&] {
             const auto hint = synth::transport::parse_notify_frame(compact);
@@ -1207,15 +1232,21 @@ int main(int argc, char** argv) {
             const auto doc = json::parse(read_file(v2 / "notify/valid" / name));
             const auto* type = doc.find("type");
             const bool client_frame = type && type->is_string() && (type->as_string() == "hello" || type->as_string() == "response");
-            if (client_frame) check_rpc_frame("valid/" + name);
+            const auto* schema = doc.find("schema");
+            if (schema && schema->is_string() && schema->as_string() == "synth.message.ack.v1") check_message_ack("valid/" + name);
+            else if (client_frame) check_rpc_frame("valid/" + name);
             else check_notify_inbound("valid/" + name, true);
         }
         for (const auto& name : list(v2 / "notify/invalid", ".json")) {
             const auto doc_text = read_file(v2 / "notify/invalid" / name);
-            std::string type;
-            try { if (const auto* t = json::parse(doc_text).find("type"); t && t->is_string()) type = t->as_string(); } catch (...) {}
+            std::string type, schema;
+            try {
+                const auto doc = json::parse(doc_text);
+                if (const auto* t = doc.find("type"); t && t->is_string()) type = t->as_string();
+                if (const auto* s = doc.find("schema"); s && s->is_string()) schema = s->as_string();
+            } catch (...) {}
             // Invalid client-written frames have no encoder path to refuse them; the server tests own those.
-            if (type == "hello" || type == "response") continue;
+            if (type == "hello" || type == "response" || schema == "synth.message.ack.v1") continue;
             check_notify_inbound("invalid/" + name, false);
         }
         check_orphans();

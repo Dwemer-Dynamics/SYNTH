@@ -148,7 +148,12 @@ if (preg_match('#^prompts/[^/]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['PATCH'], 'prompts/texts.php'];
 }
 
-if (preg_match('#^messages/([^/]+)$#', $route, $synthApiMessage) === 1) {
+// Queued reply lines read again after a broken stream, and the game's acknowledgements (managers/MessageHandler/ResponseOutbox).
+if ($route === 'messages') {
+    $synthApiRoutes[$route] = [['GET'], 'messages/replay.php'];
+} elseif ($route === 'messages/ack') {
+    $synthApiRoutes[$route] = [['POST'], 'messages/ack.php'];
+} elseif (preg_match('#^messages/([^/]+)$#', $route, $synthApiMessage) === 1) {
     $messageIdText = $synthApiMessage[1];
     $synthApiRoutes[$route] = [['GET', 'HEAD'], 'messages.php'];
 }
