@@ -33,9 +33,11 @@ function synthRpgCommentCompanion(array $event): bool
 // The claim runs on the caller's own session, so it joins (and never ends) any transaction that session holds.
 function synthClaimRpgCommentCooldown($db, array $event, ?string $rpgType = null): bool
 {
-    // A v2 player or world reaction or post-combat remark is admitted by EventCommentSpeaker instead of the shared RPG window.
+    // A v2 player or world reaction, post-combat remark or quest update with offered speakers is admitted by
+    // EventCommentSpeaker instead of the shared RPG window.
     if ($rpgType !== null && ($event['protocol_version'] ?? null) === 2 && ($event['type'] ?? '') === 'trigger'
-        && in_array($event['payload']['kind'] ?? '', ['player_reaction', 'companion_combat_comment', 'world_reaction'], true)) {
+        && (in_array($event['payload']['kind'] ?? '', ['player_reaction', 'companion_combat_comment', 'world_reaction'], true)
+            || (($event['payload']['kind'] ?? '') === 'quest_updated' && isset($event['payload']['candidates'])))) {
         require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';
         $reason = \Synth\Managers\ContextManager\EventCommentSpeaker::admit($db, $event, synth_protocol_current_context($db, $event) ?? [],
             $rpgType, \Synth\Bootstrap::config('RPG_COMMENTS'), 'SYNTH_EVENT_COMMENT_GAP:'.substr(synthRpgCommentCooldownKey($db, $event), -64));

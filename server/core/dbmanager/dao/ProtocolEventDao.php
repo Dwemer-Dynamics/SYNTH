@@ -179,7 +179,7 @@ class ProtocolEventDao
                  JOIN LATERAL (SELECT r.speaker FROM public.core_dialogue_route r
                     WHERE r.session_id = p.session_id AND r.request_id = p.request_id ORDER BY r.created_at, r.line_id LIMIT 1) r ON true
                  WHERE p.session_id = :session AND p.generation = :generation AND p.event_type = 'trigger'
-                   AND p.canonical_event->'payload'->>'kind' IN ('player_reaction','companion_combat_comment','world_reaction','bored')
+                   AND p.canonical_event->'payload'->>'kind' IN ('player_reaction','companion_combat_comment','world_reaction','quest_updated','bored')
                    AND p.canonical_event->'payload'->'actor'->>'playthrough_id' = :playthrough
                    AND p.received_at > clock_timestamp() - make_interval(secs => :seconds) AND p.request_id <> :exclude
                  ORDER BY p.received_at DESC, p.id DESC",

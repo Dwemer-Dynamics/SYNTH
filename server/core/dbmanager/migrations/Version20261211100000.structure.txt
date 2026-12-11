@@ -1,0 +1,45 @@
+# Structure of Version20261211100000 (quest memory and shadow quest decisions). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_quest_milestone|failed|boolean|bool|NO|false|
+column|public|core_quest_milestone|gamets|bigint|int8|NO|0|
+column|public|core_quest_milestone|id|bigint|int8|NO|nextval('core_quest_milestone_id_seq'::regclass)|
+column|public|core_quest_milestone|kind|text|text|NO||
+column|public|core_quest_milestone|playthrough_id|text|text|NO||
+column|public|core_quest_milestone|quest_form_id|text|text|NO||
+column|public|core_quest_milestone|quest_name|text|text|NO|''::text|
+column|public|core_quest_milestone|quest_plugin|text|text|NO||
+column|public|core_quest_milestone|reached_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_quest_milestone|session_id|text|text|NO||
+column|public|core_quest_milestone|source|text|text|NO||
+column|public|core_quest_milestone|stage|integer|int4|NO|0|
+column|public|core_quest_shadow_decision|chosen_name|text|text|YES||
+column|public|core_quest_shadow_decision|chosen_quest|text|text|YES||
+column|public|core_quest_shadow_decision|decided_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_quest_shadow_decision|id|bigint|int8|NO|nextval('core_quest_shadow_decision_id_seq'::regclass)|
+column|public|core_quest_shadow_decision|mode|text|text|NO|'shadow'::text|
+column|public|core_quest_shadow_decision|npc_name|text|text|NO|''::text|
+column|public|core_quest_shadow_decision|options_count|integer|int4|NO||
+column|public|core_quest_shadow_decision|outcome|text|text|NO||
+column|public|core_quest_shadow_decision|playthrough_id|text|text|NO||
+column|public|core_quest_shadow_decision|probability|double precision|float8|YES||
+column|public|core_quest_shadow_decision|reason|text|text|YES||
+column|public|core_quest_shadow_decision|request_id|text|text|NO||
+column|public|core_quest_shadow_decision|result|jsonb|jsonb|NO||
+column|public|core_quest_shadow_decision|session_id|text|text|NO||
+constraint|public|core_quest_milestone|core_quest_milestone_kind_check|c|t|CHECK ((kind = ANY (ARRAY['started'::text, 'stage'::text, 'stopped'::text])))
+constraint|public|core_quest_milestone|core_quest_milestone_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_quest_milestone|core_quest_milestone_source_check|c|t|CHECK ((source = ANY (ARRAY['event'::text, 'journal'::text])))
+constraint|public|core_quest_milestone|core_quest_milestone_stage_check|c|t|CHECK (((stage >= 0) AND (stage <= 65535)))
+constraint|public|core_quest_milestone|core_quest_milestone_text_check|c|t|CHECK (((length(quest_name) <= 256) AND (length(quest_plugin) <= 255) AND (length(quest_form_id) <= 10)))
+constraint|public|core_quest_shadow_decision|core_quest_shadow_decision_mode_check|c|t|CHECK ((mode = 'shadow'::text))
+constraint|public|core_quest_shadow_decision|core_quest_shadow_decision_options_check|c|t|CHECK (((options_count >= 1) AND (options_count <= 16)))
+constraint|public|core_quest_shadow_decision|core_quest_shadow_decision_outcome_check|c|t|CHECK ((outcome = ANY (ARRAY['chosen'::text, 'none'::text, 'fallback'::text])))
+constraint|public|core_quest_shadow_decision|core_quest_shadow_decision_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_quest_shadow_decision|core_quest_shadow_decision_probability_check|c|t|CHECK (((probability IS NULL) OR ((probability >= (0)::double precision) AND (probability <= (1)::double precision))))
+constraint|public|core_quest_shadow_decision|core_quest_shadow_decision_result_check|c|t|CHECK ((jsonb_typeof(result) = 'object'::text))
+index|public|core_quest_milestone|core_quest_milestone_pkey|CREATE UNIQUE INDEX core_quest_milestone_pkey ON public.core_quest_milestone USING btree (id)
+index|public|core_quest_milestone|core_quest_milestone_step_idx|CREATE UNIQUE INDEX core_quest_milestone_step_idx ON public.core_quest_milestone USING btree (playthrough_id, lower(quest_plugin), upper(quest_form_id), kind, stage)
+index|public|core_quest_milestone|core_quest_milestone_time_idx|CREATE INDEX core_quest_milestone_time_idx ON public.core_quest_milestone USING btree (playthrough_id, gamets DESC)
+index|public|core_quest_shadow_decision|core_quest_shadow_decision_pkey|CREATE UNIQUE INDEX core_quest_shadow_decision_pkey ON public.core_quest_shadow_decision USING btree (id)
+index|public|core_quest_shadow_decision|core_quest_shadow_decision_request_idx|CREATE UNIQUE INDEX core_quest_shadow_decision_request_idx ON public.core_quest_shadow_decision USING btree (playthrough_id, request_id)
+table|public|core_quest_milestone|BASE TABLE
+table|public|core_quest_shadow_decision|BASE TABLE

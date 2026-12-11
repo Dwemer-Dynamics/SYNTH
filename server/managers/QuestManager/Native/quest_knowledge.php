@@ -349,6 +349,10 @@ function synthQuestKnowledgeView($db, array $event, array $context, ?array $read
         if (!synth_protocol_owns_rechat($event) && ($event['type'] ?? '')!=='action_result') {
             $canonicalContext['target']=$payload['target'] ?? null;
             $canonicalContext['payload']=$payload;
+            // A server-picked event comment speaker (EventCommentSpeaker) reads as itself, not the captured target.
+            $picked=\Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+            if (($event['type'] ?? '')==='trigger' && is_array($picked) && $picked['request_id']===$event['request_id'])
+                $canonicalContext['target']=$picked['identity'];
         }
         $responseReader=synth_protocol_response_actor_identity($db,$event,$canonicalContext);
         if (!synthQuestKnowledgeIdentity($responseReader)) return $unavailable;

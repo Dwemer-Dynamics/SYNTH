@@ -21,6 +21,8 @@ final class TurnPostRequest
         }
         synth_protocol_assert_request_active();
         self::postTasks($turn, $memoryInjectionCtx);
+        // Shadow quest decision: logged only, never sent to the game; off by default (QuestManager).
+        \Synth\Managers\QuestManager\QuestShadowDecision::afterReply($turn);
         if ($synthResponseEmittedBeforePostrequest && !getenv("PHPUNIT_TEST")) {
             $synthPostrequestBufferLevel = intval($synthPostrequestBufferLevel ?? 0);
             while ($synthPostrequestBufferLevel > 0 && ob_get_level() >= $synthPostrequestBufferLevel) {

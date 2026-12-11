@@ -968,6 +968,8 @@ function synth_protocol_persist_quest_events($db, array $event): void
     synth_protocol_persist_observation_history($db, $event, 'quest_events', $data, '|'.$observer.'|',
         strval($payload['world']['location'] ?? ''), $metadata,
         $gamets > 0 ? $gamets : intval($payload['snapshot_sequence']));
+    // Quest memory: each step once per playthrough (QuestManager).
+    \Synth\Managers\QuestManager\QuestMilestones::recordEvents($db, $event, $grounded);
 }
 
 // Replace only a complete fresh projection; partial reads update observed identities, never absent quests.
@@ -1018,6 +1020,8 @@ function synth_protocol_persist_active_quests($db, array $event, array $quests):
             throw new RuntimeException('Unable to persist playthrough quest projection.');
         }
     }
+    // Quest memory: the stage of each displayed quest (QuestManager).
+    \Synth\Managers\QuestManager\QuestMilestones::recordJournal($db, $event, $quests);
 }
 
 // Read only the exact saved environment payload; output caps cannot silently preserve completeness.
@@ -2688,8 +2692,10 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     }
     // Offered speakers: the server picks who comments, and every later read of this request's context sees that NPC.
     if (isset($wireEvent['payload']['candidates'])) {
+        // A quest update offers only the NPCs already told about a changed quest; with none there is no comment.
         $picked=\Synth\Managers\ContextManager\EventCommentSpeaker::pick($db,$wireEvent,$context,
-            ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'));
+            $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'),
+            $kind==='quest_updated' ? \Synth\Managers\QuestManager\QuestCommentCandidates::informedKeys($db,$wireEvent) : null);
         if ($picked['identity']===null) {$stopReason=$picked['reason'];return false;}
         \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$wireEvent['request_id'],'identity'=>$picked['identity']]);
         $context=synth_protocol_current_context($db,$wireEvent);
