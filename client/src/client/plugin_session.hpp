@@ -26,18 +26,18 @@
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
-#include "client/winhttp_notify_transport.hpp"
-#include "client/winhttp_transport.hpp"
-#include "config/config.hpp"
+#include "net/winhttp_notify_transport.hpp"
+#include "net/winhttp_transport.hpp"
+#include "core/config.hpp"
 #include "core/companion_combat_comment.hpp"
 #include "core/snapshot.hpp"
 #include "core/save_context.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
-#include "transport/game_rpc_reads.hpp"
+#include "net/game_rpc_reads.hpp"
 #include "targeting/targeting.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 #include "voice/voice_sample_worker.hpp"
 
 #include <atomic>
@@ -236,7 +236,7 @@ public:
     }
 
     // Called by SynthClient after an init, before on_notify_wake: binds game RPC to the channel with the granted token, or unbinds it.
-    // Flat and VR answer the same read-only methods (transport/game_rpc_reads.hpp): game reads run on the game thread through
+    // Flat and VR answer the same read-only methods (net/game_rpc_reads.hpp): game reads run on the game thread through
     // the dispatcher and wait at most the request's deadline; game.state reads the last frame's probe without waiting.
     void on_rpc_game(const std::string& token) {
         if (token.empty() || !configuration_.server.wake_channel || !configuration_.server.game_rpc) {

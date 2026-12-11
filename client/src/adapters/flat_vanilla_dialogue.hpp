@@ -7,7 +7,7 @@
 #include "adapters/commonlib_capture.hpp"
 #include "adapters/flat_speech_exclusion.hpp"
 #include "core/event_witness.hpp"
-#include "json/json.hpp"
+#include "protocol/json.hpp"
 
 #include <array>
 #include <cmath>

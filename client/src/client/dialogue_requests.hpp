@@ -3,7 +3,7 @@
 #include "client/conversation_holds.hpp"
 #include "client/synth_client.hpp"
 #include "media_fetch/media_fetch.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <atomic>
 #include <charconv>

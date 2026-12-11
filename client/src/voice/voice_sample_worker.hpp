@@ -1,8 +1,8 @@
 #pragma once
 
-#include "client/winhttp_transport.hpp"
+#include "net/winhttp_transport.hpp"
 #include "core/cancellation.hpp"
-#include "json/json.hpp"
+#include "protocol/json.hpp"
 #include "voice/voice_sample_resolver.hpp"
 
 #include <atomic>

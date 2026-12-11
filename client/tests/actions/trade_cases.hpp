@@ -1,6 +1,6 @@
 #pragma once
 // Confirmed NPC sale: offer binding, staleness, the answered purchase with its undo, and the confirmation mailbox.
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 #include "trade/confirmed_trade.hpp"
 
 #include <algorithm>

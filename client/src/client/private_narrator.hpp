@@ -7,8 +7,8 @@
 #include "core/talking_object.hpp"
 #include "media_fetch/media_fetch.hpp"
 #include "presentation/dialogue_presentation.hpp"
-#include "protocol_native/v1_codec.hpp"
-#include "tasks/task_lanes.hpp"
+#include "protocol/v1_codec.hpp"
+#include "core/task_lanes.hpp"
 #include "ui/narrator_transcript.hpp"
 
 #include <algorithm>

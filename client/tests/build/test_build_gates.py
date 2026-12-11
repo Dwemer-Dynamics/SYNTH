@@ -1128,7 +1128,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("expected_generation != generation_", control_rpc)
         self.assertNotIn("shutdown", admission)
         self.assertIn("network_.discard_cancelled()", admission)
-        transport = read("src/client/winhttp_transport.hpp")
+        transport = read("src/net/winhttp_transport.hpp")
         self.assertIn("WINHTTP_FLAG_ASYNC", transport)
         cancel = transport.split("void cancel_all()", 1)[1].split("private:", 1)[0]
         self.assertIn("cancellation_epoch_.fetch_add", cancel)

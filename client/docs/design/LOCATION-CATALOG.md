@@ -15,11 +15,11 @@ The design, the Fallout 4 data mapping and the server storage are in the paired 
 - **Model**: `src/core/location_catalog.hpp`, engine-free, with the schema's bounds (50 locations per batch, 32 markers, 64
   keywords, 255-byte names, finite coordinates within +/-10,000,000, plugin-local forms, interior markers without a worldspace and
   exterior ones with). `valid()` is checked before a record is sent, so one bad record never fails a batch at the server.
-- **Codec** (`src/protocol_native/v1_codec.hpp`): `encode_location_catalog` refuses an unnegotiated session, a context binding,
+- **Codec** (`src/protocol/v1_codec.hpp`): `encode_location_catalog` refuses an unnegotiated session, a context binding,
   an over-large batch and an invalid record. `Status::location_catalog` carries the init grant, and `Status::location_sync`
   the verdict: a closed object whose `reason` (`empty`, `never_exported`, `load_order_changed`) is present exactly when
   `needs_sync` is true, and which is malformed without the grant.
-- **Wake hint** (`src/transport/notify_wake.hpp`): a `wake` frame with topic `location_catalog.sync_requested` is parsed as
+- **Wake hint** (`src/net/notify_wake.hpp`): a `wake` frame with topic `location_catalog.sync_requested` is parsed as
   `WakeTopic::location_catalog_sync`. It bumps `WakeSignal::location_sync_requests()` and does not wake speech waits; speech
   wakes are unchanged.
 - **Negotiation**: `SynthClient::location_catalog_ready()` is true only for a flat v2 session that listed the capability and

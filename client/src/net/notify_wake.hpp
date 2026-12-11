@@ -1,7 +1,7 @@
 #pragma once
 
-#include "json/json.hpp"
-#include "transport/game_rpc.hpp"
+#include "protocol/json.hpp"
+#include "net/game_rpc.hpp"
 
 #include <algorithm>
 #include <atomic>

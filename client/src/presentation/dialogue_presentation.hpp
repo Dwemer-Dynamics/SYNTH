@@ -2,7 +2,7 @@
 
 #include "core/generation.hpp"
 #include "core/cancellation.hpp"
-#include "diagnostics/conversation_trace.hpp"
+#include "core/conversation_trace.hpp"
 #include "presentation/scene_admission.hpp"
 
 #include <algorithm>

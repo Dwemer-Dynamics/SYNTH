@@ -27,7 +27,7 @@ The two clients use different transports, and SYNTH keeps its own (decision D1, 
 | --- | --- | --- |
 | Requests | chevo `/api/v1` REST | v1/v2 protocol, byte-identical with Synthserver's `protocol/` |
 | Socket | One socket to chevo, used for pushes and game calls | Optional notify socket (`[Server] WakeChannel=false` by default) for wake hints |
-| Game calls (server asks the game) | About 30 methods registered with `RpcDispatcher` (inventory, nearby items, quests, quest progress, game state, books, player summary, schedules, and Background Life merchants, letters, drive and positions) | `[Server] GameRpc=false` by default. `src/transport/game_rpc.hpp` lists four method names (`ping`, `session.info`, `inventory.player`, `world.nearby_items`) but registers handlers for only `ping` and `session.info` |
+| Game calls (server asks the game) | About 30 methods registered with `RpcDispatcher` (inventory, nearby items, quests, quest progress, game state, books, player summary, schedules, and Background Life merchants, letters, drive and positions) | `[Server] GameRpc=false` by default. `src/net/game_rpc.hpp` lists four method names (`ping`, `session.info`, `inventory.player`, `world.nearby_items`) but registers handlers for only `ping` and `session.info` |
 
 P02 turns the wake channel and GameRpc on by default and registers `inventory.player`, `world.nearby_items`,
 `game.state`, `quests.active` and `actor.inventory`.

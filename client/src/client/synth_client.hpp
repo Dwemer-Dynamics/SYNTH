@@ -1,10 +1,10 @@
 #pragma once
 
 #include "client/conversation_continuity.hpp"
-#include "client/http.hpp"
+#include "net/http.hpp"
 #include "core/cancellation.hpp"
-#include "protocol_native/v1_codec.hpp"
-#include "transport/notify_wake.hpp"
+#include "protocol/v1_codec.hpp"
+#include "net/notify_wake.hpp"
 
 #include <algorithm>
 #include <atomic>

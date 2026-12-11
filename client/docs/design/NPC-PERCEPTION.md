@@ -8,7 +8,7 @@ in the game: see [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#npc-perception).
 
 Code: `src/features/vision/NpcPerception.{h,cpp}` (plain data, the eye-cone math and the bounds),
 `src/fallout/flat/FlatPerceptionScan.{h,cpp}` (the flat game walk), the `actor.perception` handler in
-`src/transport/game_rpc_reads.hpp`, and `IFalloutRuntime::scan_perception`. Tests: the transport suite and the R01 wire
+`src/net/game_rpc_reads.hpp`, and `IFalloutRuntime::scan_perception`. Tests: the transport suite and the R01 wire
 golden gate.
 
 ## Why a game RPC read

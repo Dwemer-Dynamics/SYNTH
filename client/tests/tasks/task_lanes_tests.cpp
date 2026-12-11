@@ -1,6 +1,6 @@
 #include "client/connection_notice.hpp"
-#include "client/fake_http.hpp"
-#include "tasks/task_lanes.hpp"
+#include "net/fake_http.hpp"
+#include "core/task_lanes.hpp"
 
 #include <chrono>
 #include <exception>

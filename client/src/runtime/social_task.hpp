@@ -1,6 +1,6 @@
 #pragma once
 #include "runtime/fallout_runtime.hpp"
-#include "json/json.hpp"
+#include "protocol/json.hpp"
 #include <cmath>
 #include <optional>
 #include <span>

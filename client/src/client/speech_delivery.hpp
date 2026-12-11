@@ -9,12 +9,12 @@
 #include "client/speech_receipts.hpp"
 #include "client/wire_identity.hpp"
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
-#include "diagnostics/conversation_trace.hpp"
+#include "core/config.hpp"
+#include "core/conversation_trace.hpp"
 #include "media_fetch/media_fetch.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "runtime/fallout_runtime.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <atomic>

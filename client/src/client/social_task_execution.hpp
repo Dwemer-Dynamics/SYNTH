@@ -5,11 +5,11 @@
 #include "client/player_dialogue.hpp"
 #include "client/social_task_delivery.hpp"
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "core/snapshot.hpp"
 #include "runtime/fallout_runtime.hpp"
 #include "runtime/social_task.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <atomic>

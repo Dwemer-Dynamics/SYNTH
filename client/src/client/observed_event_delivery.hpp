@@ -8,11 +8,11 @@
 #include "client/reading_event_delivery.hpp"
 #include "client/world_event_delivery.hpp"
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "core/enemy_awareness.hpp"
 #include "core/player_event_sampler.hpp"
 #include "core/snapshot.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <array>

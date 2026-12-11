@@ -4,8 +4,8 @@
 #include "client/automatic_activation.hpp"
 #include "client/synth_client.hpp"
 #include "client/wire_identity.hpp"
-#include "config/config.hpp"
-#include "diagnostics/conversation_trace.hpp"
+#include "core/config.hpp"
+#include "core/conversation_trace.hpp"
 #include "features/speech/BargeInGate.h"
 #include "features/speech/MicCalibration.h"
 #include "input/native_microphone.hpp"
@@ -13,7 +13,7 @@
 #include "integration/prompt_target.hpp"
 #include "runtime/fallout_runtime.hpp"
 #include "targeting/targeting.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <atomic>

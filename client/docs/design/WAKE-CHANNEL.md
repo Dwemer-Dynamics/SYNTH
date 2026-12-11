@@ -12,7 +12,7 @@ the channel off, absent or broken the client behaves exactly as it did before.
 - **Connection.** One background thread (`NotifyChannel`) connects a WebSocket to the host of `BaseUrl` on `N` with a
   bounded connect timeout, reads hint frames and signals a shared `WakeSignal`. It sends nothing. It never touches game
   state and never blocks the game thread or a protocol request; it uses its own synchronous WinHTTP session
-  (`src/client/winhttp_notify_transport.hpp`). Frames are hints only: an unknown, malformed or oversized frame is ignored,
+  (`src/net/winhttp_notify_transport.hpp`). Frames are hints only: an unknown, malformed or oversized frame is ignored,
   and a `wake` before the `welcome` is ignored.
 - **What it changes.** The speech readiness poll (`SpeechDelivery::prepare_speech_media`, shared by flat and VR through
   `PluginSession`) waits on the signal instead of sleeping. While the channel is up its interval is 250 ms instead of
@@ -41,7 +41,7 @@ stay the main data path, and game calls are on-demand reads.
   backoff applies.
 - **Methods.** Requests are parsed strictly (closed method list, bounded id, deadline and parameter count; each method's
   parameters are closed, so an unknown key is `invalid_params`). Flat and VR register the same read-only set
-  (`src/transport/game_rpc_reads.hpp`): `ping`, `session.info` (client version, runtime variant, runtime version and the sorted
+  (`src/net/game_rpc_reads.hpp`): `ping`, `session.info` (client version, runtime variant, runtime version and the sorted
   `methods` list, so the server never calls what this client lacks), `game.state`, `inventory.player`, `world.nearby_items`,
   `quests.active` and `actor.inventory`. Anything else is not parsed as a request. Errors are closed codes, never text.
 - **Threading.** Requests are answered on the channel thread, one at a time, between receives. Every game read is queued on the

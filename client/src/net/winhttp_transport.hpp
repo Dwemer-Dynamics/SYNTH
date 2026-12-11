@@ -1,6 +1,6 @@
 #pragma once
 
-#include "client/http.hpp"
+#include "net/http.hpp"
 
 #if !defined(_WIN32)
 #error "WinHttpTransport is available only in Windows plugin builds"

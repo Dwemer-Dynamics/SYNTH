@@ -16,7 +16,7 @@
 #include "actions/equipment.hpp"
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 #include "runtime/fallout_runtime.hpp"
 
 #include <algorithm>

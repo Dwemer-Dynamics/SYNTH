@@ -1,8 +1,8 @@
 #include "runtime/fake_fallout_runtime.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
-#include "transport/game_rpc_reads.hpp"
-#include "transport/notify_wake.hpp"
-#include "transport/transport_state.hpp"
+#include "net/game_rpc_reads.hpp"
+#include "net/notify_wake.hpp"
+#include "net/transport_state.hpp"
 
 #include <atomic>
 #include <chrono>

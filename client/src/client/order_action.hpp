@@ -4,7 +4,7 @@
 // through the runtime adapter, and the order is bound to the exact reply line it rode on. Nothing here
 // touches an actor: validation and receipts are engine-free, the adapter owns the physical order.
 
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 #include "runtime/fallout_runtime.hpp"
 #include <algorithm>
 #include <charconv>
