@@ -1,0 +1,24 @@
+<?php
+
+namespace Synth\Managers\ActionsManager;
+
+use Synth\Managers\DialogueManager\TurnContext;
+
+// Classifies the player's line once against the negotiated action catalog (jev and two-step actions), then ends the
+// turn when a clear wait command completes as an action-only response (Native/synth_wait_actions.php). Moved unchanged
+// from main_synth_pipeline.php (R07d).
+// No strict_types: the moved code calls legacy functions with the same loosely typed values as before.
+final class TurnFollowerCommand
+{
+    public static function run(TurnContext $turn): void
+    {
+        // Classify once after claimed input/history logging and the negotiated action
+        // catalog are ready, while the immutable capture can still pass its freshness
+        // checks. A clear follower command completes an action-only response before
+        // history, quest, memory or dialogue work; the verified result drives speech.
+        require_once dirname(__DIR__, 2).'/managers/ActionsManager/Native/synth_jev_actions.php';
+        synth_jev_prepare_actions($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
+        TwoStepActions::prepare(\Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript);
+        if (synth_wait_try_jev_handoff($turn->db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $turn->transcript)) exit;
+    }
+}

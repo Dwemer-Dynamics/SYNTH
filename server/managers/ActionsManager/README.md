@@ -16,7 +16,7 @@ Legacy hooks (thin call-throughs): `functions/functions.php`, `managers/MessageH
 `Synth\Managers\ActionsManager\TwoStepActions` is the optional (off by default) second call that picks one
 negotiated action for an action-free reply. Contract, settings and limits: `docs/TWO-STEP-ACTIONS.md`.
 
-Legacy hooks (thin call-throughs): `main_synth_pipeline.php` (`prepare`) and `lib/data_functions.php`
+Callers: `TurnFollowerCommand` (`prepare`) and the legacy hook `lib/data_functions.php`
 (`filterActions`).
 
 ## Confirmed trading
@@ -106,3 +106,20 @@ enabled. Moved unchanged from `main_synth_pipeline.php` (R07b).
 `TurnActionCatalogFilter::apply()` runs after a legacy turn's history has loaded. A rechat or narration that allows
 actions keeps only the canonical rechat actions. It clears the action enforcement prompts and marks a
 Rolemaster-controlled NPC. Moved unchanged from `main_synth_pipeline.php` (R07b).
+
+## Turn shortcuts
+
+A legacy dialogue turn runs these in order, after the people scope and before the history loads. Each ends the turn
+with no model call when it applies. Moved unchanged from `main_synth_pipeline.php` (R07d).
+
+- `TurnGiftMenuHandoff::run()`: a general gift offer opens the inventory exchange menu (`Native/synth_gift_menu.php`).
+  Skipped in Auto Chat.
+- `TurnFollowerCommand::run()`: classifies the player's line once against the action catalog
+  (`Native/synth_jev_actions.php`, `TwoStepActions::prepare()`), then a clear wait command completes as an action-only
+  response (`Native/synth_wait_actions.php`).
+- `TurnCombatIdentification::reply()`: an exact combat identification question gets a direct NPC reply
+  (`Native/synth_combat_target.php`).
+- `ReadingManager\TurnCompanionReading::reply()` runs next (see `managers/ReadingManager/README.md`).
+- `TurnRpgCommentWindow::admit()`: an RPG or event comment outside its window ends the turn. One 60-second window per
+  native save/player owner (30 seconds for a companion combat remark, global for legacy requests); a v2 reaction with
+  offered speakers goes to `ContextManager\EventCommentSpeaker` instead. Formerly `Native/rpg_comment.php`.

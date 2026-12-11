@@ -58,8 +58,8 @@ read, a note is a personal item.
 ## Companion reading aloud
 
 The NPC the player addresses reads a stored text aloud, one passage per turn, as that NPC's ordinary
-speech: history, subtitles and voice go through `returnLines()` with no model call. Hook:
-`main_synth_pipeline.php`, after combat identification. Only v2 typed or spoken lines in Standard,
+speech: history, subtitles and voice go through `returnLines()` with no model call. Turn hook:
+`TurnCompanionReading::reply()`, after combat identification. Only v2 typed or spoken lines in Standard,
 Whisper, Close or Shout, with a Normal audience, outside Auto Chat.
 
 - **Which texts.** Only terminal entries, notes and mod books that NPC saw the player read: the
