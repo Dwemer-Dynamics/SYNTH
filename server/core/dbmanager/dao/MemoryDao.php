@@ -60,6 +60,31 @@ class MemoryDao
         ) !== false;
     }
 
+    /** The memory scope filter for this NPC's own scope. */
+    public function scopeConditionSql(string $scope): string
+    {
+        return "scope=" . $this->quoteLiteral($scope);
+    }
+
+    /** The memory scope filter for the global scope; needs no connection. */
+    public static function globalScopeConditionSql(): string
+    {
+        return "(scope IS NULL OR scope='global')";
+    }
+
+    /** The companions filter: rows naming $name in the pipe-separated $column (an already fixed column reference). */
+    public function companionConditionSql(string $name, string $column): string
+    {
+        return "($column LIKE " . $this->quoteLiteral('%|' . $name . '|%') . " OR $column=" . $this->quoteLiteral($name) . ")";
+    }
+
+    /** The narrator-only companions filter: every non-diary row, and diaries naming $narratorName. */
+    public function narratorCompanionConditionSql(string $narratorName, string $column, string $classifierColumn): string
+    {
+        return "(COALESCE($classifierColumn, '') NOT IN ('diary','auto_diary','backgroundlife_diary')"
+            . " OR $column LIKE " . $this->quoteLiteral('%|' . $narratorName . '|%') . " OR $column=" . $this->quoteLiteral($narratorName) . ")";
+    }
+
     /** The newest dialogue summary before $floor for one scope and companion condition (summary, gamets_truncated), or null. @return array<string, mixed>|null */
     public function newestDialogueSummaryBefore(string $scopeSql, string $companionSql, int $floor): ?array
     {

@@ -168,14 +168,14 @@ function dataGetMemoryScopeConditionSql($npcName)
         $memoryDao = \Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db());
         try {
             if ($memoryDao->hasScopedSummary($npcName)) {
-                return "scope=" . $memoryDao->quoteLiteral($npcName);
+                return $memoryDao->scopeConditionSql($npcName);
             }
         } catch (Throwable $e) {
             Logger::warn("dataGetMemoryScopeConditionSql failed for {$npcName}: " . $e->getMessage());
         }
     }
 
-    return "(scope IS NULL OR scope='global')";
+    return \Synth\Core\DbManager\Dao\MemoryDao::globalScopeConditionSql();
 }
 
 function dataGetMemoryCompanionConditionSql(
@@ -197,12 +197,11 @@ function dataGetMemoryCompanionConditionSql(
 
         $memoryDao = \Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db());
         $narratorName = 'The Narrator';
-        return "(COALESCE($classifierColumn, '') NOT IN ('diary','auto_diary','backgroundlife_diary')"
-            . " OR $column LIKE " . $memoryDao->quoteLiteral('%|' . $narratorName . '|%') . " OR $column=" . $memoryDao->quoteLiteral($narratorName) . ")";
+        return $memoryDao->narratorCompanionConditionSql($narratorName, $column, $classifierColumn);
     }
 
     $memoryDao = \Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db());
-    return "($column LIKE " . $memoryDao->quoteLiteral('%|' . $npcName . '|%') . " OR $column=" . $memoryDao->quoteLiteral($npcName) . ")";
+    return $memoryDao->companionConditionSql($npcName, $column);
 }
 
 // Removes request-routing labels before text and vector memory matching.
