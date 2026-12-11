@@ -143,7 +143,7 @@ blanket approval (2026-12-08) for deleting a legacy file that a merged R package
 | Logic in the root game files (`itt.php`, `vsx.php`, `media.php`, `diary_status.php`, `tts_status.php`, `processor/npc_tts_play.php`) and the unreachable `gamedata.php` and `stt.php` | `api/v1/GameEndpoints` classes and managers; the allowed roots are shims, `gamedata.php` and `stt.php` deleted (removed); `main.php` stays on `api/v2` | R06 |
 | `api/v1/LegacyEntry.php` | real `api/v1/<area>/` handlers | R06, R12 |
 | `Native/` and `Legacy/` folders under `managers/`, `drivers/` and `workers/` | classes in the same folder | R07 |
-| `core/dbmanager/Legacy/`, `core/dbmanager/repositories/`, `lib/postgresql.class.php`, raw SQL outside `core/` | DAOs and system entities | R08 |
+| The legacy global classes (moved to `core/dbmanager/{Connectors,Characters,Settings}` in R08g), `core/dbmanager/repositories/`, `lib/postgresql.class.php`, raw SQL outside `core/` | DAOs and system entities | R08 |
 | `service/` and `processor/*worker*.php` | `workers/<Name>/`, `bin/worker.php`, `bin/synth-services.sh`, `examples/services/`; `service/start.sh` stays as a compatibility path to `bin/synth-services.sh run` | R09 |
 | `conf/`, `lib/settings.php`, settings in `$GLOBALS` | `config/` and `managers/ConfigManager` | R10 |
 | Legacy `ui/*.php` pages: all ported and deleted with their shell (`ui/tmpl/nav_bridge.php`, `head.html`, `navbar.php`) in R13d; the connector test tools (`ui/tests`, `ui/core/tests`) remain, with `ui/tmpl/tool_head.php` ([UI-PAGE-SHELL.md](UI-PAGE-SHELL.md#classic-pages-after-the-cutover-r13-r13d)) | Slim and Twig pages in `ui/` | R11, R12, R13, R13d |

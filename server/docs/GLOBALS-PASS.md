@@ -298,7 +298,7 @@ Method: files that declare only classes or guarded functions and have no load-ti
 
 | Autoloaded by | Files |
 | --- | --- |
-| `classmap` `core/dbmanager/Legacy/` | `ApiBadge`, `CoreProfile`, `ImportRules`, `ITTConnector`, `LLMConnector`, `Narrator`, `NpcMaster`, `Player`, `STTConnector`, `TTSConnector` (global-namespace legacy classes). The `lib/core/*.class.php` hooks stay as one-line shims; requiring them still works, it is just no longer needed. |
+| `classmap` (removed in R08g) | The global-namespace legacy classes are PSR-4 classes since R08g: `Synth\Core\DbManager\Connectors\{ApiBadge,LLMConnector,TTSConnector,STTConnector,ITTConnector}`, `Synth\Core\DbManager\Characters\{CoreProfile,NpcMaster}` and `Synth\Core\DbManager\Settings\{Narrator,Player}`; the unused `ImportRules` and the `lib/core/*.class.php` hooks are deleted. |
 | PSR-4 `Synth\Lib\` => `lib/classes/` (now `lib/`, since R03) | `Synth\Lib\Logger` |
 
 `lib/logger.php` (the global `Logger` shim) is not autoloaded: it installs the error handlers when it is included, so it stays an explicit `require_once`. `lib/runtime_bootstrap.php` and `lib/autoload.php` are entry-point loaders and stay.
@@ -369,7 +369,7 @@ Directory: lib/legacy_core_functions.php (new, Composer files entry). `tools/req
 | global uses | 64 | 64 |
 ## require_once: status and what is left
 
-State after R1-R6 and the legacy-function move (#198): about 1,678 `require_once` (CHEVO-PARITY count method). The class files that Composer now autoloads (`core/dbmanager/Legacy/` classmap, `Synth\Lib\Logger`) no longer need requires; `lib/legacy_core_functions.php` is the only `files` entry.
+State after R1-R6 and the legacy-function move (#198): about 1,678 `require_once` (CHEVO-PARITY count method). The class files that Composer now autoloads (the legacy class classmap, PSR-4 since R08g, and `Synth\Lib\Logger`) no longer need requires; `lib/legacy_core_functions.php` is the only `files` entry.
 
 Justified explicit requires (load-time side effects or entry loaders; do not autoload):
 
@@ -393,7 +393,7 @@ The three hubs are listed as justified because each one's job is to load a modul
 | Hub | Direct requires | Reach | Load-time statements that make eager or `files` loading unsafe |
 | --- | --- | --- | --- |
 | `lib/chat_helper_functions.php` (40 callers) | 14 | 42 files, 427 functions, about 10,500 lines | Four `define()` constants (`_MINIMAL_DISTANCE_TO_BE_THE_SAME`, `_MAXIMAL_DISTANCE_TO_BE_RELATED`, `_MINIMAL_ELEMENTS_TO_TRIGGER_MESSAGE`, `_MAX_SUBTITLE_LENGTH`) and a require chain that includes `synth_protocol_state.php`, the TTS and memory function groups. Eager loading would pull the whole chat stack into every request, including `health.php`. |
-| `lib/data_functions.php` (35 callers) | 22 | 86 files, 726 functions, about 23,400 lines | Five guarded `if` blocks, one of which registers `synthRegisterActorProfileEnricher` at include time (a hook registration whose order matters), and requires of `npc_master.class.php`, `synth_protocol_state.php` and the data/context/memory function groups. |
+| `lib/data_functions.php` (35 callers) | 22 | 86 files, 726 functions, about 23,400 lines | Five guarded `if` blocks, one of which registers `synthRegisterActorProfileEnricher` at include time (a hook registration whose order matters), and loads of `NpcMaster`, `synth_protocol_state.php` and the data/context/memory function groups. |
 | `ui/profile_loader.php` (36 callers) | 7 | 32 files, 304 functions, about 6,200 lines | It is a page entry, not a library: sends no-cache headers, calls `session_start()`, `ob_start()`, exits to `synth_setup.php` when `pg_connect` is missing, and runs `synthRuntimeBootstrapIfNeeded(...)`. It cannot be autoloaded at all. |
 
 Across the tree there are 229 function files with about 1,874 top-level functions; the three hubs reach roughly 1,000 of them.

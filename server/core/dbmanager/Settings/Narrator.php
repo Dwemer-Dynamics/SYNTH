@@ -1,5 +1,7 @@
 <?php
 
+namespace Synth\Core\DbManager\Settings;
+
 require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';
 
 class Narrator
@@ -9,6 +11,7 @@ class Narrator
 
     private $table = "public.core_config_setting";
     private $db;
+    private $rows;
 
     public function __construct()
     {
@@ -16,6 +19,7 @@ class Narrator
             throw new \Exception("Database connection not initialized. Please ensure the shared database handle (Bootstrap::db()) is installed before instantiating Narrator class.");
         }
         $this->db = \Synth\Bootstrap::db();
+        $this->rows = new \Synth\Core\DbManager\Dao\NarratorSettingsDao($this->db);
     }
 
     /**
@@ -25,9 +29,7 @@ class Narrator
      */
     public function get(string $key): ?string
     {
-        $escaped = $this->escape($key);
-        $query = "SELECT config_value AS value FROM {$this->table} WHERE scope = 'narrator' AND config_key = '{$escaped}' LIMIT 1";
-        $result = $this->db->fetchOne($query);
+        $result = $this->rows->valueRow($this->table, $key);
         
         if ($result && isset($result['value'])) {
             return $result['value'];
@@ -52,13 +54,12 @@ class Narrator
         
         if ($exists !== null) {
             // Update existing
-            $query = "UPDATE {$this->table} SET config_value = '{$escaped_value}', updated_at = CURRENT_TIMESTAMP WHERE scope = 'narrator' AND config_key = '{$escaped_key}'";
+            $result = $this->rows->update($this->table, $escaped_key, $escaped_value);
         } else {
             // Insert new
-            $query = "INSERT INTO {$this->table} (scope, config_key, config_value) VALUES ('narrator', '{$escaped_key}', '{$escaped_value}')";
+            $result = $this->rows->insert($this->table, $escaped_key, $escaped_value);
         }
         
-        $result = $this->db->query($query);
         return $result !== false;
     }
 
@@ -68,8 +69,7 @@ class Narrator
      */
     public function getAll(): array
     {
-        $query = "SELECT config_key AS id, config_value AS value FROM {$this->table} WHERE scope = 'narrator'";
-        $results = $this->db->fetchAll($query);
+        $results = $this->rows->allRows($this->table);
         
         $data = [];
         if (is_array($results)) {
@@ -106,9 +106,7 @@ class Narrator
      */
     public function delete(string $key): bool
     {
-        $escaped = $this->escape($key);
-        $query = "DELETE FROM {$this->table} WHERE scope = 'narrator' AND config_key = '{$escaped}'";
-        $result = $this->db->query($query);
+        $result = $this->rows->delete($this->table, $key);
         return $result !== false;
     }
 
@@ -129,7 +127,7 @@ class Narrator
      */
     private function escape(string $value): string
     {
-        return $this->db->escape($value);
+        return $this->rows->escape($value);
     }
 
     /**

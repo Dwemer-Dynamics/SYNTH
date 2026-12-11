@@ -30,12 +30,13 @@ function synth_diary_lock_binding($db, array $binding): array
             'speechstyle'=>$settings['speech_style'] ?? ''];
     }
     if (($binding['narrator'] ?? false)===true) {
-        require_once dirname(__DIR__, 3).'/lib/core/narrator.class.php';
+        // Loads Narrator with the protocol state helpers its file requires.
+        class_exists(\Synth\Core\DbManager\Settings\Narrator::class);
         $settings=[];
         // One statement freezes the Narrator configuration without creating an NPC row or changing globals.
         $settings=\Synth\Managers\ConfigManager\ConfigManager::shared()->getManyForShare('narrator');
-        try { $alias=Narrator::normalizeRoleplayName($settings['roleplay_name'] ?? null); }
-        catch (InvalidArgumentException $error) { $alias=Narrator::DEFAULT_ROLEPLAY_NAME; }
+        try { $alias=\Synth\Core\DbManager\Settings\Narrator::normalizeRoleplayName($settings['roleplay_name'] ?? null); }
+        catch (InvalidArgumentException $error) { $alias=\Synth\Core\DbManager\Settings\Narrator::DEFAULT_ROLEPLAY_NAME; }
         return array_replace($settings,['roleplay_name'=>$alias,'npc_static_bio'=>$settings['background'] ?? '']);
     }
     $row=\Synth\Core\DbManager\Dao\NpcDao::current($db)->lockRowById(intval($binding['npc_id']));

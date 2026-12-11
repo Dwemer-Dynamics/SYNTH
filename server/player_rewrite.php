@@ -118,7 +118,7 @@ if (! \Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA')) {
     $playerBio = '';
     $playerSpeechStyle = '';
     try {
-        $player = new Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         $playerAppearance = trim((string)($player->get('appearance') ?? ''));
         $playerBio = ResolvePlayerBackstory($player);
         $playerSpeechStyle = trim((string)($player->get('speech_style') ?? ''));

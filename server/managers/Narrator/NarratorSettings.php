@@ -185,7 +185,7 @@ final class NarratorSettings
                 if (!is_string($value)) {
                     throw new \InvalidArgumentException('The roleplay name must be text.');
                 }
-                return \Narrator::normalizeRoleplayName($value);
+                return \Synth\Core\DbManager\Settings\Narrator::normalizeRoleplayName($value);
             default:
                 if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > self::MAX_TEXT) {
                     throw new \InvalidArgumentException($label . ' must be text of at most ' . self::MAX_TEXT . ' characters.');

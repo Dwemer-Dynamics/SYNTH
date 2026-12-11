@@ -45,9 +45,6 @@
             "Synth\\Workers\\": "workers/",
             "Synth\\Lib\\": "lib/"
         },
-        "classmap": [
-            "core/dbmanager/Legacy/"
-        ],
         "exclude-from-classmap": [
             "core/contracts/dialogue.php",
             "core/contracts/narrator.php",

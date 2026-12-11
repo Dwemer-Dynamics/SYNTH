@@ -33,7 +33,7 @@ function handleEquipmentUpdate(array $data, \Synth\Core\DbManager\Characters\Npc
     // If this is a player, save directly to core_player table (player doesn't need NPC record)
     if ($actorType === 'player') {
         try {
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
 
             $equipmentData = buildEquipmentMetadataValue($equipment);
             $player->setJson('equipment', $equipmentData);
@@ -1291,7 +1291,7 @@ function handlePlayerSurvivalUpdate(array $data): void
         'updated_at' => time(),
     ];
 
-    $player = new Player();
+    $player = new \Synth\Core\DbManager\Settings\Player();
     if (!$player->setJson('survival', $survival)) {
         throw new RuntimeException('Unable to store player survival state');
     }
@@ -1447,7 +1447,7 @@ function handleInventoryUpdate(array $data, \Synth\Core\DbManager\Characters\Npc
     // If this is a player, save directly to core_player table (player doesn't need NPC record)
     if ($actorType === 'player') {
         try {
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
 
             $inventoryData = buildInventoryMetadataValue($items);
             $player->setJson('inventory', $inventoryData);
@@ -1504,7 +1504,7 @@ function handleSkillsUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMas
     // If this is a player, save directly to core_player table (player doesn't need NPC record)
     if ($actorType === 'player') {
         try {
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
 
             $skillsData = buildSkillsMetadataValue($skills);
             $player->setJson('skills', $skillsData);
@@ -1556,7 +1556,7 @@ function handleStatsUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMast
     // If this is a player, save directly to core_player table (player doesn't need NPC record)
     if ($actorType === 'player') {
         try {
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
 
             $statsData = buildStatsMetadataValue($stats);
             $player->setJson('stats', $statsData);

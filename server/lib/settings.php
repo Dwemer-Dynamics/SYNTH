@@ -1332,11 +1332,11 @@ if (!function_exists('synthEnsureTtsConnectorGlobals')) {
 if (!function_exists('synthLoadPlayerNameIntoGlobals')) {
     function synthLoadPlayerNameIntoGlobals(): void
     {
-        if (!class_exists('Player')) {
+        if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
             }
 
         try {
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
             $playerNameFromTable = $player->get('player_name');
             if ($playerNameFromTable !== null && $playerNameFromTable !== '') {
                 \Synth\Bootstrap::set('PLAYER_NAME', $playerNameFromTable);
@@ -1365,12 +1365,8 @@ if (!function_exists('synthLoadPlayerNameIntoGlobals')) {
 if (!function_exists('synthLoadNarratorSettingsIntoGlobals')) {
     function synthLoadNarratorSettingsIntoGlobals(bool $seedMissing = true): void
     {
-        if (!class_exists('Narrator')) {
-            require_once(__DIR__ . DIRECTORY_SEPARATOR . "core" . DIRECTORY_SEPARATOR . "narrator.class.php");
-        }
-
         try {
-            $narrator = new Narrator();
+            $narrator = new \Synth\Core\DbManager\Settings\Narrator();
             $narrator->loadIntoGlobals($seedMissing);
         } catch (\Throwable $e) {
         }
@@ -1568,11 +1564,11 @@ if (!function_exists('synthMaybeSyncPlayerName')) {
             return false;
         }
 
-        if (!class_exists('Player')) {
+        if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
             }
 
         try {
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
             $player->set('player_name', $candidate);
             \Synth\Bootstrap::set('PLAYER_NAME', $candidate);
             Logger::info("[SYNTH] Auto-synced player_name: '{$current}' -> '{$candidate}'");

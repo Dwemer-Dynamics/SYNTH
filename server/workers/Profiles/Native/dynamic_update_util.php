@@ -51,7 +51,7 @@ function generateNearbyDiary($npcName, $gameRequest, $eventType) {
         ];
 
         if ($npcName === "The Narrator") {
-            $narrator = new Narrator();
+            $narrator = new \Synth\Core\DbManager\Settings\Narrator();
             $profileData = $narrator->getNarratorData();
         } else {
             $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
@@ -298,7 +298,7 @@ function buildPlayerDiaryPrompt(string $playerName): string
     return strtr($template, ['#PLAYER_NAME#' => $playerName]);
 }
 
-function getConfiguredPlayerDiaryName(Player $player): string
+function getConfiguredPlayerDiaryName(\Synth\Core\DbManager\Settings\Player $player): string
 {
     $playerName = trim((string)($player->get('player_name') ?? (\Synth\Bootstrap::config("PLAYER_NAME") ?? '')));
     if ($playerName === '') {
@@ -310,11 +310,11 @@ function getConfiguredPlayerDiaryName(Player $player): string
 
 function isPlayerDiaryEnabled(): bool
 {
-    if (!class_exists('Player')) {
+    if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
         }
 
     try {
-        $player = new Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         return $player->getBool('diary_enabled', false);
     } catch (Throwable $e) {
         Logger::error("PLAYER_DIARY: Failed to read player diary setting: " . $e->getMessage());
@@ -324,11 +324,11 @@ function isPlayerDiaryEnabled(): bool
 
 function isPlayerAutoDiaryEnabled(): bool
 {
-    if (!class_exists('Player')) {
+    if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
         }
 
     try {
-        $player = new Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         return $player->getBool('auto_diary_enabled', false);
     } catch (Throwable $e) {
         Logger::error("PLAYER_DIARY: Failed to read player auto diary setting: " . $e->getMessage());
@@ -338,11 +338,11 @@ function isPlayerAutoDiaryEnabled(): bool
 
 function isPlayerAutoDiaryWaitEnabled(): bool
 {
-    if (!class_exists('Player')) {
+    if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
         }
 
     try {
-        $player = new Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         return $player->getBool('auto_diary_wait_enabled', false);
     } catch (Throwable $e) {
         Logger::error("PLAYER_DIARY: Failed to read player auto diary wait setting: " . $e->getMessage());
@@ -358,12 +358,12 @@ function generatePlayerDiary($gameRequest, $eventType)
         return false;
     }
 
-    if (!class_exists('Player')) {
+    if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
         }
     if (!class_exists(\Synth\Core\DbManager\Connectors\LLMConnector::class)) {
         }
 
-    $player = new Player();
+    $player = new \Synth\Core\DbManager\Settings\Player();
     $playerName = getConfiguredPlayerDiaryName($player);
     $allPlayerData = $player->getAll();
 
@@ -607,10 +607,10 @@ function processAutoDiary($gameRequest, $eventType) {
     
     if ($shouldProcessPlayerDiary) {
         try {
-            if (!class_exists('Player')) {
+            if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
                 }
 
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
             $playerName = getConfiguredPlayerDiaryName($player);
             $playerNameSafe = preg_replace('/[^a-zA-Z0-9_]/', '_', $playerName);
             $cooldownKey = "DIARY_LAST_TIMESTAMP_PLAYER_" . $playerNameSafe;
@@ -946,7 +946,7 @@ if (!function_exists('DataSpeechJournal') || !function_exists('buildDynamicProfi
         require_once(dirname(__DIR__, 3).'/lib' . "/../lib/data_functions.php");
     }
     
-    $narrator = new Narrator();
+    $narrator = new \Synth\Core\DbManager\Settings\Narrator();
     
     // Check if dynamic profile is enabled for narrator
     if (!$narrator->getBool('dynamic_profile', false)) {
@@ -1018,7 +1018,7 @@ function saveNarratorDynamicProfileUpdates($updatedFields) {
     synth_profile_assert_write_target(\Synth\Bootstrap::db(),'The Narrator');
     
     try {
-        $narrator = new Narrator();
+        $narrator = new \Synth\Core\DbManager\Settings\Narrator();
         $success = true;
         
         foreach ($updatedFields as $field => $value) {
@@ -1060,7 +1060,7 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
     // Special handling for The Narrator
     if ($followerName === "The Narrator") {
         // Load narrator data
-        $narrator = new Narrator();
+        $narrator = new \Synth\Core\DbManager\Settings\Narrator();
         
         // Load settings into GLOBALS first
         $narrator->loadIntoGlobals();
@@ -1366,7 +1366,7 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
     $promptNpcName = $npcName;
 
     if ($isNarrator) {
-        $narrator = new Narrator();
+        $narrator = new \Synth\Core\DbManager\Settings\Narrator();
         $npcData = $narrator->getNarratorData();
         \Synth\Bootstrap::set('NARRATOR_ROLEPLAY_NAME', $narrator->getRoleplayName());
         $promptNpcName = $narrator->getRoleplayName();

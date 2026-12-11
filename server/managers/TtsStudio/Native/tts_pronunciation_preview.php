@@ -1,6 +1,7 @@
 <?php
 
-require_once(dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . 'core' . DIRECTORY_SEPARATOR . 'narrator.class.php');
+// Loads Narrator with the protocol state helpers its file requires.
+class_exists(\Synth\Core\DbManager\Settings\Narrator::class);
 
 // Build the saved connector and installed voice choices used by pronunciation previews.
 function synthTtsPronunciationPreviewOptions(string $enginePath): array
@@ -34,8 +35,8 @@ function synthTtsPronunciationPreviewOptions(string $enginePath): array
     natcasesort($voices);
     $voices = array_values($voices);
 
-    $narrator = new Narrator();
-    $configuredVoice = trim(strval($narrator->get('voiceid') ?? Narrator::CANONICAL_NAME));
+    $narrator = new \Synth\Core\DbManager\Settings\Narrator();
+    $configuredVoice = trim(strval($narrator->get('voiceid') ?? \Synth\Core\DbManager\Settings\Narrator::CANONICAL_NAME));
     $defaultVoice = '';
     foreach ($voices as $voice) {
         if (strcasecmp($voice, $configuredVoice) === 0) {
@@ -45,7 +46,7 @@ function synthTtsPronunciationPreviewOptions(string $enginePath): array
     }
     if ($defaultVoice === '') {
         foreach ($voices as $voice) {
-            if (strcasecmp($voice, Narrator::CANONICAL_NAME) === 0) {
+            if (strcasecmp($voice, \Synth\Core\DbManager\Settings\Narrator::CANONICAL_NAME) === 0) {
                 $defaultVoice = $voice;
                 break;
             }

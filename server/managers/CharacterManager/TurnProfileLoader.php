@@ -67,7 +67,7 @@ final class TurnProfileLoader
 
             // If this is The Narrator, use Narrator class instead of NpcMaster
             if ($isNarratorProfile) {
-                $narrator = new \Narrator();
+                $narrator = new \Synth\Core\DbManager\Settings\Narrator();
                 $narratorData = $narrator->getNarratorData();
 
                 // Load narrator settings into GLOBALS (includes NARRATOR_DIARY_ENABLED, etc.)
@@ -323,7 +323,7 @@ final class TurnProfileLoader
             ], true);
 
             if ($isNarratorRequestWithoutProfile) {
-                $narrator = new \Narrator();
+                $narrator = new \Synth\Core\DbManager\Settings\Narrator();
                 $narratorData = $narrator->getNarratorData();
 
                 if ($narratorData && isset($narratorData["profile_id"])) {

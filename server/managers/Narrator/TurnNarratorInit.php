@@ -8,12 +8,12 @@ namespace Synth\Managers\Narrator;
 // No strict_types: the moved code calls legacy functions with the same loosely typed values as before.
 final class TurnNarratorInit
 {
-    public static function init(): ?\Narrator
+    public static function init(): ?\Synth\Core\DbManager\Settings\Narrator
     {
         $narrator = null;
         try {
 
-            $narrator = new \Narrator();
+            $narrator = new \Synth\Core\DbManager\Settings\Narrator();
 
             // Ensure narrator has a profile_id set (default to profile 1 if not set)
             $profileId = $narrator->getProfileId();

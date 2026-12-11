@@ -80,7 +80,7 @@ function DataGetTrackedStat($stat) {
 
     // Try to get from core_player table first
     try {
-        $player = new Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         $value = $player->get($stat);
 
         if ($value !== null) {
@@ -99,13 +99,13 @@ function ResolvePlayerBackstory($player = null): string
 
     if ($player === null) {
         try {
-            $player = new Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
         } catch (Throwable $e) {
             Logger::debug("Could not initialize Player while resolving backstory: " . $e->getMessage());
         }
     }
 
-    if ($player instanceof Player) {
+    if ($player instanceof \Synth\Core\DbManager\Settings\Player) {
         try {
             $playerBio = trim((string)($player->get('bio') ?? ''));
         } catch (Throwable $e) {

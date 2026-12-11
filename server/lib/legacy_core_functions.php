@@ -1,6 +1,6 @@
 <?php
 
-// Functions that used to be defined inside core/dbmanager/Legacy/{llm_connector,narrator,npc_master}.class.php.
+// Functions that used to be defined inside the legacy llm_connector, narrator and npc_master class files.
 // Callers use them without touching those classes, so they are loaded with Composer's `files` autoload (see
 // composer.json) and always exist. Declarations only: every function is guarded and nothing runs at load time.
 // Functions that need the protocol or identity modules load them lazily on first call.
@@ -54,9 +54,9 @@ if (!function_exists('synthGetNarratorRoleplayName')) {
     function synthGetNarratorRoleplayName(): string
     {
         try {
-            return Narrator::normalizeRoleplayName(\Synth\Bootstrap::config('NARRATOR_ROLEPLAY_NAME') ?? Narrator::DEFAULT_ROLEPLAY_NAME);
+            return \Synth\Core\DbManager\Settings\Narrator::normalizeRoleplayName(\Synth\Bootstrap::config('NARRATOR_ROLEPLAY_NAME') ?? \Synth\Core\DbManager\Settings\Narrator::DEFAULT_ROLEPLAY_NAME);
         } catch (\InvalidArgumentException $e) {
-            return Narrator::DEFAULT_ROLEPLAY_NAME;
+            return \Synth\Core\DbManager\Settings\Narrator::DEFAULT_ROLEPLAY_NAME;
         }
     }
 }
@@ -93,7 +93,7 @@ if (!function_exists('synthGetPromptCharacterName')) {
             if ($name==='') throw new LogicException('prompt_response_owner_unavailable');
             return $name;
         }
-        if ($canonicalName !== '' && strcasecmp($canonicalName, Narrator::CANONICAL_NAME) !== 0) {
+        if ($canonicalName !== '' && strcasecmp($canonicalName, \Synth\Core\DbManager\Settings\Narrator::CANONICAL_NAME) !== 0) {
             return $canonicalName;
         }
 
@@ -109,11 +109,11 @@ if (!function_exists('synthRenderNarratorRoleplayText')) {
         // Untyped quoted text can mention a real NPC with this name; never rewrite owned conversation evidence.
         if (synth_protocol_owns_rechat(\Synth\Bootstrap::requestEvent()['json'] ?? [])) return $text;
         $roleplayName = synthGetNarratorRoleplayName();
-        if (strcasecmp($roleplayName, Narrator::CANONICAL_NAME) === 0) {
+        if (strcasecmp($roleplayName, \Synth\Core\DbManager\Settings\Narrator::CANONICAL_NAME) === 0) {
             return $text;
         }
 
-        return str_ireplace(Narrator::CANONICAL_NAME, $roleplayName, $text);
+        return str_ireplace(\Synth\Core\DbManager\Settings\Narrator::CANONICAL_NAME, $roleplayName, $text);
     }
 }
 
@@ -147,7 +147,7 @@ if (!function_exists('synthNormalizeNarratorRoleplayActorName')) {
         if (synth_protocol_owns_rechat(\Synth\Bootstrap::requestEvent()['json'] ?? [])) return $name;
         $roleplayName = synthGetNarratorRoleplayName();
         if ($name !== '' && strcasecmp($name, $roleplayName) === 0) {
-            return Narrator::CANONICAL_NAME;
+            return \Synth\Core\DbManager\Settings\Narrator::CANONICAL_NAME;
         }
 
         return $name;

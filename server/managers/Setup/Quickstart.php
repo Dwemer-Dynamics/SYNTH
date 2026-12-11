@@ -236,7 +236,7 @@ final class Quickstart
         }
         Profile::applyQuickstartTts($previousId, $selectedId);
         try {
-            $player = new \Player();
+            $player = new \Synth\Core\DbManager\Settings\Player();
             $current = (int) ($player->get('tts_connector_id') ?? 0);
             if ($current <= 0 || $current === $previousId || $current === $selectedId) {
                 $player->set('tts_connector_id', (string) $selectedId);

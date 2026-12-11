@@ -3,7 +3,7 @@
 //   php tools/require-prune.php [--dry] <dir|file>...
 // - legacy class files (NOT llm_connector, narrator and npc_master: those files also define functions that callers
 //   use without touching the class, so their requires stay until the functions move)
-// - legacy class files (core/dbmanager/Legacy/*.class.php and their lib/core/*.class.php hooks): the statement is deleted.
+// - legacy class files (the lib/core/*.class.php hooks, all deleted since): the statement is deleted.
 // - lib/Logger.php: replaced by lib/autoload.php (Logger is autoloaded once the autoloader is loaded), or deleted
 //   when the file already loads the autoloader.
 // A statement is only touched when it is a whole statement (previous token is ; { } or an open tag); anything else

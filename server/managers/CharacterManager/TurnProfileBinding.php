@@ -138,7 +138,7 @@ final class TurnProfileBinding
 
         // Bored
         if (($gameRequest[0] ?? '') === 'bored' && empty(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE'))) {
-            $narratorSettings = new \Narrator();
+            $narratorSettings = new \Synth\Core\DbManager\Settings\Narrator();
             if ($narratorSettings->getBool('bored_enabled', false)) {
                 $boredChance = max(1, min(100, $narratorSettings->getInt('bored_chance', 25)));
                 $boredRoll = random_int(1, 100);

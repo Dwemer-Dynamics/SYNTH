@@ -141,7 +141,7 @@ function synth_profile_run_job($db, int $jobId, ?callable $prepare=null, ?callab
             $db->withNativeRequestLock(static function($connection,array $event) use($db,$name,$input) {
                 synth_profile_assert_write_target($db,$name);
                 if ($name==='The Narrator') {
-                    $base=(new Narrator())->getAll();
+                    $base=(new \Synth\Core\DbManager\Settings\Narrator())->getAll();
                 } else $base=\Synth\Core\DbManager\Dao\NpcDao::current($db)->row(intval(\Synth\Bootstrap::config('SYNTH_NATIVE_PROFILE_BINDINGS')[$name]['npc_id']));
                 if (synth_profile_fields($base)!==synth_profile_fields($input['baseline_fields'])
                     || (synth_profile_visible($db,$event,$input['actor_identity_id'],$name==='The Narrator')['revision'] ?? null)!==$input['prior_revision']) {

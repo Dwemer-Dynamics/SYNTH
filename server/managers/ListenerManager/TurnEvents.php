@@ -215,7 +215,7 @@ final class TurnEvents
         
         // Narrator Welcome Message on Load
         try {
-            $narrator = new \Narrator();
+            $narrator = new \Synth\Core\DbManager\Settings\Narrator();
             
             // Check if narrator is enabled and welcome message is enabled
             if ($narrator->getBool('enabled', true) && $narrator->getBool('welcome_enabled', false)) {
@@ -729,7 +729,7 @@ final class TurnEvents
         */
         // Check if quest comments are enabled for narrator
         try {
-            $narrator = new \Narrator();
+            $narrator = new \Synth\Core\DbManager\Settings\Narrator();
             
             if ($narrator->getBool('enabled', true) && $narrator->getBool('quest_comment_enabled', false)) {
                 $questCommentChance = $narrator->getInt('quest_comment_chance', 10);
@@ -1091,7 +1091,7 @@ final class TurnEvents
             
             // Handle The Narrator separately
             if ($npcName === "The Narrator") {
-                $narrator = new \Narrator();
+                $narrator = new \Synth\Core\DbManager\Settings\Narrator();
                 
                 // Check if narrator has dynamic profile enabled
                 if ($narrator->getBool('dynamic_profile', false)) {
@@ -1286,9 +1286,9 @@ final class TurnEvents
             terminate();
         }
         
-        if (!class_exists('Player')) {
+        if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
             }
-        $player = new \Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         $playerName = getConfiguredPlayerDiaryName($player);
         
         synth_buffer_command_response_line($playerName, "DebugNotification", ["message" => "Writing diary entry for " . $playerName]);
@@ -1384,7 +1384,7 @@ final class TurnEvents
             $MUST_END = false; // Don't end, continue to main.php
             
             // Load narrator profile
-            $narrator = new \Narrator();
+            $narrator = new \Synth\Core\DbManager\Settings\Narrator();
             
             // Get narrator profile ID
             $narratorProfileId = $narrator->getProfileId();
