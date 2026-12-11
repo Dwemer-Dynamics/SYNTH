@@ -135,7 +135,8 @@ public:
                                                              bool message_queue = false,
                                                              bool runtime_actors = false,
                                                              bool player_confirm_available = false,
-                                                             bool world_events_available = false) {
+                                                             bool world_events_available = false,
+                                                             bool readable_notes = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -209,6 +210,9 @@ public:
             // The flat F4SE adapter reports each finished save (kPostSaveGame); the server records it per playthrough.
             result.push_back("session.save_created");
             result.push_back("dialogue.quest_reactions");
+            // Only the exact owned flat BookMenu capture can report a note the player opened.
+            if (readable_notes) result.push_back("note.read.v1");
+            if (readable_notes) result.push_back("note.share.v1");
         }
         // Server.WakeChannel (on by default): a server without the channel simply does not acknowledge it.
         if (notify_wake) result.push_back("notify.wake");

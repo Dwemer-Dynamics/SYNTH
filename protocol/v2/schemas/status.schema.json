@@ -178,6 +178,9 @@
     },
     "event_comments": {
       "type": "boolean"
+    },
+    "readable_notes": {
+      "type": "boolean"
     }
   }
 }

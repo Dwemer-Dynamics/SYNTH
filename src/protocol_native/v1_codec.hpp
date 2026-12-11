@@ -238,7 +238,7 @@ struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -648,7 +648,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -693,6 +693,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).world_events = boolean(payload, "world_events");
         if (payload.find("event_comments"))
             std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
+        if (payload.find("readable_notes"))
+            std::get<Status>(line.payload).readable_notes = boolean(payload, "readable_notes");
         if (const auto* sync = payload.find("location_sync")) {
             closed_object(*sync, {"needs_sync", "reason"});
             const auto needs = boolean(*sync, "needs_sync");
@@ -1171,7 +1173,8 @@ inline std::string encode_event(const EventContext& context, std::string type, j
         const bool bound = type == "input_text" || type == "input_audio" || type == "activate"
             || type == "trigger" || type == "profile_refresh" || type == "diary_request" || type == "action_result"
             || type == "social_task_request" || type == "social_task_progress" || type == "speech_receipt"
-            || type == "narrator_command" || type == "narrator_turn" || type == "narrator_receipt";
+            || type == "narrator_command" || type == "narrator_turn" || type == "narrator_receipt"
+            || type == "note_read" || type == "note_share";
         if (context.context_sequence > 9'007'199'254'740'991ULL
             || (bound ? context.context_sequence == 0 : context.context_sequence != 0))
             throw std::invalid_argument{"event context binding is invalid"};
@@ -1505,6 +1508,40 @@ inline std::string encode_narrator_receipt(const EventContext& context, const Na
         {"narrator_request_id", receipt.narrator_request_id}, {"line_id", receipt.narrator_request_id + ":narrator"},
         {"definition_id", receipt.narrator.definition_id}, {"revision_id", receipt.narrator.revision_id},
         {"parent_state_id", receipt.parent_state_id}, {"outcome", outcome}})});
+}
+// Readable paper notes (protocol/v2/schemas/note.schema.json): flat only, bound to an acknowledged context of a session
+// that negotiated note.read.v1 with saved anchors and the loaded plugin manifest the server derives the note key from.
+struct NoteRead {
+    std::uint32_t book_form_id{};
+    std::string body;
+};
+inline void require_readable_notes(const EventContext& context, bool share) {
+    const auto has = [&](std::string_view value) { return std::ranges::find(context.capabilities, value) != context.capabilities.end(); };
+    if (context.protocol_version != 2 || context.runtime_variant != "flat" || context.context_sequence == 0 ||
+        !has("note.read.v1") || !has("context.saved_anchor") || !has("context.loaded_plugins") || (share && !has("note.share.v1")))
+        throw std::invalid_argument{"readable notes require a bound, negotiated flat v2 context"};
+}
+// A runtime BOOK form: never dynamic (0xFF), and a nonzero local ID in its full or light (0xFE, 12-bit) plugin space.
+inline bool note_book_form(std::uint32_t form) noexcept {
+    const auto high = form >> 24;
+    return high != 0xFF && (form & (high == 0xFE ? 0xFFFU : 0xFFFFFFU)) != 0;
+}
+inline std::string encode_note_read(const EventContext& context, const NoteRead& read) {
+    require_readable_notes(context, false);
+    if (!note_book_form(read.book_form_id) || read.body.empty() || read.body.size() > 16 * 1024 ||
+        read.body.find('\0') != std::string::npos || !json::detail::valid_utf8(read.body) ||
+        read.body.find_first_not_of(" \t\n\r\v") == std::string::npos)
+        throw std::invalid_argument{"invalid readable note"};
+    char form[11]{};
+    std::snprintf(form, sizeof(form), "0x%08X", read.book_form_id);
+    return encode_event(context, "note_read", json::Value{object({
+        {"book", json::Value{object({{"form_id", std::string{form}}})}}, {"body", read.body}})});
+}
+// Only addressed modes share with the snapshot's one target; broadcast and narrator modes need their own policy.
+inline std::string encode_note_share(const EventContext& context, std::string_view mode) {
+    require_readable_notes(context, true);
+    if (mode != "STANDARD" && mode != "WHISPER" && mode != "CLOSE") throw std::invalid_argument{"invalid note share mode"};
+    return encode_event(context, "note_share", json::Value{object({{"mode", std::string{mode}}})});
 }
 inline std::string encode_init(const EventContext& context, std::string locale, bool hmd_pose_fresh=false,
                                const std::vector<LoadedPlugin>& loaded_plugins = {}) {

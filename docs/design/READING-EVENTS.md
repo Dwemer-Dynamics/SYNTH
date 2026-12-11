@@ -1,14 +1,21 @@
 # Player reading events (flat candidate)
 
-Flat-only, negotiated `context.reading_events`: when the player reads a book or magazine, a terminal
-entry, or a terminal launches a holotape, the client copies its title and text (bounded) and publishes
+Flat-only, negotiated `context.reading_events`: when the player reads a terminal entry or a magazine, a
+terminal launches a holotape, or (with mods) the player reads a book, the client copies its title and text (bounded) and publishes
 it as one `payload.reading_event` on its own context. The server records it so **only the addressed
 (target) NPC** can recall it. It is copied game text and the fact that the player opened it. It never
 claims that anyone else read, heard or understood it. VR does not offer the capability.
 
 **Paper notes are private and are never captured by this feature.** They stay under the readable-notes
-design (shared only by an explicit request to the one addressed NPC). The adapter skips any book record
-that carries the vanilla note keyword, and the `note` kind does not exist in the schema.
+design ([READABLE-NOTES.md](READABLE-NOTES.md): shared only by an explicit `/share-note` to the one addressed NPC).
+The adapter skips any book record that carries the vanilla note keyword, and the `note` kind does not exist in
+this schema. Terminal entries stay automatic, target-only captures: a terminal is world text, a note a personal
+item.
+
+On the server these are Fallout 4 "readables" (`core_readable`, SynthServer `managers/ReadingManager`). Only
+terminal entries, shared notes and mod books are read aloud by the addressed NPC; a magazine is stored but only
+commented on, and a holotape (it already speaks) is a history mention with no stored text. The wire `kind`
+values below are unchanged.
 
 Source: `src/adapters/flat_reading_events.hpp`, `src/core/reading_event.hpp`,
 `src/client/reading_event_delivery.hpp`; schema `protocol/v2/schemas/reading-event.schema.json`
@@ -44,7 +51,8 @@ Source: `src/adapters/flat_reading_events.hpp`, `src/core/reading_event.hpp`,
   magazines and holotapes opened from the Pip-Boy inventory expose no item identity to this adapter and
   are not captured. This is the largest gap.
 - A terminal entry is reported only when the terminal menu's own last-selection record names a
-  text or holotape entry of the current list. Anything else reports nothing rather than guessing. That
+  text or holotape entry of the current list. The server keys a stored entry by its terminal and title
+  (`#<title>`); an index-based key would survive duplicate titles but needs a Creation Kit check first. Anything else reports nothing rather than guessing. That
   record's meaning is read from the CommonLibF4 layout and has not been confirmed on a running game.
 - Magazine and note exclusion rely on the vanilla `ObjectTypeMagazine` / `ObjectTypeNote` keywords. If a
   note record lacks that keyword it would be treated as a book; this needs an in-game check.

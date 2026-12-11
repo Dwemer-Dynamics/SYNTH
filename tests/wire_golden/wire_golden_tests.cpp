@@ -867,6 +867,11 @@ const std::map<std::string, Encoder>& encoders() {
         {"narrator_turn", encode_narrator_turn},
         {"narrator_receipt", encode_narrator_receipt},
         {"social_task_progress", encode_social_task_progress},
+        {"note_read", [](const json::Value& f, const pn::EventContext& c) {
+             const auto& p = req(f, "payload");
+             return pn::encode_note_read(c, {form(str(req(p, "book"), "form_id")), str(p, "body")});
+         }},
+        {"note_share", [](const json::Value& f, const pn::EventContext& c) { return pn::encode_note_share(c, str(req(f, "payload"), "mode")); }},
     };
     return table;
 }
@@ -1029,6 +1034,8 @@ json::Value describe(const pn::Payload& payload) {
             if (p.world_events) description.emplace_back("world_events", true);
             // Only an init that granted event comments records it; every older status golden stays as it was.
             if (p.event_comments) description.emplace_back("event_comments", true);
+            // Only an init that granted readable notes records it; every older status golden stays as it was.
+            if (p.readable_notes) description.emplace_back("readable_notes", true);
             return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::End>) {
             return json::Value{pn::object({{"kind", "end"}, {"status", p.status}})};
