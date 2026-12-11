@@ -1,0 +1,4 @@
+# Structure of Version20261210150000 (acknowledged delivery for core_message_queue). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_message_queue|ack_required|boolean|bool|NO|false|
+column|public|core_message_queue|acknowledged_at|timestamp with time zone|timestamptz|YES||
+column|public|core_message_queue|notify_clients|boolean|bool|NO|true|

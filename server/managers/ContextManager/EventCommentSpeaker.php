@@ -48,6 +48,8 @@ final class EventCommentSpeaker
     public const COOLDOWN = 'cooldown';
     public const DISABLED = 'disabled';
     public const NPC_COOLDOWN = 'npc_cooldown';
+    // None of the offered NPCs passed the caller's own filter (pick()'s $only), such as being told about a quest.
+    public const NOT_ELIGIBLE = 'not_eligible';
 
     /**
      * @param Closure(string): mixed $npcTypes The RPG_COMMENTS list of one candidate, by actor key.
@@ -160,12 +162,19 @@ final class EventCommentSpeaker
      * @throws \DomainException When the context or event is unusable.
      * @throws \RuntimeException When a read failed.
      */
-    public static function pick($db, array $event, array $context, string $rpgType, mixed $defaultTypes): array
+    public static function pick($db, array $event, array $context, string $rpgType, mixed $defaultTypes, ?array $only = null): array
     {
         $name = EventCommentCatalog::canonical($rpgType);
         $offered = self::offeredKeys($event['payload'] ?? []);
         if ($offered === null || !is_array($context['payload'] ?? null) || !EventCommentCatalog::has($name)) {
             throw new \DomainException('event_comment_context_required');
+        }
+        // A caller may narrow the offer to the NPCs it found eligible (quest comments: those told about the quest).
+        if ($only !== null) {
+            $offered = array_values(array_intersect($offered, $only));
+            if ($offered === []) {
+                return ['reason' => self::NOT_ELIGIBLE, 'identity' => null];
+            }
         }
         // Who the context heard, by key, with the name it captured.
         $heard = [];

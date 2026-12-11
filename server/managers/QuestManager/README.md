@@ -41,10 +41,12 @@ Off unless `QUEST_SHADOW_DECIDE_ENABLED` is on (default off: each answer costs o
 
 ## Quest comment speakers
 
-A `quest_updated` trigger may offer `candidates` (protocol `dialogue.event_comments`, flat only). The server picks the
-speaker with `EventCommentSpeaker` (catalog event `quest_updated`, 5-minute cooldown, the shared unprompted pacing),
-then binds the reaction on the picked NPC, so an NPC never told about the quest stays silent. Without `candidates` the
-client's own pick and the shared 60-second RPG window stay as before.
+A `quest_updated` trigger may offer `candidates` (protocol `dialogue.event_comments`, flat only). First
+`QuestCommentCandidates` keeps only the offered NPCs the player already told about a changed quest (each tried through
+the quest reaction binding). Then `EventCommentSpeaker` picks among them (catalog event `quest_updated`, 5-minute
+cooldown, the shared unprompted pacing). With no informed NPC there is no comment (`not_eligible`). The quest knowledge
+reader reads a picked speaker as itself, not the client's captured target. Without `candidates` the client's own pick
+and the shared 60-second RPG window stay as before.
 
 ## Not built
 

@@ -2040,10 +2040,34 @@ function synth_protocol_complete_request($db, string $state, string $contentType
         return;
     }
     synth_protocol_record_outcome($db, $event['json'] ?? $event, $state, $contentType, $body, $errorCode);
+    synth_protocol_queue_stored_reply($db, $event['json'] ?? $event);
     if ($state==='complete' && ($event['json']['protocol_version'] ?? 1)===2
         && !empty(\Synth\Bootstrap::config('SYNTH_RELATIONSHIP_RESPONSE_CAPTURE')['accepted'])) {
         require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
         synth_relationship_store_response($db,$event['json'],$body);
+    }
+}
+
+// Queues the stored replayable reply of a request (ResponseOutbox), never a later body.
+function synth_protocol_queue_stored_reply($db, array $event): void
+{
+    if (!\Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event)) return;
+    try {
+        $stored = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->responseBody(synth_protocol_session_id($event), strval($event['request_id'] ?? ''));
+    } catch (Throwable) {
+        $stored = null;
+    }
+    synth_protocol_queue_reply($db, $event, synth_protocol_decode_bytea($stored['response_body'] ?? null));
+}
+
+// Puts a committed reply's lines on the durable queue after its outcome commits. A failure only logs: the reply was sent,
+// and the outcome stays replayable by request id.
+function synth_protocol_queue_reply($db, array $event, string $body): void
+{
+    try {
+        \Synth\Managers\MessageHandler\ResponseOutbox::announce($db, \Synth\Managers\MessageHandler\ResponseOutbox::record($db, $event, $body));
+    } catch (Throwable) {
+        \Logger::error('[request] reply could not be queued');
     }
 }
 
@@ -2085,6 +2109,7 @@ function synth_protocol_commit_outcome($db, array $event, string $state, string 
         $stored = $executions->finishOutcome($session, $requestId, $generation, $state, $contentType, $bodyHex, $errorCode);
         if ($stored !== $state) throw new RuntimeException('Unable to record protocol outcome.');
         synth_protocol_commit_transaction($db);
+        if ($bodyHex !== null) synth_protocol_queue_reply($db, $event, $body);
         return ['won' => $won, 'state' => $state, 'error_code' => $errorCode];
     } catch (Throwable $error) {
         $db->execQuery('ROLLBACK');
@@ -2667,9 +2692,10 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     }
     // Offered speakers: the server picks who comments, and every later read of this request's context sees that NPC.
     if (isset($wireEvent['payload']['candidates'])) {
-        // A quest update is bound below on the picked NPC, so an NPC never told about the quest stays silent.
+        // A quest update offers only the NPCs already told about a changed quest; with none there is no comment.
         $picked=\Synth\Managers\ContextManager\EventCommentSpeaker::pick($db,$wireEvent,$context,
-            $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'));
+            $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'),
+            $kind==='quest_updated' ? \Synth\Managers\QuestManager\QuestCommentCandidates::informedKeys($db,$wireEvent) : null);
         if ($picked['identity']===null) {$stopReason=$picked['reason'];return false;}
         \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$wireEvent['request_id'],'identity'=>$picked['identity']]);
         $context=synth_protocol_current_context($db,$wireEvent);

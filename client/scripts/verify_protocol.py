@@ -179,6 +179,10 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
         return PROTOCOL / "v2/schemas/rpc-frame.schema.json"
     if value.get("schema") == "synth.message.v1":
         return PROTOCOL / "v2/schemas/message-result.schema.json"
+    if value.get("schema") == "synth.message.replay.v1":
+        return PROTOCOL / "v2/schemas/message-replay.schema.json"
+    if value.get("schema") == "synth.message.ack.v1":
+        return PROTOCOL / "v2/schemas/message-ack.schema.json"
     if value.get("schema") == "synth.visual_context.capture.v2":
         return PROTOCOL / "v2/schemas/visual-context-capture.schema.json"
     if value.get("schema") == "synth.event.v2":
@@ -199,6 +203,11 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
 
 
 def validate_payloads(value: dict[str, Any], path: Path) -> None:
+    # A replayed reply carries response lines; each is checked like a streamed one.
+    if value.get("schema") == "synth.message.replay.v1":
+        for message in value.get("messages", []):
+            validate_payloads(message["payload"], path)
+        return
     if value.get("schema") in {
         "synth.media.v1",
         "synth.visual_context.capture.v1",
@@ -207,6 +216,7 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         "synth.notify.hint.v1",
         "synth.rpc.v1",
         "synth.message.v1",
+        "synth.message.ack.v1",
     }:
         return
     catalog_path = V1 / "schemas/payloads.schema.json"

@@ -15,7 +15,9 @@ use Synth\Managers\Notification\NotifyPublisher;
  *
  *   admit()     a speech job is admitted: pending, owned by a session, request and generation
  *   complete()  the payload is stored first; only after that is the id announced (persist, then notify)
- *   deliver()   completed -> delivered in one statement: the first fetch gets the row, every later one gets nothing
+ *   deliver()   completed -> delivered in one statement: the first fetch gets the row, every later one gets nothing, unless
+ *               the row asked for an acknowledgement: then every fetch gets it until acknowledge() (at-least-once)
+ *   replay(), acknowledge()  a reply's queued lines again, and the client's acknowledgement (ResponseOutbox)
  *   cancelRequest(), cancelOlderGenerations(), expire()  retire work that must no longer be returned
  *
  * A failed announcement never loses the message: the row stays completed and retryNotifications() (bin/message-maintenance.php)
@@ -66,13 +68,14 @@ final class MessageHandler
      * Admits one message as pending and returns its id; admitting the same utterance of the same request again returns the
      * same id. A new generation first cancels the session's work from older generations, so a stale result is never returned.
      */
-    public function admit(string $type, string $sessionId, string $requestId, int $generation, string $dedupKey, ?int $lifetimeSeconds = null): int
+    public function admit(string $type, string $sessionId, string $requestId, int $generation, string $dedupKey, ?int $lifetimeSeconds = null,
+        bool $ackRequired = false): int
     {
         if ($type === '' || strlen($type) > 64 || $sessionId === '' || $requestId === '' || $dedupKey === '' || $generation < 1) {
             throw new InvalidArgumentException('A queued message needs a type, session, request, generation and key.');
         }
         $this->dao->cancelOlderGenerations($sessionId, $generation);
-        $id = $this->dao->admit($type, $sessionId, $requestId, $generation, $dedupKey, max(1, $lifetimeSeconds ?? self::LIFETIME_SECONDS));
+        $id = $this->dao->admit($type, $sessionId, $requestId, $generation, $dedupKey, max(1, $lifetimeSeconds ?? self::LIFETIME_SECONDS), $ackRequired);
         if ($id < 1) {
             throw new \RuntimeException('Unable to admit the queued message.');
         }
@@ -111,6 +114,38 @@ final class MessageHandler
     public function deliver(int $id): ?array
     {
         return $this->dao->deliver($id);
+    }
+
+    /**
+     * The unacknowledged reply lines of one request, oldest first: each its id, line type and the response line itself.
+     *
+     * @return list<array{message_id: int, message_type: string, payload: array<string,mixed>}>
+     */
+    public function replay(string $sessionId, string $requestId, int $limit): array
+    {
+        $messages = [];
+        foreach ($this->dao->replayRequest($sessionId, $requestId, max(1, $limit)) as $row) {
+            $payload = is_string($row['payload'] ?? null) ? json_decode($row['payload'], true) : ($row['payload'] ?? null);
+            if (is_array($payload)) {
+                $messages[] = ['message_id' => intval($row['id']), 'message_type' => strval($row['message_type']), 'payload' => $payload];
+            }
+        }
+        return $messages;
+    }
+
+    /**
+     * Acknowledges messages of one session: the reply lines of the listed requests and the listed message ids. They are never
+     * returned again. Returns how many it acknowledged.
+     *
+     * @param list<string> $requestIds
+     * @param list<int> $ids
+     */
+    public function acknowledge(string $sessionId, array $requestIds, array $ids): int
+    {
+        if ($sessionId === '' || ($requestIds === [] && $ids === [])) {
+            throw new InvalidArgumentException('An acknowledgement needs a session and request or message ids.');
+        }
+        return $this->dao->acknowledge($sessionId, $requestIds, $ids);
     }
 
     /** 'pending', 'completed', 'delivered', 'cancelled' or 'expired' (expiry applied at once), or null when unknown. */
@@ -171,7 +206,8 @@ final class MessageHandler
         ];
     }
 
-    private function announce(int $id): bool
+    /** Announces one message id on the wake-up channel and records whether a client was reached. */
+    public function announce(int $id): bool
     {
         try {
             $reached = ($this->notifier)($id);

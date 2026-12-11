@@ -30,6 +30,35 @@ pending -> completed -> delivered        completed or pending -> cancelled | exp
 `settle()` runs in `workers/Speech/tts_worker.php` once the job is final (ready completes the message with the status document,
 failed completes it as failed, cancelled cancels the request's messages).
 
+## Dialogue turn replies (`message.outbox`)
+
+`ResponseOutbox` puts the reply of every dialogue or narrator turn (`input_text`, `input_audio`, `activate`, `trigger`, `action_result` and `narrator_turn` events; owner's decision: context, status
+and other replies stay stream-only) through the same queue, for a v2 session that listed `message.outbox`
+while the server's queue is on (the init status then carries `message_outbox: true`). When a request's terminal outcome
+commits (`synth_protocol_commit_outcome()` and `synth_protocol_complete_request()`), each NDJSON line of its stored reply body
+(start, dialogue lines, actions, status, social tasks, narrator lines, end) becomes one `completed` message in sending order:
+`message_type` is the line type, `dedup_key` is `line:<line_id>`, so recording the same reply twice changes nothing. Older
+generations of the session are cancelled first. Only the last line is announced (`notify_clients`), after the commit. A
+queueing failure is logged and never changes the reply, which still streams as before.
+
+Migration `Version20261210150000` adds the delivery acknowledgement:
+
+- `ack_required`: set on every queued reply line and on the speech results of such a session. `deliver()` and the replay return the
+  row again until it is acknowledged (at-least-once); other rows keep the exactly-once fetch.
+- `acknowledged_at`: `POST /api/v1/messages/ack` (`api/v1/messages/ack.php`, `synth.message.ack.v1`) acknowledges the reply
+  lines of up to 64 requests and up to 64 message ids of one session. An acknowledged row stays `delivered` and is never
+  returned again; no status was added.
+- `notify_clients`: whether `retryNotifications()` may announce the row.
+
+`GET /api/v1/messages?session_id=&request_id=` (`api/v1/messages/replay.php`, `synth.message.replay.v1`) returns the request's
+unacknowledged reply lines, oldest first, with the request's state from `core_request_execution` (`unknown` when the session
+has no such request). The game reads it only when its stream broke before the terminal line. A load starts a new
+generation, which cancels the older generations' work, so nothing from before a load is replayed.
+
+CHIM 4 parity: chevo returns every DLL-facing result through `core_message_queue` and marks it delivered on fetch. SYNTH keeps
+its streamed replies and adds the acknowledgement that chevo's plan leaves as a later change ("delivery acknowledgement
+must be separated from retrieval"), so a reply lost in transport is fetched again.
+
 ## The switch and the legacy path
 
 The queue is used only when both sides agree: the server's `SYNTH_MESSAGE_QUEUE` is on (`MessageHandler::DEFAULT_ENABLED`
@@ -40,8 +69,8 @@ share the route: a positive integer is a queue id, 32 hex digits is a cache key.
 
 ## Not here
 
-Request contexts and scopes (SYNTH scopes by session and generation), other message types than `speech`, and a 202
-acknowledgement for dialogue (dialogue is a streamed reply). Retention: `bin/message-maintenance.php --apply` deletes
+Request contexts and scopes (SYNTH scopes by session and generation), and a 202 acknowledgement for dialogue (dialogue is a
+streamed reply; its lines join the queue when the request's outcome commits). Retention: `bin/message-maintenance.php --apply` deletes
 delivered, cancelled and expired rows older than `--days` (default 7); active work is never deleted.
 
 ## Media objects

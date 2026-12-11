@@ -454,6 +454,13 @@ public:
             reading_events_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
+            message_outbox_negotiated_.store(false, std::memory_order_release);
+            {
+                // Acknowledgements name the old session's requests; the new session has none of them.
+                std::scoped_lock ack_lock{ack_mutex_};
+                ack_requests_.clear();
+                ack_messages_.clear();
+            }
             ambient_npc_negotiated_.store(false, std::memory_order_release);
             quest_events_negotiated_.store(false, std::memory_order_release);
             player_events_negotiated_.store(false, std::memory_order_release);
@@ -553,6 +560,11 @@ public:
             event_comments_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->event_comments &&
                 std::ranges::find(options_.capabilities,"dialogue.event_comments")!=options_.capabilities.end(),
+                std::memory_order_release);
+            // Queued replies (message.outbox) are v2 only and need the listing and the server's grant.
+            message_outbox_negotiated_.store(supported_init && options_.protocol_version == 2 &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->message_outbox &&
+                std::ranges::find(options_.capabilities,"message.outbox")!=options_.capabilities.end(),
                 std::memory_order_release);
             // Game RPC needs the channel and its own listing; a token is kept only when the server granted both.
             if (options_.rpc_game_changed) options_.rpc_game_changed(supported_init && status->code.starts_with("init_") &&
@@ -1368,8 +1380,23 @@ public:
         return std::ranges::find(options_.capabilities, "message.queue") != options_.capabilities.end();
     }
 
+    // Whether the server puts this session's replies and speech results through the queue until they are acknowledged.
+    [[nodiscard]] bool message_outbox_ready() const noexcept {
+        return message_outbox_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
+
+    // A queued result was taken (HTTP 200). With message.outbox the server keeps returning it until it is acknowledged, so
+    // the id joins the next acknowledgement; without it the server already handed it out once.
+    void note_message_received(std::uint64_t message_id) {
+        if (!message_outbox_ready() || message_id == 0) return;
+        std::scoped_lock lock{ack_mutex_};
+        if (ack_messages_.size() < 64 && std::ranges::find(ack_messages_, message_id) == ack_messages_.end())
+            ack_messages_.push_back(message_id);
+    }
+
     // Fetches one queued result by id. The server hands a completed message out exactly once, so the caller must keep what
-    // a 200 returns; a later fetch of the same id is a 409 "delivered".
+    // a 200 returns; a later fetch of the same id is a 409 "delivered". With message.outbox a 200 repeats until the
+    // result is acknowledged (note_message_received()).
     [[nodiscard]] MessageOutcome fetch_message(std::uint64_t message_id,
                                                const Cancelled& cancelled = {},
                                                std::chrono::steady_clock::time_point deadline =
@@ -1735,6 +1762,54 @@ private:
                 return false;
             }
         };
+        // The stream broke before its terminal line (message.outbox): read the rest of this reply from the durable queue.
+        // Lines already taken are skipped by line id; the others go through feed() in the order they were sent, so the
+        // callbacks, ordering and receipts are those of a stream that never broke. The wait ends at the terminal line, at
+        // the request's deadline, or when the server says the request is unknown or was cancelled; a wake-up hint ends
+        // each wait early. Returns true when the terminal line arrived.
+        const auto request_timeout = std::chrono::milliseconds{timeout_ms == 0 ? options_.request_timeout_ms : timeout_ms};
+        // Only dialogue and narrator turns are queued (the server's ResponseOutbox::DIALOGUE_TURN_EVENTS); every other
+        // reply stays stream-only.
+        const bool queued_turn = message_outbox_ready() && [&body] {
+            try {
+                const auto type = protocol_native::text(json::parse(body), "type");
+                return type == "input_text" || type == "input_audio" || type == "activate" || type == "trigger" ||
+                    type == "action_result" || type == "narrator_turn";
+            } catch (const std::exception&) {
+                return false;
+            }
+        }();
+        const auto recover = [&]() -> bool {
+            if (ended) return true;
+            if (!queued_turn || !message_outbox_ready() || options_.protocol_version != 2 || cancelled()) return false;
+            pending.clear();
+            const auto deadline = std::chrono::steady_clock::now() + request_timeout;
+            int finished_reads{};
+            while (!cancelled() && std::chrono::steady_clock::now() < deadline) {
+                const auto wake_epoch = wake_signal_.epoch();
+                const auto replay = fetch_replay(request_id, cancelled, deadline);
+                if (replay) {
+                    for (const auto& queued : replay->messages) {
+                        try {
+                            if (line_ids.contains(protocol_native::decode_line(queued.wire).line_id)) continue;
+                        } catch (const std::exception& error) {
+                            parse_error = error.what();
+                            outcome.status = RequestStatus::malformed_response;
+                            return false;
+                        }
+                        if (!feed(queued.wire + "\n")) return false;
+                        if (ended) return true;
+                    }
+                    if (replay->request_state == "unknown" || replay->request_state == "cancelled") return false;
+                    // A finished request queues its lines just after it commits: allow a few reads for them to appear.
+                    if (replay->request_state != "claimed" && replay->request_state != "streaming" && ++finished_reads > 3)
+                        return false;
+                }
+                (void)wake_signal_.wait_until(std::min(deadline, std::chrono::steady_clock::now()
+                    + wake_signal_.message_poll_interval()), wake_epoch);
+            }
+            return false;
+        };
         const auto result = transport_.send(HttpRequest{
             .method = HttpMethod::post,
             .target = std::move(target),
@@ -1757,7 +1832,13 @@ private:
             outcome.detail = parse_error;
             return outcome;
         }
-        if (!result.delivered()) {
+        const bool recovered = !result.delivered() && result.failure != TransportFailure::cancelled
+            && result.failure != TransportFailure::response_too_large && recover();
+        if (!parse_error.empty()) {
+            outcome.detail = parse_error;
+            return outcome;
+        }
+        if (!result.delivered() && !recovered) {
             outcome.status = result.failure == TransportFailure::cancelled
                                  ? RequestStatus::cancelled
                                  : RequestStatus::transport_failure;
@@ -1770,8 +1851,8 @@ private:
             }
             return outcome;
         }
-        outcome.http_status = result.response.status;
-        if (result.response.status < 200 || result.response.status >= 300) {
+        if (!recovered) outcome.http_status = result.response.status;
+        if (!recovered && (result.response.status < 200 || result.response.status >= 300)) {
             outcome.status = RequestStatus::http_failure;
             outcome.detail = "HTTP " + std::to_string(result.response.status);
             // Report only a bounded machine code, never provider text or the raw response body.
@@ -1795,13 +1876,20 @@ private:
             return outcome;
         }
         try {
-            if (!received_chunks && !feed(result.response.body)) {
+            if (!recovered && !received_chunks && !feed(result.response.body)) {
                 outcome.detail = parse_error;
                 if (cancelled()) outcome.status = RequestStatus::cancelled;
                 return outcome;
             }
+            if (!ended && !recover()) {
+                if (!parse_error.empty()) {
+                    outcome.detail = parse_error;
+                    return outcome;
+                }
+                if (!pending.empty()) throw std::invalid_argument{"truncated NDJSON line"};
+                throw std::invalid_argument{"response has no terminal line"};
+            }
             if (!pending.empty()) throw std::invalid_argument{"truncated NDJSON line"};
-            if (!ended) throw std::invalid_argument{"response has no terminal line"};
             if (outcome.status == RequestStatus::complete && callback) {
                 for (const auto& line : outcome.lines) {
                     if (cancelled()) {
@@ -1817,7 +1905,81 @@ private:
             outcome.detail = error.what();
             return outcome;
         }
+        // The whole reply was taken: acknowledge its queued lines (batched with the next acknowledgements).
+        if (ended && queued_turn && message_outbox_ready()) {
+            {
+                std::scoped_lock lock{ack_mutex_};
+                if (ack_requests_.size() < 64 && std::ranges::find(ack_requests_, request_id) == ack_requests_.end())
+                    ack_requests_.push_back(request_id);
+            }
+            flush_acknowledgements();
+        }
         return outcome;
+    }
+
+    // Reads the unacknowledged queued lines of one of this session's requests; nullopt when the read failed or the ids are
+    // not plain URL text.
+    [[nodiscard]] std::optional<protocol_native::MessageReplay> fetch_replay(const std::string& request_id,
+                                                                            const Cancelled& cancelled,
+                                                                            std::chrono::steady_clock::time_point deadline) {
+        const auto& session = options_.runtime_session_id;
+        const auto url_safe = [](const std::string& value) {
+            return !value.empty() && std::ranges::all_of(value, [](char c) {
+                return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.' || c == ':' || c == '~';
+            });
+        };
+        if (!url_safe(session) || !url_safe(request_id)) return std::nullopt;
+        HttpResult result;
+        try {
+            result = send_speech_request(HttpRequest{
+                .method = HttpMethod::get,
+                .target = "/api/v1/messages?session_id=" + session + "&request_id=" + request_id,
+                .content_type = {},
+                .body = {},
+                .timeout_ms = options_.request_timeout_ms,
+                .accept = "application/json",
+                .maximum_response_bytes = options_.maximum_response_bytes,
+            }, cancelled, deadline);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+        if (!result.delivered() || result.response.status != 200) return std::nullopt;
+        try {
+            auto replay = protocol_native::decode_message_replay(result.response.body);
+            if (replay.session_id != session || replay.request_id != request_id) return std::nullopt;
+            return replay;
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+    // Sends the waiting acknowledgements in one request, at most every five seconds unless 16 are waiting. Best effort: an
+    // acknowledgement that is lost only leaves the messages to expire on the server.
+    void flush_acknowledgements() {
+        std::vector<std::string> requests;
+        std::vector<std::uint64_t> messages;
+        {
+            std::scoped_lock lock{ack_mutex_};
+            const auto now = std::chrono::steady_clock::now();
+            if (ack_requests_.empty() && ack_messages_.empty()) return;
+            if (ack_requests_.size() + ack_messages_.size() < 16 && now - ack_flushed_ < std::chrono::seconds{5}) return;
+            ack_flushed_ = now;
+            requests.swap(ack_requests_);
+            messages.swap(ack_messages_);
+        }
+        try {
+            (void)transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/messages/ack",
+                .content_type = "application/json",
+                .body = protocol_native::encode_message_ack(options_.runtime_session_id, requests, messages),
+                .timeout_ms = 2'000,
+                .accept = "application/json",
+                .maximum_response_bytes = 4U * 1024U,
+            }, [this] { return halted_.load(std::memory_order_acquire); });
+        } catch (const std::exception&) {
+            // A malformed or failed acknowledgement is dropped; the server expires the messages.
+        }
     }
 
     // Diary control replies are exactly start/status/end, never dialogue, actions or partial streams.
@@ -1884,6 +2046,12 @@ private:
     std::atomic_bool reading_events_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};
+    std::atomic_bool message_outbox_negotiated_{};
+    // Acknowledgements waiting for the next flush: whole replies by request id, speech results by message id.
+    std::mutex ack_mutex_;
+    std::vector<std::string> ack_requests_;
+    std::vector<std::uint64_t> ack_messages_;
+    std::chrono::steady_clock::time_point ack_flushed_{};
     void set_notify_wake_port(std::uint16_t port) {
         if (notify_wake_port_.exchange(port, std::memory_order_acq_rel) == port && port == 0) return;
         if (options_.notify_wake_changed) options_.notify_wake_changed(port);
