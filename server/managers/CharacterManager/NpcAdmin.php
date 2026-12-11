@@ -164,7 +164,7 @@ final class NpcAdmin
         if ($sources === []) {
             throw new \InvalidArgumentException('This NPC has no history snapshots with a personality yet.');
         }
-        $connector = new \LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $connectorId = (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_MEDIUMTERM') ?? 0);
         $settings = $connectorId > 0 ? $connector->getById($connectorId) : null;
         if (!$settings) {

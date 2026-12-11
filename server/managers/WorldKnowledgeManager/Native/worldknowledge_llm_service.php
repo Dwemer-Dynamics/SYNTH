@@ -24,7 +24,7 @@ function LLMTopic($text, $language = 'ja') {
 
     try {
         // Get the WorldKnowledge-specific connector
-        $connector = new LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $connectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM"));
 
         if (!$connectorData) {
@@ -143,7 +143,7 @@ function callLLMFast($contextData, $customParms = []) {
         return false;
     }
 
-    $connector = new LLMConnector();
+    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $connectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM"));
 
     if (!$connectorData) {
@@ -157,7 +157,7 @@ function callLLMFast($contextData, $customParms = []) {
 
     // The key the connector names, else the global key of its service.
     $serviceLabel = ['openrouter' => 'OpenRouter', 'openai' => 'OpenAI', 'google' => 'Google', 'groq' => 'Groq', 'nanogpt' => 'Nano-GPT'][strtolower(trim(strval($connectorData['service'] ?? '')))] ?? '';
-    $apiKey = ApiBadge::keyForConnector($connectorData, $serviceLabel, strval($connectorData['url'] ?? ''));
+    $apiKey = \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($connectorData, $serviceLabel, strval($connectorData['url'] ?? ''));
 
     // Prepare request data
     $data = [

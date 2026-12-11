@@ -38,7 +38,7 @@ function synthPlayerTtsPreviewRespond(array $payload, int $statusCode = 200): vo
 
 try {
     $player = new Player();
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $connectorId = intval($player->get('tts_connector_id') ?? 0);
     $connector = $connectorId > 0 ? $ttsConnector->getById($connectorId) : null;
 

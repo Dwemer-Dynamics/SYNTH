@@ -139,7 +139,7 @@ try {
         '{DIALOGUE_SAMPLES}' => $dialogueBlock
     ]);
 
-    $connector = new LLMConnector();
+    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $candidateConnectorIds = [];
     foreach (["CORE_CONNECTOR_PLAYER", "CORE_CONNECTOR_PROFILES"] as $key) {
         $id = \Synth\Bootstrap::has($key) ? intval(\Synth\Bootstrap::config($key)) : 0;

@@ -13,7 +13,7 @@ require_once(\Synth\Bootstrap::engineRoot() . "/managers/Relationships/Legacy/Re
 \Synth\Bootstrap::set('CURRENT_CONNECTOR', DMgetCurrentModel());
 \Synth\Bootstrap::set('SYNTH_NO_EXAMPLES', true); // When no assistant entry in history, will try ti provide a bogus example.
 
-$connector=new LLMConnector();
+$connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
 $currentConnectorData = $connector->getById(intval(\Synth\Bootstrap::config("CORE_CONNECTOR_DIRECTOR") ?? 0));
 $connectionHandler = $connector->getConnector($currentConnectorData);
 

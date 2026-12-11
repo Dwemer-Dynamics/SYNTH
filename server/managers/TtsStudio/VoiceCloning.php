@@ -19,7 +19,7 @@ declare(strict_types=1);
 namespace Synth\Managers\TtsStudio;
 
 use CURLFile;
-use TTSConnector;
+use Synth\Core\DbManager\Connectors\TTSConnector;
 
 final class VoiceCloning
 {
@@ -38,7 +38,6 @@ final class VoiceCloning
 
     public function __construct(private readonly string $enginePath)
     {
-        require_once $enginePath . 'lib' . DIRECTORY_SEPARATOR . 'core' . DIRECTORY_SEPARATOR . 'tts_connector.class.php';
         require_once $enginePath . 'managers' . DIRECTORY_SEPARATOR . 'TtsStudio' . DIRECTORY_SEPARATOR . 'Native'
             . DIRECTORY_SEPARATOR . 'tts_studio_provider_detection.php';
     }

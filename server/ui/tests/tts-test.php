@@ -18,8 +18,6 @@ require_once($enginePath . "lib/legacy_logger.php");
 require_once($enginePath . "drivers/llm/Native/model_dynmodel.php");
 require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "data_functions.php");
 require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "chat_helper_functions.php");
-require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "core" . DIRECTORY_SEPARATOR . "api_badge.class.php");
-require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "core" . DIRECTORY_SEPARATOR . "tts_connector.class.php");
 
 $scriptPath = $_SERVER['SCRIPT_NAME'] ?? '';
 $uiPos = strpos($scriptPath, '/ui/');
@@ -31,7 +29,7 @@ $webRoot = rtrim($webRoot, '/');
 $isEmbed = isset($_GET['embed']) && strval($_GET['embed']) === '1';
 
 \Synth\Bootstrap::set('db', \Synth\Bootstrap::db() ?? new sql());
-$ttsConnector = new TTSConnector();
+$ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
 
 \Synth\Managers\PromptManager\TurnPrompts::loadOnce();
 

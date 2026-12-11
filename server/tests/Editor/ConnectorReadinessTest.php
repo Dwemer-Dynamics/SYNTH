@@ -194,9 +194,9 @@ final class ConnectorReadinessTest extends TestCase
     public function testDefaultKeyLabelsMatchTheLegacyConnectors(): void
     {
         $legacy = [
-            'tts' => (new \ReflectionProperty(\TTSConnector::class, 'apiBadgeLabelMap'))->getValue(),
-            'stt' => (new \ReflectionProperty(\STTConnector::class, 'apiBadgeLabelMap'))->getValue(),
-            'itt' => (new \ReflectionClass(\ITTConnector::class))->getConstant('API_BADGE_LABELS'),
+            'tts' => (new \ReflectionProperty(\Synth\Core\DbManager\Connectors\TTSConnector::class, 'apiBadgeLabelMap'))->getValue(),
+            'stt' => (new \ReflectionProperty(\Synth\Core\DbManager\Connectors\STTConnector::class, 'apiBadgeLabelMap'))->getValue(),
+            'itt' => (new \ReflectionClass(\Synth\Core\DbManager\Connectors\ITTConnector::class))->getConstant('API_BADGE_LABELS'),
         ];
         $this->assertSame($legacy, ConnectorReadiness::DEFAULT_KEY_LABELS);
         foreach (['tts', 'stt', 'itt'] as $type) {

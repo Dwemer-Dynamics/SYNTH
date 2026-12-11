@@ -1,5 +1,6 @@
 <?php
 
+namespace Synth\Core\DbManager\Connectors;
 
 class STTConnector
 {
@@ -58,27 +59,20 @@ class STTConnector
 
         $data = \Synth\Core\Contracts\ApiKeyRef::columnsFromData($data);
         $filtered = array_intersect_key($data, array_flip($fields));
-        $query = "INSERT INTO {$this->table} (driver, label, metadata, local_api_key_id, api_key_id, url) VALUES (" .
-            \Synth\Bootstrap::db()->escapeLiteral(strval($filtered['driver'] ?? '')) . ", " .
-            \Synth\Bootstrap::db()->escapeLiteral(strval($filtered['label'] ?? '')) . ", " .
-            ($filtered['metadata'] === null ? "NULL" : \Synth\Bootstrap::db()->escapeLiteral(strval($filtered['metadata']))) . ", " .
-            (($filtered['local_api_key_id'] ?? null) === null ? "NULL" : intval($filtered['local_api_key_id'])) . ", " .
-            (($filtered['api_key_id'] ?? null) === null ? "NULL" : \Synth\Bootstrap::db()->escapeLiteral(strval($filtered['api_key_id'])) . "::uuid") . ", " .
-            ($filtered['url'] === null ? "NULL" : \Synth\Bootstrap::db()->escapeLiteral(strval($filtered['url']))) .
-            ") RETURNING id";
-        $row = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => \Synth\Bootstrap::db()->fetchOne($query), null);
+        $query = (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->insertQuery($this->table, $filtered);
+        $row = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->insertedRow($query), null);
         return isset($row['id']) ? intval($row['id']) : 0;
     }
 
     public function readAll()
     {
-        return array_map(static fn($row) => is_array($row) ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : $row, \Synth\Bootstrap::db()->fetchAll("SELECT * FROM {$this->table} ORDER BY LOWER(COALESCE(NULLIF(label,''), driver)) ASC, id ASC"));
+        return array_map(static fn($row) => is_array($row) ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : $row, (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->allRows($this->table));
     }
 
     public function readOne($id)
     {
         $id = intval($id);
-        $row = \Synth\Bootstrap::db()->fetchOne("SELECT * FROM {$this->table} WHERE id = {$id} LIMIT 1");
+        $row = (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->oneRow($this->table, $id);
         return is_array($row) ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : $row;
     }
 
@@ -112,23 +106,23 @@ class STTConnector
 
         $data = \Synth\Core\Contracts\ApiKeyRef::columnsFromData($data);
         $filtered = array_intersect_key($data, array_flip(["driver", "label", "metadata", "api_key_id", "local_api_key_id", "url"]));
-        $written = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => \Synth\Bootstrap::db()->updateRow($this->table, $filtered, "id = {$id}"), 'refused');
+        $written = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->updateRow($this->table, $filtered, $id), 'refused');
         return $written === 'refused' ? 0 : $id;
     }
 
     public function delete($id)
     {
-        return \Synth\Bootstrap::db()->delete($this->table, "id = " . intval($id));
+        return (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->deleteRow($this->table, $id);
     }
 
     public function truncate($restart = false, $cascade = false)
     {
-        return \Synth\Bootstrap::db()->truncate($this->table, $restart, $cascade);
+        return (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->truncate($this->table, $restart, $cascade);
     }
 
     public function getLastError()
     {
-        return \Synth\Bootstrap::db()->GetLastError();
+        return (new \Synth\Core\DbManager\Dao\SttConnectorRowsDao(\Synth\Bootstrap::db()))->lastError();
     }
 
     public function clone($id)

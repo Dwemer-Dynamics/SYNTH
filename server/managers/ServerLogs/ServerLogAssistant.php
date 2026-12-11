@@ -49,7 +49,7 @@ final class ServerLogAssistant
     public static function connector(): ?array
     {
         $id = (int) (\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0);
-        $row = $id > 0 ? (new \LLMConnector())->getById($id) : null;
+        $row = $id > 0 ? (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById($id) : null;
         if (!is_array($row) || !in_array($row['driver'] ?? '', self::DRIVERS, true)) {
             return null;
         }
@@ -65,7 +65,7 @@ final class ServerLogAssistant
      */
     public static function connectorCompletion(int $connectorId, array $messages, string $purpose = self::PURPOSE): string
     {
-        $connector = new \LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $settings = $connector->getById($connectorId);
         if (!is_array($settings) || !in_array($settings['driver'] ?? '', self::DRIVERS, true)) {
             throw new \RuntimeException('Diagnose connector unavailable.');

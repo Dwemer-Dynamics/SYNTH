@@ -54,7 +54,6 @@ if (in_array($command, ['show', 'replay'], true)) {
 $root = dirname(__DIR__);
 require_once $root . '/lib/autoload.php';
 require_once $root . '/lib/runtime_bootstrap.php';
-require_once $root . '/lib/core/llm_connector.class.php';
 
 use Synth\Core\DbManager\Dao\LlmRequestLogDao;
 use Synth\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
@@ -122,7 +121,7 @@ try {
     // replay
     $connectorOverride = isset($options['connector']) && is_string($options['connector']) && ctype_digit($options['connector'])
         ? (int) $options['connector'] : null;
-    $replayer = new LlmRequestReplayer($dao, new LLMConnector());
+    $replayer = new LlmRequestReplayer($dao, new \Synth\Core\DbManager\Connectors\LLMConnector());
     if (!isset($options['send'])) {
         $emit(['dry_run' => true, 'would_send' => $replayer->plan($id, $connectorOverride), 'hint' => 'pass --send to send it']);
     }

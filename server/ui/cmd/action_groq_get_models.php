@@ -28,7 +28,7 @@ if ($method === 'POST') {
     }
 
     // Fetch the API key from the database
-    $apiBadge = new ApiBadge();
+    $apiBadge = new \Synth\Core\DbManager\Connectors\ApiBadge();
     $badgeRow = $apiBadge->getById($apiBadgeId);
 
     if (!$badgeRow || empty($badgeRow['api_key'])) {

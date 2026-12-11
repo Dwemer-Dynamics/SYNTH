@@ -1527,14 +1527,14 @@ FROM restore
     {
         require_once dirname(__DIR__, 3).'/managers/CharacterManager/Native/synth_character_voice.php';
         $currentNpcData=synth_character_request_voice_profile($this->db,$currentNpcData);
-        if (!class_exists('TTSConnector')) {
+        if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
             }
 
         $connectorData = null;
         $profileData = $explicitProfile ?? (\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_PROFILE_DATA") ?? []);
         $connectorId = intval($profileData['tts_connector_id'] ?? 0);
         if ($connectorId > 0) {
-            $ttsConnector = new TTSConnector();
+            $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
             $connectorData = $ttsConnector->getById($connectorId);
             // An explicit profile's sample policy follows its own connector, never the runtime's active TTS.
             return $this->withResolvedVoiceSample(

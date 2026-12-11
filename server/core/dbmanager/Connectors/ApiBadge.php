@@ -1,6 +1,6 @@
 <?php
 
-require_once dirname(__DIR__, 3) . '/core/dbmanager/dao/ApiKeyRowsDao.php';
+namespace Synth\Core\DbManager\Connectors;
 
 // Long-standing entry point for API keys. Keys are global (the shared dwemer store) or SYNTH-only (public.core_api_badge);
 // Synth\Core\DbManager\Dao\ApiBadgeDao presents both. A key's id here is its reference string, "shared:<uuid>" or

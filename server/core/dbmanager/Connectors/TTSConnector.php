@@ -1,6 +1,6 @@
 <?php
 
-require_once dirname(__DIR__, 3) . '/core/dbmanager/dao/ApiKeyRowsDao.php';
+namespace Synth\Core\DbManager\Connectors;
 
 class TTSConnector
 {
@@ -214,32 +214,20 @@ class TTSConnector
 
         $data = \Synth\Core\Contracts\ApiKeyRef::columnsFromData($data);
         $filtered = array_intersect_key($data, array_flip($fields));
-        $columns = [];
-        $values = [];
-        foreach ($filtered as $column => $value) {
-            $columns[] = $column;
-            if ($value === null) {
-                $values[] = "NULL";
-            } else {
-                $values[] = \Synth\Bootstrap::db()->escapeLiteral(strval($value));
-            }
-        }
-        $query = "INSERT INTO {$this->table} (" . implode(', ', $columns) . ") VALUES (" . implode(', ', $values) . ") RETURNING id";
-        $row = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => \Synth\Bootstrap::db()->fetchOne($query), null);
+        $query = (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->insertQuery($this->table, $filtered);
+        $row = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->insertedRow($query), null);
         return isset($row['id']) ? intval($row['id']) : 0;
     }
 
     public function readAll()
     {
-        $query = "SELECT * FROM {$this->table} ORDER BY LOWER(COALESCE(NULLIF(label,''), driver)) ASC, id ASC";
-        return array_map(static fn($row) => is_array($row) ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : $row, \Synth\Bootstrap::db()->fetchAll($query));
+        return array_map(static fn($row) => is_array($row) ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : $row, (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->allRows($this->table));
     }
 
     public function readOne($id)
     {
         $id = intval($id);
-        $query = "SELECT * FROM {$this->table} WHERE id = {$id} LIMIT 1";
-        $row = \Synth\Bootstrap::db()->fetchOne($query);
+        $row = (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->oneRow($this->table, $id);
         return is_array($row) ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : $row;
     }
 
@@ -251,7 +239,6 @@ class TTSConnector
     public function update($id, $data)
     {
         $id = intval($id);
-        $where = "id = {$id}";
         $fields = [
             "driver", "label", "metadata", "api_key_id", "local_api_key_id", "url", "voice_field",
         ];
@@ -284,24 +271,24 @@ class TTSConnector
 
         $data = \Synth\Core\Contracts\ApiKeyRef::columnsFromData($data);
         $filtered = array_intersect_key($data, array_flip($fields));
-        $written = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => \Synth\Bootstrap::db()->updateRow($this->table, $filtered, $where), 'refused');
+        $written = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->updateRow($this->table, $filtered, $id), 'refused');
         return $written === 'refused' ? 0 : $id;
     }
 
     public function delete($id)
     {
         $id = intval($id);
-        return \Synth\Bootstrap::db()->delete($this->table, "id = {$id}");
+        return (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->deleteRow($this->table, $id);
     }
 
     public function truncate($restart = false, $cascade = false)
     {
-        return \Synth\Bootstrap::db()->truncate($this->table, $restart, $cascade);
+        return (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->truncate($this->table, $restart, $cascade);
     }
 
     public function getLastError()
     {
-        return \Synth\Bootstrap::db()->GetLastError();
+        return (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->lastError();
     }
 
     public function getDriver($id)
@@ -651,7 +638,7 @@ class TTSConnector
         if ($connectorId <= 0) {
             return;
         }
-        \Synth\Bootstrap::db()->query("UPDATE core_profiles SET tts_connector_id = {$connectorId} WHERE tts_connector_id IS NULL");
+        (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->assignToNullProfiles($connectorId);
     }
 
     public function setOldGlobals($currentTTSData)
@@ -865,7 +852,7 @@ class TTSConnector
         if ($badgeLabel === '' || $apiKey === '') {
             return null;
         }
-        if (!class_exists('ApiBadge')) {
+        if (!class_exists(\Synth\Core\DbManager\Connectors\ApiBadge::class)) {
             }
         $apiBadge = new ApiBadge();
         if ($apiBadge->getByLabel($badgeLabel) || $apiBadge->create(['label' => $badgeLabel, 'api_key' => $apiKey]) !== '') {

@@ -22,7 +22,7 @@ final class LlmRequestReplayer
     private const STREAM_DEADLINE_SECONDS = 300;
 
     /**
-     * @param \LLMConnector $connectors the stored connector rows (lib/core/llm_connector.class.php)
+     * @param \Synth\Core\DbManager\Connectors\LLMConnector $connectors the stored connector rows
      */
     public function __construct(private readonly LlmRequestLogDao $dao, private readonly object $connectors)
     {

@@ -315,7 +315,7 @@ class CoreProfile
     {
 
         // Load TTS connector configuration
-        $ttsConMgr = new TTSConnector();
+        $ttsConMgr = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $ttsConnectorId = intval($currentProfileData['tts_connector_id'] ?? 0);
         $ttsCon = $ttsConnectorId > 0 ? $ttsConMgr->getById($ttsConnectorId) : null;
         if (!$ttsCon) {

@@ -14,8 +14,6 @@ synthRuntimeBootstrap($enginePath, [
 if (!\Synth\Bootstrap::has('db')) { \Synth\Bootstrap::set('db', new sql()); }
 require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "data_functions.php");
 require_once($enginePath . "lib/legacy_logger.php");
-require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "core" . DIRECTORY_SEPARATOR . "llm_connector.class.php");
-require_once($enginePath . "lib" . DIRECTORY_SEPARATOR . "core" . DIRECTORY_SEPARATOR . "api_badge.class.php");
 
 // Minimal page; no navbar
 require_once(__DIR__ . DIRECTORY_SEPARATOR . "../../profile_loader.php");
@@ -73,7 +71,7 @@ include(__DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRE
  $endTimeTrans = 0.0;
  if ($connectorId > 0 && $db) {
  echo '<div class="panel"><div class="status"><span class="label">Preparing test...</span></div>';
- $llm = new LLMConnector();
+ $llm = new \Synth\Core\DbManager\Connectors\LLMConnector();
  $conn = $llm->getById($connectorId);
  if (!$conn) {
  echo '<div class="status"><span class="error">Connector not found.</span></div></div>';

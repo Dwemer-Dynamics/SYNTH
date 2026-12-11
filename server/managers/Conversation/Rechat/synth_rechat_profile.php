@@ -3,7 +3,6 @@
 require_once __DIR__.'/synth_rechat_prepare.php';
 require_once dirname(__DIR__, 3).'/lib'.'/core/npc_master.class.php';
 require_once dirname(__DIR__, 3).'/lib'.'/core/narrator.class.php';
-require_once dirname(__DIR__, 3).'/lib'.'/core/llm_connector.class.php';
 require_once dirname(__DIR__, 3).'/drivers/llm/Native/llm_randomizer.php';
 
 // Load only the prepared role's live profile. Voice synthesis/resolution remains in the speech stage, outside this lock.
@@ -44,7 +43,7 @@ function synth_rechat_load_profile($db, array $event): array
             $profile=$profileManager->getById($selection['profile_id']);
             if (!$profile) throw new LogicException('rechat_selected_binding_changed');
             $slot=LLMRandomizer::getConnectorSlot($profile,$character,$stateWriter);
-            $connectorManager=new LLMConnector();
+            $connectorManager=new \Synth\Core\DbManager\Connectors\LLMConnector();
             $connector=$connectorManager->getById(LLMRandomizer::getConnectorIdForSlot($profile,$slot));
             if (!$connector) throw new LogicException('rechat_profile_connector_unavailable');
             $token=strval($character['md5'] ?? '');

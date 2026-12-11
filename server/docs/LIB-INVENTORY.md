@@ -62,19 +62,19 @@ Kinds: **keep**, **hook (done)** (already a thin hook over a moved file), **mana
 | `lib/compact_context_history.php` | 4 | hook (done) | `managers/ContextManager/Native/compact_context_history.php` | done (L9) |
 | `lib/core/action_catalog.php` | 4 | hook (done) | `managers/ActionsManager/Native/action_catalog.php` | done (L8) |
 | `lib/core/activity_status.php` | 4 | hook (done) | `managers/ServerStatus/Native/activity_status.php` | done (L7) |
-| `lib/core/api_badge.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/api_badge.class.php` | done (L3) |
+| `lib/core/api_badge.class.php` | 0 | deleted | `core/dbmanager/Connectors/ApiBadge.php` (`Synth\Core\DbManager\Connectors\ApiBadge`) | done (R08g) |
 | `lib/core/core_profiles.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/core_profiles.class.php` | done (L3) |
 | `lib/core/game_plugins.php` | 4 | hook (done) | `managers/ExtensionManager/Native/game_plugins.php` | done (L7) |
 | `lib/core/import_rules.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/import_rules.class.php` | done (L3) |
-| `lib/core/itt_connector.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/itt_connector.class.php` | done (L3) |
-| `lib/core/llm_connector.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/llm_connector.class.php` | done (L3) |
+| `lib/core/itt_connector.class.php` | 0 | deleted | `core/dbmanager/Connectors/ITTConnector.php` (`Synth\Core\DbManager\Connectors\ITTConnector`) | done (R08g) |
+| `lib/core/llm_connector.class.php` | 0 | deleted | `core/dbmanager/Connectors/LLMConnector.php` (`Synth\Core\DbManager\Connectors\LLMConnector`) | done (R08g) |
 | `lib/core/local_llm_setup.php` | 4 | hook (done) | `drivers/llm/Native/local_llm_setup.php` | done (L6) |
 | `lib/core/narrator.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/narrator.class.php` | done (L3) |
 | `lib/core/npc_master.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/npc_master.class.php` | done (L3) |
 | `lib/core/player.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/player.class.php` | done (L3) |
 | `lib/core/settings_presets.php` | 264 | manager | `ConfigManager` (settings schema, presets, loaders); `settings.php` is the legacy loader that fills globals | config session |
-| `lib/core/stt_connector.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/stt_connector.class.php` | done (L3) |
-| `lib/core/tts_connector.class.php` | 4 | hook (done) | `core/dbmanager/Legacy/tts_connector.class.php` | done (L3) |
+| `lib/core/stt_connector.class.php` | 0 | deleted | `core/dbmanager/Connectors/STTConnector.php` (`Synth\Core\DbManager\Connectors\STTConnector`) | done (R08g) |
+| `lib/core/tts_connector.class.php` | 0 | deleted | `core/dbmanager/Connectors/TTSConnector.php` (`Synth\Core\DbManager\Connectors\TTSConnector`) | done (R08g) |
 | `lib/core/tts_studio_provider_detection.php` | 4 | hook (done) | `managers/TtsStudio/Native/tts_studio_provider_detection.php` | done (L6) |
 | `lib/data_functions.php` | 180 | split (done L12) | all 156 top-level functions moved to `managers/{CharacterManager,PromptManager,ContextManager,MemoryManager}/Native/data_*.php` and `drivers/llm/Native/data_llm_calls.php`; the file keeps its requires and the guarded diary-connector helpers | done (L12) |
 | `lib/db_connection_settings.php` | 59 | driver / db adapter | `core/dbmanager` adapter (the `sql` class); stays while raw SQL callers remain and shrinks as DAOs replace them | schema session |

@@ -78,7 +78,7 @@ if (function_exists('requireFilesRecursively')) {
     }
 
     $connectorId = intval($profileData['tts_connector_id'] ?? 0);
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $connectorData = $connectorId > 0 ? $ttsConnector->getById($connectorId) : null;
     $driver = $ttsConnector->normalizeDriverValue($connectorData['driver'] ?? 'none');
     if (!is_array($connectorData) || empty($connectorData) || $driver === 'none' || $driver === '') {

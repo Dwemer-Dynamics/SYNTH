@@ -1177,7 +1177,7 @@ function synthSwitchActiveNpcProfile($npcName)
         require_once(dirname(__DIR__, 3).'/drivers/llm/Native/llm_randomizer.php');
     }
 
-    $connector = new LLMConnector();
+    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $connectorSlot = null;
     $connectorId = 0;
     if (class_exists("LLMRandomizer")) {

@@ -1,6 +1,6 @@
 <?php
 
-require_once dirname(__DIR__, 3).'/lib/autoload.php';
+namespace Synth\Core\DbManager\Connectors;
 
 class LLMConnector
 {
@@ -91,26 +91,24 @@ class LLMConnector
         }
 
         $filtered = array_intersect_key($data, array_flip($fields));
-        return ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => \Synth\Bootstrap::db()->insertReturningId($this->table, $filtered), 0);
+        return ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->insertReturningId($this->table, $filtered), 0);
     }
 
     public function readAll()
     {
-        $query = "SELECT * FROM {$this->table} ORDER BY LOWER(COALESCE(NULLIF(label,''), model)) ASC";
-        return $this->normalizeConnectorRecords(\Synth\Bootstrap::db()->fetchAll($query));
+        return $this->normalizeConnectorRecords((new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->allRows($this->table));
     }
 
     // Url and model only (never a key or metadata) of every connector that names both: one query for the health check.
     public function endpointRows()
     {
-        return \Synth\Bootstrap::db()->fetchAll("SELECT url, model FROM {$this->table} WHERE btrim(COALESCE(url, '')) <> '' AND btrim(COALESCE(model, '')) <> ''");
+        return (new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->endpointRows($this->table);
     }
 
     public function readOne($id)
     {
         $id = intval($id);
-        $query = "SELECT * FROM {$this->table} WHERE id = {$id} LIMIT 1";
-        $data = \Synth\Bootstrap::db()->fetchOne($query);
+        $data = (new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->oneRow($this->table, $id);
 
         if (!is_array($data)) {
             return $data;
@@ -160,25 +158,24 @@ class LLMConnector
         }
 
         $id = intval($id);
-        $where = "id = {$id}";
         $filtered = array_intersect_key($data, array_flip($fields));
-        return ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => \Synth\Bootstrap::db()->updateRow($this->table, $filtered, $where), false);
+        return ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->updateRow($this->table, $filtered, $id), false);
     }
 
     public function delete($id)
     {
         $id = intval($id);
-        return \Synth\Bootstrap::db()->delete($this->table, "id = {$id}");
+        return (new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->deleteRow($this->table, $id);
     }
 
     public function truncate($restart = false, $cascade = false)
     {
-        return \Synth\Bootstrap::db()->truncate($this->table, $restart, $cascade);
+        return (new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->truncate($this->table, $restart, $cascade);
     }
 
     public function getLastError()
     {
-        return \Synth\Bootstrap::db()->GetLastError();
+        return (new \Synth\Core\DbManager\Dao\LlmConnectorRowsDao(\Synth\Bootstrap::db()))->lastError();
     }
 
     public function getDriver($id)
@@ -218,7 +215,7 @@ class LLMConnector
         $row = $this->normalizeConnectorRecord($row);
         $url = trim(strval($row['url'] ?? ''));
         $model = trim(strval($row['model'] ?? ''));
-        if ($url === '' || $model === '') throw new DomainException('provider_unsupported');
+        if ($url === '' || $model === '') throw new \DomainException('provider_unsupported');
         return [
             'url' => $url,
             'model' => $model,

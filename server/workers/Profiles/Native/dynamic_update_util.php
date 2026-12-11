@@ -360,7 +360,7 @@ function generatePlayerDiary($gameRequest, $eventType)
 
     if (!class_exists('Player')) {
         }
-    if (!class_exists('LLMConnector')) {
+    if (!class_exists(\Synth\Core\DbManager\Connectors\LLMConnector::class)) {
         }
 
     $player = new Player();
@@ -450,7 +450,7 @@ function generatePlayerDiary($gameRequest, $eventType)
     $buffer = "";
 
     try {
-        $connector = new LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $coreConnectorId = trim((string)$player->get('diary_connector_id'));
         if ($coreConnectorId === '') {
             foreach (['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_PROFILES'] as $globalConnectorKey) {
@@ -883,7 +883,7 @@ function processSingleDynamicProfile($npcName, $gameRequest, bool $prepareOnly =
         
        
         // Check if core connector is configured for dynamic profile updates
-        $connector = new LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PROFILES"));
         if (!$currentConnectorData) {
             Logger::debug("processSingleDynamicProfile: No core connector configured while updating profile for $npcName");
@@ -964,7 +964,7 @@ if (!function_exists('DataSpeechJournal') || !function_exists('buildDynamicProfi
     
     try {
         // Check if core connector is configured
-        $connector = new LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PROFILES"));
         if (!$currentConnectorData) {
             Logger::debug("processNarratorDynamicProfile: No core connector configured");
@@ -1087,7 +1087,7 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         }
         
         // Load the narrator's connector for diary generation
-        $connector = new LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         
         // Use diary_connector_id if set, otherwise fall back to regular connector_id
         $connectorId = null;
@@ -1130,7 +1130,7 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         $profile = new CoreProfile();
         $currentProfileData = $profile->getById($currentNpcData["profile_id"]);
             
-        $connector = new LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $diaryConnectorId = class_exists('LLMRandomizer')
             ? LLMRandomizer::getConnectorIdForField($currentProfileData, "diary_connector_id")
             : ($currentProfileData["diary_connector_id"] ?? null);
@@ -1485,7 +1485,7 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
             $contextData = synthApplyNarratorRoleplayNameToContext($contextData);
         }
         
-        $connector=new LLMConnector();
+        $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
         $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PROFILES"));
         if (!$currentConnectorData) throw new RuntimeException('Profile connector unavailable.');
         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);

@@ -278,7 +278,7 @@ final class RelationshipBuildPreview
      */
     private static function connectorCompletion(int $connectorId, array $messages): string
     {
-        $connector = new \LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $settings = $connector->getById($connectorId);
         if (!$settings || !in_array($settings['driver'] ?? '', self::DRIVERS, true)) {
             throw new RelationshipBuildRefused(RelationshipBuildRefused::NO_CONNECTOR);

@@ -24,7 +24,6 @@ require_once $enginePath . "managers/MemoryManager/Native/memory_helper_vectordb
 require_once $enginePath . "lib/data_functions.php";
 require_once $enginePath . "drivers/llm/Native/minimet5_service.php";
 
-require_once $enginePath . "lib/core/llm_connector.class.php";
 require_once $enginePath . "lib/core/npc_master.class.php";
 
 function synthResolveSummaryConnectorRuntime(): ?array
@@ -34,7 +33,7 @@ function synthResolveSummaryConnectorRuntime(): ?array
         return null;
     }
 
-    $connector = new LLMConnector();
+    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $currentConnectorData = $connector->getById($connectorId);
     if (!$currentConnectorData) {
         return null;

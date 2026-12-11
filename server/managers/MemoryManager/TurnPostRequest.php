@@ -123,7 +123,7 @@ final class TurnPostRequest
 
                 $topic = ["generated_tags" => "default"];
                 if ($sceneClassifierEnabled) {
-                    $connector = new \LLMConnector();
+                    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                     $sceneClassifierLabels = [
                         "Gemma 3N E4B",
                         "Scene Classifier (Gemma 3N E4B)",

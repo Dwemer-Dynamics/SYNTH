@@ -235,7 +235,7 @@ $narrator = new Narrator();
         if (is_array($profileData) && !empty($profileData)) {
             $ttsConnectorId = intval($profileData['tts_connector_id'] ?? 0);
             if ($ttsConnectorId > 0) {
-                $ttsConnector = new TTSConnector();
+                $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
                 $connectorData = $ttsConnector->getById($ttsConnectorId);
                 if (is_array($connectorData) && !empty($connectorData)) {
                     $ttsConnector->setOldGlobals($connectorData);

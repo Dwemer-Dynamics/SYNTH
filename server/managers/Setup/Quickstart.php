@@ -48,8 +48,8 @@ final class Quickstart
      */
     public function state(): array
     {
-        $stt = new \STTConnector();
-        $tts = new \TTSConnector();
+        $stt = new \Synth\Core\DbManager\Connectors\STTConnector();
+        $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $sttId = synthGetGeneralSettingInt('GLOBAL_STT_CONNECTOR_ID', 0);
         $sttRow = $sttId > 0 ? $stt->getById($sttId) : null;
         $sttDriver = $stt->normalizeDriverValue(is_array($sttRow) ? ($sttRow['driver'] ?? '') : (\Synth\Bootstrap::config('STTFUNCTION') ?? ''));
@@ -97,13 +97,13 @@ final class Quickstart
                 $keys[$slug] = $key;
             }
         }
-        $stt = new \STTConnector();
+        $stt = new \Synth\Core\DbManager\Connectors\STTConnector();
         $sttDriver = $stt->normalizeDriverValue(is_string($body['stt'] ?? null) ? $body['stt'] : 'none');
         $sttDriver = $sttDriver === '' ? 'none' : $sttDriver;
         if (!in_array($sttDriver, array_map([$stt, 'normalizeDriverValue'], $stt->getDriverOptions()), true)) {
             throw new InvalidArgumentException('The selected STT service is not supported.');
         }
-        $tts = new \TTSConnector();
+        $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $ttsDriver = self::ttsDriver($tts, is_string($body['tts'] ?? null) ? $body['tts'] : 'none');
         if (!in_array($ttsDriver, $tts->getDriverOptions(), true)) {
             throw new InvalidArgumentException('The selected TTS service is not supported.');
@@ -157,7 +157,7 @@ final class Quickstart
         return $choices;
     }
 
-    private static function ttsDriver(\TTSConnector $connector, mixed $driver): string
+    private static function ttsDriver(\Synth\Core\DbManager\Connectors\TTSConnector $connector, mixed $driver): string
     {
         $driver = $connector->normalizeDriverValue($driver);
 
@@ -165,7 +165,7 @@ final class Quickstart
     }
 
     // The active STT connector id; on a fresh install it takes the legacy selection, the first row or a new default row.
-    private function activeStt(\STTConnector $connector): int
+    private function activeStt(\Synth\Core\DbManager\Connectors\STTConnector $connector): int
     {
         $activeId = synthGetGeneralSettingInt('GLOBAL_STT_CONNECTOR_ID', 0);
         if ($activeId > 0 && $connector->getById($activeId)) {
@@ -191,7 +191,7 @@ final class Quickstart
 
     // The STT connector for a driver without changing any row: the active one when it uses that driver, else the lowest-id
     // row with it, else a new default row (0 on failure).
-    private function sttFor(\STTConnector $connector, int $activeId, string $driver): int
+    private function sttFor(\Synth\Core\DbManager\Connectors\STTConnector $connector, int $activeId, string $driver): int
     {
         $active = $activeId > 0 ? $connector->getById($activeId) : null;
         if (is_array($active) && $connector->normalizeDriverValue($active['driver'] ?? '') === $driver) {
@@ -217,7 +217,7 @@ final class Quickstart
 
     // Makes the driver's TTS connector the preferred one: the default profiles, profiles without one and those on the old
     // preferred connector move to it, and the player's voice follows when it used the old one or none.
-    private function applyTts(\TTSConnector $connector, string $driver): int
+    private function applyTts(\Synth\Core\DbManager\Connectors\TTSConnector $connector, string $driver): int
     {
         $previousId = (int) (synthResolvePreferredTtsConnectorRow()['id'] ?? 0);
         $row = synthResolvePreferredTtsConnectorRow($driver);

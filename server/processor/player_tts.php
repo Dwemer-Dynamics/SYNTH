@@ -114,7 +114,7 @@ Logger::phaseStart($playerTtsPhase, [
 
 if (!class_exists('Player')) {
     }
-if (!class_exists('TTSConnector')) {
+if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
     }
 
 $origTTS = \Synth\Bootstrap::config("TTSFUNCTION") ?? '';
@@ -155,7 +155,7 @@ try {
     }
 
     $player = new Player();
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
 
     $connectorId = intval($player->get('tts_connector_id') ?? 0);
     $currentConnector = $connectorId > 0 ? $ttsConnector->getById($connectorId) : null;

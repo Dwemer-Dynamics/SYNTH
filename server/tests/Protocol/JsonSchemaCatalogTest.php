@@ -791,13 +791,12 @@ final class JsonSchemaCatalogTest extends TestCase
 
     public function testKoboldDiaryCoreSettingsAndFastInputAreBounded(): void
     {
-        require_once dirname(__DIR__,2).'/lib/core/llm_connector.class.php';
         require_once dirname(__DIR__,2).'/drivers/llm/Drivers/KoboldCppJsonDriver.php';
         $keys=['db','CONNECTOR','FORCE_MAX_TOKENS'];$previous=array_intersect_key($GLOBALS,array_flip($keys));
         try {
             $GLOBALS['db']=new class { public function fetchOne($query) { throw new RuntimeException('Unexpected badge read.'); } };
             $GLOBALS['CONNECTOR']['koboldcppjson']=['url'=>'http://invalid.local','max_tokens'=>999,'template'=>'chatml'];
-            (new LLMConnector())->setOldGlobals(['driver'=>'koboldcppjson','url'=>'http://127.0.0.1:18104',
+            (new \Synth\Core\DbManager\Connectors\LLMConnector())->setOldGlobals(['driver'=>'koboldcppjson','url'=>'http://127.0.0.1:18104',
                 'max_tokens'=>321,'repetition_penalty'=>1.2,'metadata'=>'{"top_k":17}']);
             $settings=$GLOBALS['CONNECTOR']['koboldcppjson'];
             $this->assertSame('http://127.0.0.1:18104',$settings['url']);$this->assertSame(321,$settings['max_tokens']);

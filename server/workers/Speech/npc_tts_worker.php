@@ -108,7 +108,7 @@ try {
         }
     }
     if ($ttsPlan === null && !empty($job["connector_data"]) && is_array($job["connector_data"])) {
-        $connector = new LLMConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $connector->setOldGlobals($job["connector_data"]);
     }
     if ($ttsPlan === null && !empty($job["profile_data"]) && is_array($job["profile_data"])) {

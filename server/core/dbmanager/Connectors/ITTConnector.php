@@ -1,5 +1,6 @@
 <?php
 
+namespace Synth\Core\DbManager\Connectors;
 
 class ITTConnector
 {
@@ -29,17 +30,13 @@ class ITTConnector
 
     public function readAll(): array
     {
-        $rows = \Synth\Bootstrap::db()->fetchAll(
-            "SELECT * FROM {$this->table} ORDER BY LOWER(COALESCE(NULLIF(label, ''), driver)), id"
-        );
+        $rows = (new \Synth\Core\DbManager\Dao\IttConnectorRowsDao(\Synth\Bootstrap::db()))->allRows($this->table);
         return is_array($rows) ? array_map(static fn($row) => is_array($row) ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : $row, $rows) : [];
     }
 
     public function readOne($id): ?array
     {
-        $row = \Synth\Bootstrap::db()->fetchOne(
-            "SELECT * FROM {$this->table} WHERE id=" . intval($id) . ' LIMIT 1'
-        );
+        $row = (new \Synth\Core\DbManager\Dao\IttConnectorRowsDao(\Synth\Bootstrap::db()))->oneRow($this->table, $id);
         return is_array($row) && $row ? \Synth\Core\Contracts\ApiKeyRef::decorateRow($row) : null;
     }
 
@@ -51,16 +48,7 @@ class ITTConnector
     public function create(array $data): int
     {
         $normalized = $this->normalize($data);
-        $row = ApiBadge::lockedWrite($normalized['api_key_id'], fn() => \Synth\Bootstrap::db()->fetchOne(
-            "INSERT INTO {$this->table} (driver, label, metadata, local_api_key_id, api_key_id, url) VALUES (" .
-            \Synth\Bootstrap::db()->escapeLiteral($normalized['driver']) . ', ' .
-            \Synth\Bootstrap::db()->escapeLiteral($normalized['label']) . ', ' .
-            \Synth\Bootstrap::db()->escapeLiteral($normalized['metadata']) . '::jsonb, ' .
-            ($normalized['local_api_key_id'] !== null ? intval($normalized['local_api_key_id']) : 'NULL') . ', ' .
-            ($normalized['api_key_id'] !== null ? "'" . $normalized['api_key_id'] . "'::uuid" : 'NULL') . ', ' .
-            ($normalized['url'] !== '' ? \Synth\Bootstrap::db()->escapeLiteral($normalized['url']) : 'NULL') .
-            ') RETURNING id'
-        ), null);
+        $row = ApiBadge::lockedWrite($normalized['api_key_id'], fn() => (new \Synth\Core\DbManager\Dao\IttConnectorRowsDao(\Synth\Bootstrap::db()))->insertRow($this->table, $normalized), null);
         return intval($row['id'] ?? 0);
     }
 
@@ -72,21 +60,12 @@ class ITTConnector
         }
 
         $normalized = $this->normalize($data);
-        return ApiBadge::lockedWrite($normalized['api_key_id'], fn() => \Synth\Bootstrap::db()->execQuery(
-            "UPDATE {$this->table} SET " .
-            'driver=' . \Synth\Bootstrap::db()->escapeLiteral($normalized['driver']) . ', ' .
-            'label=' . \Synth\Bootstrap::db()->escapeLiteral($normalized['label']) . ', ' .
-            'metadata=' . \Synth\Bootstrap::db()->escapeLiteral($normalized['metadata']) . '::jsonb, ' .
-            'local_api_key_id=' . ($normalized['local_api_key_id'] !== null ? intval($normalized['local_api_key_id']) : 'NULL') . ', ' .
-            'api_key_id=' . ($normalized['api_key_id'] !== null ? "'" . $normalized['api_key_id'] . "'::uuid" : 'NULL') . ', ' .
-            'url=' . ($normalized['url'] !== '' ? \Synth\Bootstrap::db()->escapeLiteral($normalized['url']) : 'NULL') .
-            " WHERE id={$id}"
-        ) !== false, false);
+        return ApiBadge::lockedWrite($normalized['api_key_id'], fn() => (new \Synth\Core\DbManager\Dao\IttConnectorRowsDao(\Synth\Bootstrap::db()))->updateRow($this->table, $normalized, $id) !== false, false);
     }
 
     public function delete($id): bool
     {
-        return \Synth\Bootstrap::db()->delete($this->table, 'id=' . intval($id)) !== false;
+        return (new \Synth\Core\DbManager\Dao\IttConnectorRowsDao(\Synth\Bootstrap::db()))->deleteRow($this->table, $id) !== false;
     }
 
     public function clone($id): int
@@ -285,7 +264,7 @@ class ITTConnector
     {
         $driver = $this->normalizeDriverValue($data['driver'] ?? '');
         if ($driver === '') {
-            throw new InvalidArgumentException('Unsupported ITT connector driver');
+            throw new \InvalidArgumentException('Unsupported ITT connector driver');
         }
 
         $metadata = array_replace(

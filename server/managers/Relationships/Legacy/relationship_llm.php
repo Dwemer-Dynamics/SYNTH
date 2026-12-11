@@ -131,9 +131,8 @@ class RelationshipLLM {
      * to avoid corrupting the main chat connector's globals
      */
     private function initConnector() {
-        require_once \Synth\Bootstrap::enginePath() . "lib/core/llm_connector.class.php";
 
-        $llmConnector = new LLMConnector();
+        $llmConnector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $connectorId = \Synth\Bootstrap::config('RELLLM_CONNECTOR') ?? 0;
 
         if ($connectorId > 0) {
@@ -174,8 +173,7 @@ class RelationshipLLM {
             return null;
         }
 
-        require_once \Synth\Bootstrap::enginePath() . "lib/core/llm_connector.class.php";
-        $llmConnector = new LLMConnector();
+        $llmConnector = new \Synth\Core\DbManager\Connectors\LLMConnector();
 
         // Save current connector globals (the main chat connector's settings)
         $savedGlobals = \Synth\Bootstrap::has('CONNECTOR') ? \Synth\Bootstrap::config("CONNECTOR") : null;

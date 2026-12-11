@@ -55,10 +55,10 @@ function resolveCartesiaConnectorRow(): ?array {
     if (!$db) {
         return null;
     }
-    if (!class_exists('TTSConnector')) {
+    if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
         }
 
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $candidateIds = [
         intval(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_TTS_CONNECTOR_ID") ?? 0),
         intval(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_PROFILE_DATA")['tts_connector_id'] ?? 0),
@@ -125,9 +125,9 @@ function hydrateCartesiaConnectorGlobals(): ?array {
     if (!is_array($row)) {
         return null;
     }
-    if (!class_exists('TTSConnector')) {
+    if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
         }
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $ttsConnector->setOldGlobals($row);
     return $row;
 }
@@ -160,7 +160,7 @@ function getCartesiaActiveConfig(): array {
     $apiBadgeId = \Synth\Core\Contracts\ApiKeyRef::normalize($row['api_key_id'] ?? null);
     if ($apiKey === '' && is_array($row) && ensureCartesiaDb()) {
         // The key the connector names, else the global Cartesia key.
-        $apiKey = trim(ApiBadge::keyForConnector($row, 'Cartesia'));
+        $apiKey = trim(\Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($row, 'Cartesia'));
     }
 
     return [
