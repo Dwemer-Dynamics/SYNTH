@@ -17,6 +17,14 @@ final class LocationCatalogStateDao
 {
     use UsesEntityManager;
 
+    /** True when the catalog state table is installed (checked first, so the read never fails inside a transaction). */
+    public function installed(): bool
+    {
+        $ready = $this->connection()->fetchOne("SELECT to_regclass('public.core_location_catalog_state') IS NOT NULL AS ready");
+
+        return in_array($ready, [true, 't', 1, '1'], true);
+    }
+
     /** The state row, or null before any complete export or sync request. */
     public function find(): ?LocationCatalogState
     {

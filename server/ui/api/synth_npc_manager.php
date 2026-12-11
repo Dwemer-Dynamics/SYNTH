@@ -59,13 +59,18 @@ function synthNpcManagerFormatFormId($value): string
     return synthNpcManagerNormalizeRefId($value);
 }
 
+function synthNpcManagerDao(): \Synth\Core\DbManager\Dao\NpcManagerDao
+{
+    return new \Synth\Core\DbManager\Dao\NpcManagerDao(\Synth\Bootstrap::db());
+}
+
 function synthNpcManagerFindNpc(array $input): array
 {
     $id = intval($input['id'] ?? 0);
     if ($id <= 0) {
         throw new InvalidArgumentException('NPC id is required');
     }
-    $row = \Synth\Bootstrap::db()->fetchOne("SELECT * FROM core_npc WHERE id = {$id} LIMIT 1");
+    $row = synthNpcManagerDao()->npc($id);
     if (!is_array($row)) {
         throw new InvalidArgumentException('NPC not found');
     }
@@ -77,17 +82,8 @@ function synthNpcManagerList(): array
     $page = max(1, intval($_GET['page'] ?? 1));
     $limit = max(1, min(100, intval($_GET['limit'] ?? 40)));
     $offset = ($page - 1) * $limit;
-    $conditions = ["npc_name IS NOT NULL", "btrim(npc_name) <> ''"];
     $search = trim((string)($_GET['search'] ?? ''));
-    if ($search !== '') {
-        $escapedSearch = \Synth\Bootstrap::db()->escape('%' . $search . '%');
-        $conditions[] = "(npc_name ILIKE '{$escapedSearch}' OR race ILIKE '{$escapedSearch}' OR refid ILIKE '{$escapedSearch}')";
-    }
-    $where = implode(' AND ', $conditions);
-    $countRow = \Synth\Bootstrap::db()->fetchOne("SELECT COUNT(*) AS total FROM core_npc WHERE {$where}");
-    $rows = \Synth\Bootstrap::db()->fetchAll(
-        "SELECT id, npc_name FROM core_npc WHERE {$where} ORDER BY npc_name ASC, id ASC LIMIT {$limit} OFFSET {$offset}"
-    );
+    [$countRow, $rows] = synthNpcManagerDao()->npcPage($search, $limit, $offset);
 
     return [
         'npcs' => array_map(static function ($row) {
@@ -140,31 +136,15 @@ function synthNpcManagerHistory(array $input): array
         'combatend',
         'lockpicked',
     ];
-    $escapedAllowedEventTypes = array_map(static function ($eventType) {
-        return "'" . \Synth\Bootstrap::db()->escape($eventType) . "'";
-    }, $allowedEventTypes);
-    $allowedTypesWhere = 'a.type IN (' . implode(',', $escapedAllowedEventTypes) . ')';
     $peopleWhere = synthBuildNpcEventLogPeopleWhereClause(\Synth\Bootstrap::db(), $npcName, 'a.people');
     $visibleWhere = synthBuildVisibleEventLogWhereClause(
         \Synth\Bootstrap::db(),
         $selectedEventType,
         $hiddenEventTypes
     );
-    $rows = \Synth\Bootstrap::db()->fetchAll(
-        "SELECT a.rowid, a.type, a.data, a.people, a.gamets, a.localts, a.ts, a.sess
-         FROM core_context_event a
-         WHERE {$allowedTypesWhere} AND {$visibleWhere} AND {$peopleWhere}
-         ORDER BY a.localts DESC, a.rowid DESC, a.gamets DESC, a.ts DESC
-         LIMIT {$limit}"
-    );
+    $rows = synthNpcManagerDao()->history($allowedEventTypes, $visibleWhere, $peopleWhere, $limit);
     $visibleTypesWhere = synthBuildVisibleEventLogWhereClause(\Synth\Bootstrap::db(), '', $hiddenEventTypes);
-    $eventTypes = \Synth\Bootstrap::db()->fetchAll(
-        "SELECT a.type, COUNT(*) AS total
-         FROM core_context_event a
-         WHERE {$allowedTypesWhere} AND {$visibleTypesWhere} AND {$peopleWhere}
-         GROUP BY a.type
-         ORDER BY a.type ASC"
-    );
+    $eventTypes = synthNpcManagerDao()->historyTypeCounts($allowedEventTypes, $visibleTypesWhere, $peopleWhere);
 
     // Relationship changes are virtual rows read from this NPC's history snapshots.
     // Fetched regardless of the selected type so the type filter can always offer them.
@@ -293,7 +273,7 @@ function synthNpcManagerInjectEvent(array $input): array
 
     $recipients = synthNpcManagerResolveEventRecipients($input, $npc);
     $people = '|' . implode('|', array_column($recipients, 'name')) . '|';
-    $rowId = \Synth\Bootstrap::db()->insertReturningId('core_context_event', [
+    $rowId = synthNpcManagerDao()->insertEvent([
         'ts' => max(0, intval(DataLastKnownTS())) + 1,
         'gamets' => max(0, intval(DataLastKnownGameTS())),
         'type' => 'inputtext',
@@ -303,7 +283,7 @@ function synthNpcManagerInjectEvent(array $input): array
         'people' => $people,
         'location' => '',
         'party' => '[]',
-    ], 'rowid');
+    ]);
     if ($rowId <= 0) {
         throw new RuntimeException('Event could not be injected');
     }
@@ -326,9 +306,7 @@ function synthNpcManagerDeleteEvent(array $input): array
     $npcName = trim((string)($npc['npc_name'] ?? ''));
     $peopleWhere = synthBuildNpcEventLogPeopleWhereClause(\Synth\Bootstrap::db(), $npcName, 'a.people');
     $visibleWhere = synthBuildVisibleEventLogWhereClause(\Synth\Bootstrap::db());
-    $event = \Synth\Bootstrap::db()->fetchOne(
-        "SELECT a.rowid FROM core_context_event a WHERE a.rowid = {$rowId} AND {$visibleWhere} AND {$peopleWhere} LIMIT 1"
-    );
+    $event = synthNpcManagerDao()->visibleEvent($rowId, $visibleWhere, $peopleWhere);
     if (!$event) {
         throw new InvalidArgumentException('Event is not available in this NPC history');
     }
@@ -345,13 +323,7 @@ function synthNpcManagerResolveReturnLocation(array $lastCoords): ?array
 {
     $locationName = trim((string)($lastCoords['location'] ?? ''));
     if ($locationName !== '') {
-        $escapedLocation = \Synth\Bootstrap::db()->escape($locationName);
-        $row = \Synth\Bootstrap::db()->fetchOne(
-            "SELECT name, formid, worldspace, " .
-            "CASE WHEN lower(name) = lower('{$escapedLocation}') THEN 1.0 ELSE similarity(name, '{$escapedLocation}') END AS score " .
-            "FROM core_location_legacy WHERE COALESCE(name, '') <> '' " .
-            "ORDER BY CASE WHEN lower(name) = lower('{$escapedLocation}') THEN 1 ELSE 0 END DESC, score DESC, name ASC LIMIT 1"
-        );
+        $row = synthNpcManagerDao()->locationByName($locationName);
         $score = floatval($row['score'] ?? 0);
         $formIdHex = is_array($row) ? synthNpcManagerFormatFormId($row['formid'] ?? '') : '';
         if ($formIdHex !== '' && $score >= 0.35) {
@@ -392,20 +364,14 @@ function synthNpcManagerResolveReturnLocation(array $lastCoords): ?array
 function synthNpcManagerSaveReturnLocation(int $npcId, ?array $returnLocation): bool
 {
     if ($returnLocation === null) {
-        return \Synth\Bootstrap::db()->execQuery(
-            "UPDATE core_npc SET metadata = COALESCE(metadata, '{}'::jsonb) - 'npc_manager_return_location' WHERE id = {$npcId}"
-        ) !== false;
+        return synthNpcManagerDao()->clearReturnLocation($npcId);
     }
 
     $encoded = json_encode($returnLocation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     if ($encoded === false) {
         return false;
     }
-    return \Synth\Bootstrap::db()->execQuery(
-        "UPDATE core_npc SET metadata = jsonb_set(" .
-        "COALESCE(metadata, '{}'::jsonb), '{npc_manager_return_location}', '" .
-        \Synth\Bootstrap::db()->escape($encoded) . "'::jsonb, true) WHERE id = {$npcId}"
-    ) !== false;
+    return synthNpcManagerDao()->saveReturnLocation($npcId, $encoded);
 }
 
 function synthNpcManagerQueueTeleport(string $targetName, string $targetRefId, string $destinationName, string $destinationRefId): void

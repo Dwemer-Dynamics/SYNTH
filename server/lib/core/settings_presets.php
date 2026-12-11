@@ -177,7 +177,8 @@ function synthSettingsPresetSave(string $name, array $snapshot, string $overwrit
     }
     synthSettingsPresetEnsureStorage();
     $db = synthSettingsDb();
-    if ($db->execQuery('BEGIN') === false) {
+    $transaction = new \Synth\Core\DbManager\Dao\SessionTransactionDao($db);
+    if ($transaction->begin() === false) {
         throw new RuntimeException('Could not start the preset update.');
     }
     try {
@@ -210,11 +211,11 @@ function synthSettingsPresetSave(string $name, array $snapshot, string $overwrit
                 throw new RuntimeException('Could not save the preset.');
             }
         }
-        if ($db->execQuery('COMMIT') === false) {
+        if ($transaction->commit() === false) {
             throw new RuntimeException('Could not finish the preset update.');
         }
     } catch (Throwable $error) {
-        $db->execQuery('ROLLBACK');
+        $transaction->rollback();
         throw $error;
     }
     return ['id' => 'custom:' . $id, 'name' => $name, 'built_in' => false];
@@ -239,7 +240,8 @@ function synthSettingsPresetApply(string $presetId): array
             'snapshot' => json_decode($row['snapshot'], true, 32, JSON_THROW_ON_ERROR)];
     }
     $snapshot = synthSettingsPresetNormalizeSnapshot($preset['snapshot']);
-    if ($db->execQuery('BEGIN') === false) {
+    $transaction = new \Synth\Core\DbManager\Dao\SessionTransactionDao($db);
+    if ($transaction->begin() === false) {
         throw new RuntimeException('Could not start the settings update.');
     }
     try {
@@ -249,11 +251,11 @@ function synthSettingsPresetApply(string $presetId): array
                 throw new RuntimeException('Could not apply global settings.');
             }
         }
-        if ($db->execQuery('COMMIT') === false) {
+        if ($transaction->commit() === false) {
             throw new RuntimeException('Could not finish the settings update.');
         }
     } catch (Throwable $error) {
-        $db->execQuery('ROLLBACK');
+        $transaction->rollback();
         throw $error;
     }
     return ['preset' => ['id' => $presetId, 'name' => $preset['name']], 'settings_updated' => count($settings)];

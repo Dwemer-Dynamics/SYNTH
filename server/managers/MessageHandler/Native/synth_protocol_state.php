@@ -265,8 +265,6 @@ function synth_protocol_history_cte($db, array $event, string $actor = '', ?int 
         throw new InvalidArgumentException('Invalid saved journal inspection kind');
     }
     if (($event['protocol_version'] ?? 1) !== 2) throw new InvalidArgumentException('Native history requires v2');
-    $session = $db->escapeLiteral($event['session_id']);
-    $variant = $db->escapeLiteral($event['runtime_variant']);
     $generation = intval($event['generation']);
     $sequence = intval($event['context_sequence']);
     $actionReaderRejected=false;
@@ -298,10 +296,6 @@ function synth_protocol_history_cte($db, array $event, string $actor = '', ?int 
             $actionReaderRejected=true;
         }
     }
-    $actorSql = $db->escapeLiteral(trim($actor));
-    // Explicit workers and validated action continuations may select a contextual NPC.
-    $readerSql='c.target_identity_id';$readerGuard=$actionReaderRejected ? ' AND FALSE' : '';$readerJoin='';
-    $requiredReader='c.target_identity_id';
     if ($journalReaderIdentityId!==null && ($journalReaderIdentityId<0 || $narratorJournals
         || $actor!=='' || $relationshipReaderIdentityId!==null || $playerPerspective)) {
         throw new InvalidArgumentException('Invalid journal inspection reader');
@@ -313,287 +307,24 @@ function synth_protocol_history_cte($db, array $event, string $actor = '', ?int 
             throw new InvalidArgumentException('Narrator journal reader required');
         }
     }
-    if ($narratorJournals || $journalReaderIdentityId!==null) {
-        // Administrative inspection (zero selects the author directory) never impersonates Narrator.
-        // Each journal keeps its NPC's insertion-time visibility; only the saved ancestry is shared.
-        $readerSql=$requiredReader='journal_actor.id';
-        $readerJoin=" JOIN public.core_actor_identity journal_actor ON journal_actor.game='fo4'
-            AND journal_actor.playthrough_id=c.playthrough_id AND journal_actor.id<>c.player_identity_id
-            AND ".($journalKind==='middleterm'
-                ? 'EXISTS(SELECT 1 FROM public.core_middleterm_input journal WHERE journal.actor_identity_id=journal_actor.id)'
-                : "EXISTS(SELECT 1 FROM public.core_diary_input journal WHERE journal.actor_identity_id=journal_actor.id AND journal.diary_role='npc')")
-            .($journalReaderIdentityId===null || $journalReaderIdentityId===0 ? '' : ' AND journal_actor.id='.$journalReaderIdentityId);
-    }
-    if ($playerPerspective) {
-        if ($relationshipReaderIdentityId!==null || $actor!=='') throw new InvalidArgumentException('Invalid player history reader');
-        $readerSql=$requiredReader='c.player_identity_id';
-    }
-    if ($relationshipReaderIdentityId!==null) {
-        if ($relationshipReaderIdentityId<1 || $actor!=='') throw new InvalidArgumentException('Invalid relationship history reader');
-        $readerSql=$requiredReader=strval($relationshipReaderIdentityId);
-        $readerGuard=" AND EXISTS(SELECT 1 FROM public.core_actor_identity reader
-            WHERE reader.id=$readerSql AND reader.game='fo4' AND reader.playthrough_id=c.playthrough_id
-                AND reader.id<>c.player_identity_id
-                AND (reader.id=c.target_identity_id OR c.audience_identity_ids @> jsonb_build_array(reader.id))
-                AND EXISTS(SELECT 1 FROM jsonb_array_elements(jsonb_build_array(c.context_payload->'target')
-                    ||COALESCE(c.context_payload->'audience','[]'::jsonb)) identity
-                    WHERE upper(identity->>'form_id')=upper(reader.full_form_id)
-                        AND lower(identity->>'origin_plugin')=lower(reader.origin_plugin)
-                        AND identity->>'playthrough_id'=reader.playthrough_id))";
-    }
-    // Intersect recorded people with the insertion snapshot, not current registry names or all nearby actors.
-    // A token matching two identities grants neither access. This records visibility, not proof of hearing.
-    // Stored anchors passed ingress validation. CASE also contains malformed legacy/manual JSON before casting.
-    $parentGeneration = "CASE WHEN n.context_payload->'loaded_context'->>'generation' ~ '^[1-9][0-9]{0,15}$'
-        THEN (n.context_payload->'loaded_context'->>'generation')::bigint ELSE NULL END";
-    $parentSequence = "CASE WHEN n.context_payload->'loaded_context'->>'context_sequence' ~ '^[1-9][0-9]{0,15}$'
-        THEN (n.context_payload->'loaded_context'->>'context_sequence')::bigint ELSE NULL END";
-    return "WITH RECURSIVE native_ancestry AS (
-        SELECT c.session_id,c.generation,c.snapshot_sequence,c.playthrough_id,c.history_event_id,c.context_payload,
-            {$readerSql} AS reader_identity_id,c.player_identity_id AS reader_player_id,
-            1 AS depth, ARRAY[c.session_id||'/'||c.generation||'/'||c.snapshot_sequence] AS path
-        FROM public.core_runtime_context c JOIN public.core_runtime_session r USING (session_id) {$readerJoin}
-        WHERE c.session_id={$session} AND c.generation={$generation} AND c.snapshot_sequence={$sequence}
-            AND r.state='active' AND r.active_generation=c.generation AND r.playthrough_id=c.playthrough_id
-            AND r.runtime_variant={$variant} AND c.history_event_id IS NOT NULL
-            AND {$requiredReader} IS NOT NULL
-            {$readerGuard}
-            AND ({$actorSql}='' OR lower(btrim(c.context_payload->'target'->>'display_name'))=lower({$actorSql}))
-        UNION ALL
-        SELECT p.session_id,p.generation,p.snapshot_sequence,p.playthrough_id,p.history_event_id,p.context_payload,
-            n.reader_identity_id,n.reader_player_id,
-            n.depth+1,n.path||(p.session_id||'/'||p.generation||'/'||p.snapshot_sequence)
-        FROM native_ancestry n JOIN public.core_runtime_context p
-            ON p.session_id=n.context_payload->'loaded_context'->>'session_id'
-            AND p.generation=({$parentGeneration}) AND p.snapshot_sequence=({$parentSequence})
-            AND p.playthrough_id=n.playthrough_id
-            AND p.playthrough_id=n.context_payload->'loaded_context'->>'playthrough_id'
-        JOIN public.core_runtime_session r ON r.session_id=p.session_id AND r.runtime_variant={$variant}
-        WHERE n.depth<64 AND p.history_event_id IS NOT NULL
-            AND NOT (p.session_id||'/'||p.generation||'/'||p.snapshot_sequence)=ANY(n.path)
-    ), native_history_scopes AS (
-        SELECT session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
-        FROM native_ancestry GROUP BY session_id,generation,playthrough_id,reader_identity_id,reader_player_id
-    ) ".synth_protocol_history_rows_cte(false,$responseRoles,$materializeHistory,readerFirstVisibility:$readerFirstVisibility);
+    if ($playerPerspective && ($relationshipReaderIdentityId!==null || $actor!=='')) throw new InvalidArgumentException('Invalid player history reader');
+    if ($relationshipReaderIdentityId!==null && ($relationshipReaderIdentityId<1 || $actor!=='')) throw new InvalidArgumentException('Invalid relationship history reader');
+    return \Synth\Core\DbManager\Dao\NativeHistorySql::history($db,$event['session_id'],$event['runtime_variant'],$generation,$sequence,$actor,
+        $relationshipReaderIdentityId,$playerPerspective,$narratorJournals,$journalReaderIdentityId,$journalKind,$actionReaderRejected,
+        $responseRoles,$materializeHistory,$readerFirstVisibility);
 }
 
 // Reuse the same immutable receipt proof for saved history and delivery-dependent relationship admission.
 function synth_protocol_receipt_speech_join(string $history='h', string $scene='origin', string $record='original', string $alias='receipt_speech'): string
 {
-    foreach ([$history,$scene,$record,$alias] as $name)
-        if (preg_match('/^[a-z_][a-z0-9_]*$/D',$name)!==1) throw new InvalidArgumentException('Invalid receipt proof alias');
-    // A terminal receipt already committed this exact utterance and history together. Keep its canonical attribution
-    // after cancellation clears replay bytes; neither this proof nor a speaker name grants a new witness.
-    $join="LEFT JOIN LATERAL (
-        SELECT jsonb_build_object('role','npc','speaker_identity_id',matched.speaker_identity_id,
-            'line_id',matched.line_id,'speaker',matched.speaker,'listener_state',matched.listener_state,
-            'listener',matched.listener,'listener_identity_id',matched.listener_identity_id) AS proof
-        FROM (
-            SELECT u.line_id,u.speaker_identity_id,rr.speaker,rr.listener_state,rr.listener,listener.id AS listener_identity_id,
-                COUNT(*) OVER () AS candidates
-            FROM public.core_dialogue_route rr
-            JOIN public.core_dialogue_utterance u ON u.session_id=rr.session_id AND u.request_id=rr.request_id
-                AND u.line_id=rr.line_id AND u.generation=rr.generation AND u.context_sequence=rr.context_sequence
-            JOIN public.core_request_execution execution ON execution.session_id=u.session_id
-                AND execution.request_id=u.request_id AND execution.generation=u.generation AND execution.turn_id=u.turn_id
-            JOIN public.core_protocol_event ingress ON ingress.session_id=execution.session_id
-                AND ingress.request_id=execution.request_id AND ingress.generation=execution.generation
-                AND ingress.turn_id=execution.turn_id AND ingress.event_type=execution.event_type
-                AND ingress.event_sha256=execution.request_sha256
-            JOIN public.core_protocol_event receipt ON receipt.session_id=u.session_id AND receipt.request_id=u.receipt_request_id
-                AND receipt.generation=u.generation AND receipt.turn_id=u.turn_id
-                AND receipt.canonical_event->>'context_sequence'=u.context_sequence::text
-                AND receipt.event_type='speech_receipt'
-                AND receipt.canonical_event#>>'{payload,dialogue_request_id}'=u.request_id
-                AND receipt.canonical_event#>>'{payload,line_id}'=u.line_id
-                AND upper(receipt.canonical_event#>>'{payload,character,form_id}')=upper(rr.speaker->>'form_id')
-                AND lower(receipt.canonical_event#>>'{payload,character,origin_plugin}')=lower(rr.speaker->>'origin_plugin')
-                AND receipt.canonical_event#>>'{payload,character,playthrough_id}'=rr.speaker->>'playthrough_id'
-                AND ((u.state='spoken' AND receipt.canonical_event#>>'{payload,outcome}'='audio_completed')
-                    OR (u.state='presented' AND receipt.canonical_event#>>'{payload,outcome}'='text_presented'))
-            JOIN public.core_request_execution receipt_owner ON receipt_owner.session_id=receipt.session_id
-                AND receipt_owner.request_id=receipt.request_id AND receipt_owner.generation=receipt.generation
-                AND receipt_owner.turn_id=receipt.turn_id AND receipt_owner.event_type=receipt.event_type
-                AND receipt_owner.request_sha256=receipt.event_sha256
-            JOIN public.core_actor_identity speaker ON speaker.id=u.speaker_identity_id AND speaker.game='fo4'
-                AND upper(speaker.full_form_id)=upper(rr.speaker->>'form_id')
-                AND lower(speaker.origin_plugin)=lower(rr.speaker->>'origin_plugin')
-                AND speaker.playthrough_id=rr.speaker->>'playthrough_id' AND speaker.playthrough_id=h.playthrough_id
-            LEFT JOIN public.core_actor_identity listener ON rr.listener_state='addressed' AND listener.game='fo4'
-                AND upper(listener.full_form_id)=upper(rr.listener->>'form_id')
-                AND lower(listener.origin_plugin)=lower(rr.listener->>'origin_plugin')
-                AND listener.playthrough_id=rr.listener->>'playthrough_id' AND listener.playthrough_id=h.playthrough_id
-                AND (listener.id=origin.player_identity_id OR listener.id=origin.target_identity_id
-                    OR origin.audience_identity_ids @> jsonb_build_array(listener.id))
-            CROSS JOIN LATERAL (SELECT btrim((rr.speaker->>'display_name')||': '||u.text) AS text) expected
-            WHERE original.type='chat' AND original.delivery_state IN ('spoken','presented')
-                AND rr.session_id=h.session_id AND rr.request_id=h.request_id AND rr.generation=h.generation
-                AND rr.context_sequence=h.context_sequence AND COALESCE(rr.utterance_id,u.line_id)=original.utterance_id
-                AND u.state=original.delivery_state AND u.receipt_at IS NOT NULL
-                AND encode(sha256(convert_to(u.text,'UTF8')),'hex')=u.text_sha256
-                AND (rr.speaker->>'form_id') ~ '^0x[0-9A-Fa-f]{8}$'
-                AND upper(substring(rr.speaker->>'form_id' FROM 3 FOR 2))<>'FF'
-                AND u.character_id='chr:'||left(encode(sha256(convert_to('fo4|'||speaker.playthrough_id||'|'
-                    ||lower(btrim(speaker.origin_plugin))||'|'||CASE
-                        WHEN upper(substring(rr.speaker->>'form_id' FROM 3 FOR 2))='FE'
-                        THEN upper(right(rr.speaker->>'form_id',3)) ELSE upper(right(rr.speaker->>'form_id',6)) END,'UTF8')),'hex'),40)
-                AND speaker.id<>origin.player_identity_id
-                AND (speaker.id=origin.target_identity_id OR origin.audience_identity_ids @> jsonb_build_array(speaker.id))
-                AND ingress.canonical_event->>'context_sequence'=h.context_sequence::text
-                AND ingress.canonical_event->'capabilities' @> '[\"dialogue.turn_ownership\",\"dialogue.delivery_receipts\"]'::jsonb
-                AND ((ingress.event_type='input_text' AND ingress.canonical_event#>'{payload,intent}' IS NULL)
-                    OR ingress.event_type IN ('input_audio','action_result')
-                    OR (ingress.event_type='trigger' AND ingress.canonical_event#>>'{payload,kind}'='rechat'
-                        AND ingress.canonical_event->'capabilities' ? 'dialogue.rechat.ownership'))
-                AND (btrim(original.data)=expected.text OR (rr.listener_state='addressed' AND listener.id IS NOT NULL
-                    AND left(btrim(original.data),length(expected.text)+1)=expected.text||' '
-                    AND lower(substring(btrim(original.data) FROM length(expected.text)+2)) IN (
-                        '(talking to '||lower(rr.listener->>'display_name')||')',
-                        '(whispering to '||lower(rr.listener->>'display_name')||')',
-                        '(shouting to '||lower(rr.listener->>'display_name')||')',
-                        '(speaking privately to '||lower(rr.listener->>'display_name')||')',
-                        '(speaking loudly to '||lower(rr.listener->>'display_name')||')')))
-        ) matched WHERE matched.candidates=1
-    ) receipt_speech ON original.type='chat' AND original.delivery_state IN ('spoken','presented')
-        AND original.utterance_id IS NOT NULL";
-    $aliases=['h'=>$history,'origin'=>$scene,'original'=>$record,'receipt_speech'=>$alias];
-    return preg_replace_callback('/\b(h|origin|original|receipt_speech)(?=\.|\s+ON\b)/',
-        static fn(array $match): string => $aliases[$match[1]],$join);
+    return \Synth\Core\DbManager\Dao\NativeHistorySql::receiptSpeechJoin($history,$scene,$record,$alias);
 }
 
 // Dependency validation reuses the identical insertion-time ownership rules without widening ordinary history.
 function synth_protocol_history_rows_cte(bool $relationshipGraph=false, bool $responseRoles=false, bool $materializeHistory=false, bool $relationshipSourceHistory=false, bool $readerFirstVisibility=false, bool $limitRelationshipSources=false): string
 {
-    $scopes=$relationshipGraph ? 'relationship_graph_scopes' : 'native_history_scopes';
-    if ($relationshipSourceHistory && !$relationshipGraph) throw new InvalidArgumentException('Relationship source projection requires graph scopes');
-    $history=$relationshipSourceHistory ? 'relationship_graph_source_history' : ($relationshipGraph ? 'relationship_graph_history' : 'native_history');
-    // Duplicate the graph-source consumer's exact predicates before correlated visibility checks.
-    // The unrestricted history projection remains available for frozen recent-event validation.
-    $sourceFilter=$relationshipSourceHistory ? " AND h.event_payload->>'type' IN ('inputtext','inputtext_s','chat','backgroundchat','narration')
-            AND h.event_payload->>'delivery_state' IN ('received','emitted','spoken','presented')" : '';
-    // Prompt formatting alone needs role provenance; ordinary recall/relationship readers keep their existing query.
-    $roleColumns=$responseRoles ? ',response_owner.role AS response_role,response_owner.actor_identity_id AS response_actor_identity_id' : '';
-    $roleJoin=$responseRoles ? "LEFT JOIN LATERAL (
-            SELECT selected.role,selected.actor_identity_id
-            FROM public.core_rechat_selection selected
-            JOIN public.core_rechat_continuation continuation USING(session_id,request_id)
-            JOIN public.core_rechat_chain chain ON chain.id=continuation.chain_id AND chain.session_id=continuation.session_id
-            JOIN public.core_request_execution execution ON execution.session_id=selected.session_id AND execution.request_id=selected.request_id
-            JOIN public.core_protocol_event ingress ON ingress.session_id=selected.session_id AND ingress.request_id=selected.request_id
-            WHERE selected.session_id=h.session_id AND selected.request_id=h.request_id
-                AND selected.prepared_at IS NOT NULL AND selected.role IN ('npc','narrator') AND continuation.status='reserved'
-                AND chain.generation=h.generation AND chain.context_sequence=h.context_sequence
-                AND execution.state='complete' AND execution.generation=h.generation AND execution.turn_id=chain.turn_id
-                AND ingress.generation=execution.generation AND ingress.turn_id=execution.turn_id
-                AND ingress.event_type=execution.event_type AND ingress.event_sha256=execution.request_sha256
-                AND ingress.canonical_event->>'type'='trigger' AND ingress.canonical_event->'payload'->>'kind'='rechat'
-                AND ingress.canonical_event->'capabilities' @> jsonb_build_array('dialogue.turn_ownership','dialogue.rechat.ownership')
-        ) response_owner ON TRUE" : '';
-    $receiptJoin=synth_protocol_receipt_speech_join();
-    // Legacy dialogue adapters may stamp UTC seconds into gamets. Native game-age
-    // readers use the immutable source/scene snapshot's game clock, never that fallback.
-    // Match the context contract's positive, safe integer range. Zero is unavailable,
-    // not a valid native context clock; unknown clocks cannot satisfy game-age filters.
-    $nativeClock="CASE WHEN jsonb_typeof(origin.context_payload#>'{world,game_time_ticks}')='number'
-        AND (origin.context_payload#>>'{world,game_time_ticks}') ~ '^[1-9][0-9]{0,15}$'
-        THEN CASE WHEN (origin.context_payload#>>'{world,game_time_ticks}')::bigint<=9007199254740991
-            THEN (origin.context_payload#>>'{world,game_time_ticks}')::bigint END END";
-    $historyDefinition=$materializeHistory ? 'MATERIALIZED ' : '';
-    $historyEvents=$relationshipSourceHistory ? $history.'_events' : 'public.core_history_event';
-    // Avoid one indexed history lookup for every reader/saved-scope combination.
-    $sourceIds=$limitRelationshipSources ? ' AND h.id IN (SELECT history_event_id FROM relationship_graph_dependency_sources)' : '';
-    $sourceEvents=$relationshipSourceHistory ? ", $historyEvents AS MATERIALIZED (
-        SELECT h.* FROM public.core_history_event h WHERE EXISTS (
-            SELECT 1 FROM $scopes s WHERE h.session_id=s.session_id AND h.generation=s.generation
-                AND h.playthrough_id=s.playthrough_id AND h.id<=s.cutoff) {$sourceFilter}{$sourceIds}
-    ) " : '';
-    // The quest consumer only needs to know whether this reader owns an unambiguous
-    // recorded token. Start with that reader, then reject a token matching another
-    // insertion-time identity. This is the same distinct-identity rule as grouping
-    // the full actors x people product, without building that product for every row.
-    // The separator is a literal pipe. Empty fields cannot match a nonempty actor
-    // name, so the literal split also preserves the regex split's empty-input case.
-    // Keep the original projection available to ordinary history and equivalence tests.
-    $visibility=$readerFirstVisibility ? "SELECT 1 FROM actors reader_actor
-                WHERE reader_actor.id=s.reader_identity_id AND EXISTS (
-                    SELECT 1 FROM unnest(string_to_array(COALESCE(original.people,''),'|')) people(name)
-                    WHERE lower(btrim(people.name)) IN (reader_actor.name,reader_actor.name||' (busy)',
-                        reader_actor.name||' (hostile)',reader_actor.name||' (in combat)',reader_actor.name||' (restrained)')
-                    AND NOT EXISTS (
-                        SELECT 1 FROM actors other_actor WHERE other_actor.id<>s.reader_identity_id
-                        AND lower(btrim(people.name)) IN (other_actor.name,other_actor.name||' (busy)',
-                            other_actor.name||' (hostile)',other_actor.name||' (in combat)',other_actor.name||' (restrained)')
-                    )
-                )" : "SELECT 1 FROM actors CROSS JOIN LATERAL
-                    regexp_split_to_table(COALESCE(original.people,''),'[|]') people(name)
-                WHERE lower(btrim(people.name)) IN (actors.name,actors.name||' (busy)',
-                    actors.name||' (hostile)',actors.name||' (in combat)',actors.name||' (restrained)')
-                GROUP BY lower(btrim(people.name))
-                HAVING COUNT(DISTINCT id)=1 AND MIN(id)=s.reader_identity_id";
-    $historyVisibility=($relationshipSourceHistory||$readerFirstVisibility) ? 'ownership.visible'
-        : "CASE WHEN h.event_payload ? 'synth_wait_consequence' THEN ".synth_wait_history_visibility_sql()." WHEN ".synth_wait_unscoped_history_sql()." THEN false ELSE ownership.visible END";
-    return $sourceEvents.", $history AS {$historyDefinition}(
-        SELECT original.type,original.data,original.sess,{$nativeClock} AS gamets,
-            original.localts,original.ts,original.rowid,original.people,original.location,original.party,
-            original.utterance_id,original.delivery_state,
-            h.id AS history_event_id,s.reader_identity_id,s.reader_player_id,ownership.speaker_identity_id,
-            receipt_speech.proof AS receipt_speech,
-            origin.context_payload->'world'->>'location' AS source_location,witness.basis AS witness_basis {$roleColumns}
-        FROM $scopes s JOIN $historyEvents h
-            ON h.session_id=s.session_id AND h.generation=s.generation AND h.playthrough_id=s.playthrough_id
-            AND h.id<=s.cutoff {$sourceFilter}
-        JOIN public.core_runtime_context origin ON origin.session_id=h.session_id
-            AND origin.generation=h.generation AND origin.snapshot_sequence=COALESCE(h.scene_context_sequence,h.context_sequence)
-            AND origin.playthrough_id=h.playthrough_id
-        CROSS JOIN LATERAL jsonb_to_record(h.event_payload) AS original(
-            type text,data text,sess text,gamets bigint,localts bigint,ts bigint,rowid bigint,
-            people text,location text,party text,utterance_id text,delivery_state text)
-        {$roleJoin}
-        {$receiptJoin}
-        -- A first-observed witness row is visible only through its canonical insertion-time binding:
-        -- the speaker or a granted witness, never the player perspective, a later audience or a name.
-        CROSS JOIN LATERAL (
-            SELECT binding.basis,binding.speaker,binding.basis='first_observed' AND binding.speaker IS NOT NULL
-                AND s.reader_identity_id IS DISTINCT FROM s.reader_player_id
-                AND (s.reader_identity_id=binding.speaker
-                    OR (jsonb_typeof(h.event_payload#>'{synth_witness_observation,witness_identity_ids}')='array'
-                        AND h.event_payload#>'{synth_witness_observation,witness_identity_ids}' @> jsonb_build_array(s.reader_identity_id))) AS visible
-            FROM (SELECT h.event_payload#>>'{synth_witness_observation,basis}' AS basis,
-                CASE WHEN (h.event_payload#>>'{synth_witness_observation,speaker_identity_id}') ~ '^[1-9][0-9]{0,15}$'
-                    THEN (h.event_payload#>>'{synth_witness_observation,speaker_identity_id}')::bigint END AS speaker) binding
-        ) witness
-        CROSS JOIN LATERAL (
-            WITH actors AS (
-                SELECT id,lower(btrim(replace(name,'|',' '))) AS name FROM (
-                    SELECT origin.player_identity_id AS id,origin.context_payload->'player'->>'display_name' AS name
-                    UNION ALL
-                    SELECT origin.target_identity_id,origin.context_payload->'target'->>'display_name'
-                    UNION ALL
-                    SELECT (origin.audience_identity_ids->>(a.ordinality::int-1))::bigint,a.actor->>'display_name'
-                    FROM jsonb_array_elements(COALESCE(origin.context_payload->'audience','[]'::jsonb))
-                        WITH ORDINALITY a(actor,ordinality)
-                ) candidates WHERE id IS NOT NULL AND btrim(name)<>''
-                    -- Missing scopes preserve old rows; a present empty or malformed scope grants no identity.
-                    AND (NOT (h.event_payload ? 'synth_dialogue_hearer_ids')
-                        OR (jsonb_typeof(h.event_payload->'synth_dialogue_hearer_ids')='array'
-                            AND h.event_payload->'synth_dialogue_hearer_ids' @> jsonb_build_array(id)))
-            )
-            SELECT CASE WHEN h.event_payload ? 'synth_witness_observation' THEN witness.speaker
-                WHEN receipt_speech.proof IS NOT NULL THEN (receipt_speech.proof->>'speaker_identity_id')::bigint ELSE (
-                SELECT MIN(id) FROM actors
-                WHERE left(lower(original.data),length(name)+1)=name||':'
-                HAVING COUNT(DISTINCT id)=1
-            ) END AS speaker_identity_id,
-            CASE WHEN h.event_payload ? 'synth_witness_observation' THEN COALESCE(witness.visible,false)
-                WHEN receipt_speech.proof IS NOT NULL THEN EXISTS (
-                    SELECT 1 FROM actors WHERE id=s.reader_identity_id
-                        AND (id=(receipt_speech.proof->>'speaker_identity_id')::bigint
-                            OR h.event_payload ? 'synth_dialogue_hearer_ids')
-                ) OR EXISTS ({$visibility}) ELSE EXISTS (
-                {$visibility}
-            ) END AS visible
-        ) ownership WHERE {$historyVisibility}
-    ) ";
+    return \Synth\Core\DbManager\Dao\NativeHistorySql::historyRows($relationshipGraph,$responseRoles,$materializeHistory,$relationshipSourceHistory,
+        $readerFirstVisibility,$limitRelationshipSources);
 }
 
 function synth_protocol_persist_context($db, array $event, string $sessionId): void
@@ -1374,11 +1105,15 @@ function synth_protocol_persist_action_result($db, array $event, string $session
 // PostgreSQL returns a successful ROLLBACK command for COMMIT on an aborted transaction.
 function synth_protocol_commit_transaction($db): void
 {
-    $result = $db->execQuery('COMMIT');
-    // Engine-free database doubles return a boolean; real PostgreSQL must attest COMMIT, not just success.
-    if ($result === false || ($result !== true && pg_result_status($result, PGSQL_STATUS_STRING) !== 'COMMIT')) {
+    if (!synth_protocol_transaction($db)->commitAttested()) {
         throw new RuntimeException('Unable to confirm protocol transaction commit.');
     }
+}
+
+// BEGIN, COMMIT and ROLLBACK of the request's legacy session.
+function synth_protocol_transaction($db): \Synth\Core\DbManager\Dao\SessionTransactionDao
+{
+    return new \Synth\Core\DbManager\Dao\SessionTransactionDao($db);
 }
 
 /**
@@ -1406,7 +1141,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
     $audienceGate = synth_control_audience_gate($event);
     $audienceConnection = $audienceGate === null ? null : $db->getCatalogueSqlConnection();
 
-    if ($db->execQuery('BEGIN') === false) {
+    if (synth_protocol_transaction($db)->begin() === false) {
         synth_protocol_fail('database_unavailable', 503);
     }
     try {
@@ -1418,7 +1153,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
         $existing = $executions->lockForClaim($session, $requestId);
         if ($existing) {
             if (!hash_equals(strval($existing['request_sha256']), $hash)) {
-                $db->execQuery('ROLLBACK');
+                synth_protocol_transaction($db)->rollback();
                 synth_protocol_fail('duplicate_conflict', 409);
             }
             $state = strval($existing['state']);
@@ -1443,7 +1178,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
             && ($event['protocol_version'] ?? 1) === 2
             && in_array('runtime.retirement', $event['capabilities'], true))) {
             if ($sessionRow && $generation <= intval($sessionRow['active_generation'])) {
-                $db->execQuery('ROLLBACK');
+                synth_protocol_transaction($db)->rollback();
                 synth_protocol_fail('stale_generation', 409, [['field' => 'generation', 'issue' => 'must_advance']]);
             }
             $playthrough = strval($sessionRow['playthrough_id'] ?? ('unbound:' . $event['runtime_variant']));
@@ -1473,11 +1208,11 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
             $workerJobs->cancelOlderGenerations($session, $generation);
         } else {
             if (!$sessionRow || strval($sessionRow['state']) !== 'active') {
-                $db->execQuery('ROLLBACK');
+                synth_protocol_transaction($db)->rollback();
                 synth_protocol_fail('runtime_not_initialized', 409);
             }
             if ($generation !== intval($sessionRow['active_generation'])) {
-                $db->execQuery('ROLLBACK');
+                synth_protocol_transaction($db)->rollback();
                 synth_protocol_fail('stale_generation', 409);
             }
             if (intval($sessionRow['protocol_version'] ?? 1) !== ($event['protocol_version'] ?? 1)) {
@@ -1494,7 +1229,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
             sort($registeredCapabilities, SORT_STRING);
             sort($eventCapabilities, SORT_STRING);
             if ($registeredCapabilities !== $eventCapabilities) {
-                $db->execQuery('ROLLBACK');
+                synth_protocol_transaction($db)->rollback();
                 synth_protocol_fail('capability_mismatch', 409, [[
                     'field' => 'capabilities',
                     'issue' => 'must_match_initialized_session',
@@ -1625,7 +1360,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
         return ['status' => 'accepted',
             'owner' => Closure::bind(static fn() => new SYNTHClaimedRequest($event), null, SYNTHClaimedRequest::class)()];
     } catch (Throwable $error) {
-        $db->execQuery('ROLLBACK');
+        synth_protocol_transaction($db)->rollback();
         if ($error instanceof DomainException) {
             synth_protocol_fail($error->getMessage(), 409);
         }
@@ -1755,7 +1490,7 @@ require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_gift_men
     }
     try {
         if ($guarded) {
-            if ($db->execQuery('BEGIN') === false) throw new RuntimeException('Unable to begin action intent.');
+            if (synth_protocol_transaction($db)->begin() === false) throw new RuntimeException('Unable to begin action intent.');
             if (!\Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->lockSession(synth_protocol_session_id($event))) {
                 throw new RuntimeException('Unable to lock action owner.');
             }
@@ -1763,7 +1498,7 @@ require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_gift_men
         $persist();
         if ($guarded) synth_protocol_commit_transaction($db);
     } catch (Throwable $error) {
-        if ($guarded) $db->execQuery('ROLLBACK');
+        if ($guarded) synth_protocol_transaction($db)->rollback();
         throw $error;
     }
 }
@@ -2087,7 +1822,7 @@ function synth_protocol_commit_outcome($db, array $event, string $state, string 
     $requestId = strval($event['request_id']);
     $generation = intval($event['generation']);
     $executions = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db);
-    if ($db->execQuery('BEGIN') === false) throw new RuntimeException('Unable to begin protocol outcome.');
+    if (synth_protocol_transaction($db)->begin() === false) throw new RuntimeException('Unable to begin protocol outcome.');
     try {
         if (!$executions->lockSessionForOutcome($session)) {
             throw new RuntimeException('Unable to lock protocol outcome owner.');
@@ -2112,7 +1847,7 @@ function synth_protocol_commit_outcome($db, array $event, string $state, string 
         if ($bodyHex !== null) synth_protocol_queue_reply($db, $event, $body);
         return ['won' => $won, 'state' => $state, 'error_code' => $errorCode];
     } catch (Throwable $error) {
-        $db->execQuery('ROLLBACK');
+        synth_protocol_transaction($db)->rollback();
         throw $error;
     }
 }

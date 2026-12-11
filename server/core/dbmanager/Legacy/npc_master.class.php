@@ -1325,7 +1325,7 @@ FROM restore
         } else {
             $relationshipRestoreSucceeded = false;
             try {
-                $relationshipRestoreResult = \Synth\Bootstrap::db()->fetchOne(synthRelationshipRestoreQuery($timestamp));
+                $relationshipRestoreResult = (new \Synth\Core\DbManager\Dao\RelationshipLegacyDao(\Synth\Bootstrap::db()))->restoreTimelineAt($timestamp);
                 if (!is_array($relationshipRestoreResult) || !array_key_exists('affected', $relationshipRestoreResult)) {
                     throw new RuntimeException('relationship restore query did not return a result');
                 }
@@ -1338,7 +1338,7 @@ FROM restore
 
             if ($relationshipRestoreSucceeded) {
                 try {
-                    $clearResult = \Synth\Bootstrap::db()->fetchOne(synthRelationshipFutureClearQuery($timestamp));
+                    $clearResult = (new \Synth\Core\DbManager\Dao\RelationshipLegacyDao(\Synth\Bootstrap::db()))->clearTimelineAfter($timestamp);
                     if (!is_array($clearResult) || !array_key_exists('affected', $clearResult)) {
                         throw new RuntimeException('future relationship clear query did not return a result');
                     }

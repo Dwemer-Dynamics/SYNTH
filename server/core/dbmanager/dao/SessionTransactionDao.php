@@ -24,6 +24,17 @@ final class SessionTransactionDao
         return $this->db->execQuery('COMMIT');
     }
 
+    /**
+     * Commits and confirms PostgreSQL reported COMMIT: on an aborted transaction COMMIT succeeds as a ROLLBACK. Engine-free
+     * database doubles return a boolean, which counts as confirmed unless false.
+     */
+    public function commitAttested(): bool
+    {
+        $result = $this->db->execQuery('COMMIT');
+
+        return !($result === false || ($result !== true && pg_result_status($result, PGSQL_STATUS_STRING) !== 'COMMIT'));
+    }
+
     /** Rolls the open transaction back; false when the statement failed. */
     public function rollback(): mixed
     {

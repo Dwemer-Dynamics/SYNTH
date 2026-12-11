@@ -34,13 +34,13 @@ session_write_close();
 if (!$verified) synthRowDeleteRespond(['ok'=>false,'error'=>'Reload the page and confirm the deletion again.'],403);
 
 $enginePath=dirname(__DIR__,2).DIRECTORY_SEPARATOR;
-require_once $enginePath.'core/dbmanager/Legacy/legacy_row_management.php';
-try { synthLegacyRowTarget($input); }
+require_once $enginePath.'core/dbmanager/dao/LegacyRowDao.php';
+try { \Synth\Core\DbManager\Dao\LegacyRowDao::target($input); }
 catch (InvalidArgumentException $error) { synthRowDeleteRespond(['ok'=>false,'error'=>$error->getMessage()],400); }
 try {
     require_once $enginePath.'lib/runtime_bootstrap.php';
     synthRuntimeBootstrap($enginePath,['load_general_settings'=>false,'load_stt_connector'=>false]);
-    $deleted=synthDeleteLegacyRow(\Synth\Bootstrap::db(),$input);
+    $deleted=\Synth\Core\DbManager\Dao\LegacyRowDao::delete(\Synth\Bootstrap::db(),$input);
     if (!$deleted) synthRowDeleteRespond(['ok'=>false,'error'=>'Row not found or protected game history. No row was deleted.'],409);
     synthRowDeleteRespond(['ok'=>true,'deleted'=>true],200);
 } catch (Throwable $error) {
