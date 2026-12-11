@@ -1,0 +1,163 @@
+{
+    "fixture": "rechat-owned-parent-vr.json",
+    "type": "trigger",
+    "route": "main_synth_pipeline.php",
+    "primed": {
+        "init": {
+            "http_status": 200,
+            "content_type": "application/x-ndjson",
+            "body": [
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_start",
+                    "line_id": "replay-8be65ff1:session-flat-001:init:start",
+                    "request_id": "replay-8be65ff1:session-flat-001:init",
+                    "turn_id": "replay-8be65ff1:session-flat-001:init-turn",
+                    "generation": 7,
+                    "game": "fo4",
+                    "runtime_variant": "vr",
+                    "payload": {
+                        "server_version": "<string>"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "status",
+                    "line_id": "replay-8be65ff1:session-flat-001:init:status",
+                    "request_id": "replay-8be65ff1:session-flat-001:init",
+                    "turn_id": "replay-8be65ff1:session-flat-001:init-turn",
+                    "generation": 7,
+                    "game": "fo4",
+                    "runtime_variant": "vr",
+                    "payload": {
+                        "code": "init_accepted"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_end",
+                    "line_id": "replay-8be65ff1:session-flat-001:init:end",
+                    "request_id": "replay-8be65ff1:session-flat-001:init",
+                    "turn_id": "replay-8be65ff1:session-flat-001:init-turn",
+                    "generation": 7,
+                    "game": "fo4",
+                    "runtime_variant": "vr",
+                    "payload": {
+                        "status": "complete"
+                    },
+                    "context_sequence": 0
+                }
+            ]
+        },
+        "context": {
+            "http_status": 200,
+            "content_type": "application/x-ndjson",
+            "body": [
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_start",
+                    "line_id": "replay-8be65ff1:session-flat-001:context-7:start",
+                    "request_id": "replay-8be65ff1:session-flat-001:context-7",
+                    "turn_id": "replay-8be65ff1:session-flat-001:context-turn-7",
+                    "generation": 7,
+                    "game": "fo4",
+                    "runtime_variant": "vr",
+                    "payload": {
+                        "server_version": "<string>"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "status",
+                    "line_id": "replay-8be65ff1:session-flat-001:context-7:status",
+                    "request_id": "replay-8be65ff1:session-flat-001:context-7",
+                    "turn_id": "replay-8be65ff1:session-flat-001:context-turn-7",
+                    "generation": 7,
+                    "game": "fo4",
+                    "runtime_variant": "vr",
+                    "payload": {
+                        "code": "context_accepted"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_end",
+                    "line_id": "replay-8be65ff1:session-flat-001:context-7:end",
+                    "request_id": "replay-8be65ff1:session-flat-001:context-7",
+                    "turn_id": "replay-8be65ff1:session-flat-001:context-turn-7",
+                    "generation": 7,
+                    "game": "fo4",
+                    "runtime_variant": "vr",
+                    "payload": {
+                        "status": "complete"
+                    },
+                    "context_sequence": 0
+                }
+            ]
+        },
+        "npc": "registered",
+        "adopted_turn": true
+    },
+    "response": {
+        "http_status": 200,
+        "content_type": "application/x-ndjson",
+        "body": [
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_start",
+                "line_id": "request-rechat-002:start",
+                "request_id": "request-rechat-002",
+                "turn_id": "turn-001",
+                "generation": 7,
+                "game": "fo4",
+                "runtime_variant": "vr",
+                "payload": {
+                    "server_version": "<string>"
+                },
+                "context_sequence": 7
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "status",
+                "line_id": "request-rechat-002:status",
+                "request_id": "request-rechat-002",
+                "turn_id": "turn-001",
+                "generation": 7,
+                "game": "fo4",
+                "runtime_variant": "vr",
+                "payload": {
+                    "code": "trigger_invalid",
+                    "detail": "rechat_prepare_parent_unavailable"
+                },
+                "context_sequence": 7
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_end",
+                "line_id": "request-rechat-002:end",
+                "request_id": "request-rechat-002",
+                "turn_id": "turn-001",
+                "generation": 7,
+                "game": "fo4",
+                "runtime_variant": "vr",
+                "payload": {
+                    "status": "error"
+                },
+                "context_sequence": 7
+            }
+        ]
+    }
+}

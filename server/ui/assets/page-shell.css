@@ -1,0 +1,165 @@
+/*
+  One page shell for every SYNTH Configuration, Roleplay, Diaries and Control Panel page.
+
+  The Slim/Twig layouts/shell.twig loads this file last, as do the connector test tools (ui/tmpl/tool_head.php). It owns
+  two things and nothing else:
+
+  1. The page gutters and top spacing. The frame carries them, so every page's content starts at the same place:
+     10% from each side on desktop, 4% below 1200px and 10px at 760px and below, and 10px below the bar. The frame
+     is main.synth-page-frame in shell.twig (body.synth-shell was the classic pages' body, R13d). A page drawn without the
+     menu (a popup tool or partial load, body.synth-embedded) keeps only a 10px edge. Page
+     roots add no horizontal padding, side margin, centring or max-width of their own.
+  2. The page header: the one slim bar (components/ui.twig page_head) with the
+     page name in the title font and a one-line purpose beside it, and optional actions at the right end. The
+     .chim-page-head* names are kept beside .synth-page-head* so shared page styles and scripts match either.
+
+  Home is the one exception: it keeps its own dashboard hero inside the gutters. Navigation is top-nav.css; the
+  tokens are ui/css/synth-theme.css.
+*/
+:root {
+    --synth-page-gutter: 10%;
+    --synth-page-top: 10px;
+    --synth-page-bottom: 24px;
+    --chim-page-gutter: var(--synth-page-gutter);
+}
+@media (max-width: 1200px) { :root { --synth-page-gutter: 4%; } }
+@media (max-width: 760px) { :root { --synth-page-gutter: 10px; --synth-page-bottom: 16px; } }
+
+/* The frame owns the gutters (percentages resolve against the viewport width, the frame's width). */
+html body.synth-shell,
+body.synth-shell-twig main.synth-page-frame {
+    box-sizing: border-box;
+    padding-right: max(10px, var(--synth-page-gutter)) !important;
+    padding-bottom: var(--synth-page-bottom) !important;
+    padding-left: max(10px, var(--synth-page-gutter)) !important;
+}
+
+/* The bar is fixed, so a legacy frame starts below it; the Twig frame follows the bar in the flow. */
+html body.synth-shell {
+    margin: 0 !important;
+    padding-top: calc(var(--synth-bar-height, 64px) + var(--synth-page-top)) !important;
+}
+body.synth-shell-twig {
+    margin: 0;
+    padding-top: var(--synth-bar-height, 64px);
+}
+body.synth-shell-twig main.synth-page-frame {
+    padding-top: var(--synth-page-top);
+}
+body.synth-shell-twig > .synth-subnav-frame {
+    box-sizing: border-box;
+    padding: var(--synth-page-top) max(10px, var(--synth-page-gutter)) 0;
+}
+body.synth-shell-twig > .synth-subnav-frame + main.synth-page-frame {
+    padding-top: 0;
+}
+
+/* A page drawn without the menu (popup tool, partial load): only a small edge here. */
+html body.synth-embedded {
+    box-sizing: border-box;
+    padding: var(--synth-page-top) 10px var(--synth-page-bottom) !important;
+}
+
+/*
+  Page roots fill the gutter box. Only the body's direct containers are touched; inner pieces may still limit their
+  own width (a form column, a reading measure). The pages' own root rules were removed too; this keeps a page that
+  styles its root later in the document from pulling it back.
+*/
+html body.synth-shell > main,
+html body.synth-shell > .container,
+html body.synth-shell > .container-fluid,
+html body.synth-shell > .page-wrap,
+html body.synth-embedded > main,
+html body.synth-embedded > .container,
+html body.synth-embedded > .container-fluid,
+html body.synth-embedded > .page-wrap,
+body.synth-shell-twig main.synth-page-frame > .synth-page-root {
+    box-sizing: border-box;
+    width: auto;
+    max-width: none !important;
+    margin-right: 0 !important;
+    margin-left: 0 !important;
+    padding-right: 0 !important;
+    padding-left: 0 !important;
+}
+html body.synth-shell > main,
+html body.synth-embedded > main {
+    padding-top: 0 !important;
+}
+
+/* The page header bar. */
+body .chim-page-head,
+body .synth-page-head {
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 14px;
+    min-height: 44px;
+    margin: 0 0 12px;
+    padding: 8px 14px;
+    border: 1px solid var(--synth-border);
+    border-radius: var(--synth-radius-md);
+    background: var(--synth-surface-1);
+    box-shadow: none;
+    text-align: left;
+}
+body .chim-page-head > *,
+body .synth-page-head > * { margin: 0; }
+body .chim-page-head .chim-page-head-title,
+body .synth-page-head .synth-page-head-title {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    color: var(--synth-accent) !important;
+    font-family: "Monofonto", Arial, sans-serif;
+    font-size: 1.3rem;
+    font-weight: normal;
+    letter-spacing: 0.5px;
+    line-height: 1.25;
+    text-align: left;
+    text-shadow: none;
+    word-spacing: 8px;
+}
+body .chim-page-head .chim-page-head-title:focus,
+body .synth-page-head .synth-page-head-title:focus { outline: none; }
+body .chim-page-head .chim-page-head-title:focus-visible,
+body .synth-page-head .synth-page-head-title:focus-visible { outline: 2px solid var(--synth-accent-bright); outline-offset: 3px; }
+body .chim-page-head .chim-page-head-note,
+body .synth-page-head .synth-page-head-note {
+    flex: 1 1 240px;
+    min-width: 0;
+    margin: 0;
+    color: var(--synth-text-muted);
+    font-family: "Monofonto", Arial, sans-serif;
+    font-size: 0.84rem;
+    line-height: 1.4;
+    text-align: left;
+}
+body .chim-page-head .chim-page-head-actions,
+body .synth-page-head .synth-page-head-actions {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+}
+body .chim-page-head .chim-page-head-actions:empty,
+body .synth-page-head .synth-page-head-actions:empty { display: none; }
+@media (max-width: 760px) {
+    body .chim-page-head,
+    body .synth-page-head { align-items: flex-start; flex-direction: column; }
+    body .chim-page-head .chim-page-head-note,
+    body .synth-page-head .synth-page-head-note { flex-basis: auto; width: 100%; }
+    body .chim-page-head .chim-page-head-actions,
+    body .synth-page-head .synth-page-head-actions { margin-left: 0; }
+}
+
+/* Nothing scrolls sideways: wide content scrolls inside its own box. */
+html body.synth-shell,
+html body.synth-embedded,
+body.synth-shell-twig {
+    overflow-x: clip;
+}

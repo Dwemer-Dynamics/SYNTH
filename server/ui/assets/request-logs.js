@@ -1,0 +1,198 @@
+/**
+ * Request Logs (templates/control-request-logs.twig): one page of core_llm_request_log from the read-only edit API
+ * (GET /api/v1/edit/llm-request-log), newest first, filtered by purpose, status, text and request ID. The filters,
+ * page and open record live in the address, so a reload or a shared link shows the same view. A row's Details dialog
+ * reads that record afresh and explains it: outcome, timing, tokens and error first, then the recorded request or
+ * result payload. Nothing is sent or replayed. Clear audit log (R13d) posts to /api/v1/control/request-audit/clear with the
+ * session token; it empties the request audit (core_audit_request), not this list.
+ */
+SynthUi.page('request-logs', ctx => {
+    'use strict';
+    const {root, h, api, status, signal, url} = ctx;
+    const form = root.querySelector('[data-filters]');
+    const purposeSelect = root.querySelector('[data-purpose]');
+    const line = root.querySelector('[data-status]');
+    const region = root.querySelector('[data-region]');
+    const rows = root.querySelector('[data-rows]');
+    const pager = root.querySelector('[data-pager]');
+    const dialog = root.querySelector('[data-dialog]');
+    const STATUSES = ['completed', 'failed', 'running', 'cancelled'];
+    const LIMITS = [50, 100, 200];
+
+    const params = new URLSearchParams(window.location.search);
+    const text = name => (params.get(name) ?? '').trim().slice(0, 200);
+    const whole = (name, fallback) => /^(0|[1-9][0-9]{0,8})$/.test(params.get(name) ?? '') ? Number(params.get(name)) : fallback;
+    const state = {
+        purpose: text('purpose'),
+        status: STATUSES.includes(params.get('status')) ? params.get('status') : '',
+        q: text('q'),
+        request: text('request'),
+        limit: LIMITS.includes(whole('limit', 0)) ? whole('limit', 0) : 50,
+        offset: whole('offset', 0),
+    };
+    const filtered = Boolean(state.purpose || state.status || state.q || state.request);
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'control', tab: 'requests', ...state, limit: state.limit === 50 ? '' : state.limit, offset: '', ...changes});
+
+    form.elements.status.value = state.status;
+    form.elements.q.value = state.q;
+    form.elements.request.value = state.request;
+    const clear = root.querySelector('[data-clear]');
+    clear.href = url.ui('/', {section: 'control', tab: 'requests'});
+    clear.hidden = !filtered;
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        window.location.assign(pageUrl({purpose: String(data.get('purpose') ?? ''), status: String(data.get('status') ?? ''),
+            q: String(data.get('q') ?? '').trim(), request: String(data.get('request') ?? '').trim()}));
+    });
+    const limitSelect = root.querySelector('[data-limit]');
+    limitSelect.value = String(state.limit);
+    limitSelect.addEventListener('change', () => window.location.assign(pageUrl({limit: limitSelect.value === '50' ? '' : limitSelect.value})));
+
+    // The purpose list; a purpose named in the address stays selectable even when the log no longer holds it.
+    const loadPurposes = async () => {
+        let purposes = [];
+        try {
+            purposes = (await api.json(url.root('/control/request-log-purposes'), {signal})).purposes ?? [];
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+        }
+        const names = purposes.filter(item => typeof item?.purpose === 'string').map(item => [item.purpose, item.purpose + ' (' + Number(item.requests) + ')']);
+        if (state.purpose && !names.some(([name]) => name === state.purpose)) names.unshift([state.purpose, state.purpose]);
+        purposeSelect.append(...names.map(([value, label]) => h('option', {value, text: label})));
+        purposeSelect.value = state.purpose;
+    };
+
+    const time = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toISOString().slice(0, 19).replace('T', ' '); };
+    const pill = value => h('span', {class: 'synth-pill' + (value === 'completed' ? ' is-ok' : value === 'failed' ? ' is-error' : value === 'running' ? ' is-warning' : ''), text: String(value ?? 'unknown')});
+    const tokens = item => [item.prompt_tokens, item.completion_tokens, item.total_tokens].some(n => n !== null && n !== undefined)
+        ? [item.prompt_tokens, item.completion_tokens, item.total_tokens].map(n => n ?? '-').join(' / ') : '';
+    const duration = ms => (ms === null || ms === undefined ? '' : Number(ms) >= 1000 ? (Number(ms) / 1000).toFixed(1) + ' s' : Number(ms) + ' ms');
+    const validId = id => Number.isSafeInteger(Number(id)) && Number(id) > 0;
+
+    // ---- Details dialog: the record's own summary, then the request or result payload, read once per opening. ----
+    let reading = 0;
+    let record = null;
+    let shown = 'request';
+    let opener = null;
+    const payloadOf = (item, kind) => kind === 'request'
+        ? {call_kind: item.call_kind, purpose: item.purpose, correlation_id: item.correlation_id, replay_of_id: item.replay_of_id,
+            request: item.request, request_body: item.request_body, request_truncated: item.request_truncated}
+        : {status: item.status, http_status: item.http_status, response_content: item.response_content,
+            response_truncated: item.response_truncated, usage: item.usage, error_class: item.error_class, error_message: item.error_message};
+    // A plain reading of the outcome, so the reason a request failed or ran long is visible before the raw payload.
+    const explain = item => {
+        if (item.status === 'completed') return 'The model answered' + (item.http_status ? ' (HTTP ' + item.http_status + ')' : '') + (item.response_truncated ? '; the stored reply was shortened.' : '.');
+        if (item.status === 'failed') return 'The request failed' + (item.error_class ? ' (' + item.error_class + ')' : '') + (item.http_status ? ' with HTTP ' + item.http_status : '') + '.';
+        if (item.status === 'cancelled') return 'The request was cancelled before the model finished.';
+        return 'The request has not reported an end yet.';
+    };
+    const summary = item => [
+        ['Outcome', explain(item)],
+        ['Status', pill(item.status)],
+        ['Time (UTC)', time(item.created_at) + (item.finished_at ? ' to ' + time(item.finished_at).slice(11) : '')],
+        ['Driver / Model', [item.driver, item.model].filter(Boolean).join(' · ')],
+        ['Purpose', item.purpose || 'Not labelled'],
+        ['Duration', duration(item.duration_ms) || '—'],
+        ['Tokens', tokens(item) || '—'],
+        ['Request ID', item.correlation_id || '—'],
+        ['Error', item.error_message || '—'],
+    ].map(([label, value]) => h('div', {}, h('dt', {text: label}), h('dd', {}, value)));
+    const show = kind => {
+        shown = kind;
+        dialog.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
+        dialog.querySelector('[data-payload]').textContent = record ? JSON.stringify(payloadOf(record, kind), null, 2) : '';
+    };
+    const remember = id => history.replaceState(null, '', pageUrl({offset: state.offset || '', record: id || ''}));
+    const open = async (id, from) => {
+        if (!validId(id)) return;
+        opener = from ?? null;
+        record = null;
+        const sequence = ++reading;
+        dialog.querySelector('[data-dialog-title]').textContent = 'Request ' + Number(id);
+        dialog.querySelector('[data-summary]').hidden = true;
+        status(dialog.querySelector('[data-dialog-status]'), 'Loading the record…');
+        show(shown);
+        remember(id);
+        if (!dialog.open) dialog.showModal();
+        try {
+            const item = (await api.json(url.edit('/llm-request-log/' + Number(id)), {signal})).item;
+            if (sequence !== reading) return;
+            if (Number(item?.id) !== Number(id)) throw new Error('The returned record does not match this row.');
+            record = item;
+            const list = dialog.querySelector('[data-summary]');
+            list.replaceChildren(...summary(item));
+            list.hidden = false;
+            status(dialog.querySelector('[data-dialog-status]'), '');
+            show(shown);
+        } catch (error) {
+            if (error?.name === 'AbortError' || sequence !== reading) return;
+            status(dialog.querySelector('[data-dialog-status]'), error.message || 'The record could not be read.', 'error');
+        }
+    };
+    const close = () => {
+        reading++;
+        dialog.close();
+        remember(null);
+        (opener?.isConnected ? opener : root).focus?.();
+    };
+    dialog.querySelectorAll('[data-kind]').forEach(button => button.addEventListener('click', () => show(button.dataset.kind)));
+    dialog.querySelector('[data-close]').addEventListener('click', close);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+    dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+
+    const render = list => {
+        rows.replaceChildren(...list.items.map(item => h('tr', {}, h('td', {class: 'synth-mono', text: item.id}),
+            h('td', {class: 'control-nowrap', title: item.created_at, text: time(item.created_at)}),
+            h('td', {}, h('div', {text: item.driver}), h('div', {class: 'synth-mono synth-muted', text: item.model})),
+            h('td', {text: item.purpose || '—'}),
+            h('td', {}, pill(item.status)),
+            h('td', {class: 'synth-mono control-nowrap', text: tokens(item)}),
+            h('td', {class: 'control-nowrap', text: duration(item.duration_ms)}),
+            h('td', {class: 'control-error', text: item.error_message ?? ''}),
+            h('td', {}, validId(item.id) ? h('button', {type: 'button', class: 'btn-sm', 'data-open': item.id, 'aria-label': 'Details of request ' + item.id, text: 'Details'}) : ''))));
+        rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => open(button.dataset.open, button)));
+        region.hidden = list.items.length === 0;
+        const first = list.items.length ? state.offset + 1 : 0;
+        status(line, list.items.length === 0
+            ? (state.offset > 0 ? 'No records on this page.' : filtered ? 'No request logs match these filters.' : 'No language-model requests have been logged yet.')
+            : `Showing ${first}–${state.offset + list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}requests.`);
+        pager.hidden = list.total <= LIMITS[0] && state.offset === 0;
+        const previous = pager.querySelector('[data-previous]');
+        const next = pager.querySelector('[data-next]');
+        previous.hidden = state.offset === 0;
+        previous.href = pageUrl({offset: Math.max(0, state.offset - state.limit) || ''});
+        next.hidden = state.offset + list.items.length >= list.total;
+        next.href = pageUrl({offset: state.offset + state.limit});
+        pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
+    };
+
+    const load = async () => {
+        const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset), order: '-id'});
+        if (state.status) query.set('filter[status]', state.status);
+        if (state.purpose) query.set('filter[purpose]', state.purpose);
+        if (state.request) query.set('filter[correlation_id]', state.request);
+        if (state.q) query.set('q', state.q);
+        try {
+            const list = await api.json(url.edit('/llm-request-log?' + query), {signal});
+            if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Request logs could not be read.');
+            render(list);
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message || 'Request logs could not be read.', 'error');
+        }
+    };
+
+    loadPurposes();
+    root.querySelector('[data-clear-audit]').addEventListener('click', async () => {
+        if (!window.confirm('Delete every row of the request audit? Home\'s request counts start again from zero. The model requests listed here are kept.')) return;
+        try {
+            await api.json(url.root('/control/request-audit/clear'), {method: 'POST', purpose: api.EDIT, signal, body: {csrf_token: root.dataset.csrf || ''}});
+            status(line, 'The request audit was cleared.');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message || 'The request audit could not be cleared.', 'error');
+        }
+    });
+
+    load().then(() => { if (validId(params.get('record'))) open(params.get('record')); });
+    return () => { reading++; };
+});

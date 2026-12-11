@@ -1,0 +1,6 @@
+# Opt-in example: starts the SYNTH background services at boot (install as /etc/cron.d/synth-services).
+# Without it the services start on the first web request that needs them. An install with its own start wrapper
+# runs that wrapper's environment instead (see synth-start-wrapper.sh).
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+@reboot www-data cd /var/www/html/Synthserver && bash bin/synth-services.sh start > /dev/null

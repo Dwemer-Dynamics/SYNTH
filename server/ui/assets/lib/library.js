@@ -1,0 +1,281 @@
+/**
+ * SynthUi.library: the shared list of the library pages (NPC Biographies, Descriptions, World Knowledge), in the shape
+ * of chevo's library-source.js and library-list.js. Loaded only by layouts/library.twig, after the shell's lib files.
+ *
+ * Every row has a Source, named the same on each page: Stock (shipped with SYNTH, never changed here) or Custom (yours,
+ * typed here or uploaded on the classic page); a Custom row with a stock row of the same key carries "replaces stock".
+ * World Knowledge adds Removed: your articles taken out of use, kept so they can be recovered.
+ *
+ * SynthUi.library.mount(ctx, config) fills layouts/library.twig's toolbar, table, pager and edit dialog. config:
+ *   noun          plural noun of the count line ("biographies").
+ *   sources       source keys offered by the Source filter, besides All ('stock', 'custom', 'removed').
+ *   load({listAll}) resolves every row: {id, source, replaces, name, text, ...page data}. name drives the letter filter and
+ *                 the order; text is what Search matches (lower case is applied here).
+ *   columns       [{label, cell(row) -> Node|string, class}]; the Source and Actions columns are added here.
+ *   actions(row)  [{label, run(row), danger, title}] buttons of one row.
+ * It returns {reload, edit(title, fields, values), write(run, done), offerUndo(text, undo)}:
+ *   edit opens the dialog with fields [{name, label, kind: 'text'|'textarea', required, maxlength, readonly, help}] and
+ *   resolves the trimmed values, or null on Cancel. write runs one change, toasts `done`, reloads, and keeps the API's
+ *   own refusal text. offerUndo shows one Undo button under the toolbar until the next change.
+ * Every value from a row enters the page as text (SynthUi.h); nothing becomes markup.
+ * mount also wires the Batch card's CSV tools (R13c): Import CSV (multipart POST /api/v1/library/{kind}/import), Delete all
+ * of yours (typed words, checked again by the server) and, for World Knowledge, Sync stock catalog; each reloads the list.
+ */
+(() => {
+    'use strict';
+    const SynthUi = window.SynthUi = window.SynthUi || {};
+    const LABELS = {stock: 'Stock', custom: 'Custom', removed: 'Removed'};
+    const HINTS = {stock: 'Shipped with SYNTH; never changed here', custom: 'Yours: typed here or uploaded', removed: 'Yours, taken out of use; it can be recovered'};
+    const PAGE = 50;
+    const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+
+    const badge = (h, row) => h('span', {class: 'library-source'},
+        h('span', {class: 'synth-pill library-source-' + row.source, title: HINTS[row.source], text: LABELS[row.source] || row.source}),
+        row.replaces ? h('small', {class: 'synth-muted', text: 'replaces stock'}) : null);
+    const letterOf = name => {
+        const first = String(name || '').trim().charAt(0).toUpperCase();
+        return first >= 'A' && first <= 'Z' ? first : '#';
+    };
+
+    const mount = (ctx, config) => {
+        const {root, h, api, status, toast, signal} = ctx;
+        const q = selector => root.querySelector(selector);
+        const line = q('[data-library-status]');
+        const undoBox = q('[data-library-undo]');
+        const head = q('[data-library-head]');
+        const body = q('[data-library-rows]');
+        const pager = q('[data-library-pager]');
+        const lettersBox = q('[data-library-letters]');
+        const sourcesBox = q('[data-library-sources]');
+        const search = q('[data-library-search]');
+        const dialog = q('[data-library-dialog]');
+        const form = dialog.querySelector('form');
+        const params = new URLSearchParams(window.location.search);
+        const state = {
+            source: ['', ...config.sources].includes(params.get('source') ?? '') ? params.get('source') ?? '' : '',
+            letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
+            q: (params.get('q') ?? '').slice(0, 128),
+            page: /^[1-9][0-9]{0,5}$/.test(params.get('page') ?? '') ? Number(params.get('page')) : 1,
+        };
+        let rows = [];
+        let busy = false;
+        // Ends the open edit dialog with null (Cancel, the close button, Escape); set while a dialog is open.
+        let dismiss = null;
+        let loaded = false;
+        search.elements.q.value = state.q;
+        head.replaceChildren(h('tr', {}, config.columns.map(column => h('th', {scope: 'col', class: column.class, text: column.label})),
+            h('th', {scope: 'col', text: 'Source'}), h('th', {scope: 'col', text: 'Actions'})));
+
+        // The filters live in the address, so a reload or a shared link opens the same view.
+        const remember = () => {
+            const next = new URLSearchParams(window.location.search);
+            Object.entries(state).forEach(([key, value]) => {
+                if (value === '' || (key === 'page' && value === 1)) next.delete(key); else next.set(key, String(value));
+            });
+            window.history.replaceState(null, '', window.location.pathname + '?' + next.toString());
+        };
+        const set = changes => { Object.assign(state, changes); remember(); render(); };
+
+        const filterButton = (label, active, changes, title) => {
+            const button = h('button', {type: 'button', class: 'library-filter' + (active ? ' is-active' : ''), 'aria-pressed': active ? 'true' : 'false', title, text: label});
+            button.addEventListener('click', () => set({...changes, page: 1}));
+            return button;
+        };
+
+        const render = () => {
+            const counts = {};
+            rows.forEach(row => { counts[row.source] = (counts[row.source] || 0) + 1; });
+            sourcesBox.replaceChildren(...['', ...config.sources].map(source => filterButton(
+                (source ? LABELS[source] : 'All') + ' ' + (source ? counts[source] || 0 : rows.filter(row => row.source !== 'removed').length),
+                state.source === source, {source}, source ? HINTS[source] : 'Everything in use')));
+            lettersBox.replaceChildren(filterButton('All', state.letter === '', {letter: ''}),
+                ...LETTERS.map(letter => filterButton(letter, state.letter === letter, {letter})));
+
+            const needle = state.q.toLowerCase();
+            const shown = rows.filter(row => (state.source === '' ? row.source !== 'removed' : row.source === state.source)
+                && (state.letter === '' || letterOf(row.name) === state.letter)
+                && (needle === '' || row.text.toLowerCase().includes(needle)));
+            const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+            const page = Math.min(state.page, pages);
+            const slice = shown.slice((page - 1) * PAGE, page * PAGE);
+            body.replaceChildren(...slice.map(row => h('tr', {},
+                config.columns.map(column => h('td', {class: column.class}, column.cell(row))),
+                h('td', {}, badge(h, row)),
+                h('td', {class: 'library-actions'}, config.actions(row).map(action => {
+                    const button = h('button', {type: 'button', class: 'btn-sm' + (action.danger ? ' danger' : ''), title: action.title, text: action.label, disabled: action.disabled});
+                    button.addEventListener('click', () => action.run(row));
+                    return button;
+                })))));
+            if (!slice.length) {
+                body.replaceChildren(h('tr', {}, h('td', {colspan: config.columns.length + 2, class: 'synth-muted', text: loaded ? 'Nothing matches these filters.' : 'Loading…'})));
+            }
+            if (loaded) {
+                status(line, shown.length ? 'Showing ' + ((page - 1) * PAGE + 1) + '–' + Math.min(page * PAGE, shown.length) + ' of ' + shown.length + ' ' + config.noun + (pages > 1 ? ' · page ' + page + ' of ' + pages : '') : 'No ' + config.noun + ' match.');
+            }
+            pager.hidden = pages <= 1;
+            const pageButton = (label, target, current) => {
+                const button = h('button', {type: 'button', class: 'btn-sm' + (current ? ' is-active' : ''), text: label, disabled: target < 1 || target > pages || current, 'aria-current': current ? 'page' : null});
+                button.addEventListener('click', () => { set({page: target}); head.closest('table')?.scrollIntoView({block: 'start'}); });
+                return button;
+            };
+            const numbers = [];
+            for (let n = Math.max(1, page - 2); n <= Math.min(pages, page + 2); n++) numbers.push(pageButton(String(n), n, n === page));
+            pager.replaceChildren(pageButton('« Previous', page - 1, false), ...numbers, pageButton('Next »', page + 1, false));
+        };
+
+        const reload = async () => {
+            try {
+                rows = await config.load({listAll});
+                loaded = true;
+                render();
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(line, 'The list could not be loaded: ' + error.message, 'error');
+            }
+        };
+
+        // Every page of one edit API list, at the API's largest page size.
+        const listAll = async (path, query = '') => {
+            const items = [];
+            for (let offset = 0; ; offset += 500) {
+                const page = await api.json(ctx.url.edit(path) + '?limit=500&offset=' + offset + query, {signal});
+                items.push(...(page.items || []));
+                if (items.length >= page.total || !(page.items || []).length) return items;
+            }
+        };
+
+        const offerUndo = (text, undo) => {
+            const button = h('button', {type: 'button', class: 'btn-sm', text: 'Undo'});
+            button.addEventListener('click', () => { undoBox.hidden = true; write(undo, 'Restored.'); });
+            undoBox.replaceChildren(h('span', {text}), button);
+            undoBox.hidden = false;
+        };
+
+        // One change, then a fresh list. A refusal keeps the API's own fixed text.
+        const write = async (run, done) => {
+            if (busy) return false;
+            busy = true;
+            undoBox.hidden = true;
+            root.setAttribute('aria-busy', 'true');
+            let failure = '';
+            try {
+                const answer = await run();
+                toast(typeof done === 'function' ? done(answer) : done);
+            } catch (error) {
+                if (error?.name === 'AbortError') return false;
+                failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
+                toast(failure, {kind: 'error'});
+            } finally {
+                busy = false;
+                root.removeAttribute('aria-busy');
+            }
+            await reload();
+            if (failure) status(line, failure, 'error');
+            return failure === '';
+        };
+
+        // The edit dialog: one labelled control per field, filled from values; resolves the trimmed values or null.
+        const edit = (title, fields, values = {}) => new Promise(resolve => {
+            dialog.querySelector('[data-library-dialog-title]').textContent = title;
+            const box = dialog.querySelector('[data-library-fields]');
+            box.replaceChildren(...fields.map(field => {
+                const control = h(field.kind === 'textarea' ? 'textarea' : 'input', {
+                    name: field.name, maxlength: field.maxlength || null, required: Boolean(field.required), readonly: Boolean(field.readonly),
+                    rows: field.kind === 'textarea' ? (field.rows || 4) : null, type: field.kind === 'textarea' ? null : 'text',
+                    autocomplete: 'off', spellcheck: field.kind === 'textarea' ? 'true' : 'false',
+                    'aria-describedby': field.help ? 'library-help-' + field.name : null,
+                });
+                control.value = values[field.name] ?? '';
+                return h('label', {class: 'library-field' + (field.kind === 'textarea' ? ' is-wide' : '')},
+                    h('span', {text: field.label + (field.required ? ' *' : '')}), control,
+                    field.help ? h('small', {class: 'synth-muted', id: 'library-help-' + field.name, text: field.help}) : null);
+            }));
+            const finish = result => {
+                form.removeEventListener('submit', submit);
+                dismiss = null;
+                dialog.close();
+                resolve(result);
+            };
+            const submit = event => {
+                event.preventDefault();
+                if (event.submitter?.value !== 'save') { finish(null); return; }
+                if (!form.reportValidity()) return;
+                finish(Object.fromEntries(fields.map(field => [field.name, String(form.elements[field.name].value).trim()])));
+            };
+            // Not the dialog's close event: it fires after close(), so it would end a dialog reopened in the meantime.
+            dismiss = () => finish(null);
+            form.addEventListener('submit', submit);
+            dialog.showModal();
+            box.querySelector('input:not([readonly]), textarea')?.focus();
+        });
+        dialog.querySelector('[data-library-close]').addEventListener('click', () => dismiss?.());
+        dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss?.(); });
+
+        search.addEventListener('submit', event => {
+            event.preventDefault();
+            set({q: search.elements.q.value.trim().slice(0, 128), page: 1});
+        });
+        // ---- The Batch card's CSV tools (R13c). Writes carry the session token (data-csrf) and the edit API header. ----
+        const files = root.querySelector('[data-library-files]');
+        if (files) {
+            const kind = files.dataset.kind;
+            const filesLine = root.querySelector('[data-library-files-status]');
+            const post = (action, body) => ctx.api.json(ctx.url.root('/library/' + kind + '/' + action),
+                {method: 'POST', purpose: ctx.api.EDIT, body: {...body, csrf_token: root.dataset.csrf || ''}, signal: ctx.signal});
+            const run = async (button, work) => {
+                button.disabled = true;
+                try {
+                    await work();
+                    await reload();
+                } catch (error) {
+                    if (error?.name !== 'AbortError') ctx.status(filesLine, error.message || 'The change failed.', 'error');
+                } finally {
+                    button.disabled = false;
+                }
+            };
+            const importForm = files.querySelector('[data-library-import]');
+            importForm.addEventListener('submit', event => {
+                event.preventDefault();
+                const file = importForm.elements.file.files[0];
+                if (!file) return;
+                run(importForm.querySelector('button'), async () => {
+                    const form = new FormData();
+                    form.append('csrf_token', root.dataset.csrf || '');
+                    form.append('file', file, file.name);
+                    ctx.status(filesLine, 'Importing…');
+                    const response = await fetch(ctx.url.root('/library/' + kind + '/import'), {method: 'POST', body: form, cache: 'no-store',
+                        credentials: 'same-origin', signal: ctx.signal, headers: {Accept: 'application/json', 'X-Synth-Request': ctx.api.EDIT}});
+                    const answer = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(typeof answer.error === 'string' ? answer.error : 'The server answered HTTP ' + response.status + '.');
+                    const skipped = answer.skipped ? `, ${answer.skipped} skipped` : '';
+                    ctx.status(filesLine, `Imported ${answer.imported}${skipped} (${answer.encoding}).` + (answer.errors.length ? ' ' + answer.errors.join(' ') : ''),
+                        answer.errors.length ? 'error' : '');
+                    importForm.reset();
+                });
+            });
+            const deleteAll = files.querySelector('[data-library-delete-all]');
+            deleteAll.addEventListener('click', () => {
+                const words = files.dataset.deleteWords;
+                const typed = window.prompt(`This deletes every entry of yours in this library and cannot be undone. Stock entries stay.
+
+Type ${words} to continue.`);
+                if (typed === null) return;
+                if (typed.trim() !== words) { ctx.toast('Nothing was deleted: the words did not match.', {kind: 'error'}); return; }
+                run(deleteAll, async () => { await post('delete-all', {confirm: words}); ctx.status(filesLine, ''); ctx.toast('All of your entries were deleted.'); });
+            });
+            files.querySelector('[data-library-sync]')?.addEventListener('click', event => {
+                if (!window.confirm('Reinstall the stock catalog shipped with SYNTH? Your own articles stay.')) return;
+                run(event.currentTarget, async () => {
+                    const answer = await post('catalog-sync', {});
+                    ctx.status(filesLine, `Stock catalog synced: ${answer.catalog_id}/${answer.catalog_version} (${answer.articles} articles).`);
+                });
+            });
+        }
+
+        const unguard = ctx.guard(() => busy || dialog.open);
+        render();
+        reload();
+        return {reload, edit, write, offerUndo, listAll, dispose: unguard};
+    };
+
+    SynthUi.library = Object.freeze({LABELS, HINTS, mount});
+})();

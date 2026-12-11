@@ -1,0 +1,76 @@
+# Structure of Version20261210140000 (private readable notes). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_note_read|client_version|text|text|NO||
+column|public|core_note_read|context_sequence|bigint|int8|NO||
+column|public|core_note_read|generation|bigint|int8|NO||
+column|public|core_note_read|history_event_id|bigint|int8|NO||
+column|public|core_note_read|playthrough_id|text|text|NO||
+column|public|core_note_read|reader_identity_id|bigint|int8|NO||
+column|public|core_note_read|request_id|text|text|NO||
+column|public|core_note_read|revision_id|bigint|int8|NO||
+column|public|core_note_read|runtime_variant|text|text|NO||
+column|public|core_note_read|runtime_version|text|text|NO||
+column|public|core_note_read|session_id|text|text|NO||
+column|public|core_note_read|title|text|text|YES||
+column|public|core_note_revision|body_sha256|text|text|NO||
+column|public|core_note_revision|body|text|text|NO||
+column|public|core_note_revision|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_note_revision|id|bigint|int8|NO|nextval('core_note_revision_id_seq'::regclass)|
+column|public|core_note_revision|note_key|text|text|NO||
+column|public|core_note_share|client_version|text|text|NO||
+column|public|core_note_share|context_sequence|bigint|int8|NO||
+column|public|core_note_share|generation|bigint|int8|NO||
+column|public|core_note_share|history_event_id|bigint|int8|NO||
+column|public|core_note_share|mode|text|text|NO||
+column|public|core_note_share|playthrough_id|text|text|NO||
+column|public|core_note_share|read_history_event_id|bigint|int8|NO||
+column|public|core_note_share|readable_id|bigint|int8|NO||
+column|public|core_note_share|recipient_identity_id|bigint|int8|NO||
+column|public|core_note_share|request_id|text|text|NO||
+column|public|core_note_share|revision_id|bigint|int8|NO||
+column|public|core_note_share|runtime_variant|text|text|NO||
+column|public|core_note_share|runtime_version|text|text|NO||
+column|public|core_note_share|session_id|text|text|NO||
+column|public|core_note_share|sharer_identity_id|bigint|int8|NO||
+constraint|public|core_note_read|core_note_read_context_check|c|t|CHECK ((context_sequence > 0))
+constraint|public|core_note_read|core_note_read_context_fkey|f|t|FOREIGN KEY (session_id, generation, context_sequence) REFERENCES core_runtime_context(session_id, generation, snapshot_sequence)
+constraint|public|core_note_read|core_note_read_generation_check|c|t|CHECK ((generation > 0))
+constraint|public|core_note_read|core_note_read_history_fkey|f|t|FOREIGN KEY (history_event_id) REFERENCES core_history_event(id)
+constraint|public|core_note_read|core_note_read_pkey|p|t|PRIMARY KEY (history_event_id)
+constraint|public|core_note_read|core_note_read_reader_fkey|f|t|FOREIGN KEY (reader_identity_id) REFERENCES core_actor_identity(id)
+constraint|public|core_note_read|core_note_read_request_fkey|f|t|FOREIGN KEY (session_id, request_id) REFERENCES core_request_execution(session_id, request_id)
+constraint|public|core_note_read|core_note_read_request_key|u|t|UNIQUE (session_id, request_id)
+constraint|public|core_note_read|core_note_read_revision_fkey|f|t|FOREIGN KEY (revision_id) REFERENCES core_note_revision(id)
+constraint|public|core_note_read|core_note_read_title_check|c|t|CHECK (((title IS NULL) OR ((octet_length(title) >= 1) AND (octet_length(title) <= 255))))
+constraint|public|core_note_read|core_note_read_variant_check|c|t|CHECK ((runtime_variant = 'flat'::text))
+constraint|public|core_note_revision|core_note_revision_body_check|c|t|CHECK (((octet_length(body) >= 1) AND (octet_length(body) <= 16384)))
+constraint|public|core_note_revision|core_note_revision_key_body_key|u|t|UNIQUE (note_key, body_sha256)
+constraint|public|core_note_revision|core_note_revision_key_check|c|t|CHECK (((note_key ~ '^[^/\:[:cntrl:]]+\.(esm|esp|esl):[0-9A-F]{8}$'::text) AND (char_length(note_key) <= 273)))
+constraint|public|core_note_revision|core_note_revision_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_note_revision|core_note_revision_sha_check|c|t|CHECK ((body_sha256 ~ '^[0-9a-f]{64}$'::text))
+constraint|public|core_note_share|core_note_share_context_check|c|t|CHECK ((context_sequence > 0))
+constraint|public|core_note_share|core_note_share_context_fkey|f|t|FOREIGN KEY (session_id, generation, context_sequence) REFERENCES core_runtime_context(session_id, generation, snapshot_sequence)
+constraint|public|core_note_share|core_note_share_generation_check|c|t|CHECK ((generation > 0))
+constraint|public|core_note_share|core_note_share_history_fkey|f|t|FOREIGN KEY (history_event_id) REFERENCES core_history_event(id)
+constraint|public|core_note_share|core_note_share_mode_check|c|t|CHECK ((mode = ANY (ARRAY['STANDARD'::text, 'WHISPER'::text, 'CLOSE'::text])))
+constraint|public|core_note_share|core_note_share_order_check|c|t|CHECK ((read_history_event_id < history_event_id))
+constraint|public|core_note_share|core_note_share_pkey|p|t|PRIMARY KEY (history_event_id)
+constraint|public|core_note_share|core_note_share_read_fkey|f|t|FOREIGN KEY (read_history_event_id) REFERENCES core_note_read(history_event_id)
+constraint|public|core_note_share|core_note_share_readable_fkey|f|t|FOREIGN KEY (readable_id) REFERENCES core_readable(id)
+constraint|public|core_note_share|core_note_share_recipient_check|c|t|CHECK ((recipient_identity_id <> sharer_identity_id))
+constraint|public|core_note_share|core_note_share_recipient_fkey|f|t|FOREIGN KEY (recipient_identity_id) REFERENCES core_actor_identity(id)
+constraint|public|core_note_share|core_note_share_request_fkey|f|t|FOREIGN KEY (session_id, request_id) REFERENCES core_request_execution(session_id, request_id)
+constraint|public|core_note_share|core_note_share_request_key|u|t|UNIQUE (session_id, request_id)
+constraint|public|core_note_share|core_note_share_revision_fkey|f|t|FOREIGN KEY (revision_id) REFERENCES core_note_revision(id)
+constraint|public|core_note_share|core_note_share_sharer_fkey|f|t|FOREIGN KEY (sharer_identity_id) REFERENCES core_actor_identity(id)
+constraint|public|core_note_share|core_note_share_variant_check|c|t|CHECK ((runtime_variant = 'flat'::text))
+index|public|core_note_read|core_note_read_pkey|CREATE UNIQUE INDEX core_note_read_pkey ON public.core_note_read USING btree (history_event_id)
+index|public|core_note_read|core_note_read_reader_history|CREATE INDEX core_note_read_reader_history ON public.core_note_read USING btree (reader_identity_id, session_id, generation, history_event_id DESC)
+index|public|core_note_read|core_note_read_request_key|CREATE UNIQUE INDEX core_note_read_request_key ON public.core_note_read USING btree (session_id, request_id)
+index|public|core_note_revision|core_note_revision_key_body_key|CREATE UNIQUE INDEX core_note_revision_key_body_key ON public.core_note_revision USING btree (note_key, body_sha256)
+index|public|core_note_revision|core_note_revision_pkey|CREATE UNIQUE INDEX core_note_revision_pkey ON public.core_note_revision USING btree (id)
+index|public|core_note_share|core_note_share_pkey|CREATE UNIQUE INDEX core_note_share_pkey ON public.core_note_share USING btree (history_event_id)
+index|public|core_note_share|core_note_share_recipient_history|CREATE INDEX core_note_share_recipient_history ON public.core_note_share USING btree (recipient_identity_id, session_id, generation, history_event_id DESC)
+index|public|core_note_share|core_note_share_request_key|CREATE UNIQUE INDEX core_note_share_request_key ON public.core_note_share USING btree (session_id, request_id)
+table|public|core_note_read|BASE TABLE
+table|public|core_note_revision|BASE TABLE
+table|public|core_note_share|BASE TABLE

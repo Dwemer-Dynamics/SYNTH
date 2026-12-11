@@ -1,0 +1,68 @@
+/vendor/
+# Left behind by the retired unittests/ suite in older checkouts.
+/unittests/vendor/
+
+# Runtime logs
+/log.txt
+/log/*
+!/log/.gitkeep
+
+# Generated TTS cache
+/soundcache/*
+!/soundcache/.gitkeep
+
+# Local config
+conf/character_map.json
+conf/conf.php
+conf/conf_*.php
+!conf/conf_loader.php
+!conf/conf_schema.json
+
+# Generated model and voice data
+data/CurrentModel_*.json
+/data/.manager.state.json
+/data/pipeline_status.json
+/data/voice_sync_status.json
+/data/voices/*
+
+# Locally supplied assets without verified redistribution or consent records.
+/debug/data/test.wav
+/ui/css/font/Gothic821CondensedRegular.otf
+/ui/css/font/MonofontoRg.otf
+/ui/images/npc/vaultboy.png
+/ui/images/npc/vaultgirl.png
+/ui/images/npc/roboicon.webp
+/ui/images/worldknowledge_infinium.png
+/ui/images/navbarback.png
+/ui/images/serverlogo.png
+/ui/images/serverlogodev.png
+
+# Local developer tooling
+/out/
+/.vscode/
+/.idea/
+*.code-workspace
+
+# Local env / temp files
+/.env
+/.env.*
+!/.env.example
+/.phpunit.result.cache
+/tmp/
+/data/tmp/
+/uploads/
+*.tmp
+*.bak
+*.orig
+*.swp
+*.swo
+*.log
+*/Zone.Identifier
+
+# Local extension state (enabled list, settings) and per-extension data
+/conf/extensions.json
+/conf/extensions.json.lock
+/data/extensions/*
+
+# Local connection file (config/config.inc.tmpl.php is the tracked template)
+/config/config.inc.php

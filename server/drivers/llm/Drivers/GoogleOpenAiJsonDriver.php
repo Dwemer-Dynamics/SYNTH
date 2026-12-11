@@ -1,0 +1,739 @@
+<?php
+
+namespace Synth\Drivers\Llm\Drivers;
+
+use Logger;
+
+// Stateful provider for connector rows whose driver is "google_openaijson"; LlmWrapper::legacyConnector() loads it by that name.
+// Its open/process/close/fast_request API is what the rest of the server calls.
+require_once dirname(__DIR__, 3) . '/drivers/llm/Native/provider_stream.php';
+
+$enginePath = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR;
+require_once($enginePath . "managers/ServerStatus/Native/tokenizer_helper_functions.php");
+
+
+class GoogleOpenAiJsonDriver
+{
+    public $primary_handler;
+    public $name;
+
+    protected $_functionName;
+    protected $_parameterBuff;
+    protected $_commandBuffer;
+    protected $_numOutputTokens;
+    protected $_dataSent;
+    protected $_fid;
+    protected $_buffer;
+    protected $_stopProc;
+    protected $_is_groq_com;
+    protected $_is_nanogpt_com;
+    protected $_is_x_ai;
+    protected $_is_mistral_ai;
+    protected $_is_cohere_ai;
+    protected $_is_streaming;
+    protected $_is_reasoning;
+    protected $_is_grok;
+    protected $_is_openai;
+    protected $_model;
+    protected $_url;
+    protected $_remove_cot;
+    protected $_cot_tag_base;
+    protected $_output_buffer; 
+    protected $_timeout;
+    public $_extractedbuffer;
+
+    public function __construct()
+    {
+        $this->name="google_openaijson";
+        $this->_commandBuffer=[];
+        $this->_stopProc=false;
+        $this->_extractedbuffer="";
+        require_once(dirname(__DIR__) . "/Native/jpd.php");
+    }
+
+
+     protected function init_connector($customParms) {
+        $this->_url = (isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["url"])) ? \Synth\Bootstrap::config("CONNECTOR")[$this->name]["url"] : "";
+        $this->_model =  (isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["model"])) ? \Synth\Bootstrap::config("CONNECTOR")[$this->name]["model"] : 'gemini-1.5-flash';
+
+    }
+
+    public function open($contextData, $customParms)
+    {
+        $url = \Synth\Bootstrap::config("CONNECTOR")[$this->name]["url"];
+
+        $MAX_TOKENS=((isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["max_tokens"]) ? \Synth\Bootstrap::config("CONNECTOR")[$this->name]["max_tokens"] : 48)+0);
+
+
+
+        /***
+            In the realm of perfection, the demand to tailor context for every language model would be nonexistent.
+
+                                                                                                Tyler, 2023/11/09
+        ****/
+        
+        if (isset(\Synth\Bootstrap::config('FEATURES')["MEMORY_EMBEDDING"]["ENABLED"]) && \Synth\Bootstrap::config("FEATURES")["MEMORY_EMBEDDING"]["ENABLED"] && \Synth\Bootstrap::has('MEMORY_STATEMENT') ) {
+            foreach ($contextData as $n=>$contextline)  {
+                if (is_array($contextline)) {
+                    if (strpos($contextline["content"],"#MEMORY")===0) {
+                        $contextData[$n]["content"]=str_replace("#MEMORY","##\nMEMORY\n",$contextline["content"]."\n##\n");
+                    } else if (strpos($contextline["content"],\Synth\Bootstrap::config("MEMORY_STATEMENT"))!==false) {
+                        $contextData[$n]["content"]=str_replace(\Synth\Bootstrap::config("MEMORY_STATEMENT"),"(USE MEMORY reference)",$contextline["content"]);
+                    }
+                }
+            }
+        }
+
+        require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR."functions".DIRECTORY_SEPARATOR."json_response.php");
+
+        if (function_exists('synthEnsureNarratorJsonResponseState')) {
+            synthEnsureNarratorJsonResponseState('GOOGLE_OPENAIJSON');
+        }
+        
+        if (\Synth\Bootstrap::has('PATCH_PROMPT_ENFORCE_ACTIONS') && \Synth\Bootstrap::config("PATCH_PROMPT_ENFORCE_ACTIONS")) {
+            $prefix=((string)\Synth\Bootstrap::config('COMMAND_PROMPT_ENFORCE_ACTIONS'));
+        } else {
+            $prefix="";
+            //$prefix="{\Synth\Bootstrap::config("COMMAND_PROMPT_ENFORCE_ACTIONS")}";
+        }
+        
+        if (strpos(\Synth\Bootstrap::config("SYNTH_PERS"),"#SpeechStyle")!==false) {
+            $speechReinforcement="Use #SpeechStyle.";
+        } else
+            $speechReinforcement="";
+
+        $contextData[]=[
+            'role' => 'user',
+            'content' => "{$prefix}. $speechReinforcement Use this JSON object to give your answer: ".json_encode(\Synth\Bootstrap::config("responseTemplate"))
+        ];
+
+        if (\Synth\Bootstrap::has('FUNCTIONS_ARE_ENABLED') && \Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
+            $contextData[0]["content"].=\Synth\Bootstrap::config("COMMAND_PROMPT");
+        }
+
+        $pb=[];
+        $pb["user"]="";
+        
+        $contextDataOrig=array_values(synth_provider_dialogue_context($contextData));
+        $lastrole="";
+        $assistantRoleBuffer="";
+        foreach ($contextDataOrig as $n=>$element) {
+            
+            if (!is_array($element)) {
+                Logger::debug("$n=>$element was not an array");
+                continue;
+
+            }
+            if ($n>=(sizeof($contextDataOrig)-1) && $element["role"]!="tool") {
+                // Last element
+                $pb["user"].=$element["content"];
+                $contextDataCopy[]=$element;
+                
+            } else {
+
+                if ($lastrole=="assistant" && $lastrole!=$element["role"] && $element["role"]!="tool" && !empty($assistantRoleBuffer)) {
+                    $contextDataCopy[]=[
+                        "role"=>"assistant",
+                        "content"=>synth_provider_dialogue_history(strval(\Synth\Bootstrap::config("SYNTH_NAME")), strval($lastTargetBuffer), $assistantRoleBuffer)
+                        
+                    ];
+                    $lastTargetBuffer="";
+                    $assistantRoleBuffer="";
+                    $lastrole=$element["role"];
+                }
+
+                if ($element["role"]=="system") {
+                    
+                    $pb["system"]=$element["content"]."\nThis is the script history for this story\n#CONTEXT_HISTORY\n";
+                    $contextDataCopy[]=$element;
+                    
+                } else if ($element["role"]=="user") {
+                    if (empty($element["content"])) {
+                        Logger::debug("Empty element[content]".__FILE__." ".__LINE__);
+                        //unset($contextData[$n]);
+                    } else
+                        $contextDataCopy[]=$element;
+                    
+                    $pb["system"].=trim($element["content"])."\n";
+                    
+                } else if ($element["role"]=="assistant") {
+                    $assistantAppearedInhistory=true;
+                    if (isset($element["tool_calls"])) {
+                        $pb["system"].=(\Synth\Bootstrap::config('SYNTH_NAME') . " issued ACTION {$element["tool_calls"][0]["function"]["name"]}");
+                        $lastAction=(\Synth\Bootstrap::config('SYNTH_NAME') . " issued ACTION {$element["tool_calls"][0]["function"]["name"]} {$element["tool_calls"][0]["function"]["arguments"]}");
+                        $lastActionName=$element["tool_calls"][0]["function"]["name"];
+                        $localFuncCodeName=getFunctionCodeName($element["tool_calls"][0]["function"]["name"]);
+                        $localArguments=json_decode($element["tool_calls"][0]["function"]["arguments"],true);
+                        if (!is_array($localArguments)) {
+                            $localArguments = [];
+                        }
+                        $actionTargetValue = synthExtractActionArgumentTargetValue($localArguments);
+                        $actionDialogueTarget = extractDialogueTarget($element["content"] ?? '') ?? [];
+                        $lastAction=synthFormatReturnMessageTemplate($localFuncCodeName, $localArguments);
+                        
+                        $contextDataCopy[]=[
+                                "role"=>"assistant",
+                                "content"=>synth_provider_action_history(strval(\Synth\Bootstrap::config("SYNTH_NAME")), strval($actionDialogueTarget["target"] ?? ""), strval($lastActionName), strval($actionTargetValue))
+                            ];
+                            
+                        $gameRequestCopy=\Synth\Bootstrap::gameRequest();    
+                        $gameRequestCopy[3]=synth_provider_action_history(strval(\Synth\Bootstrap::config("SYNTH_NAME")), strval($actionDialogueTarget["target"] ?? ""), strval($lastActionName), strval($actionTargetValue));
+                        $gameRequestCopy[0]="logaction";
+                        logEvent($gameRequestCopy);   
+                        
+                        unset($contextData[$n]);
+                    } else {
+                        if (!empty($element["_synth_compact_history"])) {
+                            $content = trim((string)$element["content"]);
+                            $contextDataCopy[] = ["role" => "assistant", "content" => $content];
+                            $pb["system"] .= $content . "\n";
+                            $lastrole = "assistant";
+                            continue;
+                        }
+
+                        $alreadyJs=json_decode($element["content"],true);
+                        if (is_array($alreadyJs)) {
+                            $contextDataCopy[]=[
+                                    "role"=>"assistant",
+                                    "content"=>json_encode($alreadyJs)
+                                ];
+                            
+                        } else {
+                            //error_log("#### ".$element["content"]);
+                            $pb["system"].=$element["content"]."\n";
+                            $dialogueTarget=extractDialogueTarget($element["content"]);
+                            // Trying to provide examples
+                            if (true) {
+                                $assistantRoleBuffer.=$dialogueTarget["cleanedString"];                                
+                                $lastTargetBuffer=$dialogueTarget["target"];
+                                unset($contextData[$n]);
+                            } else {
+                                
+                                $contextData[$n]=[
+                                        "role"=>"assistant",
+                                        "content"=>("{\"character\": \"" . \Synth\Bootstrap::config('SYNTH_NAME') . "\", \"listener\": \"{$dialogueTarget["target"]}\", \"mood\": \"\", \"action\": \"Talk\",\"target\": \"\", \"message\":\"").trim($dialogueTarget["cleanedString"])."\"}"
+                                        
+                                    ];
+                            }
+                        }
+                    }
+                    
+                } else if ($element["role"]=="tool") {
+                    
+                        if (!empty($element["content"]) || isset($element['_synth_action_status'])) {
+                            $pb["system"].=$element["content"]."\n";
+                            
+                           
+                             \Synth\Bootstrap::set('PATCH_STORE_FUNC_RES_ACTION', $localFuncCodeName);
+                             if (!isset($element['_synth_action_status']) && strpos($element["content"],"Error")===0) {
+                                \Synth\Bootstrap::set('PATCH_STORE_FUNC_RES', (\Synth\Bootstrap::config('SYNTH_NAME') . " issued ACTION, but {$element["content"]}"));
+                                $contextDataCopy[]=[
+                                    "role"=>"user",
+                                    "content"=>synthBuildNarratorContextLine(("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " used action $lastActionName). " . \Synth\Bootstrap::config('PATCH_STORE_FUNC_RES')))
+                                    
+                                ];
+                            } else {
+                                
+                                \Synth\Bootstrap::set('PATCH_STORE_FUNC_RES', synth_provider_tool_result($lastAction, strval($element["content"]), $element['_synth_action_status'] ?? null));
+                                $contextDataCopy[]=[
+                                    "role"=>"user",
+                                    "content"=>synthBuildNarratorContextLine(("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " used action $lastActionName). " . \Synth\Bootstrap::config('PATCH_STORE_FUNC_RES'))),
+                                    
+                                ];
+                            }
+                        } else {
+                            ;
+                            //unset($contextData[$n]);
+                        }
+                            
+                }
+                
+            }
+
+            
+
+            // 
+            $lastrole=$element["role"];
+        }
+        
+        $contextData=$contextDataCopy;
+
+        
+        $contextData2=[];
+        $contextData2[]= ["role"=>"system","content"=>$pb["system"]];
+        $contextData2[]= ["role"=>"user","content"=>$pb["user"]];
+        
+        
+        // Compacting */
+        $contextDataCopy=[];
+        foreach ($contextData as $n=>$element) 
+            $contextDataCopy[]=$element;
+        $contextData=$contextDataCopy;
+        
+
+        // Forcing JSON output
+        
+        
+        
+        $data = array(
+            'model' => (isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["model"])) ? \Synth\Bootstrap::config("CONNECTOR")[$this->name]["model"] : 'gemini-1.5-flash',
+            'messages' =>
+                $contextData
+            ,
+            'stream' => true,
+            'max_completion_tokens'=>$MAX_TOKENS,
+            'temperature' => (\Synth\Bootstrap::config("CONNECTOR")[$this->name]["temperature"]) ?: 1,
+            'top_p' => (\Synth\Bootstrap::config("CONNECTOR")[$this->name]["top_p"]) ?: 0.95,
+            'response_format'=>["type"=>"json_object"]
+
+        );
+
+        
+        if (isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["json_schema"]) && \Synth\Bootstrap::config("CONNECTOR")[$this->name]["json_schema"]) {
+            $data["response_format"]=\Synth\Bootstrap::config("structuredOutputTemplate");
+        }  
+
+        if (isset($customParms["MAX_TOKENS"])) {
+            if ($customParms["MAX_TOKENS"]==0) {
+                unset($data["max_completion_tokens"]);
+            } elseif (isset($customParms["MAX_TOKENS"])) {
+                $data["max_completion_tokens"]=$customParms["MAX_TOKENS"]+0;
+            }
+        }
+
+        if (\Synth\Bootstrap::has('FORCE_MAX_TOKENS')) {
+            if (\Synth\Bootstrap::config("FORCE_MAX_TOKENS")==0) {
+                unset($data["max_completion_tokens"]);
+            } else
+                $data["max_completion_tokens"]=\Synth\Bootstrap::config("FORCE_MAX_TOKENS")+0;
+            
+        }
+
+       
+
+
+        \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
+
+        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+
+        $headers = array(
+            'Content-Type: application/json',
+            ("Authorization: Bearer " . \Synth\Bootstrap::config('CONNECTOR')[$this->name]["API_KEY"])
+        );
+
+        $options = array(
+            'http' => array(
+                'method' => 'POST',
+                'header' => implode("\r\n", $headers),
+                'content' => json_encode($data),
+                'timeout' => (\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?: 30,
+                "ignore_errors" => true
+            )
+        );
+
+        $context = stream_context_create($options);
+        
+        $this->primary_handler = synth_provider_open($url, $context);
+        if (!$this->primary_handler) {
+            $error=error_get_last();
+            Logger::error(print_r($error,true));
+
+            if (\Synth\Bootstrap::db()) {
+                (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
+                    array(
+                        'request' => json_encode($data),
+                        'result' => $error["message"]
+                    ));
+            }
+            return null;
+        } else {
+            // Get HTTP response code
+            $response_info = synth_provider_metadata($this->primary_handler);
+            $status_line = $response_info['wrapper_data'][0];
+            preg_match('/\d{3}/', $status_line, $matches); // get three digits (200, 300, 404, etc)
+            $status_code = isset($matches[0]) ? intval($matches[0]) : null;
+
+            if ($status_code >= 300) {
+                $response = synth_provider_contents($this->primary_handler);
+                $error_message = "Request to google_openaijson connector failed: {$status_line}.\nResponse body: {$response}";
+                trigger_error($error_message, E_USER_WARNING);
+
+                if (\Synth\Bootstrap::db()) {
+                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
+                        array(
+                            'request' => json_encode($data),
+                            'result' => $error_message
+                        ));
+                }
+
+                $this->close();
+                $this->primary_handler=false;
+                return null;
+            } else  {
+                if (\Synth\Bootstrap::db()) {
+                    (new \Synth\Core\DbManager\Dao\ProviderAuditDao(\Synth\Bootstrap::db()))->record(
+                    array(
+                        'request' => json_encode($data),
+                        'result' => "Ok"
+                    ));
+                }
+            }
+        }
+
+
+        $this->_dataSent=json_encode($data);    // Will use this data in tokenizer.
+
+        
+        return true;
+
+
+    }
+
+
+    public function process()
+    {
+        $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
+
+        static $numOutputTokens=0;
+
+        if (!$this->primary_handler) {
+            $line = "";
+        } else {
+            $line = synth_provider_line($this->primary_handler);
+        }
+        $buffer="";
+        $totalBuffer="";
+        $finalData="";
+        $mangledBuffer="";
+        
+        file_put_contents(dirname(__DIR__, 3) . "/log/debugStream.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::streamChunk((string)$line), FILE_APPEND);
+
+        $data=json_decode(substr($line, 6), true);
+        if (isset($data["choices"][0]["delta"]["content"])) {
+            if (strlen(($data["choices"][0]["delta"]["content"]))>0) {
+                $buffer.=$data["choices"][0]["delta"]["content"];
+                $this->_buffer.=$data["choices"][0]["delta"]["content"];
+                \Synth\Bootstrap::set('SYNTH_LLM_RAW_TEXT', $this->_buffer);
+                $this->_numOutputTokens += 1;
+
+            }
+            $totalBuffer.=$data["choices"][0]["delta"]["content"];
+
+        }
+        
+        $buffer="";
+        if (!empty($this->_buffer))
+            $finalData=__jpd_decode_lazy($this->_buffer, true);
+            if (is_array($finalData)) {
+                
+                
+                if (isset($finalData[0])&& is_array($finalData[0]))
+                    $finalData=$finalData[0];
+                
+                
+                if (is_array($finalData)&&isset($finalData["message"])) {   // The infamous array response
+                        if (is_array($finalData["message"]))
+                            $finalData["message"]=implode(",",$finalData["message"]);
+                }
+
+                if (isset($finalData["message"])) {
+                    if (is_array($finalData)&&isset($finalData["message"])) {
+                        $mangledBuffer = str_replace($this->_extractedbuffer, "", $finalData["message"]);
+                        $this->_extractedbuffer=$finalData["message"];
+                        if (isset($finalData["listener"])) {
+                            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
+                        }
+                        
+                        if (isset($finalData["lang"])) {
+                            // Sanitize language code - remove extra chars from LLM parsing artifacts
+                            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
+                        }
+                        
+                        if (isset($finalData["mood"])) {
+                            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
+                            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
+                            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
+                        }
+                        
+                        // Store the entire response for TTS systems that need additional data like emotions
+                        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
+                        
+                    }
+                }
+                
+            } else
+                $buffer="";
+        
+        return $mangledBuffer;
+    }
+
+    // Method to close the data processing operation
+    public function close()
+    {
+        if ($this->primary_handler) {
+            synth_provider_close($this->primary_handler);
+        }
+        
+        // Write the buffer to the log file without timestamp separators
+        file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm.log","{$this->_buffer}\n\n".date(DATE_ATOM)." END\n==\n", FILE_APPEND);
+        return $this->_buffer;
+    }
+
+    // Method to close the data processing operation
+    public function processActions()
+    {
+        $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
+
+        if ($this->_functionName) {
+            require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . "managers/ActionsManager/Native/synth_command_payload.php");
+            $parameterArr = json_decode($this->_parameterBuff, true);
+            if (is_array($parameterArr)) {
+                $parameter = $parameterArr;
+                $functionCodeName = getFunctionCodeName($this->_functionName);
+                $parameter = buildFunctionExecutionParameter($functionCodeName, $parameter);
+                $commandStr = synthEncodeActionLine(\Synth\Bootstrap::config("SYNTH_NAME"), $functionCodeName, $parameterArr, $parameter) . "\n";
+
+                if (!isset($alreadysent[md5($commandStr)])) {
+                    $this->_commandBuffer[] = $commandStr;
+
+                }
+
+                $alreadysent[md5($commandStr)] = $commandStr;
+                if (ob_get_level()) @ob_flush();
+            } else 
+                return null;
+        } else {
+            \Synth\Bootstrap::setAt('DEBUG_DATA', "RAW", $this->_buffer);
+            $parsedResponse=__jpd_decode_lazy($this->_buffer);   // USE JPD_LAZY?
+            if (is_array($parsedResponse)) {
+                if (!empty($parsedResponse["action"])) {
+                    $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
+                    queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "google_openaijson");
+                }
+                
+                if (ob_get_level()) @ob_flush();
+            } else {
+                Logger::info("No actions");
+                return null;
+            }
+        }
+
+        return $this->_commandBuffer;
+    }
+
+    public function fast_request($contextData, $customParms)
+    {
+        
+        $this->init_connector($customParms);
+
+        require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR."functions".DIRECTORY_SEPARATOR."json_response.php");
+        if (function_exists('synthEnsureNarratorJsonResponseState')) {
+            synthEnsureNarratorJsonResponseState('GOOGLE_OPENAIJSON_FAST');
+        }
+        
+
+        $MAX_TOKENS=((isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["max_tokens"]) ? \Synth\Bootstrap::config("CONNECTOR")[$this->name]["max_tokens"] : 48)+0);
+
+        if ($this->_is_groq_com) { // --- exception made for groq.com
+
+            if ($temperature < 0.000001) $temperature = 0.000001; // groq.com want this > 1e-8, never 0.0
+
+            if ($this->_is_reasoning) { 
+            /*  a reasoning model need "reasoning_format" parameter: 
+                parsed  - Separates reasoning into a dedicated field while keeping the response concise.
+                raw     - Includes reasoning within <think> tags in the content.
+                hidden  - Returns only the final answer for maximum efficiency. ! <think> tag is generated and only hidden, tokens are counted ! */
+                $data['reasoning_format'] = "hidden";  
+            }
+            //error_log(" dbg resoning: " . var_export($this->_is_reasoning, true) . " - " . var_export($data, true));
+        
+        } else { // --- normal flow (not groq)
+        
+            if ($this->_is_x_ai) {
+                unset($data["presence_penalty"]); 
+                unset($data["frequency_penalty"]);
+            } elseif ($this->_is_mistral_ai) {
+                //unset($data["presence_penalty"]); 
+                //unset($data["frequency_penalty"]);
+                unset($data["max_completion_tokens"]);
+                $data['max_tokens'] = $MAX_TOKENS;
+            } elseif ($this->_is_cohere_ai) {
+                unset($data["max_completion_tokens"]);
+                $data['max_tokens'] = $MAX_TOKENS;
+            } 
+
+            if (($this->_is_reasoning) && (!$this->_is_mistral_ai) && (!$this->_is_cohere_ai)) { // there is no rule accepted by all providers
+                $data["chat_format"]="tidy"; 
+                $data["reasoning_effort"] = "low";
+                $data['reasoning_format'] = "hidden";
+                if (!(stripos($this->_model, "qwen3-") === false)) //qwen3
+                    $data["enable_thinking"] = false;
+            }
+
+      
+        } // --- endif provider
+       
+
+        if (isset($customParms["MAX_TOKENS"])) {
+            $MAX_TOKENS=intval($customParms["MAX_TOKENS"]);
+            unset($customParms["MAX_TOKENS"]);
+        }
+        if (\Synth\Bootstrap::has('FORCE_MAX_TOKENS')) {
+            $MAX_TOKENS=intval(\Synth\Bootstrap::config("FORCE_MAX_TOKENS"));
+        }
+        
+        $data = array(
+            'model' => $this->_model,
+            'messages' => $contextData,
+            'stream' => false, 
+            'max_completion_tokens' => $MAX_TOKENS
+        );
+
+
+        if (isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["temperature"])) {
+            $temperature = floatval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["temperature"]) ? : 0.7);
+            if ($temperature < 0.0) $temperature = 0.0;
+            else if ($temperature > 2.0) $temperature = 2.0; 
+
+            $data["temperature"]=$temperature;
+        }
+
+        /*
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["presence_penalty"])) {
+            $presence_penalty = floatval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["presence_penalty"]) ? : 0.0);
+            if ($presence_penalty < -2.0) $presence_penalty = -2.0;
+            else if ($presence_penalty > 2.0) $presence_penalty = 2.0; 
+            $data["presence_penalty"] = $presence_penalty;
+        }
+
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["frequency_penalty"])) {
+            $frequency_penalty = floatval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["frequency_penalty"]) ? : 0.0);
+            if ($frequency_penalty < -2.0) $frequency_penalty = -2.0;
+            else if ($frequency_penalty > 2.0) $frequency_penalty = 2.0;
+            $data["frequency_penalty"] = $frequency_penalty;
+        }
+
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["repetition_penalty"])) {
+            $repetition_penalty = floatval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["repetition_penalty"]) ? : 0.0);
+            if ($repetition_penalty < 0.0) $repetition_penalty = 0.0;
+            else if ($repetition_penalty > 2.0) $repetition_penalty = 2.0;
+            $data["repetition_penalty"] = $repetition_penalty;
+        }
+
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["top_p"])) {
+            $top_p = floatval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["top_p"]) ? : 1.0);
+            if ($top_p > 1) $top_p = 1.0;
+            else if ($top_p < 0.0) $top_p = 0.0;
+            $data["top_p"] = $top_p;
+        }
+
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["min_p"])) {
+            $min_p = floatval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["min_p"]) ? : 0.0);
+            if ($min_p > 1) $min_p = 1.0;
+            else if ($min_p < 0.0) $min_p = 0.0;
+            $data["min_p"] = $min_p;
+        }
+
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["top_a"])) {
+            $top_a = floatval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["top_a"]) ? : 0.0);
+            if ($top_a > 1) $top_a = 1.0;
+            else if ($top_a < 0.0) $top_a = 0.0;
+            $data["top_a"] = $top_a;
+        }
+
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["top_k"])) {
+            $top_k = intval((\Synth\Bootstrap::config("CONNECTOR")[$this->name]["top_k"]) ? : 0);
+            if ($top_k < 0) $top_k = 0;
+            $data["top_k"] = $top_k;
+        } 
+
+        if (isset(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["stop"])&&sizeof(\Synth\Bootstrap::config("CONNECTOR")[$this->name]["stop"])>0) {
+            $data["stop"]=\Synth\Bootstrap::config("CONNECTOR")[$this->name]["stop"];
+        }
+        // Override
+
+       */
+
+        if (isset($customParms["MAX_TOKENS"])) {
+            if ($customParms["MAX_TOKENS"]==0) {
+                unset($data["max_completion_tokens"]);
+            } elseif ($customParms["MAX_TOKENS"]) {
+                $data["max_completion_tokens"]=$customParms["MAX_TOKENS"];
+            }
+        }
+
+        if (\Synth\Bootstrap::has('FORCE_MAX_TOKENS')) {
+            if (\Synth\Bootstrap::config("FORCE_MAX_TOKENS")==0) {
+                unset($data["max_completion_tokens"]);
+            } else {
+                $data["max_completion_tokens"]=\Synth\Bootstrap::config("FORCE_MAX_TOKENS");
+
+            }
+        }
+        
+        foreach (synthGetEnabledConnectorExtraParameters(\Synth\Bootstrap::config("CONNECTOR")[$this->name] ?? []) as $k => $v) {
+                $data[$k]=$v;
+        }
+
+
+        foreach ($customParms as $parm=>$value) {
+            $data[$parm]=$value;
+        }
+
+        \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
+     
+        $data["max_completion_tokens"]+=0;
+        
+        $headers = array(
+            'Content-Type: application/json',
+            ("Authorization: Bearer " . \Synth\Bootstrap::config('CONNECTOR')[$this->name]["API_KEY"]),
+            "HTTP-Referer:  https://dwemerdynamics.com/",
+            "X-Title: Dwemer Dynamics"
+        );
+
+        $options = array(
+            'http' => array(
+                'method' => 'POST',
+                'header' => implode("\r\n", $headers),
+                'content' => json_encode($data),
+                'timeout' => (\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?: 30
+            )
+        );
+
+        $context = stream_context_create($options);
+        
+        file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
+
+        $json_response=synth_provider_fetch($this->_url, $context);
+        file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$json_response)."\n=\n", FILE_APPEND);
+
+        if ($json_response) {
+            $text_response=json_decode($json_response,true);
+            if (is_valid_array($text_response)) {
+               
+                return $text_response["choices"][0]["message"]["content"];    
+            }
+            else {
+                log_msg("Error in openai request '$url':$json_response", 3);
+                return "";
+                
+            }
+            
+        }
+            
+
+
+    }
+
+    public function setDone()
+    {
+        $this->_forcedClose=true;
+        
+    }
+
+    public function isDone()
+    {
+        return !$this->primary_handler || synth_provider_eof($this->primary_handler);
+    }
+
+}

@@ -1,0 +1,3 @@
+/* System Health (templates/control-health.twig). Shared cards, table, pills and callouts are ui/assets/app.css. */
+.system-health-page .synth-card-grid { margin-bottom: var(--synth-space-6); }
+.system-health-page .system-health-checks td:nth-child(2) { white-space: nowrap; overflow-wrap: normal; }

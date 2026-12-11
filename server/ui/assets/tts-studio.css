@@ -1,0 +1,83 @@
+/*
+  TTS Studio (templates/tts-studio.twig): the studio tab row, the Voice Library grid, the chosen voice's facts beside
+  Audition, the provider connector list, a provider's voice table with its batch log, the upload form and the Fallback
+  Voices table. Cards, buttons, inputs and tables are
+  ui/assets/app.css; everything stacks at 760px and below.
+*/
+.tts-studio-page :where(input, select) { box-sizing: border-box; }
+.tts-tabs { margin-bottom: var(--synth-space-4); }
+.tts-studio-page [data-status]:empty { display: none; }
+.tts-section { margin-bottom: var(--synth-space-5); }
+.tts-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--synth-space-1) var(--synth-space-4); margin-bottom: var(--synth-space-3); }
+.tts-section-head p { margin: 0; }
+.tts-section-title { margin: 0 0 var(--synth-space-2); color: var(--synth-accent); font-size: 1.1rem; }
+.tts-section-head .tts-section-title { margin: 0; }
+.tts-section h3 { margin: 0 0 var(--synth-space-2); font-size: 1rem; }
+
+.tts-tools, .tts-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--synth-space-3); margin: var(--synth-space-3) 0; }
+.tts-filter { flex: 0 1 320px; margin: 0; }
+.tts-count { margin: 0; }
+
+.tts-voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--synth-space-2);
+    max-height: 420px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.tts-voice { display: flex; flex-direction: column; align-items: flex-start; width: 100%; height: auto; min-height: 36px; padding: var(--synth-space-2) var(--synth-space-3);
+    text-align: left; }
+.tts-voice.is-current { border-color: var(--synth-accent); box-shadow: inset 0 -2px 0 var(--synth-accent); }
+.tts-voice-id { overflow-wrap: anywhere; }
+.tts-voice-meta { font-size: .78rem; }
+
+.tts-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--synth-space-5); }
+.tts-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--synth-space-1) var(--synth-space-4); margin: 0; }
+.tts-facts dt { color: var(--synth-text-muted, inherit); }
+.tts-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.tts-form { display: flex; flex-wrap: wrap; gap: var(--synth-space-3); }
+.tts-form label { flex: 1 1 220px; margin: 0; }
+.tts-form .tts-wide { flex-basis: 100%; }
+.tts-form :where(input, select) { width: 100%; max-width: none; }
+.tts-cost { margin: 0; font-size: .85rem; }
+
+.tts-connector-list { display: flex; flex-direction: column; gap: var(--synth-space-2); margin: 0; padding: 0; list-style: none; }
+.tts-connector-list li { display: flex; flex-wrap: wrap; gap: var(--synth-space-1) var(--synth-space-3); overflow-wrap: anywhere; }
+
+/* A provider's voices: one row per voice, its state at the provider and small action buttons. */
+.tts-clone-state { margin: 0 0 var(--synth-space-3); }
+.tts-clone-state:empty { display: none; }
+.tts-clone-table td, .tts-clone-table th { vertical-align: middle; overflow-wrap: anywhere; }
+.tts-clone-table .tts-on { color: var(--synth-success, inherit); }
+.tts-clone-table .tts-off { color: var(--synth-text-muted, inherit); }
+.tts-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--synth-space-1); }
+.tts-batch { margin: 0 0 var(--synth-space-3); }
+.tts-batch progress { display: block; width: 100%; max-width: 640px; }
+.tts-batch-log { max-height: 220px; overflow-y: auto; margin: var(--synth-space-2) 0 0; padding-left: var(--synth-space-5); font-size: .85rem; }
+.tts-batch-log .is-error, .tts-upload-result .is-error { color: var(--synth-danger, inherit); }
+.tts-batch-log .is-warning { color: var(--synth-warning, inherit); }
+.tts-check { display: flex; align-items: center; gap: var(--synth-space-2); margin: 0; }
+.tts-check input { width: auto; margin: 0; }
+.tts-upload-result { margin: 0 0 var(--synth-space-2); padding-left: var(--synth-space-5); overflow-wrap: anywhere; }
+.tts-upload-result:empty { display: none; }
+
+.tts-fallbacks input { min-width: 140px; margin: 0; }
+.tts-player audio { display: block; width: 100%; max-width: 640px; }
+.tts-player p { margin: 0 0 var(--synth-space-2); }
+
+@media (max-width: 760px) {
+    .tts-detail-grid { grid-template-columns: minmax(0, 1fr); }
+    .tts-voice-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+}
+
+/* Pronunciations (templates/pronunciations.twig): the rule form beside Play with, then the rule table. */
+.pron-top { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--synth-space-5); }
+.pron-with-play { display: flex; align-items: center; gap: var(--synth-space-2); }
+.pron-with-play input { flex: 1 1 auto; min-width: 0; }
+.pron-play { flex: 0 0 auto; min-width: 36px; padding: 0 var(--synth-space-2); }
+.pron-check { display: flex; align-items: center; gap: var(--synth-space-2); flex: 0 0 auto; }
+.pron-check input { width: auto; margin: 0; }
+.pron-table td { vertical-align: middle; overflow-wrap: anywhere; }
+.pron-off td { opacity: .65; }
+.pron-actions { margin: 0; flex-wrap: nowrap; }
+
+@media (max-width: 760px) {
+    .pron-top { grid-template-columns: minmax(0, 1fr); }
+    .pron-actions { flex-wrap: wrap; }
+}

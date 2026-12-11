@@ -1,0 +1,10 @@
+# Structure of Version20261209200000 (MCP access policy; mcp channel of the memory edit audit). Rendered by the server under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_mcp_access_policy|access_mode|text|text|NO||
+column|public|core_mcp_access_policy|policy_id|smallint|int2|NO||
+column|public|core_mcp_access_policy|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_mcp_access_policy|core_mcp_access_policy_mode_check|c|t|CHECK ((access_mode = ANY (ARRAY['off'::text, 'read-only'::text, 'read-write'::text])))
+constraint|public|core_mcp_access_policy|core_mcp_access_policy_pkey|p|t|PRIMARY KEY (policy_id)
+constraint|public|core_mcp_access_policy|core_mcp_access_policy_single_check|c|t|CHECK ((policy_id = 1))
+constraint|public|core_memory_edit_audit|core_memory_edit_audit_channel_check|c|t|CHECK ((channel = ANY (ARRAY['web'::text, 'cli'::text, 'mcp'::text])))
+index|public|core_mcp_access_policy|core_mcp_access_policy_pkey|CREATE UNIQUE INDEX core_mcp_access_policy_pkey ON public.core_mcp_access_policy USING btree (policy_id)
+table|public|core_mcp_access_policy|BASE TABLE

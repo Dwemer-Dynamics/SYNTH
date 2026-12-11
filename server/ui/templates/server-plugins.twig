@@ -1,0 +1,18 @@
+{#
+  Settings > Server Plugins (/ui/configuration?tab=serverplugins): the bundled server-plugin packages SYNTH installs when
+  the game loads, from GET ui/api/plugin_packages.php?action=packages. Read-only; ui/assets/server-plugins.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'server-plugins', class: 'control-view', title: 'Server Plugins', note: 'Bundled server-plugin packages, installed when the game loads. Updates keep their settings and data.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-refresh>Refresh</button>'}) }}{% endblock %}
+{% block page_body %}
+<p class="synth-status" data-status role="status">Loading installed packages…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Installed packages" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">Package</th><th scope="col">Version</th><th scope="col">Installed</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js" defer></script>{% endblock %}

@@ -1,0 +1,216 @@
+<?php
+
+/**
+ * PipVision looks (core_vision_look): the kept look of each place and NPC, chevo's VisionManager looks in SYNTH's shape.
+ *
+ * - A place look is keyed by its worldspace and location names and shared by every playthrough. A successful in-game
+ *   Describe capture writes it (recordPlace), and "Keep as this place's look" in the gallery makes a capture's
+ *   description its authored, locked text.
+ * - An NPC look is keyed by the core_npc id in one playthrough. "Describe appearance" in the gallery writes it, an
+ *   explicit click that calls the vision connector once.
+ * - Prompts show the authored text while it has any, else the described text (promptSection). A locked look never takes
+ *   a new description. worn is what the game reported the NPC wearing when the look was described; the turn's observed
+ *   equipment supersedes it.
+ * No provider is called here.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\VisualContext;
+
+use InvalidArgumentException;
+use Synth\Core\Entities\System\VisionLook;
+
+final class VisionLooks
+{
+    public const LIMIT = 500;
+    public const MAX_TEXT_CHARS = 12000;
+    private const MAX_WORN_CHARS = 2000;
+
+    /** The key of a place look, '' when the location is unknown. */
+    public static function placeKey(string $worldspace, string $location): string
+    {
+        $location = mb_strtolower(trim($location));
+
+        return $location === '' ? '' : mb_strtolower(trim($worldspace)) . '|' . $location;
+    }
+
+    /** The looks for the Looks view, places first. @return list<array<string, mixed>> */
+    public function items(): array
+    {
+        return array_map(static function (array $row): array {
+            $flag = static fn (mixed $value): bool => $value === true || $value === 't' || $value === 1 || $value === '1';
+            [$worldspace] = explode('|', (string) $row['subject_key'], 2) + [''];
+
+            return [
+                'id' => (int) $row['id'],
+                'kind' => (string) $row['subject_kind'],
+                'name' => (string) $row['subject_name'],
+                'worldspace' => $row['subject_kind'] === 'location' ? $worldspace : '',
+                'npc_id' => $row['subject_kind'] === 'npc' ? (int) $row['subject_key'] : null,
+                'playthrough_id' => (string) $row['playthrough_id'],
+                'description' => (string) $row['description'],
+                'authored' => $row['authored'] === null ? null : (string) $row['authored'],
+                'locked' => $flag($row['locked']),
+                'worn' => (string) $row['worn'],
+                'source_capture_id' => $row['source_capture_id'] === null ? null : (int) $row['source_capture_id'],
+                'described_at' => $row['described_at'] === null ? null : (string) $row['described_at'],
+                'updated_at' => (string) $row['updated_at'],
+            ];
+        }, VisionLook::all(self::LIMIT));
+    }
+
+    /**
+     * Writes a look's authored text (blank for none) and lock, only while it is unchanged since the page read it.
+     *
+     * @param array<string, mixed> $body {"authored": string|null, "locked": bool, "expected": updated_at as read}
+     * @return bool false when the look does not exist or changed since $body['expected']
+     * @throws InvalidArgumentException When the body is malformed.
+     */
+    public function edit(int $id, array $body): bool
+    {
+        $authored = $body['authored'] ?? null;
+        if (array_diff(array_keys($body), ['authored', 'locked', 'expected']) !== []
+            || ($authored !== null && !is_string($authored)) || !is_bool($body['locked'] ?? null) || !is_string($body['expected'] ?? null)) {
+            throw new InvalidArgumentException('Send {"authored": text or null, "locked": true or false, "expected": the look\'s updated_at}.');
+        }
+        if ($authored !== null) {
+            if (mb_strlen($authored) > self::MAX_TEXT_CHARS) {
+                throw new InvalidArgumentException('authored must be at most ' . self::MAX_TEXT_CHARS . ' characters.');
+            }
+            $authored = self::clean($authored);
+            $authored = $authored === '' ? null : $authored;
+        }
+
+        return VisionLook::edit($id, $authored, $body['locked'], $body['expected']);
+    }
+
+    /** Forgets the described text of an unlocked look, so the next capture describes it again; false when nothing changed. */
+    public function forget(int $id): bool
+    {
+        return VisionLook::forget($id);
+    }
+
+    /** Deletes a look; false when it does not exist. */
+    public function delete(int $id): bool
+    {
+        return VisionLook::delete($id);
+    }
+
+    /** Stores a Describe capture's text as its place's look unless the look is locked. Never throws. */
+    public static function recordPlace(string $worldspace, string $location, string $description, int $captureId): void
+    {
+        $key = self::placeKey($worldspace, $location);
+        $description = self::clean(mb_substr($description, 0, self::MAX_TEXT_CHARS));
+        if ($key === '' || $description === '') {
+            return;
+        }
+        try {
+            VisionLook::describe('location', $key, '', trim($location), $description, '', $captureId);
+        } catch (\Throwable $error) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'pipvision', 'place look not stored: ' . get_class($error));
+        }
+    }
+
+    /** Stores the described appearance of an NPC in a playthrough unless its look is locked; false when locked. */
+    public static function recordNpc(int $npcId, string $playthroughId, string $name, string $description, string $worn, int $captureId): bool
+    {
+        return VisionLook::describe('npc', (string) $npcId, $playthroughId, $name, self::clean(mb_substr($description, 0, self::MAX_TEXT_CHARS)),
+            self::clean(mb_substr($worn, 0, self::MAX_WORN_CHARS)), $captureId);
+    }
+
+    /** Makes a capture's description the authored, locked look of its place. @throws InvalidArgumentException without a place or text. */
+    public static function keepPlace(string $worldspace, string $location, string $description, int $captureId): void
+    {
+        $key = self::placeKey($worldspace, $location);
+        $description = self::clean(mb_substr($description, 0, self::MAX_TEXT_CHARS));
+        if ($key === '' || $description === '') {
+            throw new InvalidArgumentException('This capture has no place or no description to keep.');
+        }
+        VisionLook::keepAuthored('location', $key, '', trim($location), $description, $captureId);
+    }
+
+    /**
+     * The equipment one actor wore in a captured context (its actor_states), as "Name, Name"; '' when the actor is not
+     * listed exactly once or nothing worn was observed. $actor is matched by form id and plugin, else by display name.
+     *
+     * @param array<string, mixed> $context a core_runtime_context payload
+     * @param array<string, mixed> $actor {form_id?, origin_plugin?, display_name?}
+     */
+    public static function worn(array $context, array $actor): string
+    {
+        $states = is_array($context['actor_states'] ?? null) && array_is_list($context['actor_states']) ? $context['actor_states'] : [];
+        $form = strtoupper((string) ($actor['form_id'] ?? ''));
+        $plugin = strtolower((string) ($actor['origin_plugin'] ?? ''));
+        $name = mb_strtolower(trim((string) ($actor['display_name'] ?? '')));
+        $matching = array_values(array_filter(array_slice($states, 0, 16), static function ($state) use ($form, $plugin, $name): bool {
+            $who = is_array($state) && is_array($state['actor'] ?? null) ? $state['actor'] : null;
+            if ($who === null) {
+                return false;
+            }
+
+            return $form !== '' && $plugin !== ''
+                ? strtoupper((string) ($who['form_id'] ?? '')) === $form && strtolower((string) ($who['origin_plugin'] ?? '')) === $plugin
+                : $name !== '' && mb_strtolower(trim((string) ($who['display_name'] ?? ''))) === $name;
+        }));
+        if (count($matching) !== 1 || !is_array($matching[0]['inventory'] ?? null)) {
+            return '';
+        }
+        $names = [];
+        foreach (array_slice($matching[0]['inventory'], 0, 512) as $item) {
+            // 43 is a weapon, 29 worn armor or clothing, as in the prompt's observed equipment.
+            if (is_array($item) && ($item['equipped'] ?? null) === true && in_array($item['form_type'] ?? null, [43, 29], true)
+                && is_string($item['display_name'] ?? null) && mb_check_encoding($item['display_name'], 'UTF-8')) {
+                $itemName = self::clean(mb_substr($item['display_name'], 0, 120));
+                if ($itemName !== '') {
+                    $names[] = $itemName;
+                }
+            }
+        }
+
+        return mb_substr(implode(', ', array_slice(array_unique($names), 0, 16)), 0, self::MAX_WORN_CHARS);
+    }
+
+    /**
+     * The prompt lines for the place's look and the speaking NPC's look; '' when neither has text. Never throws.
+     *
+     * @param array<string, mixed> $world the turn's world payload (worldspace, location)
+     */
+    public static function promptSection(array $world, string $speakerName, string $playthroughId, int $maxChars): string
+    {
+        $placeKey = self::placeKey((string) ($world['worldspace'] ?? ''), (string) ($world['location'] ?? ''));
+        try {
+            $npc = $speakerName === '' ? null : \Synth\Core\DbManager\Dao\NpcDao::current()->rowByNameIgnoreCase($speakerName);
+            $rows = VisionLook::forPrompt($placeKey, $npc === null ? null : (string) $npc['id'], $playthroughId);
+        } catch (\Throwable $error) {
+            return '';
+        }
+        $lines = [];
+        $npcShown = false;
+        foreach ($rows as $row) {
+            if ($row['subject_kind'] === 'npc' && $npcShown) {
+                continue;
+            }
+            $npcShown = $npcShown || $row['subject_kind'] === 'npc';
+            $text = mb_substr(trim((string) $row['text']), 0, $maxChars);
+            if ($text === '') {
+                continue;
+            }
+            $name = mb_substr((string) $row['subject_name'], 0, 120);
+            $worn = trim((string) ($row['worn'] ?? ''));
+            $lines[] = 'How ' . $name . ' looks: ' . $text
+                . ($row['subject_kind'] === 'npc' && $worn !== '' ? ' (seen wearing: ' . $worn . ')' : '');
+        }
+        if ($lines === []) {
+            return '';
+        }
+        $body = htmlspecialchars(implode("\n", $lines), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return "\n# KEPT LOOKS\n" . $body . "\nA look describes how a place or person appeared when PipVision saw them. "
+            . 'Current observed equipment supersedes any clothing or gear named in a look.';
+    }
+
+    private static function clean(string $text): string
+    {
+        return trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $text) ?? '');
+    }
+}

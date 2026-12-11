@@ -1,0 +1,81 @@
+{
+  "schema": "synth.worldknowledge-catalog.v1",
+  "catalog_id": "fallout-4-starter-official",
+  "catalog_version": "content-v4-2026-10-08",
+  "display_name": "SYNTH Fallout 4 public Commonwealth and DLC catalog",
+  "csv_file": "fallout_worldknowledge_parity_v1.csv",
+  "checksum_sha256": "f60d433c87c071402a8b7255aef9b77d566848f90ff0b7f55b99baa5c290824e",
+  "row_count": 125,
+  "source_snapshot": {
+    "file": "fallout_worldknowledge_sources.jsonl",
+    "checksum_sha256": "44a63e7022e122fd444885986197b416627d3ed63392cca69b46576c48c20659",
+    "row_count": 125,
+    "note": "Authored provenance records; unverified revisions remain null."
+  },
+  "knowledge_vocabulary": {
+    "file": "fallout_worldknowledge_vocabulary.json",
+    "checksum_sha256": "dce4e842213da3d96923f489753af3e7ae161072453807a1f037460ac8962381"
+  },
+  "generation": {
+    "method": "Existing 104 articles preserved, commonwealth farming corrected, 20 sourced everyday vocabulary/food/currency/chem/culture articles added.",
+    "source_file": "Per-topic source receipts, uncertainty flags and independently reviewed tier access; no live history or provider replay."
+  },
+  "coverage": {
+    "games": [
+      "Fallout 4"
+    ],
+    "advanced_articles": 125,
+    "basic_articles": 125,
+    "new_articles": 20,
+    "full_world_coverage": false,
+    "regions": {
+      "automatron": 3,
+      "commonwealth": 14,
+      "contraptions": 2,
+      "far_harbor": 14,
+      "nuka_world": 12,
+      "prewar_culture": 1,
+      "vault88": 2,
+      "wasteland_workshop": 2
+    },
+    "revised_articles": 1,
+    "previous_catalog_rows": 105,
+    "lore_accuracy_topics": [
+      "wasteland_vocabulary",
+      "tato",
+      "mutfruit",
+      "razorgrain",
+      "tarberry",
+      "wasteland_cooking",
+      "prewar_packaged_food",
+      "bottle_caps",
+      "chems",
+      "jet",
+      "psycho",
+      "buffout",
+      "mentats",
+      "med_x",
+      "rad_x",
+      "addictol",
+      "prewar_american_culture",
+      "smoothskin",
+      "prewar_money",
+      "noodle_cup"
+    ]
+  },
+  "editorial_review": {
+    "status": "approved",
+    "reviewer": "Codex local integration review",
+    "reviewed_at": "2026-10-08",
+    "method": "Independent factual/disclosure/access review; no global DLC basic grants; alias ownership and artifact hashes verified. Local review, not release acceptance."
+  },
+  "content_license": {
+    "license": "CC-BY-SA-4.0",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution_file": "fallout_worldknowledge_attribution.md",
+    "original_source_licenses": [
+      "CC-BY-SA-4.0 inherited starter",
+      "CC-BY-SA-3.0 Fandom originals"
+    ]
+  }
+}

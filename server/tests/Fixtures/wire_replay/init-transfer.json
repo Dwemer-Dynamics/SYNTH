@@ -1,0 +1,57 @@
+{
+    "fixture": "init-transfer.json",
+    "type": "init",
+    "route": "main_synth_pipeline.php",
+    "primed": [],
+    "response": {
+        "http_status": 200,
+        "content_type": "application/x-ndjson",
+        "body": [
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_start",
+                "line_id": "init-transfer-1:start",
+                "request_id": "init-transfer-1",
+                "turn_id": "turn-init-transfer-1",
+                "generation": 1,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "server_version": "<string>"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "status",
+                "line_id": "init-transfer-1:status",
+                "request_id": "init-transfer-1",
+                "turn_id": "turn-init-transfer-1",
+                "generation": 1,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "code": "init_transfer_inventory_accepted"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_end",
+                "line_id": "init-transfer-1:end",
+                "request_id": "init-transfer-1",
+                "turn_id": "turn-init-transfer-1",
+                "generation": 1,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "status": "complete"
+                },
+                "context_sequence": 0
+            }
+        ]
+    }
+}

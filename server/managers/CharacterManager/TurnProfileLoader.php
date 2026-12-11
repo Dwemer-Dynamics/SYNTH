@@ -1,0 +1,491 @@
+<?php
+
+namespace Synth\Managers\CharacterManager;
+
+use Synth\Managers\DialogueManager\TurnContext;
+
+// Loads the profile an admitted legacy dialogue turn speaks with, after TurnProfileBinding chose the active profile:
+// the captured ambient or rechat speaker, the active NPC or The Narrator (with the unknown-hash recovery to a default
+// profile), the connector slot, the legacy settings globals each row installs, the request model-slot refusal, the
+// voice refresh check, the empty-input stop and the final active profile. Moved unchanged from main_synth_pipeline.php
+// (R07a); it still installs the same legacy globals through the legacy classes.
+// No strict_types: the moved code calls legacy functions with the same loosely typed values as before.
+final class TurnProfileLoader
+{
+    // $narrator is the narrator Narrator\TurnNarratorInit created; it is kept unless a narrator path replaces it.
+    public static function load(TurnContext $turn, $narrator): TurnProfile
+    {
+        $db = $turn->db;
+        $gameRequest = &$turn->gameRequest;
+        $path = dirname(__DIR__, 2).DIRECTORY_SEPARATOR;
+
+        if (!empty(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE'))) {
+            require_once $path.'managers/ContextManager/Native/synth_ambient_npc.php';
+            try {
+                $loadedAmbientProfile=synth_ambient_npc_load_profile($db,\Synth\Bootstrap::requestEvent()['json']);
+                $currentNpcData=$loadedAmbientProfile['character'];$currentProfileData=$loadedAmbientProfile['profile'];
+                $currentConnectorData=$loadedAmbientProfile['connector'];
+            } catch (\SYNTHProtocolCancelled $error) {throw $error;}
+            catch (\Throwable $error) {synth_protocol_emit_terminal_error('ambient_profile_unavailable','The captured ambient speaker is unavailable.');exit;}
+        } elseif (synth_protocol_owns_rechat(\Synth\Bootstrap::requestEvent()['json'] ?? [])) {
+            require_once $path.'managers/Conversation/Rechat/synth_rechat_profile.php';
+            try {
+                $loadedRechatProfile=synth_rechat_load_profile($db,\Synth\Bootstrap::requestEvent()['json']);
+                $currentNpcData=$loadedRechatProfile['character'];
+                $currentProfileData=$loadedRechatProfile['profile'];
+                $currentConnectorData=$loadedRechatProfile['connector'];
+            } catch (\SYNTHProtocolCancelled $error) { throw $error; }
+            catch (\Throwable $error) {
+                synth_protocol_emit_terminal_error('rechat_profile_unavailable','The selected response profile could not be loaded.');
+                exit;
+            }
+        } elseif (($activeProfile = synthRuntimeGetActiveProfile()) !== null) {
+            \Logger::phaseStart("profile_runtime_load", [
+                "type" => $gameRequest[0] ?? "",
+                "profile" => $activeProfile,
+            ]);
+
+            // Initialize OVERRIDES array for all profile types
+        $OVERRIDES["MINIME_T5"] = \Synth\Bootstrap::has('MINIME_T5') ? \Synth\Bootstrap::config("MINIME_T5") : false;
+            $OVERRIDES["STTFUNCTION"] = \Synth\Bootstrap::has('STTFUNCTION') ? \Synth\Bootstrap::config("STTFUNCTION") : "";
+            $OVERRIDES["TTSFUNCTION_PLAYER"] = \Synth\Bootstrap::has('TTSFUNCTION_PLAYER') ? \Synth\Bootstrap::config("TTSFUNCTION_PLAYER") : "";
+            $OVERRIDES["TTSFUNCTION_PLAYER_VOICE"] = \Synth\Bootstrap::has('TTSFUNCTION_PLAYER_VOICE') ? \Synth\Bootstrap::config("TTSFUNCTION_PLAYER_VOICE") : "";
+            $OVERRIDES["TTSFUNCTION_PLAYER_VOICE_ID"] = \Synth\Bootstrap::has('TTSFUNCTION_PLAYER_VOICE_ID') ? \Synth\Bootstrap::config("TTSFUNCTION_PLAYER_VOICE_ID") : "";
+            $OVERRIDES["TTSFUNCTION_PLAYER_LANGUAGE"] = \Synth\Bootstrap::has('TTSFUNCTION_PLAYER_LANGUAGE') ? \Synth\Bootstrap::config("TTSFUNCTION_PLAYER_LANGUAGE") : "";
+
+            // Direct narrator requests must load the narrator runtime profile even if the
+            // inbound request still carries the current NPC profile hash.
+            $isNarratorRequest = in_array($gameRequest[0], [
+                "narrator_inputtext",
+                "narration",
+                "narrator_welcome",
+                "narrator_quest_comment"
+            ], true);
+
+            // Check if this is The Narrator (by MD5) or an explicit narrator request.
+            $isNarratorProfile = $isNarratorRequest || ($activeProfile === md5('The Narrator'));
+
+            // If this is The Narrator, use Narrator class instead of NpcMaster
+            if ($isNarratorProfile) {
+                $narrator = new \Narrator();
+                $narratorData = $narrator->getNarratorData();
+
+                // Load narrator settings into GLOBALS (includes NARRATOR_DIARY_ENABLED, etc.)
+                $narrator->loadIntoGlobals();
+
+                if ($narratorData && isset($narratorData["profile_id"])) {
+                    $profile = new \CoreProfile();
+                    $currentProfileData = $profile->getById($narratorData["profile_id"]);
+
+                    \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
+
+                    $connector = new \LLMConnector();
+                    $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
+                    $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
+                    $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
+                    $currentConnectorData = $connector->getById($connectorId);
+
+                    $connector->setOldGlobals($currentConnectorData);
+                    $profile->setOldGlobals($currentProfileData);
+
+                    // Load narrator character data into GLOBALS (this sets PROMPT_HEAD and all character fields)
+                    $narrator->loadCharacterIntoGlobals();
+
+                    \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);
+
+                    error_log("[CORE SYSTEM] Using Narrator profile from core_narrator table, profile: {$currentProfileData["label"]}");
+                } else {
+                    error_log("[CORE SYSTEM] Narrator profile not found, using defaults");
+                }
+            } else {
+                // Regular NPC profile loading
+                //$OVERRIDES["PROMPT_HEAD"]=\Synth\Bootstrap::config("PROMPT_HEAD");
+
+                $npcMaster=new \NpcMaster();
+                \Logger::phaseStart("profile_npc_lookup", [
+                    "profile" => $activeProfile,
+                ]);
+                $currentNpcData=$npcMaster->getByMD5($activeProfile);
+                \Logger::phaseEnd("profile_npc_lookup", [
+                    "found" => $currentNpcData ? "yes" : "no",
+                    "npc" => $currentNpcData["npc_name"] ?? "",
+                ], "info");
+
+                if (!$currentNpcData) {
+                    error_log(__FILE__.". Using default profile because the requested active profile does not exist");
+
+                    // Recovery path: when a stale/unknown profile hash is passed, we still need
+                    // a valid profile + connector context or call_llm_internal() will terminate.
+                    $profile = new \CoreProfile();
+
+                    $requestText = isset($gameRequest[3]) ? trim((string)$gameRequest[3]) : "";
+                    $fallbackNpcName = null;
+                    $fallbackNpcData = null;
+                    $currentProfileData = null;
+
+                    // Highest-confidence target extraction from player text payload.
+                    if ($requestText !== "" && preg_match('/\(\s*(?:(?:talking|whispering|shouting|speaking\s+privately)\s+to|speaking\s+loudly\s+to)\s+([^()]+?)(?:\s+from\s+far\s+away)?\s*\)/i', $requestText, $matches)) {
+                        $candidate = trim($matches[1]);
+                        if ($candidate !== "") {
+                            $fallbackNpcName = $candidate;
+                        }
+                    }
+
+                    $isNarratorScopedRequest = in_array($gameRequest[0], ["narrator_inputtext", "narration", "narrator_welcome"], true)
+                        || stripos($requestText, '(Talking to The Narrator)') !== false
+                        || stripos($requestText, '(Whispering to The Narrator)') !== false
+                        || stripos($requestText, '(Speaking privately to The Narrator)') !== false
+                        || stripos($requestText, '(Shouting to The Narrator)') !== false
+                        || ($fallbackNpcName !== null && strcasecmp($fallbackNpcName, "The Narrator") === 0);
+
+                    if ($fallbackNpcName !== null && strcasecmp($fallbackNpcName, "The Narrator") !== 0) {
+                        $fallbackNpcData = \Synth\Core\DbManager\Dao\NpcDao::current($db)->rowByNameIgnoreCase($fallbackNpcName);
+                        if ($fallbackNpcData) {
+                            $npcMaster->setOldGlobalsFromCurrentNpcData($fallbackNpcData, false);
+                            \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $fallbackNpcData);
+                            error_log("[CORE SYSTEM] Resolved unknown profile hash to NPC '{$fallbackNpcData["npc_name"]}' from request payload");
+                        } else {
+                            error_log("[CORE SYSTEM] Could not resolve NPC '{$fallbackNpcName}' for unknown profile hash");
+                        }
+                    }
+
+                    // Prefer the resolved NPC profile when available.
+                    if ($fallbackNpcData) {
+                        if (empty($fallbackNpcData["profile_id"])) {
+                            $defProfile = $profile->getDefaultNpc();
+                            if ($defProfile) {
+                                $fallbackNpcData["profile_id"] = (int)$defProfile["id"];
+                                $npcMaster->updateByArray($fallbackNpcData);
+                                error_log("[CORE SYSTEM] Resolved NPC '{$fallbackNpcData["npc_name"]}' had no profile, assigned default profile #{$defProfile["id"]}");
+                            }
+                        }
+                        if (!empty($fallbackNpcData["profile_id"])) {
+                            $currentProfileData = $profile->getById((int)$fallbackNpcData["profile_id"]);
+                        }
+                    }
+
+                    if (!$currentProfileData) {
+                        // NPC/default profile should win for normal requests; narrator only for narrator-scoped requests.
+                        $fallbackProfile = $isNarratorScopedRequest ? $profile->getDefaultNarrator() : $profile->getDefaultNpc();
+                        if (!$fallbackProfile) {
+                            $fallbackProfile = $isNarratorScopedRequest ? $profile->getDefaultNpc() : $profile->getDefaultNarrator();
+                        }
+                        if (!$fallbackProfile) {
+                            $fallbackProfile = $profile->getById(1);
+                        }
+
+                        if ($fallbackProfile) {
+                            // Ensure we have the full profile row (id/label/connectors/metadata).
+                            $currentProfileData = isset($fallbackProfile["id"])
+                                ? $profile->getById((int)$fallbackProfile["id"])
+                                : $fallbackProfile;
+                        }
+                    }
+
+                    if ($currentProfileData) {
+                        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
+
+                        \Logger::phaseStart("profile_connector_select", [
+                            "npc" => $fallbackNpcData["npc_name"] ?? "",
+                            "profile_label" => $currentProfileData["label"] ?? "",
+                        ]);
+                        $connector = new \LLMConnector();
+                        // Respect current in-game mode when selecting active connector slot.
+                        $result = isset(\Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot'])
+                            ? ['value'=>\Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot']]
+                            : ['value' => \Synth\Managers\ConfigManager\ConfigManager::shared()->get('conf', 'synth_profile_model')];
+                        $connectorSlot = (isset($result['value']) && $result['value'] >= 1 && $result['value'] <= 4)
+                            ? (int)$result['value']
+                            : 1;
+                        $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
+                        $currentConnectorData = $connector->getById($connectorId);
+                        \Logger::phaseEnd("profile_connector_select", [
+                            "slot" => $connectorSlot,
+                            "connector_id" => $connectorId,
+                            "driver" => $currentConnectorData["driver"] ?? "",
+                            "model" => $currentConnectorData["model"] ?? "",
+                        ], "info");
+
+                        if ($currentConnectorData) {
+                            $connector->setOldGlobals($currentConnectorData);
+                            $profile->setOldGlobals($currentProfileData);
+                            \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);
+                            if ($fallbackNpcData) {
+                                $npcMaster->setOldGlobalsFromCurrentNpcData($fallbackNpcData, false);
+                                error_log("[CORE SYSTEM] Loaded fallback NPC profile '{$currentProfileData["label"]}' for '{$fallbackNpcData["npc_name"]}'");
+                            } else {
+                                error_log("[CORE SYSTEM] Loaded fallback profile '{$currentProfileData["label"]}' for unknown profile hash");
+                            }
+                        } else {
+                            \Logger::error("[CORE SYSTEM] Fallback profile loaded but no connector found for slot {$connectorSlot}");
+                        }
+                    } else {
+                        \Logger::error("[CORE SYSTEM] No fallback profile available for unknown profile hash");
+                    }
+
+                } else {
+                    error_log("[SYNTH CORE] USING CORE PROFILE {$currentNpcData["npc_name"]}")    ;
+
+
+                    // Profile has been migrated
+                    $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData, false);
+                    \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $currentNpcData);
+
+                    $profile=new \CoreProfile();
+
+                    // Fallback: assign default profile if NPC has none (orphaned by profile deletion)
+                    if (empty($currentNpcData["profile_id"])) {
+                        $defProfile = $profile->getDefaultNpc();
+                        if ($defProfile) {
+                            $currentNpcData["profile_id"] = (int)$defProfile['id'];
+                            $npcMaster->updateByArray($currentNpcData);
+                            error_log("[CORE SYSTEM] NPC '{$currentNpcData["npc_name"]}' had no profile, assigned default profile #{$defProfile['id']}");
+                        }
+                    }
+
+                    $currentProfileData=$profile->getById($currentNpcData["profile_id"]);
+
+                    \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
+
+                    if (!empty(\Synth\Bootstrap::config('AUTOFILL_CUSTOM_PROFILES'))) {
+                        require_once $path . "ui" . DIRECTORY_SEPARATOR . "cmd" . DIRECTORY_SEPARATOR . "ai_profile_generation_service.php";
+                        require_once $path . "workers/Profiles/Native/profile_autofill_async.php";
+                        if (aiProfileShouldAttemptAutofill($currentNpcData, $npcMaster)) {
+                            $trigger = aiProfileGetAutofillTrigger($currentNpcData, $npcMaster);
+                            $queuedProfileJob = synthSpawnProfileAutofillWorker([
+                                'name' => $currentNpcData["npc_name"],
+                                'event_limit' => $trigger,
+                                'source' => 'auto',
+                            ]);
+                            if ($queuedProfileJob) {
+                                aiProfileStampAutofillQueued($currentNpcData, $npcMaster);
+                                \Logger::info("[PROFILE_AUTOFILL] Queued async profile generation for {$currentNpcData["npc_name"]}; continuing dialogue turn");
+                            } else {
+                                \Logger::warn("[PROFILE_AUTOFILL] Failed to queue async profile generation for {$currentNpcData["npc_name"]}; continuing dialogue turn");
+                            }
+                        }
+                    }
+
+                    \Logger::phaseStart("profile_connector_select", [
+                        "npc" => $currentNpcData["npc_name"] ?? "",
+                        "profile_label" => $currentProfileData["label"] ?? "",
+                    ]);
+                    $connector=new \LLMConnector();
+
+                    // Use randomizer to determine which connector slot to use
+                    $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster);
+                    $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
+
+                    $currentConnectorData = $connector->getById($connectorId);
+                    \Logger::phaseEnd("profile_connector_select", [
+                        "slot" => $connectorSlot,
+                        "connector_id" => $connectorId,
+                        "driver" => $currentConnectorData["driver"] ?? "",
+                        "model" => $currentConnectorData["model"] ?? "",
+                    ], "info");
+
+
+                    $connector->setOldGlobals($currentConnectorData);
+                    $profile->setOldGlobals($currentProfileData);
+                    $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData, false);
+                        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $currentNpcData);
+
+                    \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);
+
+                    $debugLang = \Synth\Bootstrap::config("LLM_LANG") ?? "unset";
+                    $debugOverrideTtsLang = \Synth\Bootstrap::config("PATCH_OVERRIDE_TTS_LANGUAGE") ?? "unset";
+                    error_log("[CORE SYSTEM] Using new profile system , GLOBALS['LLM_LANG']:{$debugLang} profile: {$currentProfileData["label"]}");
+                    error_log("[CORE SYSTEM] GLOBALS['LLM_LANG']:{$debugLang} GLOBALS['PATCH_OVERRIDE_TTS_LANGUAGE']:{$debugOverrideTtsLang}");
+                }
+            }
+            \Logger::phaseEnd("profile_runtime_load", [
+                "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
+                "profile_label" => $currentProfileData["label"] ?? "",
+                "connector" => $currentConnectorData["driver"] ?? "",
+                "model" => $currentConnectorData["model"] ?? "",
+            ], "info");
+
+        //\Synth\Bootstrap::config("MINIME_T5")=$OVERRIDES["MINIME_T5"];
+            \Synth\Bootstrap::set('STTFUNCTION', $OVERRIDES["STTFUNCTION"]);
+            \Synth\Bootstrap::set('TTSFUNCTION_PLAYER', $OVERRIDES["TTSFUNCTION_PLAYER"]);
+            \Synth\Bootstrap::set('TTSFUNCTION_PLAYER_VOICE', $OVERRIDES["TTSFUNCTION_PLAYER_VOICE"]);
+            \Synth\Bootstrap::set('TTSFUNCTION_PLAYER_VOICE_ID', $OVERRIDES["TTSFUNCTION_PLAYER_VOICE_ID"]);
+            \Synth\Bootstrap::set('TTSFUNCTION_PLAYER_LANGUAGE', $OVERRIDES["TTSFUNCTION_PLAYER_LANGUAGE"]);
+
+            // \Synth\Bootstrap::config("PROMPT_HEAD")=$OVERRIDES["PROMPT_HEAD"];
+
+        } else {
+            $isNarratorRequestWithoutProfile = in_array($gameRequest[0], [
+                "narrator_inputtext",
+                "narration",
+                "narrator_welcome",
+                "narrator_quest_comment"
+            ], true);
+
+            if ($isNarratorRequestWithoutProfile) {
+                $narrator = new \Narrator();
+                $narratorData = $narrator->getNarratorData();
+
+                if ($narratorData && isset($narratorData["profile_id"])) {
+                    $profile = new \CoreProfile();
+                    $currentProfileData = $profile->getById($narratorData["profile_id"]);
+
+                    if ($currentProfileData) {
+                        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
+
+                        $connector = new \LLMConnector();
+                        $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
+                        $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
+                        $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
+                        $currentConnectorData = $connector->getById($connectorId);
+
+                        if ($currentConnectorData) {
+                            $connector->setOldGlobals($currentConnectorData);
+                            $profile->setOldGlobals($currentProfileData);
+                            $narrator->loadCharacterIntoGlobals();
+                            \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);
+
+                            error_log("[CORE SYSTEM] Using Narrator profile without explicit profile hash, profile: {$currentProfileData["label"]}");
+                        } else {
+                            \Logger::error("[CORE SYSTEM] Narrator request without profile hash could not resolve connector");
+                            \Synth\Bootstrap::set('USING_DEFAULT_PROFILE', true);
+                        }
+                    } else {
+                        \Logger::error("[CORE SYSTEM] Narrator request without profile hash could not resolve profile");
+                        \Synth\Bootstrap::set('USING_DEFAULT_PROFILE', true);
+                    }
+                } else {
+                    \Logger::error("[CORE SYSTEM] Narrator request without profile hash has no narrator profile configured");
+                    \Synth\Bootstrap::set('USING_DEFAULT_PROFILE', true);
+                }
+            } else {
+                //error_log(__FILE__.". Using default profile because no active profile was resolved");
+                \Synth\Bootstrap::set('USING_DEFAULT_PROFILE', true);
+            }
+        }
+
+        // A request-scoped model slot that the selected profile leaves empty is refused here, while that profile still owns the
+        // turn. The later default-profile recovery would answer with another profile's connector and speaker. A stored
+        // preference (no payload.control) keeps the first-configured-connector fallback in LLMRandomizer.
+        // The admitted player transcript is echoed before the MAIN lock, so a streamed response may already be open: close that
+        // same stream (as synth_emit_failed_json_response does) and keep the delivered bytes as the replayable failed outcome.
+        $requestModelSlot = \Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot'] ?? null;
+        if ($requestModelSlot !== null && !empty($currentProfileData) && empty($currentConnectorData)
+            && intval($connectorSlot ?? 0) === intval($requestModelSlot)) {
+            $bufferLevel = intval(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_BUFFER_LEVEL') ?? 0);
+            if ($bufferLevel > 0) {
+                while (ob_get_level() >= $bufferLevel) @ob_end_clean();
+            }
+            synth_protocol_ensure_response_started();
+            synth_protocol_write_response_line('status', ['code'=>'model_slot_unconfigured',
+                'detail'=>'Model slot '.intval($requestModelSlot).' has no connector on the responding profile.'],
+                synth_protocol_next_line_suffix('status'));
+            synth_protocol_write_response_line('response_end', ['status'=>'error'], 'end');
+            \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
+            synth_protocol_complete_request($db, 'failed', 'application/x-ndjson',
+                strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? ''), 'model_slot_unconfigured');
+            exit;
+        }
+
+        if (\Synth\Bootstrap::has('SYNTH_CORE_CURRENT_NPC_DATA') && \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA") && !synth_protocol_response_is_narrator()) {
+            $npcMasterForVoiceRefresh = isset($npcMaster) && ($npcMaster instanceof \NpcMaster)
+                ? $npcMaster
+                : new \NpcMaster();
+
+            \Logger::phaseStart("profile_voice_refresh_check", [
+                "npc" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA")["npc_name"] ?? "",
+                "voiceid" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA")["voiceid"] ?? "",
+            ]);
+            $refreshedNpcData = self::maybeQueueNpcVoiceRefresh(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA"), $npcMasterForVoiceRefresh);
+            \Logger::phaseEnd("profile_voice_refresh_check", [
+                "npc" => $refreshedNpcData["npc_name"] ?? "",
+                "voiceid" => $refreshedNpcData["voiceid"] ?? "",
+            ], "info");
+            if ($refreshedNpcData) {
+                        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $refreshedNpcData);
+            }
+        }
+
+
+
+        if (in_array($gameRequest[0],["inputtext","inputtext_s","narrator_inputtext","cheatmode"]) ) {
+            // Empty request
+            if (empty($gameRequest[3]) || trim($gameRequest[3])==(\Synth\Bootstrap::config('PLAYER_NAME') . ":")) {
+                error_log("[MAIN] Empty request... aborting");
+                terminate();
+            } else {
+                error_log("[MAIN] Request: {$gameRequest[3]}");
+            }
+
+        }
+
+        if (synth_npc_native_request() && !synth_protocol_response_is_narrator()) {
+            $ownedProfile=(new \NpcMaster())->getByName(\Synth\Bootstrap::config('SYNTH_NAME'));
+            if (!$ownedProfile || empty($ownedProfile['md5'])) throw new \RuntimeException('Native active profile owner unavailable.');
+            synthRuntimeSetActiveProfile($ownedProfile['md5']);
+        } else {
+            synthRuntimeSetActiveProfile(md5(\Synth\Bootstrap::config("SYNTH_NAME")));
+        }
+
+
+
+        $loaded = new TurnProfile();
+        $loaded->currentNpcData = $currentNpcData ?? null;
+        $loaded->currentProfileData = $currentProfileData ?? null;
+        $loaded->currentConnectorData = $currentConnectorData ?? null;
+        $loaded->npcMaster = $npcMaster ?? null;
+        $loaded->profile = $profile ?? null;
+        $loaded->connector = $connector ?? null;
+        $loaded->narrator = $narrator;
+        $loaded->narratorData = $narratorData ?? null;
+        $loaded->connectorSlot = $connectorSlot ?? null;
+        $loaded->connectorId = $connectorId ?? null;
+        $loaded->activeProfile = $activeProfile ?? null;
+        $loaded->result = $result ?? null;
+        $loaded->isNarratorScopedRequest = $isNarratorScopedRequest ?? null;
+        return $loaded;
+    }
+
+    // Queues a voice refresh for an NPC without a voice mapping (formerly processor/misc.php).
+    private static function maybeQueueNpcVoiceRefresh($currentNpcData, $npcMaster)
+    {
+        if (!$currentNpcData || !($npcMaster instanceof \NpcMaster)) {
+            return $currentNpcData;
+        }
+
+        $npcName = trim((string) ($currentNpcData["npc_name"] ?? ""));
+        if ($npcName === "" || strcasecmp($npcName, "The Narrator") === 0) {
+            return $currentNpcData;
+        }
+
+        $voiceId = trim((string) ($currentNpcData["voiceid"] ?? ""));
+        if ($voiceId !== "") {
+            return $currentNpcData;
+        }
+
+        $extended = $npcMaster->getExtendedData($currentNpcData);
+        $lastRequestedAt = intval($extended["voice_refresh_requested_at"] ?? 0);
+        $cooldownSeconds = 300;
+        $now = time();
+
+        if ($lastRequestedAt > 0 && ($now - $lastRequestedAt) < $cooldownSeconds) {
+            return $currentNpcData;
+        }
+
+        $extended["voice_refresh_requested_at"] = $now;
+        $extended["voice_refresh_attempts"] = intval($extended["voice_refresh_attempts"] ?? 0) + 1;
+        $extended["voice_refresh_last_result"] = "awaiting_plugin_profile";
+
+        $currentNpcData = $npcMaster->setExtendedData($currentNpcData, $extended);
+        $npcMaster->updateByArray($currentNpcData);
+
+        $refId = trim((string) ($currentNpcData["refid"] ?? ""));
+        if ($refId !== "" && stripos($refId, "0x") !== 0) {
+            $refId = "0x{$refId}";
+        }
+
+        \Logger::info("[NPC_VOICE] Missing voice mapping for {$npcName} ({$refId}); awaiting the plugin profile refresh");
+
+        return $currentNpcData;
+    }
+}

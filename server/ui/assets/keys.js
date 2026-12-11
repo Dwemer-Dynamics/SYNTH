@@ -1,0 +1,182 @@
+/**
+ * API Keys (templates/keys.twig): the edit API entity api-badge (/api/v1/edit/api-badge, ApiBadgeEditor) as one row per
+ * provider of the shared dwemer store, any other global key, and the SYNTH-only keys.
+ *
+ * Write-only keys: the API never returns a key, only `configured`, and this page never puts one in an input value, an
+ * attribute or a script. A key field is always empty; a blank field keeps the saved key; only Clear (SYNTH-only keys,
+ * confirmed) empties one. Global changes carry the revision the row was read at, so a key changed by another mod is
+ * refused (409) instead of overwritten. Every write is followed by a fresh read of the list.
+ */
+SynthUi.page('keys', ctx => {
+    'use strict';
+    const {root, h, api, status, toast, signal, url, guard} = ctx;
+    const endpoint = url.edit('/api-badge');
+    const statusLine = root.querySelector('[data-keys-status]');
+    const storeNote = root.querySelector('[data-keys-store]');
+    const presetRows = [...root.querySelectorAll('[data-keys-global] [data-provider]')];
+    const otherBox = root.querySelector('[data-keys-other]');
+    const localBox = root.querySelector('[data-keys-local]');
+    const addForm = root.querySelector('[data-keys-add]');
+    let busy = false;
+    let storeUp = false;
+
+    // Test (OpenRouter and OpenAI only, the providers ui/core/tests/apikey_test.php knows): posts the typed key, or the
+    // saved key's id, with the page's session token into the test dialog. Only a press reaches the provider.
+    const TESTABLE = ['openrouter', 'openai'];
+    const testForm = root.querySelector('[data-key-test-form]');
+    const testDialog = root.querySelector('#key-test');
+    testDialog.querySelector('[data-close]').addEventListener('click', () => testDialog.close());
+    testDialog.addEventListener('close', () => { testDialog.querySelector('iframe').src = 'about:blank'; });
+    const testButton = (provider, secret, item) => {
+        const button = h('button', {type: 'button', class: 'btn-sm', text: 'Test', title: 'Send a one-word request to the provider with this key'});
+        button.addEventListener('click', () => {
+            const typedKey = secret.value.trim();
+            if (!typedKey && !item?.configured) { status(statusLine, 'Paste a key or save one first.', 'error'); return; }
+            testForm.elements.provider.value = provider;
+            testForm.elements.api_key.value = typedKey;
+            testForm.elements.badge_id.value = typedKey ? '' : item.store + ':' + item.key_id;
+            testForm.elements.csrf_token.value = root.dataset.keyTestToken || '';
+            testDialog.showModal();
+            testForm.submit();
+            testForm.elements.api_key.value = '';
+        });
+        return button;
+    };
+
+    // A key typed but not saved blocks leaving the page.
+    const typed = () => [...root.querySelectorAll('input[type="password"]')].some(input => input.value !== '');
+    const unguard = guard(typed);
+
+    const keyPath = item => endpoint + '/' + encodeURIComponent(item.store) + '/' + encodeURIComponent(item.key_id);
+    const pill = item => h('span', {class: 'synth-pill ' + (item.configured ? 'is-ok' : 'is-warning'), text: item.configured ? 'Saved' : 'Empty'});
+    const secretInput = (label, placeholder) => h('input', {type: 'password', 'aria-label': label, placeholder, maxlength: 4096,
+        autocomplete: 'new-password', spellcheck: 'false', class: 'keys-secret'});
+
+    // One write, then a fresh list. Errors keep the API's own message (fixed text, never a key).
+    const write = async (target, options, done) => {
+        if (busy) return;
+        busy = true;
+        root.setAttribute('aria-busy', 'true');
+        let failure = '';
+        try {
+            await api.json(target, {...options, purpose: api.EDIT, signal});
+            toast(done);
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
+            toast(failure, {kind: 'error'});
+        } finally {
+            busy = false;
+            root.removeAttribute('aria-busy');
+        }
+        await load();
+        // The fresh list rewrites the status line, so a refusal is written after it.
+        if (failure) status(statusLine, failure, 'error');
+    };
+
+    // The controls of one saved key: a write-only field, Save, Clear (SYNTH-only) and Delete.
+    const savedControls = (item, name) => {
+        const secret = secretInput('New key for ' + name, item.configured ? 'Saved key hidden; paste a new key to replace it' : 'Paste a key');
+        const label = item.store === 'local' ? h('input', {type: 'text', 'aria-label': 'Name of ' + name, value: item.label, maxlength: 200, class: 'keys-label'}) : null;
+        const shared = item.store === 'shared';
+        const locked = shared && !storeUp;
+        const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: locked});
+        save.addEventListener('click', () => {
+            const body = {};
+            if (secret.value.trim() !== '') body.api_key = secret.value.trim();
+            if (label && label.value.trim() !== item.label) body.label = label.value.trim();
+            if (!Object.keys(body).length) { status(statusLine, 'Nothing to save: the field is blank, so the saved key is kept.'); return; }
+            if (shared) body.expected_revision = item.revision;
+            secret.value = '';
+            write(keyPath(item), {method: 'PATCH', body}, name + ' saved.');
+        });
+        const buttons = [save];
+        if (!shared && item.configured) {
+            const clear = h('button', {type: 'button', class: 'btn-sm', text: 'Clear'});
+            clear.addEventListener('click', () => {
+                if (window.confirm('Empty the saved key of ' + name + '? Connectors that use it stop working until a new key is saved.')) {
+                    write(keyPath(item), {method: 'PATCH', body: {clear: true}}, name + ' cleared.');
+                }
+            });
+            buttons.push(clear);
+        }
+        const remove = h('button', {type: 'button', class: 'danger btn-sm', text: 'Delete', disabled: locked});
+        remove.addEventListener('click', () => {
+            const warning = shared ? 'Delete the global key ' + name + '? It is removed for every Dwemer mod on this machine.' : 'Delete the SYNTH-only key ' + name + '?';
+            if (window.confirm(warning)) {
+                write(keyPath(item) + (shared ? '?expected_revision=' + encodeURIComponent(item.revision) : ''), {method: 'DELETE'}, name + ' deleted.');
+            }
+        });
+        buttons.push(remove);
+        if (shared && TESTABLE.includes(item.provider)) buttons.splice(1, 0, testButton(item.provider, secret, item));
+        return h('div', {class: 'keys-controls'}, pill(item), label, secret, ...buttons);
+    };
+
+    // A provider with no global key yet: a field and Save, which creates it in the shared store.
+    const newGlobalControls = (provider, name) => {
+        const secret = secretInput('Key for ' + name, storeUp ? 'Paste a key' : 'The global key store is not available');
+        secret.disabled = !storeUp;
+        const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: !storeUp});
+        save.addEventListener('click', () => {
+            const key = secret.value.trim();
+            if (key === '') { status(statusLine, 'Paste a key for ' + name + ' first.', 'error'); return; }
+            secret.value = '';
+            write(endpoint, {method: 'POST', body: {store: 'shared', label: name, provider, api_key: key}}, name + ' saved.');
+        });
+        return h('div', {class: 'keys-controls'}, h('span', {class: 'synth-pill', text: 'None'}), secret, save,
+            TESTABLE.includes(provider) ? testButton(provider, secret, null) : null);
+    };
+
+    const savedRow = item => h('div', {class: 'keys-row', role: 'group', 'aria-label': item.label},
+        h('div', {class: 'keys-row-name'}, h('h3', {text: item.label}),
+            h('span', {class: 'synth-muted keys-uses', text: item.store === 'shared' ? (item.origin || item.provider || 'Global') : 'SYNTH-only'})),
+        h('div', {class: 'keys-row-body'}, savedControls(item, item.label)));
+
+    const render = (items, store) => {
+        storeUp = Boolean(store?.available);
+        storeNote.hidden = storeUp;
+        storeNote.textContent = storeUp ? '' : String(store?.message || 'The global key store cannot be reached, so only SYNTH-only keys work.');
+        const shared = items.filter(item => item.store === 'shared');
+        const used = new Set();
+        for (const row of presetRows) {
+            const item = shared.find(candidate => candidate.provider === row.dataset.provider && !used.has(candidate.id));
+            const slot = row.querySelector('[data-keys-slot]');
+            if (item) used.add(item.id);
+            slot.replaceChildren(item ? savedControls(item, row.dataset.providerLabel) : newGlobalControls(row.dataset.provider, row.dataset.providerLabel));
+        }
+        otherBox.replaceChildren(...shared.filter(item => !used.has(item.id)).map(savedRow));
+        const local = items.filter(item => item.store === 'local');
+        localBox.replaceChildren(...(local.length ? local.map(savedRow) : [h('p', {class: 'synth-muted', text: 'No SYNTH-only keys yet.'})]));
+        const saved = items.filter(item => item.configured).length;
+        status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
+    };
+
+    // The full list, in pages of the API's maximum.
+    const load = async () => {
+        try {
+            const items = [];
+            let store = null;
+            for (let offset = 0; ; offset += 200) {
+                const page = await api.json(endpoint + '?limit=200&offset=' + offset, {signal});
+                items.push(...(page.items || []));
+                store = page.store;
+                if (items.length >= page.total || !(page.items || []).length) break;
+            }
+            render(items, store);
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(statusLine, 'The keys could not be loaded: ' + error.message, 'error');
+        }
+    };
+
+    addForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const label = addForm.elements.label.value.trim();
+        const key = addForm.elements.api_key.value.trim();
+        if (label === '') return;
+        addForm.reset();
+        write(endpoint, {method: 'POST', body: {store: 'local', label, api_key: key}}, label + ' added.');
+    });
+
+    load();
+    return () => unguard();
+});

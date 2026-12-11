@@ -1,0 +1,18 @@
+{#
+  World > Places & Lore > World Knowledge (/ui/configuration?tab=worldknowledge), chevo's knowledge.twig (Oghma
+  Infinium) on the SYNTH library skeleton (layouts/library.twig). One list of the effective articles with a Source column:
+  Stock (the shipped catalog, never changed here), Custom (yours; "replaces stock" when it takes a stock article's topic)
+  and Removed (yours, out of use and recoverable). Rows are read through the edit API entity worldknowledge-article;
+  writes go through /api/v1/edit/worldknowledge-library (WorldKnowledgeLibrary), which applies the topic, alias and
+  access-rule rules and refreshes the search vector. ui/assets/worldknowledge.js (SynthUi.page('worldknowledge')).
+#}
+{% extends 'layouts/library.twig' %}
+{% set page = {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Fallout lore NPCs can use in conversation, and who may know each article.'} %}
+{% set library = {noun: 'articles', search_label: 'Search topics, aliases, tags and text', kind: 'worldknowledge', delete_words: 'DELETE ALL ARTICLES'} %}
+{% block library_batch %}
+    <p>Stock articles come from the catalog shipped with SYNTH and never change here. <strong>Edit copy</strong> saves your own article under the same topic, which replaces the stock one; removing yours brings it back.</p>
+    <p><strong>Remove</strong> takes one of your articles out of use without erasing it. Choose <strong>Removed</strong> under Source to recover it or delete it for good.</p>
+    <p>Each article has a basic and an advanced description. The knowledge classes say who may know each level: empty means everyone, and <code>!class</code> excludes a class. A class belongs to one level only.</p>
+    <p>A CSV row replaces your article with the same topic; rows that use a knowledge class in both levels are skipped. Delete all of yours keeps the stock catalog, and Sync stock catalog reinstalls it.</p>
+{% endblock %}
+{% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/worldknowledge.js" defer></script>{% endblock %}

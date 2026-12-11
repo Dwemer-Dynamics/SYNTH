@@ -1,0 +1,58 @@
+{#
+  World > Places & Lore > Locations (/ui/configuration?tab=locations): chevo's Locations page (abeiro/chevo
+  ui/templates/locations.twig) over SYNTH's location catalog (docs/LOCATION-CATALOG.md). One list of the Commonwealth,
+  Far Harbor and Nuka-World locations the game exported, with search, map, region, type and playthrough-state filters,
+  the catalog's sync state, and a record dialog. ui/assets/locations.js fills it from /api/v1/locations/catalog.
+
+  Read only. chevo edits a game location's overrides and custom locations here; SYNTH's catalog has neither (the edit
+  API's location entities are read-only and custom locations are a later feature), so a resync is the only change.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Places SYNTH synced from the Commonwealth, Far Harbor and Nuka-World, with each playthrough\'s cleared and discovered state.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css">{% endblock %}
+{% block page_body %}
+<section class="synth-card locations-sync" aria-label="Location sync" data-sync>
+    <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
+    <p class="synth-callout is-warning" data-sync-warning hidden></p>
+</section>
+<form class="control-filters" data-filters role="search" aria-label="Filter locations">
+    <label class="control-grow">Search<input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Name or editor ID"></label>
+    <label>Map<select name="worldspace"><option value="">Any map</option></select></label>
+    <label>Region<select name="region"><option value="">Any region</option></select></label>
+    <label>Type<select name="tag"><option value="">Any type</option></select></label>
+    <label>State<select name="state"><option value="">Any</option><option value="discovered">Discovered</option><option value="undiscovered">Not discovered</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
+    <label>Playthrough<select name="playthrough"><option value="">Latest</option></select></label>
+    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
+</form>
+<p class="synth-status" data-status role="status" tabindex="-1">Loading locations…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Locations" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">Name</th><th scope="col">Map</th><th scope="col">Region</th><th scope="col">Type</th><th scope="col">Discovered</th><th scope="col">Cleared</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+<nav class="synth-toolbar" aria-label="Location pages" data-pager hidden>
+    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
+</nav>
+<dialog class="control-dialog" data-dialog aria-labelledby="location-title">
+    <div class="control-dialog-head">
+        <h2 id="location-title" class="control-dialog-title" data-dialog-title tabindex="-1">Location</h2>
+        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
+    </div>
+    <p class="synth-status" data-dialog-status role="status"></p>
+    <div data-dialog-body hidden>
+        <dl class="control-summary" data-summary></dl>
+        <h3 class="locations-dialog-heading">Markers</h3>
+        <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Markers">
+            <table class="synth-table control-table">
+                <thead><tr><th scope="col">Marker</th><th scope="col">Reference</th><th scope="col">Where</th><th scope="col">Position</th></tr></thead>
+                <tbody data-markers></tbody>
+            </table>
+        </div>
+        <h3 class="locations-dialog-heading">Places inside</h3>
+        <div class="control-chips" data-children></div>
+        <p class="synth-muted locations-dialog-note">The game's data is shown as it was last sent. Locations are changed only by a new export from the game.</p>
+    </div>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js" defer></script>{% endblock %}

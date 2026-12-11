@@ -1,0 +1,124 @@
+# Workers
+
+Background jobs that need no player interaction (memory, relationships, profile completion, TTS
+queues). One folder per worker: `workers/<Name>/`, namespace `Synth\Workers\<Name>\*`.
+
+## Rules every worker follows
+
+1. **One run, bounded work.** A run handles a limited number of units or seconds, then exits. It never
+   loops or sleeps; repeating is the supervisor's job (`bin/`).
+2. **Progress comes from the data.** No private cursor: compare the sources with what already exists
+   and do only what is missing, so a repeated or interrupted run is harmless.
+3. **Results are written once**, in one short statement or transaction, under a condition that rejects
+   duplicates. Discard an answer that a save load or switch made stale.
+4. **No work, no cost.** Nothing pending means no LLM or TTS call.
+5. **Failures wait.** Retry later with a growing delay instead of looping.
+6. **Layering.** Workers call managers and `core/entities/system` classes, and drivers through
+   managers. They never call `api/`, never contain SQL, and hold no transaction across an LLM, TTS or
+   HTTP call.
+
+## Framework
+
+| Piece | Role |
+| --- | --- |
+| `WorkerInterface` | `name()`, `description()`, `pendingUnits()`, `run(WorkerLimits): WorkerReport`. |
+| `WorkerLimits` | Unit and second budget of one run. A started unit always finishes. |
+| `WorkerReport` | Outcome of a run: `done` (exit 0), `more_pending` (3), `idle` (4), `failed` (1), as one JSON line. |
+| `WorkerRegistry` | Name to class map. A new worker is added to its `WORKERS` constant and nowhere else. |
+| `Supervisor/WorkerScheduler` | Pure scheduling: repeat pending work soon, back off when idle, wake later workers after progress. |
+| `Supervisor/WorkerSupervisor` | Launches `bin/worker.php <name>` per due worker as a child process; heartbeat `log/worker-supervisor.json`, lock `log/worker-supervisor.lock`. |
+
+The framework is **storage-agnostic**: no class here opens a database connection or names a table. A
+worker decides where its progress lives (job leases today; whatever the schema redesign chooses
+later), so the contracts survive that change unchanged.
+
+## Registered workers
+
+| Name | Class | Wraps (legacy, unchanged) |
+| --- | --- | --- |
+| `wait-diary` | `WaitDiary/WaitDiaryWorker` | native: `synth_diary_dispatch_jobs()` (queued manual, sleep and wait diaries; formerly the end of the `dynamicprofile` task) |
+| `memory-context` | `MemoryContext/MemoryContextWorker` | native: `synth_memory_dispatch()` (summaries published without an embedding) |
+| `memory-sources` | `MemorySources/MemorySourcesWorker` | native: copies published diaries into `core_memory` as `source_type='diary'`, no LLM call |
+| `memory-embedding` | `MemoryEmbedding/MemoryEmbeddingWorker` | native: MiniMe vectors for summaries and diaries published without one |
+| `middleterm` | `Memory/MiddleTermWorker` | native: `synth_middleterm_dispatch()`, then `workers/Legacy/task_dispatch.php middleterm-legacy` once |
+| `relationship` | `Relationships/RelationshipWorker` | `workers/Relationships/relationship_dispatch.php` (thin hook over `Relationships/RelationshipRunner`) |
+| `dynamicprofile` | `Profiles/DynamicProfileWorker` | manager task `dynamicprofile`, via `workers/Legacy/task_dispatch.php` |
+| `biography-autofill` | `BiographyAutofill/BiographyAutofillWorker` | native: a first biography for blank, unlocked NPCs that answered `BIOGRAPHY_AUTOFILL_MIN_LINES` lines (`CharacterManager/BiographyGenerator`, one LLM call per NPC); off unless `BIOGRAPHY_AUTOFILL_ENABLED` |
+| `player2health` | `Player2/Player2HealthWorker` | manager task `player2health`, via `workers/Legacy/task_dispatch.php` |
+| `extension-events` | `ExtensionEvents/ExtensionEventsWorker` | native: drains `ExtensionManager`'s `FileEventQueue` (no database) |
+| `tts` | `Speech/SpeechWorker` | `workers/Speech/tts_dispatch.php --loop --max-seconds=N` (one dispatch window per run) |
+| `profile` | `Profiles/ProfileAutofillWorker` | `workers/Profiles/profile_autofill_worker.php`, on demand only |
+| `memory` | `Memory/MemoryWorker` | the former name of `memory-context`, in no lane |
+
+**Native workers** extend `RuntimeWorker`: the run boots the runtime once in the `bin/worker.php` process (already a
+fresh process per supervisor run) and calls the wrapped Native function once per unit. The function keeps its own
+`core_worker_job` lease, fencing token and save-visibility checks; a unit it discards as stale
+(`SYNTHProtocolCancelled`) is counted as skipped, and a failed unit is reported by its exception class only.
+`pendingUnits()` counts from the data where a read can (`memory-sources`, `memory-embedding`, `wait-diary`) and
+returns 1 where discovery itself reserves work (`memory-context`, `middleterm`), or 0 when the feature is off.
+
+The remaining workers extend `Legacy/LegacyDispatchWorker` (the task workers through `Legacy/LegacyTaskWorker`), a
+thin adapter: each pass launches the dispatch script in a fresh CLI process (it opens its own connection), counts a
+pass as one unit when the script prints its completion line, and treats a non-zero exit as a failed unit without
+relaying any output. The legacy dispatch scripts still reserve and lease their own jobs, so running them through the
+supervisor and through `workers/Legacy/manager.php` at once is safe but redundant. `pendingUnits()` returns 1, because a
+dispatch script cannot count without reserving work; `--check` therefore only says "a pass is worth trying". A
+native worker class replaces its adapter when the logic moves out of the script.
+
+`workers/Speech/tts_worker.php <job-id>` (one speech job), `workers/Memory/memory_worker.php` and `workers/Relationships/relationship_worker.php` (the latter is a hook into `Relationships/RelationshipRunner`)
+are the per-job runners that the dispatchers launch; they are the work itself. `Speech/npc_tts_worker.php`,
+`Speech/player_tts_worker.php` and `Profiles/profile_autofill_worker.php` are the per-job runners the request path
+launches (deferred NPC speech, player menu speech, profile autofill).
+
+### Wake signals
+
+`Supervisor/WorkerWake` lets a web request ask for a worker to run now: it touches an empty file named after the
+worker under `log/worker-wake/` (names match `[a-z][a-z0-9-]*`, so no path is built from caller text). Between
+runs the supervisor consumes the signals of its lane's workers and makes them due at once
+(`WorkerScheduler::wake()`, which also restarts the idle back-off). A lost or extra signal only changes when a
+worker runs, never what it does.
+
+## Lanes and cadence
+
+The supervisor runs one **lane** per process (`WorkerRegistry::LANES`), so slow work in one lane never delays another:
+
+| Lane | Workers | Cadence (`WorkerRegistry::FIXED_SECONDS`) |
+| --- | --- | --- |
+| `general` | `wait-diary`, `memory-context`, `memory-sources`, `memory-embedding`, `middleterm`, `relationship`, `dynamicprofile`, `biography-autofill`, `player2health`, `extension-events` | 5 seconds after each run, what the manager's tick was; `memory-sources`, `memory-embedding` and `biography-autofill` have no fixed cadence (idle back-off, woken by earlier workers' progress or a wake signal) |
+| `speech` | `tts` | 1 second after each run (10-second dispatch window, the dispatcher polls every 0.5 s inside it) |
+
+`profile` is in no lane: `synthSpawnProfileAutofillWorker` starts `php bin/worker.php profile --job=<file>` detached for each
+request, as it started the script before. A worker without a fixed cadence uses the scheduler's idle back-off.
+Each lane has its own lock and heartbeat: `log/worker-supervisor.{lock,json}` (general) and
+`log/worker-supervisor-speech.{lock,json}`.
+
+## Commands
+
+```text
+php bin/worker.php list
+php bin/worker.php <name> --check
+php bin/worker.php <name> [--max-units=N] [--max-seconds=S] [--loop [--sleep=S]]
+php bin/worker-supervisor.php [--workers=a,b] [--idle-seconds=30] [--max-idle-seconds=300] [--max-seconds=120]
+```
+
+## Runtime
+
+`bin/synth-services.sh` is the one launcher (the launcher and `workers/Supervisor/Native/background_processor.php` start it and probe
+the heartbeat port 12348 that it keeps bound, unchanged). It starts the `speech` and `general` supervisors, each
+restarted if it exits. `bin/synth-services.sh run` is that supervisor in the foreground; `start`, `stop`,
+`restart` and `status` control it from a shell with the same environment (`SYNTH_BACKGROUND_PORT`,
+`SYNTH_BACKGROUND_STATE_DIR`, `TMPDIR`, `SYNTH_NOTIFY_*`). `service/start.sh` remains as a compatibility path that
+runs `bin/synth-services.sh run` in the same process, for start wrappers that name it.
+`examples/services/` has an example start wrapper, cron entry and logrotate file. `SYNTH_LEGACY_MANAGER=1` (or `bin/synth-services.sh run --legacy-manager`) starts the previous runtime instead,
+the shell speech loop plus `workers/Legacy/manager.php`; it stays for one release and is also used when
+`vendor/autoload.php` is missing. Do not run both at once: the legacy manager's `native_memory` (memory-context,
+memory-sources, memory-embedding), `native_diary` (wait-diary) and `native_relationship` tasks are hooks over the
+same registry workers.
+
+## Legacy
+
+The process scripts here (`Legacy/manager.php`, `Legacy/task_dispatch.php`, `Legacy/processors/`, and the
+`*_worker.php` and `*_dispatch.php` scripts in `Speech/`, `Memory/`, `Relationships/` and `Profiles/`) moved from
+`service/` and `processor/` in R09 and are frozen for new features. A new worker is a class here, started from
+`bin/`; the legacy supervisor gets at most a thin hook that launches it.
+See [docs/SERVER-FILE-LAYOUT.md](../docs/SERVER-FILE-LAYOUT.md).

@@ -1,0 +1,94 @@
+{#
+  Settings > Quickstart (/ui/quickstart, R13d; formerly ui/quickstart.php and ui/local_llm_quickstart.php): the first-run
+  choices. GET /api/v1/setup/quickstart fills it; Save and Continue posts the OpenRouter and Deepgram keys (write-only: a
+  blank field keeps the saved key), Player2 for every LLM and the TTS and STT services to POST /api/v1/setup/quickstart.
+  The Local Model's Test and Apply (POST /api/v1/setup/local-llm/test|save) run only when pressed; the MiniMe check runs
+  once on load and on its button, against its fixed local address only. ui/assets/quickstart.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'quickstart', class: 'quickstart-page', title: 'Quickstart', note: 'Guided setup of the connectors SYNTH needs.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/quickstart.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_body %}
+<p class="synth-status" data-status role="status" tabindex="-1">Loading Quickstart…</p>
+<form class="qs-form" data-form novalidate hidden>
+    <p class="synth-callout" data-key-store role="alert" hidden></p>
+    <section class="synth-card qs-card" data-openrouter>
+        <h2>OpenRouter</h2>
+        <label>OpenRouter API key<input type="password" name="openrouter_api_key" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
+        <small class="synth-muted">Paste your OpenRouter key (<a href="https://openrouter.ai/keys" target="_blank" rel="noopener">create one</a>). <span data-saved="openrouter" hidden>A key is saved; leave the field blank to keep it. To remove it, use Clear on <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>.</span></small>
+    </section>
+    <section class="synth-card qs-card">
+        <h2>MiniMe service</h2>
+        <p class="synth-status" data-minime role="status">Checking MiniMe…</p>
+        <div><button type="button" class="btn-sm" data-minime-check>Check again</button></div>
+    </section>
+    <section class="synth-card qs-card">
+        <h2>TTS service</h2>
+        <label>TTS service<select name="tts" data-tts></select></label>
+        <small class="synth-muted">Recommended: OmniVoice, PocketTTS or Chatterbox. Provider settings are on <a href="{{ ui_base_path }}/configuration?tab=ttscfg">TTS</a>.</small>
+    </section>
+    <section class="synth-card qs-card">
+        <h2>STT service</h2>
+        <label>STT service<select name="stt" data-stt></select></label>
+        <div data-deepgram hidden>
+            <label>Deepgram API key<input type="password" name="deepgram_api_key" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
+            <small class="synth-muted">Paste your Deepgram key (<a href="https://console.deepgram.com/" target="_blank" rel="noopener">create one</a>). <span data-saved="deepgram" hidden>A key is saved; leave the field blank to keep it.</span></small>
+        </div>
+        <small class="synth-muted">Recommended: Parakeet or Deepgram. Endpoints are on <a href="{{ ui_base_path }}/configuration?tab=sttcfg">STT</a>.</small>
+    </section>
+    <section class="synth-card qs-card">
+        <h2>Player2 connector</h2>
+        <label class="qs-check"><input type="checkbox" name="player2_force_all_llm" data-player2> Use Player2 for every LLM</label>
+        <small class="synth-muted">Routes every LLM call through your local Player2 connector. The model is chosen in the Player2 app.</small>
+    </section>
+    <section class="synth-card qs-card qs-wide" data-local>
+        <h2>Local model <span class="qs-chip" data-local-chip>Not set up</span></h2>
+        <p class="synth-muted">Point SYNTH at a model running on your own machine through an OpenAI-compatible server.</p>
+        <p class="synth-callout" data-local-player2 hidden><strong>Player2 is handling every LLM call.</strong> Turn it off above, press Save and Continue, then come back to apply a local model.</p>
+        <div class="qs-grid">
+            <label>Server<select data-local-server></select></label>
+            <label>Model name<input type="text" data-local-model autocomplete="off" spellcheck="false" maxlength="200" placeholder="e.g. qwen3-8b-instruct"></label>
+            <label class="qs-wide">Endpoint URL<input type="url" data-local-url autocomplete="off" spellcheck="false" maxlength="500"></label>
+            <small class="synth-muted qs-wide">The full chat-completions endpoint, ending in /v1/chat/completions. Here localhost means the machine running SYNTH (the PHP/WSL host), not Windows.</small>
+            <p class="synth-muted qs-wide" data-local-url-hint role="status"></p>
+            <label>API key (optional)<input type="password" data-local-key autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
+            <label class="qs-check"><input type="checkbox" data-local-clear> Clear saved key</label>
+            <p class="synth-muted qs-wide" data-local-key-help role="status"></p>
+            <label>Apply to<select data-local-scope><option value="conversations">Default conversations</option><option value="all">Conversations and background tasks</option></select></label>
+            <label>Timeout (seconds)<input type="number" min="5" max="120" step="1" data-local-timeout></label>
+            <label class="qs-check"><input type="checkbox" data-local-stream> Disable streaming</label>
+            <p class="synth-callout qs-wide" data-local-scope-warning hidden><strong>Global change.</strong> Also changes Player Respeech, Summaries, Middle Term Memory, Scene Classifier, Dynamic Profile, Director Mode, Relationships and Custom WorldKnowledge, plus the diary and formatter slots on the default profiles.</p>
+        </div>
+        <details><summary>Which address should I use?</summary>
+            <ul>
+                <li>A server on the machine running SYNTH: <code>http://127.0.0.1:&lt;port&gt;/v1/chat/completions</code>.</li>
+                <li>A server in Windows while SYNTH runs under WSL: your Windows private IP<span data-local-host></span>. That app must listen on the network (0.0.0.0) and Windows Firewall must allow the port; SYNTH changes neither.</li>
+                <li>Custom profile assignments, speech and image recognition stay as they are; your OpenRouter key stays saved.</li>
+            </ul>
+        </details>
+        <div class="synth-toolbar"><button type="button" data-local-test>Test connection</button><button type="button" class="btn-primary" data-local-apply>Apply local model</button></div>
+        <small class="synth-muted">Test sends one small prompt and saves nothing; it can take a while if the server still has to load the model. Apply is separate from Save and Continue.</small>
+        <p class="synth-status" data-local-status role="status">Not tested yet.</p>
+    </section>
+    <section class="synth-card qs-card qs-wide">
+        <h2>LLM connectors</h2>
+        <div data-llm-default>
+            <p class="synth-muted">Quickstart gives you four hot-swappable LLMs for in-game use, through OpenRouter:</p>
+            <ul class="qs-llms">
+                <li><strong>Standard</strong> GLM 4.7 (z-ai/glm-4.7)</li>
+                <li><strong>Fast</strong> Gemini 2.5 Flash Lite (google/gemini-2.5-flash-lite)</li>
+                <li><strong>Powerful</strong> GLM 5 (z-ai/glm-5)</li>
+                <li><strong>Experimental</strong> DeepSeek Chat V3.2 (deepseek/deepseek-v3.2)</li>
+            </ul>
+        </div>
+        <p class="synth-muted" data-llm-player2 hidden>Player2 mode is on: Standard, Fast, Powerful and Experimental all use the local Player2 connector and the model chosen in the Player2 app.</p>
+        <h3>Other connectors in use</h3>
+        <ul data-general></ul>
+        <p>When you are done, press Save and Continue and start Fallout 4 with the SYNTH mod installed. The <a href="https://dwemerdynamics.com/synth/index.html" target="_blank" rel="noopener">SYNTH wiki</a> explains the rest.</p>
+        <div class="synth-toolbar"><button type="submit" class="btn-primary" data-save>Save and Continue</button></div>
+        <p class="synth-status" data-save-status role="status"></p>
+    </section>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/quickstart.js" defer></script>{% endblock %}

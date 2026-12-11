@@ -1,0 +1,99 @@
+/*
+  Shared SYNTH form, button, table, dialog, callout and status primitives for the Slim/Twig pages (chevo's
+  ui/assets/app.css, in SYNTH tokens). layouts/shell.twig loads it after the theme and before page styles; the legacy
+  ui/*.php pages do not load it, so nothing here changes them.
+
+  Element primitives sit in :where() (zero specificity), so a page's own CSS can still adjust them with plain
+  selectors. Tokens: ui/assets/css/tokens.css. Gutters and the page header: page-shell.css.
+*/
+.synth-shell-twig { font-family: var(--synth-font-body); }
+.synth-shell-twig :where(button, input, select, textarea) { font: inherit; }
+.synth-page-root { min-width: 0; }
+
+/* Buttons: neutral by default; primary (accent), save (success) and danger are separate roles. */
+.synth-shell-twig :where(button, .button, input[type="button"], input[type="submit"], input[type="reset"]) {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--synth-space-2); vertical-align: middle;
+    min-height: var(--synth-control); padding: 7px 12px;
+    color: var(--synth-text); background: #383838; border: 1px solid #505050; border-radius: var(--synth-radius-sm);
+    font-size: .875rem; font-weight: 700; line-height: 1.2; text-decoration: none; cursor: pointer;
+    transition: background-color .14s ease, border-color .14s ease, filter .14s ease;
+}
+.synth-shell-twig :where(button, .button, input[type="button"], input[type="submit"], input[type="reset"]):hover:not(:disabled) { filter: brightness(1.12); color: var(--synth-text); }
+.synth-shell-twig :where(.btn-primary, .primary) { color: var(--synth-accent-on); background: var(--synth-accent); border-color: var(--synth-accent-border); }
+.synth-shell-twig :where(.btn-primary, .primary):hover:not(:disabled) { color: var(--synth-accent-on); }
+.synth-shell-twig :where(.btn-save) { color: #fff; background: #2f714b; border-color: #4c996b; }
+.synth-shell-twig :where(.danger, .btn-danger) { color: #fff; background: var(--synth-danger-dark); border-color: #bd5858; }
+.synth-shell-twig :where(.btn-sm) { min-height: var(--synth-control-sm); padding: 4px 10px; font-size: .8rem; }
+.synth-shell-twig :where(button, .button, input[type="button"], input[type="submit"], input[type="reset"]):disabled { cursor: not-allowed; filter: grayscale(.35); opacity: .5; }
+
+/* Form controls: 36px high, one width ceiling, the accent focus border. */
+.synth-shell-twig :where(label) { display: block; margin: var(--synth-space-5) 0; font-weight: 600; }
+.synth-shell-twig :where(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"], [type="button"], [type="submit"], [type="reset"]), select, textarea) {
+    display: block; width: 100%; max-width: 700px; min-height: var(--synth-control); margin-top: .35rem; padding: 7px 10px;
+    color: var(--synth-text); background: #181818; border: 1px solid #494949; border-radius: var(--synth-radius-sm);
+}
+.synth-shell-twig :where(input, select, textarea):hover:not(:disabled) { border-color: #5b5b5b; }
+.synth-shell-twig :where(input, select, textarea):focus-visible { border-color: var(--synth-accent); }
+.synth-shell-twig :where(input, textarea)::placeholder { color: #8a857d; opacity: 1; }
+.synth-shell-twig :where(input[readonly], textarea[readonly]) { overflow-wrap: anywhere; background: #1f1f1f; }
+.synth-shell-twig :where(input, select, textarea):disabled { cursor: not-allowed; opacity: .6; }
+.synth-shell-twig :where(input[type="checkbox"], input[type="radio"]) { width: 16px; height: 16px; margin: 0 .4em; vertical-align: middle; accent-color: var(--synth-accent); cursor: pointer; }
+.synth-shell-twig :where(textarea) { min-height: 7rem; line-height: 1.45; resize: vertical; font-family: var(--synth-font-mono); }
+.synth-shell-twig :where(fieldset) { min-width: 0; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
+.synth-shell-twig :where(legend) { padding: 0 .35rem; color: var(--synth-accent); font-weight: 600; }
+
+/* Layout helpers */
+.synth-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-4); margin: var(--synth-space-5) 0; }
+.synth-card { min-width: 0; padding: var(--synth-space-6); background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: var(--synth-radius); }
+.synth-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--synth-space-5); }
+.synth-stat-label { margin: 0 0 var(--synth-space-1); color: var(--synth-text-muted); font-size: .82rem; }
+.synth-stat-value { color: var(--synth-text); font-size: 1.25rem; overflow-wrap: anywhere; }
+.synth-muted { color: var(--synth-text-muted); }
+.synth-mono { font-family: var(--synth-font-mono); }
+
+/* Tables: wide tables scroll inside their own box, never the page. */
+.synth-table-scroll { max-width: 100%; overflow-x: auto; }
+.synth-table-scroll:focus-visible { outline-offset: -2px; }
+.synth-table { width: 100%; border-collapse: collapse; background: var(--synth-surface-1); border: 1px solid var(--synth-border); }
+.synth-table caption { padding: 0 0 var(--synth-space-3); color: var(--synth-accent); font-weight: 700; text-align: left; caption-side: top; }
+.synth-table :where(th, td) { padding: var(--synth-space-3) var(--synth-space-5); border-top: 1px solid var(--synth-border-soft); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.synth-table th { white-space: nowrap; color: var(--synth-text-muted); background: var(--synth-surface-2); font-size: .82rem; font-weight: 600; border-top: 0; }
+
+/* Dialogs (native <dialog>, components/ui.twig modal()). */
+.synth-shell-twig :where(dialog) { max-width: calc(100vw - 2rem); max-height: 90vh; overflow: auto; padding: 18px; color: var(--synth-text); background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-lg); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); }
+.synth-shell-twig :where(dialog)::backdrop { background: rgba(0, 0, 0, .72); }
+/* A classic test tool (connector or key test) framed in a modal. */
+.synth-test-modal { width: min(1100px, calc(100vw - 2rem)); }
+.synth-test-modal iframe { display: block; width: 100%; height: min(760px, 72vh); border: 0; background: var(--synth-bg); }
+
+/* Callouts: a coloured left rule and tinted text, so the meaning never rests on colour alone. */
+.synth-callout, .synth-shell-twig .error, .synth-shell-twig .success, .synth-shell-twig .warning {
+    --callout-color: var(--synth-info);
+    margin: var(--synth-space-5) 0; padding: .7rem .9rem; color: #d6e6f5;
+    background: color-mix(in srgb, var(--callout-color) 12%, #222);
+    border: 1px solid color-mix(in srgb, var(--callout-color) 45%, transparent); border-left: 3px solid var(--callout-color);
+    border-radius: var(--synth-radius-sm);
+}
+.synth-shell-twig .error, .synth-callout.is-error { --callout-color: var(--synth-danger); color: #ffd8cf; }
+.synth-shell-twig .success, .synth-callout.is-success { --callout-color: var(--synth-success); color: #d7f1df; }
+.synth-shell-twig .warning, .synth-callout.is-warning { --callout-color: var(--synth-warning); color: #ffe2a5; }
+.synth-shell-twig .empty-state { margin: var(--synth-space-5) 0; padding: var(--synth-space-6); color: var(--synth-text-muted); background: var(--synth-surface-1); border: 1px dashed var(--synth-border); border-radius: var(--synth-radius); text-align: center; }
+
+/* Status: a pill for a state word and the in-place status line of SynthUi.status(). */
+.synth-pill { display: inline-block; min-width: 64px; padding: 1px var(--synth-space-3); border-radius: var(--synth-radius-xs); color: #111; background: #888; font-size: .75rem; font-weight: 700; text-align: center; white-space: nowrap; }
+.synth-pill.is-ok { background: #9be49f; }
+.synth-pill.is-warning { background: #f0d37a; }
+.synth-pill.is-error { background: #ffb0b0; }
+.synth-good { color: #9be49f; }
+.synth-bad { color: #ffb0b0; }
+.synth-status { min-height: 1.4em; margin: 0 0 var(--synth-space-5); color: var(--synth-text-muted); }
+.synth-status[data-kind="error"] { color: #ffb0b0; }
+
+/* Toast (components/ui.twig toast()). */
+.synth-toast { position: fixed; right: var(--synth-space-6); bottom: var(--synth-space-6); z-index: 1100; max-width: min(420px, calc(100vw - 32px)); padding: var(--synth-space-4) var(--synth-space-6); color: var(--synth-text); background: var(--synth-surface-2); border: 1px solid var(--synth-border); border-left: 3px solid var(--synth-accent); border-radius: var(--synth-radius); box-shadow: var(--synth-shadow); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+.synth-toast.show { opacity: 1; transform: none; pointer-events: auto; }
+.synth-toast[data-kind="error"] { border-left-color: var(--synth-danger); }
+
+.visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
+
+@media (prefers-reduced-motion: reduce) { .synth-toast { transition: none; } }

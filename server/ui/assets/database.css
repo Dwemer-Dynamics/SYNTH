@@ -1,0 +1,13 @@
+/* The Database page (templates/control-database.twig), on top of control.css. */
+.database-page .db-section { margin-top: var(--synth-space-6); }
+.database-page .db-heading { margin: 0 0 var(--synth-space-3); font-size: 1.1rem; color: var(--synth-accent); }
+.database-page .db-meta { margin: var(--synth-space-3) 0; color: var(--synth-text-muted, inherit); font-size: .875rem; }
+.database-page .db-create { flex-wrap: wrap; align-items: flex-end; }
+.database-page .db-check { display: inline-flex; align-items: center; gap: var(--synth-space-2); }
+.database-page .db-counts { min-width: 12rem; font-size: .8rem; }
+.database-page .db-actions { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); }
+.database-page .db-danger { padding: var(--synth-space-5); border: 1px solid var(--synth-danger-dark); border-radius: var(--synth-radius-lg); }
+.database-page .db-dialog { width: min(36rem, calc(100vw - 2rem)); }
+.database-page .db-confirm { display: grid; gap: var(--synth-space-2); margin-top: var(--synth-space-4); }
+.database-page .db-dialog-actions { justify-content: flex-end; margin-top: var(--synth-space-4); }
+.database-page .db-reset-list { max-height: 14rem; overflow: auto; font-size: .875rem; }

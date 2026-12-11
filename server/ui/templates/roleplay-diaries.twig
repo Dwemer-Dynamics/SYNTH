@@ -1,0 +1,54 @@
+{#
+  Playthrough > SYNTH Diaries (/ui/?section=roleplay&tab=diaries[&npc=Name]): one book per NPC, read page by page, from
+  /api/v1/roleplay/diaries. R13d moved the older diary log's tools here (formerly ui/diarylog.php): Edit and Delete of the
+  open entry (/api/v1/roleplay/diaries/{rowid}), Delete all (typed words) and the CSV exports (/api/v1/roleplay/diaries.csv).
+  The Diary Archive tab lists the written diaries with filters. ui/assets/roleplay-diaries.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-diaries', class: 'roleplay-view', title: 'SYNTH Diaries', note: 'The diaries your companions keep of life in the Commonwealth, one book each.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set actions %}<a class="button" href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaryarchive">Diary archive</a><a class="button" href="{{ api_root_path }}/roleplay/diaries.csv" download>Export all</a><button type="button" class="danger" data-delete-all>Delete all</button>{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}
+{% endblock %}
+{% block page_body %}
+<p class="synth-status" data-status role="status">Loading diaries…</p>
+<div class="diary-layout" data-layout hidden>
+    <nav class="diary-shelf" aria-label="Diaries by NPC"><ul data-shelf></ul></nav>
+    <article class="diary-book" aria-labelledby="diary-title">
+        <header class="diary-book-head">
+            <h2 id="diary-title" data-book-title tabindex="-1"></h2>
+            <label class="diary-index">Entry<select data-index aria-label="Go to entry"></select></label>
+            <button type="button" data-print>Print</button>
+            <a class="button" data-export download>Export</a>
+            <button type="button" data-edit>Edit</button>
+            <button type="button" class="danger" data-delete>Delete</button>
+        </header>
+        <p class="synth-status" data-book-status role="status"></p>
+        <section class="diary-page" data-page aria-live="polite" hidden>
+            <p class="diary-date" data-date></p>
+            <h3 class="diary-topic" data-topic></h3>
+            <div class="diary-text" data-text></div>
+        </section>
+        <footer class="diary-turn">
+            <button type="button" data-previous>‹ Previous</button>
+            <span class="synth-muted" data-position></span>
+            <button type="button" data-next>Next ›</button>
+        </footer>
+    </article>
+</div>
+<dialog class="control-dialog" data-editor aria-labelledby="diary-edit-title">
+    <form method="dialog" data-editor-form>
+        <div class="control-dialog-head"><h2 id="diary-edit-title" class="control-dialog-title">Edit entry</h2>
+            <div class="control-dialog-actions"><button type="submit" value="save" class="btn-primary">Save</button><button type="submit" value="cancel" formnovalidate>Cancel</button></div></div>
+        <label>Topic<input type="text" name="topic" maxlength="200"></label>
+        <label>Text<textarea name="text" rows="14" maxlength="20000" required></textarea></label>
+        <p class="synth-status" data-editor-status role="status"></p>
+    </form>
+</dialog>
+{% import 'components/ui.twig' as ui %}
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-diaries.js" defer></script>{% endblock %}

@@ -1,0 +1,43 @@
+{#
+  The SYNTH page shell of the Slim/Twig dashboard: the document, the top bar (components/top-nav.twig), the row of the
+  page's menu (components/synth-nav.twig) and the frame (main.synth-page-frame) that owns the page gutters and top
+  spacing (ui/assets/page-shell.css, loaded last). layouts/page.twig extends it; a page extends that layout.
+
+  Variables: nav_menu and nav_current name the page's menu and tab (ui/nav.php keys) for the bar and the row; omit
+  both for a page in no menu. The theme is the legacy ui/css/synth-theme.css (synth_theme_href), never a copy; its
+  --synth-* tokens are ui/assets/css/tokens.css, which it imports. The banner behind the bar is ui/css/navbar.css. A page's module script in the scripts block is `defer` too, so it runs after the library.
+
+  Styles: the theme (which imports ui/assets/css/tokens.css), the bar, the shared primitives (ui/assets/app.css), the
+  page's own styles, then page-shell.css. Scripts: top-nav.js, the SynthUi library (ui/assets/lib, in its load order),
+  then the page's module.
+
+  Blocks: title, styles (page stylesheets, before page-shell.css), navigation (the row), content, scripts.
+#}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}SYNTH{% endblock %}</title>
+    <link rel="icon" type="image/x-icon" href="{{ ui_base_path }}/images/favicon.ico?v=synth-1">
+    <link rel="stylesheet" href="{{ synth_theme_href }}">
+    <link rel="stylesheet" href="{{ app_base_path }}/ui/css/navbar.css">
+    <link rel="stylesheet" href="{{ ui_base_path }}/assets/top-nav.css">
+    <link rel="stylesheet" href="{{ ui_base_path }}/assets/app.css">
+    {% block styles %}{% endblock %}
+    {# Last, so the shared page gutters and header bar win over page styles. #}
+    <link rel="stylesheet" href="{{ ui_base_path }}/assets/page-shell.css">
+</head>
+<body class="synth-ui synth-shell-twig">
+{% include 'components/top-nav.twig' %}
+{% block navigation %}{% include 'components/synth-nav.twig' %}{% endblock %}
+<main class="synth-page-frame" id="main-content">
+{% block content %}{% endblock %}
+</main>
+<script src="{{ ui_base_path }}/assets/top-nav.js" defer></script>
+{% for lib in ['dom', 'url', 'api', 'guard', 'toast', 'page'] %}
+<script src="{{ ui_base_path }}/assets/lib/{{ lib }}.js" defer></script>
+{% endfor %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

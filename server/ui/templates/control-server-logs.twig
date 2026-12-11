@@ -1,0 +1,51 @@
+{#
+  Control Panel > Diagnostics > Server Logs (/ui/?section=control&tab=srvlogs): the server's logs as one newest-first
+  timeline, with filters, live updates, a request trace and the Diagnose assistant. ui/assets/server-logs.js fills it
+  from /api/v1/control/server-logs (managers/ServerLogs); the server redacts credentials before it answers. Diagnose
+  calls a model only when the player presses Ask.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'server-logs', class: 'control-view server-logs-page', title: 'Server Logs', note: 'Every server log in one timeline, with live updates, request traces and diagnosis.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+<form class="control-filters" data-filters role="search" aria-label="Filter server logs">
+    <label>Log<select name="source" data-source><option value="">All logs</option></select></label>
+    <label>Time<select name="range"><option value="">All retained</option><option value="900">Last 15 minutes</option><option value="3600">Last hour</option><option value="21600">Last 6 hours</option><option value="86400">Last 24 hours</option><option value="604800">Last 7 days</option></select></label>
+    <div class="slv-levels" role="group" aria-labelledby="slv-levels-label"><span id="slv-levels-label" class="slv-levels-label">Levels</span>
+        <label class="slv-level is-error"><input type="checkbox" name="levels" value="error" checked>Error</label>
+        <label class="slv-level is-warn"><input type="checkbox" name="levels" value="warn" checked>Warning</label>
+        <label class="slv-level is-info"><input type="checkbox" name="levels" value="info" checked>Info</label>
+        <label class="slv-level is-debug"><input type="checkbox" name="levels" value="debug" checked>Debug</label>
+    </div>
+    <label class="control-grow">Search<input type="search" name="q" maxlength="80" placeholder="Message, component, file or request ID"></label>
+    <label>Request ID<input type="text" name="request" maxlength="80" spellcheck="false" autocomplete="off"></label>
+    <label>Rows<select name="limit"><option value="100">100</option><option value="200">200</option><option value="500">500</option></select></label>
+    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
+</form>
+<div class="synth-toolbar slv-toolbar">
+    <button type="button" data-live aria-pressed="false">Live: off</button>
+    <button type="button" data-refresh>Refresh</button>
+    <p class="synth-status slv-status" data-status role="status">Loading the logs…</p>
+</div>
+<p class="synth-callout slv-trace" data-trace hidden>Tracing request <code data-trace-id></code> across the logs. <a data-trace-requests>Open its model requests in Request Logs</a></p>
+<div class="slv-layout">
+    <section class="slv-list" aria-label="Log entries">
+        <button type="button" class="slv-new" data-new hidden></button>
+        <ol class="slv-lines" data-lines></ol>
+        <p class="synth-muted" data-empty hidden>No log entries match these filters.</p>
+        <button type="button" data-older hidden>Load older</button>
+    </section>
+    <section class="synth-card slv-diagnose" aria-labelledby="slv-diagnose-title">
+        <h2 id="slv-diagnose-title" class="slv-diagnose-title">Diagnose</h2>
+        <p class="synth-muted" data-connector>Checking the Summaries connector…</p>
+        <p class="synth-muted">Ask why something does not work. The assistant reads these logs and the model request log; it cannot change anything. Pin entries to include them.</p>
+        <div class="slv-chat" data-chat aria-live="polite"></div>
+        <form data-ask>
+            <label for="slv-question">Question</label>
+            <textarea id="slv-question" name="question" rows="3" maxlength="2000" placeholder="Why did my companion stop answering?"></textarea>
+            <div class="synth-toolbar"><button type="submit" class="btn-primary" data-ask-button disabled>Ask</button><span class="synth-muted" data-pinned>No entries pinned.</span></div>
+        </form>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-logs.js" defer></script>{% endblock %}

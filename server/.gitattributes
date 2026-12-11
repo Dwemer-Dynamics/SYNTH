@@ -1,0 +1,22 @@
+* text=auto
+
+# The mirrored protocol is hashed byte-for-byte on Windows and Linux.
+/protocol/** text eol=lf
+# Catalog checksums cover exact bytes, including line endings, on every checkout.
+/data/fallout_worldknowledge_parity_v1.csv text eol=lf
+/data/fallout_worldknowledge_vocabulary.json text eol=lf
+/data/fallout_worldknowledge_sources.jsonl text eol=lf
+*.php text eol=lf
+*.sql text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Exact source bytes used by the generated character, world and equipment SQL release.
+/data/fallout4_content_pack.json text eol=lf
+/data/fallout4_named_bios.csv text eol=lf
+/data/fallout4_common_descriptions.csv text eol=lf
+/data/fallout_worldknowledge_manifest.json text eol=lf
+/data/fallout4_catalogue_sql_manifest.json text eol=lf
+# Wire replay goldens are compared byte-for-byte by WireFixtureReplayTest.
+/tests/Fixtures/wire_replay/** text eol=lf

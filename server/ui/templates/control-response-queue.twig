@@ -1,0 +1,32 @@
+{#
+  Control Panel > Monitoring > Response Queue (/ui/?section=control&tab=responses): the lines waiting for, or already
+  taken by, the game. ui/assets/response-queue.js fills it from /api/v1/control/response-queue (core_response_log) and
+  the read-only edit API's message-queue entity (core_message_queue, the durable speech queue). Read-only.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'response-queue', class: 'control-view response-queue-page', title: 'Response Queue', note: 'AI responses waiting to reach the game, and what happened to each.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+<div class="synth-card-grid control-stats" data-stats></div>
+<div class="synth-toolbar">
+    <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option><option value="500">500</option></select></label>
+    <button type="button" data-refresh>Refresh</button>
+</div>
+<p class="synth-status" data-status role="status">Loading responses…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Response log" data-region hidden>
+    <table class="synth-table control-table">
+        <caption>Response log</caption>
+        <thead><tr><th scope="col">Row</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Tag</th><th scope="col">Text</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+<p class="synth-status" data-queue-status role="status">Loading the speech message queue…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Speech message queue" data-queue-region hidden>
+    <table class="synth-table control-table">
+        <caption>Speech message queue</caption>
+        <thead><tr><th scope="col">ID</th><th scope="col">Status</th><th scope="col">Created (UTC)</th><th scope="col">Type</th><th scope="col">Request ID</th><th scope="col">Delivered (UTC)</th><th scope="col">Last error</th></tr></thead>
+        <tbody data-queue-rows></tbody>
+    </table>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/response-queue.js" defer></script>{% endblock %}

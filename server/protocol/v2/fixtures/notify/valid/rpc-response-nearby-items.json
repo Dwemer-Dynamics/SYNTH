@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"response","id":3,"ok":true,"result":{"items":[{"reference_id":"0x0010C2A1","base_form_id":"0x0004835D","base_origin_plugin":"Fallout4.esm","display_name":"10mm Pistol","distance":212.5,"count":1,"value":53,"weight":4.2,"stealing":false,"looking_at":true,"held":false}],"nearby_items_observation":"complete","truncated":false}}

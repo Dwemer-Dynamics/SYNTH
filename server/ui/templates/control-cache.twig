@@ -1,0 +1,21 @@
+{#
+  Control Panel > Data & Tools > Audio & Image Cache (/ui/?section=control&tab=cache): the newest cached speech files
+  on this server, each playable, and the image gallery's size. ui/assets/cache.js fills it from /api/v1/control/cache.
+  Read-only: nothing is deleted or regenerated here.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'cache', class: 'control-view cache-page', title: 'Audio & Image Cache', note: 'Generated speech and gallery images stored on this server.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+<div class="synth-card-grid control-stats" data-stats hidden></div>
+<div class="synth-toolbar"><a class="button" href="{{ ui_base_path }}/?section=control&amp;tab=gallery">Open the image gallery</a><button type="button" data-refresh>Refresh</button></div>
+<p class="synth-status" data-status role="status">Reading the cache…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Cached speech" data-region hidden>
+    <table class="synth-table control-table">
+        <caption>Cached speech, newest first</caption>
+        <thead><tr><th scope="col">File</th><th scope="col">Type / Size</th><th scope="col">Modified</th><th scope="col">Play</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/cache.js" defer></script>{% endblock %}

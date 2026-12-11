@@ -1,0 +1,947 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/rpc-frame.schema.json",
+  "title": "SYNTH game RPC frame (capability rpc.game): a bounded, allowlisted call from the server to the running game",
+  "oneOf": [
+    {
+      "title": "client to server, first frame: binds the connection to the session that received the token",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "type",
+        "session_id",
+        "token"
+      ],
+      "properties": {
+        "schema": {
+          "const": "synth.rpc.v1"
+        },
+        "type": {
+          "const": "hello"
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "token": {
+          "type": "string",
+          "pattern": "[0-9a-f]{64}"
+        }
+      }
+    },
+    {
+      "title": "server to client: the token was accepted; requests may follow",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "type"
+      ],
+      "properties": {
+        "schema": {
+          "const": "synth.rpc.v1"
+        },
+        "type": {
+          "const": "hello_ack"
+        }
+      }
+    },
+    {
+      "title": "server to client: one call; at most one is open per id",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "type",
+        "id",
+        "method",
+        "params",
+        "deadline_ms"
+      ],
+      "properties": {
+        "schema": {
+          "const": "synth.rpc.v1"
+        },
+        "type": {
+          "const": "request"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "method": {
+          "$ref": "#/$defs/method"
+        },
+        "params": {
+          "type": "object",
+          "maxProperties": 8
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 10000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "ping"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/ping"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "session.info"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/session.info"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "inventory.player"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/inventory.player"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "world.nearby_items"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/world.nearby_items"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "game.state"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/game.state"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "quests.active"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/quests.active"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "actor.inventory"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/actor.inventory"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "actor.perception"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/actor.perception"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "client to server: the result of one request, or a closed error code",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "type",
+        "id",
+        "ok"
+      ],
+      "properties": {
+        "schema": {
+          "const": "synth.rpc.v1"
+        },
+        "type": {
+          "const": "response"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "type": "object",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/result/pong"
+            },
+            {
+              "$ref": "#/$defs/result/session_info"
+            },
+            {
+              "$ref": "#/$defs/result/game_state"
+            },
+            {
+              "$ref": "#/$defs/result/player_inventory"
+            },
+            {
+              "$ref": "#/$defs/result/actor_inventory"
+            },
+            {
+              "$ref": "#/$defs/result/nearby_items"
+            },
+            {
+              "$ref": "#/$defs/result/active_quests"
+            },
+            {
+              "$ref": "#/$defs/result/actor_perception"
+            }
+          ]
+        },
+        "error": {
+          "enum": [
+            "method_unavailable",
+            "invalid_params",
+            "busy",
+            "failed"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "$defs": {
+    "method": {
+      "enum": [
+        "ping",
+        "session.info",
+        "inventory.player",
+        "world.nearby_items",
+        "game.state",
+        "quests.active",
+        "actor.inventory",
+        "actor.perception"
+      ]
+    },
+    "form_id": {
+      "type": "string",
+      "pattern": "^0x[0-9A-F]{8}$"
+    },
+    "origin_plugin": {
+      "type": "string",
+      "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$",
+      "maxLength": 255
+    },
+    "scoped_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "inventory_item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "form_id",
+        "origin_plugin",
+        "display_name",
+        "count",
+        "value",
+        "weight",
+        "form_type",
+        "equipped"
+      ],
+      "properties": {
+        "form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-F]{8}$"
+        },
+        "origin_plugin": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+\\.(esm|esp|esl)$",
+          "maxLength": 255
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "value": {
+          "type": "integer"
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "form_type": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "equipped": {
+          "type": "boolean"
+        }
+      }
+    },
+    "params": {
+      "ping": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "session.info": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "inventory.player": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "game.state": {
+        "type": "object",
+        "maxProperties": 0
+      },
+      "world.nearby_items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "radius": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "quests.active": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        }
+      },
+      "actor.inventory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "form_id",
+          "origin_plugin",
+          "playthrough_id"
+        ],
+        "properties": {
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        }
+      },
+      "actor.perception": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "form_id",
+          "origin_plugin",
+          "playthrough_id"
+        ],
+        "properties": {
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        }
+      }
+    },
+    "result": {
+      "pong": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "pong"
+        ],
+        "properties": {
+          "pong": {
+            "const": true
+          }
+        }
+      },
+      "session_info": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "client_version",
+          "runtime_variant",
+          "runtime_version"
+        ],
+        "properties": {
+          "client_version": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "runtime_variant": {
+            "enum": [
+              "flat",
+              "vr"
+            ]
+          },
+          "runtime_version": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "methods": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 16,
+            "items": {
+              "$ref": "#/$defs/method"
+            }
+          }
+        }
+      },
+      "game_state": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "state",
+          "menu_open",
+          "frame_age_ms"
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "running",
+              "paused"
+            ]
+          },
+          "menu_open": {
+            "type": "boolean"
+          },
+          "frame_age_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        }
+      },
+      "player_inventory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "inventory_observation",
+          "truncated"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 512,
+            "items": {
+              "$ref": "#/$defs/inventory_item"
+            }
+          },
+          "inventory_observation": {
+            "enum": [
+              "complete",
+              "partial",
+              "unavailable"
+            ]
+          },
+          "caps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "actor_inventory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor",
+          "items",
+          "inventory_observation",
+          "truncated"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 512,
+            "items": {
+              "$ref": "#/$defs/inventory_item"
+            }
+          },
+          "inventory_observation": {
+            "enum": [
+              "complete",
+              "partial",
+              "unavailable"
+            ]
+          },
+          "caps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "form_id",
+              "origin_plugin",
+              "playthrough_id"
+            ],
+            "properties": {
+              "form_id": {
+                "$ref": "#/$defs/form_id"
+              },
+              "origin_plugin": {
+                "$ref": "#/$defs/origin_plugin"
+              },
+              "playthrough_id": {
+                "$ref": "#/$defs/scoped_id"
+              },
+              "display_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            }
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        }
+      },
+      "nearby_items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items",
+          "nearby_items_observation",
+          "truncated"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reference_id",
+                "base_form_id",
+                "base_origin_plugin",
+                "display_name",
+                "distance",
+                "count",
+                "value",
+                "weight",
+                "stealing",
+                "looking_at",
+                "held"
+              ],
+              "properties": {
+                "reference_id": {
+                  "$ref": "#/$defs/form_id"
+                },
+                "base_form_id": {
+                  "$ref": "#/$defs/form_id"
+                },
+                "base_origin_plugin": {
+                  "$ref": "#/$defs/origin_plugin"
+                },
+                "display_name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "distance": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "value": {
+                  "type": "integer"
+                },
+                "weight": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "stealing": {
+                  "type": "boolean"
+                },
+                "looking_at": {
+                  "type": "boolean"
+                },
+                "held": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "nearby_items_observation": {
+            "enum": [
+              "complete",
+              "partial",
+              "cached",
+              "unavailable"
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "active_quests": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "playthrough_id",
+          "quests",
+          "active_quests_observation",
+          "truncated"
+        ],
+        "properties": {
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "quests": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "$ref": "quest-state.schema.json"
+            }
+          },
+          "active_quests_observation": {
+            "enum": [
+              "complete",
+              "partial",
+              "cached",
+              "unavailable"
+            ]
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
+      },
+      "actor_perception": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actor",
+          "tags",
+          "perception_observation",
+          "fov_degrees",
+          "range",
+          "truncated"
+        ],
+        "properties": {
+          "actor": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "form_id",
+              "origin_plugin",
+              "playthrough_id"
+            ],
+            "properties": {
+              "form_id": {
+                "$ref": "#/$defs/form_id"
+              },
+              "origin_plugin": {
+                "$ref": "#/$defs/origin_plugin"
+              },
+              "playthrough_id": {
+                "$ref": "#/$defs/scoped_id"
+              },
+              "display_name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            }
+          },
+          "tags": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "$ref": "#/$defs/perception_tag"
+            }
+          },
+          "perception_observation": {
+            "enum": [
+              "complete",
+              "partial"
+            ]
+          },
+          "fov_degrees": {
+            "type": "integer",
+            "minimum": 30,
+            "maximum": 180
+          },
+          "range": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 8192
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        }
+      }
+    },
+    "perception_tag": {
+      "title": "one person or object the NPC has in front of its eyes; a person also needs the NPC's sight line",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "display_name",
+        "bearing",
+        "distance",
+        "height",
+        "flags"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "person",
+            "creature",
+            "item",
+            "container",
+            "door",
+            "furniture",
+            "terminal",
+            "activator"
+          ]
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "bearing": {
+          "enum": [
+            "ahead",
+            "ahead_left",
+            "ahead_right",
+            "left",
+            "right"
+          ]
+        },
+        "distance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8192
+        },
+        "height": {
+          "enum": [
+            "level",
+            "above",
+            "below"
+          ]
+        },
+        "flags": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "player",
+              "dead",
+              "hostile",
+              "in_combat",
+              "sitting",
+              "sleeping",
+              "weapon_drawn",
+              "teammate",
+              "locked",
+              "in_reach"
+            ]
+          }
+        },
+        "form_id": {
+          "$ref": "#/$defs/form_id"
+        },
+        "origin_plugin": {
+          "$ref": "#/$defs/origin_plugin"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "form_id"
+            ]
+          },
+          "then": {
+            "required": [
+              "origin_plugin"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "origin_plugin"
+            ]
+          },
+          "then": {
+            "required": [
+              "form_id"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,480 @@
+/* Home (templates/home.twig) and Player (templates/player.twig): the hero, service tiles, alerts, cards and lists.
+   Everything is scoped to the two page roots; tokens come from ui/assets/css/tokens.css. */
+
+.synth-page-root:is(.home-page, .player-page) {
+    display: grid;
+    gap: var(--synth-space-4);
+}
+
+:where(.home-page, .player-page) h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 500;
+}
+
+:where(.home-page, .player-page) .hd-link {
+    color: var(--synth-accent-bright);
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+/* Hero */
+.home-page .hd-hero {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--synth-space-4);
+    padding: var(--synth-space-4) var(--synth-space-5);
+    border: 1px solid var(--synth-accent-border);
+    border-radius: var(--synth-radius-lg);
+    background: linear-gradient(135deg, rgba(var(--synth-accent-rgb), 0.12), var(--synth-surface-1) 60%);
+}
+
+.home-page .hd-hero-main {
+    display: grid;
+    gap: var(--synth-space-2);
+    min-width: 0;
+}
+
+.home-page .hd-eyebrow {
+    margin: 0;
+    color: var(--synth-text-muted);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.home-page .hd-playthrough-state {
+    margin-left: var(--synth-space-2);
+    color: var(--synth-accent-bright);
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.home-page .hd-name {
+    margin: 0;
+    font-family: var(--synth-font-heading);
+    font-size: 1.7rem;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+
+.home-page .hd-welcome,
+.home-page .hd-meta {
+    margin: 0;
+    color: var(--synth-text-muted);
+}
+
+.home-page .hd-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--synth-space-1) var(--synth-space-4);
+}
+
+.home-page .hd-meta span:empty {
+    display: none;
+}
+
+.home-page .hd-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--synth-space-2) var(--synth-space-3);
+    margin-top: var(--synth-space-1);
+}
+
+.home-page .hd-hero-side {
+    display: grid;
+    align-content: space-between;
+    justify-items: end;
+    gap: var(--synth-space-3);
+}
+
+.home-page .hd-overall {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--synth-space-2);
+    margin: 0;
+    font-weight: 600;
+}
+
+.home-page .hd-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--synth-text-muted);
+}
+
+.home-page .hd-overall[data-state="ok"] .hd-dot { background: var(--synth-success); }
+.home-page .hd-overall[data-state="warn"] .hd-dot { background: var(--synth-warning); }
+.home-page .hd-overall[data-state="error"] .hd-dot { background: var(--synth-danger); }
+
+.home-page .hd-test {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--synth-space-2) var(--synth-space-3);
+}
+
+.home-page .hd-test-result:empty {
+    display: none;
+}
+
+/* Alerts */
+.home-page .hd-alerts {
+    display: grid;
+    gap: var(--synth-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.home-page .hd-alert {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--synth-space-2) var(--synth-space-4);
+    padding: var(--synth-space-2) var(--synth-space-4);
+    border-left: 4px solid var(--synth-warning);
+    border-radius: var(--synth-radius-sm);
+    background: var(--synth-surface-2);
+}
+
+.home-page .hd-alert.is-error {
+    border-left-color: var(--synth-danger);
+}
+
+/* Service tiles */
+.home-page .hd-status {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--synth-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.home-page .hd-tile {
+    display: grid;
+    min-width: 0;
+}
+
+.home-page .hd-tile a {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-content: start;
+    gap: 2px var(--synth-space-2);
+    padding: var(--synth-space-3);
+    border: 1px solid var(--synth-border);
+    border-top: 3px solid var(--synth-text-muted);
+    border-radius: var(--synth-radius-md);
+    background: var(--synth-surface-1);
+    color: var(--synth-text);
+    text-decoration: none;
+}
+
+.home-page .hd-tile a:hover,
+.home-page .hd-tile a:focus-visible {
+    border-color: var(--synth-accent-border);
+}
+
+.home-page .hd-tile[data-state="ok"] a { border-top-color: var(--synth-success); }
+.home-page .hd-tile[data-state="warn"] a { border-top-color: var(--synth-warning); }
+.home-page .hd-tile[data-state="error"] a { border-top-color: var(--synth-danger); }
+
+.home-page .hd-tile-icon {
+    grid-row: span 3;
+    font-size: 1.3rem;
+}
+
+.home-page .hd-tile-name {
+    color: var(--synth-text-muted);
+    font-size: 0.85rem;
+}
+
+.home-page .hd-tile-value {
+    font-weight: 600;
+}
+
+.home-page .hd-tile-sub {
+    color: var(--synth-text-muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+/* Cards */
+:where(.home-page, .player-page) .hd-grid,
+.player-page .pl-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--synth-space-4);
+    align-items: start;
+}
+
+:where(.home-page, .player-page) .hd-stack {
+    display: grid;
+    gap: var(--synth-space-4);
+    min-width: 0;
+}
+
+:where(.home-page, .player-page) .hd-card {
+    display: grid;
+    gap: var(--synth-space-3);
+    min-width: 0;
+}
+
+:where(.home-page, .player-page) .hd-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--synth-space-2);
+}
+
+:where(.home-page, .player-page) :where(.hd-dialogue, .hd-quests, .pl-diary, .pl-readables) {
+    display: grid;
+    gap: var(--synth-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+:where(.home-page, .player-page) :where(.hd-dialogue, .hd-quests, .pl-diary, .pl-readables) > li {
+    padding: var(--synth-space-2) 0;
+    border-bottom: 1px solid var(--synth-border-soft);
+}
+
+:where(.home-page, .player-page) :where(.hd-dialogue, .hd-quests, .pl-diary, .pl-readables) > li:last-child {
+    border-bottom: 0;
+}
+
+:where(.home-page, .player-page) li p {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+:where(.home-page, .player-page) .hd-dialogue-meta {
+    font-size: 0.8rem;
+}
+
+:where(.home-page, .player-page) .hd-quest-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--synth-space-2);
+    font-weight: 600;
+}
+
+/* At a Glance */
+.home-page .hd-numbers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--synth-space-2);
+}
+
+.home-page .hd-numbers > .hd-number {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    justify-items: start;
+    gap: 2px;
+    height: auto;
+    min-height: 72px;
+    padding: var(--synth-space-3);
+    border: 1px solid var(--synth-border);
+    border-radius: var(--synth-radius-md);
+    background: var(--synth-surface-2);
+    color: var(--synth-text);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+}
+
+.home-page :where(a, button).hd-number:hover:not(:disabled) {
+    border-color: var(--synth-accent-border);
+    background: var(--synth-surface-3);
+}
+
+.home-page .hd-number-value {
+    font-size: 1.45rem;
+    font-weight: 600;
+    color: var(--synth-accent-bright);
+}
+
+.home-page .hd-number-label {
+    font-size: 0.85rem;
+}
+
+.home-page .hd-number-note {
+    color: var(--synth-text-muted);
+    font-size: 0.78rem;
+}
+
+.home-page .hd-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--synth-space-2) var(--synth-space-4);
+    font-size: 0.9rem;
+}
+
+.home-page .hd-saves {
+    width: min(900px, calc(100vw - 32px));
+}
+
+.home-page .hd-saves[open] {
+    display: grid;
+    gap: var(--synth-space-3);
+}
+
+/* Player */
+.player-page .pl-background {
+    align-content: start;
+}
+
+.player-page .pl-background label:not(.pl-check) {
+    margin-bottom: -6px;
+}
+
+.player-page .pl-background input + p {
+    margin: -6px 0 0;
+}
+
+.player-page .pl-background :is(textarea, input:not([type="checkbox"])) {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    resize: vertical;
+}
+
+.player-page .pl-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--synth-space-2);
+}
+
+.player-page .pl-diary-switches {
+    display: grid;
+    gap: var(--synth-space-2);
+}
+
+.player-page details summary {
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.player-page .pl-entry-text {
+    margin-top: var(--synth-space-2);
+    white-space: pre-wrap;
+}
+
+.player-page [data-status][hidden] {
+    display: none;
+}
+
+/* Word cloud and Fallout stats (R13e) */
+.home-page .hd-grid + .hd-grid {
+    margin-top: var(--synth-space-4);
+}
+
+.home-page .hd-words {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: var(--synth-space-1) var(--synth-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    line-height: 1.15;
+}
+
+.home-page .hd-word {
+    color: var(--synth-accent);
+    overflow-wrap: anywhere;
+    cursor: default;
+}
+
+.home-page .hd-word-1 { color: var(--synth-text); }
+.home-page .hd-word-2 { opacity: 0.8; }
+.home-page .hd-word-3 { color: var(--synth-text-muted); }
+
+.home-page .hd-word:is(:hover, :focus-visible) {
+    opacity: 0.72;
+}
+
+.home-page .hd-fo-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: var(--synth-space-4);
+}
+
+.home-page .hd-fo-category h3 {
+    margin: 0 0 var(--synth-space-2);
+    color: var(--synth-accent);
+    font-size: 1rem;
+}
+
+.home-page .hd-fo-category dl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px var(--synth-space-3);
+    margin: 0;
+}
+
+.home-page .hd-fo-category dd {
+    margin: 0;
+    font-weight: 600;
+    text-align: right;
+}
+
+@media (max-width: 1200px) {
+    .home-page .hd-status {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 900px) {
+    :where(.home-page, .player-page) .hd-grid,
+    .player-page .pl-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .home-page .hd-hero-side {
+        justify-items: start;
+    }
+
+    .home-page .hd-test {
+        justify-content: flex-start;
+    }
+}
+
+@media (max-width: 520px) {
+    .home-page .hd-status {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .home-page .hd-hero {
+        padding: var(--synth-space-3);
+    }
+
+    .home-page .hd-name {
+        font-size: 1.35rem;
+    }
+}
+
+/* Player (R13c): speech-style generator, player voice and the game's report. */
+.player-page :is(.pl-generate, .pl-voice) { margin-top: var(--synth-space-4); }
+.player-page .pl-voice { display: grid; gap: var(--synth-space-2); border: 1px solid var(--synth-accent-line); padding: var(--synth-space-4); }
+.player-page :is(.pl-preview, .pl-eleven) { display: grid; gap: var(--synth-space-2); }
+.player-page .pl-preview audio { width: 100%; }
+.player-page .pl-game { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--synth-space-4); }
+.player-page .pl-game-card h3 { margin: 0 0 var(--synth-space-2); }
+.player-page .pl-pairs { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--synth-space-4); margin: 0; }
+.player-page .pl-pairs dt { color: var(--synth-accent); }
+.player-page .pl-pairs dd { margin: 0; overflow-wrap: anywhere; }
+.player-page .pl-inventory { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; }
+.player-page .pl-inventory li { display: flex; justify-content: space-between; gap: var(--synth-space-3); }

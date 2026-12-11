@@ -1,0 +1,38 @@
+{#
+  Diaries > Diary Calendar (/ui/?section=roleplay&tab=diarycalendar, R13e; the classic ui/diarylog.php's Fallout calendar
+  view): a month of the Fallout calendar with the days your characters wrote diary entries, from
+  GET /api/v1/roleplay/diary-calendar; a marked day lists that day's entries (…?date=YYYY-MM-DD). Read-only; the month and
+  day live in the address. Entries without a game time are not on the calendar. ui/assets/roleplay-diary-calendar.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-diary-calendar', class: 'control-view roleplay-view', title: 'Diary Calendar', note: 'The days in the Commonwealth your characters wrote about, in Fallout dates.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set actions %}<a class="button" href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaries">Diary books</a>{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}
+{% endblock %}
+{% block page_body %}
+<p class="synth-status" data-status role="status" tabindex="-1">Loading the calendar…</p>
+<div class="diary-calendar-layout" data-layout hidden>
+    <section class="diary-calendar" aria-labelledby="diary-month-title">
+        <header class="diary-calendar-head">
+            <button type="button" data-month-previous aria-label="Previous month">‹</button>
+            <h2 id="diary-month-title" data-month-title></h2>
+            <button type="button" data-month-next aria-label="Next month">›</button>
+            <label class="diary-index">Month<select data-month-select aria-label="Go to a month with entries"></select></label>
+        </header>
+        <table class="diary-calendar-grid">
+            <caption class="visually-hidden" data-month-caption></caption>
+            <thead><tr><th scope="col" abbr="Sunday">Sun</th><th scope="col" abbr="Monday">Mon</th><th scope="col" abbr="Tuesday">Tue</th><th scope="col" abbr="Wednesday">Wed</th><th scope="col" abbr="Thursday">Thu</th><th scope="col" abbr="Friday">Fri</th><th scope="col" abbr="Saturday">Sat</th></tr></thead>
+            <tbody data-weeks></tbody>
+        </table>
+    </section>
+    <section class="diary-calendar-day" aria-labelledby="diary-day-title">
+        <h2 id="diary-day-title" data-day-title tabindex="-1">Choose a marked day</h2>
+        <p class="synth-status" data-day-status role="status"></p>
+        <div class="diary-archive" data-day-entries></div>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-diary-calendar.js" defer></script>{% endblock %}

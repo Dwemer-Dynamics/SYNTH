@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/runtime-actor-result.schema.json",
+  "title": "SYNTH v2 runtime actor result: the JSON detail of one runtime_actor_result status line",
+  "description": "A register answer has one status line per actor, in request order; retire and sync have one. actor_ref is opaque: the client stores it as a string and never parses it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "operation",
+    "status",
+    "reason"
+  ],
+  "properties": {
+    "operation": {
+      "enum": [
+        "register",
+        "retire",
+        "sync"
+      ]
+    },
+    "runtime_actor_id": {
+      "$ref": "actor-ref.schema.json#/$defs/runtime_actor_id"
+    },
+    "status": {
+      "enum": [
+        "registered",
+        "existing",
+        "re_adopted",
+        "retired",
+        "synced",
+        "rejected"
+      ]
+    },
+    "reason": {
+      "enum": [
+        null,
+        "invalid_identity",
+        "plugin_mismatch",
+        "manifest_missing",
+        "rate_limited",
+        "playthrough_mismatch",
+        "registry_full",
+        "rebind_required",
+        "unknown_actor",
+        "session_inactive"
+      ]
+    },
+    "actor_ref": {
+      "type": "string",
+      "pattern": "^chr:[1-9][0-9]{0,17}$"
+    },
+    "rebound": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2048
+    },
+    "not_in_save": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 20000
+    },
+    "ignored": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2048
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "register"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "runtime_actor_id"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "registered",
+              "existing",
+              "re_adopted",
+              "rejected"
+            ]
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "rebound"
+              ]
+            },
+            {
+              "required": [
+                "not_in_save"
+              ]
+            },
+            {
+              "required": [
+                "ignored"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "retire"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "runtime_actor_id"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "retired",
+              "rejected"
+            ]
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "actor_ref"
+              ]
+            },
+            {
+              "required": [
+                "rebound"
+              ]
+            },
+            {
+              "required": [
+                "not_in_save"
+              ]
+            },
+            {
+              "required": [
+                "ignored"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operation": {
+            "const": "sync"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "rebound",
+          "not_in_save",
+          "ignored"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "synced",
+              "rejected"
+            ]
+          }
+        },
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "runtime_actor_id"
+              ]
+            },
+            {
+              "required": [
+                "actor_ref"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "rejected"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          }
+        },
+        "not": {
+          "required": [
+            "actor_ref"
+          ]
+        }
+      },
+      "else": {
+        "properties": {
+          "reason": {
+            "const": null
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "registered",
+              "existing",
+              "re_adopted"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "actor_ref"
+        ]
+      }
+    }
+  ]
+}

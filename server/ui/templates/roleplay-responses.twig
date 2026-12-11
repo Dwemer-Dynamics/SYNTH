@@ -1,0 +1,71 @@
+{#
+  Playthrough > AI Responses (/ui/?section=roleplay&tab=responselog): every reply the language model wrote (core_log),
+  newest first, from /api/v1/roleplay/responses. Review opens one reply with its prompt; there it can be rated 1 to 5 stars
+  with a note (/api/v1/edit/reply-ratings/{rowid}) and explained by the Summaries connector, only when Explain is pressed
+  (/api/v1/roleplay/responses/{rowid}/explain). Ratings shows the score counts and the average per service. Nothing is sent
+  to the game. Export downloads the log as CSV (GET /api/v1/roleplay/responses.csv). Delete all (R13d) empties the log and its
+  ratings after the typed words (POST /api/v1/roleplay/responses/delete-all). ui/assets/roleplay-responses.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-responses', class: 'control-view roleplay-view', title: 'AI Responses', note: 'What the language model wrote for your companions and the people of the Commonwealth, with the prompt behind each reply.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-summary-open>Ratings</button><a class="button" href="{{ api_root_path }}/roleplay/responses.csv" download>Export</a><button type="button" class="danger" data-delete-all>Delete all</button>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<form class="control-filters" data-filters role="search" aria-label="Filter replies">
+    <label class="control-grow">Search<input type="search" name="q" maxlength="200" placeholder="Reply, prompt or service"></label>
+    <label>Rating<select name="rated"><option value="">All replies</option><option value="1">Rated</option><option value="0">Not rated</option></select></label>
+    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
+</form>
+<p class="synth-status" data-status role="status">Loading replies…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Recorded replies" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">Reply</th><th scope="col">Prompt</th><th scope="col">Rating</th><th scope="col"><span class="visually-hidden">Review</span></th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+<nav class="synth-toolbar" aria-label="Reply pages" data-pager hidden>
+    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
+    <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
+</nav>
+<dialog class="control-dialog" data-dialog aria-labelledby="reply-title">
+    <div class="control-dialog-head">
+        <h2 id="reply-title" class="control-dialog-title" data-dialog-title>Reply</h2>
+        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
+    </div>
+    <p class="synth-status" data-dialog-status role="status"></p>
+    <div data-dialog-body hidden>
+        <p class="synth-muted" data-service></p>
+        <h3 class="roleplay-sub">Reply</h3>
+        <pre class="control-pre" data-reply></pre>
+        <details class="roleplay-prompt"><summary data-prompt-label>Prompt</summary><pre class="control-pre" data-prompt></pre></details>
+        <form class="roleplay-rating" data-rating-form>
+            <fieldset><legend>Your rating</legend>
+                <div class="roleplay-stars">{% for n in 1..5 %}<label><input type="radio" name="score" value="{{ n }}"><span aria-hidden="true">★</span><span class="visually-hidden">{{ n }} of 5</span></label>{% endfor %}</div>
+                <label>Note<textarea name="note" rows="2" maxlength="2000" placeholder="What was good or wrong about this reply"></textarea></label>
+                <div class="control-filter-actions"><button type="submit" class="btn-primary">Save rating</button><button type="button" data-clear-rating>Clear rating</button></div>
+            </fieldset>
+        </form>
+        <section class="roleplay-explain" aria-labelledby="explain-title">
+            <h3 id="explain-title" class="roleplay-sub">Explain</h3>
+            <p class="synth-muted" data-explain-note>Asks the Summaries connector why this reply reads as it does. This sends the prompt and reply to that service and costs one request.</p>
+            <label>Question (optional)<input type="text" data-question maxlength="1000" placeholder="For example: why did she mention Diamond City?"></label>
+            <div class="control-filter-actions"><button type="button" data-explain>Explain</button></div>
+            <p class="synth-status" data-explain-status role="status"></p>
+            <div class="roleplay-answer" data-answer hidden></div>
+        </section>
+    </div>
+</dialog>
+<dialog class="control-dialog" data-summary-dialog aria-labelledby="ratings-title">
+    <div class="control-dialog-head">
+        <h2 id="ratings-title" class="control-dialog-title">Ratings</h2>
+        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
+    </div>
+    <p class="synth-status" data-summary-status role="status"></p>
+    <dl class="control-summary" data-scores></dl>
+    <div class="synth-table-scroll"><table class="synth-table control-table"><thead><tr><th scope="col">Service</th><th scope="col">Replies</th><th scope="col">Rated</th><th scope="col">Average</th></tr></thead><tbody data-by-url></tbody></table></div>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-responses.js" defer></script>{% endblock %}

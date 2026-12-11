@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/notify-hint.schema.json",
+  "title": "SYNTH optional wake-up hint frame (carries no message content; a queued message is named by id only)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "type"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.notify.hint.v1"
+    },
+    "type": {
+      "enum": [
+        "welcome",
+        "wake",
+        "message_available"
+      ]
+    },
+    "topic": {
+      "enum": [
+        "speech",
+        "location_catalog.sync_requested"
+      ]
+    },
+    "message_id": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "wake"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "topic"
+        ],
+        "not": {
+          "required": [
+            "message_id"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "welcome"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "topic"
+              ]
+            },
+            {
+              "required": [
+                "message_id"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "message_available"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "message_id"
+        ],
+        "not": {
+          "required": [
+            "topic"
+          ]
+        }
+      }
+    }
+  ]
+}

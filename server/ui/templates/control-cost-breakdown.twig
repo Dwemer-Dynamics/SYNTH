@@ -1,0 +1,24 @@
+{#
+  Control Panel > Monitoring > Cost Breakdown (/ui/?section=control&tab=audit): recorded LLM cost of one UTC day or
+  ISO week, by request purpose. ui/assets/cost-breakdown.js fills it from /api/v1/control/cost-breakdown. Read-only.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'cost-breakdown', class: 'control-view cost-breakdown-page', title: 'Cost Breakdown', note: 'Language model spending per day or week, by request purpose (UTC).'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+<div class="control-filters">
+    <form class="control-period" data-day-form aria-label="Choose a day"><label>Day<input type="date" name="date" required></label><button type="submit">Show day</button></form>
+    <form class="control-period" data-week-form aria-label="Choose a week"><label>Week<input type="week" name="week" required></label><button type="submit">Show week</button></form>
+    <div class="control-filter-actions"><a class="button" data-today>Today</a></div>
+</div>
+<p class="synth-status" data-status role="status">Loading costs…</p>
+<div class="synth-card-grid control-stats" data-stats hidden></div>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Cost by purpose" data-region hidden>
+    <table class="synth-table control-table">
+        <caption data-caption>Cost by purpose</caption>
+        <thead><tr><th scope="col">Purpose</th><th scope="col">Requests with a cost</th><th scope="col">Cost (USD)</th><th scope="col">Share</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/cost-breakdown.js" defer></script>{% endblock %}

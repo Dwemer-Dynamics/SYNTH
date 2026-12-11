@@ -1,0 +1,230 @@
+<?php
+
+/**
+ * The closed context.world_events list: things that happened around the player (a crime someone saw, a fast travel,
+ * furniture used, an item picked up, an exchange with a companion, someone going down).
+ *
+ * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
+ * quoted for the prompt.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\ContextManager;
+
+use DomainException;
+
+final class WorldEvent
+{
+    public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed'];
+    public const CRIMES = ['murder', 'assault', 'theft', 'pickpocket'];
+    // Events per context, stacks per exchange side, witnesses per crime; the client bounds them the same way.
+    public const EVENT_LIMIT = 8;
+    public const STACK_LIMIT = 8;
+    public const WITNESS_LIMIT = 4;
+    public const NAME_LIMIT = 128;
+    // Fields each kind must carry and may carry, beside event_id, kind and age_ms.
+    private const FIELDS = [
+        'crime_witnessed' => [['crime', 'witnesses'], []],
+        'fast_travel' => [['game_hours'], ['destination']],
+        'furniture_used' => [['actor', 'object'], []],
+        'item_picked_up' => [['object', 'count'], []],
+        'container_exchange' => [['actor', 'given', 'taken', 'truncated'], []],
+        'downed' => [['actor'], []],
+    ];
+    private const MAX_WIRE_INTEGER = 9007199254740991;
+
+    /**
+     * Checks the list against the closed contract and returns it unchanged.
+     *
+     * @param mixed $value The decoded payload.world_events.
+     * @return list<array<string, mixed>>
+     * @throws DomainException When a shape, bound or kind rule is wrong.
+     */
+    public static function validate(mixed $value): array
+    {
+        if (!is_array($value) || !array_is_list($value) || $value === [] || count($value) > self::EVENT_LIMIT) {
+            throw new DomainException('invalid_world_events');
+        }
+        $seen = [];
+        foreach ($value as $event) {
+            self::validateEvent($event);
+            if (isset($seen[$event['event_id']])) {
+                throw new DomainException('invalid_world_events');
+            }
+            $seen[$event['event_id']] = true;
+        }
+        return $value;
+    }
+
+    /**
+     * Tells whether an init event asks for world events on a lane that may have them.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isOffered(array $event): bool
+    {
+        return ($event['type'] ?? '') === 'init' && self::isAllowedOn($event);
+    }
+
+    /**
+     * Tells whether an event may carry world events: v2, flat and negotiated.
+     *
+     * @param array<string, mixed> $event The decoded wire event.
+     */
+    public static function isAllowedOn(array $event): bool
+    {
+        return ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat'
+            && in_array('context.world_events', $event['capabilities'] ?? [], true);
+    }
+
+    /**
+     * Writes the sentence the prompt history shows for one validated event.
+     *
+     * @param array<string, mixed> $event A validated world event.
+     * @param string $playerName The player's display name, already stripped of the people separator.
+     */
+    public static function describe(array $event, string $playerName): string
+    {
+        $name = static fn (array $form): string => self::quote($form['display_name']);
+        switch ($event['kind']) {
+            case 'crime_witnessed':
+                $what = ['murder' => 'committing murder', 'assault' => 'attacking someone', 'theft' => 'stealing',
+                    'pickpocket' => 'picking someone\'s pocket'][$event['crime']];
+                return $playerName . ' was seen ' . $what . ' by ' . self::joined(array_map($name, $event['witnesses'])) . '.';
+            case 'fast_travel':
+                $hours = rtrim(rtrim(number_format((float) $event['game_hours'], 1, '.', ''), '0'), '.');
+                return $playerName . ' fast travels' . (isset($event['destination']) ? ' to ' . self::quote($event['destination']) : '')
+                    . ', a journey of ' . $hours . ' hour' . ($hours === '1' ? '' : 's') . '.';
+            case 'furniture_used':
+                return $name($event['actor']) . ' starts using the ' . $name($event['object']) . '.';
+            case 'item_picked_up':
+                return $playerName . ' picks up ' . self::stack($event['object'], $event['count']) . '.';
+            case 'container_exchange':
+                $partner = $name($event['actor']);
+                $parts = [];
+                if ($event['given'] !== []) {
+                    $parts[] = $playerName . ' gives ' . $partner . ' ' . self::stacks($event['given']);
+                }
+                if ($event['taken'] !== []) {
+                    $parts[] = $playerName . ' takes ' . self::stacks($event['taken']) . ' from ' . $partner;
+                }
+                return implode('. ', $parts) . ($event['truncated'] ? ' (and more)' : '') . '.';
+            default:
+                return $name($event['actor']) . ' falls to the ground, badly hurt.';
+        }
+    }
+
+    /**
+     * Every name a list of events mentions, for the history's people token.
+     *
+     * @param list<array<string, mixed>> $events Validated world events.
+     * @return list<string>
+     */
+    public static function peopleNames(array $events): array
+    {
+        $names = [];
+        foreach ($events as $event) {
+            if (isset($event['actor'])) {
+                $names[] = $event['actor']['display_name'];
+            }
+            foreach ($event['witnesses'] ?? [] as $witness) {
+                $names[] = $witness['display_name'];
+            }
+        }
+        return $names;
+    }
+
+    // Checks one event: closed keys, its kind's required fields and every bound.
+    private static function validateEvent(mixed $event): void
+    {
+        if (!is_array($event) || array_is_list($event) || !in_array($event['kind'] ?? null, self::KINDS, true)) {
+            throw new DomainException('invalid_world_events');
+        }
+        [$required, $optional] = self::FIELDS[$event['kind']];
+        $keys = array_keys($event);
+        $base = ['event_id', 'kind', 'age_ms'];
+        if (array_diff($keys, [...$base, ...$required, ...$optional]) !== [] || array_diff([...$base, ...$required], $keys) !== []
+            || !is_string($event['event_id']) || preg_match('/^world:([1-9][0-9]{0,15})$/D', $event['event_id'], $match) !== 1
+            || (int) $match[1] > self::MAX_WIRE_INTEGER
+            || !is_int($event['age_ms']) || $event['age_ms'] < 0 || $event['age_ms'] > self::MAX_WIRE_INTEGER) {
+            throw new DomainException('invalid_world_events');
+        }
+        $valid = match ($event['kind']) {
+            'crime_witnessed' => in_array($event['crime'], self::CRIMES, true) && is_array($event['witnesses'])
+                && array_is_list($event['witnesses']) && count($event['witnesses']) >= 1 && count($event['witnesses']) <= self::WITNESS_LIMIT
+                && array_reduce($event['witnesses'], static fn (bool $ok, mixed $form): bool => $ok && self::validForm($form), true),
+            'fast_travel' => (is_int($event['game_hours']) || is_float($event['game_hours'])) && $event['game_hours'] > 0
+                && $event['game_hours'] <= 8760 && (!array_key_exists('destination', $event) || self::validName($event['destination'])),
+            'furniture_used' => self::validForm($event['actor']) && self::validForm($event['object']),
+            'item_picked_up' => self::validForm($event['object']) && self::validCount($event['count']),
+            'container_exchange' => self::validForm($event['actor']) && self::validStacks($event['given'])
+                && self::validStacks($event['taken']) && ($event['given'] !== [] || $event['taken'] !== []) && is_bool($event['truncated']),
+            'downed' => self::validForm($event['actor']),
+        };
+        if (!$valid) {
+            throw new DomainException('invalid_world_events');
+        }
+    }
+
+    // A form: exactly a real form ID, a plain plugin file name and a clean bounded name.
+    private static function validForm(mixed $form, array $extra = []): bool
+    {
+        return is_array($form) && !array_is_list($form)
+            && array_diff(array_keys($form), ['form_id', 'origin_plugin', 'display_name', ...$extra]) === []
+            && count($form) === 3 + count($extra)
+            && is_string($form['form_id'] ?? null) && preg_match('/^0x[0-9A-Fa-f]{8}$/D', $form['form_id']) === 1
+            && preg_match('/^0x(?:00000000|[Ff]{8})$/D', $form['form_id']) !== 1
+            && is_string($form['origin_plugin'] ?? null) && strlen($form['origin_plugin']) <= 255
+            && preg_match('#^[^/\\\\]+\.(esm|esp|esl)$#D', $form['origin_plugin']) === 1
+            && self::validName($form['display_name'] ?? null);
+    }
+
+    // At most STACK_LIMIT forms, each with a count.
+    private static function validStacks(mixed $stacks): bool
+    {
+        if (!is_array($stacks) || !array_is_list($stacks) || count($stacks) > self::STACK_LIMIT) {
+            return false;
+        }
+        foreach ($stacks as $stack) {
+            if (!self::validForm($stack, ['count']) || !self::validCount($stack['count'])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function validCount(mixed $count): bool
+    {
+        return is_int($count) && $count >= 1 && $count <= 65535;
+    }
+
+    // UTF-8, non-blank, bounded, no control characters.
+    private static function validName(mixed $name): bool
+    {
+        return is_string($name) && mb_check_encoding($name, 'UTF-8') && trim($name) !== ''
+            && mb_strlen($name, 'UTF-8') <= self::NAME_LIMIT && preg_match('/[\x00-\x1F\x7F]/', $name) !== 1;
+    }
+
+    // "A", "A and B", "A, B and C".
+    private static function joined(array $names): string
+    {
+        return count($names) < 2 ? (string) ($names[0] ?? '') : implode(', ', array_slice($names, 0, -1)) . ' and ' . end($names);
+    }
+
+    private static function stack(array $form, int $count): string
+    {
+        return self::quote($form['display_name']) . ($count > 1 ? ' x' . $count : '');
+    }
+
+    private static function stacks(array $stacks): string
+    {
+        return self::joined(array_map(static fn (array $stack): string => self::stack($stack, $stack['count']), $stacks));
+    }
+
+    // Untrusted game text inside a sentence: no line breaks, quotes, bidi or zero-width controls, no people separator.
+    private static function quote(string $text): string
+    {
+        $text = preg_replace('/[\x{0085}\x{2028}\x{2029}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2069}\x{FEFF}]/u', '', $text) ?? '';
+        return str_replace(['"', "\u{201C}", '|'], ["\u{201D}", "\u{201D}", ' '], $text);
+    }
+}

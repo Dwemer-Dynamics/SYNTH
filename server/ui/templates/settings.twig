@@ -1,0 +1,52 @@
+{#
+  Settings > Global Settings (/ui/configuration?tab=settings&settings_tab=<category>), chevo's Settings page in SYNTH form:
+  the global defaults in chevo's five categories (Dialogue, Models, Memory, Context, World rules), switched in place so
+  drafts survive a category change. ui/assets/settings.js (SynthUi.page('settings')) reads the declared settings from
+  /api/v1/edit/config (its _schema for types and options) and saves only the changed ones with Save All, one
+  PATCH /api/v1/edit/config/{key} each (ConfigManager::setEditable). Leaving with unsaved changes asks first.
+  `setting_labels` and `context_options` come from the settingLabels loader (ui/public/index.php). R13b ported the rest of
+  the classic page: presets (ui/api/global_settings_presets.php), Test Global Connectors (ui/api/profile_connector_tests.php,
+  scope=global, only when pressed) and the filter value pickers (ui/api/filter_candidates.php). API keys are not settings
+  here and never reach this page.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'settings', class: 'settings-page', title: 'Global Settings'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-global-test>Test Global Connectors</button><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Defaults for every NPC in the Commonwealth. A profile or an NPC can override most of them.', {actions_html: actions}) }}{% endblock %}
+{% block page_tabs %}
+<div class="st-tabs" role="tablist" aria-label="Settings categories" data-tabs>
+    {% for key, label in {'prompt-rechat': '💬 Dialogue', 'global-connectors': '🔌 Models', 'ai-memory': '🧠 Memory', 'context-knowledge': '📚 Context', 'world': '☢️ World rules'} %}
+    <button type="button" role="tab" class="st-tab" id="st-tab-{{ key }}" aria-controls="st-panel-{{ key }}" aria-selected="false" data-tab="{{ key }}">{{ label }}<span class="st-tab-count" data-count hidden></span></button>
+    {% endfor %}
+</div>
+{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="synth-toolbar st-presets" data-presets data-endpoint="{{ ui_base_path }}/api/global_settings_presets.php">
+    <label class="control-inline">Preset<select data-preset disabled><option value="">Loading presets…</option></select></label>
+    <button type="button" class="btn-primary" data-preset-apply disabled>Apply</button>
+    <button type="button" data-preset-save disabled>Save New</button>
+    <button type="button" data-preset-overwrite disabled>Overwrite</button>
+    <span class="synth-muted st-preset-note" data-preset-note>Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.</span>
+</div>
+<p class="synth-status" data-status role="status">Loading settings…</p>
+<div data-panels></div>
+<dialog class="st-dialog" data-global-dialog aria-labelledby="st-global-title">
+    <div class="st-dialog-head"><h2 id="st-global-title">Global connector test</h2><button type="button" data-close>Close</button></div>
+    <p class="synth-muted">Each chosen global connector gets one short request. Disabled features and empty choices are skipped.</p>
+    <p class="synth-status" data-global-status role="status"></p>
+    <table class="synth-table"><thead><tr><th scope="col">Task</th><th scope="col">Connector</th><th scope="col">Result</th></tr></thead><tbody data-global-rows></tbody></table>
+</dialog>
+<dialog class="st-dialog" data-pick-dialog aria-labelledby="st-pick-title">
+    <form method="dialog" data-pick-form>
+        <div class="st-dialog-head"><h2 id="st-pick-title" data-pick-title>Recent values</h2><span><button type="submit" class="btn-primary" value="add">Add chosen</button> <button type="button" data-close>Close</button></span></div>
+        <p class="synth-muted" data-pick-note></p>
+        <input type="search" data-pick-filter placeholder="Filter" aria-label="Filter values" autocomplete="off">
+        <p class="synth-status" data-pick-status role="status"></p>
+        <div class="st-pick-list" data-pick-list></div>
+    </form>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js" defer></script>{% endblock %}

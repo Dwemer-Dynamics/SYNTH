@@ -1,0 +1,70 @@
+{#
+  Settings > AI & Voice > TTS Studio > Pronunciations (/ui/tts-studio/pronunciations), chevo's pronunciations.twig in
+  SYNTH form: the spoken-spelling rules TTS applies before speech, built-in and your own. A rule can be limited to NPC
+  names, races and World Knowledge tags (the oghma_tags column). ui/assets/pronunciations.js
+  (SynthUi.page('pronunciations')) reads and writes them through /api/v1/tts/pronunciations (writes carry
+  X-Synth-Request: edit-api). Play speaks a spelling through the chosen connector and sample voice with the Audition route
+  (POST /api/v1/voice/preview.php), only when pressed; saved rules are not applied to it, so you hear the spelling itself.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'pronunciations', class: 'tts-studio-page pron-page', title: 'TTS Studio', note: 'How SYNTH speech says words it would otherwise mispronounce. Subtitles and history keep the written spelling.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_tabs %}{% import 'components/ui.twig' as ui %}{{ ui.section_tabs(nav.studio, 'pronunciations', {base: ui_base_path, label: 'TTS Studio', class: 'tts-tabs'}) }}{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<p class="synth-status" data-status role="status" tabindex="-1"></p>
+<p class="synth-callout is-warning" data-unavailable hidden>The pronunciation table is missing, so only the built-in rules are shown and nothing can be saved. Run the database update first.</p>
+
+<div class="pron-top">
+<section class="synth-card tts-section" aria-labelledby="pron-form-title">
+    <h2 class="tts-section-title" id="pron-form-title" tabindex="-1" data-form-title>Add a rule</h2>
+    <form class="tts-form" data-form novalidate>
+        <label>Written word<input type="text" name="source_text" maxlength="120" autocomplete="off" spellcheck="false" required placeholder="radroach"></label>
+        <label>Say it as<span class="pron-with-play"><input type="text" name="spoken_text" maxlength="240" autocomplete="off" spellcheck="false" required placeholder="rad roach"><button type="button" class="pron-play" data-play-field="spoken_text" aria-label="Play how it is said">▶</button></span></label>
+        <label>Only for these NPCs<input type="text" name="npc_names" maxlength="512" autocomplete="off" placeholder="Any NPC (comma separated)"></label>
+        <label>Only for these races<input type="text" name="races" maxlength="512" autocomplete="off" placeholder="Any race, e.g. Ghoul, Super Mutant"></label>
+        <label>Only with these World Knowledge tags<input type="text" name="tags" maxlength="512" autocomplete="off" placeholder="Any tag (comma separated)"></label>
+        <label class="pron-check"><input type="checkbox" name="enabled" checked> On</label>
+    </form>
+    <div class="tts-actions">
+        <button type="button" class="btn-save" data-save>Add rule</button>
+        <button type="button" data-cancel hidden>Cancel edit</button>
+    </div>
+    <p class="synth-muted tts-cost">Filled filters must all match; values inside one filter are alternatives. Your rule beats a built-in rule for the same word.</p>
+</section>
+
+<section class="synth-card tts-section" aria-labelledby="pron-voice-title">
+    <h2 class="tts-section-title" id="pron-voice-title">Play with</h2>
+    <div class="tts-form">
+        <label>TTS connector<select data-connector><option value="">Loading…</option></select></label>
+        <label>Voice<select data-voice><option value="">Loading…</option></select></label>
+    </div>
+    <p class="synth-muted tts-cost">Each ▶ sends the spelling to the connector's TTS provider, which may charge for it. Saved rules are not applied while you listen.</p>
+</section>
+</div>
+
+<section class="synth-card tts-section" aria-labelledby="pron-list-title">
+    <div class="tts-section-head">
+        <h2 class="tts-section-title" id="pron-list-title">Rules</h2>
+        <p class="synth-muted" role="status" data-count>Loading rules…</p>
+    </div>
+    <div class="tts-tools">
+        <label class="tts-filter">Find<input type="search" autocomplete="off" spellcheck="false" data-filter></label>
+        <label class="tts-filter">World Knowledge tag<select data-tag><option value="">All rules</option></select></label>
+    </div>
+    <div class="synth-table-scroll">
+        <table class="synth-table pron-table">
+            <thead><tr><th scope="col">Written</th><th scope="col">Said as</th><th scope="col">Applies to</th><th scope="col">Kind</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody data-rows><tr><td colspan="5" class="synth-muted">Loading rules…</td></tr></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="synth-card tts-player" data-player hidden aria-label="Pronunciation audio">
+    <p class="synth-muted" data-now-playing></p>
+    <audio controls preload="none" data-audio></audio>
+</section>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/pronunciations.js" defer></script>{% endblock %}

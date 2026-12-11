@@ -1,0 +1,15 @@
+{#
+  World > Places & Lore > Descriptions (/ui/configuration?tab=items), chevo's descriptions.twig on the SYNTH library
+  skeleton (layouts/library.twig). Stock item descriptions (core_item_description, read-only entity item-description) and
+  yours (core_item_description_custom, entity item-description-custom) in one list keyed by base ID and plugin, with a
+  Source column. Editing a stock description saves yours under the same key, which replaces it; deleting yours shows the
+  stock one again and offers Undo. ui/assets/descriptions.js (SynthUi.page('descriptions')) fills it through /api/v1/edit.
+#}
+{% extends 'layouts/library.twig' %}
+{% set page = {key: 'descriptions', class: 'library-page descriptions-page', title: 'Descriptions', note: 'What NPCs know about items by base ID and plugin. Yours replace the stock description of the same item.'} %}
+{% set library = {noun: 'descriptions', search_label: 'Search names, IDs and text', kind: 'items', delete_words: 'DELETE ALL DESCRIPTIONS'} %}
+{% block library_batch %}
+    <p>A description applies to the item with this base ID in this plugin. Stock descriptions stay read-only: <strong>Edit copy</strong> saves your own for the same item, and deleting it brings the stock one back.</p>
+    <p>A CSV needs the header plugin, baseid, name, description; a row replaces your description of the same item.</p>
+{% endblock %}
+{% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/descriptions.js" defer></script>{% endblock %}

@@ -1,0 +1,114 @@
+<?php
+
+/**
+ * Records one reading in the existing observation timeline, once, and keeps its text once in core_readable.
+ *
+ * Runs inside context admission's session lock and transaction. The history lookup below is the only
+ * SQL; it moves into a system entity class when the persistence redesign lands a home for it.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\ReadingManager;
+
+use DomainException;
+use RuntimeException;
+
+require_once __DIR__ . '/../../managers/MessageHandler/Native/synth_protocol_state.php';
+
+final class ReadingHistory
+{
+    // A retry reuses its capture within a few contexts; the duplicate lookup only reaches this far back so its
+    // cost does not grow with the whole history. A schema-level unique key belongs to the persistence redesign.
+    private const RETRY_WINDOW = 256;
+
+    /**
+     * Stores the reading carried by a context event; a retry of the same reading is a no-op.
+     *
+     * @param object $db The request's database connection.
+     * @param array<string, mixed> $event The validated context event.
+     * @throws DomainException When the reading is not negotiated or conflicts with an earlier one.
+     * @throws RuntimeException When the history cannot be read or written.
+     */
+    public static function persist($db, array $event): void
+    {
+        $payload = $event['payload'];
+        if (!isset($payload['reading_event'])) {
+            return;
+        }
+        if (!ReadingEvent::isAllowedOn($event)) {
+            throw new DomainException('reading_events_capability_required');
+        }
+        if (!is_array($payload['target'] ?? null)) {
+            // A reading is recorded for the addressed actor only; with none there is nobody who may recall it.
+            throw new DomainException('reading_event_target_required');
+        }
+        $reading = ReadingEvent::validate($payload['reading_event']);
+        $player = array_intersect_key($payload['player'], array_flip(['form_id', 'origin_plugin', 'playthrough_id']));
+        $input = $reading;
+        unset($input['age_ms']);
+        if (self::alreadyRecorded($db, $event, $reading, $player, $input)) {
+            return;
+        }
+        $name = str_replace('|', ' ', trim($payload['player']['display_name']));
+        $metadata = ['schema' => 'synth.reading.event.v1', 'event_id' => $reading['event_id'], 'player' => $player,
+            'input_event' => $input, 'capture_age_ms' => $reading['age_ms'],
+            'snapshot_sequence' => $payload['snapshot_sequence']];
+        $readableId = self::storeReadable($db, $reading);
+        if ($readableId !== null) {
+            $metadata['readable_id'] = $readableId;
+        }
+        $gamets = (int) ($payload['world']['game_time_ticks'] ?? 0);
+        \synth_protocol_persist_observation_history($db, $event, 'reading_event', ReadingEvent::describe($reading, $name),
+            self::people($payload), (string) ($payload['world']['location'] ?? ''), $metadata,
+            $gamets > 0 ? $gamets : (int) $payload['snapshot_sequence']);
+    }
+
+    // Keeps the text once in core_readable, keyed by plugin and plugin-local form id, and returns its id. A title-only reading,
+    // a holotape (it already speaks, so it is only mentioned in history) or a form created at runtime (0xFF, no stable id)
+    // has nothing to keep, so it stays a history row only.
+    private static function storeReadable($db, array $reading): ?int
+    {
+        $hex = strtolower(substr($reading['source']['form_id'], 2));
+        if (!array_key_exists('text', $reading) || $reading['kind'] === 'holotape' || str_starts_with($hex, 'ff')) {
+            return null;
+        }
+        $local = str_starts_with($hex, 'fe') ? '000'.substr($hex, 5, 3) : substr($hex, 2, 6);
+        try {
+            return \Synth\Core\Entities\System\Readable::saveGameReadable(strtolower($reading['source']['origin_plugin']), $local,
+                $reading['kind'], $reading['title'], $reading['text'], ['text_truncated' => $reading['text_truncated']], $db);
+        } catch (\Throwable $failure) {
+            throw new RuntimeException('reading_event_readable_write_failed', 0, $failure);
+        }
+    }
+
+    // Only the addressed actor, as |Name|: history visibility matches this token, so no player-side reader and
+    // no other NPC in the audience can recall the reading, in prompts or in diary inputs.
+    private static function people(array $payload): string
+    {
+        $name = str_replace('|', ' ', trim((string) ($payload['target']['display_name'] ?? '')));
+        if ($name === '') {
+            throw new DomainException('reading_event_target_required');
+        }
+        return '|' . $name . '|';
+    }
+
+    // Looks for the same event ID in this session; same content is a retry, different content a conflict.
+    private static function alreadyRecorded($db, array $event, array $reading, array $player, array $input): bool
+    {
+        $payload = $event['payload'];
+        try {
+            $party = \Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->readingEventParty((string) $event['session_id'], (int) $event['generation'],
+                (string) $payload['playthrough_id'], (string) $reading['event_id'], max(0, (int) $payload['snapshot_sequence'] - self::RETRY_WINDOW));
+        } catch (\Throwable $failure) {
+            throw new RuntimeException('reading_event_history_read_failed', 0, $failure);
+        }
+        if ($party === null) {
+            return false;
+        }
+        $previous = json_decode($party, true, flags: JSON_THROW_ON_ERROR);
+        if (($previous['player'] ?? null) != $player || ($previous['input_event'] ?? null) != $input) {
+            throw new DomainException('reading_event_conflict');
+        }
+        return true;
+    }
+}

@@ -1,0 +1,269 @@
+/**
+ * Event Log (templates/roleplay-events.twig): one page of core_context_event from the read-only edit API
+ * (GET /api/v1/edit/context-event), newest first, filtered by type and text. Filters and page live in the address.
+ * Deletes go to POST /api/v1/edit/event-edits ({action: 'delete', ids} or {action: 'delete', latest}); the bar after a
+ * delete and the Recently deleted dialog undo them ({action: 'undo', removal_id}) for 30 days. Delete all events sends
+ * {action: 'delete_all', confirm} with the typed words; Hidden types saves {action: 'hidden_types', types}, and the list
+ * leaves those types out (exclude[type][]) unless the type filter names one.
+ */
+SynthUi.page('roleplay-events', ctx => {
+    'use strict';
+    const {root, h, api, status, signal, url, toast} = ctx;
+    const form = root.querySelector('[data-filters]');
+    const typeSelect = root.querySelector('[data-type]');
+    const line = root.querySelector('[data-status]');
+    const region = root.querySelector('[data-region]');
+    const rows = root.querySelector('[data-rows]');
+    const pager = root.querySelector('[data-pager]');
+    const selectAll = root.querySelector('[data-select-all]');
+    const deleteSelected = root.querySelector('[data-delete-selected]');
+    const undoBar = root.querySelector('[data-undo-bar]');
+    const recentDialog = root.querySelector('[data-recent-dialog]');
+    const hiddenDialog = root.querySelector('[data-hidden-dialog]');
+    const hiddenButton = root.querySelector('[data-hidden-open]');
+    let hiddenTypes = [];
+    let typeNames = [];
+    const LIMITS = [50, 100, 200];
+
+    const params = new URLSearchParams(window.location.search);
+    const text = name => (params.get(name) ?? '').trim().slice(0, 200);
+    const whole = (name, fallback) => /^(0|[1-9][0-9]{0,8})$/.test(params.get(name) ?? '') ? Number(params.get(name)) : fallback;
+    const state = {
+        type: text('type').slice(0, 128),
+        q: text('q'),
+        limit: LIMITS.includes(whole('limit', 0)) ? whole('limit', 0) : 50,
+        offset: whole('offset', 0),
+    };
+    const filtered = Boolean(state.type || state.q);
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'eventlog', ...state, limit: state.limit === 50 ? '' : state.limit, offset: '', ...changes});
+
+    form.elements.q.value = state.q;
+    const clear = root.querySelector('[data-clear]');
+    clear.href = url.ui('/', {section: 'roleplay', tab: 'eventlog'});
+    clear.hidden = !filtered;
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        window.location.assign(pageUrl({type: String(data.get('type') ?? ''), q: String(data.get('q') ?? '').trim()}));
+    });
+    const limitSelect = root.querySelector('[data-limit]');
+    limitSelect.value = String(state.limit);
+    limitSelect.addEventListener('change', () => window.location.assign(pageUrl({limit: limitSelect.value === '50' ? '' : limitSelect.value})));
+
+    // The type list with counts; a type named in the address stays selectable even when no line has it now.
+    const loadTypes = async () => {
+        let types = [];
+        try {
+            types = (await api.json(url.root('/roleplay/event-types'), {signal})).types ?? [];
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+        }
+        const names = types.filter(item => typeof item?.type === 'string').map(item => [item.type, item.type + ' (' + Number(item.total) + ')']);
+        typeNames = names.map(([name]) => name);
+        if (state.type && !names.some(([name]) => name === state.type)) names.unshift([state.type, state.type]);
+        typeSelect.append(...names.map(([value, label]) => h('option', {value, text: label})));
+        typeSelect.value = state.type;
+    };
+
+    const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().slice(0, 19).replace('T', ' ') : '';
+    const gameDay = gamets => Number(gamets) > 0 ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : '—';
+    const validId = id => Number.isSafeInteger(Number(id)) && Number(id) > 0;
+    const chosen = () => [...rows.querySelectorAll('input[data-pick]:checked')].map(box => Number(box.value));
+    const refreshChoice = () => {
+        const count = chosen().length;
+        deleteSelected.disabled = count === 0;
+        deleteSelected.textContent = count ? 'Delete selected (' + count + ')' : 'Delete selected';
+        const boxes = rows.querySelectorAll('input[data-pick]');
+        selectAll.checked = boxes.length > 0 && count === boxes.length;
+        selectAll.indeterminate = count > 0 && count < boxes.length;
+    };
+    selectAll.addEventListener('change', () => {
+        rows.querySelectorAll('input[data-pick]').forEach(box => { box.checked = selectAll.checked; });
+        refreshChoice();
+    });
+
+    const render = list => {
+        rows.replaceChildren(...list.items.map(item => h('tr', {},
+            h('td', {}, validId(item.rowid) ? h('input', {type: 'checkbox', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
+            h('td', {class: 'synth-mono', text: item.rowid}),
+            h('td', {class: 'control-nowrap', text: time(item.localts)}),
+            h('td', {class: 'control-nowrap', text: gameDay(item.gamets)}),
+            h('td', {}, h('span', {class: 'roleplay-type', text: item.type ?? ''})),
+            h('td', {class: 'roleplay-people', text: item.people ?? ''}),
+            h('td', {text: item.location ?? ''}),
+            h('td', {class: 'roleplay-text', text: item.data ?? ''}))));
+        rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
+        refreshChoice();
+        region.hidden = list.items.length === 0;
+        const first = list.items.length ? state.offset + 1 : 0;
+        status(line, list.items.length === 0
+            ? (state.offset > 0 ? 'No events on this page.' : filtered ? 'No events match these filters.' : 'Nothing has been recorded yet. Events appear once you play with SYNTH running.')
+            : `Showing ${first}–${state.offset + list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}events.`
+                + (!state.type && hiddenTypes.length ? ` ${hiddenTypes.length} hidden type${hiddenTypes.length === 1 ? '' : 's'} left out.` : ''));
+        pager.hidden = list.total <= LIMITS[0] && state.offset === 0;
+        const previous = pager.querySelector('[data-previous]');
+        const next = pager.querySelector('[data-next]');
+        previous.hidden = state.offset === 0;
+        previous.href = pageUrl({offset: Math.max(0, state.offset - state.limit) || ''});
+        next.hidden = state.offset + list.items.length >= list.total;
+        next.href = pageUrl({offset: state.offset + state.limit});
+        pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
+    };
+
+    const load = async () => {
+        const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset), order: '-rowid'});
+        if (state.type) query.set('filter[type]', state.type);
+        else hiddenTypes.forEach(type => query.append('exclude[type][]', type));
+        if (state.q) query.set('q', state.q);
+        try {
+            const list = await api.json(url.edit('/context-event?' + query), {signal});
+            if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Events could not be read.');
+            render(list);
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message || 'Events could not be read.', 'error');
+        }
+    };
+
+    // ---- Writes: delete (chosen rows or the newest N) and undo. ----
+    const edit = body => api.json(url.edit('/event-edits'), {method: 'POST', body, purpose: api.EDIT, signal});
+    const offerUndo = (removalId, message) => {
+        undoBar.querySelector('[data-undo-text]').textContent = message;
+        undoBar.dataset.removal = String(removalId);
+        undoBar.hidden = false;
+    };
+    const undo = async removalId => {
+        try {
+            const result = await edit({action: 'undo', removal_id: removalId});
+            undoBar.hidden = true;
+            toast(result.skipped
+                ? `Restored ${result.restored} events; ${result.skipped} could not return because their IDs are in use again.`
+                : `Restored ${result.restored} events.`);
+            await load();
+            return true;
+        } catch (error) {
+            if (error?.name !== 'AbortError') toast(error.message || 'The delete could not be undone.', {kind: 'error'});
+            return false;
+        }
+    };
+    undoBar.querySelector('[data-undo]').addEventListener('click', () => undo(Number(undoBar.dataset.removal)));
+
+    const remove = async (body, what) => {
+        if (!window.confirm(`Delete ${what}? You can undo this for 30 days from Recently deleted. Memories and diaries already made from these lines stay.`)) return;
+        try {
+            const result = await edit({action: 'delete', ...body});
+            if (!result.removal_id) {
+                toast('Those events were already gone.');
+            } else {
+                offerUndo(result.removal_id, `Deleted ${result.deleted} events.` + (result.absent ? ` ${result.absent} were already gone.` : ''));
+            }
+            await load();
+        } catch (error) {
+            if (error?.name !== 'AbortError') toast(error.message || 'The events could not be deleted.', {kind: 'error'});
+        }
+    };
+    deleteSelected.addEventListener('click', () => {
+        const ids = chosen();
+        if (ids.length) remove({ids}, ids.length === 1 ? 'this event' : `these ${ids.length} events`);
+    });
+    root.querySelector('[data-delete-latest]').addEventListener('click', () => {
+        const latest = Number(root.querySelector('[data-latest]').value);
+        remove({latest}, `the newest ${latest} events (all types, whatever the filters show)`);
+    });
+
+    // ---- Recently deleted ----
+    const recentStatus = recentDialog.querySelector('[data-recent-status]');
+    const recentList = recentDialog.querySelector('[data-recent-list]');
+    const showRecent = async () => {
+        recentList.replaceChildren();
+        status(recentStatus, 'Loading deletes…');
+        try {
+            const items = (await api.json(url.edit('/event-edits'), {signal})).items ?? [];
+            status(recentStatus, items.length ? '' : 'Nothing was deleted in the last 30 days.');
+            recentList.replaceChildren(...items.map(item => {
+                const button = item.restored_at ? h('span', {class: 'synth-pill is-ok', text: 'Undone'})
+                    : h('button', {type: 'button', class: 'btn-sm', text: 'Undo'});
+                if (!item.restored_at) {
+                    button.addEventListener('click', async () => {
+                        button.disabled = true;
+                        if (await undo(item.id)) showRecent(); else button.disabled = false;
+                    });
+                }
+                return h('li', {},
+                    h('div', {class: 'roleplay-recent-head'},
+                        h('strong', {text: `${item.event_count} event${item.event_count === 1 ? '' : 's'}`}),
+                        h('span', {class: 'synth-muted', text: String(item.created_at ?? '').slice(0, 19).replace('T', ' ') + ' · ' + (item.channel ?? '')}),
+                        button),
+                    h('ul', {class: 'roleplay-recent-preview'}, ...(item.preview ?? []).map(event =>
+                        h('li', {}, h('span', {class: 'roleplay-type', text: event.type ?? ''}), ' ', event.text ?? ''))));
+            }));
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(recentStatus, error.message || 'Deletes could not be read.', 'error');
+        }
+    };
+    root.querySelector('[data-recent]').addEventListener('click', () => {
+        recentDialog.showModal();
+        showRecent();
+    });
+    recentDialog.querySelector('[data-close]').addEventListener('click', () => recentDialog.close());
+    recentDialog.addEventListener('click', event => { if (event.target === recentDialog) recentDialog.close(); });
+
+    // ---- Delete all events: typed words, checked again by the server; not undoable. ----
+    root.querySelector('[data-delete-all]').addEventListener('click', async () => {
+        const words = 'DELETE ALL EVENTS';
+        const typed = window.prompt(`This deletes every Event Log line and cannot be undone. Memories and diaries already made from them stay.
+
+Type ${words} to continue.`);
+        if (typed === null) return;
+        if (typed.trim() !== words) {
+            toast('Nothing was deleted: the words did not match.', {kind: 'error'});
+            return;
+        }
+        try {
+            const result = await edit({action: 'delete_all', confirm: words});
+            undoBar.hidden = true;
+            toast(`Deleted ${result.deleted} events.`);
+            await load();
+        } catch (error) {
+            if (error?.name !== 'AbortError') toast(error.message || 'The events could not be deleted.', {kind: 'error'});
+        }
+    });
+
+    // ---- Hidden types, saved on the server ----
+    const hiddenList = hiddenDialog.querySelector('[data-hidden-list]');
+    const hiddenStatus = hiddenDialog.querySelector('[data-hidden-status]');
+    const showHiddenCount = () => { hiddenButton.textContent = hiddenTypes.length ? `Hidden types (${hiddenTypes.length})` : 'Hidden types'; };
+    hiddenButton.addEventListener('click', () => {
+        const names = [...new Set([...typeNames, ...hiddenTypes])].sort();
+        status(hiddenStatus, names.length ? '' : 'No event types are recorded yet.');
+        hiddenList.replaceChildren(...names.map(name => h('label', {class: 'control-inline'},
+            h('input', {type: 'checkbox', value: name, checked: hiddenTypes.includes(name)}), ' ', h('span', {class: 'roleplay-type', text: name}))));
+        hiddenDialog.showModal();
+    });
+    hiddenDialog.querySelector('[data-close]').addEventListener('click', () => hiddenDialog.close());
+    hiddenDialog.querySelector('[data-hidden-form]').addEventListener('submit', async event => {
+        event.preventDefault();
+        const types = [...hiddenList.querySelectorAll('input:checked')].map(box => box.value);
+        try {
+            hiddenTypes = (await edit({action: 'hidden_types', types})).hidden_types ?? types;
+            showHiddenCount();
+            hiddenDialog.close();
+            toast(hiddenTypes.length ? `${hiddenTypes.length} type${hiddenTypes.length === 1 ? ' is' : 's are'} hidden.` : 'Every type is shown.');
+            await load();
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(hiddenStatus, error.message || 'The hidden types could not be saved.', 'error');
+        }
+    });
+    const loadHidden = async () => {
+        try {
+            const saved = (await api.json(url.edit('/event-edits'), {signal})).hidden_types;
+            hiddenTypes = Array.isArray(saved) ? saved.filter(type => typeof type === 'string') : [];
+        } catch (error) {
+            if (error?.name === 'AbortError') throw error;
+            hiddenTypes = [];
+        }
+        showHiddenCount();
+    };
+
+    loadTypes();
+    loadHidden().then(load, () => {});
+});

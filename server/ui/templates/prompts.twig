@@ -1,0 +1,29 @@
+{#
+  Settings > Prompts Manager (/ui/configuration?tab=prompts), chevo's Prompts Manager in SYNTH form: a searchable prompt
+  list beside one prompt's editor. The editor shows the read-only Default Prompt and the editable Custom Prompt (empty
+  means the default is used) with Save and Clear. ui/assets/prompts.js (SynthUi.page('prompts')) reads GET /api/v1/prompts
+  and writes PATCH /api/v1/prompts/{prompt_key} (the edit API's write gate). Text is set with textContent only, so
+  placeholders and markup stay literal. Export CSV and Import CSV (R13b) use the classic file: a prompt_key,custom_prompt
+  header and one row per custom prompt.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'prompts', class: 'prompts-page', title: 'Prompts Manager'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-pm-import>Import CSV</button><input type="file" accept=".csv,text/csv" hidden data-pm-import-file><button type="button" data-pm-export>Export CSV</button>{% endset %}{{ ui.page_head(page.title, 'The prompt texts SYNTH sends to the AI, with your wording beside the defaults.', {actions_html: actions}) }}{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="pf-layout">
+    <aside class="pf-side" aria-label="Prompts">
+        <label class="visually-hidden" for="pm-search">Search prompts</label>
+        <input type="search" id="pm-search" placeholder="Search prompts" autocomplete="off" spellcheck="false" data-pm-search>
+        <label class="pf-check"><input type="checkbox" data-pm-custom-only> Custom only</label>
+        <p class="synth-status" data-pm-count role="status"></p>
+        <ul class="pf-list" data-pm-list aria-busy="true"></ul>
+    </aside>
+    <section class="pf-editor synth-card" data-pm-editor aria-live="polite">
+        {{ ui.loading('Loading prompts…') }}
+    </section>
+</div>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/prompts.js" defer></script>{% endblock %}

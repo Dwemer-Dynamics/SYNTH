@@ -1,0 +1,120 @@
+<?php
+
+/**
+ * Binds a v2 world_reaction trigger to the world event it comments on.
+ *
+ * The event must be one this session already stored (WorldEventHistory), of a kind the catalog comments on, at most
+ * FRESH_MS old, and this must be the first trigger that claims it. The line is about the stored event only: the
+ * client sends nothing but its ID.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\ContextManager;
+
+use RuntimeException;
+use Synth\Core\DbManager\Dao\HistoryEventDao;
+use Synth\Core\DbManager\Dao\ProtocolEventDao;
+
+final class WorldEventComment
+{
+    // The world_events kinds that get a comment; each is a row of EventCommentCatalog.
+    public const KINDS = ['downed', 'container_exchange', 'item_picked_up', 'furniture_used'];
+    public const FRESH_MS = 60000;
+
+    /**
+     * The bound comment, or null when the event is unknown, stale, not commented on, already claimed, or the Sole
+     * Survivor is not calm and alive now.
+     *
+     * @param object $db The request's database connection.
+     * @param array<string, mixed> $event The admitted world_reaction trigger.
+     * @param array<string, mixed> $context synth_protocol_current_context() for it.
+     * @return array{event_id: string, kind: string, input_event: array<string, mixed>, text: string}|null
+     * @throws RuntimeException When the history read failed.
+     */
+    public static function bind($db, array $event, array $context): ?array
+    {
+        $eventId = (string) $event['payload']['event_id'];
+        $player = $context['player'];
+        $playthrough = (string) $player['playthrough_id'];
+        $row = HistoryEventDao::current($db)->worldEventEvidence((string) $event['session_id'], (int) $event['generation'], $playthrough, $eventId);
+        if ($row === false) {
+            throw new RuntimeException('world_reaction_history_read_failed');
+        }
+        if ($row === null) {
+            return null;
+        }
+        $party = json_decode((string) $row['party'], true, flags: JSON_THROW_ON_ERROR);
+        $input = $party['input_event'] ?? null;
+        $identity = array_intersect_key($player, array_flip(['form_id', 'origin_plugin', 'playthrough_id']));
+        if (($party['schema'] ?? '') !== 'synth.world.event.v1' || ($party['player'] ?? null) != $identity || !is_array($input)
+            || !in_array($input['kind'] ?? null, self::KINDS, true) || !is_int($party['capture_age_ms'] ?? null)
+            || $party['capture_age_ms'] + (float) $row['elapsed_ms'] > self::FRESH_MS || !self::playerCalm($context)) {
+            return null;
+        }
+        $first = ProtocolEventDao::current($db)->firstReactionRequestId((string) $event['session_id'], (int) $event['generation'], $eventId, $playthrough);
+        if ($first === false) {
+            throw new RuntimeException('world_reaction_claim_read_failed');
+        }
+        if ($first !== $event['request_id']) {
+            return null;
+        }
+
+        return ['event_id' => $eventId, 'kind' => $input['kind'], 'input_event' => $input,
+            'text' => EventCommentCatalog::fact($input['kind'], self::slots($input, (string) $player['display_name']))];
+    }
+
+    /**
+     * The prompt entry of a bound world comment. $allowed is the chance roll's result (shouldTriggerRPGComment).
+     *
+     * @param array{kind: string, text: string} $comment
+     * @return array{cue: list<string>, player_request: list<string>, extra: array<string, bool>}
+     */
+    public static function prompt(array $comment, string $template, bool $allowed): array
+    {
+        return [
+            'cue' => ['Make one brief in-character comment on this recorded moment: ' . $comment['text']
+                . ' Do not invent anything the moment does not say. Being present now does not establish witnessing it.'
+                . ' Do not ask a follow-up question, continue the conversation, or request an action. Output spoken dialogue only. '
+                . $template],
+            'player_request' => [$comment['text']],
+            'extra' => $allowed ? [] : ['dontuse' => true],
+        ];
+    }
+
+    // The Sole Survivor's own state in the captured context: alive and out of combat.
+    private static function playerCalm(array $context): bool
+    {
+        $player = $context['player'];
+        foreach ($context['payload']['actor_states'] ?? [] as $state) {
+            $actor = $state['actor'] ?? [];
+            if (is_array($actor) && strcasecmp((string) ($actor['form_id'] ?? ''), (string) $player['form_id']) === 0
+                && strcasecmp((string) ($actor['origin_plugin'] ?? ''), (string) $player['origin_plugin']) === 0) {
+                return ($state['alive'] ?? false) === true && ($state['in_combat'] ?? true) === false;
+            }
+        }
+        return false;
+    }
+
+    /** @return array<string, string|int> The catalog slots of one stored world event. */
+    private static function slots(array $input, string $playerName): array
+    {
+        $stacks = static fn (array $stacks): string => implode(', ', array_map(static fn (array $stack): string
+            => $stack['display_name'] . ($stack['count'] > 1 ? ' x' . $stack['count'] : ''), $stacks));
+        $exchange = [];
+        if (($input['given'] ?? []) !== []) {
+            $exchange[] = 'gave ' . $stacks($input['given']);
+        }
+        if (($input['taken'] ?? []) !== []) {
+            $exchange[] = 'took ' . $stacks($input['taken']);
+        }
+
+        return [
+            'player' => $playerName,
+            'actor' => $input['actor']['display_name'] ?? '',
+            'partner' => $input['actor']['display_name'] ?? '',
+            'exchange' => implode('; ', $exchange),
+            'item' => isset($input['object']) ? $input['object']['display_name'] . (($input['count'] ?? 1) > 1 ? ' x' . $input['count'] : '') : '',
+            'object' => $input['object']['display_name'] ?? '',
+        ];
+    }
+}

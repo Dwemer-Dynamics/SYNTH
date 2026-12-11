@@ -1,0 +1,89 @@
+name: server
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TZ: UTC
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+  # The disposable test cluster. The PHPUnit bootstraps refuse local port 5432 (the live server on a
+  # development machine), so CI uses 5433 like the shared local test cluster; tests read it from PGPORT.
+  POSTGRESQL_MAJOR: '17'
+  PGPORT: '5433'
+
+jobs:
+  php-postgresql:
+    name: PHP and PostgreSQL
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out exact revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Add the PostgreSQL apt repository
+        run: |
+          # PGDG signing key, checked against its published fingerprint before apt trusts it.
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$RUNNER_TEMP/pgdg.asc"
+          fingerprint="$(gpg --show-keys --with-colons "$RUNNER_TEMP/pgdg.asc" | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test "$fingerprint" = B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+          sudo install -D -m 0644 "$RUNNER_TEMP/pgdg.asc" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes php-cli php-curl php-mbstring php-pgsql php-xml \
+            "postgresql-$POSTGRESQL_MAJOR" "postgresql-client-$POSTGRESQL_MAJOR" "postgresql-$POSTGRESQL_MAJOR-pgvector"
+          php --version
+          composer --version
+      - name: Start disposable PostgreSQL cluster
+        run: |
+          # The package may start its own default cluster on this ephemeral runner; stop that service only, then
+          # create one explicit cluster of the pinned major on $PGPORT.
+          sudo systemctl stop postgresql || true
+          sudo pg_createcluster "$POSTGRESQL_MAJOR" synthci --port "$PGPORT" --encoding UTF8 --locale C.UTF-8 --start
+          pg_lsclusters
+          psql_admin() { sudo -u postgres psql --cluster "$POSTGRESQL_MAJOR/synthci" --set ON_ERROR_STOP=1 "$@"; }
+          # Disposable superuser on this ephemeral runner, matching the loopback harness role:
+          # DatabaseTestCase setup runs CREATE EXTENSION vector, which needs superuser.
+          psql_admin --command "CREATE ROLE dwemer LOGIN SUPERUSER PASSWORD 'dwemer';"
+          # The server the tests reach over TCP is the pinned major, and the role logs in there.
+          psql_tcp() { psql "host=localhost port=$PGPORT dbname=postgres user=dwemer password=dwemer" -Atc "$1"; }
+          test "$(psql_tcp 'SHOW server_version_num' | cut -c1-2)" = "$POSTGRESQL_MAJOR"
+          test "$(psql_tcp 'SELECT current_user')" = dwemer
+          psql_tcp 'SELECT version()'
+      - name: Install locked production dependencies
+        run: |
+          composer validate --no-check-publish --no-check-all
+          composer install --no-dev --no-interaction --no-progress --prefer-dist --no-plugins --no-scripts
+          composer check-platform-reqs --no-dev
+      - name: Install test dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist --no-plugins --no-scripts
+      - name: Audit tracked server tree
+        shell: pwsh
+        run: ./tools/audit-release-tree.ps1
+      - name: Verify Fallout catalogue SQL matches its sources
+        run: python3 tools/build-fallout-content-sql.py --check
+      - name: Verify protocol manifest
+        run: |
+          for version in v1 v2; do
+            (cd "protocol/$version" && sha256sum --check manifest.sha256)
+          done
+      - name: Run PHPUnit and disposable PostgreSQL checks
+        run: ./vendor/bin/phpunit --colors=always
+      - name: Record evidence boundary
+        if: always()
+        run: |
+          printf '%s\n' 'This job proves the tracked source-tree lint/safety audit, protocol hashes, PHPUnit, and disposable PostgreSQL behavior.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "PostgreSQL major: $POSTGRESQL_MAJOR (PGDG), cluster port $PGPORT." >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'It builds no release package.' >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' 'It does not claim DwemerDistro deployment, live providers, or Fallout 4 gameplay.' >> "$GITHUB_STEP_SUMMARY"

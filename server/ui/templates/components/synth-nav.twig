@@ -1,0 +1,16 @@
+{#
+  The row under the top bar: the tabs of the menu this page belongs to (nav_menu, chosen by the route), one box per
+  section of that menu, as links in the hub style. Sections carry data-category and tabs data-tab, like the old hub
+  rows. Home and pages in no menu show no row.
+#}
+{% import 'components/ui.twig' as ui %}
+{% set nav_menu = nav_menu|default(null) %}
+{% set row_groups = [] %}
+{% for menu in nav.menus %}
+    {% if menu.key == nav_menu %}{% set row_groups = menu.sections %}{% endif %}
+{% endfor %}
+{% if row_groups|length > 0 %}
+<div class="synth-subnav-frame">
+{{ ui.section_tabs(row_groups, nav_current|default(null), {base: ui_base_path, label: 'Pages in this section', class: 'synth-subnav'}) }}
+</div>
+{% endif %}

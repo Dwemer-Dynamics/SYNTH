@@ -1,0 +1,25 @@
+{#
+  /ui/entity/{entity}: the read-only record browser of one generic edit API entity (EntityCatalog), the SYNTH
+  counterpart of chevo's /entity/* route. ui/assets/entity.js (SynthUi.page('entity')) reads the entity's
+  /api/v1/edit/{entity}/_schema and lists its records with search and paging. Editing forms come with the page ports.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'entity', class: 'entity-page', title: entity_label, note: 'Records of this entity, read through the edit API.'} %}
+{% block page_attrs %} data-entity="{{ entity }}"{% endblock %}
+{% block page_body %}
+<form class="synth-toolbar" data-entity-search role="search" aria-label="Search records">
+    <label class="visually-hidden" for="entity-q">Search</label>
+    <input type="search" id="entity-q" name="q" placeholder="Search text columns" autocomplete="off">
+    <button type="submit" class="btn-primary">Search</button>
+</form>
+<p class="synth-status" data-entity-status role="status">Loading records…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Records">
+    <table class="synth-table"><thead data-entity-head></thead><tbody data-entity-rows></tbody></table>
+</div>
+<div class="synth-toolbar">
+    <button type="button" data-entity-previous disabled>Previous</button>
+    <span class="synth-muted" data-entity-range></span>
+    <button type="button" data-entity-next disabled>Next</button>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/entity.js" defer></script>{% endblock %}

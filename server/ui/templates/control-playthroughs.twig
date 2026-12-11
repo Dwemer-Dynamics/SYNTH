@@ -1,0 +1,20 @@
+{#
+  Control Panel > Playthrough Manager (/ui/?section=control&tab=playthrough): the saved playthrough profiles and which one
+  is active, read-only from the edit API entity playthrough-profile. Saving, restoring, deleting and switching snapshots
+  stay paused by the owner, so the page offers none of them. ui/assets/playthroughs.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'playthroughs', class: 'control-view', title: 'Playthrough Manager', note: 'Your saved playthroughs and the one in play.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+<p class="synth-callout is-warning">Saving, restoring and switching playthrough snapshots are paused. This page only lists them.</p>
+<div class="synth-card-grid control-stats" data-stats></div>
+<p class="synth-status" data-status role="status">Loading playthroughs…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">Name</th><th scope="col">Player</th><th scope="col">Game day</th><th scope="col">Events</th><th scope="col">World knowledge</th><th scope="col">Size</th><th scope="col">Saved (UTC)</th><th scope="col">Notes</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/playthroughs.js" defer></script>{% endblock %}

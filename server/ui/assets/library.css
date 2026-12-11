@@ -1,0 +1,66 @@
+/*
+  The library pages (layouts/library.twig): NPC Biographies, Descriptions and World Knowledge. Every rule is scoped to
+  .library-page, the class their roots carry. Cards, tables, pills, buttons and dialogs are ui/assets/app.css.
+*/
+.library-page [hidden] { display: none !important; }
+.library-page .synth-table-scroll { position: relative; }
+
+/* Batch Upload & Export: one collapsed card above the list. */
+.library-page .library-card { margin-bottom: var(--synth-space-5); }
+.library-page .library-card > summary { cursor: pointer; }
+.library-page .library-card > summary h2 { display: inline; margin: 0; font-size: 1.05rem; color: var(--synth-accent); }
+.library-page .library-card p { margin: var(--synth-space-3) 0 0; }
+.library-page .library-files { display: flex; flex-wrap: wrap; gap: var(--synth-space-3); align-items: center; margin-top: var(--synth-space-4); }
+.library-page .library-import { display: flex; flex-wrap: wrap; gap: var(--synth-space-3); align-items: center; }
+.library-page .library-import input[type=file] { max-width: 100%; }
+
+/* Toolbar: the letter and Source filters, then Add New Entry and Search on one row. */
+.library-page .library-toolbar { display: flex; flex-direction: column; gap: var(--synth-space-3); margin-bottom: var(--synth-space-3); }
+.library-page .library-filters { display: flex; flex-wrap: wrap; gap: var(--synth-space-3) var(--synth-space-6); }
+.library-page .library-filter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2); min-width: 0; }
+.library-page .library-filter-label { font-size: .85rem; color: var(--synth-text-muted); font-weight: 600; }
+.library-page .library-filter-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.library-page .library-filter { min-height: var(--synth-control-sm); }
+.library-page .library-filter-buttons button { min-width: 30px; min-height: 28px; padding: 2px 8px; font-size: .8rem; }
+.library-page .library-filter-buttons button.is-active { background: var(--synth-accent-selected); border-color: var(--synth-accent); color: var(--synth-accent); }
+.library-page .library-search-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-3); }
+.library-page .library-search { display: flex; flex: 1 1 280px; gap: var(--synth-space-2); margin: 0; }
+.library-page .library-search input { flex: 1 1 auto; min-width: 0; max-width: 420px; margin: 0; }
+.library-page .library-undo { display: flex; align-items: center; gap: var(--synth-space-3); margin: 0 0 var(--synth-space-3); }
+
+/* Table: long text wraps inside its cell and is clamped to a few lines; the full text is in the edit dialog. */
+.library-page .library-table { font-size: .875rem; }
+.library-page .library-table td { vertical-align: top; }
+.library-page .library-key { font-weight: 600; overflow-wrap: anywhere; min-width: 120px; }
+.library-page .library-text { min-width: 220px; }
+.library-page .library-clamp { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.library-page .library-small { font-size: .8rem; overflow-wrap: anywhere; }
+.library-page .library-source { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; white-space: nowrap; }
+.library-page .library-source-stock { border-color: var(--synth-border); }
+.library-page .library-source-custom { border-color: var(--synth-accent); color: var(--synth-accent); }
+.library-page .library-source-removed { border-color: var(--synth-warning); color: var(--synth-warning); }
+.library-page .library-actions { white-space: nowrap; }
+.library-page .library-actions button + button { margin-left: var(--synth-space-2); }
+.library-page .library-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.library-page .library-chip { padding: 1px 6px; border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-pill); font-size: .75rem; }
+.library-page .library-chip.is-deny { border-color: var(--synth-danger); color: var(--synth-danger); }
+
+.library-page .library-pager { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--synth-space-2); margin: var(--synth-space-4) 0; }
+.library-page .library-pager .is-active { border-color: var(--synth-accent); color: var(--synth-accent); }
+
+/* Edit dialog: two columns of short fields, long text across the width. */
+.library-page .library-dialog { width: min(920px, calc(100vw - 24px)); max-height: calc(100vh - 24px); padding: 0; }
+.library-page .library-dialog form { display: flex; flex-direction: column; max-height: calc(100vh - 24px); margin: 0; }
+.library-page .library-dialog-head { display: flex; justify-content: space-between; align-items: center; gap: var(--synth-space-3); padding: var(--synth-space-4) var(--synth-space-5); border-bottom: 1px solid var(--synth-border-soft); }
+.library-page .library-dialog-head h2 { margin: 0; font-size: 1.1rem; color: var(--synth-accent); overflow-wrap: anywhere; }
+.library-page .library-dialog-close { min-width: var(--synth-control-sm); }
+.library-page .library-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--synth-space-3) var(--synth-space-5); padding: var(--synth-space-4) var(--synth-space-5); overflow-y: auto; }
+.library-page .library-field { display: flex; flex-direction: column; gap: var(--synth-space-1); margin: 0; }
+.library-page .library-field.is-wide { grid-column: 1 / -1; }
+.library-page .library-field :where(input, textarea) { box-sizing: border-box; width: 100%; max-width: none; margin: 0; }
+.library-page .library-dialog-actions { display: flex; justify-content: flex-end; gap: var(--synth-space-3); padding: var(--synth-space-3) var(--synth-space-5); border-top: 1px solid var(--synth-border-soft); }
+
+@media (max-width: 760px) {
+    .library-page .library-fields { grid-template-columns: minmax(0, 1fr); }
+    .library-page .library-search input { max-width: none; }
+}

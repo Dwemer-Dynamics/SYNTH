@@ -1,0 +1,16 @@
+/*
+  The Locations page (templates/locations.twig). It builds on ui/assets/control.css (filters, table, record dialog,
+  chips), whose rules it shares through the root's .control-view class; only its own pieces are here.
+*/
+.locations-page .locations-sync { margin: 0 0 var(--synth-space-5); padding: var(--synth-space-4) var(--synth-space-5); }
+.locations-page .locations-sync-summary { margin: 0; }
+.locations-page .locations-sync .synth-callout { margin: var(--synth-space-3) 0 0; }
+.locations-page .control-filters select { max-width: 260px; }
+.locations-page .locations-dialog-heading { margin: var(--synth-space-5) 0 var(--synth-space-3); font-size: .95rem; color: var(--synth-text-muted); }
+.locations-page .locations-dialog-note { margin: var(--synth-space-5) 0 0; font-size: .82rem; }
+.locations-page a.control-chip { color: inherit; text-decoration: none; }
+.locations-page a.control-chip:hover, .locations-page a.control-chip:focus-visible { border-color: var(--synth-accent-line); }
+
+@media (max-width: 760px) {
+    .locations-page .control-filters select { max-width: none; }
+}

@@ -1,0 +1,143 @@
+<?php
+
+/**
+ * The game events a nearby NPC may comment on, in one table.
+ *
+ * Every event comment reads its row here: the label settings show, how it ranks
+ * against other events, who may say it, its cooldown and the fact the line is
+ * about. Adding an event is one new row plus, when the client does not report it
+ * yet, the paired protocol event; no other server code changes.
+ *
+ * The keys of RPG_COMMENTS (levelup, sleep, location_changed) are aliases of the
+ * events they name, so stored profile lists keep working.
+ *
+ * A {slot} in a fact is filled by fact(); a slot without a value takes the row's
+ * fallback wording, so a fact never shows a brace. Facts state only what the
+ * game recorded: never a victory, a kill or a cause it did not report.
+ *
+ * The chance roll stays with RPG_COMMENTS_CHANCE (prompts.php), so a row has no
+ * chance of its own.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\ContextManager;
+
+use InvalidArgumentException;
+
+final class EventCommentCatalog
+{
+    // Who may say the line: followers only, or any registered NPC near the Sole Survivor.
+    public const AUDIENCE_PARTY = 'party';
+    public const AUDIENCE_NEARBY = 'nearby';
+
+    public const COMBAT_END = 'combat_end';
+    public const LEVEL_UP = 'level_up';
+
+    /** The events, most important first. rank orders events held at the same time (lower wins); cooldown is seconds per playthrough. */
+    public const EVENTS = [
+        self::COMBAT_END => [
+            'label' => 'A fight near the Sole Survivor ends', 'rank' => 1, 'cooldown' => 60, 'audience' => self::AUDIENCE_NEARBY,
+            'fact' => 'Combat ended near {player}. The cause and outcome are unknown.',
+        ],
+        self::LEVEL_UP => [
+            'label' => 'Sole Survivor levels up', 'rank' => 2, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
+            'fact' => '{player} reached level {level} (previous observed level {previous}).',
+        ],
+        'woke_up' => [
+            'label' => 'Sole Survivor wakes up', 'rank' => 3, 'cooldown' => 3600, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => '{player} has just woken up after sleeping {hours}.',
+        ],
+        'location_entered' => [
+            'label' => 'Party enters a named place', 'rank' => 4, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You and {player} have just entered {name}.',
+        ],
+        'lockpick' => [
+            'label' => 'Sole Survivor picks a lock', 'rank' => 5, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} pick the lock of {target}.',
+        ],
+        // The world_events rows below are said through a world_reaction trigger (WorldEventComment).
+        'downed' => [
+            'label' => 'Sole Survivor or a companion goes down', 'rank' => 6, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => '{actor} just went down, badly hurt, and is back on their feet now.',
+        ],
+        'container_exchange' => [
+            'label' => 'Sole Survivor swaps gear with a companion', 'rank' => 7, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => '{player} has just swapped gear with {partner}: {exchange}.',
+        ],
+        'item_picked_up' => [
+            'label' => 'Sole Survivor picks something up', 'rank' => 8, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just watched {player} pick up {item}.',
+        ],
+        'furniture_used' => [
+            'label' => 'Someone in the party uses a workbench, chair or other furniture', 'rank' => 9, 'cooldown' => 900,
+            'audience' => self::AUDIENCE_PARTY,
+            'fact' => '{actor} has just started using the {object}.',
+        ],
+    ];
+
+    // RPG_COMMENTS keys and the event each names.
+    public const ALIASES = ['levelup' => self::LEVEL_UP, 'sleep' => 'woke_up', 'location_changed' => 'location_entered'];
+
+    // The wording a slot takes when no value was given.
+    private const FALLBACKS = [
+        'player' => 'the Sole Survivor',
+        'level' => 'a new level',
+        'previous' => 'unknown',
+        'hours' => 'a while',
+        'name' => 'a new place',
+        'target' => 'something locked',
+        'actor' => 'Someone in the party',
+        'partner' => 'a companion',
+        'exchange' => 'a few items changed hands',
+        'item' => 'something',
+        'object' => 'furniture nearby',
+    ];
+
+    /** The event an old name now stands for, or the value unchanged. */
+    public static function canonical(mixed $event): mixed
+    {
+        return is_string($event) && isset(self::ALIASES[$event]) ? self::ALIASES[$event] : $event;
+    }
+
+    /** Whether the server comments on this event at all. */
+    public static function has(mixed $event): bool
+    {
+        return is_string($event) && array_key_exists($event, self::EVENTS);
+    }
+
+    /** @return array{label: string, rank: int, cooldown: int, audience: string, fact: string} */
+    public static function row(string $event): array
+    {
+        if (!self::has($event)) {
+            throw new InvalidArgumentException("'{$event}' is not a game event that can get a comment.");
+        }
+
+        return self::EVENTS[$event];
+    }
+
+    /** The longest event cooldown, in seconds. */
+    public static function longestCooldown(): int
+    {
+        return max(array_column(self::EVENTS, 'cooldown'));
+    }
+
+    /**
+     * The fact the line is about, with its slots filled from $values. Values are untrusted text: control characters
+     * become spaces, braces are dropped and each is cut to 80 characters.
+     *
+     * @param array<string, string|int> $values
+     */
+    public static function fact(string $event, array $values = []): string
+    {
+        $clean = [];
+        foreach ($values as $slot => $value) {
+            $text = trim((string) preg_replace('/[\x00-\x1F\x7F{}|]+/u', ' ', (string) $value));
+            if ($text !== '') {
+                $clean[$slot] = mb_substr($text, 0, 80);
+            }
+        }
+
+        return (string) preg_replace_callback('/\{([a-z_]+)\}/', static fn (array $match): string
+            => $clean[$match[1]] ?? self::FALLBACKS[$match[1]] ?? '', self::row($event)['fact']);
+    }
+}

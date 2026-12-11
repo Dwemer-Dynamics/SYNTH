@@ -1,0 +1,60 @@
+{#
+  Playthrough > Memories (/ui/?section=roleplay&tab=memory): the long-term memories NPCs recall (core_memory), newest
+  first, from the read-only edit API (/api/v1/edit/memory). Edit, Forget, Restore, Undo, Sync now and Rebuild digest go
+  through /api/v1/edit/memory-edits (managers/MemoryManager), which records every change for Undo.
+  ui/assets/roleplay-memories.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-memories', class: 'control-view roleplay-view', title: 'Memories', note: 'What NPCs remember of your time together. Forget what should not come back, correct what came out wrong.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-history-open>Change history</button>'}) }}{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="synth-toolbar roleplay-edit-bar">
+    <button type="button" data-sync title="Wakes the memory workers; no AI tokens are spent here">Sync now</button>
+    <span class="synth-muted" data-chain></span>
+    <span class="control-inline control-push"><input type="text" data-digest-npc maxlength="128" placeholder="NPC name" aria-label="NPC whose digest to rebuild"><button type="button" data-digest title="Writes the NPC's middle-term digest again from their active memories">Rebuild digest</button></span>
+    <button type="button" class="danger" data-delete-summaries title="Deletes every summary memory; it cannot be undone">Delete all memory summaries</button>
+</div>
+<form class="control-filters" data-filters role="search" aria-label="Filter memories">
+    <label>Status<select name="status"><option value="active">Remembered</option><option value="forgotten">Forgotten</option><option value="">All</option></select></label>
+    <label class="control-grow">Search<input type="search" name="q" maxlength="200" placeholder="Summary, people, tags or place"></label>
+    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
+</form>
+<div class="synth-toolbar">
+    <button type="button" class="danger" data-forget-selected disabled>Forget selected</button>
+    <button type="button" data-restore-selected disabled>Restore selected</button>
+</div>
+<p class="synth-status" data-status role="status">Loading memories…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Memories" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="Select every memory on this page"></th><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">People</th><th scope="col">Memory</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+<nav class="synth-toolbar" aria-label="Memory pages" data-pager hidden>
+    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
+</nav>
+<dialog class="control-dialog" data-edit-dialog aria-labelledby="memory-edit-title">
+    <form method="dialog" data-edit-form>
+        <div class="control-dialog-head">
+            <h2 id="memory-edit-title" class="control-dialog-title" data-edit-title>Edit memory</h2>
+            <div class="control-dialog-actions"><button type="submit" class="btn-primary" value="save">Save</button><button type="button" data-close>Cancel</button></div>
+        </div>
+        <p class="synth-status" data-edit-status role="status"></p>
+        <label>Summary<textarea name="summary" rows="8" maxlength="20000"></textarea></label>
+        <label>People<input type="text" name="companions" maxlength="2000"></label>
+        <label>Tags<input type="text" name="tags" maxlength="2000"></label>
+    </form>
+</dialog>
+<dialog class="control-dialog" data-history-dialog aria-labelledby="memory-history-title">
+    <div class="control-dialog-head">
+        <h2 id="memory-history-title" class="control-dialog-title">Change history</h2>
+        <div class="control-dialog-actions"><button type="button" data-close>Close</button></div>
+    </div>
+    <p class="synth-status" data-history-status role="status"></p>
+    <ul class="roleplay-recent" data-history-list></ul>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-memories.js" defer></script>{% endblock %}

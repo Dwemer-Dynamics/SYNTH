@@ -1,0 +1,92 @@
+# SYNTH API v1 (`/api/v1/<route>`)
+
+Entry shape of chevo: `api/index.php` -> `api/routes.php` -> `api/v1/<area>/`. Every handler is a thin
+adapter. It checks that the request belongs to its route (the wire `type`), then includes the legacy root
+entry point that already implements it, so the new surface and the old one answer the same way and share
+every validation, size limit and rate limit. The plugin still posts to the root scripts; `protocol/` is
+unchanged and the client does not call these routes yet.
+
+| Route | Method | Delegates to | Accepted `type` |
+| --- | --- | --- | --- |
+| `health`, `health/{live,db,api-keys-configured,npcs-available,llm}` | GET | `health.php` (`?check=`) | n/a |
+| `context/event` | POST | `main.php` | `context` |
+| `context/history` | POST | `SaveState\HistoryRead` (read-only) | `history.read`; body limit 1 KiB; 409 when the session is not the active load |
+| `dialogue/request` | POST | `main.php` | `activate`, `trigger`, `diary_request`, `action_result`, `social_task_request`, `social_task_progress`, `halt` |
+| `dialogue/spoken` | POST | `main.php` | `speech_receipt` |
+| `dialogue/cancel` | POST | `main.php` | `cancel` |
+| `dialogue/observe` | POST | `main.php` | `context` with `payload.observed_dialogue` (first-observed vanilla lines) |
+| `user/input` | POST | `main.php` | `input_text`, `input_audio` |
+| `save/loaded` | POST | `main.php` | `init` |
+| `save/created` | POST | `main.php` | `save_created` |
+| `narrator/checkpoint` | POST | `main.php` | `narrator_command`, `narrator_receipt` |
+| `narrator/transcribe` | POST | `GameEndpoints\Transcription` | multipart like `speech/transcribe`, same recording limit, `Cache-Control: no-store` |
+| `locations/save` | POST | `main.php` | `location_catalog` |
+| `readables/read` | POST | `main.php` | `context` with `payload.reading_event` |
+| `npc/add` | POST | `GameEndpoints\GameData` (the former `gamedata.php`) | `actor_profile` |
+| `npc/view` | POST | `CharacterManager\NpcViewRead` (read-only, over the NPC DAOs) | `npc.view.read`; body limit 1 KiB |
+| `plugins/manifest` | POST | `GameEndpoints\GameData` | `loaded_plugins` |
+| `speech/transcribe` | POST | `GameEndpoints\Transcription` (the former `stt.php`) | multipart, validated by the endpoint |
+| `vision/describe` | POST | `GameEndpoints\VisualCapture` (the `itt.php` endpoint) | JSON, validated by the endpoint |
+| `messages/<id>` | GET | `tts_status.php` (`cache_key`) | n/a |
+| `tts/studio` | POST | `ui/api/player_tts_preview.php` | none; management guard and dashboard token |
+| `tts/voice-preview` | POST | `voice/preview.php` | none; management guard and dashboard token |
+| `tts/voice-samples` | POST | `voice/samples.php` | none; management guard and dashboard token |
+| `tts/voice-sample` | POST | `voice/samples.php` with `voice_id` or `npc_id` required | none; management guard and dashboard token |
+| `edit/memory-edits` | GET, HEAD, POST | `api/v1/editing/memory-edits.php` (`MemoryEditor`, `MemorySync`) | none; loopback peer, management guard, POST needs `X-Synth-Request: memory-admin` |
+| `diary/wait-consent`, `/grant`, `/revoke` | POST | `api/v1/diary/wait-consent.php` (`Synth\Managers\Diary\DiaryConsent`) | none; loopback peer, management guard, `X-Synth-Request: wait-consent`; a grant needs `consent: true` and the reviewed `consent_fingerprint` |
+| `edit/context-event/{rowid}/private-thought?playthrough_id=` | GET | `api/v1/editing/private-thought.php` (`Synth\Managers\PrivateThoughts\PrivateThoughts`) | none; loopback peer and management guard (403 first), then 404 unknown row, 405 other methods, 400 unless exactly one `playthrough_id`; no-store |
+| `locations/catalog?q=&worldspace=&region=&tag=&state=&playthrough=&limit=&offset=`, `locations/catalog/{location_id}?playthrough=` | GET, HEAD | `api/v1/locations/catalog.php` (`LocationManager\LocationBrowser`) | none; management guard, read-only, no-store; unknown query names answer 400 |
+| `edit/action-catalog`, `edit/action-catalog/actor?name=&scope=npc\|follower\|narrator` | GET, HEAD | `api/v1/editing/action-catalog.php` (`Synth\Managers\ActionsManager\ActionCatalog`) | none; management guard, read-only, no-store; unknown query names answer 400 |
+| `control/request-log-purposes`, `control/cost-breakdown?period=day\|week&date=`, `control/response-queue?limit=`, `control/relationship-logs?kind=&limit=&offset=`, `control/worldknowledge-audit?status=&matched=&limit=&offset=`, `control/cache` | GET, HEAD | `api/v1/control/reads.php` (`LlmRequestLog`, `ResponseLog`, `RelationshipRevision`, `WorldknowledgeAudit`; the cache folders) | none; management guard, read-only, no-store; unknown query names answer 400 |
+| `control/server-logs?view=sources`, `control/server-logs?sources=&levels=&q=&request=&since=&limit=&cursor=\|after=`, `control/server-logs/assist` | GET, HEAD; assist also POST | `api/v1/control/server-logs.php` (`managers/ServerLogs`) | none; management guard, no-store, redacted log text; the assist POST (Diagnose, the only model call) also needs a local client, `X-Synth-Request: diagnose` and a JSON body of at most 64 KiB |
+| `home/summary`, `player/summary` | GET, HEAD | `api/v1/home/summary.php` (`ContextEvent`, `Quest`, `LocationLegacy`, `Plugins`, `AuditRequest`, `DiaryResult`, `ConfigManager` player scope) | none; management guard, read-only, no-store; any query option answers 400 |
+| `player/background` | PATCH | `api/v1/player/background.php` (`ConfigManager::setMany('player', …)`) | JSON of appearance, bio, speech_style (text, 20000 characters at most) and bio_known_by_all, diary_enabled, auto_diary_enabled, auto_diary_wait_enabled (booleans); local access, management guard, `X-Synth-Request: edit-api` |
+| `prompts`, `prompts/{prompt_key}` | GET, HEAD; PATCH | `api/v1/prompts/texts.php` (`PromptManager\PromptTexts`) | list: management guard, read-only, no-store; PATCH `{"custom_prompt": text \| null}` (null or blank clears it, 65536 characters at most): local access, management guard, `X-Synth-Request: edit-api`; 404 unknown prompt; any query option answers 400 |
+| `mcp` | POST | `api/v1/mcp.php` (`Synth\Managers\McpAdapter`), answered before the extension hooks | JSON-RPC 2.0, one message, at most 64 KiB; 404 unless `bin/mcp-access.php` switched it on; direct loopback caller only, cross-site pages refused ([docs/MCP-ADAPTER.md](../../docs/MCP-ADAPTER.md)) |
+| `edit`, `edit/...` | GET, HEAD, PATCH | `api/v1/editing/index.php` | config entity only; management guard |
+| `edit/{llm,tts,stt,itt}-connector/{id}/key` | PUT | `ConnectorKeyBinding` | `{"key": "shared:<uuid>" \| "local:<id>" \| null}`; local access, management guard, `X-Synth-Request: edit-api`; a global key is share-locked while the reference is written |
+| `edit/profile/{id}/default` | PUT | `ProfileDefaults` | `{"role": "npc" \| "narrator"}`; moves that default flag in one locked step and returns the profile; local access, management guard, `X-Synth-Request: edit-api`. Deleting either default profile answers 409 `default_profile`; JSON columns return secret-named keys as `""` and keep the stored value when a write leaves them out or sends `""` |
+| `edit/worldknowledge-library`, `edit/worldknowledge-library/{entry_id}/remove`, `/recover` | POST | `api/v1/editing/worldknowledge-library.php` (`WorldKnowledgeManager\WorldKnowledgeLibrary`) | save `{origin?, topic, aliases, topic_desc, knowledge_class, topic_desc_basic, knowledge_class_basic, tags, category}`, `{}` for remove/recover; local access, management guard, `X-Synth-Request: edit-api`, 256 KiB body; stock articles never change |
+| `roleplay/event-types`, `roleplay/adventure[?day=N]`, `roleplay/diaries[?npc=]`, `roleplay/pipvision` | GET, HEAD | `api/v1/roleplay/reads.php` (`ContextEvent`, `ContextManager\AdventureJournal`, `MemoryManager\DiaryBook`, `VisualContext\PipVisionGallery`) | none; management guard, read-only, no-store; unknown query names answer 400 |
+| `edit/event-edits` | GET, HEAD, POST | `api/v1/editing/event-edits.php` (`ContextManager\EventLogEdits`) | GET: the deletes of the last 30 days; POST `{"action": "delete", "ids": [...]}` (1 to 200), `{"action": "delete", "latest": 5\|10\|20\|50\|100}` or `{"action": "undo", "removal_id": n}`; loopback peer, management guard, POST needs `X-Synth-Request: edit-api`; 404 unknown delete, 409 already undone or older than 30 days |
+| `roleplay/responses?limit=&offset=&q=&rated=`, `roleplay/responses/summary`, `roleplay/responses/{rowid}` | GET, HEAD | `api/v1/roleplay/responses.php` (`DialogueManager\ReplyReview`) | none; management guard, read-only, no-store; unknown query names answer 400 |
+| `roleplay/responses/{rowid}/explain` | POST | same | `{"question"?}` (1000 characters at most); the only provider call (Summaries connector), one at a time; local client, management guard, `X-Synth-Request: explain`; 409 `no_connector` or `busy` |
+| `edit/reply-ratings/{rowid}` | PUT, DELETE | same | PUT `{"score": 1-5, "note"?}` (2000 characters at most); loopback peer, management guard, `X-Synth-Request: edit-api`; 404 unknown reply or no rating to delete |
+| `edit/pipvision/{id}` | PATCH, DELETE | `api/v1/editing/pipvision.php` (`VisualContext\PipVisionGallery`) | PATCH `{"description"?, "locked"?, "active"?}` (a native capture's description answers 400); loopback peer, management guard, `X-Synth-Request: edit-api`; 404 unknown capture |
+| `extensions` | GET | `ExtensionManager` | n/a (list) |
+| `extensions/{id}/enable`, `extensions/{id}/disable` | POST | `ExtensionManager` | n/a (id must be in the registry; same-origin guard) |
+
+A known route with another method answers 405 with `Allow`; an unknown route answers 404; a request of another
+route's type answers 422 `route_type_mismatch`. Errors use the legacy `synth.error.response.v1` envelope with
+generic text.
+
+## Game endpoints (`api/v1/GameEndpoints/`)
+
+The game plugin calls fixed root URLs, so those stay as permanent shims of a few lines (R06). Each shim loads the
+autoloader and calls one `Synth\Api\V1\GameEndpoints` class, which holds the endpoint's request checks, status codes,
+headers and bodies exactly as the root script had them; the domain work sits in a manager.
+
+| Root URL | Class | Manager |
+| --- | --- | --- |
+| `diary_status.php` | `DiaryStatus` | MemoryManager (`synth_diary_request_status()`) |
+| `tts_status.php` (and the cache-key form of `messages/<id>`) | `TtsStatus` | `TtsStudio\TtsStatusRead` |
+| `media.php/media/<sha256>` | `Media` | `MessageHandler\MediaObjects` |
+| `processor/npc_tts_play.php` | `NpcTtsPlay` | MessageHandler and TtsStudio (`synth_protocol_bind_trigger_context()`, `synth_tts_generate_for_response()`) |
+| `vsx.php` | `VoiceSample` | `TtsStudio\VoiceSampleImport` |
+| `itt.php` (and `vision/describe`) | `VisualCapture` | `VisualContext\CaptureProcessor` |
+| none: `speech/transcribe` and `narrator/transcribe` only (`stt.php` was deleted) | `Transcription` | `SpeechManager\Transcription` |
+| none: `npc/add` and `plugins/manifest` only (`gamedata.php` was deleted) | `GameData` | `ListenerManager\GameDataRecords` (handlers in `Native/game_data_records.php`) |
+
+Classes ported from a root script without `declare(strict_types=1)` keep coercive typing, so every call behaves as it did.
+
+Serving: the `.htaccess` rewrite sends `/api/v1/*` that is not a real script (for example
+`api/v1/voice/*.php`) to `api/index.php`; `router.php` does the same for the development server; without
+rewriting, `/api/index.php/v1/<route>` works.
+
+Tests: `tests/Api/ApiV1RoutesTest.php` sends the same probe to the legacy script and the new route and
+requires the same answer.
+
+See [api/v2/README.md](../v2/README.md) for the internal native-dispatch layer behind `main.php`.
+
+TODO (separate PRs): the generic edit API (`edit`), and moving each
+handler's logic behind a manager as its domain moves (see `docs/CHEVO-PARITY.md`).

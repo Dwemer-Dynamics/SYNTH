@@ -1,0 +1,109 @@
+{
+    "fixture": "player-combat-end.json",
+    "type": "context",
+    "route": "main_synth_pipeline.php",
+    "primed": {
+        "init": {
+            "http_status": 200,
+            "content_type": "application/x-ndjson",
+            "body": [
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_start",
+                    "line_id": "replay-27ff8a1a:session-player-001:init:start",
+                    "request_id": "replay-27ff8a1a:session-player-001:init",
+                    "turn_id": "replay-27ff8a1a:session-player-001:init-turn",
+                    "generation": 1,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "server_version": "<string>"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "status",
+                    "line_id": "replay-27ff8a1a:session-player-001:init:status",
+                    "request_id": "replay-27ff8a1a:session-player-001:init",
+                    "turn_id": "replay-27ff8a1a:session-player-001:init-turn",
+                    "generation": 1,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "code": "init_player_events_accepted"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_end",
+                    "line_id": "replay-27ff8a1a:session-player-001:init:end",
+                    "request_id": "replay-27ff8a1a:session-player-001:init",
+                    "turn_id": "replay-27ff8a1a:session-player-001:init-turn",
+                    "generation": 1,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "status": "complete"
+                    },
+                    "context_sequence": 0
+                }
+            ]
+        }
+    },
+    "response": {
+        "http_status": 200,
+        "content_type": "application/x-ndjson",
+        "body": [
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_start",
+                "line_id": "request-player-001:start",
+                "request_id": "request-player-001",
+                "turn_id": "turn-player-001",
+                "generation": 1,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "server_version": "<string>"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "status",
+                "line_id": "request-player-001:status",
+                "request_id": "request-player-001",
+                "turn_id": "turn-player-001",
+                "generation": 1,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "code": "context_accepted"
+                },
+                "context_sequence": 0
+            },
+            {
+                "schema": "synth.response.line.v2",
+                "protocol_version": 2,
+                "type": "response_end",
+                "line_id": "request-player-001:end",
+                "request_id": "request-player-001",
+                "turn_id": "turn-player-001",
+                "generation": 1,
+                "game": "fo4",
+                "runtime_variant": "flat",
+                "payload": {
+                    "status": "complete"
+                },
+                "context_sequence": 0
+            }
+        ]
+    }
+}

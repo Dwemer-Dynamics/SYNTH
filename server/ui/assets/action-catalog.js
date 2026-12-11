@@ -1,0 +1,339 @@
+/**
+ * Action Catalog (templates/action-catalog.twig): the built-in actions of the action registry with their Action Editor
+ * overrides, and the custom actions, from GET /api/v1/edit/action-catalog. Filters work in the page and live in the
+ * address. NPC check reads GET /api/v1/edit/action-catalog/actor only when Check is pressed (or the address names an
+ * NPC), and adds each action's state for that NPC to the table. The NPC name list comes from the edit API's npc entity
+ * as the name is typed. Read-only; every server value is placed as text.
+ */
+SynthUi.page('action-catalog', ctx => {
+    'use strict';
+    const {root, h, api, status, toast, signal, url} = ctx;
+    const line = root.querySelector('[data-status]');
+    const summary = root.querySelector('[data-summary]');
+    const filters = root.querySelector('[data-filters]');
+    const familySelect = root.querySelector('[data-family]');
+    const resetButton = root.querySelector('[data-reset]');
+    const shown = root.querySelector('[data-shown]');
+    const region = root.querySelector('[data-region]');
+    const rows = root.querySelector('[data-rows]');
+    const npcColumn = root.querySelector('[data-npc-column]');
+    const customBox = root.querySelector('[data-custom]');
+    const customRows = root.querySelector('[data-custom-rows]');
+    const dialog = root.querySelector('[data-dialog]');
+    const npcForm = root.querySelector('[data-npc-form]');
+    const npcNames = root.querySelector('[data-npc-names]');
+    const npcStatus = root.querySelector('[data-npc-status]');
+    const npcResult = root.querySelector('[data-npc-result]');
+    const npcClear = root.querySelector('[data-npc-clear]');
+
+    const SCOPES = {npc: 'NPC', follower: 'Follower', narrator: 'Narrator'};
+    const STATES = ['active', 'off', 'confirm', 'cooldown', 'edited'];
+    const NPC_STATES = {
+        offered: ['Offered', 'is-ok', 'It may be offered on the next turn.'],
+        confirm: ['Needs Yes', 'is-warning', 'Sent only to a flat game that can ask the player, and run only after the player says Yes.'],
+        cooldown: ['Cooldown', 'is-warning', 'Its cooldown still holds at the last game time the server saw.'],
+        not_offered: ['Not offered', '', 'It is not offered in this scope.'],
+        off: ['Off', 'is-error', 'It is switched off in the Action Editor.'],
+    };
+    const RECEIPTS = {action_result: 'Action result', inventory_result: 'Result with the NPC\'s inventory', transfer_result: 'Transfer result with both inventories', confirm_result: 'Player confirm result'};
+    const DISPATCH = {plugin_command: 'The game carries it out', server_action: 'The server carries it out'};
+
+    const params = new URLSearchParams(window.location.search);
+    const state = {
+        q: (params.get('q') ?? '').trim().slice(0, 100),
+        family: params.get('family') ?? '',
+        state: STATES.includes(params.get('show')) ? params.get('show') : '',
+        scope: Object.hasOwn(SCOPES, params.get('as') ?? '') ? params.get('as') : '',
+        npc: (params.get('npc') ?? '').trim().slice(0, 128),
+        npcScope: Object.hasOwn(SCOPES, params.get('npc_as') ?? '') ? params.get('npc_as') : 'npc',
+    };
+    let catalog = null;
+    let npcView = null;
+
+    // The address keeps the filters and the checked NPC, so a reload or a shared link shows the same view.
+    const remember = () => {
+        const address = url.ui('/configuration', {tab: 'actioncatalog', q: state.q, family: state.family, show: state.state, as: state.scope,
+            npc: state.npc, npc_as: state.npc && state.npcScope !== 'npc' ? state.npcScope : ''});
+        window.history.replaceState(null, '', address);
+    };
+
+    // Game seconds as a short duration: "45 s", "5 min", "2 h 30 min".
+    const gameTime = seconds => {
+        const s = Math.max(0, Math.round(Number(seconds) || 0));
+        if (s < 60) return s + ' s';
+        const hours = Math.floor(s / 3600);
+        const minutes = Math.floor((s % 3600) / 60);
+        return hours ? hours + ' h' + (minutes ? ' ' + minutes + ' min' : '') : minutes + ' min';
+    };
+    // A game clock in game seconds as "Day 10, 23:59".
+    const gameClock = seconds => {
+        const s = Math.max(0, Math.floor(Number(seconds) || 0));
+        const pad = n => String(n).padStart(2, '0');
+        return 'Day ' + Math.floor(s / 86400) + ', ' + pad(Math.floor((s % 86400) / 3600)) + ':' + pad(Math.floor((s % 3600) / 60));
+    };
+    const utcTime = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toISOString().slice(0, 19).replace('T', ' '); };
+    const pill = (text, kind = '', title = '') => h('span', {class: 'synth-pill' + (kind ? ' ' + kind : ''), text, title});
+    const familyLabel = key => catalog.families.find(family => family.key === key)?.label ?? key;
+    const offeredAs = offers => Object.keys(SCOPES).filter(scope => offers?.[scope]).map(scope => SCOPES[scope]).join(', ') || 'None';
+    const matchesState = action => ({
+        '': true,
+        active: action.activated,
+        off: !action.activated,
+        confirm: action.confirmation === 'player_confirm',
+        cooldown: action.cooldown_seconds > 0,
+        edited: action.edited.length > 0,
+    })[state.state];
+    const matchesText = action => {
+        if (!state.q) return true;
+        const needle = state.q.toLowerCase();
+        return [action.prompt_name, action.code, action.wire, action.description].some(value => String(value).toLowerCase().includes(needle));
+    };
+
+    // ---- Edit (R13b, the Action Editor's text and activation): PATCH /api/v1/edit/action-catalog/{code} ----
+    // The text is shown as stored, with the runtime tokens #PLAYER_NAME# and #SYNTH_NAME#; typing PLAYER or NPC stores the
+    // same tokens. Only changed fields are sent; the catalog is read again after a save.
+    const editForm = action => {
+        const name = h('input', {type: 'text', maxlength: 128, value: action.prompt_name, required: true, spellcheck: 'false'});
+        const description = h('textarea', {rows: 4, maxlength: 4000});
+        description.value = action.description ?? '';
+        const returned = h('textarea', {rows: 2, maxlength: 4000});
+        returned.value = action.return_message ?? '';
+        const activated = h('input', {type: 'checkbox', checked: action.activated});
+        const note = h('p', {class: 'synth-status', role: 'status'});
+        const save = h('button', {type: 'submit', class: 'btn-save', text: 'Save'});
+        const form = h('form', {class: 'ac-edit'}, h('h3', {class: 'ac-subtitle', text: 'Edit'}),
+            h('label', {}, 'Prompt name', name), h('label', {}, 'Description', description), h('label', {}, 'Return message', returned),
+            h('label', {class: 'ac-check'}, activated, ' Active: offered to NPCs in its scopes'),
+            h('p', {class: 'synth-muted', text: '#PLAYER_NAME# and #SYNTH_NAME# are filled in at runtime; PLAYER and NPC are stored as those tokens.'}),
+            h('div', {class: 'ac-actions'}, save), note);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const changes = {};
+            if (name.value.trim() !== action.prompt_name) changes.action_name = name.value.trim();
+            if (description.value !== (action.description ?? '')) changes.description = description.value;
+            if (returned.value !== (action.return_message ?? '')) changes.return_message = returned.value;
+            if (activated.checked !== action.activated) changes.activated = activated.checked;
+            if (!Object.keys(changes).length) { status(note, 'Nothing changed.'); return; }
+            save.disabled = true;
+            status(note, 'Saving…');
+            try {
+                await api.json(url.edit('/action-catalog/' + encodeURIComponent(action.code)), {method: 'PATCH', body: changes, purpose: api.EDIT, signal});
+                dialog.close();
+                toast(action.code + ' saved. NPCs use it from their next turn.');
+                await load();
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(note, error.message || 'The action could not be saved.', 'error');
+            } finally {
+                save.disabled = false;
+            }
+        });
+        return form;
+    };
+
+    // ---- Details dialog ----
+    let opener = null;
+    const field = (label, value) => h('div', {}, h('dt', {text: label}), h('dd', {}, value));
+    const openDetails = (action, button) => {
+        opener = button;
+        root.querySelector('[data-dialog-title]').textContent = action.prompt_name;
+        const npc = npcView?.actions.find(item => item.code === action.code);
+        const parameters = action.parameters.length
+            ? h('ul', {class: 'ac-params'}, action.parameters.map(p => h('li', {},
+                h('code', {text: p.name}), ' ', h('span', {class: 'synth-muted', text: [p.type, p.required ? 'required' : 'optional'].filter(Boolean).join(', ')}),
+                p.description ? h('div', {text: p.description}) : null,
+                p.enum.length ? h('div', {class: 'synth-muted', text: 'One of: ' + p.enum.join(', ')}) : null)))
+            : h('span', {class: 'synth-muted', text: 'None'});
+        root.querySelector('[data-dialog-body]').replaceChildren(
+            h('p', {class: 'ac-description', text: action.description}),
+            h('dl', {class: 'ac-fields'},
+                field('Code', h('code', {text: action.code})),
+                field('Family', familyLabel(action.family)),
+                field('Wire name', h('code', {text: action.wire})),
+                field('Capability', h('code', {text: action.capability})),
+                field('Status', action.activated ? 'Active' : 'Switched off in the Action Editor'),
+                field('Offered as', offeredAs(action.offers)),
+                field('Declared scopes', action.scopes.map(scope => SCOPES[scope] ?? scope).join(', ')),
+                field('Cooldown', action.cooldown_seconds > 0 ? gameTime(action.cooldown_seconds) + ' of game time per NPC' : 'None'),
+                field('Player confirms', action.confirmation === 'player_confirm'
+                    ? 'Yes. Sent only to a flat game that negotiated player confirmation; never on VR. It runs only after the player says Yes.' : 'No'),
+                field('Receipt', RECEIPTS[action.receipt] ?? action.receipt),
+                field('Carried out by', DISPATCH[action.dispatch] ?? action.dispatch),
+                field('Return message', action.return_message || h('span', {class: 'synth-muted', text: 'None'})),
+                field('Edited in the Action Editor', action.edited.length ? action.edited.join(', ') : 'Nothing'),
+                npc ? field('NPC check (' + npcView.actor + ')', NPC_STATES[npc.state][2]
+                    + (npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) + ' left.' : '')) : null,
+                field('Parameters', parameters)),
+            editForm(action));
+        dialog.showModal();
+        dialog.querySelector('[data-close]').focus();
+    };
+    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => { opener?.focus(); opener = null; });
+
+    // ---- The table ----
+    const render = () => {
+        const list = catalog.actions.filter(action => matchesText(action) && (!state.family || action.family === state.family)
+            && (!state.scope || action.offers[state.scope]) && matchesState(action));
+        const filtered = Boolean(state.q || state.family || state.state || state.scope);
+        resetButton.hidden = !filtered;
+        shown.textContent = filtered ? list.length + ' of ' + catalog.actions.length + ' actions shown.' : '';
+        npcColumn.hidden = !npcView;
+        rows.replaceChildren(...list.map(action => {
+            const npc = npcView?.actions.find(item => item.code === action.code);
+            const details = h('button', {type: 'button', class: 'btn-sm', text: 'Details', 'aria-label': 'Details of ' + action.prompt_name});
+            details.addEventListener('click', () => openDetails(action, details));
+            return h('tr', {},
+                h('th', {scope: 'row'}, h('span', {class: 'ac-name', text: action.prompt_name}), h('code', {class: 'ac-code', text: action.code})),
+                h('td', {text: familyLabel(action.family)}),
+                h('td', {text: offeredAs(action.offers)}),
+                h('td', {class: 'ac-nowrap', text: action.cooldown_seconds > 0 ? gameTime(action.cooldown_seconds) : '—'}),
+                h('td', {}, action.confirmation === 'player_confirm' ? pill('Player', 'is-warning', 'The player confirms it first') : '—'),
+                npcView ? h('td', {class: 'ac-nowrap'}, npc ? [pill(NPC_STATES[npc.state][0], NPC_STATES[npc.state][1], NPC_STATES[npc.state][2]),
+                    npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) : ''] : '') : null,
+                h('td', {class: 'ac-nowrap'}, action.activated ? pill('Active', 'is-ok') : pill('Off', 'is-error'),
+                    action.edited.length ? [' ', pill('Edited', '', 'Edited in the Action Editor: ' + action.edited.join(', '))] : ''),
+                h('td', {}, details));
+        }));
+        region.hidden = list.length === 0;
+        status(line, list.length ? '' : 'No action matches these filters.');
+        remember();
+    };
+
+    const fillCatalog = () => {
+        const count = (key, value) => { root.querySelector('[data-count="' + key + '"]').textContent = String(value); };
+        count('total', catalog.actions.length);
+        count('active', catalog.actions.filter(action => action.activated).length);
+        count('confirm', catalog.actions.filter(action => action.confirmation === 'player_confirm').length);
+        count('cooldown', catalog.actions.filter(action => action.cooldown_seconds > 0).length);
+        count('edited', catalog.actions.filter(action => action.edited.length > 0).length);
+        count('custom', catalog.custom.length);
+        summary.hidden = false;
+        familySelect.append(...catalog.families.map(family => h('option', {value: family.key, text: family.label, title: family.about})));
+        if (!catalog.families.some(family => family.key === state.family)) state.family = '';
+        for (const name of ['family', 'state', 'scope']) filters.elements[name].value = state[name];
+        filters.elements.q.value = state.q;
+        filters.hidden = false;
+        customRows.replaceChildren(...catalog.custom.map(action => h('tr', {},
+            h('th', {scope: 'row'}, h('span', {class: 'ac-name', text: action.prompt_name || action.code}), h('code', {class: 'ac-code', text: action.code}),
+                action.description ? h('div', {class: 'synth-muted ac-custom-text', text: action.description}) : null),
+            h('td', {text: offeredAs(action.offers)}),
+            h('td', {text: action.game_function ? 'Yes' : 'No'}),
+            h('td', {}, action.activated ? pill('Active', 'is-ok') : pill('Off', 'is-error')))));
+        customBox.hidden = catalog.custom.length === 0;
+    };
+
+    filters.addEventListener('input', () => {
+        state.q = filters.elements.q.value.trim().slice(0, 100);
+        state.family = filters.elements.family.value;
+        state.state = filters.elements.state.value;
+        state.scope = filters.elements.scope.value;
+        if (catalog) render();
+    });
+    filters.addEventListener('submit', event => event.preventDefault());
+    resetButton.addEventListener('click', () => {
+        filters.reset();
+        Object.assign(state, {q: '', family: '', state: '', scope: ''});
+        render();
+        filters.elements.q.focus();
+    });
+
+    // ---- NPC check ----
+    const receiptRows = root.querySelector('[data-receipts]');
+    const fillNpc = () => {
+        const counts = npcView.counts;
+        root.querySelector('[data-npc-counts]').replaceChildren(...Object.keys(NPC_STATES).map(key =>
+            h('span', {class: 'ac-chip', title: NPC_STATES[key][2]}, NPC_STATES[key][0] + ': ', h('strong', {text: String(counts[key] ?? 0)}))));
+        receiptRows.replaceChildren(...npcView.receipts.map(receipt => h('tr', {},
+            h('td', {class: 'ac-nowrap', text: utcTime(receipt.created_at)}),
+            h('td', {}, h('code', {text: receipt.action})),
+            h('td', {}, pill(receipt.outcome, receipt.outcome === 'applied' ? 'is-ok' : receipt.outcome === 'refused' || receipt.outcome === 'failed' ? 'is-error' : 'is-warning')),
+            h('td', {text: receipt.reason ?? ''}),
+            h('td', {class: 'ac-nowrap', text: receipt.game_seconds > 0 ? gameClock(receipt.game_seconds) : ''}))));
+        root.querySelector('[data-receipts-region]').hidden = npcView.receipts.length === 0;
+        root.querySelector('[data-receipts-empty]').hidden = npcView.receipts.length > 0;
+        npcResult.hidden = false;
+        npcClear.hidden = false;
+        const clock = npcView.now_game_seconds === null
+            ? 'No game time is recorded yet, so no cooldown is counted.'
+            : 'Cooldowns are counted at the last game time the server saw.';
+        status(npcStatus, npcView.actor + ' as ' + SCOPES[npcView.scope] + '. ' + clock);
+    };
+    const checkNpc = async () => {
+        status(npcStatus, 'Checking ' + state.npc + '…');
+        try {
+            npcView = await api.json(url.edit('/action-catalog/actor') + '?' + new URLSearchParams({name: state.npc, scope: state.npcScope}), {signal});
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            npcView = null;
+            npcResult.hidden = true;
+            status(npcStatus, error.status === 400 ? error.message : 'The NPC check could not be read right now.', 'error');
+            npcStatus.focus();
+            if (catalog) render();
+            return;
+        }
+        fillNpc();
+        if (catalog) render();
+    };
+    npcForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const name = npcForm.elements.name.value.trim();
+        if (!name) {
+            status(npcStatus, 'Type an NPC name first.', 'error');
+            npcForm.elements.name.focus();
+            return;
+        }
+        state.npc = name.slice(0, 128);
+        state.npcScope = npcForm.elements.scope.value;
+        checkNpc();
+    });
+    npcClear.addEventListener('click', () => {
+        npcForm.reset();
+        state.npc = '';
+        state.npcScope = 'npc';
+        npcView = null;
+        npcResult.hidden = true;
+        npcClear.hidden = true;
+        status(npcStatus, '');
+        if (catalog) render();
+        npcForm.elements.name.focus();
+    });
+
+    // Name suggestions from the edit API's NPC list, read once the name has two characters and typing pauses.
+    let suggestTimer = 0;
+    let suggestFor = '';
+    npcForm.elements.name.addEventListener('input', () => {
+        window.clearTimeout(suggestTimer);
+        const text = npcForm.elements.name.value.trim();
+        if (text.length < 2 || text === suggestFor) return;
+        suggestTimer = window.setTimeout(async () => {
+            suggestFor = text;
+            try {
+                const page = await api.json(url.edit('/npc') + '?' + new URLSearchParams({q: text, limit: '20'}), {signal});
+                const names = [...new Set((page.items ?? []).map(item => item?.npc_name).filter(name => typeof name === 'string' && name !== ''))];
+                npcNames.replaceChildren(...names.map(name => h('option', {value: name})));
+            } catch (error) {
+                // Suggestions are optional: a failed read leaves the list as it was.
+            }
+        }, 300);
+    });
+
+    const load = async () => {
+        try {
+            catalog = await api.json(url.edit('/action-catalog'), {signal});
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            status(line, error.status === 503 ? error.message : 'The action catalog could not be read right now.', 'error');
+            line.focus();
+            return;
+        }
+        fillCatalog();
+        render();
+    };
+
+    npcForm.elements.name.value = state.npc;
+    npcForm.elements.scope.value = state.npcScope;
+    load();
+    if (state.npc) checkNpc();
+
+    return () => window.clearTimeout(suggestTimer);
+});

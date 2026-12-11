@@ -1,0 +1,473 @@
+/**
+ * The connector workbench (templates/connectors.twig) for the LLM, TTS, STT and ITT tabs, chevo's connectors.js and
+ * connector-workbench.js in SYNTH form. Everything comes from the edit API of the page's entity (data-entity):
+ *   GET   /edit/<entity>/_schema       the columns, and which a client may write;
+ *   GET   /edit/<entity>/_setup        the drivers with their provider fields and key rule, and the keys by reference;
+ *   GET   /edit/<entity>?limit=500     the saved connectors;
+ *   GET   /edit/<entity>/<id>/readiness  configured, incomplete or disabled, from stored data (no provider is called);
+ *   POST, PATCH, DELETE /edit/<entity>[/<id>]  the record (only changed columns are sent);
+ *   PUT   /edit/<entity>/<id>/key      the key the connector names (a reference, never a key).
+ * Presets start a new draft from a service's defaults and Import reads the legacy one-connector CSV files; neither writes
+ * anything until Create. Driver fields that are not columns are kept in the record's metadata, beside any metadata the
+ * editor does not show. Clone starts a draft from a saved connector. Only two buttons reach a provider, and only when
+ * pressed: Test opens the kind's test page (TEST_PAGES; the classic popup tools) in a dialog, and Models (LLM, for an
+ * OpenRouter or Groq endpoint) lists the provider's models as suggestions for the Model field.
+ */
+SynthUi.page('connectors', ctx => {
+    'use strict';
+    const {root, h, api, status, toast, signal, url, guard, data} = ctx;
+    const base = url.edit('/' + data.entity);
+    const kind = data.kind;
+    const editor = root.querySelector('[data-cw-editor]');
+    const list = root.querySelector('[data-cw-list]');
+    const filter = root.querySelector('[data-cw-filter]');
+    const presetSelect = root.querySelector('[data-cw-preset]');
+    const sideStatus = root.querySelector('[data-cw-side-status]');
+    const importFile = root.querySelector('[data-cw-import-file]');
+    // Columns the workbench draws itself, or never writes (the key binding has its own route).
+    const OWN = ['id', 'label', 'driver', 'url', 'model', 'metadata', 'api_key_id', 'local_api_key_id'];
+    const READY = {configured: 'is-ok', incomplete: 'is-warning', disabled: ''};
+    // The test page of each tab, below /ui. STT and ITT test the active connector of their kind, so they take no id.
+    const TEST_PAGES = {llm: ['/core/tests/llmtest.php', true], ttscfg: ['/tests/tts-test.php', true],
+        sttcfg: ['/tests/stt-test.php', false], pipvision: ['/tests/itt-test.php', false]};
+    const testDialog = root.querySelector('#cw-test');
+    const testFrame = testDialog.querySelector('iframe');
+    testDialog.querySelector('[data-close]').addEventListener('click', () => testDialog.close());
+    testDialog.addEventListener('close', () => { testFrame.src = 'about:blank'; });
+
+    let schema = null;
+    let setup = null;
+    let records = [];
+    let readiness = new Map();
+    let current = null;
+    let dirty = false;
+    let busy = false;
+    const unguard = guard(() => dirty || busy);
+
+    const fields = () => schema.fields.filter(field => !OWN.includes(field.name) && !field.server_set && !field.write_only
+        && (field.writable_on_create || field.writable_on_update));
+    const columnNames = () => new Set(schema.fields.map(field => field.name));
+    const driverOf = name => setup.drivers.find(driver => driver.name === name) || null;
+    const typeOf = field => [].concat(field.type)[0];
+    const metadataOf = record => (record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata) ? record.metadata : {});
+    const keyOf = record => record.api_key_id ? 'shared:' + record.api_key_id : (record.local_api_key_id ? 'local:' + record.local_api_key_id : '');
+    const failText = error => (error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message);
+    const setRecordParam = id => {
+        const address = new URL(window.location.href);
+        if (id) address.searchParams.set('record', String(id)); else address.searchParams.delete('record');
+        window.history.replaceState(null, '', address);
+    };
+
+    // ---- List
+
+    const pill = id => {
+        const state = readiness.get(id);
+        return h('span', {class: 'synth-pill ' + (state ? READY[state.status] ?? '' : ''), text: state ? state.status : '…',
+            title: state ? state.message : 'Checking…'});
+    };
+    const renderList = () => {
+        const needle = filter.value.trim().toLowerCase();
+        const shown = records.filter(record => !needle || [record.label, record.driver, record.model, record.url]
+            .some(value => String(value ?? '').toLowerCase().includes(needle)));
+        list.replaceChildren(...shown.map(record => {
+            const open = h('button', {type: 'button', class: 'cw-item' + (current?.record.id === record.id ? ' is-current' : ''),
+                'aria-current': current?.record.id === record.id ? 'true' : false},
+            h('span', {class: 'cw-item-name', text: record.label || kind + ' connector ' + record.id}),
+            h('span', {class: 'cw-item-meta', text: [driverOf(record.driver)?.label || record.driver, record.model].filter(Boolean).join(' · ')}),
+            pill(record.id));
+            open.addEventListener('click', () => select(record));
+            return h('li', {}, open);
+        }));
+        if (!shown.length) list.replaceChildren(h('li', {class: 'synth-muted', text: records.length ? 'No connector matches the filter.' : 'No ' + kind + ' connectors yet. Choose New or start from a service.'}));
+        list.removeAttribute('aria-busy');
+    };
+
+    // Readiness of every listed connector, four requests at a time.
+    const loadReadiness = async ids => {
+        const queue = [...ids];
+        const worker = async () => {
+            while (queue.length) {
+                const id = queue.shift();
+                try {
+                    const answer = await api.json(base + '/' + id + '/readiness', {signal});
+                    readiness.set(id, {...answer.connector.readiness, key: answer.connector.key});
+                } catch (error) {
+                    if (error?.name === 'AbortError') return;
+                    readiness.set(id, {status: 'unknown', message: error.message});
+                }
+                if (current?.saved && current.record.id === id) editor.querySelector('[data-cw-ready]')?.replaceWith(readinessBox(id));
+            }
+            renderList();
+        };
+        await Promise.all([worker(), worker(), worker(), worker()]);
+    };
+
+    const loadRecords = async () => {
+        const page = await api.json(base + '?limit=500', {signal});
+        records = (page.items || []).sort((a, b) => String(a.label ?? '').localeCompare(String(b.label ?? '')) || a.id - b.id);
+        status(sideStatus, page.total > records.length ? 'Showing the first ' + records.length + ' of ' + page.total + ' connectors.' : '');
+        renderList();
+        loadReadiness(records.map(record => record.id));
+    };
+
+    // ---- Editor
+
+    // One input for a column or a driver field; `read` turns its value back into what the API stores.
+    const control = (name, type, value, options = {}) => {
+        const id = 'cw-field-' + name;
+        let input;
+        if (options.values?.length) {
+            input = h('select', {id}, (options.nullable ? [h('option', {value: '', text: '(default)'})] : []),
+                options.values.map(choice => h('option', {value: String(choice), text: String(choice), selected: String(choice) === String(value ?? '')})));
+        } else if (type === 'boolean') {
+            input = h('input', {id, type: 'checkbox', checked: value === true || value === 1 || value === '1' || value === 'true'});
+        } else if (type === 'integer' || type === 'number') {
+            input = h('input', {id, type: 'number', step: type === 'integer' ? '1' : 'any', value: value ?? '', placeholder: options.placeholder ?? ''});
+        } else {
+            input = h('input', {id, type: 'text', value: typeof value === 'object' && value !== null ? JSON.stringify(value) : (value ?? ''),
+                placeholder: options.placeholder ?? '', autocomplete: 'off', spellcheck: 'false'});
+        }
+        input.addEventListener('input', () => { dirty = true; });
+        input.addEventListener('change', () => { dirty = true; });
+        const read = () => {
+            if (input.type === 'checkbox') return options.intBoolean ? (input.checked ? 1 : 0) : input.checked;
+            const text = input.value.trim();
+            if (text === '') return options.nullable === false ? '' : null;
+            if (type === 'integer') return Number.isSafeInteger(Number(text)) ? Number(text) : text;
+            if (type === 'number') return Number.isFinite(Number(text)) ? (options.decimal ? text : Number(text)) : text;
+            return text;
+        };
+        const wrap = h('label', {for: id, class: input.type === 'checkbox' ? 'cw-check' : ''}, options.label || name, input,
+            options.help ? h('span', {class: 'cw-help', text: options.help}) : null);
+        return {wrap, input, read};
+    };
+
+    const keyPicker = (driver, selected) => {
+        const id = 'cw-key';
+        const fallback = kind === 'LLM' || !driver?.default_key_provider ? 'No key' : 'Global ' + driver.default_key_provider + ' key (provider default)';
+        const group = (store, label) => {
+            const badges = setup.badges.filter(badge => badge.store === store);
+            return badges.length ? h('optgroup', {label}, badges.map(badge => h('option', {value: badge.id, selected: badge.id === selected,
+                text: badge.label + (badge.configured ? '' : ' (no key saved)')}))) : null;
+        };
+        const select = h('select', {id}, h('option', {value: '', text: fallback, selected: selected === ''}),
+            group('shared', 'Global keys'), group('local', 'SYNTH-only keys'));
+        select.addEventListener('change', () => { dirty = true; });
+        const need = driver?.api_key === 'required' ? 'This service needs a key.' : driver?.api_key === 'unless_local' ? 'Needed unless the endpoint is a local model server.' : 'Optional for this service.';
+        return {select, wrap: h('label', {for: id}, 'API key', select,
+            h('span', {class: 'cw-help'}, need + ' Keys are managed on ', h('a', {href: url.ui('/configuration', {tab: 'keys'}), text: 'API Keys'}), '.'))};
+    };
+
+    const readinessBox = id => {
+        const state = readiness.get(id);
+        if (!id) return h('p', {class: 'synth-muted cw-ready', 'data-cw-ready': true, text: 'Not saved yet. Readiness is checked after Create.'});
+        if (!state) return h('p', {class: 'synth-muted cw-ready', 'data-cw-ready': true, text: 'Checking readiness…'});
+        const badge = state.key?.badge;
+        const keyLine = badge ? (state.key.source === 'provider_default' ? 'Uses the global ' + badge.label + ' key (provider default).'
+            : 'Uses the ' + (badge.store === 'shared' ? 'global' : 'SYNTH-only') + ' key ' + (badge.label ?? '(missing)') + '.') : '';
+        return h('div', {class: 'cw-ready', 'data-cw-ready': true, role: 'status'}, h('span', {class: 'synth-pill ' + (READY[state.status] ?? ''), text: state.status}),
+            h('span', {text: ' ' + state.message + (keyLine ? ' ' + keyLine : '')}));
+    };
+
+    // Draws the editor for a saved record or a draft ({record: {...}, saved: false}).
+    const draw = draft => {
+        current = draft;
+        dirty = !draft.saved && draft.dirty === true;
+        const record = draft.record;
+        const metadata = metadataOf(record);
+        const columns = columnNames();
+        const driverSelect = h('select', {id: 'cw-driver'}, h('option', {value: '', text: 'Choose a service'}),
+            setup.drivers.map(driver => h('option', {value: driver.name, text: driver.label, selected: driver.name === record.driver})));
+        const label = control('label', 'string', record.label, {label: 'Name', nullable: false});
+        const urlField = control('url', 'string', record.url, {label: 'Endpoint URL'});
+        const model = kind === 'LLM' ? control('model', 'string', record.model, {label: 'Model'}) : null;
+        if (model) {
+            // Models: the provider's list as suggestions for the field, read only when pressed.
+            const choices = h('datalist', {id: 'cw-model-choices'});
+            const browse = h('button', {type: 'button', class: 'btn-sm', text: 'Models', title: 'List the models of an OpenRouter or Groq endpoint'});
+            model.input.setAttribute('list', choices.id);
+            model.wrap.append(browse, choices);
+            browse.addEventListener('click', async event => {
+                event.preventDefault();
+                const endpoint = (urlField.input.value || urlField.input.placeholder).toLowerCase();
+                const groq = endpoint.includes('groq.com');
+                if (!groq && !endpoint.includes('openrouter.ai')) { toast('Model lists are available for OpenRouter and Groq endpoints.', {kind: 'error'}); return; }
+                browse.disabled = true;
+                try {
+                    let items;
+                    if (groq) {
+                        if (!key.select.value) throw new Error('Choose the Groq API key first.');
+                        const answer = await api.json(url.ui('/cmd/action_groq_get_models.php'), {method: 'POST', body: {api_key_id: key.select.value}, signal});
+                        if (!Array.isArray(answer)) throw new Error(answer?.error || 'Groq did not list its models.');
+                        items = answer.map(item => [String(item.id ?? ''), '']);
+                    } else {
+                        const response = await fetch('https://openrouter.ai/api/v1/models', {signal, credentials: 'omit', cache: 'no-store'});
+                        if (!response.ok) throw new Error('OpenRouter answered ' + response.status + '.');
+                        items = ((await response.json()).data ?? []).map(item => [String(item.id ?? ''), String(item.name ?? '')]);
+                    }
+                    items = items.filter(([id]) => id).sort((a, b) => a[0].localeCompare(b[0]));
+                    choices.replaceChildren(...items.map(([value, text]) => h('option', {value, text})));
+                    toast(items.length + ' models listed. Type in the Model field to pick one.');
+                    model.input.focus();
+                } catch (error) {
+                    if (error?.name !== 'AbortError') toast(error.message || 'The models could not be listed.', {kind: 'error'});
+                } finally {
+                    browse.disabled = false;
+                }
+            });
+        }
+        const providerBox = h('div', {class: 'cw-grid'});
+        const providerSet = h('fieldset', {class: 'cw-provider'}, h('legend', {text: 'Service settings'}), providerBox);
+        const keyBox = h('div');
+        let driverFields = [];
+        let key = null;
+        const drawDriver = () => {
+            const driver = driverOf(driverSelect.value);
+            urlField.input.placeholder = driver?.url.default ?? '';
+            urlField.input.disabled = driver ? !driver.url.editable : false;
+            driverFields = (driver?.fields ?? []).filter(field => !columns.has(field.name.toLowerCase())).map(field => ({field,
+                ...control('meta-' + field.name, field.type === 'boolean' ? 'boolean' : (['integer', 'number'].includes(field.type) ? field.type : 'string'),
+                    metadata[field.name] ?? (draft.saved ? null : field.default ?? null),
+                    {label: field.name, help: field.description, values: field.values, nullable: true, placeholder: field.default ?? ''})}));
+            providerBox.replaceChildren(...driverFields.map(entry => entry.wrap));
+            providerSet.hidden = !driverFields.length;
+            key = keyPicker(driver, key ? key.select.value : keyOf(record));
+            keyBox.replaceChildren(key.wrap);
+        };
+        driverSelect.addEventListener('change', () => { dirty = true; drawDriver(); });
+        drawDriver();
+        const advanced = fields().map(field => ({field,
+            ...control(field.name, typeOf(field), record[field.name], {nullable: field.nullable, decimal: field.db_type === 'decimal',
+                intBoolean: typeOf(field) === 'integer' && /^(enforce_json|prefill_json|json_schema|reasoning_model)$/.test(field.name)})}));
+
+        const save = h('button', {type: 'button', class: 'btn-save', text: draft.saved ? 'Save' : 'Create'});
+        const exportButton = draft.saved ? h('button', {type: 'button', text: 'Export CSV'}) : null;
+        const testButton = draft.saved ? h('button', {type: 'button', class: 'btn-primary', text: 'Test',
+            title: TEST_PAGES[data.tab]?.[1] ? 'Test the saved connector with its provider' : 'Test the active ' + kind + ' connector with its provider'}) : null;
+        const cloneButton = draft.saved ? h('button', {type: 'button', text: 'Clone'}) : null;
+        // STT: the browser's own speech recognition page (ui/addons/pmstt), as on the classic page.
+        const browserStt = data.tab === 'sttcfg' ? h('button', {type: 'button', text: 'Google Free STT'}) : null;
+        browserStt?.addEventListener('click', () => {
+            testFrame.src = url.ui('/addons/pmstt/index.html', {cb: Date.now()});
+            testDialog.showModal();
+        });
+        const remove = draft.saved ? h('button', {type: 'button', class: 'danger', text: 'Delete'}) : null;
+        const formStatus = h('p', {class: 'synth-status', role: 'status'});
+
+        save.addEventListener('click', async () => {
+            if (busy) return;
+            const values = {label: label.read(), driver: driverSelect.value || null, url: urlField.read()};
+            if (model) values.model = model.read();
+            advanced.forEach(entry => { values[entry.field.name] = entry.read(); });
+            if (driverFields.length || (!draft.saved && Object.keys(metadata).length)) {
+                const next = {...metadata};
+                driverFields.forEach(entry => { const value = entry.read(); if (value === null) delete next[entry.field.name]; else next[entry.field.name] = value; });
+                values.metadata = next;
+            }
+            if (!values.label) { status(formStatus, 'Give the connector a name.', 'error'); return; }
+            if (!values.driver) { status(formStatus, 'Choose a service.', 'error'); return; }
+            const changed = draft.saved ? Object.fromEntries(Object.entries(values).filter(([name, value]) =>
+                JSON.stringify(value) !== JSON.stringify(name === 'metadata' ? metadataOf(record) : record[name] ?? null)
+                && !(value === null && record[name] === undefined))) : values;
+            const keyChanged = key.select.value !== keyOf(record);
+            busy = true;
+            save.disabled = true;
+            status(formStatus, 'Saving…');
+            let saved = record;
+            try {
+                if (!draft.saved) saved = (await api.json(base, {method: 'POST', body: changed, purpose: api.EDIT, signal})).item;
+                else if (Object.keys(changed).length) saved = (await api.json(base + '/' + record.id, {method: 'PATCH', body: changed, purpose: api.EDIT, signal})).item;
+                if (keyChanged || (!draft.saved && key.select.value)) {
+                    await api.json(base + '/' + saved.id + '/key', {method: 'PUT', body: {key: key.select.value || null}, purpose: api.EDIT, signal});
+                }
+                dirty = false;
+                toast((saved.label || 'Connector') + ' saved.');
+                await reload(saved.id);
+            } catch (error) {
+                if (error?.name === 'AbortError') return;
+                status(formStatus, failText(error), 'error');
+                if (saved.id && !draft.saved) { dirty = false; await reload(saved.id); status(sideStatus, 'Created, but the key was not set: ' + failText(error), 'error'); }
+            } finally {
+                busy = false;
+                save.disabled = false;
+            }
+        });
+        exportButton?.addEventListener('click', () => {
+            const names = ['id', ...schema.fields.filter(field => field.writable_on_create && !field.generated && !field.write_only && !field.server_set).map(field => field.name)];
+            const cell = value => '"' + String(typeof value === 'object' && value !== null ? JSON.stringify(value) : (value ?? '')).replaceAll('"', '""') + '"';
+            const text = names.map(cell).join(',') + '\r\n' + names.map(name => cell(record[name])).join(',') + '\r\n';
+            const link = h('a', {href: URL.createObjectURL(new Blob([text], {type: 'text/csv'})), download: (record.label || kind + '-connector').replace(/[^\w.-]+/g, '_') + '.csv'});
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        });
+        testButton?.addEventListener('click', () => {
+            if (dirty && !window.confirm('The test uses the saved connector, not the unsaved changes. Test anyway?')) return;
+            const [path, byId] = TEST_PAGES[data.tab];
+            testFrame.src = url.ui(path, byId ? {connector_id: record.id} : {});
+            testDialog.showModal();
+        });
+        cloneButton?.addEventListener('click', () => {
+            const copy = {...record, label: (record.label || kind + ' connector') + ' (copy)'};
+            delete copy.id;
+            startDraft(copy, true);
+        });
+        remove?.addEventListener('click', async () => {
+            if (busy || !window.confirm('Delete the ' + kind + ' connector ' + (record.label || record.id) + '? Profiles that use it lose it.')) return;
+            busy = true;
+            try {
+                await api.json(base + '/' + record.id, {method: 'DELETE', purpose: api.EDIT, signal});
+                dirty = false;
+                toast((record.label || 'Connector') + ' deleted.');
+                await reload(null);
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(formStatus, failText(error), 'error');
+            } finally {
+                busy = false;
+            }
+        });
+
+        editor.replaceChildren(
+            h('div', {class: 'cw-editor-head'}, h('h2', {text: draft.saved ? (record.label || kind + ' connector ' + record.id) : 'New ' + kind + ' connector'}),
+                draft.saved ? h('span', {class: 'synth-muted synth-mono', text: '#' + record.id}) : null),
+            readinessBox(draft.saved ? record.id : null),
+            h('div', {class: 'cw-grid'}, label.wrap, h('label', {for: 'cw-driver'}, 'Service', driverSelect), urlField.wrap, model?.wrap),
+            keyBox,
+            providerSet,
+            ...(advanced.length ? [h('details', {class: 'cw-advanced'}, h('summary', {text: 'Advanced'}), h('div', {class: 'cw-grid'}, advanced.map(entry => entry.wrap)))] : []),
+            h('div', {class: 'synth-toolbar cw-actions'}, save, testButton, browserStt, cloneButton, exportButton, remove),
+            formStatus);
+        renderList();
+    };
+
+    const select = record => {
+        if ((dirty || busy) && !window.confirm('Discard the unsaved changes?')) return;
+        setRecordParam(record.id);
+        draw({record, saved: true});
+    };
+    const startDraft = (record, marked = false) => {
+        if ((dirty || busy) && !window.confirm('Discard the unsaved changes?')) return;
+        setRecordParam(null);
+        draw({record, saved: false, dirty: marked});
+    };
+
+    const reload = async id => {
+        readiness = new Map();
+        await loadRecords();
+        const record = records.find(candidate => candidate.id === id);
+        setRecordParam(record ? record.id : null);
+        if (record) draw({record, saved: true}); else showEmpty();
+    };
+    const showEmpty = () => {
+        current = null;
+        dirty = false;
+        editor.replaceChildren(h('p', {class: 'synth-muted', text: records.length ? 'Choose a connector to edit it.' : 'No ' + kind + ' connectors yet. Choose New, or start from a service.'}));
+        renderList();
+    };
+
+    // ---- Presets and import
+
+    presetSelect.addEventListener('change', () => {
+        const driver = driverOf(presetSelect.value);
+        presetSelect.value = '';
+        if (driver) startDraft({label: driver.label, driver: driver.name, url: null, metadata: {}}, true);
+    });
+    root.querySelector('[data-cw-new]').addEventListener('click', () => startDraft({label: '', driver: '', url: null, metadata: {}}));
+    root.querySelector('[data-cw-import]').addEventListener('click', () => importFile.click());
+
+    // The legacy export: a header and one connector row per file; quoted cells, doubled quotes. Ids and key columns are
+    // never imported, so a file from another machine cannot point at a key here.
+    const parseCsv = text => {
+        const rows = [];
+        let row = [], value = '', quoted = false;
+        text = text.replace(/^﻿/, '');
+        for (let i = 0; i <= text.length; i++) {
+            const c = i === text.length ? '\n' : text[i];
+            if (quoted) {
+                if (i === text.length) throw new Error('a quoted value is not closed');
+                if (c === '"' && text[i + 1] === '"') { value += '"'; i++; } else if (c === '"') quoted = false; else value += c;
+            } else if (c === ',' || c === '\n' || c === '\r') {
+                row.push(value); value = '';
+                if (c !== ',') { if (row.some(cell => cell.trim() !== '')) rows.push(row); row = []; if (c === '\r' && text[i + 1] === '\n') i++; }
+            } else if (c === '"' && value === '') quoted = true;
+            else value += c;
+        }
+        return rows;
+    };
+    const decodeCsv = text => {
+        const rows = parseCsv(text);
+        if (rows.length !== 2 || rows[0].length !== rows[1].length) throw new Error('expected a header and one connector row');
+        const writable = new Map(schema.fields.filter(field => field.writable_on_create && !field.generated && !field.write_only && !field.server_set).map(field => [field.name, field]));
+        const values = {};
+        rows[0].forEach((header, index) => {
+            const name = header.trim().toLowerCase();
+            if (['id', 'api_key_id', 'local_api_key_id'].includes(name)) return;
+            const field = writable.get(name);
+            if (!field) throw new Error('unsupported column ' + name);
+            const raw = rows[1][index];
+            const type = typeOf(field);
+            if (raw.trim() === '') { if (field.nullable) values[name] = null; return; }
+            if (field.db_type === 'json') { try { values[name] = JSON.parse(raw); } catch { throw new Error('invalid JSON in ' + name); } return; }
+            if (type === 'integer') {
+                const word = {true: 1, false: 0, yes: 1, no: 0, on: 1, off: 0}[raw.trim().toLowerCase()];
+                values[name] = word ?? Number(raw);
+                if (!Number.isSafeInteger(values[name])) throw new Error('invalid whole number in ' + name);
+                return;
+            }
+            if (type === 'number' && !Number.isFinite(Number(raw))) throw new Error('invalid number in ' + name);
+            values[name] = type === 'boolean' ? ['true', '1', 'yes'].includes(raw.trim().toLowerCase()) : raw;
+        });
+        if (!values.label) values.label = 'Imported ' + kind + ' connector';
+        return values;
+    };
+    importFile.addEventListener('change', async () => {
+        const files = [...importFile.files];
+        importFile.value = '';
+        if (!files.length || busy) return;
+        busy = true;
+        const created = [];
+        const failed = [];
+        try {
+            for (const file of files) {
+                try {
+                    if (file.size > 262144) throw new Error('the file is larger than 256 KB');
+                    const item = (await api.json(base, {method: 'POST', body: decodeCsv(await file.text()), purpose: api.EDIT, signal})).item;
+                    created.push(item.id);
+                } catch (error) {
+                    if (error?.name === 'AbortError') return;
+                    failed.push(file.name + ': ' + (error.message || 'refused'));
+                }
+            }
+        } finally {
+            busy = false;
+        }
+        if (created.length) await reload(created[0]);
+        status(sideStatus, 'Imported ' + created.length + ' of ' + files.length + ' file(s).' + (failed.length ? ' Not imported: ' + failed.join('; ') + '.' : '')
+            + (created.length ? ' Choose an API key for each imported connector.' : ''), failed.length ? 'error' : 'status');
+    });
+
+    filter.addEventListener('input', renderList);
+
+    // ---- Start
+
+    (async () => {
+        try {
+            [schema, setup] = await Promise.all([
+                api.json(base + '/_schema', {signal}).then(answer => answer.entity),
+                api.json(base + '/_setup', {signal}),
+            ]);
+            presetSelect.replaceChildren(h('option', {value: '', text: 'Choose a service…'}),
+                ...setup.drivers.filter(driver => !driver.disables).map(driver => h('option', {value: driver.name, text: driver.label})));
+            presetSelect.disabled = false;
+            await loadRecords();
+            const wanted = Number(new URLSearchParams(window.location.search).get('record'));
+            const record = records.find(candidate => candidate.id === wanted) || null;
+            if (record) draw({record, saved: true}); else showEmpty();
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            editor.replaceChildren(h('p', {class: 'synth-callout is-error', role: 'alert', text: 'The connectors could not be loaded: ' + error.message}));
+            list.removeAttribute('aria-busy');
+        }
+    })();
+
+    return () => unguard();
+});
