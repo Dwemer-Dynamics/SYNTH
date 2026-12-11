@@ -8,7 +8,7 @@ been exercised in the game; see [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#confir
 
 Code: `managers/ActionsManager/TradeOffer.php` (validation, receipt verification, the text the NPC is given) and
 small hooks in `managers/MessageHandler/Native/response.php`, `managers/MessageHandler/Native/synth_protocol_state.php`, `managers/ActionsManager/Native/synth_action_inventory.php`,
-`managers/ListenerManager/Native/synth_ingress.php`, `functions/functions.php`, `functions/json_response.php`,
+`managers/ListenerManager/Native/synth_ingress.php`, `managers/ActionsManager/Native/functions.php`, `managers/MessageHandler/Native/json_response.php`,
 `managers/ActionsManager/Native/synth_command_payload.php` and `lib/core/action_catalog.php`.
 
 ## Negotiation

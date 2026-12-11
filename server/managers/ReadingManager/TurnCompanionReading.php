@@ -23,9 +23,9 @@ final class TurnCompanionReading
         }
         if ($companionReading!==null) {
             synth_protocol_assert_request_active();
-            // processor/player_tts.php reads the turn's $gameRequest from the including scope.
+            // TtsStudio/Native/player_tts.php reads the turn's $gameRequest from the including scope.
             $gameRequest = $turn->gameRequest;
-            require dirname(__DIR__, 2).'/processor/player_tts.php';
+            require dirname(__DIR__).'/TtsStudio/Native/player_tts.php';
             \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $companionReading['listener']['display_name'] ?? \Synth\Bootstrap::config('PLAYER_NAME'));
             returnLines($companionReading['lines'],true,false);
             synth_protocol_assert_request_active();

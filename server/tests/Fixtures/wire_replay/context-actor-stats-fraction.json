@@ -1,7 +1,7 @@
 {
     "fixture": "context-actor-stats-fraction.json",
     "type": "context",
-    "route": "main_synth_pipeline.php",
+    "route": "api/v2/pipeline.php",
     "primed": {
         "init": {
             "http_status": 200,

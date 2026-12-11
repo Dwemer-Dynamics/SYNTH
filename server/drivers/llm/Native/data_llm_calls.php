@@ -277,7 +277,7 @@ function call_llm_internal() {
         if (!\Synth\Bootstrap::has('IN_FALLBACK_MODE')
             && in_array($gameRequest[0],["inputtext","inputtext_s","narrator_inputtext"])
             && (!function_exists('synthShouldSkipPlayerTtsForRequest') || !synthShouldSkipPlayerTtsForRequest($gameRequest[0], $gameRequest[3] ?? ""))) {
-            require(dirname(__DIR__, 3).'/lib'."/../processor/player_tts.php");
+            require(dirname(__DIR__, 3).'/managers/TtsStudio/Native/player_tts.php');
         } elseif (function_exists('synthShouldSkipPlayerTtsForRequest') && synthShouldSkipPlayerTtsForRequest($gameRequest[0], $gameRequest[3] ?? "")) {
             Logger::info("[Player TTS] Skipping LLM-path player TTS for input request; sidecar playback expected.");
         }
@@ -286,7 +286,7 @@ function call_llm_internal() {
 
 
         if ($gameRequest[0] === "narrator_inputtext") {
-            require_once(\Synth\Bootstrap::enginePath()."/functions".DIRECTORY_SEPARATOR."json_response.php");
+            require_once(\Synth\Bootstrap::enginePath()."/managers/MessageHandler/Native/json_response.php");
             if (function_exists('synthEnsureNarratorJsonResponseState')) {
                 synthEnsureNarratorJsonResponseState('DATA_FUNCTIONS_FAST_STANDARD');
             }
@@ -313,7 +313,7 @@ function call_llm_internal() {
         error_log("[STEP 1] Elapsed time: " . (microtime(true) - $startTime) . " seconds");
 
         if (\Synth\Bootstrap::config("FUNCTIONS_ARE_ENABLED")) {
-            require_once(\Synth\Bootstrap::enginePath()."/functions".DIRECTORY_SEPARATOR."json_response.php");
+            require_once(\Synth\Bootstrap::enginePath()."/managers/MessageHandler/Native/json_response.php");
             \Synth\Bootstrap::set('COMMAND_PROMPT', "");
 
             setActions();
@@ -395,7 +395,7 @@ function call_llm_internal() {
         if (!\Synth\Bootstrap::has('IN_FALLBACK_MODE')
             && in_array($gameRequest[0],["inputtext","inputtext_s","narrator_inputtext"])
             && (!function_exists('synthShouldSkipPlayerTtsForRequest') || !synthShouldSkipPlayerTtsForRequest($gameRequest[0], $gameRequest[3] ?? ""))) {
-            require(dirname(__DIR__, 3).'/lib'."/../processor/player_tts.php");
+            require(dirname(__DIR__, 3).'/managers/TtsStudio/Native/player_tts.php');
         } elseif (function_exists('synthShouldSkipPlayerTtsForRequest') && synthShouldSkipPlayerTtsForRequest($gameRequest[0], $gameRequest[3] ?? "")) {
             Logger::info("[Player TTS] Skipping LLM-path player TTS for input request; sidecar playback expected.");
         }

@@ -200,7 +200,7 @@ final class TurnRequestBuilder
 
             if ($gameRequest[0] == "instruction" || $gameRequest[0] == "suggestion") {
                 // Override some descriptions when in instruction mode
-                require_once(dirname(__DIR__, 2)."/functions/functions_instruction.php");
+                require_once(dirname(__DIR__)."/ActionsManager/Native/functions_instruction.php");
             }
 
 

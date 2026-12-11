@@ -10,7 +10,7 @@ require_once __DIR__ . DIRECTORY_SEPARATOR . "lib" . DIRECTORY_SEPARATOR . "auto
 $synthIngressEvent = null;
 try {
     if (\Synth\Api\V2\MainEntry::serve(__DIR__, $synthIngressEvent)) {
-        require __DIR__ . DIRECTORY_SEPARATOR . "main_synth_pipeline.php";
+        require __DIR__ . DIRECTORY_SEPARATOR . "api" . DIRECTORY_SEPARATOR . "v2" . DIRECTORY_SEPARATOR . "pipeline.php";
     }
 } catch (Throwable $e) {
     \Synth\Api\V2\MainEntry::recover($e);

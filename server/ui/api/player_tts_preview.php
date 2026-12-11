@@ -77,7 +77,7 @@ try {
     \Synth\Bootstrap::setPath('FEATURES', ["MISC", "TTS_RANDOM_PITCH"], false);
     \Synth\Bootstrap::set('PATCH_DONT_STORE_SPEECH_ON_DB', true);
 
-    require($enginePath . "processor" . DIRECTORY_SEPARATOR . "player_tts.php");
+    require($enginePath . "managers/TtsStudio/Native/player_tts.php");
 
     $generated = trim(strval(\Synth\Bootstrap::config("TRACK")["FILES_GENERATED"][0] ?? ''));
     if ($generated === '' || !file_exists($generated)) {

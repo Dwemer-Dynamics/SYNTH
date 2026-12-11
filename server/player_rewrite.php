@@ -64,7 +64,7 @@ SaveOriginalSYNTHName();
 \Synth\Bootstrap::set('FUNCTION_PARM_MOVETO', []);
 \Synth\Bootstrap::set('F_NAMES', []);
 
-require $enginePath . "functions/functions.php";
+require $enginePath . "managers/ActionsManager/Native/functions.php";
 
 $connector            = new \Synth\Core\DbManager\Connectors\LLMConnector();
 $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PLAYER"));

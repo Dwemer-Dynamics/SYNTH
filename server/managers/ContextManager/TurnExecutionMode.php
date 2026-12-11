@@ -156,7 +156,7 @@ final class TurnExecutionMode
 
         } else if ($EXECUTION_MODE=="AUTOCHAT") {
             // Native only (see above): the bound structured input is kept and managers/Conversation/Rechat/synth_autochat.php replaces its derived
-            // text in main_synth_pipeline.php. It never sets PLAYER_RESPEECH or a `**` wrapper.
+            // text in api/v2/pipeline.php. It never sets PLAYER_RESPEECH or a `**` wrapper.
 
         } else if ($EXECUTION_MODE=="INJECTION_LOG") {
             $cleaned_player_dialogue = self::extractPlayerText($gameRequest, $receivedData ?? '');

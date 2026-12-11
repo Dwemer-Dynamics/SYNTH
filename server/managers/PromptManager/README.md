@@ -39,7 +39,7 @@ request), the dialogue target note, then the combat bark limits and the safe sto
 (`dialogue_prompt.php`, `prompts.php`, `command_prompt.php`): the dialogue template (`TEMPLATE_DIALOG`,
 `MAXIMUM_WORDS`, `MEMORY_STATEMENT`), the cue and player request table per request type (`PROMPTS`, `BORED_EVENT`),
 `PROMPT_HEAD`, the MoveTo and Inspect targets, the command prompt texts and dialogue target note, then the action
-definitions (`functions/functions.php`) and the request type's extra settings (`FORCE_MOOD`, `FORCE_MAX_TOKENS`,
+definitions (`managers/ActionsManager/Native/functions.php`) and the request type's extra settings (`FORCE_MOOD`, `FORCE_MAX_TOKENS`,
 `TRANSFORMER_FUNCTION`). It takes the turn's `DialogueManager\TurnContext` and the NPC row. Every value goes to the
 runtime configuration under its legacy name; none is a plain global any more. Same text, order and random rolls (R14a).
 
@@ -50,7 +50,7 @@ runtime configuration under its legacy name; none is a plain global any more. Sa
   `shouldTriggerRPGComment()` and the rest) are in `Native/dialogue_prompt_functions.php`. It is loaded when the
   prompts are built, so the `function_exists()` checks elsewhere see them at the same point as before.
 - The untracked local override files keep working: `prompts/command_prompt_custom.php` sees the command prompt
-  names, and `prompts/prompts_custom.php` (loaded by `functions/functions.php`) sees `$PROMPTS`, both by reference.
+  names, and `prompts/prompts_custom.php` (loaded by `ActionsManager/Native/functions.php`) sees `$PROMPTS`, both by reference.
 
 ## TurnCueInjections
 

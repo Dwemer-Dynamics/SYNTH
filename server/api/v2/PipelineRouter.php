@@ -8,7 +8,7 @@ use Synth\Managers\Diary\DiaryRequestEvent;
 use Synth\Managers\ListenerManager\TurnAdmission;
 use Synth\Managers\SessionManager\SessionEvents;
 
-// The family dispatch for v2 events without a native route (WireRouter::family). main_synth_pipeline.php calls it once
+// The family dispatch for v2 events without a native route (WireRouter::family). api/v2/pipeline.php calls it once
 // its request setup is done: the request is claimed here, a state-only family ends in its manager, and only an admitted
 // turn returns to the legacy dialogue pipeline.
 final class PipelineRouter

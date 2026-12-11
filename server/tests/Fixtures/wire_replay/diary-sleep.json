@@ -1,7 +1,7 @@
 {
     "fixture": "diary-sleep.json",
     "type": "diary_request",
-    "route": "main_synth_pipeline.php",
+    "route": "api/v2/pipeline.php",
     "primed": {
         "init": {
             "http_status": 200,

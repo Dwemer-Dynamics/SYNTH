@@ -10,7 +10,7 @@ The full behavioral target includes approaching a distant reference and restorin
 owned movement state, not only immediate close-range transfer.
 
 The frozen Dialectic server `907eb634fc49b47abe3490ea8229977ad0b0f6be`,
-`functions/functions.php`, requires exact `RefID:ItemName` from nearby observations.
+`managers/ActionsManager/Native/functions.php`, requires exact `RefID:ItemName` from nearby observations.
 The frozen client `c6e92f375a44a680affc22c8ba378320650b92da`,
 `Plugin/src/ActionManager.cpp`, approaches distant items with a package, verifies
 inventory before/after transfer, and cleans up native packages on cancellation.

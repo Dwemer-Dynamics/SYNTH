@@ -292,7 +292,7 @@ See [the feature note](COMPANION-COMBAT-COMMENTS.md). No deployment or gameplay 
 - [x] Stage A increment 1: the same HTTP + PostgreSQL 15 probe passes unchanged against the
   namespaced `DialogueManager` services behind the transitional edge.
 - [x] Stage A increment 2: `/talk` and receipts dispatched to `api/v2/` before
-  `main_synth_pipeline.php`; transitional edge removed; owner bound to the output before liveness;
+  `api/v2/pipeline.php`; transitional edge removed; owner bound to the output before liveness;
   top-level architecture layout (see HANDOFF.md). Exact-head source review; the dispatch is also
   traced over HTTP below.
 - [x] Stage A increment 2 over HTTP + disposable database (loopback PHP CLI server, four workers,
@@ -312,7 +312,7 @@ See [the feature note](COMPANION-COMBAT-COMMENTS.md). No deployment or gameplay 
   (5 tests / 237 assertions; same startup candidate).
 - [x] Stage A increment 2 over HTTP + disposable database: v2 route inclusion. An include trace
   shows only `/talk`, receipts and their replays reach `api/v2/dispatch.php`; `init`, `context`,
-  cancel and unmarked typed text load `main_synth_pipeline.php`.
+  cancel and unmarked typed text load `api/v2/pipeline.php`.
 - [ ] Legacy parity of every other event, including unmarked typed text. So far only coarse HTTP
   route/output for unmarked text and nine legacy action/rechat unit suites (118 tests / 1706
   assertions at `768d87c`, equal to the pre-cutover baseline); no every-event or full semantic comparison.

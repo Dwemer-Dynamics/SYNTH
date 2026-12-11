@@ -1,6 +1,6 @@
 <?php
-require_once __DIR__ . '/../lib/autoload.php';
-    require_once(__DIR__.DIRECTORY_SEPARATOR."..".DIRECTORY_SEPARATOR."managers/CharacterManager/Native/emote_moods.php");
+require_once dirname(__DIR__, 3) . '/lib/autoload.php';
+    require_once(dirname(__DIR__, 3)."/managers/CharacterManager/Native/emote_moods.php");
 
     $FUNC_LIST = &\Synth\Bootstrap::ref('FUNC_LIST');
     $responseTemplate = &\Synth\Bootstrap::ref('responseTemplate');
@@ -49,14 +49,14 @@ require_once __DIR__ . '/../lib/autoload.php';
                 }
             }
             // Extension filter (API 1.1 dialogue.response.schema): may add fields to the answer format, never change one.
-            require_once dirname(__DIR__).'/managers/ExtensionManager/ExtensionManager.php';
+            require_once dirname(__DIR__, 3).'/managers/ExtensionManager/ExtensionManager.php';
             $schemaFields = is_array(\Synth\Bootstrap::config("responseTemplate")) ? \Synth\Bootstrap::config("responseTemplate") : [];
             $schemaResult = \Synth\Managers\ExtensionManager\ExtensionManager::filterHook(\Synth\Managers\ExtensionManager\Hooks::DIALOGUE_RESPONSE_SCHEMA, ['fields' => $schemaFields]);
             foreach (array_diff_key($schemaResult['fields'], $schemaFields) as $schemaName => $schemaDescription) {
                 \Synth\Bootstrap::setAt('responseTemplate', $schemaName, $schemaDescription);
             }
             // NPC private thoughts (managers/PrivateThoughts): asks for internal_thought only when the setting is on.
-            require_once dirname(__DIR__).'/managers/PrivateThoughts/PrivateThoughts.php';
+            require_once dirname(__DIR__, 3).'/managers/PrivateThoughts/PrivateThoughts.php';
             try {
                 \Synth\Managers\PrivateThoughts\PrivateThoughts::addToReplyFormat();
             } catch (\Throwable $exception) {
@@ -68,7 +68,7 @@ require_once __DIR__ . '/../lib/autoload.php';
     if (!function_exists('synthEnsureRecursiveRequireHelper')) {
         function synthEnsureRecursiveRequireHelper() {
             if (!function_exists('requireFilesRecursively')) {
-                require_once(__DIR__.DIRECTORY_SEPARATOR."..".DIRECTORY_SEPARATOR."lib".DIRECTORY_SEPARATOR."data_functions.php");
+                require_once(dirname(__DIR__, 3).DIRECTORY_SEPARATOR."lib".DIRECTORY_SEPARATOR."data_functions.php");
             }
         }
     }
@@ -197,7 +197,7 @@ require_once __DIR__ . '/../lib/autoload.php';
     }
 
     if (!function_exists('buildFunctionExecutionContextFromResponse')) {
-        require_once(__DIR__ . DIRECTORY_SEPARATOR . "functions.php");
+        require_once(dirname(__DIR__, 2) . "/ActionsManager/Native/functions.php");
     }
 
     // specify the available actions which will be made available in the context
@@ -257,14 +257,14 @@ require_once __DIR__ . '/../lib/autoload.php';
                     $attackTargets=\Synth\Bootstrap::config("FUNCTION_PARM_INSPECT");
                     $attackEvent=\Synth\Bootstrap::requestEvent()['json'] ?? [];
                     if (($attackEvent['protocol_version'] ?? 1)===2) {
-                        require_once dirname(__DIR__).'/managers/ActionsManager/Native/synth_attack_actions.php';
+                        require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_attack_actions.php';
                         $attackContext=synth_protocol_current_context(\Synth\Bootstrap::db(),$attackEvent);
                         $attackActor=$attackContext ? synth_protocol_response_actor_identity(\Synth\Bootstrap::db(),$attackEvent,$attackContext) : null;
                         $attackTargets=$attackActor ? array_column(synth_attack_targets($attackContext,$attackActor),'display_name') : [];
                     }
                     \Synth\Bootstrap::set('PROMPT_ACTIONS_LIST', \Synth\Bootstrap::config('PROMPT_ACTIONS_LIST') . ("(available targets: ".implode(",",$attackTargets)."; choose one exact name, otherwise do not attack)"));
                 } else if ($fname == "GiveCapsTo") {
-                    require_once(__DIR__ . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "lib" . DIRECTORY_SEPARATOR . "data_functions.php");
+                    require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . "lib" . DIRECTORY_SEPARATOR . "data_functions.php");
                     $nativeCaps = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
                     $capsAmount = !$nativeCaps && function_exists('getCapsFromMetadata') ? getCapsFromMetadata() : '';
                     $capsText = $nativeCaps ? ' Use only your owned observed Fallout4.esm MISC 0x0000000F inventory count; unavailable is unknown, not zero.'

@@ -100,7 +100,7 @@ include(__DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . '..' . DIRE
  $FUNCTION_PARM_INSPECT = [\Synth\Bootstrap::config("PLAYER_NAME") ?? 'Player', 'monster'];
 
  \Synth\Managers\PromptManager\TurnPrompts::commandPromptsOnce();
- require_once($enginePath . "functions" . DIRECTORY_SEPARATOR . "functions.php");
+ require_once($enginePath . "managers/ActionsManager/Native/functions.php");
 
  // Execute with error capture
  $errors = [];

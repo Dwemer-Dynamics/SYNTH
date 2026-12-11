@@ -10,7 +10,7 @@ namespace Synth\Managers\ConfigManager;
  * per-request values legacy code keeps beside them. It is the store behind the \Synth\Bootstrap accessors and replaces
  * $GLOBALS there: the runtime session installs nothing in the global scope.
  *
- * Legacy files that still run at global scope (main_synth_pipeline.php, processor/)
+ * Legacy files that still run at global scope (api/v2/pipeline.php and the Native/ files)
  * create plain variables. While a global variable of a name exists it is the live value of that name: reads, writes
  * and references go to it, so a value written either way is read either way, exactly as when both were $GLOBALS.
  * Everything else lives only here.

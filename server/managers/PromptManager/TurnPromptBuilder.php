@@ -81,7 +81,7 @@ final class TurnPromptBuilder
         }
 
         // Ensure actions and nearby sections are added to PROMPT_HEAD before building system prompt
-        require_once($path."functions".DIRECTORY_SEPARATOR."json_response.php");
+        require_once($path."managers/MessageHandler/Native/json_response.php");
         require_once($path."managers/PromptManager/Native/prompt_composition.php");
 
         // JSON response validation and action schemas depend on the current request,

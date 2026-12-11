@@ -26,7 +26,7 @@ if (!function_exists('mb_scrub')) {
 // Cooldown for some actions
 $COOLDOWNMAP=[];
 
-$path = dirname((__FILE__)) . DIRECTORY_SEPARATOR;
+$path = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR;
 \Synth\Bootstrap::set('ENGINE_PATH', $path);
 
 require_once($path . "lib/runtime_bootstrap.php");
@@ -55,7 +55,7 @@ require_once($path . "drivers/llm/Native/llm_randomizer.php");
 require_once($path . "managers/ContextManager/Native/utils_game_timestamp.php");
 require_once($path . "lib/legacy_logger.php");
 require_once($path . "managers/SaveState/Native/save_rollback.php");
-require_once($path . "processor/captured_dialogue.php");
+require_once($path . "managers/ListenerManager/Native/captured_dialogue.php");
 
 // New profile system
 require_once($path . "managers/ServerStatus/Native/semaphore_manager.class.php");

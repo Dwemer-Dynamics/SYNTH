@@ -33,7 +33,7 @@ if (!\Synth\Bootstrap::has('CURRENT_CONNECTOR') || (!\Synth\Drivers\Llm\LlmWrapp
 
 
         // Function stuff
-        require($enginePath . "functions/functions_instruction.php");
+        require($enginePath . "managers/ActionsManager/Native/functions_instruction.php");
 
         if (!function_exists('synthActionCatalogIsActionEnabled') || synthActionCatalogIsActionEnabled("ReturnBackHome")) {
             \Synth\Bootstrap::append('ENABLED_FUNCTIONS', "ReturnBackHome");

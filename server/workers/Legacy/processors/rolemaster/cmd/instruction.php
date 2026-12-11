@@ -97,7 +97,7 @@ if (!\Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA') ) {
         }
 
         // Function stuff
-        require($enginePath . "functions/functions_instruction.php");
+        require($enginePath . "managers/ActionsManager/Native/functions_instruction.php");
 
         if (!function_exists('synthActionCatalogIsActionEnabled') || synthActionCatalogIsActionEnabled("ReturnBackHome")) {
             \Synth\Bootstrap::append('ENABLED_FUNCTIONS', "ReturnBackHome");

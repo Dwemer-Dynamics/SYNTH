@@ -3,7 +3,7 @@
 # and the notify-server (bin/notify-server.php), behind the heartbeat port the web side probes.
 #
 # Usage: synth-services.sh run|start|stop|restart|status
-#   run     the foreground supervisor (what service/start.sh and the web auto-start run); holds the heartbeat port
+#   run     the foreground supervisor (what the web auto-start runs); holds the heartbeat port
 #   start   launches "run" detached ($SYNTH_BACKGROUND_START_SCRIPT instead, when set) and waits for the port
 #   stop    sends TERM to the running supervisor, which stops its lanes and the notify-server
 #   status  heartbeat port, supervisor pid and notify-server check

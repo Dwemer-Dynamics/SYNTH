@@ -76,7 +76,7 @@ try {
         \Synth\Bootstrap::set('PLAYER_TTS_EXPECTED_CACHE_PATH', $cachePath);
     }
 
-    require($path . "processor" . DIRECTORY_SEPARATOR . "player_tts.php");
+    require($path . "managers/TtsStudio/Native/player_tts.php");
 } catch (Throwable $e) {
     if (class_exists("Logger")) {
         Logger::error("[Player TTS] worker failed: " . $e->getMessage());

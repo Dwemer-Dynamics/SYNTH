@@ -3,7 +3,7 @@
 namespace Synth\Api\V2;
 
 // Thin v2 dispatch for explicit native dialogue: conversation-intent typed turns and speech receipts.
-// main.php selects it from the single validated wire event before main_synth_pipeline.php is loaded; every
+// main.php selects it from the single validated wire event before api/v2/pipeline.php is loaded; every
 // other event, including unmarked typed text, keeps the legacy pipeline. synth_api_v2_dispatch() in dispatch.php
 // forwards here.
 use Synth\Bootstrap;

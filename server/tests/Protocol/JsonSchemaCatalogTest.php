@@ -472,7 +472,7 @@ final class JsonSchemaCatalogTest extends TestCase
                 $this->assertStringContainsString($kind==='level_up'?'Do not invent a perk':'Do not assume victory',$prompts[$type]['cue'][0]);
             }
         }
-        $pipeline=file_get_contents($root.'/main_synth_pipeline.php');
+        $pipeline=file_get_contents($root.'/api/v2/pipeline.php');
         $this->assertStringContainsString('synthApplyPlayerReactionPrompt($PROMPTS',$pipeline);
     }
 

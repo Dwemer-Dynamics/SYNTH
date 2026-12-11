@@ -4,7 +4,7 @@ namespace Synth\Api\V2;
 
 // The game's main.php entry, behind the permanent root shim. The body is decoded and validated once; a native route
 // (WireRouter::route) is dispatched here and the request ends. Every other event, the CLI and in-process tests return
-// to the shim, which runs the legacy runtime (main_synth_pipeline.php) at global scope; PipelineRouter then sends the
+// to the shim, which runs the legacy runtime (api/v2/pipeline.php) at global scope; PipelineRouter then sends the
 // event to its family.
 final class MainEntry
 {
