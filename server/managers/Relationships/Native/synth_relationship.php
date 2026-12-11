@@ -50,66 +50,12 @@ function synth_relationship_pair($db, array $event, string $subject): ?array
 // Both publication and every inherited input must be reachable from this exact actor's saved frontier.
 function synth_relationship_visible_cte($db, array $event, bool $admitCurrentResponse=false, ?int $readerIdentityId=null, ?array $sourceHistoryIds=null): string
 {
-    // Validate existing relationship edges and explicitly requested sources without scanning all dialogue.
-    // Keep the full history projection for callers that request raw sources.
-    $dependencySources='';
     if ($sourceHistoryIds!==null) {
         foreach ($sourceHistoryIds as $id) {
             if (!is_int($id) || $id<1) throw new InvalidArgumentException('Invalid relationship history source');
         }
-        $dependencySources=", relationship_graph_dependency_sources(history_event_id) AS MATERIALIZED (
-            SELECT source_history_event_id FROM public.core_relationship_revision_source
-            UNION SELECT history_event_id FROM public.core_relationship_evaluation_source
-            UNION SELECT unnest(ARRAY[".implode(',',$sourceHistoryIds)."]::bigint[])
-        ) ";
     }
-    return synth_protocol_history_cte($db,$event,'',$readerIdentityId).synth_relationship_graph_scope_cte()
-        .$dependencySources.synth_protocol_history_rows_cte(true)
-        .synth_protocol_history_rows_cte(true,false,true,true,limitRelationshipSources:$sourceHistoryIds!==null)
-        .synth_relationship_response_evidence_cte($db,$event,$admitCurrentResponse,true)
-        .", relationship_response_evidence AS (
-        SELECT * FROM relationship_graph_responses WHERE actor_identity_id IN (SELECT reader_identity_id FROM native_ancestry WHERE depth=1)
-    ), relationship_response_candidates AS (
-        SELECT * FROM relationship_graph_responses_candidates WHERE actor_identity_id IN (SELECT reader_identity_id FROM native_ancestry WHERE depth=1)
-    ), relationship_graph_sources AS MATERIALIZED (
-        SELECT DISTINCT history_event_id,reader_identity_id AS actor_identity_id FROM relationship_graph_source_history
-        WHERE type IN ('inputtext','inputtext_s','chat','backgroundchat','narration')
-            AND delivery_state IN ('received','emitted','spoken','presented')
-        UNION SELECT history_event_id,actor_identity_id FROM relationship_graph_responses
-    ), relationship_visible_sources AS MATERIALIZED (
-        SELECT history_event_id FROM relationship_graph_sources WHERE actor_identity_id IN (SELECT reader_identity_id FROM native_ancestry WHERE depth=1)
-    ), relationship_revision_history AS MATERIALIZED (
-        SELECT h.* FROM public.core_history_event h
-        JOIN public.core_relationship_revision revision ON revision.history_event_id=h.id
-        WHERE EXISTS (SELECT 1 FROM relationship_graph_scopes scope
-            WHERE scope.session_id=h.session_id AND scope.generation=h.generation
-                AND scope.playthrough_id=h.playthrough_id AND scope.reader_identity_id=revision.actor_identity_id
-                AND h.id<=scope.cutoff)
-    ), relationship_candidates AS MATERIALIZED (
-        SELECT r.*,h.playthrough_id FROM public.core_relationship_revision r
-        JOIN relationship_revision_history h ON h.id=r.history_event_id
-        JOIN relationship_graph_scopes scope ON scope.session_id=h.session_id AND scope.generation=h.generation
-            AND scope.playthrough_id=h.playthrough_id AND h.id<=scope.cutoff AND r.actor_identity_id=scope.reader_identity_id
-        JOIN public.core_runtime_context origin ON origin.session_id=h.session_id
-            AND origin.generation=h.generation AND origin.snapshot_sequence=h.context_sequence
-            AND origin.playthrough_id=h.playthrough_id AND origin.target_identity_id=r.actor_identity_id
-        WHERE h.event_payload->>'type'='relationship_state'
-            AND r.affinity IS NOT NULL AND r.relationship_type IS NOT NULL
-            AND r.interaction_result_history_event_id IS NULL
-            AND r.details=COALESCE(h.event_payload->'relationship_details','{}'::jsonb)
-            AND r.input_payload->'prior'=COALESCE(to_jsonb(r.prior_history_event_id),'null'::jsonb)
-            AND COALESCE(r.input_payload->'evaluation_result','null'::jsonb)=COALESCE(to_jsonb(r.result_history_event_id),'null'::jsonb)
-            AND jsonb_typeof(r.input_payload->'sources')='array'
-            AND EXISTS (SELECT 1 FROM public.core_relationship_revision_source d WHERE d.relationship_history_event_id=r.history_event_id)
-            AND (SELECT count(*) FROM public.core_relationship_revision_source d WHERE d.relationship_history_event_id=r.history_event_id)
-                =jsonb_array_length(CASE WHEN jsonb_typeof(r.input_payload->'sources')='array' THEN r.input_payload->'sources' ELSE '[]'::jsonb END)
-            AND NOT EXISTS (SELECT 1 FROM public.core_relationship_revision_source d
-                WHERE d.relationship_history_event_id=r.history_event_id AND (
-                    NOT (r.input_payload->'sources' @> jsonb_build_array(d.source_history_event_id)) OR NOT (
-                    EXISTS(SELECT 1 FROM relationship_graph_sources s WHERE s.history_event_id=d.source_history_event_id AND s.actor_identity_id=r.actor_identity_id)
-                    OR EXISTS(SELECT 1 FROM relationship_gift_fact_sources fact WHERE fact.history_event_id=d.source_history_event_id
-                        AND fact.actor_identity_id=r.actor_identity_id AND fact.result_history_event_id=r.result_history_event_id))))
-    ) ".synth_relationship_result_state_cte();
+    return \Synth\Core\DbManager\Dao\RelationshipHistorySql::visible($db,$event,synth_protocol_history_cte($db,$event,'',$readerIdentityId),$admitCurrentResponse,$sourceHistoryIds);
 }
 
 // Unknown native state is explicit; the legacy name-keyed profile is never a fallback for this reader.

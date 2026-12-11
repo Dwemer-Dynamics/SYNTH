@@ -224,121 +224,12 @@ function synth_relationship_complete_inline_response($db): void
 // Internal SQL expressions: current admission may see this owner's newly heard rows; saved readers never cross cutoff.
 function synth_relationship_delivery_sql(string $history, string $payload, string $cutoff, string $reader, string $current='FALSE'): string
 {
-    $proof=synth_protocol_receipt_speech_join('heard','heard_scene','heard_event','heard_proof');
-    return "(NOT ($payload ? 'delivery_lines') OR CASE WHEN jsonb_typeof($payload->'delivery_lines')='array' THEN
-        jsonb_array_length($payload->'delivery_lines') BETWEEN 1 AND 256 AND NOT EXISTS (
-            SELECT 1 FROM jsonb_array_elements($payload->'delivery_lines') dependency(value)
-            WHERE jsonb_typeof(dependency.value)<>'string' OR NOT EXISTS (
-                SELECT 1 FROM public.core_history_event heard
-                JOIN public.core_runtime_context heard_scene ON heard_scene.session_id=heard.session_id
-                    AND heard_scene.generation=heard.generation
-                    AND heard_scene.snapshot_sequence=COALESCE(heard.scene_context_sequence,heard.context_sequence)
-                    AND heard_scene.playthrough_id=heard.playthrough_id
-                CROSS JOIN LATERAL jsonb_to_record(heard.event_payload) heard_event(type text,data text,utterance_id text,delivery_state text)
-                $proof
-                WHERE heard.session_id=$history.session_id AND heard.request_id=$history.request_id
-                    AND heard.generation=$history.generation AND heard.context_sequence=$history.context_sequence
-                    AND heard.playthrough_id=$history.playthrough_id AND (heard.id<=$cutoff OR $current)
-                    AND heard_proof.proof->>'line_id'=dependency.value#>>'{}'
-                    AND ($reader=heard_scene.player_identity_id OR $reader=heard_scene.target_identity_id
-                        OR heard_scene.audience_identity_ids @> jsonb_build_array($reader))
-                    AND (NOT (heard.event_payload ? 'synth_dialogue_hearer_ids')
-                        OR (jsonb_typeof(heard.event_payload->'synth_dialogue_hearer_ids')='array'
-                            AND heard.event_payload->'synth_dialogue_hearer_ids' @> jsonb_build_array($reader)))
-            )
-        ) ELSE FALSE END)";
+    return \Synth\Core\DbManager\Dao\RelationshipHistorySql::delivery($history,$payload,$cutoff,$reader,$current);
 }
 
 function synth_relationship_response_evidence_cte($db, array $event, bool $admitCurrentResponse=false, bool $relationshipGraph=false): string
 {
-    $scopes=$relationshipGraph ? 'relationship_graph_scopes' : 'native_history_scopes';
-    $evidence=$relationshipGraph ? 'relationship_graph_responses' : 'relationship_response_evidence';
-    $candidates=$evidence.'_candidates';
-    $current=$admitCurrentResponse ? '(h.session_id='.$db->escapeLiteral($event['session_id'])
-        .' AND h.generation='.intval($event['generation']).' AND h.request_id='.$db->escapeLiteral($event['request_id'])
-        .' AND h.context_sequence='.intval($event['context_sequence']).')' : 'FALSE';
-    // Resolve retained response history once before expanding saved reader scopes.
-    return ", {$evidence}_history AS MATERIALIZED (
-        SELECT h.* FROM public.core_history_event h
-        JOIN public.core_relationship_response_input input ON input.history_event_id=h.id
-        WHERE EXISTS (SELECT 1 FROM $scopes scope
-            WHERE scope.session_id=h.session_id AND scope.generation=h.generation
-                AND scope.playthrough_id=h.playthrough_id AND scope.reader_identity_id=input.actor_identity_id
-                AND (h.id<=scope.cutoff OR $current))
-    ), $candidates AS MATERIALIZED (
-        SELECT i.*,h.generation,h.context_sequence,h.playthrough_id,
-            encode(sha256(convert_to(i.response_payload::text,'UTF8')),'hex') AS candidate_sha256,
-            ".synth_relationship_delivery_sql('h','i.response_payload','scope.cutoff','i.actor_identity_id',$current)." AS delivery_eligible
-        FROM public.core_relationship_response_input i
-        JOIN {$evidence}_history h ON h.id=i.history_event_id AND h.session_id=i.session_id AND h.request_id=i.request_id
-        JOIN $scopes scope ON scope.session_id=h.session_id AND scope.generation=h.generation
-            AND scope.playthrough_id=h.playthrough_id AND scope.reader_identity_id=i.actor_identity_id
-            AND (h.id<=scope.cutoff OR $current)
-        JOIN public.core_runtime_context c ON c.session_id=h.session_id AND c.generation=h.generation
-            AND c.snapshot_sequence=h.context_sequence AND c.playthrough_id=h.playthrough_id
-        JOIN public.core_request_execution e ON e.session_id=h.session_id AND e.request_id=h.request_id AND e.generation=h.generation
-            AND ((e.state='complete' AND (encode(sha256(e.response_body),'hex')=i.response_sha256
-                OR (e.event_type IN ('input_text','input_audio') AND e.completed_at IS NOT NULL AND e.response_body IS NULL
-                    AND e.error_code IN ('turn_cancelled','request_cancelled') AND h.id<=scope.cutoff)))
-                OR (e.event_type='action_result' AND e.state='cancelled' AND e.completed_at IS NOT NULL AND e.response_body IS NULL
-                    AND e.error_code IN ('turn_cancelled','request_cancelled') AND h.id<=scope.cutoff
-                    AND EXISTS(SELECT 1 FROM public.core_relationship_evaluation gift
-                        JOIN public.core_relationship_result result ON result.evaluation_id=gift.id
-                        JOIN public.core_worker_job job ON job.id=result.job_id AND job.relationship_evaluation_id=gift.id
-                            AND job.job_type='relationship' AND job.state='ready' AND job.session_id=e.session_id
-                            AND job.request_id=e.request_id AND job.generation=e.generation AND job.turn_id=e.turn_id
-                            AND job.payload->>'schema'='synth.relationship.gift-job.v1'
-                        JOIN public.core_history_event saved ON saved.id=result.history_event_id
-                            AND saved.session_id=h.session_id AND saved.generation=h.generation AND saved.request_id=h.request_id
-                            AND saved.context_sequence=h.context_sequence AND saved.playthrough_id=h.playthrough_id
-                        WHERE gift.response_history_event_id=h.id AND gift.actor_identity_id=i.actor_identity_id
-                            AND gift.session_id=h.session_id AND gift.request_id=h.request_id AND gift.generation=h.generation
-                            AND gift.context_sequence=h.context_sequence
-                            AND (gift.input_payload->'response'=i.response_payload OR (
-                                gift.input_payload->'gift_only'='true'::jsonb
-                                AND gift.input_payload->>'response_candidate_sha256'=encode(sha256(convert_to(i.response_payload::text,'UTF8')),'hex')
-                                AND gift.input_payload->'response'=(i.response_payload-'delivery_lines')||jsonb_build_object('entries','[]'::jsonb)
-                                AND gift.input_payload#>'{received_gift,fact}'=i.response_payload->'verified_gift'))
-                            AND gift.input_payload->'owner'=i.response_payload->'request'
-                            AND gift.input_payload#>>'{received_gift,fact,action_id}'=i.response_payload->>'verified_gift_action_id'
-                            AND gift.input_payload#>>'{received_gift,fact,schema}' IN ('synth.player-gift.v1','synth.player-gift-batch.v1')
-                            AND saved.event_payload->>'type'='relationship_result' AND saved.event_payload->>'delivery_state'='derived'
-                            AND saved.event_payload->>'evaluation_sha256'=gift.input_sha256
-                            AND gift.input_sha256=encode(sha256(convert_to(gift.input_payload::text,'UTF8')),'hex')
-                            AND saved.event_payload->>'result_sha256'=encode(sha256(convert_to(result.result_payload::text,'UTF8')),'hex')
-                            AND saved.id>h.id AND saved.id<=scope.cutoff)))
-        JOIN public.core_protocol_event p ON p.session_id=e.session_id AND p.request_id=e.request_id
-            AND p.generation=e.generation AND p.turn_id=e.turn_id AND p.event_type=e.event_type AND p.event_sha256=e.request_sha256
-        WHERE h.event_payload->>'type'='relationship_response' AND h.event_payload->>'delivery_state'='derived'
-            AND ".synth_relationship_responder_sql('p.canonical_event','i.actor_identity_id',synth_relationship_responder_context_sql('p.canonical_event'))."
-            AND i.response_sha256=h.event_payload->>'response_sha256'
-            AND encode(sha256(convert_to(i.response_payload::text,'UTF8')),'hex')=h.event_payload->>'response_payload_sha256'
-            AND i.response_payload->>'schema' IN ('synth.relationship.response.v2','synth.relationship.response.v3')
-            AND i.response_payload->'request'=p.canonical_event AND i.response_payload->>'request_sha256'=p.event_sha256
-            AND p.canonical_event->>'session_id'=h.session_id AND p.canonical_event->>'request_id'=h.request_id
-            AND p.canonical_event->>'generation'=h.generation::text AND p.canonical_event->>'turn_id'=e.turn_id
-            AND p.canonical_event->>'type'=e.event_type
-            AND p.canonical_event->>'context_sequence'=h.context_sequence::text
-            AND p.canonical_event->>'runtime_variant'=".$db->escapeLiteral($event['runtime_variant'])."
-            AND jsonb_typeof(i.response_payload->'input_events')='array'
-            AND CASE WHEN jsonb_typeof(i.response_payload->'input_events')='array' THEN
-                jsonb_array_length(i.response_payload->'input_events')=CASE WHEN e.event_type IN ('input_text','input_audio') THEN 1 ELSE 0 END
-                AND jsonb_array_length(i.response_payload->'input_events')=(SELECT count(*) FROM public.core_relationship_response_source d
-                    WHERE d.response_history_event_id=i.history_event_id)
-                AND NOT EXISTS (
-                    SELECT 1 FROM jsonb_array_elements(i.response_payload->'input_events') item
-                    WHERE NOT EXISTS (
-                        SELECT 1 FROM public.core_relationship_response_source d JOIN public.core_history_event raw ON raw.id=d.source_history_event_id
-                        WHERE d.response_history_event_id=i.history_event_id AND to_jsonb(raw.id)=item->'id' AND raw.id<h.id
-                            AND raw.session_id=h.session_id AND raw.generation=h.generation AND raw.request_id=h.request_id
-                            AND raw.context_sequence=h.context_sequence AND raw.playthrough_id=h.playthrough_id
-                            AND raw.event_payload=item->'event' AND raw.event_payload->>'type' IN ('inputtext','inputtext_s')
-                            AND (raw.event_payload->>'delivery_state' IS NULL OR raw.event_payload->>'delivery_state'='received')
-                    )
-                ) ELSE FALSE END
-    ), $evidence AS MATERIALIZED (
-        SELECT * FROM $candidates WHERE delivery_eligible
-    ) ";
+    return \Synth\Core\DbManager\Dao\RelationshipHistorySql::responseEvidence($db,$event,$admitCurrentResponse,$relationshipGraph);
 }
 
 // A verified transfer can be appraised without its thank-you speech. Never backfill this frozen projection later.
