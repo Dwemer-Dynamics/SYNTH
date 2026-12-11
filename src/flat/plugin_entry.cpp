@@ -39,6 +39,7 @@
 #include "adapters/commonlib_speech_facing.hpp"
 #include "adapters/flat_menu_pause.hpp"
 #include "adapters/flat_capture_presentation.hpp"
+#include "adapters/flat_readable_notes.hpp"
 #include "adapters/native_fault_recorder.hpp"
 #include "fallout/flat/FlatLookAt.h"
 #include "fallout/flat/FlatPerceptionScan.h"
