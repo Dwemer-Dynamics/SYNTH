@@ -131,6 +131,17 @@ class QuestDao
     {
         return $this->rows('SELECT name, id_quest, briefing, data FROM core_quest WHERE lower(id_quest) = lower(:quest) OR lower(name) = lower(:quest)', ['quest' => $quest]);
     }
+
+    /**
+     * The displayed quests of one playthrough's journal projection, oldest first, at most $limit: id_quest, mod, name,
+     * stage and the displayed objectives (a JSON list).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function activeForPlaythrough(string $playthroughId, int $limit): array
+    {
+        return $this->rows("SELECT id_quest, mod, name, stage, briefing2 AS objectives FROM core_quest WHERE sess = :sess AND status = 'active' ORDER BY rowid LIMIT " . max(1, $limit), ['sess' => $playthroughId]);
+    }
     /**
      * Reads as the legacy fetchAll did: a failed statement reads as no rows.
      *

@@ -111,7 +111,7 @@ are added only where a package needs a server endpoint (for the web UI or a new 
 | `bgl/*` (18) | — | P28–P32 |
 | `editing/*` (26: action policy and offers, cost breakdown, database backups, event and memory edits, gallery, interact compositions, locations, narrators, NPC history, schedules and tasks, Oghma audit and updates, playthrough copies, private thought, quest authoring, reply review, server logs and assist, timelines, vision looks) | `editing/index.php` (config entity) | P09 and the owning feature package |
 | `interact/*` (5) | — | P19 |
-| `quests/*` (5: active, ai-stop, progress, vanilla-decide, watch) | — | P22 |
+| `quests/*` (5: active, ai-stop, progress, vanilla-decide, watch) | `quests/active`. No progress, watch or vanilla-decide route: the client already sends quest events and journals on the v2 context, and the shadow decision runs on the server after a reply (P22). ai-stop needs authoring | P22, P23 |
 | `dialogue/` action-receipt, combat-bark, director, director-note, director-scene, director-scene-line, npc-greeting | request, spoken, cancel, observe | P06, P14, P18 |
 | `diary/*`, `context/history-delete`, `context/pickup-policy` | — | P10, P48, P15 |
 | `locations/place`, `locations/sync-status` | `locations/save`; `locations/catalog` (the Locations page's reads, P41) | P03 |
@@ -166,7 +166,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | NpcTaskManager, ScheduleManager | Social visit tasks in `ActionsManager/Native/synth_social_tasks.php`. | not started (P17) |
 | PrivateThoughts | — | not started (P11) |
 | Diary | Diary code inside `MemoryManager/Native`; no WaitDiary. | partial (P10) |
-| QuestEngine, QuestAuthoring | `QuestManager` (access, knowledge, reactions). | partial (P22); authoring not started (P23) |
+| QuestEngine, QuestAuthoring | `QuestManager` (access, knowledge, reactions, quest memory `QuestMilestones`, `QuestShadowDecision`). | partial (P22: no Dynamic Oghma watch rules, P25; no AI progression, P23); authoring not started (P23) |
 | VisionManager | `VisualContext`: PipVision capture, looks (`VisionLooks`, `core_vision_look`), gallery actions. No background vision | partial (P26) |
 | ReplyReview | Response viewer and replay CLI. | partial (P37) |
 | DatabaseBackups, PlaythroughCopies | Automatic backup in `ServerStatus/Native`; playthrough snapshots in `SaveState`. | partial (P44) |
@@ -369,7 +369,7 @@ repository's `docs/design/FEATURE-PARITY-MATRIX.md`.
 | Oghma, Dynamic Oghma, rumors | `WorldKnowledgeManager` and quest-aware knowledge; no NPC articles or gameplay layer | partial | P25 |
 | LocationManager | `LocationCatalog` classes; no stored catalog, prompt use or editor | partial | P03, P41 |
 | Books | Readables: reading events (terminals, magazines, holotape titles, mod books), `core_readable` and companion reading aloud by passage (terminals and mod books; not magazines or holotapes); no reading comments, receipt-driven continuation or inventory check | partial | P27 |
-| Quest engine | Quest access, knowledge and reactions; no watch, decide or AI progression | partial | P22 |
+| Quest engine | Quest access, knowledge and reactions; quest memory (`core_quest_milestone`) shown to the narrator only; journal-based shadow decide (logged, never applied, off by default); server-chosen quest comment speakers. Watch rules wait for Dynamic Oghma (P25), AI progression for AI-authored quests (P23) | partial | P22 |
 | Quest authoring | — | missing | P23 |
 | Background Life (roster, tracking, inner life, letters, drive, economy, map) | — | missing | P28–P32 |
 | NPC tasks and schedules | Social visit tasks and MoveTo only | missing | P17 |

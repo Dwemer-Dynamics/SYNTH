@@ -32,6 +32,7 @@ final class EventCommentCatalog
 
     public const COMBAT_END = 'combat_end';
     public const LEVEL_UP = 'level_up';
+    public const QUEST_UPDATED = 'quest_updated';
 
     /** The events, most important first. rank orders events held at the same time (lower wins); cooldown is seconds per playthrough. */
     public const EVENTS = [
@@ -72,6 +73,11 @@ final class EventCommentCatalog
             'label' => 'Someone in the party uses a workbench, chair or other furniture', 'rank' => 9, 'cooldown' => 900,
             'audience' => self::AUDIENCE_PARTY,
             'fact' => '{actor} has just started using the {object}.',
+        ],
+        // Said through a quest_updated trigger; the line itself is bound by the quest reaction (QuestManager).
+        self::QUEST_UPDATED => [
+            'label' => 'A quest the Sole Survivor told you about moves on', 'rank' => 10, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
+            'fact' => '{player} has made progress on a quest you were told about.',
         ],
     ];
 

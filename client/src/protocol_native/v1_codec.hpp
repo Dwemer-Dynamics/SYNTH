@@ -2089,7 +2089,7 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
         const auto same = [](const Identity& left, const Identity& right) {
             return left.form_id == right.form_id && left.origin_plugin == right.origin_plugin && left.playthrough_id == right.playthrough_id;
         };
-        if ((kind != "player_reaction" && kind != "world_reaction") || candidates.size() > 8 ||
+        if ((kind != "player_reaction" && kind != "world_reaction" && kind != "quest_updated") || candidates.size() > 8 ||
             std::ranges::find(context.capabilities, "dialogue.event_comments") == context.capabilities.end() ||
             std::ranges::none_of(candidates, [&](const Identity& candidate) { return same(candidate, actor); }))
             throw std::invalid_argument{"event comment candidates must include the actor"};
