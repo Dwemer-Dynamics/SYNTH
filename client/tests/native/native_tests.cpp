@@ -3,8 +3,8 @@
 #include "core/priority_event_queue.hpp"
 #include "core/runtime_identity.hpp"
 #include "core/snapshot.hpp"
-#include "runtime/fake_fallout_runtime.hpp"
-#include "runtime/game_thread_dispatcher.hpp"
+#include "fallout/fake_fallout_runtime.hpp"
+#include "fallout/game_thread_dispatcher.hpp"
 #include "voice/voice_sample_resolver.hpp"
 
 #include <chrono>

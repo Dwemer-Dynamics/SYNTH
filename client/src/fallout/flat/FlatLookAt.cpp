@@ -2,7 +2,7 @@
 
 #include "fallout/flat/FlatLookAt.h"
 
-#include "adapters/commonlib_actions.hpp"
+#include "fallout/commonlib_actions.hpp"
 
 #include <bit>
 

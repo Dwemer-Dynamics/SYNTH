@@ -1,6 +1,6 @@
-#include "input/dialogue_input.hpp"
+#include "fallout/dialogue_input.hpp"
 #include "ui/menu_framework_ui.hpp"
-#include "input/press_gesture.hpp"
+#include "fallout/press_gesture.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/papyrus_requests.hpp"
 #include "client/social_task_input.hpp"

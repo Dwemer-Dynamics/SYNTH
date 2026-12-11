@@ -13,7 +13,7 @@
 #include "core/conversation_trace.hpp"
 #include "media_fetch/media_fetch.hpp"
 #include "presentation/dialogue_presentation.hpp"
-#include "runtime/fallout_runtime.hpp"
+#include "fallout/fallout_runtime.hpp"
 #include "core/task_lanes.hpp"
 
 #include <algorithm>

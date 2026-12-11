@@ -9,7 +9,7 @@ half is `server/managers/ActionsManager`. Not yet exercised in the game: see
 
 Code: `src/actions/player_confirm.hpp` (binding, staleness, the one-box mailbox and the run sequence),
 `src/ui/confirm_prompt.hpp` (the Menu Framework window), the confirm branch of `src/client/action_execution.hpp`, and
-the four native actions in `src/adapters/commonlib_actions.hpp`. Tests: `tests/actions/confirm_cases.hpp` (run by the
+the four native actions in `src/fallout/commonlib_actions.hpp`. Tests: `tests/actions/confirm_cases.hpp` (run by the
 actions suite) and the R01 wire golden gate.
 
 ## Advertising and negotiation

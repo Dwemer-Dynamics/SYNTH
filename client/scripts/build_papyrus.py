@@ -28,7 +28,7 @@ def build(compiler: Path, imports: Path, output: Path) -> None:
     imports = imports.resolve(strict=True)
     source = (ROOT / 'papyrus/Source/SYNTHNative.psc').read_bytes()
     flags = (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes()
-    verify(source.decode('utf-8'), (ROOT / 'src/adapters/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
+    verify(source.decode('utf-8'), (ROOT / 'src/fallout/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
     dependencies = {}
     for path in sorted(imports.iterdir()):
         if not path.is_file() or path.is_symlink() or path.suffix.lower() != '.pex':

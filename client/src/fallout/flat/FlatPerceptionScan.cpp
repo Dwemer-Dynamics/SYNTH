@@ -2,7 +2,7 @@
 
 #include "fallout/flat/FlatPerceptionScan.h"
 
-#include "adapters/commonlib_capture.hpp"
+#include "fallout/commonlib_capture.hpp"
 
 #include <array>
 #include <exception>

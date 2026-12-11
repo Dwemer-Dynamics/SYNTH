@@ -1,9 +1,9 @@
-#include "adapters/adapter_descriptor.hpp"
-#include "adapters/adapter_lifecycle.hpp"
-#include "adapters/flat_fallout_runtime.hpp"
-#include "adapters/vr_fallout_runtime.hpp"
+#include "fallout/adapter_descriptor.hpp"
+#include "fallout/adapter_lifecycle.hpp"
+#include "fallout/flat/flat_fallout_runtime.hpp"
+#include "fallout/vr/vr_fallout_runtime.hpp"
 #include "core/actor_discovery_scan.hpp"
-#include "runtime/fake_fallout_runtime.hpp"
+#include "fallout/fake_fallout_runtime.hpp"
 
 #include <chrono>
 #include <exception>

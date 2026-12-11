@@ -1,7 +1,7 @@
 #pragma once
 // Follow, Stop Following and Take a Seat: reply-line binding, owned-package receipts and seat cooldown.
 #include "client/order_action.hpp"
-#include "runtime/seat_order.hpp"
+#include "fallout/seat_order.hpp"
 #include <stdexcept>
 
 namespace synth::tests {

@@ -11,8 +11,8 @@
 #include "client/wait_action.hpp"
 #include "core/config.hpp"
 #include "core/snapshot.hpp"
-#include "runtime/action_completion.hpp"
-#include "runtime/game_thread_dispatcher.hpp"
+#include "fallout/action_completion.hpp"
+#include "fallout/game_thread_dispatcher.hpp"
 #include "core/task_lanes.hpp"
 #include "trade/confirmed_trade.hpp"
 

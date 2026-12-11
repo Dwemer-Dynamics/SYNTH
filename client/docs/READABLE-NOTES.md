@@ -20,7 +20,7 @@ is closed. So the event cannot tell an open from a pickup and is not used.
 
 ## Binding (flat 1.11.240 only)
 
-`src/adapters/flat_readable_notes.hpp` rewrites the only two direct callers of the
+`src/fallout/flat/flat_readable_notes.hpp` rewrites the only two direct callers of the
 BookMenu open-population function (ID 2248510) that the audit found:
 
 - world activation: call at RVA 0x4657F0 inside ID 2198604

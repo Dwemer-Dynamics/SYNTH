@@ -42,5 +42,5 @@ def verify(source: str, native: str) -> int:
 
 if __name__ == "__main__":
     count = verify((ROOT / "papyrus/Source/SYNTHNative.psc").read_text(encoding="utf-8"),
-                   (ROOT / "src/adapters/commonlib_papyrus_api.hpp").read_text(encoding="utf-8"))
+                   (ROOT / "src/fallout/commonlib_papyrus_api.hpp").read_text(encoding="utf-8"))
     print(f"Papyrus source/native contract passed: {count} declarations; source audit only, PEX build is separate")

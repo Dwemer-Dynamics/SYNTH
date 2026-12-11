@@ -17,7 +17,7 @@ terminal entries, shared notes and mod books are read aloud by the addressed NPC
 commented on, and a holotape (it already speaks) is a history mention with no stored text. The wire `kind`
 values below are unchanged.
 
-Source: `src/adapters/flat_reading_events.hpp`, `src/core/reading_event.hpp`,
+Source: `src/fallout/flat/flat_reading_events.hpp`, `src/core/reading_event.hpp`,
 `src/client/reading_event_delivery.hpp`; schema `protocol/v2/schemas/reading-event.schema.json`
 (its own names; it shares no schema, fixture or status flag with the readable-notes work).
 
