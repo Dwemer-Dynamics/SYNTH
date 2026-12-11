@@ -110,7 +110,7 @@ the looks (SynthServer P26). Nothing is checked in game. See ALPHA-ACCEPTANCE.md
 
 ## NPC biography and SPECIAL candidate
 
-Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../protocol/v2/README.md).
+Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../../protocol/v2/README.md).
 
 ## Readable paper notes (flat only)
 
@@ -450,7 +450,7 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 | Client source | `RANGROO/SYNTH` `codex/chim-conversation-targeting` at `f34da88` (includes `c32f624` and four later targeting/restraint fixes) |
 | Paired server | `RANGROO/Synthserver` `codex/chim-queue-parity` at `bcb0c06` |
 | Plugin version | `0.1.0` (`xmake.lua`, `vcpkg.json`, `src/adapters/adapter_descriptor.hpp`). This cleanup does not change it. |
-| Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. `protocol/` is mirrored byte-for-byte with Synthserver. |
+| Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. Client and server share the repository root `protocol/`. |
 | Default endpoint | `http://127.0.0.1:8087/Synthserver/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
 
 The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.
@@ -594,8 +594,7 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
   `d171ec7`. The revised workflows have not run on hosted CI yet.
 - Locally, the static-md VR build, all 17 native tests and the real package audit pass, and
   packaging passed with the pinned compiler and the user's own game imports.
-- `scripts/verify_protocol.py --peer ../Synthserver/protocol` checks the mirror against a sibling
-  server checkout.
+- `scripts/verify_protocol.py` checks the shared root `protocol/` tree; `--peer` is ignored.
 - Synthserver's `unittests/tests/AutoGreetingRuntimeTest.php` reads this repository through
   `SYNTH_CLIENT_ROOT` (default `../SYNTH`). If this repository is missing, the test is skipped.
 

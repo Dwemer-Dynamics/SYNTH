@@ -109,7 +109,7 @@ These checks run without Fallout or game files:
 ```bash
 cmake -S . -B out/ci-core -DSYNTH_BUILD_CORE_TESTS=ON -DSYNTH_BUILD_VR=OFF
 cmake --build out/ci-core && ctest --test-dir out/ci-core --output-on-failure
-python3 scripts/verify_protocol.py            # add --peer ../Synthserver/protocol for the mirror check
+python3 scripts/verify_protocol.py            # checks the shared ../protocol tree
 python3 tests/build/test_build_gates.py
 ```
 

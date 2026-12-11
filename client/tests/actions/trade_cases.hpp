@@ -406,7 +406,7 @@ inline int trade_contract_checks() {
 
     // The mirrored fixtures decode into exactly what the preparation expects.
     {
-        std::ifstream in{"protocol/v2/fixtures/valid/response-barter.ndjson"};
+        std::ifstream in{"../protocol/v2/fixtures/valid/response-barter.ndjson"};
         std::string line, offer_line;
         while (std::getline(in, line)) if (line.find("\"type\":\"action\"") != std::string::npos) offer_line = line;
         check(!offer_line.empty(), "the offer fixture is missing");
@@ -414,7 +414,7 @@ inline int trade_contract_checks() {
         const auto* action = std::get_if<protocol_native::Action>(&decoded.payload);
         check(action && action->name == "barter" && action->capability == "action.barter" && action->target && action->target->form_id == "0x00000014", "fixture offer did not decode");
         check(action->arguments.find("price") && action->arguments.find("item_form_id"), "fixture offer lost its arguments");
-        std::ifstream ack{"protocol/v2/fixtures/valid/response-init-trade.ndjson"};
+        std::ifstream ack{"../protocol/v2/fixtures/valid/response-init-trade.ndjson"};
         bool acknowledged{};
         while (std::getline(ack, line)) {
             const auto status = protocol_native::decode_line(line);

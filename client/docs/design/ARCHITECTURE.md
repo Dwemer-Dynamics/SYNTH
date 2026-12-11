@@ -109,9 +109,8 @@ These differ from CHIM_4 on purpose and stay through the rework:
 - **`IFalloutRuntime`**, so features never include `RE::` directly and two lanes share one feature tree.
 - **The `SYNT` co-save** (`0x53594E54`), byte for byte: the same unique ID, record types, record versions
   and record layout. Old saves must load.
-- **The v2 wire bytes.** `protocol/` is mirrored byte for byte with Synthserver's `protocol/`, and every
-  move is checked by `scripts/verify_protocol.py` (with `--peer` when `protocol/` changes) and the R01
-  golden-byte tests of every C++ v2 encoder.
+- **The v2 wire bytes.** The repository root `protocol/` is the one contract for client and server, and every
+  move is checked by `scripts/verify_protocol.py` and the R01 golden-byte tests of every C++ v2 encoder.
 - **The SYNTH JSON library** (today `src/json/json.hpp`), moved unchanged into `src/protocol/`.
 - **The DLL names** `SYNTH.dll` and `SYNTHVR.dll`.
 - **The F4SE Menu Framework header is fetched at build time** at the revision pinned in
@@ -222,5 +221,5 @@ budgets and the in-headset acceptance matrix.
 Tests mirror the source layout (`tests/features/<name>/` for a feature).
 
 Gates for every R package: `ctest`, `scripts/build-flat.ps1`, `scripts/build-vr.ps1`,
-`scripts/verify_protocol.py` (with `--peer` when `protocol/` changes) and the R01 golden-byte tests.
+`scripts/verify_protocol.py` and the R01 golden-byte tests.
 R23, R25 and R26 also need in-game evidence on flat Fallout 4 and on VR before merge.

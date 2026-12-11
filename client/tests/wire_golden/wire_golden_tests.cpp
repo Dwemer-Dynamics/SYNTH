@@ -29,6 +29,7 @@ namespace core = synth::core;
 namespace rt = synth::runtime;
 
 fs::path root;
+fs::path repo_root;  // holds the shared protocol/ tree, one level above root (client/)
 bool update_golden = false;
 int failures = 0, byte_exact = 0, golden_matched = 0, golden_written = 0, decoded_matched = 0;
 std::map<std::string, int> covered;  // message type -> fixtures checked
@@ -904,7 +905,7 @@ const std::map<std::string, std::string>& documented_deltas() {
 }
 
 void check_client_fixture(const std::string& rel) {
-    const auto bytes = read_file(root / "protocol/v2/fixtures" / rel);
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures" / rel);
     const auto fixture = json::parse(bytes);
     std::string type;
     if (const auto* t = fixture.find("type")) type = t->as_string();
@@ -941,7 +942,7 @@ void check_client_fixture(const std::string& rel) {
 // RPC frames the client writes: hello and response (ok/error). Response results come from the read handlers; the
 // frame bytes around them are the codec's.
 void check_rpc_frame(const std::string& rel) {
-    const auto bytes = read_file(root / "protocol/v2/fixtures/notify" / rel);
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
     const auto fixture = json::parse(bytes);
     const auto type = str(fixture, "type");
     std::string encoded;
@@ -1111,7 +1112,7 @@ void pin_decoded(const std::string& rel, const json::Value& description, bool ex
 }
 
 void check_response(const std::string& rel, bool valid) {
-    const auto bytes = read_file(root / "protocol/v2/fixtures" / rel);
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures" / rel);
     json::Value::Array entries;
     std::istringstream lines{bytes};
     for (std::string line; std::getline(lines, line);) {
@@ -1122,7 +1123,7 @@ void check_response(const std::string& rel, bool valid) {
 }
 
 void check_notify_inbound(const std::string& rel, bool valid) {
-    const auto bytes = read_file(root / "protocol/v2/fixtures/notify" / rel);
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
     std::string kind;
     json::Value entry;
     try {
@@ -1181,7 +1182,7 @@ void check_orphans() {
             if (!entry.is_regular_file()) continue;
             auto rel = fs::relative(entry.path(), dir).generic_string();
             if (rel.ends_with(".decoded.json")) rel.resize(rel.size() - std::string_view{".decoded.json"}.size());
-            if (!fs::exists(root / rel)) {
+            if (!fs::exists(repo_root / rel)) {
                 if (update_golden) fs::remove(entry.path());
                 else fail(std::string{sub} + "/" + fs::relative(entry.path(), dir).generic_string() + " has no fixture");
             }
@@ -1193,9 +1194,10 @@ void check_orphans() {
 
 int main(int argc, char** argv) {
     root = argc > 1 ? fs::path{argv[1]} : fs::current_path();
+    repo_root = root / "..";
     const char* update = std::getenv("SYNTH_UPDATE_GOLDEN");
     update_golden = update && std::string_view{update} == "1";
-    const auto v2 = root / "protocol/v2/fixtures";
+    const auto v2 = repo_root / "protocol/v2/fixtures";
     try {
         int client_fixtures = 0;
         for (const auto& name : list(v2 / "valid", ".json")) { check_client_fixture("valid/" + name); ++client_fixtures; }

@@ -34,7 +34,7 @@ These instructions apply to the entire repository.
 ## Protocol and quality
 
 - `docs/PROTOCOL.md` is the human-readable contract. Implement schemas and golden fixtures in a
-  versioned `protocol/` tree, mirrored byte-for-byte in the SYNTH client repository.
+  versioned `protocol/` tree at the repository root, shared with the client (`../protocol/`).
 - Breaking contract changes require a new protocol version and coordinated support on both sides.
 - Add a focused PHPUnit test only where a migrated feature or trust boundary has no other reliable check,
   following the testing budget below.

@@ -15,8 +15,8 @@ is never in-game evidence.
 - [REQUEST-BOUNDARY.md](REQUEST-BOUNDARY.md): what the web can reach (deny by default), and why each path is allowed.
 - [MCP-ADAPTER.md](MCP-ADAPTER.md): let a local AI agent read and edit SYNTH data over MCP (`/api/v1/mcp`, off by default, `bin/mcp-access.php`).
 - [LLM-REQUEST-LOG.md](LLM-REQUEST-LOG.md): the replayable log of LLM requests (`core_llm_request_log`), its redaction, retention and `bin/llm-request-log.php`.
-- [PROTOCOL.md](PROTOCOL.md) and [protocol/README.md](../protocol/README.md): the wire contract
-  mirrored with the SYNTH client.
+- [PROTOCOL.md](PROTOCOL.md) and [protocol/README.md](../../protocol/README.md): the wire contract
+  shared with the SYNTH client.
 - [NPC-BIOGRAPHY-REPAIR.md](NPC-BIOGRAPHY-REPAIR.md): authored layout, guarded existing-profile repair and runtime SPECIAL ownership.
 
 ## Components

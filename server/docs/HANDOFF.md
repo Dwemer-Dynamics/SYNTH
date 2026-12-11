@@ -172,7 +172,7 @@ Disposable loopback and focused suites only; no client, game or VR check. See
 
 ## NPC biography and SPECIAL candidate
 
-Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See [NPC-BIOGRAPHY-REPAIR.md](NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../protocol/v2/README.md).
+Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See [NPC-BIOGRAPHY-REPAIR.md](NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../protocol/v2/README.md).
 
 ## Optional post-combat companion comments
 
@@ -501,7 +501,7 @@ installed and the normal launcher is tested. See [CODEX-LOCAL-PROVIDER.md](CODEX
 | Server source | `RANGROO/Synthserver` `codex/chim-queue-parity` at `bcb0c06` (includes `daf4885` and two later live-input/rechat fixes) |
 | Paired client | `RANGROO/SYNTH` `codex/chim-conversation-targeting` at `f34da88` |
 | Server version | `.version_number.txt` (unchanged by this cleanup) |
-| Protocol | Versions 1 and 2 under `protocol/`, mirrored byte-for-byte in the client. The client sends version 2. |
+| Protocol | Versions 1 and 2 under the repository root `protocol/`, shared with the client. The client sends version 2. |
 | Latest migration | `synth_protocol_schema` `20260909001` (`debug/db_updates.php`) |
 
 The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.

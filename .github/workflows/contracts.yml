@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# This workflow covers client/ of the one SYNTH repository.
+defaults:
+  run:
+    working-directory: client
+
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   TZ: UTC

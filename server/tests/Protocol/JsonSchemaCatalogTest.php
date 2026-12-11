@@ -15,7 +15,7 @@ final class JsonSchemaCatalogTest extends TestCase
     {
         require_once dirname(__DIR__,2).'/managers/ContextManager/Native/player_reaction.php';
         $root=dirname(__DIR__,2);
-        $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/player-combat-end-participants.json'),true);
+        $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/player-combat-end-participants.json'),true);
         $this->assertSame($event,synth_protocol_validate_event($event));
         $transition=$event['payload']['player_event'];
         $target=$event['payload']['player_event']['participants'][0];
@@ -47,7 +47,7 @@ final class JsonSchemaCatalogTest extends TestCase
         } finally {
             if ($saved===null) unset($GLOBALS['SYNTH_REQUEST_EVENT']); else $GLOBALS['SYNTH_REQUEST_EVENT']=$saved;
         }
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/companion-combat-comment-*.json') as $file) {
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/companion-combat-comment-*.json') as $file) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).'; synth_protocol_validate_event(json_decode(file_get_contents('.var_export($file,true).'),true)); echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
             $this->assertStringNotContainsString('ACCEPTED',$output,basename($file));
@@ -58,7 +58,7 @@ final class JsonSchemaCatalogTest extends TestCase
     {
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         $root=dirname(__DIR__,2);
-        $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/rechat-fresh-scene.json'),true,flags:JSON_THROW_ON_ERROR);
+        $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/rechat-fresh-scene.json'),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame($event,synth_protocol_validate_event($event));
         $this->assertSame(7,$event['context_sequence']);
         $this->assertSame(8,$event['payload']['scene_context_sequence']);
@@ -81,13 +81,13 @@ final class JsonSchemaCatalogTest extends TestCase
             $this->assertSame('rechat_prepare_owner_changed',$error->getMessage());
         }
         $invalid=[];
-        foreach (glob($root.'/protocol/v2/fixtures/valid/context-scene-*.json') as $file) {
+        foreach (glob($root.'/../protocol/v2/fixtures/valid/context-scene-*.json') as $file) {
             $physical=json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR);
             $this->assertSame($physical,synth_protocol_validate_event($physical));
         }
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/context-scene-*.json') as $file)
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/context-scene-*.json') as $file)
             $invalid[basename($file)]=json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR);
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/rechat-scene-*.json') as $file)
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/rechat-scene-*.json') as $file)
             $invalid[basename($file)]=json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR);
         foreach ([6,7,9007199254740992] as $sequence) {
             $candidate=$event;$candidate['payload']['scene_context_sequence']=$sequence;
@@ -107,7 +107,7 @@ final class JsonSchemaCatalogTest extends TestCase
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         require_once dirname(__DIR__,2).'/managers/MessageHandler/Native/synth_protocol_state.php';
         require_once dirname(__DIR__,2).'/managers/ContextManager/Native/synth_control.php';
-        $base = json_decode(file_get_contents(dirname(__DIR__,2).'/protocol/v2/fixtures/valid/init-flat.json'), true, flags: JSON_THROW_ON_ERROR);
+        $base = json_decode(file_get_contents(dirname(__DIR__,3).'/protocol/v2/fixtures/valid/init-flat.json'), true, flags: JSON_THROW_ON_ERROR);
         $base['capabilities'][] = 'control.menu';
         $base['type'] = 'control';
         $base['payload'] = ['setting'=>'status','value'=>''];
@@ -153,7 +153,7 @@ final class JsonSchemaCatalogTest extends TestCase
         $root=dirname(__DIR__,2);
         require_once $root.'/managers/ListenerManager/Native/request.php';
         require_once $root.'/managers/ContextManager/Native/synth_control.php';
-        $fixture=static fn(string $name): array=>json_decode(file_get_contents($root.'/protocol/v2/fixtures/'.$name),true,flags:JSON_THROW_ON_ERROR);
+        $fixture=static fn(string $name): array=>json_decode(file_get_contents($root.'/../protocol/v2/fixtures/'.$name),true,flags:JSON_THROW_ON_ERROR);
         $text=$fixture('valid/input-text-everyone.json');
         $control=$fixture('valid/control-audience.json');
         $this->assertSame($text,synth_protocol_validate_event($text));
@@ -172,8 +172,8 @@ final class JsonSchemaCatalogTest extends TestCase
         $this->assertSame([true,false,false,null,null],array_map('synth_control_audience_gate',[$mode,$control,$text,$status,$normal]));
         $this->assertFalse(synth_control_everyone_input($normal));
         $cases=array_map(static fn($file)=>json_decode(file_get_contents($file),true),
-            array_merge(glob($root.'/protocol/v2/fixtures/invalid/input-text-everyone-*.json'),
-                glob($root.'/protocol/v2/fixtures/invalid/control-audience-*.json')));
+            array_merge(glob($root.'/../protocol/v2/fixtures/invalid/input-text-everyone-*.json'),
+                glob($root.'/../protocol/v2/fixtures/invalid/control-audience-*.json')));
         $bad=$text;$bad['capabilities']=['dialogue.text','control.menu'];$cases[]=$bad;
         $bad=$text;$bad['context_sequence']=0;$cases[]=$bad;
         $bad=$text;$bad['payload']['audience_reset_epoch']=-1;$cases[]=$bad;
@@ -194,7 +194,7 @@ final class JsonSchemaCatalogTest extends TestCase
                 $GLOBALS['SYNTH_REQUEST_EVENT']=['json'=>$event];
                 return json_decode(explode("\n",synth_protocol_encode_ack($code,$detail))[1],true)['payload'];
             };
-            $expected=json_decode(explode("\n",file_get_contents($root.'/protocol/v2/fixtures/valid/response-control-audience.ndjson'))[1],true)['payload'];
+            $expected=json_decode(explode("\n",file_get_contents($root.'/../protocol/v2/fixtures/valid/response-control-audience.ndjson'))[1],true)['payload'];
             $this->assertSame($expected,$ack($control,'control_state',['detail'=>'STANDARD|1','control_audience'=>$audience]));
             $this->assertArrayNotHasKey('control_audience',$ack($status,'control_state',['detail'=>'STANDARD|1','control_audience'=>$audience]));
             $this->assertArrayNotHasKey('control_audience',$ack($control,'control_state',['control_audience'=>['intent'=>'everyone','reset_epoch'=>-1]]));
@@ -210,7 +210,7 @@ final class JsonSchemaCatalogTest extends TestCase
     {
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         $root=dirname(__DIR__,2);
-        $file=$root.'/protocol/v2/fixtures/valid/transfer-inventory.json';
+        $file=$root.'/../protocol/v2/fixtures/valid/transfer-inventory.json';
         $event=json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame($event,synth_protocol_validate_event($event));
         foreach (['complete','partial','unavailable'] as $donor) foreach (['complete','partial','unavailable'] as $recipient) {
@@ -223,7 +223,7 @@ final class JsonSchemaCatalogTest extends TestCase
         foreach (['inventory','recipient_inventory'] as $key)
             $extended['payload']['result'][$key]['items']=array_fill(0,512,$event['payload']['result']['recipient_inventory']['items'][0]);
         $this->assertSame($extended,synth_protocol_validate_event($extended));
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/transfer-*.json') as $invalid) {
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/transfer-*.json') as $invalid) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).';synth_protocol_validate_event(json_decode(file_get_contents('
                 .var_export($invalid,true).'),true));echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
@@ -256,7 +256,7 @@ final class JsonSchemaCatalogTest extends TestCase
     {
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         $root=dirname(__DIR__,2);
-        $file=$root.'/protocol/v2/fixtures/valid/action-inventory.json';
+        $file=$root.'/../protocol/v2/fixtures/valid/action-inventory.json';
         $event=json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame($event,synth_protocol_validate_event($event));
         foreach (['complete','partial','unavailable'] as $quality) {
@@ -267,7 +267,7 @@ final class JsonSchemaCatalogTest extends TestCase
         $extended=$event;$extended['capabilities'][]='context.inventory_512';
         $extended['payload']['result']['inventory']['items']=array_fill(0,512,$event['payload']['result']['inventory']['items'][0]);
         $this->assertSame($extended,synth_protocol_validate_event($extended));
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/action-inventory-*.json') as $invalid) {
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/action-inventory-*.json') as $invalid) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).';synth_protocol_validate_event(json_decode(file_get_contents('
                 .var_export($invalid,true).'),true));echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
@@ -289,7 +289,7 @@ final class JsonSchemaCatalogTest extends TestCase
             $this->assertStringNotContainsString('ACCEPTED',$output,$case);
             $this->assertFalse(json_decode($output,true)['ok']??true,$case);
         }
-        $legacy=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/action-result.json'),true,flags:JSON_THROW_ON_ERROR);
+        $legacy=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/action-result.json'),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame($legacy,synth_protocol_validate_event($legacy));
     }
 
@@ -351,14 +351,14 @@ final class JsonSchemaCatalogTest extends TestCase
         require_once dirname(__DIR__,2).'/managers/MessageHandler/Native/synth_protocol_state.php';
         $root=dirname(__DIR__,2);
         foreach (['rechat-owned-parent.json','rechat-owned-parent-vr.json','trigger.json'] as $name) {
-            $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/'.$name),true,flags:JSON_THROW_ON_ERROR);
+            $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/'.$name),true,flags:JSON_THROW_ON_ERROR);
             $this->assertSame($event,synth_protocol_validate_event($event));
             if ($name==='trigger.json') continue;
             $request=[];
             try { synth_protocol_bind_trigger_context(null,$event,$request); $this->fail('Unclaimed owned rechat entered the legacy path'); }
             catch(RuntimeException $error) { $this->assertSame('owned_rechat_requires_claim',$error->getMessage()); }
         }
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/rechat-parent-*.json') as $file) {
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/rechat-parent-*.json') as $file) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).';synth_protocol_validate_event(json_decode(file_get_contents('
                 .var_export($file,true).'),true));echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
@@ -371,7 +371,7 @@ final class JsonSchemaCatalogTest extends TestCase
     {
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         $root=dirname(__DIR__,2);
-        $file=$root.'/protocol/v2/fixtures/valid/inventory-extended.json';
+        $file=$root.'/../protocol/v2/fixtures/valid/inventory-extended.json';
         $event=json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame($event,synth_protocol_validate_event($event));
         $row=$event['payload']['actor_states'][0]['inventory'][0];
@@ -392,8 +392,8 @@ final class JsonSchemaCatalogTest extends TestCase
             $this->assertStringNotContainsString('ACCEPTED',$output,$case);
             $this->assertFalse(json_decode($output,true)['ok']??true,$case);
         }
-        $v1=json_decode(file_get_contents($root.'/protocol/v1/schemas/actor-state.schema.json'),true);
-        $v2=json_decode(file_get_contents($root.'/protocol/v2/schemas/actor-state.schema.json'),true);
+        $v1=json_decode(file_get_contents($root.'/../protocol/v1/schemas/actor-state.schema.json'),true);
+        $v2=json_decode(file_get_contents($root.'/../protocol/v2/schemas/actor-state.schema.json'),true);
         $this->assertSame(32,$v1['properties']['inventory']['maxItems']);
         $this->assertSame(512,$v2['properties']['inventory']['maxItems']);
         $v2['$id']=$v1['$id'];$v2['title']=$v1['title'];
@@ -437,10 +437,10 @@ final class JsonSchemaCatalogTest extends TestCase
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         $root=dirname(__DIR__,2);
         foreach(['context-wait-held.json','context-wait-released.json'] as $name) {
-            $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/'.$name),true,flags:JSON_THROW_ON_ERROR);
+            $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/'.$name),true,flags:JSON_THROW_ON_ERROR);
             $this->assertSame($event,synth_protocol_validate_event($event));
         }
-        foreach(glob($root.'/protocol/v2/fixtures/invalid/context-wait-*.json') as $invalid) {
+        foreach(glob($root.'/../protocol/v2/fixtures/invalid/context-wait-*.json') as $invalid) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).';synth_protocol_validate_event(json_decode(file_get_contents('
                 .var_export($invalid,true).'),true));echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
@@ -454,7 +454,7 @@ final class JsonSchemaCatalogTest extends TestCase
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         require_once dirname(__DIR__,2).'/managers/ContextManager/Native/player_reaction.php';
         $root=dirname(__DIR__,2);
-        $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/player-reaction.json'),true);
+        $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/player-reaction.json'),true);
         $this->assertSame($event,synth_protocol_validate_event($event));
         $legacy=$event;$legacy['schema']='synth.event.v1';$legacy['protocol_version']=1;unset($legacy['context_sequence']);
         $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).'; synth_protocol_validate_event('.var_export($legacy,true).'); echo "ACCEPTED";';
@@ -481,7 +481,7 @@ final class JsonSchemaCatalogTest extends TestCase
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         require_once dirname(__DIR__,2).'/managers/ContextManager/Native/actor_event.php';
         $root=dirname(__DIR__,2);
-        $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/actor-events.json'),true);
+        $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/actor-events.json'),true);
         $this->assertSame($event,synth_protocol_validate_event($event));
         $batch=$event['payload']['actor_events'];
         $known=synthBindActorEvents($batch,$event['payload']);
@@ -511,7 +511,7 @@ final class JsonSchemaCatalogTest extends TestCase
             if ($previous===null) unset($GLOBALS['SYNTH_REQUEST_EVENT']);
             else $GLOBALS['SYNTH_REQUEST_EVENT']=$previous;
         }
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/actor-events-*.json') as $file) {
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/actor-events-*.json') as $file) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).'; synth_protocol_validate_event(synth_protocol_decode_json(file_get_contents('.var_export($file,true).'))); echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
             $this->assertStringNotContainsString('ACCEPTED',$output);
@@ -539,10 +539,10 @@ final class JsonSchemaCatalogTest extends TestCase
         require_once dirname(__DIR__,2).'/managers/ContextManager/Native/player_event.php';
         $root=dirname(__DIR__,2);
         foreach (['player-level-up','player-combat-end'] as $fixture) {
-            $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/'.$fixture.'.json'),true);
+            $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/'.$fixture.'.json'),true);
             $this->assertSame($event,synth_protocol_validate_event($event));
         }
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/player-*.json') as $file) {
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/player-*.json') as $file) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).'; synth_protocol_validate_event(synth_protocol_decode_json(file_get_contents('.var_export($file,true).'))); echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
             $this->assertStringNotContainsString('ACCEPTED',$output);
@@ -560,10 +560,10 @@ final class JsonSchemaCatalogTest extends TestCase
     {
         require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         $root=dirname(__DIR__,2);
-        $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/quest-reaction.json'),true);
+        $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/quest-reaction.json'),true);
         $this->assertSame($event,synth_protocol_validate_event($event));
         $invalid=[];
-        foreach (glob($root.'/protocol/v2/fixtures/invalid/quest-reaction-*.json') as $file) $invalid[]=json_decode(file_get_contents($file),true);
+        foreach (glob($root.'/../protocol/v2/fixtures/invalid/quest-reaction-*.json') as $file) $invalid[]=json_decode(file_get_contents($file),true);
         foreach ([2,3] as $sequence) { $bad=$event;$bad['payload']['previous_context_sequence']=$sequence;$invalid[]=$bad; }
         $bad=$event;$bad['schema']='synth.event.v1';$bad['protocol_version']=1;unset($bad['context_sequence']);$invalid[]=$bad;
         foreach ($invalid as $bad) {
@@ -581,20 +581,20 @@ final class JsonSchemaCatalogTest extends TestCase
         require_once dirname(__DIR__,2).'/lib/data_functions.php';
         $root=dirname(__DIR__,2);
         foreach (['quest-tracking'=>true,'quest-untracked'=>false] as $fixture=>$expected) {
-            $event=synth_protocol_validate_event(synth_protocol_decode_json(file_get_contents($root.'/protocol/v2/fixtures/valid/'.$fixture.'.json')));
+            $event=synth_protocol_validate_event(synth_protocol_decode_json(file_get_contents($root.'/../protocol/v2/fixtures/valid/'.$fixture.'.json')));
             $this->assertSame($expected,$event['payload']['active_quests'][0]['tracked']);
             $journal=synth_protocol_prompt_quests($event['payload']);
             $this->assertSame($expected,$journal['active_quests'][0]['tracked']);
             $rows=synthSnapshotQuestRows($journal);
             $this->assertStringContainsString($expected?'[Tracked by player]':'[Not tracked by player]',$rows[0]['briefing']);
         }
-        $legacy=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/context.json'),true);
+        $legacy=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/context.json'),true);
         $journal=synth_protocol_prompt_quests($legacy['payload']);
         $this->assertNull($journal['active_quests'][0]['tracked']);
         $this->assertStringContainsString('[Quest tracking unavailable]',synthSnapshotQuestRows($journal)[0]['briefing']);
         foreach (['quest-tracking-not-boolean','quest-tracking-missing-capability','quest-tracking-vr'] as $fixture) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).'; synth_protocol_validate_event(synth_protocol_decode_json(file_get_contents('.
-                var_export($root.'/protocol/v2/fixtures/invalid/'.$fixture.'.json',true).'))); echo "ACCEPTED";';
+                var_export($root.'/../protocol/v2/fixtures/invalid/'.$fixture.'.json',true).'))); echo "ACCEPTED";';
             $output=strval(shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script)));
             $this->assertStringNotContainsString('ACCEPTED',$output);
             $this->assertStringContainsString('invalid_quest_state',$output);
@@ -901,7 +901,7 @@ final class JsonSchemaCatalogTest extends TestCase
     public function testNativeDiaryIngressRequiresRoleAndAutomaticObservationCapabilities(): void
     {
         $root=dirname(__DIR__,2);
-        $valid=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/diary-request.json'),true);
+        $valid=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/diary-request.json'),true);
         $narrator=array_replace($valid,['capabilities'=>['diary.manual.narrator'],
             'payload'=>array_replace($valid['payload'],['actors'=>[],'include_narrator'=>true])]);
         $mixed=array_replace($valid,['capabilities'=>['diary.manual.npc','diary.manual.narrator'],
@@ -1118,7 +1118,7 @@ final class JsonSchemaCatalogTest extends TestCase
     public function testNativeVisualCaptureRequiresExactSnapshotAndClosedReaction(): void
     {
         require_once dirname(__DIR__, 2).'/managers/ListenerManager/Native/request.php';
-        $request = json_decode(file_get_contents(dirname(__DIR__, 2).'/protocol/v2/fixtures/valid/visual-context-capture.json'), true);
+        $request = json_decode(file_get_contents(dirname(__DIR__, 3).'/protocol/v2/fixtures/valid/visual-context-capture.json'), true);
         $this->assertSame(1, synth_visual_validate_request($request)['context_sequence']);
         $unowned=$request;unset($unowned['subject']);
         try { synth_visual_validate_request($unowned); $this->fail('Native describe accepted without a frozen subject'); }
@@ -1143,7 +1143,7 @@ final class JsonSchemaCatalogTest extends TestCase
 
     public function testVisualReactionRejectsEveryMismatchedCaptureOwner(): void
     {
-        $capture = json_decode(file_get_contents(dirname(__DIR__, 2).'/protocol/v2/fixtures/valid/visual-context-capture.json'), true);
+        $capture = json_decode(file_get_contents(dirname(__DIR__, 3).'/protocol/v2/fixtures/valid/visual-context-capture.json'), true);
         $db = new class {
             public array $row;
             public function escapeLiteral($value): string { return "'".str_replace("'", "''", $value)."'"; }
@@ -1199,7 +1199,7 @@ final class JsonSchemaCatalogTest extends TestCase
 
     private function schemaDir(): string
     {
-        return dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
+        return dirname(__DIR__, 3).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
             .DIRECTORY_SEPARATOR.'schemas';
     }
 
@@ -1251,7 +1251,7 @@ final class JsonSchemaCatalogTest extends TestCase
     public function testVisualCaptureUsesClosedJsonAndOpaqueImageMedia(): void
     {
         $request = json_decode((string)file_get_contents(
-            dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
+            dirname(__DIR__, 3).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
             .DIRECTORY_SEPARATOR.'fixtures'.DIRECTORY_SEPARATOR.'valid'
             .DIRECTORY_SEPARATOR.'visual-context-capture.json'
         ), true);
@@ -1268,7 +1268,7 @@ final class JsonSchemaCatalogTest extends TestCase
     public function testVisualPortraitRequiresCanonicalActorIdentity(): void
     {
         $request = json_decode((string)file_get_contents(
-            dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
+            dirname(__DIR__, 3).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
             .DIRECTORY_SEPARATOR.'fixtures'.DIRECTORY_SEPARATOR.'valid'
             .DIRECTORY_SEPARATOR.'visual-context-capture.json'
         ), true);
@@ -1282,7 +1282,7 @@ final class JsonSchemaCatalogTest extends TestCase
     public function testVisualCaptureRejectsAudioMediaReference(): void
     {
         $request = json_decode((string)file_get_contents(
-            dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
+            dirname(__DIR__, 3).DIRECTORY_SEPARATOR.'protocol'.DIRECTORY_SEPARATOR.'v1'
             .DIRECTORY_SEPARATOR.'fixtures'.DIRECTORY_SEPARATOR.'valid'
             .DIRECTORY_SEPARATOR.'visual-context-capture.json'
         ), true);
@@ -2293,13 +2293,13 @@ PHP;
     {
         $root=dirname(__DIR__,2);
         foreach (['batch','upsert'] as $mode) {
-            $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/location-catalog-'.$mode.'.json'),true,flags:JSON_THROW_ON_ERROR);
+            $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/location-catalog-'.$mode.'.json'),true,flags:JSON_THROW_ON_ERROR);
             $this->assertSame($event,synth_protocol_validate_event($event));
             $review=\Synth\Managers\LocationManager\LocationCatalog::review($event['payload']);
             $this->assertSame([],$review['refused']);
             $this->assertSame(count($event['payload']['locations']),$review['valid']);
         }
-        $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/location-catalog-batch.json'),true,flags:JSON_THROW_ON_ERROR);
+        $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/location-catalog-batch.json'),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame(3,\Synth\Managers\LocationManager\LocationCatalog::review($event['payload'])['markers']);
         // A repeated location, a self parent and a repeated marker are refused one by one; the others still count.
         $payload=$event['payload'];
@@ -2333,7 +2333,7 @@ PHP;
             if ($saved===null) unset($GLOBALS['SYNTH_REQUEST_EVENT']); else $GLOBALS['SYNTH_REQUEST_EVENT']=$saved;
         }
         // Shape violations refuse the whole request.
-        $files=glob($root.'/protocol/v2/fixtures/invalid/location-catalog-*.json');
+        $files=glob($root.'/../protocol/v2/fixtures/invalid/location-catalog-*.json');
         $this->assertGreaterThanOrEqual(12,count($files));
         foreach ($files as $file) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).'; synth_protocol_validate_event(json_decode(file_get_contents('.var_export($file,true).'),true)); echo "ACCEPTED";';
@@ -2342,7 +2342,7 @@ PHP;
             $this->assertMatchesRegularExpression('/"ok":false.*"code":"(invalid_payload|invalid_context_binding|invalid_envelope)"/',$output,basename($file));
         }
         // Plugin suffixes match without regard to case, as in every other plugin check.
-        $upper=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/location-catalog-upsert-uppercase-plugin.json'),true,flags:JSON_THROW_ON_ERROR);
+        $upper=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/location-catalog-upsert-uppercase-plugin.json'),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame($upper,synth_protocol_validate_event($upper));
         $control=$event;$control['payload']['locations'][0]['name']="BadName";
         $controlFile=tempnam(sys_get_temp_dir(),'locctl');
@@ -2358,11 +2358,11 @@ PHP;
     {
         $root=dirname(__DIR__,2);
         require_once $root.'/managers/ListenerManager/Native/request.php';
-        $event=json_decode(file_get_contents($root.'/protocol/v2/fixtures/valid/save-created.json'),true,flags:JSON_THROW_ON_ERROR);
+        $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/save-created.json'),true,flags:JSON_THROW_ON_ERROR);
         $this->assertSame($event,synth_protocol_validate_event($event));
         $sessions=new \Synth\Managers\SessionManager\SessionManager(new \Synth\Managers\SaveState\SaveState(new \Synth\Core\DbManager\Dao\SaveDao(null)));
         $this->assertSame(['playthrough_id'=>'playthrough-001','session_id'=>$event['session_id'],'generation'=>$event['generation']],$sessions->saveCreated($event));
-        $files=glob($root.'/protocol/v2/fixtures/invalid/save-created-*.json');
+        $files=glob($root.'/../protocol/v2/fixtures/invalid/save-created-*.json');
         $this->assertCount(4,$files);
         foreach ($files as $file) {
             $script='require_once '.var_export($root.'/managers/ListenerManager/Native/request.php',true).'; synth_protocol_validate_event(json_decode(file_get_contents('.var_export($file,true).'),true)); echo "ACCEPTED";';

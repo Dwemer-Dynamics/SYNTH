@@ -106,9 +106,9 @@ counterpart (SYNTH-only social, diary and radio work), the SYNTH name stays.
 
 These differ from chevo on purpose and stay through the whole rework:
 
-- **`protocol/`**: the versioned v2 wire contract (schemas, golden fixtures, `manifest.sha256`),
-  mirrored byte for byte with the SYNTH client's `protocol/`. The client's
-  `scripts/verify_protocol.py --peer` checks the mirror.
+- **`protocol/`**: the versioned v2 wire contract (schemas, golden fixtures, `manifest.sha256`).
+  It lives once at the repository root, beside `server/` and `client/`; a deploy copies it into the
+  install's own `protocol/`. The client's `scripts/verify_protocol.py` checks it.
 - **Root game URLs as permanent shims.** The F4SE plugin posts to fixed paths, so these stay where
   they are for as long as the plugin uses them: `main.php`, `itt.php`, `vsx.php`, `media.php`,
   `diary_status.php`, `tts_status.php` and `processor/npc_tts_play.php`. Each becomes a shim of
@@ -159,7 +159,7 @@ moves them.
 | Feature logic, policy, lifecycle | `managers/<Name>/` plus its `README.md` |
 | Fallout 4 game rule or data helper | `managers/Fallout4/` |
 | HTTP endpoint | `api/v1/<area>/`, calling a manager |
-| New wire event type | an `api/v2` class, plus `protocol/` in both repositories |
+| New wire event type | an `api/v2` class, plus the shared root `protocol/` |
 | Table, column, migration | `core/dbmanager/migrations/` (Doctrine) |
 | Entity or query | `core/entities/system`, with its mapping in `core/entities/base` and its DAO in `core/dbmanager/dao` |
 | Shared helper class with no domain | `lib/` (`Synth\Lib\`) |

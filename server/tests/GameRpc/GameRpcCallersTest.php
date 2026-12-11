@@ -101,7 +101,7 @@ final class GameRpcCallersTest extends TestCase
     public function testPerceptionIsCheckedCleanedAndWrittenForTheSpeakerOnly(): void
     {
         // protocol/v2/fixtures/notify/valid/rpc-response-actor-perception.json
-        $fixture = json_decode((string) file_get_contents(dirname(__DIR__, 2)
+        $fixture = json_decode((string) file_get_contents(dirname(__DIR__, 3)
             . '/protocol/v2/fixtures/notify/valid/rpc-response-actor-perception.json'), true, 32, JSON_THROW_ON_ERROR)['result'];
         $speaker = ['display_name' => 'Piper', 'form_id' => '0x0001a4d7', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => 'playthrough-7f3a'];
         $calls = [];

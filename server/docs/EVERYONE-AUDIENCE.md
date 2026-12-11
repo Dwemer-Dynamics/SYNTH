@@ -7,7 +7,7 @@ no random narrator) and the Standard/Shout hearing ranges are unchanged. See
 [WHISPER-CLOSE-AUDIENCE.md](WHISPER-CLOSE-AUDIENCE.md).
 
 The wire contract (`dialogue.everyone`, status `control_audience`, control `setting: "audience"`,
-`audience_intent` and `audience_reset_epoch`) is in [protocol/v2/README.md](../protocol/v2/README.md).
+`audience_intent` and `audience_reset_epoch`) is in [protocol/v2/README.md](../../protocol/v2/README.md).
 
 ## Admission
 

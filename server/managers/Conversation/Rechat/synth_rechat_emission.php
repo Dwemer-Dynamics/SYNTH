@@ -15,7 +15,9 @@ function synth_rechat_assert_action_emission($db, array $event, array $action, b
             throw new LogicException('rechat_action_actor_not_selected');
         }
         static $schema=null;
-        $schema ??= json_decode(file_get_contents(dirname(__DIR__, 3).'/protocol/v1/schemas/action.schema.json'),true,flags:JSON_THROW_ON_ERROR);
+        // A deployed install carries protocol/ inside the server folder; a repository checkout keeps it beside server/.
+        $schemaFile='/protocol/v1/schemas/action.schema.json';
+        $schema ??= json_decode(file_get_contents(is_file(dirname(__DIR__, 3).$schemaFile) ? dirname(__DIR__, 3).$schemaFile : dirname(__DIR__, 4).$schemaFile),true,flags:JSON_THROW_ON_ERROR);
         $capability=$action['capability'] ?? null;
         if (($action['schema'] ?? '')!=='synth.action.v1' || !in_array($action['name'] ?? null,$schema['properties']['name']['enum'],true)
             || $capability!=='action.'.$action['name'] || !in_array($capability,$event['capabilities'] ?? [],true)) {

@@ -63,8 +63,7 @@ classes before R05 and R07.
 
 - `php -l` on changed files and the tests for the touched code on the 5433 test cluster with a per-run
   `SYNTH_TEST_DB_SUFFIX` (no lock needed); CI runs the full suites.
-- The client's `verify_protocol.py` (with `--peer` when `protocol/` changes) and the R01 golden-byte
-  tests.
+- The client's `verify_protocol.py` (on the shared root `protocol/`) and the R01 golden-byte tests.
 - Browser checks at 1920px and 390px for UI packages.
 - For R05 and R06, in-game evidence on flat Fallout 4 and on VR before merge.
 

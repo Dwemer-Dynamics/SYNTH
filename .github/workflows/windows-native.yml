@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# This workflow covers client/ of the one SYNTH repository.
+defaults:
+  run:
+    working-directory: client
+
 jobs:
   flat:
     name: Fallout 4 flat DLL

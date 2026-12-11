@@ -43,7 +43,7 @@ void actor_stats_tests() {
 void runtime_actor_tests(const std::string& root) {
     using namespace synth;
     const auto read=[&](const std::string& name){
-        std::ifstream in{root+"/protocol/v2/fixtures/valid/"+name};std::stringstream text;text<<in.rdbuf();return text.str();};
+        std::ifstream in{root+"/../protocol/v2/fixtures/valid/"+name};std::stringstream text;text<<in.rdbuf();return text.str();};
     protocol_native::EventContext context{"session:flat:fixture","req-ract-register-1","turn-req-ract-register-1","flat","0.1.0",
         "1.10.163",2,{"dialogue.text","dialogue.turn_ownership","identity.runtime_actors"},2,0};
     core::RuntimeActorRegistration settler;
@@ -129,7 +129,7 @@ void location_catalog_tests(const std::string& root) {
         {"world.location_catalog"},2,0};
     protocol_native::LocationCatalogRequest upsert{protocol_native::LocationCatalogMode::upsert,"playthrough-001","",0,false,{dugout}};
     const auto encoded=json::parse(protocol_native::encode_location_catalog(context,upsert));
-    std::ifstream in{root+"/protocol/v2/fixtures/valid/location-catalog-upsert.json"};
+    std::ifstream in{root+"/../protocol/v2/fixtures/valid/location-catalog-upsert.json"};
     std::stringstream fixture_text;fixture_text<<in.rdbuf();
     const auto fixture=json::parse(fixture_text.str());
     const auto& have=protocol_native::required(protocol_native::required(encoded,"payload"),"locations").as_array().at(0);
@@ -214,7 +214,7 @@ void location_catalog_tests(const std::string& root) {
        counted.progress().server_not_storing) throw std::runtime_error{"stored answer counts"};
 
     // location_sync, as the shared fixtures carry it: a verdict beside the grant, its reason present exactly when needed.
-    const auto read=[&](const std::string& name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const auto read=[&](const std::string& name){std::ifstream in{root+"/../protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
     const auto status_of=[&](const std::string& name){
         std::istringstream in{read(name)};std::string raw;std::getline(in,raw);std::getline(in,raw);
         return std::get<protocol_native::Status>(protocol_native::decode_line(raw).payload);
@@ -471,7 +471,7 @@ void enemy_awareness_tests() {
 void observed_dialogue_tests(const std::string& root) {
     using namespace synth;
     const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
-    std::ifstream in{root+"/protocol/v2/fixtures/valid/context-observed-dialogue.json"};
+    std::ifstream in{root+"/../protocol/v2/fixtures/valid/context-observed-dialogue.json"};
     const auto fixture=json::parse(std::string{std::istreambuf_iterator<char>{in},{}});
     const core::WitnessIdentity piper{0x2F1E,"Fallout4.esm","save-001","Piper"},preston{0x1A4D7,"Fallout4.esm","save-001","Preston Garvey"};
     protocol_native::NativeDialogueObservation observed{{1,{piper,0xF1A2B,"Fallout4.esm","Diamond City's finest paper. Get it while it's hot."},
@@ -500,7 +500,7 @@ void reading_event_tests(const std::string& root) {
     using namespace synth;
     const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
     const auto load=[&](const char* name){
-        std::ifstream in{root+"/protocol/v2/fixtures/valid/"+name};
+        std::ifstream in{root+"/../protocol/v2/fixtures/valid/"+name};
         return json::parse(std::string{std::istreambuf_iterator<char>{in},{}});};
     protocol_native::EventContext context{"session-reading-001","request-reading-001","turn-reading-001","flat","0.1.0","1.11.240",7,
         {"context.reading_events"},2,0};
@@ -537,7 +537,7 @@ void talking_object_tests(const std::string& root) {
     using namespace synth;
     namespace pn=protocol_native;
     const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
-    const auto read=[&](const char* name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const auto read=[&](const char* name){std::ifstream in{root+"/../protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
     const auto line=[&](const char* name,std::size_t index){std::istringstream in{read(name)};std::string raw;for(std::size_t at=0;std::getline(in,raw);++at)if(at==index)return raw;return std::string{};};
     const auto same=[](const json::Value& left,const json::Value& right){return json::write(left)==json::write(right);};
     const auto ack=pn::decode_line(line("valid/response-init-narrator-object.ndjson",1));
@@ -583,7 +583,7 @@ void talking_object_tests(const std::string& root) {
 void native_turn_receipt_tests(const std::string& root) {
     using namespace synth;
     const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
-    const auto read=[&](const char* name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const auto read=[&](const char* name){std::ifstream in{root+"/../protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
     std::istringstream ack{read("valid/response-init-native-turn.ndjson")};
     std::string raw; std::vector<protocol_native::Line> lines;
     while(std::getline(ack,raw)) lines.push_back(protocol_native::decode_line(raw));
@@ -769,7 +769,7 @@ void native_turn_receipt_tests(const std::string& root) {
 void conversation_tests(const std::string& root) {
     using namespace synth;
     const auto require=[](bool value,const char* message){if(!value)throw std::runtime_error{message};};
-    const auto read=[&](const char* name){std::ifstream in{root+"/protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
+    const auto read=[&](const char* name){std::ifstream in{root+"/../protocol/v2/fixtures/"+name};return std::string{std::istreambuf_iterator<char>{in},{}};};
     const std::string id="3f6c1d52-8a74-4b1e-9c3a-5d2e7f0a9b11";
     const std::vector<std::string> caps{"dialogue.text","dialogue.turn_ownership","dialogue.delivery_receipts","dialogue.conversation"};
     protocol_native::EventContext context{"session:flat:fixture","req-text-3","turn-text-3","flat","0.1.0","1.10.163",2,caps,2,7,id};
@@ -948,14 +948,14 @@ int main(int argc,char** argv){
   if(argc==2) runtime_actor_tests(argv[1]);
   verified_wait_tests();
   if(argc!=2) throw std::runtime_error{"root required"};
-  std::ifstream in{std::string{argv[1]}+"/protocol/v1/fixtures/valid/response.ndjson"};
+  std::ifstream in{std::string{argv[1]}+"/../protocol/v1/fixtures/valid/response.ndjson"};
   std::vector<synth::protocol_native::Line> lines; std::string raw;
   while(std::getline(in,raw)) if(!raw.empty()) lines.push_back(synth::protocol_native::decode_line(raw));
   if(lines.size()!=4 || !std::holds_alternative<synth::protocol_native::Start>(lines[0].payload) || !std::holds_alternative<synth::protocol_native::Dialogue>(lines[1].payload) || !std::holds_alternative<synth::protocol_native::Action>(lines[2].payload) || !std::holds_alternative<synth::protocol_native::End>(lines[3].payload)) throw std::runtime_error{"fixture types"};
   const auto& dialogue=std::get<synth::protocol_native::Dialogue>(lines[1].payload);
   if(!dialogue.speech || dialogue.speech->cache_key!="0123456789abcdef0123456789abcdef" || dialogue.speech->status!="pending") throw std::runtime_error{"speech fixture"};
   {
-    std::ifstream source{std::string{argv[1]}+"/protocol/v1/fixtures/valid/response.ndjson"};
+    std::ifstream source{std::string{argv[1]}+"/../protocol/v1/fixtures/valid/response.ndjson"};
     std::string legacy; std::getline(source,legacy); std::getline(source,legacy);
     legacy.insert(legacy.find("\"speaker\":"),"\"listener\":{\"form_id\":\"0x00000014\",\"origin_plugin\":\"Fallout4.esm\",\"playthrough_id\":\"save-1\"},");
     bool refused=false;
@@ -965,14 +965,14 @@ int main(int argc,char** argv){
   }
   const auto& action=std::get<synth::protocol_native::Action>(lines[2].payload);
   if(action.idempotency_key!="idem-action-1" || lines[2].turn_id!="turn-text-1") throw std::runtime_error{"correlation"};
-  std::ifstream sheathe_in{std::string{argv[1]}+"/protocol/v1/fixtures/valid/response-sheathe.ndjson"};
+  std::ifstream sheathe_in{std::string{argv[1]}+"/../protocol/v1/fixtures/valid/response-sheathe.ndjson"};
   std::getline(sheathe_in, raw);
   std::getline(sheathe_in, raw);
   const auto sheathe_line=synth::protocol_native::decode_line(raw);
   const auto& sheathe_action=std::get<synth::protocol_native::Action>(sheathe_line.payload);
   if(sheathe_action.name!="sheathe_weapon" || sheathe_action.capability!="action.sheathe_weapon" ||
      sheathe_action.actor.origin_plugin!="Fallout4.esm") throw std::runtime_error{"sheathe action fixture"};
-  std::ifstream end_conversation_in{std::string{argv[1]}+"/protocol/v1/fixtures/valid/response-end-conversation.ndjson"};
+  std::ifstream end_conversation_in{std::string{argv[1]}+"/../protocol/v1/fixtures/valid/response-end-conversation.ndjson"};
   std::getline(end_conversation_in, raw);
   std::getline(end_conversation_in, raw);
   const auto end_conversation_line=synth::protocol_native::decode_line(raw);
@@ -1451,7 +1451,7 @@ int main(int argc,char** argv){
   }
   rejected=false; try{ (void)synth::protocol_native::decode_tts_status("{\"schema\":\"synth.tts_status.v1\",\"cache_key\":\"0123456789abcdef0123456789abcdef\",\"status\":\"pending\",\"path\":\"/tmp/voice.wav\"}"); }catch(...){rejected=true;} if(!rejected) throw std::runtime_error{"TTS path leak accepted"};
   rejected=false; try{ (void)synth::protocol_native::decode_visual_response("{\"schema\":\"synth.visual_context.response.v1\",\"request_id\":\"visual:2:1\",\"turn_id\":\"turn:2:2\",\"generation\":2,\"capture_id\":\"capture:2:3\",\"ok\":true,\"status\":\"success\",\"replayed\":\"yes\"}"); }catch(...){rejected=true;} if(!rejected) throw std::runtime_error{"invalid visual replay flag accepted"};
-  std::ifstream v2_in{std::string{argv[1]}+"/protocol/v2/fixtures/valid/response.ndjson"};
+  std::ifstream v2_in{std::string{argv[1]}+"/../protocol/v2/fixtures/valid/response.ndjson"};
   std::size_t v2_lines{};
   while(std::getline(v2_in,raw)) {
    const auto v2_line=synth::protocol_native::decode_line(raw);

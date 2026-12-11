@@ -2,7 +2,7 @@
 
 When the server builds a reply for an NPC, it can ask the game what that NPC has in front of its eyes and show it in
 the prompt as `<in_sight>`. This is CHIM_4's NPC perception scan (text only; no picture of the NPC's view). The wire
-contract is the game RPC method `actor.perception` in [protocol/v2/README.md](../../protocol/v2/README.md) ("Game RPC
+contract is the game RPC method `actor.perception` in [protocol/v2/README.md](../../../protocol/v2/README.md) ("Game RPC
 over the wake-up channel"); the server half is SynthServer `managers/ContextManager/NpcPerception`. Not yet exercised
 in the game: see [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#npc-perception).
 

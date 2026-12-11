@@ -44,7 +44,7 @@ public:
         const auto type = protocol_native::text(event, "type");
         const auto file = type == "init" || type == "context" ? "response-init-private-narrator.ndjson" :
             type == "narrator_receipt" ? "response-narrator-receipt.ndjson" : "response-narrator-turn.ndjson";
-        std::ifstream input{std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path() / "protocol/v2/fixtures/valid" / file};
+        std::ifstream input{std::filesystem::path{__FILE__}.parent_path().parent_path().parent_path().parent_path() / "protocol/v2/fixtures/valid" / file};
         if (!input) throw std::runtime_error{"missing narrator fixture"};
         const auto replace = [](const json::Value& object, std::string_view key, json::Value replacement) {
             auto fields = object.as_object();

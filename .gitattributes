@@ -1,0 +1,5 @@
+* text=auto
+
+# client/ and server/ share this protocol tree; its manifests hash the exact bytes on Windows and Linux.
+/protocol/** text eol=lf
+/.github/** text eol=lf

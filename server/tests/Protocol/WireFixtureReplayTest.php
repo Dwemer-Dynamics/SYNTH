@@ -191,7 +191,7 @@ final class WireFixtureReplayTest extends DatabaseTestCase
     }
 
     private static function fixtures(): array {
-        $dir=dirname(__DIR__,2).'/protocol/v2/fixtures/valid';
+        $dir=dirname(__DIR__,3).'/protocol/v2/fixtures/valid';
         $names=array_map('basename',glob($dir.'/*.json') ?: []);
         sort($names,SORT_STRING);
         return array_map(static fn($name)=>[$name,json_decode(file_get_contents($dir.'/'.$name),true,64,JSON_THROW_ON_ERROR)],$names);

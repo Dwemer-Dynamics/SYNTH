@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify SYNTH protocol schemas, fixtures, manifest, and a mirrored peer tree."""
+"""Verify the shared SYNTH protocol schemas, fixtures and manifest."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
-PROTOCOL = ROOT / "protocol"
+# The one protocol tree lives at the repository root, shared by client/ and server/.
+PROTOCOL = Path(__file__).resolve().parents[2] / "protocol"
 V1 = PROTOCOL / "v1"
 MANIFEST = V1 / "manifest.sha256"
 VERSIONS = (V1, PROTOCOL / "v2")
@@ -514,21 +514,10 @@ def verify_canonical_bytes() -> int:
     return checked
 
 
-def compare_peer(peer: Path) -> int:
-    peer = peer.resolve()
-    left = {p.relative_to(PROTOCOL).as_posix(): p.read_bytes() for p in protocol_files(PROTOCOL)}
-    right = {p.relative_to(peer).as_posix(): p.read_bytes() for p in protocol_files(peer)}
-    if left.keys() != right.keys():
-        raise ValidationError(f"peer path sets differ: only-local={sorted(left.keys()-right.keys())}, only-peer={sorted(right.keys()-left.keys())}")
-    different = [path for path in left if left[path] != right[path]]
-    if different:
-        raise ValidationError(f"peer bytes differ: {different}")
-    return len(left)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--peer", type=Path)
+    # Kept so older commands still run: client and server now read the same protocol/ tree.
+    parser.add_argument("--peer", type=Path, help="ignored; there is one shared protocol/ tree")
     parser.add_argument("--write-manifest", action="store_true")
     args = parser.parse_args()
     if args.write_manifest:
@@ -537,8 +526,9 @@ def main() -> int:
     schemas = sum(verify_schema_closure(version) for version in VERSIONS)
     fixtures = sum(verify_fixtures(version) for version in VERSIONS)
     files = verify_canonical_bytes()
-    peers = compare_peer(args.peer) if args.peer else 0
-    print(f"protocol verification passed: schemas={schemas} fixture-cases={fixtures} canonical-files={files} peer-files={peers}")
+    if args.peer:
+        print("--peer ignored: client/ and server/ share the root protocol/ tree, so there is no mirror to compare")
+    print(f"protocol verification passed: schemas={schemas} fixture-cases={fixtures} canonical-files={files}")
     return 0
 
 

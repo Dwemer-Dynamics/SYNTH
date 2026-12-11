@@ -118,7 +118,7 @@ class BuildDefinitionTests(unittest.TestCase):
         self.assertIn("list(APPEND _synth_test_suites wire-golden)", cmake)
         self.assertIn('_synth_test_suite STREQUAL "wire-golden"', cmake)
         self.assertIn('name = "wire-golden"', read("xmake.lua"))
-        contracts = read(".github/workflows/contracts.yml")
+        contracts = read("../.github/workflows/contracts.yml")
         self.assertIn("-R '^synth-wire-golden-tests$'", contracts)
         attributes = read(".gitattributes")
         self.assertIn("/tests/wire_golden/golden/** -text", attributes)

@@ -25,8 +25,8 @@ client/server changes. A build does not prove flat or VR gameplay behavior.
   files.
 - Engine, F4SE/F4SEVR and game-object access stays behind the runtime adapters and on the game
   thread. Never copy flat offsets into VR.
-- Protocol changes are versioned. Mirror `protocol/` byte-for-byte with Synthserver, and link
-  the paired server PR.
+- Protocol changes are versioned. Client and server read the one root `protocol/` tree, so a
+  protocol change and both sides of it land in the same PR.
 - Never renumber or remove existing `SYNTH.esp` FormIDs, aliases or records. Saves refer to
   them.
 - Never commit DLLs, PDBs, archives, `out/`, logs, game files, Bethesda script imports,
@@ -81,15 +81,13 @@ what was checked and what remains unchecked. Use relative links with the exact G
 ## Checks before opening a PR
 
 ```powershell
-python scripts/verify_protocol.py --peer ../SynthServer/protocol
+python scripts/verify_protocol.py
 python tests/build/test_build_gates.py
 python tests/packaging/test_release_audit.py
 git diff --check
 ```
 
-`--peer` takes the `protocol` directory of your local server checkout, not the checkout root.
-The command assumes a sibling clone of `Dwemer-Dynamics/SynthServer` named `SynthServer`;
-adjust the path to your actual protocol directory.
+Run these from `client/`. The verifier checks the shared `protocol/` tree at the repository root.
 
 For a narrow check, run one suite. A `tests/<suite>/run.py` script compiles and runs its suite;
 most accept a compiler through `CXX`. The `ctest` form needs the CMake core build from the

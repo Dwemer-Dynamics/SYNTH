@@ -14,7 +14,7 @@ With `context.location_ancestry` the same context also carries `world.location_a
 current location and each `parentLoc` above it, nearest first, as plugin-local identities. Each
 entry is `(origin_plugin, local_form_id, display_name)`, so two places called "Basement" in
 different plugins are always different locations. The wire contract is in
-[protocol/v2/README.md](../../protocol/v2/README.md#plugin-local-location-ancestry).
+[protocol/v2/README.md](../../../protocol/v2/README.md#plugin-local-location-ancestry).
 
 ## Capture
 

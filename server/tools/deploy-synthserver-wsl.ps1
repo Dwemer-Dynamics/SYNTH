@@ -93,8 +93,13 @@ try {
     --exclude=data/pictures/gallery/ `
     --exclude=data/plugin_packages/ `
     --exclude=data/voices/ `
+    --exclude=/protocol/ `
     "$sourceLinux/" "$Target/"
 if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize Synthserver source." }
+
+# The protocol schemas live once at the repository root, beside server/; the server reads them from its own protocol/.
+& wsl.exe -d $Distro -- sudo rsync -a --delete "$sourceLinux/../protocol/" "$Target/protocol/"
+if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize the protocol schemas." }
 
 & wsl.exe -d $Distro -- sudo install -d -m 0755 -o www-data -g www-data `
     "$Target/log" "$Target/logs" "$Target/soundcache" "$Target/cache" `

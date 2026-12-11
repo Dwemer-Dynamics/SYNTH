@@ -4,9 +4,8 @@ SYNTH no longer supports old delimiter-based game envelopes. The Fallout 4 and
 Fallout 4 VR F4SE clients send closed JSON event objects and receive correlated
 NDJSON response lines only.
 
-The canonical contract lives under `protocol/v1/` in both repositories. Keep
-schemas, fixtures, and `manifest.sha256` byte-identical whenever a payload shape
-changes.
+The canonical contract lives under the repository root `protocol/v1/`, shared by
+client and server. Regenerate `manifest.sha256` whenever a payload shape changes.
 
 ## Event Request
 

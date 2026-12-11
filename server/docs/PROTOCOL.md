@@ -115,7 +115,7 @@ acknowledged `action.player_caps_inventory` contract. NPC performer and player
 target remain stored dialogue roles; the paired inventory receipt instead names
 the player donor and NPC receiver. Only the player's observed exact currency can
 authorize the required integer amount. Read-only rechat cannot issue payment.
-See the [player payment wire contract](../protocol/v2/README.md) for dependencies,
+See the [player payment wire contract](../../protocol/v2/README.md) for dependencies,
 receipt ownership, agreement semantics and compatibility limits. The matched flat
 client08f5d2d and compatible servercd59050/c020de9 are locally installed; the HTTP
 endpoint returns the exact player-payment ACK. Client readiness and paired receipt
@@ -804,7 +804,7 @@ uses the current v2 contract without changing schemas; see [QUEST-AWARE-KNOWLEDG
 
 The additive v2 `control.menu` capability permits a `control` event with `context_sequence: 0` and exactly `payload.setting` / `payload.value`. Settings are `status` (empty value), `mode` (the ten allowed mode identifiers, including `AUTOCHAT`), or `model_slot` (`"1"` through `"4"`). It uses normal initialized-session, generation, request replay and capability checks, and never advances the active dialogue turn. Preferences reuse existing `conf_opts` rows inside the session claim transaction. The terminal acknowledgement has status `control_state` and bounded detail `MODE|SLOT`.
 
-The additive `dialogue.everyone` capability adds setting `audience` (`normal` or `everyone`), status `control_audience` on a negotiated init or `control_state`, and paired `audience_intent: "everyone"` / `audience_reset_epoch` on Standard or Shout input. See [protocol/v2/README.md](../protocol/v2/README.md) and [EVERYONE-AUDIENCE.md](EVERYONE-AUDIENCE.md).
+The additive `dialogue.everyone` capability adds setting `audience` (`normal` or `everyone`), status `control_audience` on a negotiated init or `control_state`, and paired `audience_intent: "everyone"` / `audience_reset_epoch` on Standard or Shout input. See [protocol/v2/README.md](../../protocol/v2/README.md) and [EVERYONE-AUDIENCE.md](EVERYONE-AUDIENCE.md).
 
 Negotiated v2 `input_text` and `input_audio` may additionally include `payload.control` containing exactly `mode` and integer `model_slot`. These are admission-time values, not a read of subsequent global settings. Narrator input owns the narrator response role. Native Director uses the selected NPC's safe structured response/action pipeline; full multi-NPC Director orchestration remains unimplemented. Native `AUTOCHAT` turns the input into one generated player line, which the selected NPC then answers on the ordinary route. It is never combined with `intent: "conversation"` (refused as `conversation_mode_unsupported`) or with Everyone. A failed rewrite ends the turn with status `provider_failed`; see [AUTO-CHAT.md](AUTO-CHAT.md). Existing v1 payloads remain unchanged.
 
