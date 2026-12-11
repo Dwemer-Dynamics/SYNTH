@@ -59,8 +59,8 @@ if (function_exists('requireFilesRecursively')) {
         throw new RuntimeException('The diary author could not be determined.');
     }
 
-    $narratorManager = new Narrator();
-    $isNarrator = in_array($author, [Narrator::CANONICAL_NAME, $narratorManager->getRoleplayName()], true);
+    $narratorManager = new \Synth\Core\DbManager\Settings\Narrator();
+    $isNarrator = in_array($author, [\Synth\Core\DbManager\Settings\Narrator::CANONICAL_NAME, $narratorManager->getRoleplayName()], true);
     $npcManager = new \Synth\Core\DbManager\Characters\NpcMaster();
     $npcData = $isNarrator ? $narratorManager->getNarratorData() : $npcManager->getByName($author);
     if (!is_array($npcData) || empty($npcData)) {

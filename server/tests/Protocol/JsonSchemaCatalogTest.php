@@ -4,8 +4,8 @@ use PHPUnit\Framework\TestCase;
 
 require_once dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'managers/MessageHandler/Native/response.php';
 require_once dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'lib/legacy_logger.php';
-require_once dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'lib'.DIRECTORY_SEPARATOR.'core'
-    .DIRECTORY_SEPARATOR.'narrator.class.php';
+// Loads Narrator with the protocol state helpers its file requires.
+class_exists(\Synth\Core\DbManager\Settings\Narrator::class);
 require_once dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'drivers/tts/Native/media_store.php';
 require_once dirname(__DIR__, 2).DIRECTORY_SEPARATOR.'managers/VisualContext/Native/visual_context_request.php';
 

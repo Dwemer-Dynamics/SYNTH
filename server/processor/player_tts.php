@@ -112,7 +112,7 @@ Logger::phaseStart($playerTtsPhase, [
     "write_output" => \Synth\Bootstrap::has('PLAYER_TTS_WRITE_OUTPUT') ? ((bool)\Synth\Bootstrap::config("PLAYER_TTS_WRITE_OUTPUT") ? "true" : "false") : "default",
 ]);
 
-if (!class_exists('Player')) {
+if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
     }
 if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
     }
@@ -154,7 +154,7 @@ try {
         }
     }
 
-    $player = new Player();
+    $player = new \Synth\Core\DbManager\Settings\Player();
     $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
 
     $connectorId = intval($player->get('tts_connector_id') ?? 0);

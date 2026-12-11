@@ -41,7 +41,7 @@ final class TurnNarratorScope
         if ($ownedResponseRole!==null) $isNarratorScopedRequest=$ownedResponseRole==='narrator';
         if ($isNarratorScopedRequest && !synth_protocol_response_is_narrator()) {
             
-        $narrator = new \Narrator();
+        $narrator = new \Synth\Core\DbManager\Settings\Narrator();
             $narratorData = $narrator->getNarratorData();
 
             if ($narratorData && isset($narratorData["profile_id"])) {

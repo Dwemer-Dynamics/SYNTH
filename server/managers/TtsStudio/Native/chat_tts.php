@@ -221,9 +221,8 @@ function applyVoiceIdToTtsGlobals(string $voiceid): void
  * Load The Narrator's voice settings into GLOBALS
  */
 function loadNarratorVoiceSettings() {
-    require_once(dirname(__DIR__, 3).'/lib' . "/core/narrator.class.php");
     
-$narrator = new Narrator();
+$narrator = new \Synth\Core\DbManager\Settings\Narrator();
     $profileId = $narrator->getProfileId();
     if ($profileId) {
         $profileManager = new \Synth\Core\DbManager\Characters\CoreProfile();

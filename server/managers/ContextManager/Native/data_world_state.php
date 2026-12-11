@@ -214,7 +214,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                 $profileString = "$actor";
 
                 try {
-                    $player = new Player();
+                    $player = new \Synth\Core\DbManager\Settings\Player();
 
                     // Add appearance if available
                     $appearance = $player->get('appearance');
@@ -1017,7 +1017,7 @@ function synthIsPlayerSurvivalStateFresh(array $survival, int $staleSeconds = 18
 function synthGetFreshPlayerSurvivalState(int $staleSeconds = 180): ?array
 {
     try {
-        $player = new Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         $survival = $player->getJson('survival');
     } catch (Throwable $e) {
         Logger::debug('Could not read player survival state: ' . $e->getMessage());

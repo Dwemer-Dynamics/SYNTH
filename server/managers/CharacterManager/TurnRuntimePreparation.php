@@ -140,7 +140,7 @@ final class TurnRuntimePreparation
     private static function loadNarratorProfile(string $tag, bool $welcome): void
     {
         // Load narrator profile with full connector configuration
-        $narrator = new \Narrator();
+        $narrator = new \Synth\Core\DbManager\Settings\Narrator();
         $narratorData = $narrator->getNarratorData();
 
         if ($narratorData && isset($narratorData["profile_id"])) {

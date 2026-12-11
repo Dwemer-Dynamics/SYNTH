@@ -140,7 +140,7 @@ function synth_profile_record_result($db, string $name, array $updates): bool
         }
         // Narrator settings can be absent rows; a short table lock also excludes concurrent insertions.
         if ($narrator && !\Synth\Core\DbManager\Dao\ProfileHistoryDao::lockNarratorBaseline($connection)) throw new RuntimeException('Unable to lock narrator baseline.');
-        $current=$narrator ? (new Narrator())->getAll() : \Synth\Core\DbManager\Dao\NpcDao::current($db)->row(intval(\Synth\Bootstrap::config('SYNTH_NATIVE_PROFILE_BINDINGS')[$name]['npc_id']));
+        $current=$narrator ? (new \Synth\Core\DbManager\Settings\Narrator())->getAll() : \Synth\Core\DbManager\Dao\NpcDao::current($db)->row(intval(\Synth\Bootstrap::config('SYNTH_NATIVE_PROFILE_BINDINGS')[$name]['npc_id']));
         if (synth_profile_fields($current)!==synth_profile_fields($input['baseline_fields'])) throw new LogicException('Base profile changed during generation.');
         $visible=synth_profile_visible($db,$event,$actor,$narrator);
         if (($visible['revision'] ?? null)!==$input['prior_revision']) throw new LogicException('Saved profile input changed.');

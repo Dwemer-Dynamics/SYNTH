@@ -54,7 +54,7 @@ try {
         exit;
     }
 
-    $player = new Player();
+    $player = new \Synth\Core\DbManager\Settings\Player();
     $playerName = trim((string)$player->get('player_name'));
     if ($playerName === '' && \Synth\Bootstrap::has('PLAYER_NAME')) {
         $playerName = trim((string)\Synth\Bootstrap::config("PLAYER_NAME"));

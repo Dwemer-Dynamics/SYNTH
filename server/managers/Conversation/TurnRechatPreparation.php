@@ -227,7 +227,7 @@ final class TurnRechatPreparation
                         \Logger::info("[RANDOM_NARRATION] Triggered (chance: $randomChance <= $narrationChance)");
 
                     // Switch to The Narrator profile temporarily
-                    $narrator = new \Narrator();
+                    $narrator = new \Synth\Core\DbManager\Settings\Narrator();
                     $narratorData = $narrator->getNarratorData();
 
                     if ($narratorData && isset($narratorData["profile_id"])) {

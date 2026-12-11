@@ -32,7 +32,7 @@ final class TurnPromptBuilder
 
         $playerBioSection = "";
         try {
-            $playerObj = new \Player();
+            $playerObj = new \Synth\Core\DbManager\Settings\Player();
             $playerBio = ResolvePlayerBackstory($playerObj);
             $bioKnownByAll = filter_var((string)($playerObj->get('bio_known_by_all') ?? ''), FILTER_VALIDATE_BOOLEAN);
             $isNarrator = synth_protocol_response_is_narrator(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));

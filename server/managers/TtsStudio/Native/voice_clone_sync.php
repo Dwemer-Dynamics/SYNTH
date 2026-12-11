@@ -100,12 +100,8 @@ if (!function_exists('synth_voice_clone_sync_runtime')) {
                         $profileId = intval($npcData['profile_id'] ?? 0);
                         $profileData = $profileId > 0 ? $profile->getById($profileId) : $profile->getDefaultNpc();
                     } elseif (strcasecmp($actorName, 'The Narrator') === 0) {
-                        $narratorPath = $root . DIRECTORY_SEPARATOR . 'lib' . DIRECTORY_SEPARATOR . 'core' . DIRECTORY_SEPARATOR . 'narrator.class.php';
-                        if (is_file($narratorPath)) {
-                            require_once $narratorPath;
-                        }
-                        if (class_exists('Narrator')) {
-                            $narrator = new Narrator();
+                        if (class_exists(\Synth\Core\DbManager\Settings\Narrator::class)) {
+                            $narrator = new \Synth\Core\DbManager\Settings\Narrator();
                             $profileId = intval($narrator->getProfileId() ?? 0);
                             if ($profileId > 0) {
                                 $profileData = $profile->getById($profileId);

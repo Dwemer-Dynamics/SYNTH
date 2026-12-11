@@ -3,7 +3,8 @@
 require_once __DIR__.'/synth_rechat_prepare.php';
 // Loads NpcMaster with the NPC identity, voice clone and game plugin helpers its file requires.
 class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class);
-require_once dirname(__DIR__, 3).'/lib'.'/core/narrator.class.php';
+// Loads Narrator with the protocol state helpers its file requires.
+class_exists(\Synth\Core\DbManager\Settings\Narrator::class);
 require_once dirname(__DIR__, 3).'/drivers/llm/Native/llm_randomizer.php';
 
 // Load only the prepared role's live profile. Voice synthesis/resolution remains in the speech stage, outside this lock.
@@ -21,12 +22,12 @@ function synth_rechat_load_profile($db, array $event): array
                 $character=$npcMaster->getById($selection['npc_id']);
                 $stateWriter=$npcMaster;
             } else {
-                $narrator=new Narrator();
+                $narrator=new \Synth\Core\DbManager\Settings\Narrator();
                 $character=$narrator->getNarratorData();
                 $character['metadata']=$narrator->get('rechat_randomizer_state') ?? '{}';
                 // The narrator's conceptual ID is not a core_npc_master primary key.
                 $stateWriter=new class($narrator) {
-                    public function __construct(private Narrator $narrator) {}
+                    public function __construct(private \Synth\Core\DbManager\Settings\Narrator $narrator) {}
                     public function updateByArray(array $data): bool
                     {
                         if (!$this->narrator->set('rechat_randomizer_state',$data['metadata'])) {

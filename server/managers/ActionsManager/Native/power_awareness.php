@@ -78,7 +78,7 @@ function getNpcLevel(string $npcName): ?int {
  */
 function getPlayerLevel(): ?int {
     try {
-        $player = new Player();
+        $player = new \Synth\Core\DbManager\Settings\Player();
         
         $stats = $player->getJson('stats');
         if (is_array($stats) && isset($stats['level'])) {
