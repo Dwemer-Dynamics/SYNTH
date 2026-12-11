@@ -139,15 +139,15 @@ blanket approval (2026-12-08) for deleting a legacy file that a merged R package
 | Loose `managers/*.php` files | `managers/<Name>/` | R02 |
 | `connector/`, `tts/`, `stt/`, `itt/` and `ext/relationship_system` shim roots | `drivers/<kind>/`, `managers/Relationships/Legacy` (removed) | R03 |
 | `unittests/` (own `composer.json`, `phpunit.xml`, fixtures, loopback harness) | the core suite in `tests/<Area>/`; the rest deleted (removed) | R04 |
-| `main_synth_pipeline.php`, `functions/`, `prompts/` and `prompt.includes.php` (removed: `PromptManager\TurnPrompts`) | `api/v2` classes and managers (R05 moved routing, the claim and the state-only families; the turn dialogue remains) | R05, R07, R14 |
+| `main_synth_pipeline.php`, `functions/`, `prompts/` and `prompt.includes.php` (removed: `PromptManager\TurnPrompts`; R14 moved the turn dialogue's global-scope runtime to `api/v2/pipeline.php` and `functions/` to `managers/{ActionsManager,MessageHandler}/Native/`) | `api/v2` classes and managers (R05 moved routing, the claim and the state-only families; the turn dialogue remains in `api/v2/pipeline.php`) | R05, R07, R14 |
 | Logic in the root game files (`itt.php`, `vsx.php`, `media.php`, `diary_status.php`, `tts_status.php`, `processor/npc_tts_play.php`) and the unreachable `gamedata.php` and `stt.php` | `api/v1/GameEndpoints` classes and managers; the allowed roots are shims, `gamedata.php` and `stt.php` deleted (removed); `main.php` stays on `api/v2` | R06 |
 | `api/v1/LegacyEntry.php` | real `api/v1/<area>/` handlers | R06, R12 |
 | `Native/` and `Legacy/` folders under `managers/`, `drivers/` and `workers/` | classes in the same folder | R07 |
 | The legacy global classes (moved to `core/dbmanager/{Connectors,Characters,Settings}` in R08g), `core/dbmanager/repositories/`, `lib/postgresql.class.php`, raw SQL outside `core/` | DAOs and system entities | R08 |
-| `service/` and `processor/*worker*.php` | `workers/<Name>/`, `bin/worker.php`, `bin/synth-services.sh`, `examples/services/`; `service/start.sh` stays as a compatibility path to `bin/synth-services.sh run` | R09 |
+| `service/` and `processor/*worker*.php` | `workers/<Name>/`, `bin/worker.php`, `bin/synth-services.sh`, `examples/services/`; `service/start.sh` deleted in R14 (run `bin/synth-services.sh run`) | R09, R14 |
 | `conf/`, `lib/settings.php`, settings in `$GLOBALS` | `config/` and `managers/ConfigManager` | R10 |
 | Legacy `ui/*.php` pages: all ported and deleted with their shell (`ui/tmpl/nav_bridge.php`, `head.html`, `navbar.php`) in R13d; the connector test tools (`ui/tests`, `ui/core/tests`) remain, with `ui/tmpl/tool_head.php` ([UI-PAGE-SHELL.md](UI-PAGE-SHELL.md#classic-pages-after-the-cutover-r13-r13d)) | Slim and Twig pages in `ui/` | R11, R12, R13, R13d |
-| `debug/` | migrations and `tools/` | R14 |
+| `debug/` and the rest of `processor/` (removed) | `workers/Memory/Native/util_memory_subsystem.php`, `managers/{ListenerManager,CharacterManager,TtsStudio}/Native/`; the rollback SQL and the unused `processor/` scripts deleted | R14 |
 
 Do not move or rename these in an ordinary feature PR. An R-series package is the dedicated PR that
 moves them.

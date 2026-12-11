@@ -299,7 +299,7 @@ provider, TTS synthesis, audio playback, game or deployment check has run.
 
 **Stage A increment 2 (source candidate).** `main.php` decodes and validates the body once and
 dispatches `/talk` and `speech_receipt` to `api/v2/dispatch.php` before
-`main_synth_pipeline.php` loads; the transitional `lib/synth_dialogue_turn.php`,
+`api/v2/pipeline.php` loads; the transitional `lib/synth_dialogue_turn.php`,
 `lib/synth_dialogue_provider.php` and `lib/synth_dialogue_receipts.php` are removed.
 `api/v2/ProtocolOutput.php` is the request-local `TurnOutput`: it applies the legacy streaming
 output setup, writes lines through the shared encoders and route recorder, and commits the first
@@ -316,7 +316,7 @@ the startup candidate `d41e1fc` plus the `main.php` change later committed as `3
 identity/cache/save probe ran `d41e1fc` with a no-op TTS worker; the legacy suite comparison ran
 `768d87c`. Those evidence revisions are already recorded runs; this documentation-only pass did
 not rerun those tests. An include trace shows `/talk`, receipts and their
-replays reaching `api/v2/dispatch.php` without loading `main_synth_pipeline.php`; `init`,
+replays reaching `api/v2/dispatch.php` without loading `api/v2/pipeline.php`; `init`,
 `context`, cancel and unmarked typed text stay on the pipeline. A mid-stream cancel from a second
 connection closes the turn cancelled after one provider call, cancels its TTS job and refuses
 replay. At the terminal commit, a cancel queued first on the session lock wins; a completion that
@@ -404,7 +404,7 @@ with an exact empty optional GiveItemTo quantity treated as omitted. Native comm
 and intent validation remain integer-only; fractions, padded/signed/exponent strings,
 extra arguments, ownership and paired receipt checks retain their strict rejection.
 An actual OpenRouter processActions regression reproduced the zero-command failure
-and passes with the fix. This shares the single functions/functions.php replacement
+and passes with the fix. This shares the single managers/ActionsManager/Native/functions.php replacement
 with the profile-warning correction. The Army Helmet transfer and both 10-cap
 directions are now gameplay and receipt verified.
 
@@ -936,7 +936,7 @@ be overridden. The unmarked ordinary dialogue pipeline applies profile and NPC o
 next request. Native marked `/talk` uses the profile's primary LLM and TTS connector; it ignores
 metadata overrides and the other model slots, except the backup dialogue connectors the profile opted in to
 (`LLM_FALLBACK_ENABLED`), which it tries in order only while no line of the turn has been sent. This is now visible: Home shows a "Native /talk Model" row
-(Standard, fixed), `processor/runtime_status.php` adds `native_talk_model_slot` (1) and
+(Standard, fixed), the unused `processor/runtime_status.php` (deleted in R14) added `native_talk_model_slot` (1) and
 `native_talk_ignores_model_slot` (true), and the server logs one `[talk]` info line when the slot a `/talk`
 request carries changes to a non-Standard value (last seen slot kept in `conf_opts.synth_talk_slot_seen`; no
 per-turn line, no schema change). Routing is unchanged and the client receives no new notice.

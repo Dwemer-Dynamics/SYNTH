@@ -10,7 +10,7 @@ legacy fallback; failures are terminal. It is reached through `api/v2` (`Bootstr
 
 Every other v2 turn (`input_text` without conversation intent, `input_audio`, `trigger`, `profile_refresh`,
 `action_result`) is admitted by `ListenerManager\TurnAdmission` and still runs its dialogue in
-`main_synth_pipeline.php`. R07a moves that dialogue into managers one section at a time, without changing what the game
+`api/v2/pipeline.php`. R07a moves that dialogue into managers one section at a time, without changing what the game
 receives.
 
 `TurnContext` is the turn's explicit state, built once after admission and passed to each moved section instead of the
@@ -70,7 +70,7 @@ their arguments as before; later R07 packages type them.
 
 ### Still in the pipeline
 
-These sections stay in `main_synth_pipeline.php` because they include legacy files at global scope that read and
+These sections stay in `api/v2/pipeline.php` because they include legacy files at global scope that read and
 write the pipeline's local variables directly, or sit between such includes: the gift, wait, combat identification,
 reading and RPG comment shortcuts. They move once those included files become classes.
 

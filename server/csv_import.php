@@ -108,7 +108,7 @@ try {
     ];
 
     ob_start();
-    require(__DIR__ . DIRECTORY_SEPARATOR . "processor" . DIRECTORY_SEPARATOR . "import_files.php");
+    require(__DIR__ . DIRECTORY_SEPARATOR . "managers/CharacterManager/Native/import_files.php");
     ob_get_clean();
 
     echo json_encode([

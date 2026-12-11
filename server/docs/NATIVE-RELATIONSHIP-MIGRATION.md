@@ -131,7 +131,7 @@ validation, local installation and manual flat/VR acceptance remain separate ste
 
 ## Verified starting point, 2026-09-05
 
-- `main_synth_pipeline.php` loads relationship context before the model and relationship
+- `api/v2/pipeline.php` loads relationship context before the model and relationship
   postprocessing after the complete model turn. Its request-active check does not make
   the legacy relationship read or subsequent write atomic with cancellation.
 - `RelationshipManager::getRelationships` selects `core_npc_master` by display name.

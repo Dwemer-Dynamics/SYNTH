@@ -8,7 +8,7 @@ once and asks `WireRouter` where it goes:
 - **Native routes** (`WireRouter::route()`, also `synth_api_v2_route()` in `routes.php`) are dispatched by `Dispatcher`
   (`synth_api_v2_dispatch()` in `dispatch.php`, output through `ProtocolOutput`) before the legacy runtime loads.
 - **Every other v2 event type** has a family (`WireRouter::family()`). `main.php` runs the legacy runtime
-  (`main_synth_pipeline.php`) at global scope; once its request setup is done, `PipelineRouter::admit()` claims the
+  (`pipeline.php` here) at global scope; once its request setup is done, `PipelineRouter::admit()` claims the
   request and sends the event to its family's manager. Only the `turn` family continues into the legacy dialogue pipeline.
 
 | Native route | Wire events | Handled by |
@@ -43,7 +43,7 @@ once and asks `WireRouter` where it goes:
 
 The router owns every v2 event type, and the claim and every state-only family run in managers. The `turn` family's
 dialogue (profile choice, prompt assembly, the model call, actions, rechat, speech and TTS) is still
-`main_synth_pipeline.php` with `functions/`. It runs on request globals
+`pipeline.php` with `managers/ActionsManager/Native/functions.php`. It runs on request globals
 throughout, so it moves to managers in later packages (R07 and after), one area at a time, behind
 `TurnAdmission`. R07a moved the self-contained sections (input preparation, profile binding and loading, context
 history, the system prompt, the outcome and the response emit) into manager classes that take a

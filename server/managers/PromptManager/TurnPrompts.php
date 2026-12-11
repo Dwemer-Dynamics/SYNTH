@@ -7,7 +7,7 @@ use Synth\Managers\DialogueManager\TurnContext;
 // The prompt texts of an admitted legacy turn, formerly prompt.includes.php and prompts/ (dialogue_prompt.php,
 // prompts.php, command_prompt.php): the dialogue template, the cue and player request table per request type
 // (PROMPTS), the prompt head, the MoveTo and Inspect targets, the command prompt texts, then the action definitions
-// (functions/functions.php) and the request type's extra settings. Every value goes to the runtime configuration
+// (ActionsManager/Native/functions.php) and the request type's extra settings. Every value goes to the runtime configuration
 // (RuntimeConfig) under its legacy name instead of a plain global; TEMPLATE_DIALOG and PROMPTS are references to their
 // configuration values while they are built, so readers see each write as they saw the old globals. Same text, same
 // order, same random rolls. Moved unchanged (R14a); prompt.includes.php and prompts/ are deleted.
@@ -630,11 +630,11 @@ final class TurnPrompts
         return "Talking to";
     }
 
-    // The action definitions (functions/functions.php, loaded once per process). Its local override file
+    // The action definitions (ActionsManager/Native/functions.php, loaded once per process). Its local override file
     // (prompts/prompts_custom.php, not tracked) still sees and changes the prompt table as $PROMPTS.
     private static function loadActions(string $root): void
     {
         $PROMPTS = &\Synth\Bootstrap::ref('PROMPTS');
-        require_once($root . "functions" . DIRECTORY_SEPARATOR . "functions.php");
+        require_once($root . "managers/ActionsManager/Native/functions.php");
     }
 }

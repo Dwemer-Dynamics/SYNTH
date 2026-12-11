@@ -133,7 +133,7 @@ class KoboldCppJsonDriver
 
         $stop_sequence=[(\Synth\Bootstrap::config('PLAYER_NAME') . ":"),("\n" . \Synth\Bootstrap::config('PLAYER_NAME') . " "),"Author's notes","###"];
 
-        require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR."functions".DIRECTORY_SEPARATOR."json_response.php");
+        require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
 
         if (function_exists('synthEnsureNarratorJsonResponseState')) {
             synthEnsureNarratorJsonResponseState('KOBOLDCPPJSON');

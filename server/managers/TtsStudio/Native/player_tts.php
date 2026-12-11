@@ -1,6 +1,6 @@
 <?php
 
-require_once(__DIR__ . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "managers/TtsStudio/Native/player_tts_helpers.php");
+require_once(__DIR__ . DIRECTORY_SEPARATOR . "player_tts_helpers.php");
 
 $cleaned_dialogue = synthExtractPlayerTtsDialogueLine($gameRequest[3] ?? '');
 // Auto Chat publishes its exact accepted line, never a re-extraction of the derived payload.
@@ -33,7 +33,7 @@ if (!function_exists('emitPlayerTextOnlySpeechLine')) {
             ],
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL;
         \Synth\Bootstrap::setAt('DEBUG_DATA', "OUTPUT_LOG", $outputLine);
-        $outputToPluginLog = __DIR__ . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "log" . DIRECTORY_SEPARATOR . "output_to_plugin.log";
+        $outputToPluginLog = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . "log" . DIRECTORY_SEPARATOR . "output_to_plugin.log";
         Logger::rotateLogIfTooLarge($outputToPluginLog);
         Logger::debug("[plugin-output] queued player text-only line" . Logger::formatContext([
             "chars" => strlen($subtitle),
@@ -69,13 +69,13 @@ if (!function_exists('generatePlayerTtsCacheOnly')) {
         }
 
         if (function_exists('synth_tts_soundcache_path')) {
-            \Synth\Bootstrap::set('PLAYER_TTS_LAST_CACHE_PATH', synth_tts_soundcache_path(dirname(__DIR__), "Player", $subtitle));
+            \Synth\Bootstrap::set('PLAYER_TTS_LAST_CACHE_PATH', synth_tts_soundcache_path(dirname(__DIR__, 3), "Player", $subtitle));
         }
 
         $expectedCachePath = trim(strval(\Synth\Bootstrap::config("PLAYER_TTS_EXPECTED_CACHE_PATH") ?? ''));
         $resolvedTtsOutput = is_string($ttsOutput) ? trim($ttsOutput) : '';
         if ($resolvedTtsOutput !== '' && !preg_match('/^[A-Za-z]:[\\\\\\/]/', $resolvedTtsOutput) && !str_starts_with($resolvedTtsOutput, DIRECTORY_SEPARATOR)) {
-            $resolvedTtsOutput = dirname(__DIR__) . DIRECTORY_SEPARATOR . ltrim($resolvedTtsOutput, "\\/");
+            $resolvedTtsOutput = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . ltrim($resolvedTtsOutput, "\\/");
         }
         if ($expectedCachePath !== '' && $resolvedTtsOutput !== '' && is_file($resolvedTtsOutput) && filesize($resolvedTtsOutput) > 44) {
             $normalizedOutput = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $resolvedTtsOutput);
@@ -263,7 +263,7 @@ try {
 
             if ($writeOutput && function_exists('formatPlayerSubtitleText') && function_exists('synth_tts_soundcache_path')) {
                 $subtitle = formatPlayerSubtitleText($cleaned_dialogue, \Synth\Bootstrap::config("PLAYER_NAME") ?? null);
-                \Synth\Bootstrap::set('PLAYER_TTS_LAST_CACHE_PATH', synth_tts_soundcache_path(dirname(__DIR__), "Player", $subtitle));
+                \Synth\Bootstrap::set('PLAYER_TTS_LAST_CACHE_PATH', synth_tts_soundcache_path(dirname(__DIR__, 3), "Player", $subtitle));
             }
         } finally {
             if ($hadScriptlineListener) {

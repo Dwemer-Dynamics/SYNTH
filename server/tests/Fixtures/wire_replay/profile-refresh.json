@@ -1,7 +1,7 @@
 {
     "fixture": "profile-refresh.json",
     "type": "profile_refresh",
-    "route": "main_synth_pipeline.php",
+    "route": "api/v2/pipeline.php",
     "primed": {
         "init": {
             "http_status": 200,

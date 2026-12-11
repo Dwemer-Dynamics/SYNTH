@@ -59,7 +59,7 @@ function synth_middleterm_legacy_pass(): void
     $eligibleEvents = \Synth\Core\DbManager\Dao\MemoryDao::current(\Synth\Bootstrap::db())->countEventsBetween($lastMemory, $settledCutoff);
 
     if ($autoCreateEnabled && ($maxRow - $lastMemory) > $pfi && $eligibleEvents >= $minimumEvents) {
-        $memoryUtility = escapeshellarg(\Synth\Bootstrap::enginePath() . "/debug/util_memory_subsystem.php");
+        $memoryUtility = escapeshellarg(\Synth\Bootstrap::enginePath() . "/workers/Memory/Native/util_memory_subsystem.php");
         Logger::info("[MEMORY] Starting automatic compaction eligible_events={$eligibleEvents} last_memory={$lastMemory} max_event={$maxRow}");
         $shellResult = shell_exec("php {$memoryUtility} compact embed 1 2>&1");
 

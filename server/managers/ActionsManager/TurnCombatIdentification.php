@@ -16,9 +16,9 @@ final class TurnCombatIdentification
         $combatIdentification=synth_combat_identification_reply($turn->db,\Synth\Bootstrap::requestEvent()['json'] ?? [],$turn->transcript);
         if ($combatIdentification!==null) {
             synth_protocol_assert_request_active();
-            // processor/player_tts.php reads the turn's $gameRequest from the including scope.
+            // TtsStudio/Native/player_tts.php reads the turn's $gameRequest from the including scope.
             $gameRequest = $turn->gameRequest;
-            require dirname(__DIR__, 2).'/processor/player_tts.php';
+            require dirname(__DIR__).'/TtsStudio/Native/player_tts.php';
             \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $combatIdentification['listener']['display_name'] ?? \Synth\Bootstrap::config('PLAYER_NAME'));
             returnLines([$combatIdentification['text']],true,false);
             synth_protocol_assert_request_active();

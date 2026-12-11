@@ -274,7 +274,7 @@ four uses are not in any row, the same gap as in the `2bbe8c8` split. Reclassify
 
 Statements still to convert (42 at `1a7878a`, unchanged since `2bbe8c8`), by file:
 
-- `core_context_event` writes through the legacy `$db->insert()`: `managers/ListenerManager/TurnEvents.php` 8, `gamedata.php` 5, `main_synth_pipeline.php` 2, `lib/chat_helper_functions.php` 1, `processor/import_files.php` 1, `synth_protocol_state.php` 1.
+- `core_context_event` writes through the legacy `$db->insert()`: `managers/ListenerManager/TurnEvents.php` 8, `gamedata.php` 5, `api/v2/pipeline.php` 2, `lib/chat_helper_functions.php` 1, `managers/CharacterManager/Native/import_files.php` 1, `synth_protocol_state.php` 1.
 - `managers/ListenerManager/TurnEvents.php` save-rewind cleanup (8): two reads (`core_context_event`, `core_memory`) with one `fetchArray` over the second, four deletes and one update across `core_context_event`, `core_speech`, `core_memory`, `core_memory_log` and `core_response_log`, with the cutoff interpolated into the SQL text.
 - `lib/settings.php` (4): general-scope `core_config_setting` reads and upserts. Planned home: `ConfigManager`.
 - `managers/ActionsManager/Native/synth_social_tasks.php` (5), `workers/Profiles/Native/synth_profile_state.php` (2), `managers/ContextManager/Native/data_history.php` (1), `managers/ListenerManager/Native/synth_runtime.php` (1, the default-profile repair), `workers/Profiles/Native/dynamic_update_util.php` (1, a history CTE read), `managers/Conversation/Rechat/synth_autochat.php` (1, `insertNativeHistoryOnce`).

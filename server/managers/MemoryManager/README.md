@@ -7,7 +7,7 @@ stored row is unchanged.
 | Folder | What it holds | Old home |
 | --- | --- | --- |
 | `Native/synth_memory.php`, `synth_memory_recall.php` | Memory visibility, ordering, source evidence and recall (`core_memory`, `core_memory_log`). | `lib/` |
-| `Native/memory_ranking.php`, `memory_helper_vectordb.php` | Ranking and the embedding/vector helper used by recall and `debug/util_memory_subsystem.php`. | `lib/` |
+| `Native/memory_ranking.php`, `memory_helper_vectordb.php` | Ranking and the embedding/vector helper used by recall and `workers/Memory/Native/util_memory_subsystem.php`. | `lib/` |
 | `Native/synth_diary_{state,scope,config,browser,status}.php` | Diary state, scope, settings, browser and request status. | `lib/` |
 | `Native/synth_middleterm.php`, `_approval`, `_scope`, `_regeneration` | Middle-term narrative read model, approval and regeneration policy. | `lib/` |
 

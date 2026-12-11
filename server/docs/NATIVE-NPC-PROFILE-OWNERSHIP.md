@@ -216,7 +216,7 @@ Confirmed failures:
 | Surface | Current problem / required cutover |
 | --- | --- |
 | managers/ListenerManager/Native/synth_runtime.php:synth_ensure_npc | Name upsert; add atomic identity-keyed native creation, keep unbound legacy conflict handling distinct, check SQL failures |
-| main_synth_pipeline.php input binding | Remove name reassignment; resolve acknowledged actor and return its exact row under existing request lock |
+| api/v2/pipeline.php input binding | Remove name reassignment; resolve acknowledged actor and return its exact row under existing request lock |
 | core/dbmanager/Characters/NpcMaster.php | Name/refid/token reads, create/update and metadata name writes need explicit native ownership or unbound legacy scope; ID management must retain ownership |
 | lib/chat_helper_functions.php:synthSwitchActiveNpcProfile | Use resolved row token, not md5(name); preserve exact action-result/rechat owner |
 | lib/data_functions.php:createProfile | Creation/overwrite must not reset native tokens or select another actor by name |

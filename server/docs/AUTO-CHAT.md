@@ -19,7 +19,7 @@ Open checks are in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#auto-chat).
   `SYNTH_AUTOCHAT_FAILURES` (for example `provider_unsupported` or `rewrite_output_unsafe`). It
   makes no NPC call and writes no echo, generated history or player line.
 
-## Turn (`main_synth_pipeline.php`, `managers/Conversation/Rechat/synth_autochat.php`)
+## Turn (`api/v2/pipeline.php`, `managers/Conversation/Rechat/synth_autochat.php`)
 
 1. The claimed input binds its context. The social-task directive check, gift-menu handoff and
    raw-intent shortcuts (action classifier, wait, combat identification, quest report) skip the

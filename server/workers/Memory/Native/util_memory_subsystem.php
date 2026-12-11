@@ -1,11 +1,11 @@
 <?php
 
-require_once __DIR__ . '/../lib/autoload.php';
+require_once dirname(__DIR__, 3) . '/lib/autoload.php';
 
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
-$enginePath = __DIR__ . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR;
+$enginePath = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR;
 
 \Synth\Bootstrap::set('ENGINE_ROOT', $enginePath);
 \Synth\Bootstrap::set('ENGINE_PATH', \Synth\Bootstrap::engineRoot()); // Todo, make this uniform

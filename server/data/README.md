@@ -4,7 +4,9 @@ This directory contains seed data and SQL fragments used by the installers, impo
 
 Current maintained data sets:
 
-- Fallout action catalog seed rows
-- Fallout faction, location, item-description, and biography seeds
-- World knowledge CSV template
-- Core event, memory, mood, rolemaster, and game plugin table fragments
+- `core_action_seed.sql`: the built-in action catalogue rows (`managers/ActionsManager`)
+- `fallout4_catalogue_seed.sql` and its manifest: the generated Fallout 4 catalogue (`tools/build-fallout-content-sql.py`)
+- `fallout4_creature_bio_templates.sql`: the creature biography source, with its attribution file
+- Fallout 4 content packs, CSV templates and world knowledge sources
+
+Tables are created only by the baseline migration (`core/dbmanager/migrations`); there are no SQL fragments here to apply by hand.

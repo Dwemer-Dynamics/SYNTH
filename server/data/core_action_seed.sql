@@ -1,5 +1,5 @@
 -- Canonical SYNTH FO4 core actions.
--- Keep this list in sync with synthCanonicalActionCodes() in functions/functions.php.
+-- Keep this list in sync with synthCanonicalActionCodes() in managers/ActionsManager/Native/functions.php.
 
 DELETE FROM public.core_action
 WHERE metadata @> '{"source":"functions.php","builtin":true}'::jsonb

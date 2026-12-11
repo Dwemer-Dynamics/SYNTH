@@ -27,8 +27,8 @@ try {
         Fail "noncanonical server layout: $($legacyLayoutPaths -join ', '); see docs/SERVER-FILE-LAYOUT.md"
     }
     $sharedRuntimeDirectories = @(
-        'conf', 'data', 'debug', 'drivers', 'functions', 'lib',
-        'processor', 'prompts', 'resources', 'service', 'ui'
+        'conf', 'data', 'drivers', 'lib', 'managers',
+        'processor', 'resources', 'ui'
     )
     foreach ($directory in $sharedRuntimeDirectories) {
         if (@($tracked | Where-Object { $_.StartsWith("$directory/", [StringComparison]::Ordinal) }).Count -eq 0) {
@@ -93,20 +93,18 @@ try {
         'composer.json',
         'composer.lock',
         'main.php',
-        'main_synth_pipeline.php',
-        'gamedata.php',
+        'api/v2/pipeline.php',
         'csv_import.php',
-        'stt.php',
         'vsx.php',
         'player_rewrite.php',
-        'prompt.includes.php',
+        'processor/npc_tts_play.php',
+        'conf/conf.sample.php',
         'conf/conf_loader.php',
         'conf/conf_schema.json',
         'drivers/llm/Drivers/OpenRouterJsonDriver.php',
-        'functions/functions.php',
+        'managers/ActionsManager/Native/functions.php',
+        'managers/MessageHandler/Native/json_response.php',
         'core/dbmanager/Characters/CoreProfile.php',
-        'processor/request.php',
-        'prompts/prompts.php',
         'workers/Legacy/manager.php',
         'ui/public/index.php',
         'ui/public/navigation.php',

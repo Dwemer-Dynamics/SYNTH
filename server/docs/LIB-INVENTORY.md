@@ -235,3 +235,21 @@ Kinds: **keep**, **hook (done)** (already a thin hook over a moved file), **mana
 | `lib/worldknowledge_runtime.php` | 4 | hook (done) | `managers/WorldKnowledgeManager/Native/worldknowledge_runtime.php` | done (L2) |
 | `lib/worldknowledge_topic.php` | 4 | hook (done) | `managers/WorldKnowledgeManager/Native/worldknowledge_topic.php` | done (L2) |
 | `lib/worldknowledge_vocabulary.php` | 4 | hook (done) | `managers/WorldKnowledgeManager/Native/worldknowledge_vocabulary.php` | done (L2) |
+
+## Other legacy roots (R14)
+
+Not under `lib/`, listed here so every legacy global-function file has one home. R14 moved what live code still
+loads and deleted the rest.
+
+| Was | Now |
+| --- | --- |
+| `main_synth_pipeline.php` | `api/v2/pipeline.php` (still loaded by `main.php` at global scope) |
+| `functions/functions.php`, `functions/functions_instruction.php` | `managers/ActionsManager/Native/` |
+| `functions/json_response.php` | `managers/MessageHandler/Native/json_response.php` |
+| `processor/captured_dialogue.php` | `managers/ListenerManager/Native/captured_dialogue.php` |
+| `processor/import_files.php` | `managers/CharacterManager/Native/import_files.php` |
+| `processor/player_tts.php` | `managers/TtsStudio/Native/player_tts.php` |
+| `debug/util_memory_subsystem.php` | `workers/Memory/Native/util_memory_subsystem.php` |
+| `processor/player_tts_play.php`, `processor/runtime_status.php`, `service/start.sh`, `debug/*.sql`, unused `data/*.sql` | deleted (no caller) |
+| `processor/npc_tts_play.php` | kept: a permanent game URL shim |
+| `conf/conf.sample.php`, `conf/conf_loader.php`, `conf/conf_schema.json` | kept: the install's `conf/conf.php` and `conf/extensions.json` live beside them, and the deploy, bootstrap and settings readers load them by path |

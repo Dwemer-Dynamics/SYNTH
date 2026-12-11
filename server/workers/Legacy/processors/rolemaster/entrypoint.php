@@ -28,7 +28,7 @@
     SaveOriginalSYNTHName();
     \Synth\Bootstrap::set('SYNTH_NAME', "(actor)");
 
-    require($enginePath . "functions/functions.php");
+    require($enginePath . "managers/ActionsManager/Native/functions.php");
 
     // Make functions.php data global
 

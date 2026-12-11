@@ -15,7 +15,7 @@ actors, per-sentence segmentation and player aliases are not implemented because
 `TurnAdmission::admit()` admits the v2 turn family (`input_text` without conversation intent, `input_audio`, `trigger`,
 `profile_refresh`, `action_result`) after the request claim: speech-to-text for `input_audio`, the claimed-context
 binding that fills the legacy `$gameRequest`, the social task directive shortcut, and the suppressed-trigger and
-refusal answers. An admitted turn returns to `main_synth_pipeline.php` for the dialogue itself. api/v2 `PipelineRouter`
+refusal answers. An admitted turn returns to `api/v2/pipeline.php` for the dialogue itself. api/v2 `PipelineRouter`
 calls it.
 
 ## Game data records

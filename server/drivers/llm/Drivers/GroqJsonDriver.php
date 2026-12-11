@@ -138,7 +138,7 @@ class GroqJsonDriver
             }
         }
 
-        require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR."functions".DIRECTORY_SEPARATOR."json_response.php");
+        require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
 
         if (function_exists('synthEnsureNarratorJsonResponseState')) {
             synthEnsureNarratorJsonResponseState('GROQJSON');
@@ -639,7 +639,7 @@ class GroqJsonDriver
     {
         $this->init_connector($customParms);
 
-        require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR."functions".DIRECTORY_SEPARATOR."json_response.php");
+        require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
         if (function_exists('synthEnsureNarratorJsonResponseState')) {
             synthEnsureNarratorJsonResponseState('GROQJSON_FAST');
         }

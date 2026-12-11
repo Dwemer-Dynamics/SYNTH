@@ -5,8 +5,8 @@ matches no allowed rule goes to `index.php`, which answers 404 (the bare root re
 (the `php -S` development server, `start-dev.ps1`) reads the same rules from `.htaccess`, so the two cannot
 disagree. Both send `/` to `<base>/ui/`, the page the game client opens.
 
-Unreachable from the web, and kept that way: `debug/` (including the 5,000-line frozen `db_updates.php`),
-`bin/` (including `install-db.php`, moved here from `ui/cmd/`), `tools/`, `conf/`, `log/`, `service/`, `workers/`,
+Unreachable from the web, and kept that way: `debug/` (deleted in R14; the prefix stays denied for older installs),
+`bin/` (including `install-db.php`, moved here from `ui/cmd/`), `tools/`, `conf/`, `log/`, `workers/`,
 `lib/`, `core/`, `managers/`, every other root script, every other `processor/` script, `data/` except the
 media listed below, and the dashboard's include-only folders (`ui/tmpl`, `ui/lib` except the two Bootstrap files below, `ui/tmp`, `ui/data`).
 
@@ -55,9 +55,8 @@ body. The development router answers the dashboard to a direct loopback client o
 - `data/voices/` is no longer browsable. Voice samples are private; the "View Cache Directory" link is gone.
 - `ui/cmd/install-db.php` moved to `bin/install-db.php` (command line only, as before). An installer outside
   this repository that still calls the old path must use the new one.
-- `debug/` stays where it is: `core/dbmanager/SchemaMigrations.php` includes the frozen `debug/db_updates.php`
-  and `workers/Legacy/processors/middleterm/entrypoint.php` runs `debug/util_memory_subsystem.php` on the command line.
-  Neither is reachable from the web now, and both go when their owners move them.
+- `debug/` is gone (R14): `db_updates.php` was retired with the baseline migration, and the memory utility the
+  middle-term worker runs on the command line is `workers/Memory/Native/util_memory_subsystem.php`.
 - The `ui/tests` and `ui/core/tests` pages the dashboard opens stay, each by name. Any other file there is closed.
 
 ## Request bodies
@@ -89,5 +88,5 @@ entry; other errors are logged and never displayed.
 
 ## Errors
 
-No script turns `display_errors` on for a web request. Errors go to the log. `debug/util_memory_subsystem.php`
+No script turns `display_errors` on for a web request. Errors go to the log. `workers/Memory/Native/util_memory_subsystem.php`
 is command line only and keeps its own setting.

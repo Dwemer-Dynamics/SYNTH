@@ -107,8 +107,7 @@ php bin/worker-supervisor.php [--workers=a,b] [--idle-seconds=30] [--max-idle-se
 the heartbeat port 12348 that it keeps bound, unchanged). It starts the `speech` and `general` supervisors, each
 restarted if it exits. `bin/synth-services.sh run` is that supervisor in the foreground; `start`, `stop`,
 `restart` and `status` control it from a shell with the same environment (`SYNTH_BACKGROUND_PORT`,
-`SYNTH_BACKGROUND_STATE_DIR`, `TMPDIR`, `SYNTH_NOTIFY_*`). `service/start.sh` remains as a compatibility path that
-runs `bin/synth-services.sh run` in the same process, for start wrappers that name it.
+`SYNTH_BACKGROUND_STATE_DIR`, `TMPDIR`, `SYNTH_NOTIFY_*`).
 `examples/services/` has an example start wrapper, cron entry and logrotate file. `SYNTH_LEGACY_MANAGER=1` (or `bin/synth-services.sh run --legacy-manager`) starts the previous runtime instead,
 the shell speech loop plus `workers/Legacy/manager.php`; it stays for one release and is also used when
 `vendor/autoload.php` is missing. Do not run both at once: the legacy manager's `native_memory` (memory-context,

@@ -1,6 +1,6 @@
 # Deny by default: every request that does not match an allowed rule below goes to index.php, which answers
 # 404 (or sends the bare root to the dashboard). Nothing else in this tree is reachable from the web: not
-# debug/, tools/, bin/, the other root scripts, processor/, service/, workers/, conf/, log/ or data/.
+# tools/, bin/, the other root scripts, the rest of processor/, managers/, workers/, conf/, log/ or data/.
 #
 # The rules are read in order and the first match wins. router.php (the development server) reads the same
 # rules from this file, so Apache and `php -S` cannot disagree. A new web-reachable path needs a rule here;

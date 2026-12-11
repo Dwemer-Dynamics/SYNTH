@@ -1,7 +1,7 @@
 {
     "fixture": "init-private-narrator.json",
     "type": "init",
-    "route": "main_synth_pipeline.php",
+    "route": "api/v2/pipeline.php",
     "primed": [],
     "response": {
         "http_status": 200,

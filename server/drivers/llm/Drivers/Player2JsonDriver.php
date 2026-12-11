@@ -278,7 +278,7 @@ class Player2JsonDriver
             }
         }
 
-        require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR."functions".DIRECTORY_SEPARATOR."json_response.php");
+        require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
 
         if (function_exists('synthEnsureNarratorJsonResponseState')) {
             synthEnsureNarratorJsonResponseState('PLAYER2JSON');
@@ -756,7 +756,7 @@ class Player2JsonDriver
     {
         $this->init_connector();
 
-        require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR."functions".DIRECTORY_SEPARATOR."json_response.php");
+        require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
         if (function_exists('synthEnsureNarratorJsonResponseState')) {
             synthEnsureNarratorJsonResponseState('PLAYER2JSON_FAST');
         }

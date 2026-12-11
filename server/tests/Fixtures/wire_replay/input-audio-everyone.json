@@ -1,7 +1,7 @@
 {
     "fixture": "input-audio-everyone.json",
     "type": "input_audio",
-    "route": "main_synth_pipeline.php",
+    "route": "api/v2/pipeline.php",
     "primed": {
         "init": {
             "http_status": 200,

@@ -5,7 +5,7 @@ require_once dirname(__DIR__,2).'/api/v2/routes.php';
 // Wire replay gate (R01). Every client->server v2 fixture in protocol/v2/fixtures/valid is posted over real HTTP to the
 // real root endpoint that serves it (main.php, or itt.php for the visual capture), and the response is compared with a
 // pinned golden in tests/Fixtures/wire_replay/. The run covers both main.php paths: the native api/v2 routes and the
-// legacy main_synth_pipeline.php, so later rewrites of either are gated.
+// legacy api/v2/pipeline.php, so later rewrites of either are gated.
 //
 // Determinism: every fixture runs in its own session (its session_id gets a "replay-<hash of the fixture name>:" prefix), after an init with
 // the fixture's own capabilities and, for a context-bound event, an acknowledged minimal context at the fixture's
@@ -207,7 +207,7 @@ final class WireFixtureReplayTest extends DatabaseTestCase
             $event=$fixture;$event['session_id']=$prefix.$fixture['session_id'];
             $visual=($fixture['schema'] ?? '')==='synth.visual_context.capture.v2';
             $type=$visual ? 'visual_context_capture' : strval($fixture['type']);
-            $route=$visual ? 'itt.php' : (synth_api_v2_route($event) ?? 'main_synth_pipeline.php');
+            $route=$visual ? 'itt.php' : (synth_api_v2_route($event) ?? 'api/v2/pipeline.php');
             $routes[$route]=($routes[$route] ?? 0)+1;$types[$type]=true;
             $primed=$this->prime($event);
             [$status,$contentType,$body]=$this->post($visual ? '/itt.php' : '/main.php',$event);
@@ -232,7 +232,7 @@ final class WireFixtureReplayTest extends DatabaseTestCase
             }
         }
         // Both main.php paths and every native route are exercised.
-        foreach (['speech_receipt','location_catalog','save_created','narrator','conversation','runtime_actor','main_synth_pipeline.php','itt.php'] as $route)
+        foreach (['speech_receipt','location_catalog','save_created','narrator','conversation','runtime_actor','api/v2/pipeline.php','itt.php'] as $route)
             if (($routes[$route] ?? 0)===0) $failures[]="route $route was not exercised";
         fwrite(STDERR,"wire replay: ".count($seen)." fixtures, ".count($types)." message types, routes ".json_encode($routes)
             .", stub LLM requests ".count(@file($this->llmDir.'/requests.ndjson',FILE_SKIP_EMPTY_LINES) ?: [])."\n");
