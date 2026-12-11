@@ -7,10 +7,9 @@ synthRuntimeBootstrap($enginePath, [
     'load_stt_connector' => false,
     'load_itt_connector' => false,
 ]);
-require_once($enginePath . 'lib' . DIRECTORY_SEPARATOR . 'core' . DIRECTORY_SEPARATOR . 'itt_connector.class.php');
 require_once($enginePath . 'drivers/itt/Native/itt_service.php');
 
-$connector = new ITTConnector();
+$connector = new \Synth\Core\DbManager\Connectors\ITTConnector();
 $activeId = synthGetGeneralSettingInt('GLOBAL_ITT_CONNECTOR_ID', 0);
 $activeConnector = $activeId > 0 ? $connector->getById($activeId) : null;
 $activeDriver = $connector->normalizeDriverValue($activeConnector['driver'] ?? '');

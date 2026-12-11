@@ -240,7 +240,7 @@ final class TurnRechatPreparation
 
                         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
-                        $connector = new \LLMConnector();
+                        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                         $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
                         $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
                         $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);

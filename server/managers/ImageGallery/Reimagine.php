@@ -56,7 +56,7 @@ final class Reimagine
         if (!in_array($mime, ['image/png', 'image/jpeg'], true)) {
             throw new InvalidArgumentException('The file is not a JPEG or PNG picture.');
         }
-        $key = trim((string) (((new \ApiBadge())->getByLabel(self::PROVIDERS[$provider]) ?: [])['api_key'] ?? ''));
+        $key = trim((string) (((new \Synth\Core\DbManager\Connectors\ApiBadge())->getByLabel(self::PROVIDERS[$provider]) ?: [])['api_key'] ?? ''));
         if ($key === '') {
             throw new InvalidArgumentException('Save an API key labelled "' . self::PROVIDERS[$provider] . '" under API Keys first.');
         }

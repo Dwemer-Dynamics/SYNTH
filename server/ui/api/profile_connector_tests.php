@@ -83,7 +83,7 @@ function profileConnectorTestsDefaultKeyLabel(array $connector): string
 function profileConnectorTestsApiBadgeStatus($apiBadgeId, string $defaultLabel = ''): array
 {
     $id = \Synth\Core\Contracts\ApiKeyRef::normalize($apiBadgeId);
-    $apiBadge = new ApiBadge();
+    $apiBadge = new \Synth\Core\DbManager\Connectors\ApiBadge();
     if ($id === null) {
         // No key chosen: the connector uses the global key of its provider, never a SYNTH-only one.
         $row = $defaultLabel !== '' ? $apiBadge->getByLabel($defaultLabel) : null;
@@ -439,7 +439,7 @@ function profileConnectorTestsBuildGlobalPlan(): array
 function profileConnectorTestsTestLlm(int $connectorId): array
 {
     $started = microtime(true);
-    $llm = new LLMConnector();
+    $llm = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $connector = $llm->getById($connectorId);
     if (!is_array($connector) || intval($connector['id'] ?? 0) <= 0) {
         return profileConnectorTestsProblemResult('llm', $connectorId, 'fail', 'LLM connector was not found');
@@ -547,7 +547,7 @@ function profileConnectorTestsTestLlm(int $connectorId): array
 function profileConnectorTestsTestTts(int $connectorId): array
 {
     $started = microtime(true);
-    $tts = new TTSConnector();
+    $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $connector = $tts->getById($connectorId);
     if (!is_array($connector) || intval($connector['id'] ?? 0) <= 0) {
         return profileConnectorTestsProblemResult('tts', $connectorId, 'fail', 'TTS connector was not found');

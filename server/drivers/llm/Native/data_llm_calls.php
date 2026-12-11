@@ -125,7 +125,7 @@ function synth_try_llm_fallback($reason = "unknown") {
         $attempted[] = $currentConnectorId;
     }
 
-    $connector = new LLMConnector();
+    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $fallbackConnectorData = null;
     $fallbackConnectorId = null;
     foreach ($fallbackConnectorIds as $candidateId) {
@@ -257,7 +257,7 @@ function call_llm_internal() {
 
 
     if (\Synth\Bootstrap::has('SYNTH_CORE_CURRENT_CONNECTOR_DATA')) {
-        $connector=new LLMConnector();
+        $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
         $connectionHandler = $connector->getConnector(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_CONNECTOR_DATA"));
         error_log(("[CORE SYSTEM] Using new profile system " . \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA')["driver"] . "/" . \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA')["model"]));
     } else {
@@ -353,7 +353,7 @@ function call_llm_internal() {
             array('role' => 'user', 'content' => "Convert the '* Generated dialogue line' , and ONLY the  '* Generated dialogue line' section, to a JSON object with this format: $jsonformat\n.You must infer some properties like action (check Available actions list ) and mood from context"),
         ];
 
-        $connector=new LLMConnector();
+        $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
         $formatterConnectorId = class_exists('LLMRandomizer')
             ? LLMRandomizer::getConnectorIdForField(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_PROFILE_DATA"), "llm_formatter_id")
             : (\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_PROFILE_DATA")["llm_formatter_id"] ?? null);

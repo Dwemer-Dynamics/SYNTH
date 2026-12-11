@@ -73,7 +73,6 @@ function synth_autochat_rewrite($db, array $event, ?string $transcript): array
 {
     require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/synth_dialogue_policy.php';
     require_once __DIR__.'/synth_player_rewrite.php';
-    require_once dirname(__DIR__, 3).'/lib'.'/core/llm_connector.class.php';
     if (!synth_autochat_selected($event) || empty(\Synth\Bootstrap::claimedRequest())
         || $event !== (\Synth\Bootstrap::requestEvent()['json'] ?? null)) throw new LogicException('autochat_owner_required');
     // One owner guard for the component and its driver: same claimed event, then the canonical liveness check.
@@ -102,7 +101,7 @@ function synth_autochat_rewrite($db, array $event, ?string $transcript): array
     } catch (\RuntimeException) {
         // An unreadable table reads as no player settings, as the legacy read did.
     }
-    $connectors = new LLMConnector();
+    $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $connectorId = intval(\Synth\Bootstrap::config('CORE_CONNECTOR_PLAYER') ?? 0);
     $connector = $connectorId > 0 ? $connectors->getById($connectorId) : null;
     if (!is_array($connector)) throw new DomainException('provider_unsupported');

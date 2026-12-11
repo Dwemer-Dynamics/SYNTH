@@ -3,8 +3,6 @@
 // Global (shared dwemer store) and SYNTH-only API keys. DatabaseTestCase gives every test a disposable unit database and a
 // disposable stand-in for the shared store (database dwemer_unit_keys on the unit PostgreSQL server), emptied per test.
 require_once dirname(__DIR__).'/Fixtures/DatabaseTestCase.php';
-require_once dirname(__DIR__, 2) . '/lib/core/api_badge.class.php';
-require_once dirname(__DIR__, 2) . '/lib/core/llm_connector.class.php';
 
 use Synth\Core\Contracts\ApiKeyRef;
 use Synth\Core\DbManager\Dao\ApiBadgeDao;
@@ -98,14 +96,14 @@ final class SharedApiKeysTest extends DatabaseTestCase
         $local = $dao->create('local', 'Groq Lab', 'SYNTHKEY-local-or');
         $url = 'https://api.groq.com/openai/v1/chat/completions';
         $unnamed = ['service' => 'groq', 'url' => $url];
-        $this->assertSame('SYNTHKEY-global-or', ApiBadge::keyForConnector($unnamed, 'Groq', $url));
-        $this->assertSame('SYNTHKEY-local-or', ApiBadge::keyForConnector($unnamed + ['api_key_id' => $local->toString()], 'Groq', $url));
-        $this->assertSame('SYNTHKEY-global-or', ApiBadge::keyForConnector($unnamed + ['api_key_id' => $global->toString()], 'Groq', $url));
-        $this->assertSame('SYNTHKEY-global-or', ApiBadge::keyForConnector($unnamed, 'Groq', $url));
+        $this->assertSame('SYNTHKEY-global-or', \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($unnamed, 'Groq', $url));
+        $this->assertSame('SYNTHKEY-local-or', \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($unnamed + ['api_key_id' => $local->toString()], 'Groq', $url));
+        $this->assertSame('SYNTHKEY-global-or', \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($unnamed + ['api_key_id' => $global->toString()], 'Groq', $url));
+        $this->assertSame('SYNTHKEY-global-or', \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($unnamed, 'Groq', $url));
         $this->assertSame('deleted', $dao->delete($global));
-        $this->assertSame('', ApiBadge::keyForConnector($unnamed + ['api_key_id' => $global->toString()], 'Groq', $url));
-        $this->assertSame('', ApiBadge::keyForConnector($unnamed, 'Groq', $url));
-        $this->assertSame('SYNTHKEY-local-or', ApiBadge::keyForConnector($unnamed + ['api_key_id' => $local->toString()], 'Groq', $url));
+        $this->assertSame('', \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($unnamed + ['api_key_id' => $global->toString()], 'Groq', $url));
+        $this->assertSame('', \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($unnamed, 'Groq', $url));
+        $this->assertSame('SYNTHKEY-local-or', \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($unnamed + ['api_key_id' => $local->toString()], 'Groq', $url));
     }
 
     // (f) public.synth_key_references lists the shared keys SYNTH connectors reference, and nothing else.

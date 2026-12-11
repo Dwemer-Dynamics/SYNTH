@@ -55,7 +55,7 @@ final class Animate
         }
         $keys = [];
         foreach (['openrouter', 'replicate'] as $label) {
-            $keys[$label] = trim((string) (((new \ApiBadge())->getByLabel($label) ?: [])['api_key'] ?? ''));
+            $keys[$label] = trim((string) (((new \Synth\Core\DbManager\Connectors\ApiBadge())->getByLabel($label) ?: [])['api_key'] ?? ''));
             if ($keys[$label] === '') {
                 throw new InvalidArgumentException('Animate needs API keys labelled "openrouter" and "replicate". Save the "' . $label . '" key under API Keys first.');
             }

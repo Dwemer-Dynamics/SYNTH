@@ -59,7 +59,7 @@ final class HealthCheckManager
     /** Rows of core_api_badge holding a non-empty key, counted by the database through the existing facade. */
     public static function apiKeyCount(): int
     {
-        return (new \ApiBadge())->countWithKeys();
+        return (new \Synth\Core\DbManager\Connectors\ApiBadge())->countWithKeys();
     }
 
     /** @return array{0:int,1:array} A count of zero is a warning, not an outage: local providers need no key. */
@@ -200,8 +200,7 @@ final class HealthCheckManager
             'llm_endpoints_checked' => 0, 'llm_endpoints_reachable' => 0, 'llm_hosted_unchecked' => 0];
         try {
             if ($rows === null) {
-                require_once dirname(__DIR__, 2) . '/lib/core/llm_connector.class.php';
-                $rows = (new \LLMConnector())->endpointRows();
+                $rows = (new \Synth\Core\DbManager\Connectors\LLMConnector())->endpointRows();
             }
             $targets = self::llmTargets($rows);
             $body['llm_connectors_configured'] = $targets['configured'];

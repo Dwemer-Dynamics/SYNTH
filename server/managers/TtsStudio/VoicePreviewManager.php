@@ -14,7 +14,7 @@ namespace Synth\Managers\TtsStudio;
 use CoreProfile;
 use NpcMaster;
 use Throwable;
-use TTSConnector;
+use Synth\Core\DbManager\Connectors\TTSConnector;
 
 final class VoicePreviewManager
 {

@@ -90,7 +90,6 @@ if (!function_exists('synth_voice_clone_sync_runtime')) {
         if ($actorName !== '') {
             try {
                 foreach ([
-                    'lib/core/tts_connector.class.php',
                     'lib/core/npc_master.class.php',
                     'lib/core/core_profiles.class.php',
                 ] as $relative) {
@@ -100,8 +99,8 @@ if (!function_exists('synth_voice_clone_sync_runtime')) {
                     }
                 }
 
-                if (class_exists('TTSConnector') && class_exists('NpcMaster') && class_exists('CoreProfile')) {
-                    $ttsConnector = new TTSConnector();
+                if (class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class) && class_exists('NpcMaster') && class_exists('CoreProfile')) {
+                    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
                     $npcMaster = new NpcMaster();
                     $profile = new CoreProfile();
                     $npcData = $npcMaster->getByName($actorName);

@@ -185,7 +185,7 @@ function synth_diary_generate($db, array $input): array
     synth_protocol_assert_request_active();
     $selection=synth_diary_input_connector($input);
     if ($selection['kind']==='core') {
-        $manager=new LLMConnector();$settings=$manager->getById($selection['id']);
+        $manager=new \Synth\Core\DbManager\Connectors\LLMConnector();$settings=$manager->getById($selection['id']);
         if (!$settings) throw new RuntimeException('Diary connector unavailable.');
         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $settings);$manager->setOldGlobals($settings);
         if ($input['diary_role']==='player') \Synth\Bootstrap::unsetPath('SYNTH_CORE_CURRENT_CONNECTOR_DATA', ['stop']);

@@ -84,7 +84,7 @@ function synth_profile_generate_field($db, array $input, string $field): string
 {
     if (!$db->isTransactionIdle()) throw new LogicException('Profile provider requires an idle database connection.');
     synth_protocol_assert_request_active();
-    $connector=new LLMConnector();$settings=$connector->getById($input['connector_id']);
+    $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();$settings=$connector->getById($input['connector_id']);
     if (!$settings) throw new RuntimeException('Native profile connector unavailable.');
     \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $settings);$connector->setOldGlobals($settings);
     \Synth\Bootstrap::set('CURRENT_CONNECTOR', $settings['driver']);

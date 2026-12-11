@@ -189,10 +189,10 @@ function resolveInworldConnectorRow(): ?array {
     if (!$db) {
         return null;
     }
-    if (!class_exists('TTSConnector')) {
+    if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
         }
 
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $candidateIds = [
         intval(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_TTS_CONNECTOR_ID") ?? 0),
         intval(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_PROFILE_DATA")['tts_connector_id'] ?? 0),
@@ -259,9 +259,9 @@ function hydrateInworldConnectorGlobals(): ?array {
     if (!is_array($row)) {
         return null;
     }
-    if (!class_exists('TTSConnector')) {
+    if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
         }
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $ttsConnector->setOldGlobals($row);
     return $row;
 }
@@ -297,9 +297,9 @@ function getInworldActiveConfig(): array {
 
     if (is_array($row)) {
         if ($workspace === '') {
-            if (!class_exists('TTSConnector')) {
+            if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
                 }
-            $ttsConnector = new TTSConnector();
+            $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
             $metadata = $ttsConnector->decodeMetadata($row['metadata'] ?? '{}');
             $workspace = normalizeInworldWorkspaceName($metadata['workspace'] ?? '');
         }
@@ -307,7 +307,7 @@ function getInworldActiveConfig(): array {
             $db = ensureInworldDb();
             if ($db && is_array($row)) {
                 // The key the connector names, else the global Inworld key.
-                $apiCredential = trim(ApiBadge::keyForConnector($row, 'Inworld'));
+                $apiCredential = trim(\Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($row, 'Inworld'));
             }
         }
     }

@@ -47,14 +47,13 @@ final class JevDecisionsDriver
         if ($id <= 0) {
             return null;
         }
-        require_once dirname(__DIR__, 3) . '/lib/core/llm_connector.class.php';
-        $row = (new \LLMConnector())->getById($id);
+        $row = (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById($id);
         if (!is_array($row) || ($row['driver'] ?? '') !== 'openrouterjson'
             || !is_string($row['model'] ?? null)
             || preg_match('/^(?:typesafe\/jev-[a-z0-9.-]+|~typesafe\/jev-latest)$/D', $row['model']) !== 1) {
             return null;
         }
-        $key = \ApiBadge::keyForConnector($row, 'OpenRouter', strval($row['url'] ?? ''));
+        $key = \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($row, 'OpenRouter', strval($row['url'] ?? ''));
         if (!is_string($key) || trim($key) === '' || strlen($key) > 2048 || preg_match('/[\x00-\x20\x7F]/', $key)) {
             return null;
         }

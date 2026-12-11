@@ -49,7 +49,6 @@ final class Bootstrap
         self::$loaded = true;
         require_once __DIR__.'/lib/postgresql.class.php';
         require_once __DIR__.'/lib/settings.php';
-        require_once __DIR__.'/lib/core/llm_connector.class.php';
         require_once __DIR__.'/core/dbmanager/dao/CharacterDao.php';
         require_once __DIR__.'/core/dbmanager/dao/GeneralSettingsDao.php';
     }
@@ -309,7 +308,7 @@ final class Bootstrap
         self::load();
         $saves = new SaveState(new SaveDao($this->db));
         // Shared connector normalization and API badge lookup; credentials stay inside the driver call.
-        $connectors = new \LLMConnector();
+        $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
         return new DialogueManager(new SessionManager($saves), new CharacterManager(new CharacterDao($this->db)),
             new ContextManager($saves, $this->db, $owner), new PromptManager(),
             new LlmWrapper([new OpenAiCompatibleDriver($output->assertActive(...),
@@ -337,7 +336,7 @@ final class Bootstrap
     public function privateNarrator(NarratorOutput $output, \SYNTHClaimedRequest $owner, \Closure $legacy): PrivateNarratorManager
     {
         self::load();
-        $connectors = new \LLMConnector();
+        $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $event = $owner->event;
         return new PrivateNarratorManager(new PrivateNarratorDao($this->db, $owner),
             new LlmWrapper([new OpenAiCompatibleDriver($output->assertActive(...),

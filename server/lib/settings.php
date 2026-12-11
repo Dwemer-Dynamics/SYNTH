@@ -1184,10 +1184,10 @@ if (!function_exists('synthLoadActiveSttConnectorIntoGlobals')) {
             return;
         }
 
-        if (!class_exists('STTConnector')) {
+        if (!class_exists(\Synth\Core\DbManager\Connectors\STTConnector::class)) {
             }
 
-        $connector = new STTConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\STTConnector();
         try {
             $row = $connector->getById($connectorId);
         } catch (\Throwable $e) {
@@ -1207,16 +1207,16 @@ if (!function_exists('synthLoadActiveIttConnectorIntoGlobals')) {
             return;
         }
 
-        if (!class_exists('ITTConnector')) {
+        if (!class_exists(\Synth\Core\DbManager\Connectors\ITTConnector::class)) {
             }
 
         try {
-            $row = (new ITTConnector())->getById($connectorId);
+            $row = (new \Synth\Core\DbManager\Connectors\ITTConnector())->getById($connectorId);
         } catch (Throwable $e) {
             $row = null;
         }
         if ($row) {
-            (new ITTConnector())->setOldGlobals($row);
+            (new \Synth\Core\DbManager\Connectors\ITTConnector())->setOldGlobals($row);
         }
     }
 }
@@ -1224,10 +1224,10 @@ if (!function_exists('synthLoadActiveIttConnectorIntoGlobals')) {
 if (!function_exists('synthResolvePreferredTtsConnectorRow')) {
     function synthResolvePreferredTtsConnectorRow(string $driver = ''): ?array
     {
-        if (!class_exists('TTSConnector')) {
+        if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
             }
 
-        $connector = new TTSConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $normalizedDriver = $driver !== '' ? $connector->normalizeDriverValue($driver) : '';
         $rows = $connector->readAll();
         if (!is_array($rows) || empty($rows)) {
@@ -1293,7 +1293,7 @@ if (!function_exists('synthResolvePreferredTtsConnectorRow')) {
 if (!function_exists('synthLoadPreferredTtsConnectorIntoGlobals')) {
     function synthLoadPreferredTtsConnectorIntoGlobals(string $driver = ''): void
     {
-        if (!class_exists('TTSConnector')) {
+        if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
             }
 
         $row = synthResolvePreferredTtsConnectorRow($driver);
@@ -1301,7 +1301,7 @@ if (!function_exists('synthLoadPreferredTtsConnectorIntoGlobals')) {
             return;
         }
 
-        $connector = new TTSConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $connector->setOldGlobals($row);
     }
 }
@@ -1309,10 +1309,10 @@ if (!function_exists('synthLoadPreferredTtsConnectorIntoGlobals')) {
 if (!function_exists('synthEnsureTtsConnectorGlobals')) {
     function synthEnsureTtsConnectorGlobals(string $driver): void
     {
-        if (!class_exists('TTSConnector')) {
+        if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
             }
 
-        $connector = new TTSConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $normalizedDriver = $connector->normalizeDriverValue($driver);
         if ($normalizedDriver === '') {
             return;

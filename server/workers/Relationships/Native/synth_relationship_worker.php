@@ -92,7 +92,7 @@ function synth_relationship_generate_evaluation($db, array $input): string
 {
     if (!$db->isTransactionIdle()) throw new LogicException('Relationship providers require an idle database connection');
     synth_protocol_assert_request_active();
-    $connector=new LLMConnector();
+    $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
     $settings=$connector->getById(intval($input['connector_id'] ?? 0));
     if (!$settings || !in_array($settings['driver'] ?? '',['openaijson','openrouterjson','google_openaijson','groqjson','player2json'],true)) {
         throw new RuntimeException('Native relationship connector unavailable');

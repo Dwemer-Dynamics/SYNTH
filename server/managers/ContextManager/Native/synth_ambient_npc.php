@@ -162,7 +162,7 @@ function synth_ambient_npc_load_profile($db, array $event): array
         if (!$character || !$profile || intval($character['actor_identity_id'] ?? 0)!==$pair['actor_identity_id']
             || intval($character['profile_id'] ?? 0)!==$pair['profile_id']) throw new LogicException('ambient_selected_binding_changed');
         $slot=LLMRandomizer::getConnectorSlot($profile,$character,$npcMaster);
-        $connectorManager=new LLMConnector();
+        $connectorManager=new \Synth\Core\DbManager\Connectors\LLMConnector();
         $connector=$connectorManager->getById(LLMRandomizer::getConnectorIdForSlot($profile,$slot));
         if (!$connector || $pair['profile_token']==='') throw new LogicException('ambient_profile_connector_unavailable');
         $inputKeys=['STTFUNCTION','TTSFUNCTION_PLAYER','TTSFUNCTION_PLAYER_VOICE','TTSFUNCTION_PLAYER_VOICE_ID','TTSFUNCTION_PLAYER_LANGUAGE'];

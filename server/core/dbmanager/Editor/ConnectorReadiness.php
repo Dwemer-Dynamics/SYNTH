@@ -194,7 +194,7 @@ final class ConnectorReadiness
             return $result;
         }
         if ($type === 'tts') {
-            $driver = (new \TTSConnector())->normalizeDriverValue($driver);
+            $driver = (new \Synth\Core\DbManager\Connectors\TTSConnector())->normalizeDriverValue($driver);
         }
         if (!in_array($driver, self::driverNames($type), true)) {
             $result['readiness'] = self::status(self::INCOMPLETE, 'unknown_driver');
@@ -203,7 +203,7 @@ final class ConnectorReadiness
 
         // ITT drivers post to an endpoint and (except llama.cpp) name a model; a blank one takes the schema default.
         if ($type === 'itt') {
-            $schema = (new \ITTConnector())->getProviderFieldSchema($driver);
+            $schema = (new \Synth\Core\DbManager\Connectors\ITTConnector())->getProviderFieldSchema($driver);
             $url = $url !== '' ? $url : trim((string) ($schema['url']['default'] ?? $schema['URL']['default'] ?? ''));
             if ($model === '' && $driver !== 'llamacpp') {
                 $model = trim((string) ($schema['model']['default'] ?? ''));
@@ -268,9 +268,9 @@ final class ConnectorReadiness
     {
         if ($type !== 'llm') {
             return match ($type) {
-                'tts' => (new \TTSConnector())->driverUsesApiBadge($driver),
-                'stt' => (new \STTConnector())->driverUsesApiBadge($driver),
-                'itt' => (new \ITTConnector())->driverUsesApiBadge($driver),
+                'tts' => (new \Synth\Core\DbManager\Connectors\TTSConnector())->driverUsesApiBadge($driver),
+                'stt' => (new \Synth\Core\DbManager\Connectors\STTConnector())->driverUsesApiBadge($driver),
+                'itt' => (new \Synth\Core\DbManager\Connectors\ITTConnector())->driverUsesApiBadge($driver),
             };
         }
         $url = strtolower(trim((string) ($row['url'] ?? '')));
@@ -294,9 +294,9 @@ final class ConnectorReadiness
     {
         return match ($type) {
             'llm' => array_keys(\Synth\Drivers\Llm\LlmWrapper::PROVIDER_DRIVERS),
-            'tts' => (new \TTSConnector())->getDriverOptions(),
-            'stt' => (new \STTConnector())->getDriverOptions(),
-            'itt' => (new \ITTConnector())->getDriverOptions(),
+            'tts' => (new \Synth\Core\DbManager\Connectors\TTSConnector())->getDriverOptions(),
+            'stt' => (new \Synth\Core\DbManager\Connectors\STTConnector())->getDriverOptions(),
+            'itt' => (new \Synth\Core\DbManager\Connectors\ITTConnector())->getDriverOptions(),
             default => [],
         };
     }
@@ -305,9 +305,9 @@ final class ConnectorReadiness
     public static function defaultKeyLabel(string $type, string $driver): string
     {
         $provider = match ($type) {
-            'tts' => (new \TTSConnector())->getProviderKeyFromDriver($driver),
-            'stt' => (new \STTConnector())->getProviderKeyFromDriver($driver),
-            'itt' => (new \ITTConnector())->getProviderKeyFromDriver($driver),
+            'tts' => (new \Synth\Core\DbManager\Connectors\TTSConnector())->getProviderKeyFromDriver($driver),
+            'stt' => (new \Synth\Core\DbManager\Connectors\STTConnector())->getProviderKeyFromDriver($driver),
+            'itt' => (new \Synth\Core\DbManager\Connectors\ITTConnector())->getProviderKeyFromDriver($driver),
             default => '',
         };
         return self::DEFAULT_KEY_LABELS[$type][$provider] ?? '';
@@ -330,9 +330,9 @@ final class ConnectorReadiness
             $editableUrl = true;
         } else {
             $legacy = match ($type) {
-                'tts' => new \TTSConnector(),
-                'stt' => new \STTConnector(),
-                'itt' => new \ITTConnector(),
+                'tts' => new \Synth\Core\DbManager\Connectors\TTSConnector(),
+                'stt' => new \Synth\Core\DbManager\Connectors\STTConnector(),
+                'itt' => new \Synth\Core\DbManager\Connectors\ITTConnector(),
             };
             $schema = $legacy->getProviderFieldSchema($driver);
             $key = $legacy->driverUsesApiBadge($driver) ? self::KEY_REQUIRED : self::KEY_OPTIONAL;

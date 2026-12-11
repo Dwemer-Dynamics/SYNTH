@@ -31,7 +31,7 @@ final class ProfileSpeechDriver implements TtsDriverInterface
     // TTSConnector and NpcMaster read the shared connection and voice directories from their legacy scope.
     private function resolve(array $npcRow, array $profile): ?array
     {
-        $tts = new \TTSConnector();
+        $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $connectorId = intval($profile['tts_connector_id'] ?? 0);
         $connector = $connectorId > 0 ? $tts->getById($connectorId) : null;
         if (!is_array($connector)) return null;

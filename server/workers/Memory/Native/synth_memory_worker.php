@@ -74,7 +74,7 @@ function synth_memory_summary_prompt(array $input, array $context, string $memor
 function synth_memory_generate_summary($db, array $input, array $context): string
 {
     synth_protocol_assert_request_active();
-    $connector = new LLMConnector();
+    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $settings = $connector->getById(intval(\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0));
     if (!$settings || !in_array($settings['driver'] ?? '',
         ['openaijson','openrouterjson','google_openaijson','groqjson','player2json','koboldcppjson'],true)) {

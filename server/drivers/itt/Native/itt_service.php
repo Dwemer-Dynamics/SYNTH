@@ -85,7 +85,7 @@ if (!function_exists('synthIttLlamaCpp')) {
 if (!function_exists('synthIttDescribe')) {
     function synthIttDescribe(string $imagePath, array $captureMetadata, ?array $connectorRow = null): array
     {
-        $connector = new ITTConnector();
+        $connector = new \Synth\Core\DbManager\Connectors\ITTConnector();
         if (!$connectorRow) {
             $connectorId = synthGetGeneralSettingInt('GLOBAL_ITT_CONNECTOR_ID', 0);
             $connectorRow = $connectorId > 0 ? $connector->getById($connectorId) : null;

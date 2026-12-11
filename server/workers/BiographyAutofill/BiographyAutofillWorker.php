@@ -91,11 +91,6 @@ final class BiographyAutofillWorker extends RuntimeWorker
         return 1;
     }
 
-    protected function loadNative(string $enginePath): void
-    {
-        require_once $enginePath . 'core/dbmanager/Legacy/llm_connector.class.php';
-    }
-
     /** Whether the switch is on and a profile connector is set. */
     private function enabled(): bool
     {

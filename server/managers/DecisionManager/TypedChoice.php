@@ -105,8 +105,7 @@ final class TypedChoice
     public static function forChatConnector(int $connectorId, float $confidenceFloor = self::CONFIDENCE_FLOOR, bool $enabled = true): self
     {
         $complete = static function (array $messages, int $limitMs, ChoiceQuestion $question) use ($connectorId): string {
-            require_once dirname(__DIR__, 2) . '/lib/core/llm_connector.class.php';
-            $connectors = new \LLMConnector();
+            $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
             $row = $connectorId > 0 ? $connectors->getById($connectorId) : null;
             if (!is_array($row)) {
                 throw new \DomainException('not_configured');

@@ -245,7 +245,7 @@ function aiProfileGenerate(array $options): array
         $selectedEvents = aiProfileNormalizeSelectedEvents($selectedEvents);
     }
 
-    $connector = new LLMConnector();
+    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     if (isset($options['connector_id']) && trim((string)$options['connector_id']) !== '') {
         $connectorId = intval($options['connector_id']);
     } elseif ($source === 'auto') {

@@ -6,7 +6,7 @@ require_once(dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . 'core' . DIRECTO
 function synthTtsPronunciationPreviewOptions(string $enginePath): array
 {
     $enginePath = rtrim($enginePath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-    $ttsConnector = new TTSConnector();
+    $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
     $connectors = [];
     foreach ($ttsConnector->readAll() as $row) {
         $id = intval($row['id'] ?? 0);

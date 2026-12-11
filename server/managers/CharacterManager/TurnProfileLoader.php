@@ -79,7 +79,7 @@ final class TurnProfileLoader
 
                     \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
-                    $connector = new \LLMConnector();
+                    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                     $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
                     $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
                     $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
@@ -189,7 +189,7 @@ final class TurnProfileLoader
                             "npc" => $fallbackNpcData["npc_name"] ?? "",
                             "profile_label" => $currentProfileData["label"] ?? "",
                         ]);
-                        $connector = new \LLMConnector();
+                        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                         // Respect current in-game mode when selecting active connector slot.
                         $result = isset(\Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot'])
                             ? ['value'=>\Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot']]
@@ -270,7 +270,7 @@ final class TurnProfileLoader
                         "npc" => $currentNpcData["npc_name"] ?? "",
                         "profile_label" => $currentProfileData["label"] ?? "",
                     ]);
-                    $connector=new \LLMConnector();
+                    $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
 
                     // Use randomizer to determine which connector slot to use
                     $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster);
@@ -333,7 +333,7 @@ final class TurnProfileLoader
                     if ($currentProfileData) {
                         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
-                        $connector = new \LLMConnector();
+                        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                         $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
                         $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
                         $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);

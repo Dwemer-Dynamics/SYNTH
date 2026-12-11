@@ -66,7 +66,7 @@ SaveOriginalSYNTHName();
 
 require $enginePath . "functions/functions.php";
 
-$connector            = new LLMConnector();
+$connector            = new \Synth\Core\DbManager\Connectors\LLMConnector();
 $currentConnectorData = $connector->getById(\Synth\Bootstrap::config("CORE_CONNECTOR_PLAYER"));
 $connectionHandler    = $connector->getConnector($currentConnectorData);
 

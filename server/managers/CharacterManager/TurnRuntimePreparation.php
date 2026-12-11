@@ -54,7 +54,7 @@ final class TurnRuntimePreparation
 
                     $connectorSlot = !empty($npcData) ? \LLMRandomizer::getConnectorSlot($currentProfileData, $npcData, $npcMaster) : 1;
                     $connectorId = intval(\LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot));
-                    $connector = new \LLMConnector();
+                    $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                     $currentConnectorData = $connectorId > 0 ? $connector->getById($connectorId) : null;
                     if ($currentConnectorData) {
                         $connector->setOldGlobals($currentConnectorData);
@@ -156,7 +156,7 @@ final class TurnRuntimePreparation
 
             \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
-            $connector = new \LLMConnector();
+            $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
 
             // Get global connector slot (respects in-game mode)
             $db = \Synth\Bootstrap::db();

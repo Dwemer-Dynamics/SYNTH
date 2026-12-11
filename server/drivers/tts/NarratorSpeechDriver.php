@@ -36,7 +36,7 @@ final class NarratorSpeechDriver implements TtsSynthesisInterface
     private function resolve(array $profile, string $name, string $voice): ?array
     {
         return ($this->legacy)(function () use ($profile, $name, $voice): ?array {
-            $tts = new \TTSConnector();
+            $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
             $connectorId = intval($profile['tts_connector_id'] ?? 0);
             $connector = $connectorId > 0 ? $tts->getById($connectorId) : null;
             if (!is_array($connector)) return null;

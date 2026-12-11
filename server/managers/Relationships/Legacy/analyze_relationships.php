@@ -12,7 +12,6 @@ synthRuntimeBootstrap($enginePath, [
     'load_player_name' => true,
     'load_narrator' => false,
 ]);
-require_once $enginePath . 'lib/core/llm_connector.class.php';
 require_once $enginePath . 'lib/core/npc_master.class.php';
 require_once $enginePath . 'lib/legacy_logger.php';
 require_once $enginePath . 'managers/Relationships/Legacy/RelationshipManager.php';
@@ -51,7 +50,7 @@ try {
         throw new RuntimeException((string)($baseline['error'] ?? 'No event history found.'));
     }
 
-    $connectorStore = new LLMConnector();
+    $connectorStore = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $connectorId = (int)(\Synth\Bootstrap::config('RELLLM_CONNECTOR') ?? 0);
     $connector = $connectorId > 0 ? $connectorStore->readOne($connectorId) : null;
     if (!$connector) {

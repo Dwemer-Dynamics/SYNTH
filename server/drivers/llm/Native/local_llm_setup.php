@@ -172,12 +172,12 @@ function synthLocalLlmApplySetup(array $raw): array
         }
         $existing = synthLocalLlmManagedConnector();
         $badgeId = synthLocalLlmReusableBadge($existing, $setup);
-        $savedBadge = $badgeId !== null ? (new ApiBadge())->getById($badgeId) : null;
+        $savedBadge = $badgeId !== null ? (new \Synth\Core\DbManager\Connectors\ApiBadge())->getById($badgeId) : null;
         if ($setup['api_key'] !== '' && !$setup['clear_api_key']
             && !hash_equals(strval($savedBadge['api_key'] ?? ''), $setup['api_key'])) {
             // Never overwrite a badge that another connector may share.
             // A local server's key is a SYNTH-only key: it never leaves this mod and needs no provider or origin.
-            $badgeId = (new ApiBadge())->create([
+            $badgeId = (new \Synth\Core\DbManager\Connectors\ApiBadge())->create([
                 'store' => 'local', 'label' => 'Quickstart Local LLM ' . bin2hex(random_bytes(4)), 'api_key' => $setup['api_key'],
             ]);
             if ($badgeId === '') {
@@ -198,7 +198,7 @@ function synthLocalLlmApplySetup(array $raw): array
             'url' => $setup['url'], 'model' => $setup['model'], 'provider' => 'local', 'service' => 'custom',
             'driver' => 'openaijson', 'api_key_id' => $badgeId,
         ];
-        $connectors = new LLMConnector();
+        $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $id = intval($existing['id'] ?? 0);
         if ($id > 0) {
             if (!$connectors->update($id, $payload)) {
@@ -249,7 +249,7 @@ function synthLocalLlmTestDraft(array $raw): array
         $setup['api_key'] = '';
     } elseif ($setup['api_key'] === '') {
         $badgeId = synthLocalLlmReusableBadge(synthLocalLlmManagedConnector(), $setup);
-        $badge = $badgeId !== null ? (new ApiBadge())->getById($badgeId) : null;
+        $badge = $badgeId !== null ? (new \Synth\Core\DbManager\Connectors\ApiBadge())->getById($badgeId) : null;
         $setup['api_key'] = strval($badge['api_key'] ?? '');
     }
     if (!function_exists('curl_init')) {
