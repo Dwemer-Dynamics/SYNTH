@@ -402,82 +402,15 @@ $request = \Synth\Managers\PromptManager\TurnRequestBuilder::build($turnContext,
 // Check if this event has been disabled before either direct or model responses.
 if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontuse'])) terminate();
 
-if (!$synthAutoChat && synth_gift_menu_try_handoff($db, \Synth\Bootstrap::requestEvent()['json'] ?? [])) exit;
-
-// Classify once after claimed input/history logging and the negotiated action
-// catalog are ready, while the immutable capture can still pass its freshness
-// checks. A clear follower command completes an action-only response before
-// history, quest, memory or dialogue work; the verified result drives speech.
-require_once __DIR__.'/managers/ActionsManager/Native/synth_jev_actions.php';
-synth_jev_prepare_actions($db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $transcript ?? null);
-Synth\Managers\ActionsManager\TwoStepActions::prepare(\Synth\Bootstrap::requestEvent()['json'] ?? [], $transcript ?? null);
-if (synth_wait_try_jev_handoff($db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $transcript ?? null)) exit;
-
-// Exact identification questions run after ordinary owned input/history logging.
-// Normal NPC emission retains speech policy, history, TTS and cancellation; no model/action/rechat path follows.
-$combatIdentification=synth_combat_identification_reply($db,\Synth\Bootstrap::requestEvent()['json'] ?? [],$transcript ?? null);
-if ($combatIdentification!==null) {
-    synth_protocol_assert_request_active();
-    require $path.'processor/player_tts.php';
-    \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $combatIdentification['listener']['display_name'] ?? \Synth\Bootstrap::config('PLAYER_NAME'));
-    returnLines([$combatIdentification['text']],true,false);
-    synth_protocol_assert_request_active();
-    synth_protocol_ensure_response_started();
-    synth_protocol_write_response_line('status',['code'=>'combat_identification_complete'],synth_protocol_next_line_suffix('status'));
-    synth_emit_buffered_json_response();
-    terminate();
-}
-
-// Companion reading aloud (managers/ReadingManager): a "read me <title>", "keep reading" or "stop reading" line to the addressed
-// NPC. A passage is that NPC's ordinary speech (history, subtitles, voice) with no model call; it counts as read once emitted.
-// "Stop reading" ends the reading and the turn goes on as usual, like every other line.
-$companionReading=null;
-if (!$synthAutoChat && !empty(\Synth\Bootstrap::claimedRequest())) {
-    $readingEvent=\Synth\Bootstrap::requestEvent()['json'] ?? [];
-    $companionReading=\Synth\Managers\ReadingManager\CompanionReading::reply($db,$readingEvent,
-        static fn()=>synth_protocol_current_context($db,$readingEvent),$transcript ?? null,strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
-}
-if ($companionReading!==null) {
-    synth_protocol_assert_request_active();
-    require $path.'processor/player_tts.php';
-    \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $companionReading['listener']['display_name'] ?? \Synth\Bootstrap::config('PLAYER_NAME'));
-    returnLines($companionReading['lines'],true,false);
-    synth_protocol_assert_request_active();
-    ($companionReading['commit'])();
-    synth_protocol_ensure_response_started();
-    synth_protocol_write_response_line('status',['code'=>'companion_reading_passage'],synth_protocol_next_line_suffix('status'));
-    synth_emit_buffered_json_response();
-    terminate();
-}
-
-// One 60-second RPG window per native save/player owner (legacy requests remain global).
-$rpgCommentEventMap = [
-    'combatend'     => 'combat_end',
-    'combatendmighty' => 'combat_end',
-    'rpg_lvlup'     => 'levelup',
-    'lockpicked'    => 'lockpick',
-    'goodmorning'   => 'sleep',
-    'location_changed' => 'location_changed',
-    'quest_updated' => 'quest_updated',
-];
-$rpgCommentEventType = $gameRequest[0] === 'world_reaction'
-    ? (\Synth\Bootstrap::config('SYNTH_EXTERNAL_REQUEST')['world_change']['kind'] ?? null)
-    : ($rpgCommentEventMap[$gameRequest[0]] ?? null);
-
-if (!empty($rpgCommentEventType)) {
-    require_once $path.'managers/ActionsManager/Native/rpg_comment.php';
-    try {
-        $rpgAllowed = synthClaimRpgCommentCooldown(\Synth\Bootstrap::db(), \Synth\Bootstrap::requestEvent()['json'] ?? [], $rpgCommentEventType);
-    } catch (Throwable $error) {
-        Logger::warn('RPG comment skipped: cooldown ownership or claim unavailable.');
-        terminate();
-    }
-    if (!$rpgAllowed) {
-        $rpgWindow=synthRpgCommentCompanion(\Synth\Bootstrap::requestEvent()['json'] ?? [])?30:60;
-        Logger::info("RPG comment {$rpgCommentEventType} skipped ({$rpgWindow}-second cooldown active)");
-        terminate();
-    }
-}
+// The no-model turn shortcuts, in order (managers/ActionsManager, managers/ReadingManager): a general gift offer
+// opens the exchange menu; the player's line is classified against the action catalog and a clear wait command
+// completes as an action-only response; an exact combat identification question and a companion reading passage get
+// a direct NPC reply; an RPG or event comment outside its window ends the turn.
+\Synth\Managers\ActionsManager\TurnGiftMenuHandoff::run($turnContext);
+\Synth\Managers\ActionsManager\TurnFollowerCommand::run($turnContext);
+\Synth\Managers\ActionsManager\TurnCombatIdentification::reply($turnContext);
+\Synth\Managers\ReadingManager\TurnCompanionReading::reply($turnContext);
+\Synth\Managers\ActionsManager\TurnRpgCommentWindow::admit($turnContext);
 
 
 // The turn's context: narrator stop, history window, world context, task, offered memory, mode and audience notes

@@ -55,7 +55,7 @@ keys `levelup`, `sleep` and `location_changed` are aliases of `level_up`, `woke_
 player-reaction facts (`managers/ContextManager/Native/player_reaction.php`) are filled from it.
 
 `EventCommentSpeaker` admits a v2 `player_reaction` or `companion_combat_comment` in place of the old shared RPG
-window (`managers/ActionsManager/Native/rpg_comment.php`). Checks, in order: a 30-second gap after any unprompted line
+window (`managers/ActionsManager/TurnRpgCommentWindow.php`). Checks, in order: a 30-second gap after any unprompted line
 (player reaction, post-combat remark, bored line), at most 3 such lines per 10 minutes, the event's catalog cooldown,
 the NPC's `RPG_COMMENTS` list (and a follower for a party event), and a 90-second per-NPC cooldown. The candidates are
 scored (follower +3, last unprompted speaker -2, up to -2 for distance, +0.5 for line of sight). History is the

@@ -126,7 +126,7 @@ Kinds: **keep**, **hook (done)** (already a thin hook over a moved file), **mana
 | `lib/request.php` | 4 | hook (done) | `managers/ListenerManager/Native/request.php` | done (L10) |
 | `lib/response.php` | 4 | hook (done) | `managers/MessageHandler/Native/response.php` | done (L10) |
 | `lib/rolemaster_bored.php` | 4 | hook (done) | `managers/ContextManager/Native/rolemaster_bored.php` | done (L9) |
-| `lib/rpg_comment.php` | 4 | hook (done) | `managers/ActionsManager/Native/rpg_comment.php` | done (L8) |
+| `lib/rpg_comment.php` | 4 | hook (done) | `managers/ActionsManager/TurnRpgCommentWindow.php` (R07d) | done (L8) |
 | `lib/runtime_bootstrap.php` | 508 | keep (bootstrap) | stays until every caller uses `Synth\Bootstrap`; `lib/autoload.php` is the one autoloader entry | - |
 | `lib/save_rollback.php` | 4 | hook (done) | `managers/SaveState/Native/save_rollback.php` | done (L7) |
 | `lib/schema_clone_function.sql` | 305 | schema (owned elsewhere) | core/dbmanager/migrations (schema session); not moved here, no tables added | schema session |
