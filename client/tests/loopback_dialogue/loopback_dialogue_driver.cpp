@@ -45,7 +45,7 @@
 // a cancelled caption sends no receipt, and a fully shown caption sends one text_presented receipt the server must store.
 //
 // Usage: loopback_dialogue_driver http://127.0.0.1:PORT [dialogue|companion|witness|autochat|voice|conversation]   (any non-loopback address is refused)
-#include "client/http.hpp"
+#include "net/http.hpp"
 #include "client/save_checkpoint.hpp"
 #include "client/speech_receipts.hpp"
 #include "client/synth_client.hpp"

@@ -5,8 +5,8 @@
 #include "core/readable_note_gate.hpp"
 #include "core/snapshot.hpp"
 #include "integration/prompt_target.hpp"
-#include "protocol_native/v1_codec.hpp"
-#include "tasks/task_lanes.hpp"
+#include "protocol/v1_codec.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <atomic>

@@ -5,13 +5,13 @@
 #include "client/observed_event_delivery.hpp"
 #include "client/player_dialogue.hpp"
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "context/context.hpp"
 #include "core/snapshot.hpp"
 #include "media_capture/window_capture.hpp"
 #include "media_fetch/media_fetch.hpp"
 #include "targeting/targeting.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <atomic>

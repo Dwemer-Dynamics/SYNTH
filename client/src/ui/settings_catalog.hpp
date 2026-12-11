@@ -9,7 +9,7 @@
 // store. Row order and labels are presentation only: INI sections, keys, ranges
 // and framework hotkey identifiers are the stable contract and never change.
 
-#include "config/config.hpp"
+#include "core/config.hpp"
 
 #include <array>
 #include <cstdint>

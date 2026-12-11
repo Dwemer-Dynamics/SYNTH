@@ -14,12 +14,12 @@
 #include "trade/confirmed_trade.hpp"
 #include "client/order_action.hpp"
 #include "client/wait_action.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "context/context.hpp"
 #include "core/save_context.hpp"
 #include "core/snapshot.hpp"
 #include "targeting/targeting.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 #include "voice/voice_sample_worker.hpp"
 
 #include <algorithm>

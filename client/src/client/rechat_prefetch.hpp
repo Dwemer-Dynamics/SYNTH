@@ -1,7 +1,7 @@
 #pragma once
 
 #include "presentation/dialogue_presentation.hpp"
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 
 #include <chrono>
 #include <cstddef>

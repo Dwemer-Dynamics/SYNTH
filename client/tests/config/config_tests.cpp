@@ -1,4 +1,4 @@
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "ui/menu_framework_ui.hpp"
 #include "ui/settings_catalog.hpp"
 

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "integration/synth_external_api.h"
-#include "json/json.hpp"
+#include "protocol/json.hpp"
 #include "targeting/targeting.hpp"
 #include <array>
 #include <atomic>

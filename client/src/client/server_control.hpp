@@ -1,11 +1,11 @@
 #pragma once
 
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "core/snapshot.hpp"
 #include "integration/prompt_target.hpp"
 #include "targeting/targeting.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <atomic>
 #include <chrono>

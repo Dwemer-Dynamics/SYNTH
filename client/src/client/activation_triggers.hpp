@@ -7,12 +7,12 @@
 #include "client/observed_event_delivery.hpp"
 #include "client/player_dialogue.hpp"
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "context/context.hpp"
 #include "core/companion_combat_comment.hpp"
 #include "core/snapshot.hpp"
 #include "targeting/targeting.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <atomic>

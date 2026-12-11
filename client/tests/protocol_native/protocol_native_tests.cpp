@@ -1,8 +1,8 @@
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 #include "client/wait_action.hpp"
 #include "client/speech_receipts.hpp"
 #include "client/location_export.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 #include <fstream>
 #include <iostream>
 #include <iterator>

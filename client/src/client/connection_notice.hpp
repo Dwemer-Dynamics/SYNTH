@@ -1,7 +1,7 @@
 #pragma once
 
-#include "client/http.hpp"
-#include "config/config.hpp"
+#include "net/http.hpp"
+#include "core/config.hpp"
 
 #include <algorithm>
 #include <atomic>

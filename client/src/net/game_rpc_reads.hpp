@@ -2,10 +2,10 @@
 
 #include "core/snapshot.hpp"
 #include "features/vision/NpcPerception.h"
-#include "json/json.hpp"
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/json.hpp"
+#include "protocol/v1_codec.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
-#include "transport/game_rpc.hpp"
+#include "net/game_rpc.hpp"
 
 #include <algorithm>
 #include <atomic>

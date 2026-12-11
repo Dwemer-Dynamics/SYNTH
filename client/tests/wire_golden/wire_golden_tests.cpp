@@ -6,9 +6,9 @@
 //
 // Intentional wire changes: rerun with SYNTH_UPDATE_GOLDEN=1, review the golden diff, and update the protocol fixture
 // and its server peer in the same change.
-#include "protocol_native/v1_codec.hpp"
-#include "transport/game_rpc.hpp"
-#include "transport/notify_wake.hpp"
+#include "protocol/v1_codec.hpp"
+#include "net/game_rpc.hpp"
+#include "net/notify_wake.hpp"
 
 #include <algorithm>
 #include <cstdlib>

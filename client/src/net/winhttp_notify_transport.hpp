@@ -1,7 +1,7 @@
 #pragma once
 
-#include "client/winhttp_transport.hpp"
-#include "transport/notify_wake.hpp"
+#include "net/winhttp_transport.hpp"
+#include "net/notify_wake.hpp"
 
 #include <atomic>
 #include <cstdint>

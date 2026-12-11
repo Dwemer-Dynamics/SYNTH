@@ -12,7 +12,7 @@
 
 #include "client/synth_client.hpp"
 #include "core/location_catalog.hpp"
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 
 #include <algorithm>
 #include <cstddef>

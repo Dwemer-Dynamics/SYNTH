@@ -15,7 +15,7 @@
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
 #include "runtime/fallout_runtime.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <atomic>
 #include <chrono>

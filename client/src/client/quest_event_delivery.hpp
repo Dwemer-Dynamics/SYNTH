@@ -1,7 +1,7 @@
 #pragma once
 
 #include "core/snapshot.hpp"
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 
 #include <array>
 #include <atomic>

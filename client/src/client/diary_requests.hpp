@@ -3,11 +3,11 @@
 #include "client/context_publication.hpp"
 #include "client/player_dialogue.hpp"
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "core/automatic_diary_queue.hpp"
 #include "core/rest_event_mailbox.hpp"
 #include "core/snapshot.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <atomic>
 #include <chrono>

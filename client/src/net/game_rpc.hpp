@@ -1,6 +1,6 @@
 #pragma once
 
-#include "json/json.hpp"
+#include "protocol/json.hpp"
 
 #include <algorithm>
 #include <chrono>

@@ -1,6 +1,6 @@
 // Compile with fake_windows before the SDK include path. No device, DLL, game or provider is used.
 #include "audio/native_playback.hpp"
-#include "client/fake_http.hpp"
+#include "net/fake_http.hpp"
 #include "client/save_checkpoint.hpp"
 #include "client/speech_delivery.hpp"
 #include "runtime/fake_fallout_runtime.hpp"

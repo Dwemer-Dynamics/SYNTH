@@ -9,11 +9,11 @@
 #include "client/synth_client.hpp"
 #include "client/order_action.hpp"
 #include "client/wait_action.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "core/snapshot.hpp"
 #include "runtime/action_completion.hpp"
 #include "runtime/game_thread_dispatcher.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 #include "trade/confirmed_trade.hpp"
 
 #include <atomic>

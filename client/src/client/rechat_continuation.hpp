@@ -9,14 +9,14 @@
 #include "client/social_task_execution.hpp"
 #include "client/speech_delivery.hpp"
 #include "client/synth_client.hpp"
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "core/snapshot.hpp"
-#include "diagnostics/conversation_trace.hpp"
+#include "core/conversation_trace.hpp"
 #include "integration/prompt_target.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "presentation/scene_admission.hpp"
 #include "targeting/targeting.hpp"
-#include "tasks/task_lanes.hpp"
+#include "core/task_lanes.hpp"
 
 #include <algorithm>
 #include <atomic>

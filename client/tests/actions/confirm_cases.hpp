@@ -2,7 +2,7 @@
 // Player-confirmed actions (action.player_confirm): binding, the confirm state machine, the one-box prompt and the
 // receipts every outcome sends. Reuses the confirmed-sale scene (trade_cases.hpp): the Sole Survivor and Preston Garvey.
 #include "actions/player_confirm.hpp"
-#include "protocol_native/v1_codec.hpp"
+#include "protocol/v1_codec.hpp"
 #include "trade_cases.hpp"
 
 #include <atomic>

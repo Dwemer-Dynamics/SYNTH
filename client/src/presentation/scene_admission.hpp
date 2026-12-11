@@ -2,7 +2,7 @@
 
 #include "integration/prompt_target.hpp"
 #include "targeting/targeting.hpp"
-#include "diagnostics/conversation_trace.hpp"
+#include "core/conversation_trace.hpp"
 #include <atomic>
 #include <memory>
 #include <optional>

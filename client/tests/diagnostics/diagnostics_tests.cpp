@@ -1,4 +1,4 @@
-#include "diagnostics/diagnostics.hpp"
+#include "core/diagnostics.hpp"
 #include "presentation/dialogue_presentation.hpp"
 #include "client/rechat_prefetch.hpp"
 

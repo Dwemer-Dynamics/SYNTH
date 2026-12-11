@@ -13,8 +13,8 @@
 #include "client/actor_event_binding.hpp"
 #include "runtime/social_task_codec.hpp"
 
-#include "json/json.hpp"
-#include "transport/game_rpc.hpp"
+#include "protocol/json.hpp"
+#include "net/game_rpc.hpp"
 
 #include <algorithm>
 #include <array>

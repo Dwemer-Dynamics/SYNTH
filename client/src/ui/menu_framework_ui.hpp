@@ -62,7 +62,7 @@
 // pressed cannot outlive the session it was pressed in. Opening and closing the
 // window queues nothing by itself - only Send and Stop do.
 
-#include "config/config.hpp"
+#include "core/config.hpp"
 #include "integration/prompt_target.hpp"
 #include "ui/control_menu.hpp"
 #include "ui/trade_prompt.hpp"
