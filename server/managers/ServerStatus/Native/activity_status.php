@@ -213,12 +213,11 @@ function synthApplyNpcMetadataUpdatesByName(string $npcName, array $updates): bo
         return false;
     }
 
-    require_once dirname(__DIR__, 3).'/lib/core' . DIRECTORY_SEPARATOR . 'npc_master.class.php';
-    if (!class_exists('NpcMaster')) {
+    if (!class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class)) {
         return false;
     }
 
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $npcData = $npcMaster->getByName($npcName);
     if (!is_array($npcData) || count($npcData) === 0) {
         return false;

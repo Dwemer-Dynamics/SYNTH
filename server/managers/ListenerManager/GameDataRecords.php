@@ -13,7 +13,7 @@ final class GameDataRecords
      * Runs the handler of $data['type'] and returns the extra response fields it reports, or null for an unknown type
      * (nothing was changed). Handler failures are thrown.
      */
-    public static function apply(array $data, \NpcMaster $npcMaster): ?array
+    public static function apply(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): ?array
     {
         require_once __DIR__ . '/Native/game_data_records.php';
 

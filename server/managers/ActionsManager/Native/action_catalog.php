@@ -2,7 +2,8 @@
 
 require_once dirname(__DIR__, 3).'/lib/core' . '/../../lib/autoload.php';
 require_once(dirname(__DIR__, 3).'/lib/core' . DIRECTORY_SEPARATOR . 'game_plugins.php');
-require_once(dirname(__DIR__, 3).'/lib/core' . DIRECTORY_SEPARATOR . 'npc_master.class.php');
+// Loads NpcMaster with the NPC identity, voice clone and game plugin helpers its file requires.
+class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class);
 
 function synthActionCatalogCanonicalActionCodes()
 {
@@ -1007,11 +1008,11 @@ function synthActionCatalogGetCurrentNpcLookup()
         'extended' => [],
     ];
 
-    if ($synthName === '' || $synthName === '(actor)' || !class_exists('NpcMaster')) {
+    if ($synthName === '' || $synthName === '(actor)' || !class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class)) {
         return $cachedLookup;
     }
 
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $npcData = $npcMaster->getByName($synthName);
     if (!is_array($npcData) || count($npcData) === 0) {
         return $cachedLookup;
@@ -2477,8 +2478,8 @@ function synthActionCatalogBuildScriptProxyContext($actionParts, $actionParts2, 
 
     $npcData = [];
     $npcMetadata = [];
-    if (class_exists('NpcMaster')) {
-        $npcMaster = new NpcMaster();
+    if (class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class)) {
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcData = $npcMaster->getByName($actionParts[0]) ?: [];
         $npcMetadata = is_array($npcData) ? ($npcMaster->getMetadata($npcData) ?: []) : [];
     }

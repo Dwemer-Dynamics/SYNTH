@@ -2445,7 +2445,7 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     }
     if ($kind === 'auto_greeting') {
         require_once(dirname(__DIR__, 3).'/managers/Conversation/Rechat/auto_greeting.php');
-        if (!class_exists('NpcMaster') || !function_exists('synthBuildAutoGreetingDirective')) {
+        if (!class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class) || !function_exists('synthBuildAutoGreetingDirective')) {
             throw new RuntimeException('auto_greeting_runtime_unavailable');
         }
         $generation = intval($wireEvent['generation'] ?? 0);
@@ -2458,7 +2458,7 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
             'actors' => [$greetingActor],
         ];
         $previous = ['runtime_generation' => $generation, 'actors' => []];
-        if (synthBuildAutoGreetingDirective($snapshot, $previous, new NpcMaster()) === null) {
+        if (synthBuildAutoGreetingDirective($snapshot, $previous, new \Synth\Core\DbManager\Characters\NpcMaster()) === null) {
             return false;
         }
     }

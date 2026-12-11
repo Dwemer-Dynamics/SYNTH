@@ -13,7 +13,7 @@ function getCapsFromMetadata($npcName = null) {
     }
 
     try {
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcData = $npcMaster->getByName($npcName);
 
         if (!$npcData) {

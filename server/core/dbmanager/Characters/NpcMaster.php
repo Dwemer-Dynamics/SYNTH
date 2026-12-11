@@ -1,6 +1,7 @@
 <?php
 
-require_once dirname(__DIR__, 3).'/lib/autoload.php';
+namespace Synth\Core\DbManager\Characters;
+
 if (!function_exists('synthParseStableFormReference')) {
     require_once(dirname(__DIR__, 3).'/lib/core/game_plugins.php');
 }
@@ -11,17 +12,22 @@ class NpcMaster
 {
     private $table = "core_npc";
     private $db;
+    private $rows;
     private string $lastError = '';
 
     public static function profileExists($npcName)
     {
-        if (!\Synth\Bootstrap::has('db')) \Synth\Bootstrap::set('db', new sql());
+        if (!\Synth\Bootstrap::has('db')) \Synth\Bootstrap::set('db', new \sql());
         return (bool)(new self())->getByName($npcName);
     }
 
     public function __construct()
     {
         $this->db = \Synth\Bootstrap::db();
+        // Without a session the DAO stays null, so pure helpers still work and database calls fail as before.
+        if ($this->db !== null) {
+            $this->rows = new \Synth\Core\DbManager\Dao\NpcMasterRowsDao($this->db);
+        }
     }
 
     // Create (Insert)
@@ -37,7 +43,7 @@ class NpcMaster
             require_once dirname(__DIR__, 3).'/managers/ListenerManager/Native/synth_runtime.php';
             synth_ensure_npc($this->db,(string)($data['npc_name'] ?? ''));
             $owned=$this->getByName($data['npc_name']);
-            if (!$owned) throw new RuntimeException('Native profile creation did not return its owner.');
+            if (!$owned) throw new \RuntimeException('Native profile creation did not return its owner.');
             return $this->update($owned['id'],$data,$owned);
         }
         // Prevent creating The Narrator - it's now managed via core_narrator table
@@ -86,9 +92,9 @@ class NpcMaster
         $data["md5"] = md5($data["npc_name"]);
         $filtered    = array_intersect_key($data, array_flip($fields));
         $this->lastError = '';
-        $created = $this->db->insert($this->table, $filtered);
+        $created = $this->rows->insert($this->table, $filtered);
         if ($created === false) {
-            $this->lastError = trim((string)$this->db->GetLastError());
+            $this->lastError = trim((string)$this->rows->lastError());
         }
         return $created;
     }
@@ -97,8 +103,7 @@ class NpcMaster
     public function getById($id)
     {
         $id    = (int) $id;
-        $query = "SELECT * FROM {$this->table} WHERE id = $id LIMIT 1";
-        return $this->db->fetchOne($query);
+        return $this->rows->byId($this->table, $id);
     }
 
     // Resolve a captured actor label in native requests, or an unbound legacy name.
@@ -112,12 +117,9 @@ class NpcMaster
 
         if (synth_npc_native_request()) {
             $actorId=synth_npc_request_actor_id($this->db,(string)$npcName);
-            return $actorId===null ? null : $this->db->fetchOne(
-                "SELECT * FROM {$this->table} WHERE actor_identity_id={$actorId} LIMIT 1");
+            return $actorId===null ? null : $this->rows->byActorIdentity($this->table, $actorId);
         }
-        $escaped = $this->escape($npcName);
-        $query   = "SELECT * FROM {$this->table} WHERE npc_name = '{$escaped}' AND actor_identity_id IS NULL LIMIT 1";
-        return $this->db->fetchOne($query);
+        return $this->rows->unboundByName($this->table, $npcName);
     }
 
     // Read NPC by md5
@@ -130,17 +132,16 @@ class NpcMaster
         }
 
         $escaped = $this->escape($md5Hash);
-        $scope='actor_identity_id IS NULL';
+        $actorId=null;
+        $allScopes=false;
         if (synth_npc_native_request()) {
             $actorId=synth_npc_request_actor_id($this->db,'');
             if ($actorId===null) return null;
-            $scope="actor_identity_id={$actorId}";
         } elseif (!\Synth\Bootstrap::has('SYNTH_REQUEST_EVENT')) {
             // Explicit management tokens continue to address their existing rows.
-            $scope='TRUE';
+            $allScopes=true;
         }
-        $query   = "SELECT * FROM {$this->table} WHERE md5 = '{$escaped}' AND {$scope} LIMIT 2";
-        $rows=$this->db->fetchAll($query);
+        $rows=$this->rows->byMd5($this->table, $escaped, $actorId, $allScopes);
         return count($rows)===1 ? $rows[0] : null;
     }
 
@@ -148,21 +149,18 @@ class NpcMaster
     public function getByRefId($npcName)
     {
         $escaped = $this->escape($npcName);
-        $scope='actor_identity_id IS NULL';
+        $actorId=null;
         if (synth_npc_native_request()) {
             $actorId=synth_npc_request_actor_id($this->db,'');
             if ($actorId===null) return null;
-            $scope="actor_identity_id={$actorId}";
         }
-        $query   = "SELECT * FROM {$this->table} WHERE refid = '{$escaped}' AND {$scope} order by gamets_last_updated desc nulls last LIMIT 1";
-        return $this->db->fetchOne($query);
+        return $this->rows->byRefId($this->table, $escaped, $actorId);
     }
 
     // Read all NPCs (optional WHERE)
     public function getAll($where = "TRUE")
     {
-        $query = "SELECT * FROM {$this->table} WHERE $where";
-        return $this->db->fetchAll($query);
+        return $this->rows->all($this->table, $where);
     }
 
     // ID-based profile edits share the native request lock and re-read ownership; caller snapshots are not authority.
@@ -170,8 +168,7 @@ class NpcMaster
     {
         $native=synth_npc_native_request();
         $operation=function() use($id,$write,$native) {
-            $row=$this->db->fetchOne("SELECT * FROM {$this->table} WHERE id={$id}"
-                .($native ? ' FOR UPDATE' : '').' LIMIT 1');
+            $row=$this->rows->rowForWrite($this->table, $id, $native);
             if (!$row) {
                 $this->lastError='NPC profile no longer exists.';
                 return false;
@@ -179,15 +176,15 @@ class NpcMaster
             if ($native) {
                 $owner=synth_npc_request_actor_id($this->db,'');
                 if ($owner===null || intval($row['actor_identity_id'] ?? 0)!==$owner) {
-                    throw new RuntimeException('Native NPC write owner mismatch.');
+                    throw new \RuntimeException('Native NPC write owner mismatch.');
                 }
             } elseif (!empty($row['actor_identity_id'])
                 && isset(\Synth\Bootstrap::requestEvent()['json']['protocol_version'])) {
-                throw new RuntimeException('Legacy NPC writer cannot modify a native profile.');
+                throw new \RuntimeException('Legacy NPC writer cannot modify a native profile.');
             }
             return $write($row);
         };
-        return $native ? $this->db->withNativeRequestLock($operation,2000) : $operation();
+        return $native ? $this->rows->withNativeRequestLock($operation,2000) : $operation();
     }
 
     // The optional historical snapshot argument remains callable but never selects fields or ownership.
@@ -240,8 +237,6 @@ class NpcMaster
             "tags",
         ];
 
-        $where = "id = $id";
-
         // Prevent renaming The Narrator
         if ($existing && isset($existing['npc_name']) && $existing['npc_name'] === 'The Narrator') {
             if (isset($data['npc_name']) && $data['npc_name'] !== $existing['npc_name']) {
@@ -257,12 +252,11 @@ class NpcMaster
         }
 
         $id       = intval($id);
-        $where    = "id = {$id}";
         $filtered = array_intersect_key($data, array_flip($fields));
         $this->lastError = '';
-        $updated = \Synth\Bootstrap::db()->updateRow($this->table, $filtered, $where);
+        $updated = (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->updateById($this->table, $filtered, $id);
         if ($updated === false) {
-            $this->lastError = trim((string)$this->db->GetLastError());
+            $this->lastError = trim((string)$this->rows->lastError());
         }
         return $updated;
 
@@ -329,21 +323,10 @@ class NpcMaster
 
         $requestedAt = max(0, $requestedAt);
         $attempts = max(1, $attempts);
-        $result = $this->withProfileRowWrite($id,fn()=> $this->db->execQuery("
-            UPDATE {$this->table}
-            SET extended_data = (
-                    CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END
-                ) || jsonb_build_object(
-                    'voice_refresh_requested_at', {$requestedAt},
-                    'voice_refresh_attempts', {$attempts},
-                    'voice_refresh_last_result', 'awaiting_plugin_profile'
-                )
-            WHERE id = {$id}
-              AND NULLIF(trim(voiceid), '') IS NULL
-        "));
+        $result = $this->withProfileRowWrite($id,fn()=> $this->rows->markVoiceRefreshRequested($this->table, $id, $requestedAt, $attempts));
 
         if ($result === false) {
-            $this->lastError = trim((string)$this->db->GetLastError());
+            $this->lastError = trim((string)$this->rows->lastError());
             return false;
         }
         return true;
@@ -360,43 +343,17 @@ class NpcMaster
 
         try {
             $voiceMetadataJson = json_encode($voiceMetadata, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        } catch (JsonException $error) {
+        } catch (\JsonException $error) {
             $this->lastError = $error->getMessage();
             return false;
         }
 
-        $escapedVoiceId = $this->db->escape($voiceId);
-        $escapedMetadata = $this->db->escape($voiceMetadataJson);
-        $replaceablePredicate = '';
-        if (trim($replaceableVoiceId) !== '') {
-            $escapedReplaceableVoiceId = $this->db->escape(trim($replaceableVoiceId));
-            $replaceablePredicate = " OR lower(trim(voiceid)) = lower('{$escapedReplaceableVoiceId}')";
-        }
+        $update = $this->rows->resolvedVoiceUpdate($this->table, $id, $voiceId, $voiceMetadataJson, $replaceableVoiceId);
 
-        $result = $this->withProfileRowWrite($id,fn()=> $this->db->execQuery("
-            UPDATE {$this->table}
-            SET voiceid = CASE
-                    WHEN NULLIF(trim(voiceid), '') IS NULL{$replaceablePredicate} THEN '{$escapedVoiceId}'
-                    ELSE voiceid
-                END,
-                extended_data = (
-                    CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END
-                    - 'voice_refresh_requested_at'
-                ) || jsonb_build_object(
-                    'voice_metadata', '{$escapedMetadata}'::jsonb,
-                    'voice_refresh_last_result', 'metadata_resolved',
-                    'voice_refresh_last_resolved_at', extract(epoch from now())::bigint
-                )
-            WHERE id = {$id}
-              AND (
-                    NULLIF(trim(voiceid), '') IS NULL
-                    OR lower(trim(voiceid)) = lower('{$escapedVoiceId}')
-                    {$replaceablePredicate}
-              )
-        "));
+        $result = $this->withProfileRowWrite($id,fn()=> $this->rows->execQuery($update));
 
         if ($result === false) {
-            $this->lastError = trim((string)$this->db->GetLastError());
+            $this->lastError = trim((string)$this->rows->lastError());
             return false;
         }
         return true;
@@ -406,11 +363,10 @@ class NpcMaster
     public function delete($id)
     {
         $id    = (int) $id;
-        $where = "id = $id";
-        return $this->withProfileRowWrite($id,function($row)use($where) {
+        return $this->withProfileRowWrite($id,function($row)use($id) {
             // Disallow deleting The Narrator profile (by id or name).
             if (intval($row['id'])===1 || ($row['npc_name'] ?? '')==='The Narrator') return false;
-            return $this->db->delete($this->table,$where);
+            return $this->rows->deleteById($this->table,$id);
         });
     }
 
@@ -418,24 +374,24 @@ class NpcMaster
     public function truncate($restart = false, $cascade = false)
     {
         if (isset(\Synth\Bootstrap::requestEvent()['json']['protocol_version'])) {
-            throw new RuntimeException('Game requests cannot truncate NPC profiles.');
+            throw new \RuntimeException('Game requests cannot truncate NPC profiles.');
         }
-        return $this->db->truncate($this->table, $restart, $cascade);
+        return $this->rows->truncate($this->table, $restart, $cascade);
     }
 
     // Upsert using ON CONFLICT
     public function upsert($data, $conflictTarget)
     {
         if (isset(\Synth\Bootstrap::requestEvent()['json']['protocol_version'])) {
-            throw new RuntimeException('Game requests require owned NPC profile upserts.');
+            throw new \RuntimeException('Game requests require owned NPC profile upserts.');
         }
-        return $this->db->upsertRowOnConflict($this->table, $data, $conflictTarget);
+        return $this->rows->upsertOnConflict($this->table, $data, $conflictTarget);
     }
 
     // Escape strings for raw queries
     public function escape($str)
     {
-        return $this->db->escape($str);
+        return $this->rows->escape($str);
     }
 
     // Convert NPC name to codename
@@ -560,9 +516,9 @@ class NpcMaster
 
     private function getDefaultNpcProfileId(): ?int
     {
-        $row = $this->db->fetchOne("SELECT id FROM core_profiles WHERE default_npc = '1' ORDER BY id ASC LIMIT 1");
+        $row = $this->rows->defaultNpcProfileRow();
         if (!is_array($row) || empty($row['id'])) {
-            $row = $this->db->fetchOne("SELECT id FROM core_profiles ORDER BY id ASC LIMIT 1");
+            $row = $this->rows->firstProfileRow();
         }
 
         return (is_array($row) && !empty($row['id'])) ? intval($row['id']) : null;
@@ -570,7 +526,7 @@ class NpcMaster
 
     private function profileIdExists(int $profileId): bool
     {
-        $row = $this->db->fetchOne("SELECT 1 FROM core_profiles WHERE id = {$profileId} LIMIT 1");
+        $row = $this->rows->profileRow($profileId);
         return is_array($row) && count($row) > 0;
     }
 
@@ -578,7 +534,7 @@ class NpcMaster
     {
         if (is_array($value)) {
             if ($value !== [] && array_is_list($value)) {
-                throw new InvalidArgumentException("{$fieldName} must be a JSON object, not a list.");
+                throw new \InvalidArgumentException("{$fieldName} must be a JSON object, not a list.");
             }
             return $value;
         }
@@ -588,7 +544,7 @@ class NpcMaster
         }
 
         if (!is_string($value)) {
-            throw new InvalidArgumentException("{$fieldName} must be a JSON object.");
+            throw new \InvalidArgumentException("{$fieldName} must be a JSON object.");
         }
 
         $trimmed = trim($value);
@@ -597,17 +553,17 @@ class NpcMaster
         }
 
         if ($trimmed[0] !== '{' && $trimmed !== '[]') {
-            throw new InvalidArgumentException("{$fieldName} must be a JSON object.");
+            throw new \InvalidArgumentException("{$fieldName} must be a JSON object.");
         }
 
         try {
             $decoded = json_decode($trimmed, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException $e) {
-            throw new InvalidArgumentException("{$fieldName} is invalid JSON: " . $e->getMessage(), 0, $e);
+        } catch (\JsonException $e) {
+            throw new \InvalidArgumentException("{$fieldName} is invalid JSON: " . $e->getMessage(), 0, $e);
         }
 
         if (!is_array($decoded)) {
-            throw new InvalidArgumentException("{$fieldName} must be a JSON object.");
+            throw new \InvalidArgumentException("{$fieldName} must be a JSON object.");
         }
 
         return $decoded;
@@ -616,15 +572,15 @@ class NpcMaster
     public function encodeJsonObjectForPersistence($value, string $fieldName = 'JSON field'): string
     {
         $decoded = $this->decodeJsonObjectForPersistence($value, $fieldName);
-        $jsonValue = $decoded === [] ? new stdClass() : $decoded;
+        $jsonValue = $decoded === [] ? new \stdClass() : $decoded;
 
         try {
             return json_encode(
                 $jsonValue,
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
             );
-        } catch (JsonException $e) {
-            throw new InvalidArgumentException("{$fieldName} contains invalid UTF-8: " . $e->getMessage(), 0, $e);
+        } catch (\JsonException $e) {
+            throw new \InvalidArgumentException("{$fieldName} contains invalid UTF-8: " . $e->getMessage(), 0, $e);
         }
     }
 
@@ -649,8 +605,8 @@ class NpcMaster
 
         try {
             $decoded = json_decode($trimmed, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException $e) {
-            throw new InvalidArgumentException('relationships is invalid JSON: ' . $e->getMessage(), 0, $e);
+        } catch (\JsonException $e) {
+            throw new \InvalidArgumentException('relationships is invalid JSON: ' . $e->getMessage(), 0, $e);
         }
 
         return is_array($decoded) ? $decoded : null;
@@ -697,7 +653,7 @@ class NpcMaster
 
             if ($needsUpdate) {
                 $this->update($existing['id'], $updateFields);
-                Logger::info("NPC '{$npcname}' updated with game data (race/gender/refid/voiceid).");
+                \Logger::info("NPC '{$npcname}' updated with game data (race/gender/refid/voiceid).");
             }
             return;
         }
@@ -737,15 +693,12 @@ class NpcMaster
         }
 
         // Log success
-        Logger::info("NPC profile created/updated for '{$npcname}' in DB.");
+        \Logger::info("NPC profile created/updated for '{$npcname}' in DB.");
     }
 
     private function fetchTemplateRow($codename)
     {
-        $escCode = $this->db->escape($codename);
-        $templateRow = $this->db->fetchOne(
-            "SELECT core, worldknowledge_tags, npc_static_bio, personality, appearance, relationships, occupation, skills, speechstyle, goals FROM combined_bio_templates WHERE lower(npc_name) = lower('{$escCode}')"
-        );
+        $templateRow = $this->rows->templateRow($codename);
 
         return $templateRow ?: [
             'core' => 'Roleplay as ' . $codename,
@@ -779,8 +732,7 @@ class NpcMaster
 
     private function fetchVoiceData($codename)
     {
-        $escCode         = $this->db->escape($codename);
-        $voiceRow        = $this->db->fetchOne("SELECT voiceid FROM combined_bio_templates WHERE lower(npc_name) = lower('{$escCode}')");
+        $voiceRow        = $this->rows->templateVoiceRow($codename);
 
         return array_merge($voiceRow ?: [], ['voicetype' => '']);
     }
@@ -851,14 +803,14 @@ class NpcMaster
 
         if ($resolveVoice) {
             if (class_exists('Logger')) {
-                Logger::phaseStart('npc_profile_voice_resolution', [
+                \Logger::phaseStart('npc_profile_voice_resolution', [
                     'npc' => $currentNpcData['npc_name'] ?? '',
                     'voiceid' => $currentNpcData['voiceid'] ?? '',
                 ]);
             }
             $voiceResolution = $this->resolveNpcTtsVoice($currentNpcData);
             if (class_exists('Logger')) {
-                Logger::phaseEnd('npc_profile_voice_resolution', [
+                \Logger::phaseEnd('npc_profile_voice_resolution', [
                     'npc' => $currentNpcData['npc_name'] ?? '',
                     'resolved_voice' => $voiceResolution['resolved_voice'] ?? '',
                     'sample' => !empty($voiceResolution['resolved_voice_sample'] ?? '') ? 'yes' : 'no',
@@ -960,8 +912,7 @@ class NpcMaster
         }
 
         $table = $fkMap[$field];
-        $query = "SELECT id, label FROM {$table} ORDER BY id ASC";
-        return \Synth\Bootstrap::db()->fetchAll($query);
+        return (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->fkRows($table);
     }
 
     public function getExtendedData($currentNpcData): array
@@ -993,7 +944,7 @@ class NpcMaster
 
         try {
             return $this->decodeJsonObjectForPersistence($rawValue, $fieldName);
-        } catch (InvalidArgumentException $error) {
+        } catch (\InvalidArgumentException $error) {
             $recovered = $this->recoverStoredJsonObject($rawValue, $fieldName);
             $npcId = intval($row['id'] ?? 0);
             $npcName = trim(strval($row['npc_name'] ?? ''));
@@ -1007,17 +958,17 @@ class NpcMaster
                 && !isset(\Synth\Bootstrap::requestEvent()['json']['protocol_version'])
                 && $npcId > 0 && in_array($fieldName, ['extended_data', 'metadata'], true)) {
                 $encoded = $this->encodeJsonObjectForPersistence($recovered, $fieldName);
-                $repaired = $this->db->updateRow(
+                $repaired = $this->rows->updateById(
                     $this->table,
                     [$fieldName => $encoded],
-                    "id = {$npcId}"
+                    $npcId
                 ) !== false;
             }
 
             static $loggedRows = [];
             $logKey = $fieldName . ':' . $npcId . ':' . $npcName;
             if (!isset($loggedRows[$logKey])) {
-                Logger::warn('[NPC] Normalized malformed JSON metadata' . Logger::formatContext([
+                \Logger::warn('[NPC] Normalized malformed JSON metadata' . \Logger::formatContext([
                     'npc_id' => $npcId,
                     'npc' => $npcName,
                     'field' => $fieldName,
@@ -1050,7 +1001,7 @@ class NpcMaster
             if (is_array($decoded) && ($decoded === [] || !array_is_list($decoded))) {
                 return $decoded;
             }
-        } catch (Throwable $ignored) {
+        } catch (\Throwable $ignored) {
         }
 
         return [];
@@ -1092,42 +1043,31 @@ class NpcMaster
             return false;
         }
 
-        $metadataExpr = "COALESCE(metadata, '{}'::jsonb)";
-
-        foreach (array_keys($normalizedUnsetKeys) as $metadataKey) {
-            $escapedKey = $this->db->escape($metadataKey);
-            $metadataExpr = "({$metadataExpr} - '{$escapedKey}')";
-        }
-
+        $encodedSetValues = [];
         foreach ($normalizedSetValues as $metadataKey => $value) {
-            $escapedKey = $this->db->escape($metadataKey);
             try {
                 $encodedValue = json_encode(
                     $value,
                     JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
                 );
-            } catch (JsonException $e) {
+            } catch (\JsonException $e) {
                 $this->lastError = "metadata.{$metadataKey} contains invalid UTF-8: " . $e->getMessage();
-                Logger::error('[NPC] ' . $this->lastError);
+                \Logger::error('[NPC] ' . $this->lastError);
                 return false;
             }
 
-            $escapedValue = $this->db->escape($encodedValue);
-            $metadataExpr = "jsonb_set({$metadataExpr}, '{\"{$escapedKey}\"}', '{$escapedValue}'::jsonb, true)";
+            $encodedSetValues[$metadataKey] = $encodedValue;
         }
+
+        $metadataExpr = $this->rows->metadataExpression($normalizedUnsetKeys, $encodedSetValues);
 
         $owned=$this->getByName($npcName);
         if (!$owned) return false;
         $ownedId=intval($owned['id']);
-        $query = "
-            UPDATE {$this->table}
-            SET metadata = {$metadataExpr}
-            WHERE id = {$ownedId}
-        ";
 
-        $updated = $this->withProfileRowWrite($ownedId,fn()=> $this->db->execQuery($query)) !== false;
+        $updated = $this->withProfileRowWrite($ownedId,fn()=> $this->rows->updateMetadataExpression($this->table, $ownedId, $metadataExpr)) !== false;
         if (!$updated) {
-            $this->lastError = trim((string)$this->db->GetLastError());
+            $this->lastError = trim((string)$this->rows->lastError());
         }
         return $updated;
     }
@@ -1154,171 +1094,42 @@ class NpcMaster
                 $extended['_synth_history_source'] = trim($source);
                 $npc['extended_data'] = json_encode($extended, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             }
-            return $this->db->insert('core_npc_history', $npc);
+            return $this->rows->insertHistory($npc);
         });
     }
 
     public function backupAllNpcs($timestamp)
     {
-        if (synth_npc_native_request()) throw new RuntimeException('Native requests cannot run legacy profile backups.');
+        if (synth_npc_native_request()) throw new \RuntimeException('Native requests cannot run legacy profile backups.');
         // Validate the timestamp (ensure it's a float or numeric format, as per your schema)
         if (! is_numeric($timestamp)) {
-            throw new InvalidArgumentException("Invalid timestamp value.");
+            throw new \InvalidArgumentException("Invalid timestamp value.");
         }
 
         date_default_timezone_set('UTC');
 
         $startTime = time();
-        $updateQuery = "UPDATE {$this->table} SET gamets_last_updated = $timestamp WHERE actor_identity_id IS NULL";
-        \Synth\Bootstrap::db()->execQuery($updateQuery);
+        (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->stampLegacyGamets($this->table, $timestamp);
 
         // Insert all NPCs into history table in a single query
         $createdTimestamp = date('Y-m-d H:i:s');
-        $insertQuery = "
-            INSERT INTO core_npc_history (
-                npc_id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-                worldknowledge_tags, emote_moods, personality, relationships,
-                occupation, skills, speechstyle, goals, voiceid, metadata,
-                gender, race, refid, profile_id, dynamic_profile, extended_data,
-                md5, gamets_last_updated, core, base, tags, appearance, created
-            )
-            SELECT
-                id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-                worldknowledge_tags, emote_moods, personality, relationships,
-                occupation, skills, speechstyle, goals, voiceid, metadata,
-                gender, race, refid, profile_id, dynamic_profile,
-                jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{_synth_history_source}', '\"infosave\"'::jsonb, true),
-                md5, $timestamp, core, base, tags, appearance, '{$createdTimestamp}'
-            FROM core_npc WHERE actor_identity_id IS NULL
-        ";
-        \Synth\Bootstrap::db()->execQuery($insertQuery);
+        (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->snapshotLegacyHistory($timestamp, $createdTimestamp);
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC BACKUP', "" . date('Y-m-d H:i:s') . ", NPCs backup made in " . (time() - $startTime) . " secs ");
         return true;
     }
 
     public function restoreNPC($timestamp)
     {
-        if (synth_npc_native_request()) throw new RuntimeException('Native requests cannot run legacy profile restoration.');
+        if (synth_npc_native_request()) throw new \RuntimeException('Native requests cannot run legacy profile restoration.');
         // Validate the timestamp (ensure it's a float or numeric format, as per your schema)
         if (! is_numeric($timestamp)) {
-            throw new InvalidArgumentException("Invalid timestamp value.");
+            throw new \InvalidArgumentException("Invalid timestamp value.");
         }
         require_once(dirname(__DIR__, 3).'/lib/settings.php');
         $neverClearRelationshipData = synthGetGeneralSettingBool('NEVER_CLEAR_RELATIONSHIP_DATA', false);
-        $preserveRelationshipDataSql = $neverClearRelationshipData ? 'TRUE' : 'FALSE';
         $startTime = time();
-        // Preserve user-controlled memory, diary, and locked relationship settings while rolling back save-scoped history.
-        $query = "WITH deleted AS (
-    DELETE FROM core_npc AS c
-    WHERE c.npc_name<>'The Narrator' AND c.actor_identity_id IS NULL and COALESCE(c.lock_profile,0)=0
-    and COALESCE(c.gamets_last_updated,0)>0
-    and (
-        NOT {$preserveRelationshipDataSql}
-        OR EXISTS (
-            SELECT 1 FROM core_npc_history eligible_history
-            WHERE eligible_history.npc_id = c.id
-              AND (eligible_history.gamets_last_updated <= $timestamp OR eligible_history.gamets_last_updated IS NULL)
-        )
-    )
-    RETURNING c.id, c.extended_data AS current_extended_data
-),
-persistent AS (
-    SELECT
-        d.id,
-        d.current_extended_data,
-        COALESCE((
-            SELECT jsonb_object_agg(entry.key, entry.value)
-            FROM jsonb_each(COALESCE(d.current_extended_data, '{}'::jsonb)) AS entry
-            WHERE entry.key = ANY (ARRAY[
-                'individual_memory_enabled', 'middle_term_enabled',
-                'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
-            ])
-        ), '{}'::jsonb) AS persistent_settings,
-        CASE WHEN {$preserveRelationshipDataSql} THEN COALESCE((
-            SELECT jsonb_object_agg(entry.key, entry.value)
-            FROM jsonb_each(COALESCE(d.current_extended_data, '{}'::jsonb)) AS entry
-            WHERE entry.key = ANY (ARRAY[
-                'relationships', 'relationships_analyzed', 'relationships_inferred',
-                'relationships_last_eval', 'relationships_model', 'relationships_updated'
-            ])
-        ), '{}'::jsonb) ELSE '{}'::jsonb END AS preserved_relationships
-    FROM deleted d
-),
-restore AS (
-    SELECT
-        h.npc_id AS id,
-        h.npc_name,
-        h.npc_favorite,
-        h.lock_profile,
-        h.prompt_head,
-        h.npc_static_bio,
-        h.worldknowledge_tags,
-        h.emote_moods,
-        h.personality,
-        h.relationships,
-        h.occupation,
-        h.skills,
-        h.speechstyle,
-        h.goals,
-        h.voiceid,
-        h.metadata,
-        h.gender,
-        h.race,
-        h.refid,
-        h.profile_id,
-        h.dynamic_profile,
-        (
-            (COALESCE(h.extended_data, '{}'::jsonb) - '_synth_history_source') - ARRAY[
-                'individual_memory_enabled', 'middle_term_enabled',
-                'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
-            ]::text[]
-            - CASE WHEN {$preserveRelationshipDataSql} THEN ARRAY[
-                'relationships', 'relationships_analyzed', 'relationships_inferred',
-                'relationships_last_eval', 'relationships_model', 'relationships_updated'
-            ]::text[] ELSE ARRAY[]::text[] END
-            || d.persistent_settings
-        ) || CASE
-            WHEN {$preserveRelationshipDataSql} THEN d.preserved_relationships
-            WHEN COALESCE((d.current_extended_data->>'relationships_locked')::boolean, false)
-                THEN jsonb_build_object('relationships', COALESCE(d.current_extended_data->'relationships', '{}'::jsonb))
-            ELSE '{}'::jsonb
-        END AS extended_data,
-        h.md5,
-        h.gamets_last_updated,
-        h.core,
-        h.base,
-        h.tags,
-        h.appearance
-    FROM persistent d
-    JOIN LATERAL (
-        SELECT h.*
-        FROM core_npc_history h
-        WHERE h.npc_id = d.id
-          AND (h.gamets_last_updated <= $timestamp OR h.gamets_last_updated IS NULL)
-        ORDER BY h.gamets_last_updated DESC NULLS LAST,
-            CASE WHEN h.extended_data ->> '_synth_history_source' = 'infosave' THEN 1 ELSE 0 END DESC,
-            h.created DESC, h.history_id DESC
-        LIMIT 1
-    ) h ON true
-)
-INSERT INTO core_npc (
-    id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-    worldknowledge_tags, emote_moods, personality, relationships,
-    occupation, skills, speechstyle, goals, voiceid, metadata,
-    gender, race, refid, profile_id, dynamic_profile, extended_data,
-    md5, gamets_last_updated, core, base, tags, appearance
-)
-SELECT
-    id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
-    worldknowledge_tags, emote_moods, personality, relationships,
-    occupation, skills, speechstyle, goals, voiceid, metadata,
-    gender, race, refid, profile_id, dynamic_profile, extended_data,
-    md5, gamets_last_updated, core, base, tags, appearance
-FROM restore
-";
-
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', "using gamets: $timestamp.. " . date('Y-m-d H:i:s'));
-        \Synth\Bootstrap::db()->query($query);
+        (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->restoreLegacyRows($timestamp, $neverClearRelationshipData);
 
         if ($neverClearRelationshipData) {
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', 'Preserved current relationships because Never Clear Relationship Data is enabled');
@@ -1327,12 +1138,12 @@ FROM restore
             try {
                 $relationshipRestoreResult = (new \Synth\Core\DbManager\Dao\RelationshipLegacyDao(\Synth\Bootstrap::db()))->restoreTimelineAt($timestamp);
                 if (!is_array($relationshipRestoreResult) || !array_key_exists('affected', $relationshipRestoreResult)) {
-                    throw new RuntimeException('relationship restore query did not return a result');
+                    throw new \RuntimeException('relationship restore query did not return a result');
                 }
                 $relationshipRestoreCount = (int)($relationshipRestoreResult['affected'] ?? 0);
                 $relationshipRestoreSucceeded = true;
                 \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', "Restored relationship timeline data for {$relationshipRestoreCount} NPCs at gamets $timestamp");
-            } catch (Throwable $e) {
+            } catch (\Throwable $e) {
                 \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'NPC RESTORE', "Failed to restore NPC relationships: " . $e->getMessage());
             }
 
@@ -1340,11 +1151,11 @@ FROM restore
                 try {
                     $clearResult = (new \Synth\Core\DbManager\Dao\RelationshipLegacyDao(\Synth\Bootstrap::db()))->clearTimelineAfter($timestamp);
                     if (!is_array($clearResult) || !array_key_exists('affected', $clearResult)) {
-                        throw new RuntimeException('future relationship clear query did not return a result');
+                        throw new \RuntimeException('future relationship clear query did not return a result');
                     }
                     $clearCount = (int)($clearResult['affected'] ?? 0);
                     \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'NPC RESTORE', "Cleared future relationship data for {$clearCount} NPCs with gamets > $timestamp");
-                } catch (Throwable $e) {
+                } catch (\Throwable $e) {
                     \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'NPC RESTORE', "Failed to clear future relationships: " . $e->getMessage());
                 }
             } else {
@@ -1360,7 +1171,7 @@ FROM restore
     {
         if (synth_npc_native_request()) {
             // Captured native renames already preserve the row; this legacy operation rewrites global history by name.
-            throw new RuntimeException('Native requests cannot run legacy name-history merges.');
+            throw new \RuntimeException('Native requests cannot run legacy name-history merges.');
         }
 
         $currentNpcData    = $this->getByName($newname);
@@ -1369,8 +1180,8 @@ FROM restore
         $newId   = $currentNpcData["id"];
         $newName = $currentNpcData["npc_name"];
 
-        $oldName = \Synth\Bootstrap::db()->escape($currentNpcDataAlt["npc_name"]);
-        $newName = \Synth\Bootstrap::db()->escape($currentNpcData["npc_name"]);
+        $oldName = (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->escape($currentNpcDataAlt["npc_name"]);
+        $newName = (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->escape($currentNpcData["npc_name"]);
 
         $currentNpcData = $currentNpcDataAlt; // Copy data from the existing row.
 
@@ -1378,43 +1189,7 @@ FROM restore
         $currentNpcData["npc_name"] = $newName;
         $currentNpcData["md5"]      = md5($newName);
 
-        // eventlog.people (pipe-separated list)
-        \Synth\Bootstrap::db()->execQuery("
-                    UPDATE core_context_event
-                    SET people = REPLACE(people, '$oldName', '$newName')
-                    WHERE people LIKE CONCAT('%', '$oldName', '%')
-                ");
-
-        // speech.speaker and speech.listener
-        \Synth\Bootstrap::db()->execQuery("
-                    UPDATE core_speech
-                    SET speaker = '$newName'
-                    WHERE speaker = '$oldName'
-                ");
-        \Synth\Bootstrap::db()->execQuery("
-                    UPDATE core_speech
-                    SET listener = '$newName'
-                    WHERE listener = '$oldName'
-                ");
-
-        // memory.speaker and memory.listener
-        \Synth\Bootstrap::db()->execQuery("
-                    UPDATE core_memory_log
-                    SET speaker = '$newName'
-                    WHERE speaker = '$oldName'
-                ");
-        \Synth\Bootstrap::db()->execQuery("
-                    UPDATE core_memory_log
-                    SET listener = '$newName'
-                    WHERE listener = '$oldName'
-                ");
-
-        // memory_summary.companions (pipe-separated list)
-        \Synth\Bootstrap::db()->execQuery("
-                    UPDATE core_memory
-                    SET companions = REPLACE(companions, '$oldName', '$newName')
-                    WHERE companions LIKE CONCAT('%', '$oldName', '%')
-                ");
+        (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->renameInHistory($oldName, $newName);
 
         if ($currentNpcDataAlt["npc_name"] !== $currentNpcData["npc_name"]) {
             $currentNpcData["core"] .= ".Formerly known as {$currentNpcDataAlt["npc_name"]}";
@@ -1430,8 +1205,7 @@ FROM restore
      */
     public function getAllfactions($where = "TRUE")
     {
-        $query = "SELECT * FROM core_faction WHERE $where";
-        return $this->db->fetchAll($query);
+        return $this->rows->factions($where);
     }
 
     /**
@@ -1566,7 +1340,7 @@ FROM restore
         $voiceMetadata = is_array($extendedData['voice_metadata'] ?? null) ? $extendedData['voice_metadata'] : [];
 
         if (class_exists('Logger')) {
-            Logger::phaseStart('voice_clone_resolve_wav', [
+            \Logger::phaseStart('voice_clone_resolve_wav', [
                 'voice' => $resolvedVoice,
                 'npc' => $currentNpcData['npc_name'] ?? '',
             ]);
@@ -1596,7 +1370,7 @@ FROM restore
                 $fallbackReason = 'sample_missing';
 
                 if (class_exists('Logger')) {
-                    Logger::warn('[TTS FALLBACK] Requested NPC voice sample is unavailable; using connector fallback' . Logger::formatContext([
+                    \Logger::warn('[TTS FALLBACK] Requested NPC voice sample is unavailable; using connector fallback' . \Logger::formatContext([
                         'npc' => $currentNpcData['npc_name'] ?? '',
                         'requested_voice' => $voiceResolution['original_voice'] ?? '',
                         'fallback_voice' => $fallbackVoice,
@@ -1606,7 +1380,7 @@ FROM restore
         }
 
         if (class_exists('Logger')) {
-            Logger::phaseEnd('voice_clone_resolve_wav', [
+            \Logger::phaseEnd('voice_clone_resolve_wav', [
                 'voice' => $resolvedVoice,
                 'sample' => $voiceSample !== '' ? 'yes' : 'no',
                 'sync_sample' => 'false',

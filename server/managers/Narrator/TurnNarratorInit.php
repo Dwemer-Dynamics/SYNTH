@@ -18,7 +18,7 @@ final class TurnNarratorInit
             // Ensure narrator has a profile_id set (default to profile 1 if not set)
             $profileId = $narrator->getProfileId();
             if ($profileId === null) {
-                $profileMgr = new \CoreProfile();
+                $profileMgr = new \Synth\Core\DbManager\Characters\CoreProfile();
                 $defProfile = $profileMgr->getDefaultNarrator();
                 if ($defProfile) {
                     $narrator->set('profile_id', (string)$defProfile['id']);

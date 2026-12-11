@@ -1,7 +1,8 @@
 <?php
 
 require_once __DIR__.'/synth_rechat_prepare.php';
-require_once dirname(__DIR__, 3).'/lib'.'/core/npc_master.class.php';
+// Loads NpcMaster with the NPC identity, voice clone and game plugin helpers its file requires.
+class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class);
 require_once dirname(__DIR__, 3).'/lib'.'/core/narrator.class.php';
 require_once dirname(__DIR__, 3).'/drivers/llm/Native/llm_randomizer.php';
 
@@ -14,7 +15,7 @@ function synth_rechat_load_profile($db, array $event): array
         try {
             $selection=synth_rechat_prepared_selection($db,$event);
             if ($selection['role']==='terminal') throw new LogicException('rechat_profile_terminal');
-            $npcMaster=new NpcMaster();
+            $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
             $narrator=null;
             if ($selection['role']==='npc') {
                 $character=$npcMaster->getById($selection['npc_id']);
@@ -39,7 +40,7 @@ function synth_rechat_load_profile($db, array $event): array
                 || ($selection['role']==='npc' && intval($character['actor_identity_id'] ?? 0)!==intval($selection['actor_identity_id']))) {
                 throw new LogicException('rechat_selected_binding_changed');
             }
-            $profileManager=new CoreProfile();
+            $profileManager=new \Synth\Core\DbManager\Characters\CoreProfile();
             $profile=$profileManager->getById($selection['profile_id']);
             if (!$profile) throw new LogicException('rechat_selected_binding_changed');
             $slot=LLMRandomizer::getConnectorSlot($profile,$character,$stateWriter);

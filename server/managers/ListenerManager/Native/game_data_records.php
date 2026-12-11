@@ -19,7 +19,7 @@ function synthGameDataGamets(array $data, string $type): int
 /**
  * Handle equipment update
  */
-function handleEquipmentUpdate(array $data, NpcMaster $npcMaster): void {
+function handleEquipmentUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void {
     $actorName = $data['actor_name'];
     $actorType = $data['actor_type'];
     
@@ -71,7 +71,7 @@ function handleEquipmentUpdate(array $data, NpcMaster $npcMaster): void {
     Logger::debug("[gamedata.php] Updated equipment for {$actorType}: {$actorName}");
 }
 
-function handleFurnitureUpdate(array $data, NpcMaster $npcMaster): void
+function handleFurnitureUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
 {
     $currentData = $npcMaster->getByName($data['actor_name']);
     if (!$currentData) {
@@ -87,7 +87,7 @@ function handleFurnitureUpdate(array $data, NpcMaster $npcMaster): void
     ]);
 }
 
-function handleActivityStatusUpdate(array $data, NpcMaster $npcMaster): void
+function handleActivityStatusUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
 {
     $currentData = $npcMaster->getByName($data['actor_name']);
     if (!$currentData) {
@@ -99,7 +99,7 @@ function handleActivityStatusUpdate(array $data, NpcMaster $npcMaster): void
     ]);
 }
 
-function handleActivityStatusBulkUpdate(array $data, NpcMaster $npcMaster): void
+function handleActivityStatusBulkUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
 {
     if (!array_key_exists('statuses', $data) || !is_array($data['statuses'])) {
         Logger::warn("[gamedata.php] activity_status_bulk missing statuses payload");
@@ -452,7 +452,7 @@ function synthNearbyActorIsSceneParticipant(array $actor): bool
     return true;
 }
 
-function handleNearbyActorsUpdate(array $data, NpcMaster $npcMaster): array
+function handleNearbyActorsUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): array
 {
     $db = \Synth\Bootstrap::db();
     $gamets = synthGameDataGamets($data, 'nearby_actors');
@@ -1308,7 +1308,7 @@ function handlePlayerSurvivalUpdate(array $data): void
 /**
  * Handle NPC voice metadata resolved from activation-time game data.
  */
-function handleNpcVoiceUpdate(array $data, NpcMaster $npcMaster): void {
+function handleNpcVoiceUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void {
     $actorName = cleanBridgeString($data['actor_name'] ?? '');
     $actorType = cleanBridgeString($data['actor_type'] ?? '');
 
@@ -1377,7 +1377,7 @@ function handleNpcVoiceUpdate(array $data, NpcMaster $npcMaster): void {
     Logger::debug("[gamedata.php] Updated NPC voice metadata for {$currentData['npc_name']} ({$voiceFormId})");
 }
 
-function findNpcForGameData(NpcMaster $npcMaster, string $actorName, array $data): ?array
+function findNpcForGameData(\Synth\Core\DbManager\Characters\NpcMaster $npcMaster, string $actorName, array $data): ?array
 {
     $currentData = $npcMaster->getByName($actorName);
     if ($currentData) {
@@ -1433,7 +1433,7 @@ function buildStatsMetadataValue(array $stats): array
 /**
  * Handle inventory update
  */
-function handleInventoryUpdate(array $data, NpcMaster $npcMaster): void {
+function handleInventoryUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void {
     $actorName = $data['actor_name'];
     $actorType = $data['actor_type'];
     
@@ -1490,7 +1490,7 @@ function handleInventoryUpdate(array $data, NpcMaster $npcMaster): void {
 /**
  * Handle skills update
  */
-function handleSkillsUpdate(array $data, NpcMaster $npcMaster): void {
+function handleSkillsUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void {
     $actorName = $data['actor_name'];
     $actorType = $data['actor_type'];
     
@@ -1542,7 +1542,7 @@ function handleSkillsUpdate(array $data, NpcMaster $npcMaster): void {
 /**
  * Handle stats update
  */
-function handleStatsUpdate(array $data, NpcMaster $npcMaster): void {
+function handleStatsUpdate(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void {
     $actorName = $data['actor_name'];
     $actorType = $data['actor_type'];
     

@@ -89,20 +89,10 @@ if (!function_exists('synth_voice_clone_sync_runtime')) {
 
         if ($actorName !== '') {
             try {
-                foreach ([
-                    'lib/core/npc_master.class.php',
-                    'lib/core/core_profiles.class.php',
-                ] as $relative) {
-                    $path = $root . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relative);
-                    if (is_file($path)) {
-                        require_once $path;
-                    }
-                }
-
-                if (class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class) && class_exists('NpcMaster') && class_exists('CoreProfile')) {
+                if (class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class) && class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class) && class_exists(\Synth\Core\DbManager\Characters\CoreProfile::class)) {
                     $ttsConnector = new \Synth\Core\DbManager\Connectors\TTSConnector();
-                    $npcMaster = new NpcMaster();
-                    $profile = new CoreProfile();
+                    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
+                    $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
                     $npcData = $npcMaster->getByName($actorName);
                     $profileData = null;
 

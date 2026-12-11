@@ -24,7 +24,8 @@ require_once $enginePath . "managers/MemoryManager/Native/memory_helper_vectordb
 require_once $enginePath . "lib/data_functions.php";
 require_once $enginePath . "drivers/llm/Native/minimet5_service.php";
 
-require_once $enginePath . "lib/core/npc_master.class.php";
+// Loads NpcMaster with the NPC identity, voice clone and game plugin helpers its file requires.
+class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class);
 
 function synthResolveSummaryConnectorRuntime(): ?array
 {
@@ -444,10 +445,10 @@ Note: Memories are stored in memory_summary table, which holds info from events/
         $localStartTime = microtime(true);
 
         if (isset($argv[3]) && (! empty($argv[3]))) {
-            $npcMaster      = new NpcMaster();
+            $npcMaster      = new \Synth\Core\DbManager\Characters\NpcMaster();
             $currentNpcData = $npcMaster->getByName($argv[3]);
 
-            $profile            = new CoreProfile();
+            $profile            = new \Synth\Core\DbManager\Characters\CoreProfile();
             $currentProfileData = $profile->getById($currentNpcData["profile_id"]);
 
             $summaryConnectorState = synthResolveSummaryConnectorRuntime();

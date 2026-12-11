@@ -152,7 +152,7 @@ final class CaptureProcessor
                 $metadata = json_decode(strval($current['metadata'] ?? '{}'), true);
                 $metadata = is_array($metadata) ? $metadata : [];
                 $metadata['portrait_media_id'] = $portraitMedia['media_id'];
-                if ((new \NpcMaster())->update(intval($current['id']), [
+                if ((new \Synth\Core\DbManager\Characters\NpcMaster())->update(intval($current['id']), [
                     'metadata' => json_encode($metadata, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
                 ], $current) === false) throw new \RuntimeException('NPC portrait metadata update failed.');
             });

@@ -96,17 +96,13 @@ function ensureNpcTtsVoiceResolvedForCurrentSpeaker(): void
         return;
     }
 
-    if (!class_exists('NpcMaster')) {
-        require_once(dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . "core" . DIRECTORY_SEPARATOR . "npc_master.class.php");
-    }
-
     Logger::phaseStart("npc_tts_voice_lazy_resolve", [
         "npc" => $currentName,
         "voiceid" => $currentNpcData['voiceid'] ?? '',
         "connector" => \Synth\Bootstrap::config("TTSFUNCTION") ?? "",
     ]);
 
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData, true);
     \Synth\Bootstrap::set('SYNTH_NPC_TTS_VOICE_RESOLVED_FOR', $voiceKey);
 
@@ -230,7 +226,7 @@ function loadNarratorVoiceSettings() {
 $narrator = new Narrator();
     $profileId = $narrator->getProfileId();
     if ($profileId) {
-        $profileManager = new CoreProfile();
+        $profileManager = new \Synth\Core\DbManager\Characters\CoreProfile();
         $profileData = $profileManager->getById($profileId);
         if (is_array($profileData) && !empty($profileData)) {
             $ttsConnectorId = intval($profileData['tts_connector_id'] ?? 0);

@@ -112,11 +112,11 @@ try {
         $connector->setOldGlobals($job["connector_data"]);
     }
     if ($ttsPlan === null && !empty($job["profile_data"]) && is_array($job["profile_data"])) {
-        $profile = new CoreProfile();
+        $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
         $profile->setOldGlobals($job["profile_data"]);
     }
     if ($ttsPlan === null && !empty($job["npc_data"]) && is_array($job["npc_data"])) {
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $job["npc_data"]);
         \Synth\Bootstrap::set('SYNTH_NAME', trim(strval($job["npc_data"]["npc_name"] ?? $speaker)));
         if (\Synth\Bootstrap::config("SYNTH_NAME") === "") {

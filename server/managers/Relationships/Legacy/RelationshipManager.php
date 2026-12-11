@@ -367,8 +367,7 @@ class RelationshipManager {
      * Get NPC's relationship data from extended_data
      */
     public static function getRelationships($npcName) {
-        require_once dirname(__DIR__, 3).'/lib/core/npc_master.class.php';
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcData = $npcMaster->getByName($npcName);
 
         if (!$npcData) {
@@ -679,8 +678,7 @@ class RelationshipManager {
     }
 
     public static function parseChanges($aiResponse, $npcName) {
-        require_once dirname(__DIR__, 3).'/lib/core/npc_master.class.php';
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcData = $npcMaster->getByName($npcName);
 
         if (!$npcData) {
@@ -723,8 +721,7 @@ class RelationshipManager {
      */
     public static function setRelationship($npcName, $targetName, $affinity, $type = null) {
         $targetName = self::normalizeTargetName($targetName);
-        require_once dirname(__DIR__, 3).'/lib/core/npc_master.class.php';
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcData = $npcMaster->getByName($npcName);
 
         if (!$npcData) {

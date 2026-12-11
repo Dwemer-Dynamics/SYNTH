@@ -40,10 +40,10 @@ final class TurnRuntimePreparation
             }
 
             if (empty(\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA'))) {
-                $profile = new \CoreProfile();
+                $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
                 $currentProfileData = $profile->getDefaultNpc();
                 if ($currentProfileData) {
-                    $npcMaster = new \NpcMaster();
+                    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
                     $npcData = [];
                     if ($jsonSpeaker !== "" && strcasecmp($jsonSpeaker, "The Narrator") !== 0) {
                         $maybeNpcData = $npcMaster->getByName($jsonSpeaker);
@@ -145,7 +145,7 @@ final class TurnRuntimePreparation
 
         if ($narratorData && isset($narratorData["profile_id"])) {
             // Load Narrator profile - set connector and profile first, character data last
-            $profile = new \CoreProfile();
+            $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
             $currentProfileData = $profile->getById($narratorData["profile_id"]);
 
             if (!$currentProfileData) {

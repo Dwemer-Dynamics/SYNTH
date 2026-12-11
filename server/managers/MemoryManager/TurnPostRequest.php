@@ -223,7 +223,7 @@ final class TurnPostRequest
                     $status = "intimate";
                 }
 
-                $npcManager = new \NpcMaster();
+                $npcManager = new \Synth\Core\DbManager\Characters\NpcMaster();
                 $npcData    = $npcManager->getByName(\Synth\Bootstrap::config("SYNTH_NAME"));
                 if ($npcData) {
                     if (isset($npcData["extended_data"])) {

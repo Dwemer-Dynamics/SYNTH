@@ -1,0 +1,457 @@
+<?php
+
+// The core_npc, core_npc_history, core_profiles, combined_bio_templates, core_faction and name-history statements of the
+// NpcMaster class (core/dbmanager/Characters): profile row reads and writes, voice and metadata
+// patches, backups, rollback restore and the legacy rename. Same SQL and literals on the same legacy session, so results are
+// unchanged.
+
+declare(strict_types=1);
+
+namespace Synth\Core\DbManager\Dao;
+
+/** Reads and writes NPC profile rows on one legacy session. */
+final class NpcMasterRowsDao
+{
+    public function __construct(private readonly object $db) {}
+
+    /** Inserts one NPC row; what insert returns. */
+    public function insert(string $table, array $filtered): mixed
+    {
+        return $this->db->insert($table, $filtered);
+    }
+
+    /** The session's last error text. */
+    public function lastError(): mixed
+    {
+        return $this->db->GetLastError();
+    }
+
+    /** Escapes a value for raw SQL; what the session's escape returns. */
+    public function escape(mixed $str): mixed
+    {
+        return $this->db->escape($str);
+    }
+
+    /** One NPC row by id, as fetchOne returns it. */
+    public function byId(string $table, mixed $id): mixed
+    {
+        $query = "SELECT * FROM {$table} WHERE id = $id LIMIT 1";
+        return $this->db->fetchOne($query);
+    }
+
+    /** The NPC row owned by this actor identity, as fetchOne returns it. */
+    public function byActorIdentity(string $table, mixed $actorId): mixed
+    {
+        return $this->db->fetchOne(
+                "SELECT * FROM {$table} WHERE actor_identity_id={$actorId} LIMIT 1");
+    }
+
+    /** The unbound legacy NPC row with this exact name, as fetchOne returns it. */
+    public function unboundByName(string $table, mixed $npcName): mixed
+    {
+        $escaped = $this->db->escape($npcName);
+        $query   = "SELECT * FROM {$table} WHERE npc_name = '{$escaped}' AND actor_identity_id IS NULL LIMIT 1";
+        return $this->db->fetchOne($query);
+    }
+
+    /** Up to two NPC rows with this escaped md5 in the actor's, the unbound or (when $allScopes) every scope, as fetchAll returns them. */
+    public function byMd5(string $table, mixed $escaped, mixed $actorId, bool $allScopes): mixed
+    {
+        $scope='actor_identity_id IS NULL';
+        if ($actorId!==null) {
+            $scope="actor_identity_id={$actorId}";
+        } elseif ($allScopes) {
+            $scope='TRUE';
+        }
+        $query   = "SELECT * FROM {$table} WHERE md5 = '{$escaped}' AND {$scope} LIMIT 2";
+        return $this->db->fetchAll($query);
+    }
+
+    /** The newest NPC row with this escaped refid in the actor's or the unbound scope, as fetchOne returns it. */
+    public function byRefId(string $table, mixed $escaped, mixed $actorId): mixed
+    {
+        $scope='actor_identity_id IS NULL';
+        if ($actorId!==null) {
+            $scope="actor_identity_id={$actorId}";
+        }
+        $query   = "SELECT * FROM {$table} WHERE refid = '{$escaped}' AND {$scope} order by gamets_last_updated desc nulls last LIMIT 1";
+        return $this->db->fetchOne($query);
+    }
+
+    /** NPC rows matching a raw WHERE clause, as fetchAll returns them. */
+    public function all(string $table, mixed $where): mixed
+    {
+        $query = "SELECT * FROM {$table} WHERE $where";
+        return $this->db->fetchAll($query);
+    }
+
+    /** The NPC row about to be written (locked FOR UPDATE in native requests), as fetchOne returns it. */
+    public function rowForWrite(string $table, mixed $id, bool $native): mixed
+    {
+        return $this->db->fetchOne("SELECT * FROM {$table} WHERE id={$id}"
+                .($native ? ' FOR UPDATE' : '').' LIMIT 1');
+    }
+
+    /** Runs the operation under the session's native request lock; what the lock returns. */
+    public function withNativeRequestLock(callable $operation, mixed $statementTimeoutMs): mixed
+    {
+        return $this->db->withNativeRequestLock($operation,$statementTimeoutMs);
+    }
+
+    /** Updates one NPC row by id; what updateRow returns. */
+    public function updateById(string $table, array $filtered, mixed $id): mixed
+    {
+        $where    = "id = {$id}";
+        return $this->db->updateRow($table, $filtered, $where);
+    }
+
+    /** Records a missing-voice refresh request on a voiceless NPC row; what execQuery returns. */
+    public function markVoiceRefreshRequested(string $table, mixed $id, mixed $requestedAt, mixed $attempts): mixed
+    {
+        return $this->db->execQuery("
+            UPDATE {$table}
+            SET extended_data = (
+                    CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END
+                ) || jsonb_build_object(
+                    'voice_refresh_requested_at', {$requestedAt},
+                    'voice_refresh_attempts', {$attempts},
+                    'voice_refresh_last_result', 'awaiting_plugin_profile'
+                )
+            WHERE id = {$id}
+              AND NULLIF(trim(voiceid), '') IS NULL
+        ");
+    }
+
+    /** The statement saving a plugin-resolved voice and its metadata, with its values escaped. */
+    public function resolvedVoiceUpdate(string $table, mixed $id, mixed $voiceId, mixed $voiceMetadataJson, mixed $replaceableVoiceId): string
+    {
+        $escapedVoiceId = $this->db->escape($voiceId);
+        $escapedMetadata = $this->db->escape($voiceMetadataJson);
+        $replaceablePredicate = '';
+        if (trim($replaceableVoiceId) !== '') {
+            $escapedReplaceableVoiceId = $this->db->escape(trim($replaceableVoiceId));
+            $replaceablePredicate = " OR lower(trim(voiceid)) = lower('{$escapedReplaceableVoiceId}')";
+        }
+
+        return "
+            UPDATE {$table}
+            SET voiceid = CASE
+                    WHEN NULLIF(trim(voiceid), '') IS NULL{$replaceablePredicate} THEN '{$escapedVoiceId}'
+                    ELSE voiceid
+                END,
+                extended_data = (
+                    CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END
+                    - 'voice_refresh_requested_at'
+                ) || jsonb_build_object(
+                    'voice_metadata', '{$escapedMetadata}'::jsonb,
+                    'voice_refresh_last_result', 'metadata_resolved',
+                    'voice_refresh_last_resolved_at', extract(epoch from now())::bigint
+                )
+            WHERE id = {$id}
+              AND (
+                    NULLIF(trim(voiceid), '') IS NULL
+                    OR lower(trim(voiceid)) = lower('{$escapedVoiceId}')
+                    {$replaceablePredicate}
+              )
+        ";
+    }
+
+    /** Runs a statement built by this DAO; what execQuery returns. */
+    public function execQuery(mixed $query): mixed
+    {
+        return $this->db->execQuery($query);
+    }
+
+    /** Deletes one NPC row by id; what delete returns. */
+    public function deleteById(string $table, mixed $id): mixed
+    {
+        $where = "id = $id";
+        return $this->db->delete($table,$where);
+    }
+
+    /** Empties the NPC table; what truncate returns. */
+    public function truncate(string $table, mixed $restart, mixed $cascade): mixed
+    {
+        return $this->db->truncate($table, $restart, $cascade);
+    }
+
+    /** Upserts one NPC row on the conflict target; what upsertRowOnConflict returns. */
+    public function upsertOnConflict(string $table, mixed $data, mixed $conflictTarget): mixed
+    {
+        return $this->db->upsertRowOnConflict($table, $data, $conflictTarget);
+    }
+
+    /** The first default NPC profile id row, as fetchOne returns it. */
+    public function defaultNpcProfileRow(): mixed
+    {
+        return $this->db->fetchOne("SELECT id FROM core_profiles WHERE default_npc = '1' ORDER BY id ASC LIMIT 1");
+    }
+
+    /** The lowest profile id row, as fetchOne returns it. */
+    public function firstProfileRow(): mixed
+    {
+        return $this->db->fetchOne("SELECT id FROM core_profiles ORDER BY id ASC LIMIT 1");
+    }
+
+    /** A row when this profile id exists, as fetchOne returns it. */
+    public function profileRow(mixed $profileId): mixed
+    {
+        return $this->db->fetchOne("SELECT 1 FROM core_profiles WHERE id = {$profileId} LIMIT 1");
+    }
+
+    /** The bio template row for this codename, as fetchOne returns it. */
+    public function templateRow(mixed $codename): mixed
+    {
+        $escCode = $this->db->escape($codename);
+        return $this->db->fetchOne(
+            "SELECT core, worldknowledge_tags, npc_static_bio, personality, appearance, relationships, occupation, skills, speechstyle, goals FROM combined_bio_templates WHERE lower(npc_name) = lower('{$escCode}')"
+        );
+    }
+
+    /** The bio template voiceid row for this codename, as fetchOne returns it. */
+    public function templateVoiceRow(mixed $codename): mixed
+    {
+        $escCode         = $this->db->escape($codename);
+        return $this->db->fetchOne("SELECT voiceid FROM combined_bio_templates WHERE lower(npc_name) = lower('{$escCode}')");
+    }
+
+    /** The id and label rows of a foreign key's table, as fetchAll returns them. */
+    public function fkRows(string $table): mixed
+    {
+        $query = "SELECT id, label FROM {$table} ORDER BY id ASC";
+        return $this->db->fetchAll($query);
+    }
+
+    /** The metadata expression removing the keys of $normalizedUnsetKeys, then setting each already JSON-encoded value. */
+    public function metadataExpression(array $normalizedUnsetKeys, array $encodedSetValues): string
+    {
+        $metadataExpr = "COALESCE(metadata, '{}'::jsonb)";
+
+        foreach (array_keys($normalizedUnsetKeys) as $metadataKey) {
+            $escapedKey = $this->db->escape($metadataKey);
+            $metadataExpr = "({$metadataExpr} - '{$escapedKey}')";
+        }
+
+        foreach ($encodedSetValues as $metadataKey => $encodedValue) {
+            $escapedKey = $this->db->escape($metadataKey);
+            $escapedValue = $this->db->escape($encodedValue);
+            $metadataExpr = "jsonb_set({$metadataExpr}, '{\"{$escapedKey}\"}', '{$escapedValue}'::jsonb, true)";
+        }
+
+        return $metadataExpr;
+    }
+
+    /** Sets one NPC row's metadata to the expression from metadataExpression(); what execQuery returns. */
+    public function updateMetadataExpression(string $table, mixed $ownedId, mixed $metadataExpr): mixed
+    {
+        $query = "
+            UPDATE {$table}
+            SET metadata = {$metadataExpr}
+            WHERE id = {$ownedId}
+        ";
+
+        return $this->db->execQuery($query);
+    }
+
+    /** Inserts one core_npc_history row; what insert returns. */
+    public function insertHistory(array $npc): mixed
+    {
+        return $this->db->insert('core_npc_history', $npc);
+    }
+
+    /** Stamps every unbound legacy NPC with this game time; what execQuery returns. */
+    public function stampLegacyGamets(string $table, mixed $timestamp): mixed
+    {
+        $updateQuery = "UPDATE {$table} SET gamets_last_updated = $timestamp WHERE actor_identity_id IS NULL";
+        return $this->db->execQuery($updateQuery);
+    }
+
+    /** Copies every unbound legacy NPC into core_npc_history as an infosave snapshot; what execQuery returns. */
+    public function snapshotLegacyHistory(mixed $timestamp, mixed $createdTimestamp): mixed
+    {
+        $insertQuery = "
+            INSERT INTO core_npc_history (
+                npc_id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
+                worldknowledge_tags, emote_moods, personality, relationships,
+                occupation, skills, speechstyle, goals, voiceid, metadata,
+                gender, race, refid, profile_id, dynamic_profile, extended_data,
+                md5, gamets_last_updated, core, base, tags, appearance, created
+            )
+            SELECT
+                id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
+                worldknowledge_tags, emote_moods, personality, relationships,
+                occupation, skills, speechstyle, goals, voiceid, metadata,
+                gender, race, refid, profile_id, dynamic_profile,
+                jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{_synth_history_source}', '\"infosave\"'::jsonb, true),
+                md5, $timestamp, core, base, tags, appearance, '{$createdTimestamp}'
+            FROM core_npc WHERE actor_identity_id IS NULL
+        ";
+        return $this->db->execQuery($insertQuery);
+    }
+
+    /** Rolls unlocked legacy NPC rows back to their newest history at or before this game time; what query returns. */
+    public function restoreLegacyRows(mixed $timestamp, bool $neverClearRelationshipData): mixed
+    {
+        $preserveRelationshipDataSql = $neverClearRelationshipData ? 'TRUE' : 'FALSE';
+        // Preserve user-controlled memory, diary, and locked relationship settings while rolling back save-scoped history.
+        $query = "WITH deleted AS (
+    DELETE FROM core_npc AS c
+    WHERE c.npc_name<>'The Narrator' AND c.actor_identity_id IS NULL and COALESCE(c.lock_profile,0)=0
+    and COALESCE(c.gamets_last_updated,0)>0
+    and (
+        NOT {$preserveRelationshipDataSql}
+        OR EXISTS (
+            SELECT 1 FROM core_npc_history eligible_history
+            WHERE eligible_history.npc_id = c.id
+              AND (eligible_history.gamets_last_updated <= $timestamp OR eligible_history.gamets_last_updated IS NULL)
+        )
+    )
+    RETURNING c.id, c.extended_data AS current_extended_data
+),
+persistent AS (
+    SELECT
+        d.id,
+        d.current_extended_data,
+        COALESCE((
+            SELECT jsonb_object_agg(entry.key, entry.value)
+            FROM jsonb_each(COALESCE(d.current_extended_data, '{}'::jsonb)) AS entry
+            WHERE entry.key = ANY (ARRAY[
+                'individual_memory_enabled', 'middle_term_enabled',
+                'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
+            ])
+        ), '{}'::jsonb) AS persistent_settings,
+        CASE WHEN {$preserveRelationshipDataSql} THEN COALESCE((
+            SELECT jsonb_object_agg(entry.key, entry.value)
+            FROM jsonb_each(COALESCE(d.current_extended_data, '{}'::jsonb)) AS entry
+            WHERE entry.key = ANY (ARRAY[
+                'relationships', 'relationships_analyzed', 'relationships_inferred',
+                'relationships_last_eval', 'relationships_model', 'relationships_updated'
+            ])
+        ), '{}'::jsonb) ELSE '{}'::jsonb END AS preserved_relationships
+    FROM deleted d
+),
+restore AS (
+    SELECT
+        h.npc_id AS id,
+        h.npc_name,
+        h.npc_favorite,
+        h.lock_profile,
+        h.prompt_head,
+        h.npc_static_bio,
+        h.worldknowledge_tags,
+        h.emote_moods,
+        h.personality,
+        h.relationships,
+        h.occupation,
+        h.skills,
+        h.speechstyle,
+        h.goals,
+        h.voiceid,
+        h.metadata,
+        h.gender,
+        h.race,
+        h.refid,
+        h.profile_id,
+        h.dynamic_profile,
+        (
+            (COALESCE(h.extended_data, '{}'::jsonb) - '_synth_history_source') - ARRAY[
+                'individual_memory_enabled', 'middle_term_enabled',
+                'auto_diary_enabled', 'auto_diary_wait_enabled', 'relationships_locked'
+            ]::text[]
+            - CASE WHEN {$preserveRelationshipDataSql} THEN ARRAY[
+                'relationships', 'relationships_analyzed', 'relationships_inferred',
+                'relationships_last_eval', 'relationships_model', 'relationships_updated'
+            ]::text[] ELSE ARRAY[]::text[] END
+            || d.persistent_settings
+        ) || CASE
+            WHEN {$preserveRelationshipDataSql} THEN d.preserved_relationships
+            WHEN COALESCE((d.current_extended_data->>'relationships_locked')::boolean, false)
+                THEN jsonb_build_object('relationships', COALESCE(d.current_extended_data->'relationships', '{}'::jsonb))
+            ELSE '{}'::jsonb
+        END AS extended_data,
+        h.md5,
+        h.gamets_last_updated,
+        h.core,
+        h.base,
+        h.tags,
+        h.appearance
+    FROM persistent d
+    JOIN LATERAL (
+        SELECT h.*
+        FROM core_npc_history h
+        WHERE h.npc_id = d.id
+          AND (h.gamets_last_updated <= $timestamp OR h.gamets_last_updated IS NULL)
+        ORDER BY h.gamets_last_updated DESC NULLS LAST,
+            CASE WHEN h.extended_data ->> '_synth_history_source' = 'infosave' THEN 1 ELSE 0 END DESC,
+            h.created DESC, h.history_id DESC
+        LIMIT 1
+    ) h ON true
+)
+INSERT INTO core_npc (
+    id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
+    worldknowledge_tags, emote_moods, personality, relationships,
+    occupation, skills, speechstyle, goals, voiceid, metadata,
+    gender, race, refid, profile_id, dynamic_profile, extended_data,
+    md5, gamets_last_updated, core, base, tags, appearance
+)
+SELECT
+    id, npc_name, npc_favorite, lock_profile, prompt_head, npc_static_bio,
+    worldknowledge_tags, emote_moods, personality, relationships,
+    occupation, skills, speechstyle, goals, voiceid, metadata,
+    gender, race, refid, profile_id, dynamic_profile, extended_data,
+    md5, gamets_last_updated, core, base, tags, appearance
+FROM restore
+";
+
+        return $this->db->query($query);
+    }
+
+    /** Rewrites the already escaped old name to the new one in events, speech, memory logs and memory companions. */
+    public function renameInHistory(mixed $oldName, mixed $newName): void
+    {
+        // eventlog.people (pipe-separated list)
+        $this->db->execQuery("
+                    UPDATE core_context_event
+                    SET people = REPLACE(people, '$oldName', '$newName')
+                    WHERE people LIKE CONCAT('%', '$oldName', '%')
+                ");
+
+        // speech.speaker and speech.listener
+        $this->db->execQuery("
+                    UPDATE core_speech
+                    SET speaker = '$newName'
+                    WHERE speaker = '$oldName'
+                ");
+        $this->db->execQuery("
+                    UPDATE core_speech
+                    SET listener = '$newName'
+                    WHERE listener = '$oldName'
+                ");
+
+        // memory.speaker and memory.listener
+        $this->db->execQuery("
+                    UPDATE core_memory_log
+                    SET speaker = '$newName'
+                    WHERE speaker = '$oldName'
+                ");
+        $this->db->execQuery("
+                    UPDATE core_memory_log
+                    SET listener = '$newName'
+                    WHERE listener = '$oldName'
+                ");
+
+        // memory_summary.companions (pipe-separated list)
+        $this->db->execQuery("
+                    UPDATE core_memory
+                    SET companions = REPLACE(companions, '$oldName', '$newName')
+                    WHERE companions LIKE CONCAT('%', '$oldName', '%')
+                ");
+    }
+
+    /** Faction rows matching a raw WHERE clause, as fetchAll returns them. */
+    public function factions(mixed $where): mixed
+    {
+        $query = "SELECT * FROM core_faction WHERE $where";
+        return $this->db->fetchAll($query);
+    }
+}

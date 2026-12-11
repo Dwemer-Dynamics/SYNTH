@@ -282,7 +282,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
 
                 $actorName = preg_replace("/\s*\(.*?\)\s*/", "", $actor);
                 $codename = npcNameToCodename($actorName);
-                $npcMaster=new NpcMaster();
+                $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
                 $currentNpcData=$npcMaster->getByName($actorName);
 
 
@@ -1285,7 +1285,7 @@ function synthBuildNpcInspectSummary(string $npcName)
         return '';
     }
 
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $currentNpcData = $npcMaster->getByName($npcName);
     if (!is_array($currentNpcData) || empty($currentNpcData)) {
         return '';

@@ -26,7 +26,7 @@ final class TurnProfileBinding
 
             if ($boredTarget !== "" &&
                 strcasecmp($boredTarget, "The Narrator") !== 0) {
-                $boredNpcMaster = new \NpcMaster();
+                $boredNpcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
                 $boredNpcData = $boredNpcMaster->getByName($boredTarget);
                 if (is_array($boredNpcData) && !empty($boredNpcData["md5"])) {
                     synthRuntimeSetActiveProfile($boredNpcData["md5"]);
@@ -44,7 +44,7 @@ final class TurnProfileBinding
 
             if ($rpgTarget !== "" &&
                 strcasecmp($rpgTarget, "The Narrator") !== 0) {
-                $rpgNpcMaster = new \NpcMaster();
+                $rpgNpcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
                 $rpgNpcData = $rpgNpcMaster->getByName($rpgTarget);
                 if (is_array($rpgNpcData) && !empty($rpgNpcData["md5"])) {
                     synthRuntimeSetActiveProfile($rpgNpcData["md5"]);
@@ -119,7 +119,7 @@ final class TurnProfileBinding
                     }
                 }
                 synth_ensure_npc($db, $inputTarget, $inputRefid, $inputProfileFields);
-                $inputNpcMaster = new \NpcMaster();
+                $inputNpcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
                 $inputNpcData = $inputNpcMaster->getByName($inputTarget);
                 if (is_array($inputNpcData) && !empty($inputNpcData["md5"])) {
                     synthRuntimeSetActiveProfile($inputNpcData["md5"]);

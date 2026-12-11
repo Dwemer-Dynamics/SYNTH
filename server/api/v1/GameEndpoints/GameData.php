@@ -123,7 +123,7 @@ final class GameData
             }
         }
 
-        $npcMaster = new \NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
 
         try {
             $responseExtra = GameDataRecords::apply($data, $npcMaster);

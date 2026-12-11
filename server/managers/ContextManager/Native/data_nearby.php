@@ -126,7 +126,7 @@ function synthPartyRowsToConf(array $guys)
     foreach ($guys as $guy) {
         if (isset($guy["name"])) {
             $finalparty[$guy["name"]]=$guy;
-            $npcMaster=new NpcMaster();
+            $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
             $currentNpcData=$npcMaster->getByName($guy["name"]);
             if (isset($currentNpcData["core"])&&!empty($currentNpcData["core"]))
                 $finalparty[$guy["name"]]["core"]=$currentNpcData["core"];

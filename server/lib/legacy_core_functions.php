@@ -203,7 +203,7 @@ if (!function_exists('synthResolveNpcRolemasterState')) {
         $extended = is_array($options['extended'] ?? null) ? $options['extended'] : null;
         $loadLookup = !array_key_exists('load_lookup', $options) || !empty($options['load_lookup']);
 
-        if (($metadata === null || $extended === null) && $loadLookup && $npcName !== '' && class_exists('NpcMaster')) {
+        if (($metadata === null || $extended === null) && $loadLookup && $npcName !== '' && class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class)) {
             if (!\Synth\Bootstrap::has('SYNTH_ROLEMASTER_LOOKUP_CACHE') || !is_array(\Synth\Bootstrap::config('SYNTH_ROLEMASTER_LOOKUP_CACHE'))) {
                 \Synth\Bootstrap::set('SYNTH_ROLEMASTER_LOOKUP_CACHE', []);
             }
@@ -215,7 +215,7 @@ if (!function_exists('synthResolveNpcRolemasterState')) {
                     'extended' => [],
                 ];
 
-                $npcMaster = new NpcMaster();
+                $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
                 $lookupNpcData = $npcMaster->getByName($npcName);
                 if (is_array($lookupNpcData) && count($lookupNpcData) > 0) {
                     $lookup['npc_data'] = $lookupNpcData;
@@ -321,7 +321,7 @@ if (!function_exists('synthRelationshipTimelineStamp')) {
                 $normalizedSource = 'relationship';
             }
 
-            $npcMaster = new NpcMaster();
+            $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
             if (!$npcMaster->backupNpcById($npcId, $normalizedSource)) {
                 throw new RuntimeException('relationship history insert failed');
             }

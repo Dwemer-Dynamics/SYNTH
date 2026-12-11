@@ -74,13 +74,13 @@ final class TurnProfileLoader
                 $narrator->loadIntoGlobals();
 
                 if ($narratorData && isset($narratorData["profile_id"])) {
-                    $profile = new \CoreProfile();
+                    $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
                     $currentProfileData = $profile->getById($narratorData["profile_id"]);
 
                     \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
                     $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-                    $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
+                    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
                     $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
                     $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
                     $currentConnectorData = $connector->getById($connectorId);
@@ -101,7 +101,7 @@ final class TurnProfileLoader
                 // Regular NPC profile loading
                 //$OVERRIDES["PROMPT_HEAD"]=\Synth\Bootstrap::config("PROMPT_HEAD");
 
-                $npcMaster=new \NpcMaster();
+                $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
                 \Logger::phaseStart("profile_npc_lookup", [
                     "profile" => $activeProfile,
                 ]);
@@ -116,7 +116,7 @@ final class TurnProfileLoader
 
                     // Recovery path: when a stale/unknown profile hash is passed, we still need
                     // a valid profile + connector context or call_llm_internal() will terminate.
-                    $profile = new \CoreProfile();
+                    $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
 
                     $requestText = isset($gameRequest[3]) ? trim((string)$gameRequest[3]) : "";
                     $fallbackNpcName = null;
@@ -231,7 +231,7 @@ final class TurnProfileLoader
                     $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData, false);
                     \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $currentNpcData);
 
-                    $profile=new \CoreProfile();
+                    $profile=new \Synth\Core\DbManager\Characters\CoreProfile();
 
                     // Fallback: assign default profile if NPC has none (orphaned by profile deletion)
                     if (empty($currentNpcData["profile_id"])) {
@@ -327,14 +327,14 @@ final class TurnProfileLoader
                 $narratorData = $narrator->getNarratorData();
 
                 if ($narratorData && isset($narratorData["profile_id"])) {
-                    $profile = new \CoreProfile();
+                    $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
                     $currentProfileData = $profile->getById($narratorData["profile_id"]);
 
                     if ($currentProfileData) {
                         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
                         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-                        $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
+                        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
                         $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
                         $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
                         $currentConnectorData = $connector->getById($connectorId);
@@ -388,9 +388,9 @@ final class TurnProfileLoader
         }
 
         if (\Synth\Bootstrap::has('SYNTH_CORE_CURRENT_NPC_DATA') && \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA") && !synth_protocol_response_is_narrator()) {
-            $npcMasterForVoiceRefresh = isset($npcMaster) && ($npcMaster instanceof \NpcMaster)
+            $npcMasterForVoiceRefresh = isset($npcMaster) && ($npcMaster instanceof \Synth\Core\DbManager\Characters\NpcMaster)
                 ? $npcMaster
-                : new \NpcMaster();
+                : new \Synth\Core\DbManager\Characters\NpcMaster();
 
             \Logger::phaseStart("profile_voice_refresh_check", [
                 "npc" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA")["npc_name"] ?? "",
@@ -420,7 +420,7 @@ final class TurnProfileLoader
         }
 
         if (synth_npc_native_request() && !synth_protocol_response_is_narrator()) {
-            $ownedProfile=(new \NpcMaster())->getByName(\Synth\Bootstrap::config('SYNTH_NAME'));
+            $ownedProfile=(new \Synth\Core\DbManager\Characters\NpcMaster())->getByName(\Synth\Bootstrap::config('SYNTH_NAME'));
             if (!$ownedProfile || empty($ownedProfile['md5'])) throw new \RuntimeException('Native active profile owner unavailable.');
             synthRuntimeSetActiveProfile($ownedProfile['md5']);
         } else {
@@ -449,7 +449,7 @@ final class TurnProfileLoader
     // Queues a voice refresh for an NPC without a voice mapping (formerly processor/misc.php).
     private static function maybeQueueNpcVoiceRefresh($currentNpcData, $npcMaster)
     {
-        if (!$currentNpcData || !($npcMaster instanceof \NpcMaster)) {
+        if (!$currentNpcData || !($npcMaster instanceof \Synth\Core\DbManager\Characters\NpcMaster)) {
             return $currentNpcData;
         }
 

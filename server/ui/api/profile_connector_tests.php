@@ -280,7 +280,7 @@ function profileConnectorTestsBuildPlan(): array
         ['field' => 'llm_fallback_id', 'type' => 'llm', 'label' => 'Fallback LLM', 'required' => false],
     ];
 
-    $profiles = (new CoreProfile())->readAll();
+    $profiles = (new \Synth\Core\DbManager\Characters\CoreProfile())->readAll();
     $jobs = [];
     $profileRows = [];
 
