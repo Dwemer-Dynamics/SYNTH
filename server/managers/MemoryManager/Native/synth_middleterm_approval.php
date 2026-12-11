@@ -25,40 +25,7 @@ function synth_middleterm_approval_input(array $input): array
 // Validate immutable receipt provenance independently of its current execution eligibility.
 function synth_middleterm_approval_cte(string $prefix='WITH',bool $savedScope=false): string
 {
-    // Bound the history reader's planner at saved approvals; management lookups retain predicate pushdown by exact ID/token.
-    return $prefix.' regeneration_receipts AS '.($savedScope?'MATERIALIZED ':'')."(
-        SELECT q.* FROM public.core_middleterm_regeneration_approval q
-        JOIN public.core_history_event h ON h.id=q.history_event_id AND h.session_id=q.session_id
-            AND h.generation=q.generation AND h.context_sequence=q.context_sequence AND h.playthrough_id=q.playthrough_id
-        JOIN public.core_runtime_context origin ON origin.session_id=q.session_id AND origin.generation=q.generation
-            AND origin.snapshot_sequence=q.context_sequence AND origin.playthrough_id=q.playthrough_id
-        JOIN public.core_middleterm_result result ON result.history_event_id=q.narrative_id
-        JOIN public.core_middleterm_input target ON target.id=result.input_id
-            AND target.actor_identity_id=q.actor_identity_id AND target.playthrough_id=q.playthrough_id
-        JOIN public.core_actor_identity actor ON actor.id=q.actor_identity_id AND actor.playthrough_id=q.playthrough_id AND actor.game='fo4'
-        WHERE h.request_id IS NULL AND h.event_payload->>'type'='middleterm_regeneration'
-            AND h.event_payload->>'delivery_state'='derived' AND origin.player_identity_id IS NOT NULL
-            AND origin.player_identity_id<>q.actor_identity_id
-            AND h.event_payload->'middleterm_regeneration'=q.approval_payload
-            AND h.event_payload->>'middleterm_regeneration_sha256'=q.approval_sha256
-            AND q.approval_sha256=encode(sha256(convert_to(q.approval_payload::text,'UTF8')),'hex')
-            AND q.approval_payload->>'schema'='synth.middleterm.regeneration.v1'
-            AND q.approval_payload#>>'{scope,session_id}'=q.session_id
-            AND q.approval_payload#>>'{scope,generation}'=q.generation::text
-            AND q.approval_payload#>>'{scope,context_sequence}'=q.context_sequence::text
-            AND q.approval_payload#>>'{scope,actor_identity_id}'=q.actor_identity_id::text
-            AND q.approval_payload#>>'{scope,narrative_id}'=q.narrative_id::text
-            AND q.approval_payload#>>'{scope,approval_token}'=q.approval_token
-            AND q.approval_payload#>>'{scope,expected_revision}'=q.approval_payload#>>'{plan,target,control_revision}'
-            AND q.approval_payload#>>'{scope,expected_plan_sha256}'=q.approval_payload#>>'{plan,plan_sha256}'
-            AND q.approval_payload#>>'{plan,plan_sha256}'=encode(sha256(convert_to(((q.approval_payload->'plan')-'plan_sha256')::text,'UTF8')),'hex')
-            AND q.approval_payload#>>'{plan,target,narrative_id}'=q.narrative_id::text
-            AND q.approval_payload#>>'{plan,target,actor_identity_id}'=q.actor_identity_id::text
-            AND q.approval_payload#>>'{plan,target,input_sha256}'=target.input_sha256
-            AND q.approval_payload#>>'{plan,status}'='ready'".($savedScope?"
-            AND EXISTS(SELECT 1 FROM native_history_scopes s WHERE s.session_id=q.session_id AND s.generation=q.generation
-                AND s.playthrough_id=q.playthrough_id AND s.reader_identity_id=q.actor_identity_id AND s.cutoff>=q.history_event_id)":"")."
-    ) ";
+    return \Synth\Core\DbManager\Dao\MemoryHistorySql::middletermApprovals($prefix,$savedScope);
 }
 
 // Keep the existing NPC-over-profile opt-out authoritative for both confirmation and later worker admission.
