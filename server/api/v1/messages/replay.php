@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Synth\Managers\MessageHandler\MessageHandler;
 use Synth\Managers\MessageHandler\ResponseOutbox;
 
-// GET /api/v1/messages?session_id=<id>&request_id=<id> (capability message.outbox): the reply lines of one request the game
+// GET /api/v1/messages/?session_id=<id>&request_id=<id> (capability message.outbox): the reply lines of one request the game
 // has not acknowledged, oldest first, as `synth.message.replay.v1` (protocol/v2/schemas/message-replay.schema.json). The game
 // reads them when its stream broke, and keeps reading while `request_state` is claimed or streaming. Every returned line is
 // returned again until it is acknowledged (POST /api/v1/messages/ack). 400 for malformed ids, 404 with the queue off, 503 when
@@ -31,6 +31,7 @@ if (!MessageHandler::enabled()) {
 }
 try {
     synthRuntimeBootstrap(dirname(__DIR__, 3), ['run_db_updates' => false]);
+    \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
     $synthReply = ResponseOutbox::replay(\Synth\Bootstrap::db(), $synthReplySession, $synthReplyRequest);
     echo json_encode($synthReply, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . PHP_EOL;
 } catch (Throwable $error) {

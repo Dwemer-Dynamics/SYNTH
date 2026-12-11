@@ -22,7 +22,7 @@ or a line the server did not queue, the client polls `GET /api/v1/messages/<cach
 - **Dialogue turn replies (`message.outbox`).** The same setting lists `message.outbox`. When the init grants it (`message_outbox:
   true`), the server also stores the reply lines of the session's dialogue and narrator turns (`input_text`, `input_audio`, `activate`, `trigger`, `action_result` and `narrator_turn`) in the queue and repeats queued lines and speech results
   until they are acknowledged. If a reply's stream breaks before its terminal line, `SynthClient::send_event` reads the rest
-  from `GET /api/v1/messages?session_id=&request_id=` (`fetch_replay`, `protocol_native::decode_message_replay`), skips lines
+  from `GET /api/v1/messages/?session_id=&request_id=` (`fetch_replay`, `protocol_native::decode_message_replay`), skips lines
   it already took by line id and feeds the others through the same line handling, so ordering, callbacks and receipts match
   an unbroken stream. It keeps reading while the request is `claimed` or `streaming`, a `message_available` hint ends each
   wait early, and the request's deadline, `unknown` or `cancelled` end it. Finished replies (by request id) and taken speech

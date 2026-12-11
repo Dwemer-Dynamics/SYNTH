@@ -200,13 +200,15 @@ With the grant, the reply to every dialogue or narrator turn of this session (`i
 dialogue lines, actions, status, narrator lines, response end) is also stored, line by line in sending order, as a queue message with its own id, typed by its
 line type and keyed by its line id. The reply still streams as before; the queue is how the client gets it again:
 
-- **Replay.** When a stream breaks before its terminal line, the client reads `GET /api/v1/messages?session_id=&request_id=`
+- **Replay.** When a stream breaks before its terminal line, the client reads `GET /api/v1/messages/?session_id=&request_id=`
   (`schemas/message-replay.schema.json`, `synth.message.replay.v1`): the request's unacknowledged lines, oldest first, each
   `{message_id, message_type, payload}` with the response line as `payload`, and `request_state` (`claimed`, `streaming`,
   `complete`, `failed`, `cancelled`, `unknown`). Lines are stored when the request's outcome commits, so the client keeps
   reading while the request is `claimed` or `streaming`, a `message_available` hint naming the reply's last line ends each
   wait early, and `unknown` or `cancelled` ends it. Lines it already took are skipped by `line_id`; the rest are handled
   exactly as streamed lines, so ordering and receipts are unchanged.
+  The path keeps its trailing slash: `/api/v1/messages` is a directory on the server, so the web server answers the bare form
+  with a 301 redirect, which the client does not follow.
 - **At least once.** A queued line or speech result is returned again, by replay or by `GET /api/v1/messages/<id>` (200
   `delivered` again), until it is acknowledged.
 - **Acknowledgement.** `POST /api/v1/messages/ack` (`schemas/message-ack.schema.json`, `synth.message.ack.v1`) with the

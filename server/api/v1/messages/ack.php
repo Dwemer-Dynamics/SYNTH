@@ -50,6 +50,7 @@ if (!MessageHandler::enabled()) {
 }
 try {
     synthRuntimeBootstrap(dirname(__DIR__, 3), ['run_db_updates' => false]);
+    \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
     (new MessageHandler(MessageQueueDao::current(\Synth\Bootstrap::db())))->acknowledge($synthAck['session_id'], $synthAckRequests, $synthAckMessages);
     http_response_code(204);
 } catch (Throwable $error) {
