@@ -70,7 +70,7 @@ final class TurnRechatPreparation
                     $rechatSpeakerData = null;
                     if ($rechatSpeakerName !== "") {
                         try {
-                            $rechatSpeakerData = (new \NpcMaster())->getByName($rechatSpeakerName);
+                            $rechatSpeakerData = (new \Synth\Core\DbManager\Characters\NpcMaster())->getByName($rechatSpeakerName);
                         } catch (\Throwable $e) {
                             $rechatSpeakerData = null;
                         }
@@ -235,13 +235,13 @@ final class TurnRechatPreparation
                         $originalSYNTHName = \Synth\Bootstrap::config("SYNTH_NAME");
 
                         // Load Narrator profile - set connector and profile first, character data last
-                        $profile = new \CoreProfile();
+                        $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
                         $currentProfileData = $profile->getById($narratorData["profile_id"]);
 
                         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
                         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-                        $npcMaster = new \NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
+                        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster(); // LLMRandomizer persists connector state through NPC metadata
                         $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
                         $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
                         $currentConnectorData = $connector->getById($connectorId);

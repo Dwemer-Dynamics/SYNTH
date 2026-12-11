@@ -217,13 +217,13 @@ Confirmed failures:
 | --- | --- |
 | managers/ListenerManager/Native/synth_runtime.php:synth_ensure_npc | Name upsert; add atomic identity-keyed native creation, keep unbound legacy conflict handling distinct, check SQL failures |
 | main_synth_pipeline.php input binding | Remove name reassignment; resolve acknowledged actor and return its exact row under existing request lock |
-| lib/core/npc_master.class.php | Name/refid/token reads, create/update and metadata name writes need explicit native ownership or unbound legacy scope; ID management must retain ownership |
+| core/dbmanager/Characters/NpcMaster.php | Name/refid/token reads, create/update and metadata name writes need explicit native ownership or unbound legacy scope; ID management must retain ownership |
 | lib/chat_helper_functions.php:synthSwitchActiveNpcProfile | Use resolved row token, not md5(name); preserve exact action-result/rechat owner |
 | lib/data_functions.php:createProfile | Creation/overwrite must not reset native tokens or select another actor by name |
 | workers/Profiles/Native/synth_profile_scope.php | Name-keyed bindings reject duplicate-name batches; key queued targets by stable identity/row and retain names as labels |
 | workers/Profiles/Native/synth_profile_state.php and profile workers | Frozen inputs/results and guards need stable queued targets, preserving origin/hash/generation validation and save ancestry |
 | gamedata.php nearby/profile ingestion | Legacy name upsert and base/coordinate writes must not alter native rows; native observations require captured ownership |
-| lib/core/npc_master.class.php:restoreNPC | Legacy delete/reinsert omits actor_identity_id; ensure native rows never enter this restore lane |
+| core/dbmanager/Characters/NpcMaster.php:restoreNPC | Legacy delete/reinsert omits actor_identity_id; ensure native rows never enter this restore lane |
 | ui/core/npc_master.php backend handlers | Name-based create-result lookup and md5(name) edit/clone paths must respect new lanes and preserve native keys; ui/npc_upload.php edits separately name-unique bio templates |
 | Profile selection/import/export/worker status UI | Distinguish same-name actors using canonical metadata and submit stable IDs; required local Claude Opus 5 delegation before UI work |
 

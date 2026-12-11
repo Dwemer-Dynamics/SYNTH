@@ -37,7 +37,7 @@ final class ProfileSpeechDriver implements TtsDriverInterface
         if (!is_array($connector)) return null;
         $runtime = $tts->runtimeSettings($connector);
         if (!in_array($runtime['TTSFUNCTION'], self::PORTABLE, true) || $runtime['provider_key'] === '') return null;
-        $voice = (new \NpcMaster())->resolveNpcTtsVoiceForProfile($npcRow, $profile);
+        $voice = (new \Synth\Core\DbManager\Characters\NpcMaster())->resolveNpcTtsVoiceForProfile($npcRow, $profile);
         $reference = trim(strval($voice['resolved_voice_reference'] ?? $voice['resolved_voice'] ?? ''));
         $resolved = trim(strval($voice['resolved_voice'] ?? ''));
         $inputs = ['TTSFUNCTION' => $runtime['TTSFUNCTION'], 'TTS_FUNCTION' => $runtime['TTS_FUNCTION'], 'TTS' => $runtime['TTS'],
@@ -46,7 +46,7 @@ final class ProfileSpeechDriver implements TtsDriverInterface
         if ($reference !== '') {
             $inputs['PATCH_OVERRIDE_VOICE'] = $reference;
             $inputs['TTS'] = array_replace_recursive($inputs['TTS'], array_intersect_key(
-                \NpcMaster::ttsVoiceSettings($reference, $resolved), [$runtime['provider_key'] => true]));
+                \Synth\Core\DbManager\Characters\NpcMaster::ttsVoiceSettings($reference, $resolved), [$runtime['provider_key'] => true]));
         }
         foreach (['original_voice' => 'TTS_NPC_ORIGINAL_VOICE', 'fallback_voice' => 'TTS_NPC_FALLBACK_VOICE',
             'resolved_voice' => 'TTS_NPC_RESOLVED_VOICE', 'resolved_voice_sample' => 'TTS_NPC_RESOLVED_VOICE_SAMPLE'] as $from => $to)

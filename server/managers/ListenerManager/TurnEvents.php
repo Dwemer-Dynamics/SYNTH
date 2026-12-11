@@ -209,7 +209,7 @@ final class TurnEvents
         
         /* Restore NPCs state */
           
-        $npcMaster=new \NpcMaster();
+        $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcMaster->restoreNPC($gameRequest[2]);
         \Logger::trace("POST INIT PROCESSING ".(time()-$now));
         
@@ -944,7 +944,7 @@ final class TurnEvents
             // Represent as 8-digit zero-padded hex with 0x prefix
             $unsignedIntHex = '0x' . strtoupper(str_pad(dechex($unsignedInt), 8, '0', STR_PAD_LEFT));
                 
-            $npcMaster=new \NpcMaster();
+            $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
             $oldNpcData=$npcMaster->getByName($vars[1]);
             $newNpcData=$npcMaster->getByName($vars[2]);
             
@@ -985,7 +985,7 @@ final class TurnEvents
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'INFOSAVE', "Backup all profiles");
         logEvent($gameRequest);
 
-        $npcMaster=new \NpcMaster();
+        $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcMaster->backupAllNpcs($gameRequest[2]);
         $MUST_END=true;
         
@@ -1107,7 +1107,7 @@ final class TurnEvents
                 $npcData = empty($binding['narrator']) ? (new \Synth\Core\DbManager\Dao\TurnEventsDao(\Synth\Bootstrap::db()))
                     ->boundNpc($binding['npc_id'] ?? 0, $binding['actor_identity_id'] ?? 0) : null;
             } else {
-                $npcMaster=new \NpcMaster();
+                $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
                 $npcData=$npcMaster->getByName($npcName);
             }
             if (!$npcData) {
@@ -1118,7 +1118,7 @@ final class TurnEvents
             $isDynamicEnabled = $npcData["dynamic_profile"] ?? \Synth\Bootstrap::config("DYNAMIC_PROFILE") ?? false;
 
             // Check  if DYNAMIC_PROFILE is enabled for NPC's profile.
-            $profile=new \CoreProfile();
+            $profile=new \Synth\Core\DbManager\Characters\CoreProfile();
             $currentProfileData=$profile->getById($npcData["profile_id"]);
             $profile_metadata=json_decode($currentProfileData["metadata"] ?? "",true);
             if (!is_array($profile_metadata)) {
@@ -1336,9 +1336,9 @@ final class TurnEvents
 
         $activeProfile = function_exists('synthRuntimeGetActiveProfile') ? synthRuntimeGetActiveProfile() : null;
         if ($activeProfile !== null) {
-            $npcMaster=new \NpcMaster();
+            $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
             $currentNpcData=$npcMaster->getByMD5($activeProfile);
-            $profileMgr=new \CoreProfile();
+            $profileMgr=new \Synth\Core\DbManager\Characters\CoreProfile();
             $profileData=$profileMgr->getBySlot($gameRequest[3]);
             if (is_array($currentNpcData)) {
                 $currentNpcData["profile_id"]=$profileData["id"];

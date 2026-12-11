@@ -157,8 +157,8 @@ function synth_ambient_npc_load_profile($db, array $event): array
         $pair=synth_ambient_npc_prepare($db,$event);
         if ($pair===null) throw new LogicException('ambient_profile_no_longer_available');
         synth_rechat_assert_live_selection($connection,$event,['role'=>'npc','identity'=>$pair['speaker']]+$pair);
-        $npcMaster=new NpcMaster();$character=$npcMaster->getById($pair['npc_id']);
-        $profileManager=new CoreProfile();$profile=$profileManager->getById($pair['profile_id']);
+        $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();$character=$npcMaster->getById($pair['npc_id']);
+        $profileManager=new \Synth\Core\DbManager\Characters\CoreProfile();$profile=$profileManager->getById($pair['profile_id']);
         if (!$character || !$profile || intval($character['actor_identity_id'] ?? 0)!==$pair['actor_identity_id']
             || intval($character['profile_id'] ?? 0)!==$pair['profile_id']) throw new LogicException('ambient_selected_binding_changed');
         $slot=LLMRandomizer::getConnectorSlot($profile,$character,$npcMaster);

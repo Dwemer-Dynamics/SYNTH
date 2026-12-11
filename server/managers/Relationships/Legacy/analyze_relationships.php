@@ -12,7 +12,8 @@ synthRuntimeBootstrap($enginePath, [
     'load_player_name' => true,
     'load_narrator' => false,
 ]);
-require_once $enginePath . 'lib/core/npc_master.class.php';
+// Loads NpcMaster with the NPC identity, voice clone and game plugin helpers its file requires.
+class_exists(\Synth\Core\DbManager\Characters\NpcMaster::class);
 require_once $enginePath . 'lib/legacy_logger.php';
 require_once $enginePath . 'managers/Relationships/Legacy/RelationshipManager.php';
 require_once __DIR__.'/event_baseline.php';
@@ -36,7 +37,7 @@ try {
 
     $npcData = null;
     if ($npcId > 0) {
-        $npcData = (new NpcMaster())->getById($npcId);
+        $npcData = (new \Synth\Core\DbManager\Characters\NpcMaster())->getById($npcId);
         if ($npcData) {
             $npcName = trim((string)($npcData['npc_name'] ?? $npcName));
         }

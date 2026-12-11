@@ -169,7 +169,7 @@ function synthSelectAutoGreetingCandidate(
     return null;
 }
 
-function synthBuildAutoGreetingDirective(array $snapshot, array $previousSnapshot, NpcMaster $npcMaster): ?array
+function synthBuildAutoGreetingDirective(array $snapshot, array $previousSnapshot, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): ?array
 {
     $db = \Synth\Bootstrap::db();
     $resolveActorState = static function (string $name) use ($db, $npcMaster): array {

@@ -104,7 +104,7 @@ try {
         'conf/conf_schema.json',
         'drivers/llm/Drivers/OpenRouterJsonDriver.php',
         'functions/functions.php',
-        'lib/core/core_profiles.class.php',
+        'core/dbmanager/Characters/CoreProfile.php',
         'processor/request.php',
         'prompts/prompts.php',
         'workers/Legacy/manager.php',

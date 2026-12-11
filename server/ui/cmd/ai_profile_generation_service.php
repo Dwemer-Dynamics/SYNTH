@@ -41,7 +41,7 @@ function aiProfileHasMeaningfulAutofillData(array $currentNpcData): bool
     return false;
 }
 
-function aiProfileMarkPendingAutofill(array $currentNpcData, NpcMaster $npcMaster, int $trigger): array
+function aiProfileMarkPendingAutofill(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster, int $trigger): array
 {
     $extended = $npcMaster->getExtendedData($currentNpcData);
     $extended['auto_profile_pending'] = true;
@@ -55,7 +55,7 @@ function aiProfileMarkPendingAutofill(array $currentNpcData, NpcMaster $npcMaste
     return $npcMaster->setExtendedData($currentNpcData, $extended);
 }
 
-function aiProfileClearPendingAutofill(array $currentNpcData, NpcMaster $npcMaster): array
+function aiProfileClearPendingAutofill(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): array
 {
     $extended = $npcMaster->getExtendedData($currentNpcData);
     $extended['auto_profile_pending'] = false;
@@ -63,7 +63,7 @@ function aiProfileClearPendingAutofill(array $currentNpcData, NpcMaster $npcMast
     return $npcMaster->setExtendedData($currentNpcData, $extended);
 }
 
-function aiProfileShouldAttemptAutofill(array $currentNpcData, NpcMaster $npcMaster): bool
+function aiProfileShouldAttemptAutofill(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): bool
 {
     if (($currentNpcData['npc_name'] ?? '') === 'The Narrator') {
         return false;
@@ -92,7 +92,7 @@ function aiProfileShouldAttemptAutofill(array $currentNpcData, NpcMaster $npcMas
     return true;
 }
 
-function aiProfileGetAutofillTrigger(array $currentNpcData, NpcMaster $npcMaster): int
+function aiProfileGetAutofillTrigger(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): int
 {
     $extended = $npcMaster->getExtendedData($currentNpcData);
     $trigger = intval($extended['auto_profile_trigger'] ?? (\Synth\Bootstrap::config('AUTOFILL_CUSTOM_PROFILES_TRIGGER') ?? 20));
@@ -176,7 +176,7 @@ function aiProfileParseResponseFields(string $buffer): array
     return [$parsed, $parsedFieldCount];
 }
 
-function aiProfileStampGenerationFailure(array $currentNpcData, NpcMaster $npcMaster, string $error): void
+function aiProfileStampGenerationFailure(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster, string $error): void
 {
     $extended = $npcMaster->getExtendedData($currentNpcData);
     $extended['auto_profile_last_error'] = $error;
@@ -185,7 +185,7 @@ function aiProfileStampGenerationFailure(array $currentNpcData, NpcMaster $npcMa
     $npcMaster->updateByArray($currentNpcData);
 }
 
-function aiProfileStampAutofillQueued(array $currentNpcData, NpcMaster $npcMaster): void
+function aiProfileStampAutofillQueued(array $currentNpcData, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
 {
     $extended = $npcMaster->getExtendedData($currentNpcData);
     $extended['auto_profile_last_error'] = 'queued_async';
@@ -217,7 +217,7 @@ function aiProfileGenerate(array $options): array
         ];
     }
 
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $currentNpcData = $npcMaster->getByName($name);
     if (!$currentNpcData) {
         return [
@@ -265,7 +265,7 @@ function aiProfileGenerate(array $options): array
         ];
     }
 
-    $profile = new CoreProfile();
+    $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
     $currentProfileData = $profile->getById($currentNpcData['profile_id']);
     $connector->setOldGlobals($currentConnectorData);
     $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData);

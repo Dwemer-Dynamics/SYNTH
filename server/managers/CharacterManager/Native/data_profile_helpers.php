@@ -241,7 +241,7 @@ function createProfile($npcname, $FORCE_PARMS = [], $overwrite = false, $basepro
     $codename = npcNameToCodename($npcname);
     $baseprofileName = npcNameToCodename($baseprofile);
 
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $currentNpcData = $npcMaster->getByName($npcname);
 
     $EMPTY_PROFILE=false;
@@ -375,7 +375,7 @@ function createProfile($npcname, $FORCE_PARMS = [], $overwrite = false, $basepro
         $currentData['extended_data'] = json_encode($existingExtendedData, JSON_UNESCAPED_UNICODE);
         $defaultProfileId = 1;
         try {
-            $coreProfile = new CoreProfile();
+            $coreProfile = new \Synth\Core\DbManager\Characters\CoreProfile();
             $defaultProfile = $coreProfile->getDefaultNpc();
             if (is_array($defaultProfile) && !empty($defaultProfile['id'])) {
                 $defaultProfileId = (int)$defaultProfile['id'];
@@ -462,7 +462,7 @@ function buildDynamicBiography(array $FOLLOWER_CONF, bool $forLetter = false, bo
     $STATS_ADD="";
     $ACTIVITY_ADD="";
 
-    $npcMaster=new NpcMaster();
+    $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
     $currentNpcData=$npcMaster->getByName($FOLLOWER_CONF["SYNTH_NAME"]);
     $metaData=$npcMaster->getMetaData($currentNpcData);
     $extendedData=$npcMaster->getExtendedData($currentNpcData);

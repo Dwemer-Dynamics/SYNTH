@@ -8,7 +8,7 @@ $startTime = microtime(true);
 
 $selectedNpc=\Synth\Bootstrap::config("SELECTED_NPC");
 
-$npcMaster = new NpcMaster();
+$npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
 $currentNpcData=\Synth\Bootstrap::has('SELECTED_NPC_ID')
     ? $npcMaster->getById(intval(\Synth\Bootstrap::config('SELECTED_NPC_ID'))) : $npcMaster->getByName($selectedNpc);
 // This legacy generator has no saved native owner. Never redirect a selected row through a reused name.

@@ -54,7 +54,7 @@ function generateNearbyDiary($npcName, $gameRequest, $eventType) {
             $narrator = new Narrator();
             $profileData = $narrator->getNarratorData();
         } else {
-            $npcMaster = new NpcMaster();
+            $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
             $profileData = $npcMaster->getByName($npcName);
         }
 
@@ -698,7 +698,7 @@ function processAutoDiary($gameRequest, $eventType) {
         
         // Regular NPC processing
         // Get NPC data from database
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $currentNpcData = $npcMaster->getByName($npcName);
         
         if (empty($currentNpcData)) {
@@ -707,7 +707,7 @@ function processAutoDiary($gameRequest, $eventType) {
         }
         
         // Load profile first so we can check profile defaults
-        $profile = new CoreProfile();
+        $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
         $currentProfileData = $profile->getById($currentNpcData["profile_id"]);
         $profile->setOldGlobals($currentProfileData);
         $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData);
@@ -836,7 +836,7 @@ function processSingleDynamicProfile($npcName, $gameRequest, bool $prepareOnly =
     }
     
     // Check if profile exists for this NPC
-    $npcMaster=new NpcMaster();
+    $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
     $npcData=$npcMaster->getByName($npcName);
     if (!$npcData) {
         Logger::debug("processSingleDynamicProfile: No profile found for $npcName");
@@ -844,7 +844,7 @@ function processSingleDynamicProfile($npcName, $gameRequest, bool $prepareOnly =
     }
 
     // Load profile, maybe DYNAMIC_PROFILE_FIELDS is defined there
-    $profile=new CoreProfile();
+    $profile=new \Synth\Core\DbManager\Characters\CoreProfile();
     $currentProfileData=$profile->getById($npcData["profile_id"] ?? null);
 
     $npcDataMetadata=json_decode($npcData["metadata"] ?? "{}",true);
@@ -1078,7 +1078,7 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         $promptCharacterName = $narrator->getRoleplayName();
         
         // Load the profile to get connector information
-        $profile = new CoreProfile();
+        $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
         $currentProfileData = $profile->getById($narratorData["profile_id"]);
         
         if (empty($currentProfileData)) {
@@ -1119,7 +1119,7 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         
     } else {
         // Regular NPC processing
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $currentNpcData = $npcMaster->getByName($followerName);
         
         if (empty($currentNpcData)) {
@@ -1127,7 +1127,7 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
             return false;
         }
         
-        $profile = new CoreProfile();
+        $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
         $currentProfileData = $profile->getById($currentNpcData["profile_id"]);
             
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
@@ -1371,7 +1371,7 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
         \Synth\Bootstrap::set('NARRATOR_ROLEPLAY_NAME', $narrator->getRoleplayName());
         $promptNpcName = $narrator->getRoleplayName();
     } else {
-        $npcMaster = new NpcMaster();
+        $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $npcData = $npcMaster->getByName($npcName);
     }
 
@@ -1535,7 +1535,7 @@ function saveDynamicProfileUpdates($npcName, $updatedFields, $db, $updateTimeSta
 
         //
 
-        $npcMaster=new NpcMaster();
+        $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
         $currentNpcData=$npcMaster->getByName($npcName);
     
         if ($currentNpcData) {

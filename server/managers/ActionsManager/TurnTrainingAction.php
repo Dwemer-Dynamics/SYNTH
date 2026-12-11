@@ -12,7 +12,7 @@ final class TurnTrainingAction
     {
         // Inject training function for trainer NPCs (only if Training is enabled)
         if (in_array('Training', \Synth\Bootstrap::config("ENABLED_FUNCTIONS")) && isset($currentNpcData) && $currentNpcData && !synth_protocol_response_is_narrator()) {
-            $npcMaster = new \NpcMaster();
+            $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
             $extended = $npcMaster->getExtendedData($currentNpcData);
             if (isset($extended['class']['teaches']) && !empty($extended['class']['teaches'])) {
                 $skill = $extended['class']['teaches'];

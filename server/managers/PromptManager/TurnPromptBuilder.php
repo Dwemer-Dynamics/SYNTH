@@ -60,7 +60,7 @@ final class TurnPromptBuilder
                 $dynamicBiography.="\n<middle_term_memory>\n#Past events\n{$nativeNarrative['narrative']}\n</middle_term_memory>";
             }
         } elseif (!synth_protocol_response_is_narrator() && ($activeProfile = synthRuntimeGetActiveProfile()) !== null) {
-            $npcMaster=new \NpcMaster();
+            $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
             $currentNpcData=$npcMaster->getByMD5($activeProfile);
             // Only process if we got valid NPC data (not The Narrator)
             if ($currentNpcData && (synth_protocol_owned_response_role()==='npc' || $currentNpcData['npc_name']!=='The Narrator')) {

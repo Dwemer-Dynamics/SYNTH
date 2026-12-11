@@ -65,7 +65,7 @@ function synth_diary_resolve_settings(string $role,array $character,array $profi
     if (!is_string($driver) || !preg_match('/^[a-z][a-z0-9_]{0,63}$/D',$driver)) throw new LogicException('Invalid diary connector driver.');
     $metadata=$role==='player' ? [] : json_decode($profile['metadata'] ?? '{}',true,flags:JSON_THROW_ON_ERROR);
     if (!is_array($metadata)) throw new LogicException('Invalid diary profile settings.');
-    $settings=CoreProfile::defaultMetadata();
+    $settings=\Synth\Core\DbManager\Characters\CoreProfile::defaultMetadata();
     foreach (['DIARY_PROMPT','PROMPT_HEAD','CONTEXT_HISTORY_DIARY','CONTEXT_HISTORY'] as $key) {
         if (isset($environment[$key])) $settings[$key]=$environment[$key];
         if (isset($metadata[$key]) && $metadata[$key]!=='') $settings[$key]=$metadata[$key];

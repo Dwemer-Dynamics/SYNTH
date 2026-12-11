@@ -1,6 +1,7 @@
 <?php
 
-require_once dirname(__DIR__, 3).'/lib/autoload.php';
+namespace Synth\Core\DbManager\Characters;
+
 class CoreProfile
 {
     private $table     = "core_profiles";
@@ -71,7 +72,7 @@ class CoreProfile
                 return false;
             }
             if (! is_null($slotVal)) {
-                $exists = \Synth\Bootstrap::db()->fetchOne("SELECT id FROM core_profiles WHERE slot=" . $slotVal . " LIMIT 1");
+                $exists = $this->rows()->slotHolder($slotVal);
                 if (is_array($exists) && isset($exists['id'])) {
                     $this->lastError = 'That slot is already assigned to another profile';
                     return false;
@@ -81,41 +82,36 @@ class CoreProfile
         }
 
         $filtered = array_intersect_key($data, array_flip($fields));
-        $createdId = \Synth\Bootstrap::db()->insertReturningId($this->table, $filtered);
+        $createdId = $this->rows()->insert($this->table, $filtered);
         $this->repairDefaultFlags($createdId ?: null, $filtered);
         return $createdId;
     }
 
     public function readAll()
     {
-        $query = "SELECT * FROM {$this->table} ORDER BY id ASC";
-        return \Synth\Bootstrap::db()->fetchAll($query);
+        return $this->rows()->all($this->table);
     }
 
     public function getDefaultNpc()
     {
-        $query = "SELECT * FROM {$this->table} where default_npc='1' ORDER BY id ASC";
-        return \Synth\Bootstrap::db()->fetchOne($query);
+        return $this->rows()->defaultNpc($this->table);
     }
 
     public function getDefaultNarrator()
     {
-        $query = "SELECT * FROM {$this->table} where default_narrator='1' ORDER BY id ASC";
-        return \Synth\Bootstrap::db()->fetchOne($query);
+        return $this->rows()->defaultNarrator($this->table);
     }
 
     public function readOne($id)
     {
         $id    = intval($id);
-        $query = "SELECT * FROM {$this->table} WHERE id = {$id} LIMIT 1";
-        return \Synth\Bootstrap::db()->fetchOne($query);
+        return $this->rows()->byId($this->table, $id);
     }
 
     public function getBySlot($slot)
     {
         $slot  = intval($slot);
-        $query = "SELECT * FROM {$this->table} WHERE slot = {$slot} LIMIT 1";
-        return \Synth\Bootstrap::db()->fetchOne($query);
+        return $this->rows()->bySlot($this->table, $slot);
     }
 
     public function getById($id)
@@ -126,7 +122,6 @@ class CoreProfile
     public function update($id, $data)
     {
         $id    = intval($id);
-        $where = "id = {$id}";
 
         $fields = [
             "label",
@@ -161,7 +156,7 @@ class CoreProfile
                 return false;
             }
             if (! is_null($slotVal)) {
-                $exists = \Synth\Bootstrap::db()->fetchOne("SELECT id FROM core_profiles WHERE slot=" . $slotVal . " AND id<>" . $id . " LIMIT 1");
+                $exists = $this->rows()->otherSlotHolder($slotVal, $id);
                 if (is_array($exists) && isset($exists['id'])) {
                     $this->lastError = 'That slot is already assigned to another profile';
                     return false;
@@ -171,7 +166,7 @@ class CoreProfile
         }
 
         $filtered = array_intersect_key($data, array_flip($fields));
-        $updated = \Synth\Bootstrap::db()->updateRow($this->table, $filtered, $where);
+        $updated = $this->rows()->updateById($this->table, $filtered, $id);
         if ($updated !== false) {
             $this->repairDefaultFlags($id, $filtered);
         }
@@ -204,7 +199,7 @@ class CoreProfile
             return false;
         }
 
-        return \Synth\Bootstrap::db()->delete($this->table, "id = {$id}");
+        return $this->rows()->deleteById($this->table, $id);
     }
 
     public function isDefaultNpc($id): bool
@@ -224,26 +219,26 @@ class CoreProfile
     public function promoteToDefaultNpc($id)
     {
         $id = intval($id);
-        \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_npc = '0' WHERE default_npc = '1'");
-        return \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_npc = '1' WHERE id = {$id}");
+        $this->rows()->clearDefaultNpc($this->table);
+        return $this->rows()->setDefaultNpc($this->table, $id);
     }
 
     public function promoteToDefaultNarrator($id)
     {
         $id = intval($id);
-        \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_narrator = '0' WHERE default_narrator = '1'");
-        return \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_narrator = '1' WHERE id = {$id}");
+        $this->rows()->clearDefaultNarrator($this->table);
+        return $this->rows()->setDefaultNarrator($this->table, $id);
     }
 
     public function getProfileCount(): int
     {
-        $row = \Synth\Bootstrap::db()->fetchOne("SELECT COUNT(*) AS c FROM {$this->table}");
+        $row = $this->rows()->countRow($this->table);
         return $row ? (int)$row['c'] : 0;
     }
 
     public function truncate($restart = false, $cascade = false)
     {
-        return \Synth\Bootstrap::db()->truncate($this->table, $restart, $cascade);
+        return $this->rows()->truncate($this->table, $restart, $cascade);
     }
 
     public function getLastError()
@@ -252,34 +247,34 @@ class CoreProfile
             return $this->lastError;
         }
 
-        return \Synth\Bootstrap::db()->GetLastError();
+        return $this->rows()->lastError();
     }
 
     private function repairDefaultFlags(?int $changedId = null, array $changedData = []): void
     {
         if ($changedId !== null && $changedId > 0) {
             if (($changedData['default_npc'] ?? null) == '1') {
-                \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_npc = '0' WHERE id <> {$changedId}");
+                $this->rows()->clearDefaultNpcExcept($this->table, $changedId);
             }
             if (($changedData['default_narrator'] ?? null) == '1') {
-                \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_narrator = '0' WHERE id <> {$changedId}");
+                $this->rows()->clearDefaultNarratorExcept($this->table, $changedId);
             }
         }
 
-        $first = \Synth\Bootstrap::db()->fetchOne("SELECT id FROM {$this->table} ORDER BY id ASC LIMIT 1");
+        $first = $this->rows()->firstId($this->table);
         if (!is_array($first) || empty($first['id'])) {
             return;
         }
 
         $firstId = intval($first['id']);
-        $npcDefault = \Synth\Bootstrap::db()->fetchOne("SELECT id FROM {$this->table} WHERE default_npc = '1' ORDER BY id ASC LIMIT 1");
+        $npcDefault = $this->rows()->firstDefaultNpcId($this->table);
         if (!is_array($npcDefault) || empty($npcDefault['id'])) {
-            \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_npc = '1' WHERE id = {$firstId}");
+            $this->rows()->setDefaultNpc($this->table, $firstId);
         }
 
-        $narratorDefault = \Synth\Bootstrap::db()->fetchOne("SELECT id FROM {$this->table} WHERE default_narrator = '1' ORDER BY id ASC LIMIT 1");
+        $narratorDefault = $this->rows()->firstDefaultNarratorId($this->table);
         if (!is_array($narratorDefault) || empty($narratorDefault['id'])) {
-            \Synth\Bootstrap::db()->query("UPDATE {$this->table} SET default_narrator = '1' WHERE id = {$firstId}");
+            $this->rows()->setDefaultNarrator($this->table, $firstId);
         }
     }
 
@@ -302,13 +297,7 @@ class CoreProfile
         }
 
         $table = $fkMap[$field];
-        // For LLM-backed fields, prefer connector label; fallback to model if label is empty
-        if ($table === 'core_llm_connector') {
-            $query = "SELECT id, COALESCE(NULLIF(label,''), model) AS label FROM {$table} ORDER BY id ASC";
-        } else {
-            $query = "SELECT id, label FROM {$table} ORDER BY id ASC";
-        }
-        return \Synth\Bootstrap::db()->fetchAll($query);
+        return $this->rows()->fkRows($table);
     }
 
     public function setOldGlobals($currentProfileData)
@@ -374,6 +363,12 @@ class CoreProfile
                 : ('Profile ' . $id . ' (Copy)'));
 
         return $this->create($original);
+    }
+
+    // The profile statements on the current legacy session, fetched at each call as before.
+    private function rows(): \Synth\Core\DbManager\Dao\ProfileRowsDao
+    {
+        return new \Synth\Core\DbManager\Dao\ProfileRowsDao(\Synth\Bootstrap::db());
     }
 
     public function getMetadata($mda): array

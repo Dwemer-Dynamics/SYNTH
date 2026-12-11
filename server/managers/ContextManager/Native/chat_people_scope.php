@@ -1056,7 +1056,7 @@ function synthResolveServerSideRechatTarget(array $payload)
     }
 
     $candidates = synthNormalizeRechatActorList($candidates);
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $selected = "";
     $nearbyStatusMap = synthLatestNearbyActorStatusMapForRechat();
 
@@ -1146,14 +1146,14 @@ function synthSwitchActiveNpcProfile($npcName)
         return false;
     }
 
-    $npcMaster = new NpcMaster();
+    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
     $currentNpcData = $npcMaster->getByName($npcName);
     if (!$currentNpcData) {
         Logger::warn("[RECHAT_SELECT] Could not load NPC profile for {$npcName}");
         return false;
     }
 
-    $profile = new CoreProfile();
+    $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
     if (empty($currentNpcData["profile_id"])) {
         $defaultProfile = $profile->getDefaultNpc();
         if ($defaultProfile) {

@@ -49,7 +49,7 @@ final class NarratorSpeechDriver implements TtsSynthesisInterface
             if ($voice !== '') {
                 $inputs['PATCH_OVERRIDE_VOICE'] = $voice;
                 $inputs['TTS'] = array_replace_recursive($inputs['TTS'], array_intersect_key(
-                    \NpcMaster::ttsVoiceSettings($voice, $voice), [$runtime['provider_key'] => true]));
+                    \Synth\Core\DbManager\Characters\NpcMaster::ttsVoiceSettings($voice, $voice), [$runtime['provider_key'] => true]));
             }
             $language = $inputs['TTS'][$runtime['provider_key']]['language'] ?? '';
             foreach (['LANG_LLM_XTTS', 'TTS_FFMPEG_FILTERS'] as $key)

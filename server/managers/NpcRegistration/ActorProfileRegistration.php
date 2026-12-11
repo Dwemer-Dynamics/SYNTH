@@ -106,7 +106,7 @@ final class ActorProfileRegistration
         return $profile;
     }
 
-    private static function applyRules(array $currentData, array $data, \NpcMaster $npcMaster): void
+    private static function applyRules(array $currentData, array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
     {
         $db = \Synth\Bootstrap::db();
         $factionNames = [];
@@ -175,7 +175,7 @@ final class ActorProfileRegistration
         Logger::info("[PROFILE_RULES] Applied " . count($rules) . " rule(s) to {$currentData['npc_name']}");
     }
 
-    public static function handle(array $data, \NpcMaster $npcMaster): void
+    public static function handle(array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
     {
         $actorName = \cleanBridgeString($data['actor_name'] ?? '');
         $actorType = \cleanBridgeString($data['actor_type'] ?? '');

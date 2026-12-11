@@ -88,7 +88,7 @@ if (!isset($route, $method)) {
         require_once $root . '/ui/cmd/ai_profile_generation_service.php';
         $db = \Synth\Bootstrap::db();
         if ($action === 'ai-profile/preview') {
-            $legacy = new \NpcMaster();
+            $legacy = new \Synth\Core\DbManager\Characters\NpcMaster();
             $current = $legacy->getByName($name);
             if (!$current) {
                 throw new \InvalidArgumentException('No such NPC.');

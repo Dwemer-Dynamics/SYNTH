@@ -61,13 +61,13 @@ if (function_exists('requireFilesRecursively')) {
 
     $narratorManager = new Narrator();
     $isNarrator = in_array($author, [Narrator::CANONICAL_NAME, $narratorManager->getRoleplayName()], true);
-    $npcManager = new NpcMaster();
+    $npcManager = new \Synth\Core\DbManager\Characters\NpcMaster();
     $npcData = $isNarrator ? $narratorManager->getNarratorData() : $npcManager->getByName($author);
     if (!is_array($npcData) || empty($npcData)) {
         throw new RuntimeException("No SYNTH NPC profile was found for {$author}.");
     }
 
-    $profileManager = new CoreProfile();
+    $profileManager = new \Synth\Core\DbManager\Characters\CoreProfile();
     $profileId = intval($npcData['profile_id'] ?? 0);
     $profileData = $profileId > 0 ? $profileManager->getById($profileId) : null;
     if (!is_array($profileData) || empty($profileData)) {

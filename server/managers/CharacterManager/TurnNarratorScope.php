@@ -45,14 +45,14 @@ final class TurnNarratorScope
             $narratorData = $narrator->getNarratorData();
 
             if ($narratorData && isset($narratorData["profile_id"])) {
-                $profile = new \CoreProfile();
+                $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
                 $currentProfileData = $profile->getById($narratorData["profile_id"]);
 
                 if ($currentProfileData) {
                     \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_PROFILE_DATA', $currentProfileData);
 
                     $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-                    $npcMaster = new \NpcMaster();
+                    $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
                     $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $narratorData, $npcMaster);
                     $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
                     $currentConnectorData = $connector->getById($connectorId);

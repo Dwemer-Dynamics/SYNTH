@@ -11,8 +11,8 @@ declare(strict_types=1);
 
 namespace Synth\Managers\TtsStudio;
 
-use CoreProfile;
-use NpcMaster;
+use Synth\Core\DbManager\Characters\CoreProfile;
+use Synth\Core\DbManager\Characters\NpcMaster;
 use Throwable;
 use Synth\Core\DbManager\Connectors\TTSConnector;
 
