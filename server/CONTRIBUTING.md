@@ -21,8 +21,8 @@ A PR is either a **topic PR** or a **promotion**.
 `unstable` is the integration lane, `dev` the testing lane and `synth` the main/release lane.
 For dependent work, merge prerequisites into `unstable` before opening the next focused PR.
 
-Explain the concrete behavior change, list actual checks and remaining limits, and link paired
-client/server changes. A build or HTTP check does not prove in-game behavior.
+Explain the concrete behavior change and list actual checks and remaining limits. A server change
+that needs a client change ships in the same PR. A build or HTTP check does not prove in-game behavior.
 
 ## Rules
 

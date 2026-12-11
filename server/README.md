@@ -1,6 +1,6 @@
 # SYNTH server
 
-The SYNTH server is the Fallout 4 backend for [SYNTH](https://github.com/Dwemer-Dynamics/SYNTH/tree/unstable). It owns
+The SYNTH server is the Fallout 4 backend for the [SYNTH client](../client/). It owns
 the runtime, management UI, PostgreSQL schema, prompts, memory, and the LLM, TTS and STT
 connector configuration used by the native SYNTH (F4SE) and SYNTHVR (F4SEVR) plugins.
 

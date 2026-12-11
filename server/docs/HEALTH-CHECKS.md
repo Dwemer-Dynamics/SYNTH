@@ -38,7 +38,7 @@ one-line detail. It refreshes every ten seconds (never overlapping a request sti
 
 The SYNTH client polls `health.php?check=live` (every 20 seconds while the server answers, 5 seconds after a failure
 doubling to 60 seconds) and shows one in-game notice when the server stops answering, one when it returns, and one
-reminder after a game load if it is still down. See the client repository's `docs/design/HANDOFF.md`. The `[Server]
+reminder after a game load if it is still down. See `client/docs/design/HANDOFF.md`. The `[Server]
 ConnectionNotice` setting in `SYNTH.ini` turns it off; polling stops with it.
 
 ## Evidence

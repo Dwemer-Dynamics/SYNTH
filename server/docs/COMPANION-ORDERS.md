@@ -1,7 +1,7 @@
 # Companion orders (server)
 
 `FollowPlayer`, `StopFollowing` and `TakeASeat` become typed `follow_player`, `stop_following` and `take_a_seat`
-actions. The server names the order; the game applies it. Paired client note: SYNTH `docs/design/COMPANION-ORDERS.md`.
+actions. The server names the order; the game applies it. Paired client note: `client/docs/design/COMPANION-ORDERS.md`.
 Source and disposable-test checks only; nothing here was run in the game.
 
 - **Negotiation.** The catalogue offers an order only for flat protocol-v2 owned player text/audio input whose

@@ -110,7 +110,7 @@ the looks (SynthServer P26). Nothing is checked in game. See ALPHA-ACCEPTANCE.md
 
 ## NPC biography and SPECIAL candidate
 
-Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](https://github.com/Dwemer-Dynamics/SynthServer/blob/unstable/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../../protocol/v2/README.md).
+Authored expertise is preserved once in Background. Skills come only from the exact actor’s copied SPECIAL base/current observations after a negotiated init acknowledgement. New imports use the layout; the server provides an operator-only, provenance-guarded dry-run/apply repair. No database schema change, deployment or game acceptance is implied. See the server [NPC-BIOGRAPHY-REPAIR guide](../../../server/docs/NPC-BIOGRAPHY-REPAIR.md) and [protocol/v2/README.md](../../../protocol/v2/README.md).
 
 ## Readable paper notes (flat only)
 
@@ -453,7 +453,9 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 | Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. Client and server share the repository root `protocol/`. |
 | Default endpoint | `http://127.0.0.1:8087/synth/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
 
-The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.
+The public repository is `Dwemer-Dynamics/SYNTH`: this client in `client/`, the server in
+`server/` and the shared `protocol/` at the root. `Dwemer-Dynamics/SynthServer` keeps the server's
+history up to its merge.
 Start all work from `unstable` and target every topic PR at `unstable`. Promotions are only
 same-repository `unstable` -> `dev` and `dev` -> `synth`; `synth` is the main/release branch and
 `alpha` is a legacy lane. See [BRANCHES.md](../../BRANCHES.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md).

@@ -504,7 +504,9 @@ installed and the normal launcher is tested. See [CODEX-LOCAL-PROVIDER.md](CODEX
 | Protocol | Versions 1 and 2 under the repository root `protocol/`, shared with the client. The client sends version 2. |
 | Latest migration | `synth_protocol_schema` `20260909001` (`debug/db_updates.php`) |
 
-The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.
+The public repository is `Dwemer-Dynamics/SYNTH`: this server in `server/`, the client in
+`client/` and the shared `protocol/` at the root. `Dwemer-Dynamics/SynthServer` keeps the server's
+history up to its merge (unstable `62e5844`).
 `synth` is the default and main/release branch; every topic PR targets `unstable`. Promotions are
 only same-repository `unstable` to `dev` and `dev` to `synth`; `alpha` is a legacy branch. See
 [CONTRIBUTING.md](../CONTRIBUTING.md).

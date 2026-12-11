@@ -16,8 +16,8 @@ and fork promotions, including any PR from this repository's `alpha`. A fork PR 
 whatever its head branch is named and may target `unstable`. See [BRANCHES.md](BRANCHES.md). For
 dependent work, merge prerequisites into `unstable` before opening the next focused PR.
 
-Explain the concrete behavior change, list actual checks and remaining limits, and link paired
-client/server changes. A build does not prove flat or VR gameplay behavior.
+Explain the concrete behavior change and list actual checks and remaining limits. A client change
+that needs a server change ships in the same PR. A build does not prove flat or VR gameplay behavior.
 
 ## Rules
 

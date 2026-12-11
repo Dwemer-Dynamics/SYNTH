@@ -1,6 +1,8 @@
 # SYNTH server engineering rules
 
-These instructions apply to the entire repository.
+These instructions apply to `server/` of the one SYNTH repository. The client is `../client/`
+(see `../client/AGENTS.md`) and the shared wire contract is the root `../protocol/`. A change that
+needs both halves lands in one PR.
 
 ## Scope and lineage
 
