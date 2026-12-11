@@ -33,7 +33,7 @@ use Throwable;
 
 final class PrivateThoughts
 {
-    // The chevo name of the switch. SynthServer stores it as the general setting SETTING_KEY (conf/conf_schema.json, scope
+    // The chevo name of the switch. SYNTH stores it as the general setting SETTING_KEY (conf/conf_schema.json, scope
     // profile), as the profile metadata key SETTING_KEY and as the NPC override extended_data[SETTING_KEY].
     public const SETTING = 'dialogue.private_thoughts.enabled';
     public const SETTING_KEY = 'PRIVATE_THOUGHTS_ENABLED';

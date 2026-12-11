@@ -6,7 +6,7 @@ The first reply can therefore use the configured fallback if its sample is still
 
 The flat client's existing **SYNTH > Tools** page also has **Send All Voice Samples**,
 **Cancel**, and a progress/status line. This imports one candidate per discovered voice,
-not every recorded line. Existing server samples are kept. Use Synthserver's existing
+not every recorded line. Existing server samples are kept. Use the SYNTH server's existing
 TTS Studio to listen, replace a poor candidate, or assign a manually chosen voice.
 
 ## Boundaries

@@ -45,11 +45,11 @@ class sql
             Logger::debug("SQL: connected $stat to ". pg_host(self::$link) ."/". pg_dbname(self::$link) . " " . $this->extract_caller() . $this->GetLastError() );
     }
 
-    /** Keep every initial and recovered connection on Synthserver's canonical schema order. */
+    /** Keep every initial and recovered connection on the SYNTH server's canonical schema order. */
     private function applySearchPath(): void
     {
         if (!self::$link || @pg_query(self::$link, "SET search_path TO synth, synth_meta, public") === false) {
-            Logger::error("SQL: could not configure Synthserver search path. " . $this->extract_caller());
+            Logger::error("SQL: could not configure the SYNTH server search path. " . $this->extract_caller());
             $this->connectionFailed("SQL: Error configuring connection.");
         }
     }

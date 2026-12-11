@@ -19,7 +19,7 @@ final class EntityManagerFactory
         // never a reason to fall back to another read path.
         $autoload = dirname(__DIR__, 2).'/vendor/autoload.php';
         if (!is_file($autoload)) {
-            throw new \RuntimeException('Synthserver production dependencies are missing; run composer install --no-dev in the server root');
+            throw new \RuntimeException('SYNTH server production dependencies are missing; run composer install --no-dev in the server root');
         }
         require_once $autoload;
         require_once __DIR__.'/SharedSessionDriver.php';

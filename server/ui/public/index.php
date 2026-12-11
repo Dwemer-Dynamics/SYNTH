@@ -49,7 +49,7 @@ if (!class_exists(AppFactory::class) || !class_exists(Twig::class)) {
 }
 
 // The base path is whatever precedes /ui in the request, so the app works at the root and below an alias such as
-// /Synthserver. It is taken from the raw path, as Slim matches routes against it.
+// /synth. It is taken from the raw path, as Slim matches routes against it.
 $synthUiRequestPath = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/ui'), PHP_URL_PATH);
 $synthUiRequestPath = is_string($synthUiRequestPath) ? $synthUiRequestPath : '/ui';
 $synthAppBasePath = preg_match('~^(.*?)/ui(?:/|$)~', $synthUiRequestPath, $synthUiMatch) === 1 ? $synthUiMatch[1] : '';

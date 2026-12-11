@@ -4,7 +4,7 @@
  * SYNTH logger: classifier + level, caller line, redaction, named file sinks with rotation.
  *
  * Shape follows chevo's Chevo\Lib\Logger (required classifier, level, caller file:line, error_log), written for
- * SynthServer's needs: it also keeps the DwemerDistro log files under log/ (synth.log and the other named sinks),
+ * SYNTH's needs: it also keeps the DwemerDistro log files under log/ (synth.log and the other named sinks),
  * size rotation, the per-request id, and the single PHP error/exception handler. The old global `Logger` class in
  * lib/legacy_logger.php is a thin shim over this class.
  */

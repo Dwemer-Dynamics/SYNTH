@@ -342,7 +342,7 @@ inline constexpr Setting sound_page[] = {
 inline constexpr Setting tools_page[] = {
     {"Initialization", "", "", "", SettingKind::section},
     {"Initialize SYNTH",
-     "Reconnect SYNTH and republish the current Fallout runtime context to Synthserver.",
+     "Reconnect SYNTH and republish the current Fallout runtime context to the SYNTH server.",
      "Tools", "InitializeSYNTH", SettingKind::action},
 };
 

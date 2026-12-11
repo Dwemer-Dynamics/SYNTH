@@ -371,7 +371,7 @@ NPC automatic approach remains separate from preserving existing native movement
 ## Record with every run
 
 - Client commit, package SHA-256 and lane (`SYNTH-FO4.zip` or `SYNTH-FO4VR.zip`).
-- Synthserver commit, endpoint, and the LLM/TTS/STT connectors used. Never record API keys.
+- The SYNTH server commit, endpoint, and the LLM/TTS/STT connectors used. Never record API keys.
 - The game executable version, the F4SE/F4SEVR build, the Address Library build, the mod
   manager profile and the load order.
 - VR only: the headset, its runtime and the controller profile.
@@ -392,8 +392,8 @@ NPC automatic approach remains separate from preserving existing native movement
       Next establish A/B/A reuse of the same filename with changed content and
       duration; cache refresh and the wider radio matrix remain open.
 
-- [ ] Fresh Synthserver install reaches `health.php` on `127.0.0.1:8087`. Quickstart saves
-      LLM/TTS/STT settings. See the Synthserver `docs/ALPHA-ACCEPTANCE.md`.
+- [ ] Fresh SYNTH server install reaches `health.php` on `127.0.0.1:8087`. Quickstart saves
+      LLM/TTS/STT settings. See `server/docs/ALPHA-ACCEPTANCE.md`.
 - [ ] The plugin loads only on the declared runtime and logs a clear refusal on other builds.
 - [ ] **VR package:** the baseline `SYNTHVR.dll` imported `spdlog.dll` and `fmt.dll`. The VR
       build now uses the `x64-windows-static-md` triplet; a local rebuild has no such imports

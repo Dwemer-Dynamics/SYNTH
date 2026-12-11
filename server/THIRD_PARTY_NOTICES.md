@@ -1,8 +1,8 @@
 # Third-party notices
 
-This file lists third-party code, data and assets used by Synthserver and how each one is handled.
+This file lists third-party code, data and assets used by the SYNTH server and how each one is handled.
 
-**Project license:** Synthserver's own additions are licensed under the GNU GPL v3.0 (root
+**Project license:** The SYNTH server's own additions are licensed under the GNU GPL v3.0 (root
 `LICENSE`). Third-party components retain their original licenses and notices. The root
 `MIT-LICENSE` is the inherited HerikaServer/DialecticServer notice and names no SYNTH copyright
 holder. The inherited server code stays under `MIT-LICENSE`; the GPLv3 does not narrow those
@@ -103,4 +103,4 @@ initial import (`4177408`). They are kept for now and listed in
 [docs/ALPHA-ACCEPTANCE.md](docs/ALPHA-ACCEPTANCE.md#publication-gates).
 
 Fallout and related names and imagery are trademarks of their respective owners.
-Synthserver is not endorsed by Bethesda Softworks.
+The SYNTH server is not endorsed by Bethesda Softworks.

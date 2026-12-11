@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Background processor helpers for Synthserver.
+ * Background processor helpers for the SYNTH server.
  *
  * Uses a small heartbeat/startup pattern for the SYNTH background service:
  * - Probe heartbeat TCP port.

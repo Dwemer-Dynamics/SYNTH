@@ -1509,15 +1509,15 @@ final class JsonSchemaCatalogTest extends TestCase
 
     public function testPrivateVoiceSnapshotsAreNotDevelopmentStaticAssets(): void
     {
-        foreach (['/Synthserver/data/tmp/voice_uploads/test.wav','/Synthserver/DATA/TMP/VOICE_UPLOADS/test.wav',
-            '/Synthserver/data%2Ftmp%2Fvoice_uploads%2Ftest.wav', '/Synthserver/data/tmp/npc_tts_jobs/job.json',
-            '/Synthserver/DATA/TMP/NPC_TTS_JOBS/job.json', '/Synthserver/data%2Ftmp%2Fnpc_tts_jobs%2Fjob.json'] as $path) {
+        foreach (['/synth/data/tmp/voice_uploads/test.wav','/synth/DATA/TMP/VOICE_UPLOADS/test.wav',
+            '/synth/data%2Ftmp%2Fvoice_uploads%2Ftest.wav', '/synth/data/tmp/npc_tts_jobs/job.json',
+            '/synth/DATA/TMP/NPC_TTS_JOBS/job.json', '/synth/data%2Ftmp%2Fnpc_tts_jobs%2Fjob.json'] as $path) {
             $script='$_SERVER["REQUEST_URI"]='.var_export($path,true).'; require '.var_export(dirname(__DIR__,2).'/router.php',true).'; echo http_response_code();';
             $this->assertSame('403',trim((string)shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script))));
         }
-        $apache=file_get_contents(dirname(__DIR__,2).'/tools/apache/synthserver.conf');
-        $this->assertMatchesRegularExpression('~<Directory /var/www/html/Synthserver/data/tmp/voice_uploads>\\s+Require all denied\\s+</Directory>~',$apache);
-        $this->assertMatchesRegularExpression('~<Directory /var/www/html/Synthserver/data/tmp/npc_tts_jobs>\\s+Require all denied\\s+</Directory>~',$apache);
+        $apache=file_get_contents(dirname(__DIR__,2).'/tools/apache/synth.conf');
+        $this->assertMatchesRegularExpression('~<Directory /var/www/html/synth/data/tmp/voice_uploads>\\s+Require all denied\\s+</Directory>~',$apache);
+        $this->assertMatchesRegularExpression('~<Directory /var/www/html/synth/data/tmp/npc_tts_jobs>\\s+Require all denied\\s+</Directory>~',$apache);
     }
 
     public function testQueuedSpeechPinsSettingsSamplesFallbackAndRestoresCaller(): void

@@ -1,6 +1,6 @@
 # SYNTH protocol artifacts
 
-This tree is the executable companion to the human-readable protocol note (`docs/PROTOCOL.md` in Synthserver, `docs/design/PROTOCOL.md` in SYNTH). This one tree at the repository root serves both `client/` and `server/`.
+This tree is the executable companion to the human-readable protocol note (`server/docs/PROTOCOL.md`, `docs/design/PROTOCOL.md` in SYNTH). This one tree at the repository root serves both `client/` and `server/`.
 
 ## Version 1 decisions
 

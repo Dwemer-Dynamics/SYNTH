@@ -41,7 +41,7 @@ if (!function_exists('synthRuntimeDatabaseEncodingError')) {
         $encoding = $encoding ?? synthRuntimeDatabaseEncoding();
         $label = $encoding !== '' ? $encoding : 'unknown encoding';
         return "SYNTH database uses {$label}; UTF8 is required for NPC metadata. "
-            . 'Run sudo bash /var/www/html/Synthserver/tools/migrate-synth-db-utf8-wsl.sh.';
+            . 'Run sudo bash /var/www/html/synth/tools/migrate-synth-db-utf8-wsl.sh.';
     }
 }
 

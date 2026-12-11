@@ -10,7 +10,7 @@ Unreachable from the web, and kept that way: `debug/` (including the 5,000-line 
 `lib/`, `core/`, `managers/`, every other root script, every other `processor/` script, `data/` except the
 media listed below, and the dashboard's include-only folders (`ui/tmpl`, `ui/lib` except the two Bootstrap files below, `ui/tmp`, `ui/data`).
 
-Apache's `Require local` (`tools/apache/synthserver.conf`) still limits the client address, and
+Apache's `Require local` (`tools/apache/synth.conf`) still limits the client address, and
 `lib/management_request_guard.php` still limits the Host and origin of every `ui/` script. The guard now
 delegates to `Synth\Lib\LocalAccess` (loopback, forwarding headers, Host allowlist) and
 `Synth\Lib\SameOriginRequest` (Origin, Referer and Sec-Fetch-Site evidence); `Synth\Lib\RequestBody` bounds a
@@ -78,7 +78,7 @@ limit 413, then reads are bounded through `Synth\Lib\RequestBody`.
 
 `ui/public/index.php` answers the bare `ui/`, the extension-less `ui/` paths and every retired classic `ui/*.php` URL
 (302 from `ui/public/legacy-redirects.php`); only the connector test tools stay classic PHP. Its base
-path is whatever precedes `/ui` in the request, so it also answers below the `/Synthserver` alias. It requires
+path is whatever precedes `/ui` in the request, so it also answers below the `/synth` alias. It requires
 `lib/management_request_guard.php` first, and `Synth\Lib\Ui\ManagementGuardMiddleware` applies the same browser
 rules to every Slim request again, because behind the development router `SCRIPT_FILENAME` can name the router
 instead. Unsafe methods need the shared session form token (`csrf_token` field or `X-CSRF-Token` header). The

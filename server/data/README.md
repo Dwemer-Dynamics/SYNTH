@@ -1,4 +1,4 @@
-# Synthserver Data
+# SYNTH server Data
 
 This directory contains seed data and SQL fragments used by the installers, importers and tests.
 

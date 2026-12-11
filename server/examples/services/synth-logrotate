@@ -1,8 +1,8 @@
 # Example logrotate policy for SYNTH's runtime text logs (install as /etc/logrotate.d/synth).
-# Adjust the directory when the server is not /var/www/html/Synthserver.
+# Adjust the directory when the server is not /var/www/html/synth.
 # copytruncate keeps Apache, the notify-server and the worker lanes writing to the same file without a restart.
 # "su root root" is required when the log directory is writable by the web server's group.
-/var/www/html/Synthserver/log/*.log {
+/var/www/html/synth/log/*.log {
     su root root
     daily
     maxsize 20M

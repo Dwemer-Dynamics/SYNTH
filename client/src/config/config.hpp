@@ -22,7 +22,7 @@ enum class LogLevel : unsigned char { trace, debug, info, warning, error };
 
 struct ServerConfig {
     bool operator==(const ServerConfig&) const = default;
-    std::string base_url{"http://127.0.0.1:8087/Synthserver/"};
+    std::string base_url{"http://127.0.0.1:8087/synth/"};
     std::uint32_t connect_timeout_ms{2'000};
     std::uint32_t request_timeout_ms{30'000};
     bool allow_remote{false};

@@ -326,7 +326,7 @@ final class SharedApiKeyStore
                 'dbname' => $this->settings['dbname'],
                 'user' => $this->settings['user'],
                 'password' => $this->settings['password'] ?? '',
-                'application_name' => 'synthserver-shared',
+                'application_name' => 'synth-shared',
             ]);
             $connection->executeStatement('SET statement_timeout = 5000');
             $connection->executeStatement('SET lock_timeout = 1000');

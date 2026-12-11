@@ -24,7 +24,7 @@ if (preg_match('~/data/tmp/(?:voice_uploads|npc_tts_jobs)(?:/|$)~i', str_replace
 
 // The application may be served below its folder name (the document root is then the folder's parent).
 $synthBasePath = '';
-foreach (array_unique([basename(__DIR__), 'Synthserver']) as $synthFolder) {
+foreach (array_unique([basename(__DIR__), 'synth']) as $synthFolder) {
     $synthPrefix = '/' . $synthFolder;
     if (strcasecmp(substr($synthDecodedPath, 0, strlen($synthPrefix)), $synthPrefix) === 0
         && ($synthDecodedPath === $synthPrefix || $synthDecodedPath[strlen($synthPrefix)] === '/')) {

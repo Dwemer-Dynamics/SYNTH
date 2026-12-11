@@ -1,4 +1,4 @@
-# Synthserver developer handoff
+# SYNTH server developer handoff
 
 ## NPC perception candidate (P21)
 
@@ -460,7 +460,7 @@ ownership, capability, argument and action-result validation remain authoritativ
 This is a server-only candidate; live provider timing/accuracy, installation and
 flat/VR gameplay acceptance remain open. See [JEV-ACTIONS.md](JEV-ACTIONS.md).
 
-Updated: 2026-10-16. This is the current entry point for Synthserver development. Older
+Updated: 2026-10-16. This is the current entry point for SYNTH server development. Older
 migration and parity documents under `docs/` are kept as feature evidence.
 
 ## Flat alpha update candidate
@@ -584,9 +584,9 @@ factory identity bundle; see [FALLOUT-CONTENT.md](FALLOUT-CONTENT.md).
 - Windows hosts Fallout 4 and the SYNTH client. A WSL Linux distribution runs Apache with PHP
   (cli and Apache module; `curl`, `mbstring`, `pgsql` and `xml` extensions) and PostgreSQL 17
   with `pgvector` and `pg_trgm`.
-- Apache serves `/var/www/html/Synthserver` on **`127.0.0.1:8087`** with
-  `Require local` (`tools/apache/synthserver.conf`). This matches the client default
-  `BaseUrl=http://127.0.0.1:8087/Synthserver/`.
+- Apache serves `/var/www/html/synth` on **`127.0.0.1:8087`** with
+  `Require local` (`tools/apache/synth.conf`). This matches the client default
+  `BaseUrl=http://127.0.0.1:8087/synth/`.
 - The database is `synth` on loopback PostgreSQL. The local role defaults to
   `dwemer`/`dwemer` (`conf/conf.sample.php`, `lib/db_connection_settings.php`). These are
   loopback-only development defaults. Never expose PostgreSQL or Apache beyond loopback.
@@ -600,8 +600,8 @@ factory identity bundle; see [FALLOUT-CONTENT.md](FALLOUT-CONTENT.md).
   queued speech keeps the per-line TTS job launch. A controlled HTTP probe with a stand-in start
   script confirms the split. Real supervisor pickup, compaction and production Apache are unverified.
 - `start-dev.ps1` is an **optional** standalone PHP development server. It defaults to port
-  **8085**, so a client that uses it needs a matching `BaseUrl`. It serves the checkout's parent
-  directory, so the checkout folder must be named `Synthserver`.
+  **8085**, so a client that uses it needs a matching `BaseUrl`. It serves the repository root and
+  answers below `/synth/` (and `/server/`).
 
 ## Fresh install
 
@@ -624,8 +624,8 @@ The [README](../README.md#install) has the steps. Safeguards:
   SQL import ([SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md#fresh-install)). Without
   the production `vendor/` it fails before touching the database. It drops data
   **only** when the explicit `-Reset` switch is passed. The default never resets.
-- `tools/deploy-synthserver-wsl.ps1` refuses any target other than
-  `/var/www/html/Synthserver`, then stops before any change unless the read-only
+- `tools/deploy-synth-wsl.ps1` refuses any target other than
+  `/var/www/html/synth`, then stops before any change unless the read-only
   `tools/check-php-runtime-security.sh` passes in the chosen distro (patched PHP CLI and Apache
   PHP runtime; floors in the [README](../README.md#install)). It installs the locked production
   dependencies in a private staging directory and syncs `vendor/` before the source; a stale lock,
@@ -867,19 +867,19 @@ own evidence.
 ## Historical receipts and placeholders
 
 Feature docs keep dated deployment and validation receipts as historical evidence. Their dates,
-commit hashes, file hashes, migration IDs and the fixed install path `/var/www/html/Synthserver`
+commit hashes, file hashes, migration IDs and the fixed install path `/var/www/html/synth`
 are original. Workstation-specific locations were replaced with these placeholders:
 
 | Placeholder | Meaning |
 |---|---|
-| `<wsl-distro>` | The WSL distribution that hosted Synthserver |
+| `<wsl-distro>` | The WSL distribution that hosted the SYNTH server |
 | `<MO2-mods>` | The Mod Organizer 2 `mods` folder of the test modlist |
 | `<Fallout4-install>` | The Fallout 4 game folder |
 | `<scratch>` | Ad-hoc probe scripts and scratch output (Windows or WSL view), retained outside the repository |
 | `<private-backup>`, `<server-backup>` | Pre-deployment backups (Windows and WSL), retained privately |
 
 The probe scripts and backups named in those receipts are external evidence. They are not part
-of the repository and are not needed to install or test Synthserver.
+of the repository and are not needed to install or test the SYNTH server.
 
 ## Baseline evidence
 
@@ -958,7 +958,7 @@ open until the corrected path is tested in game.
 
 ## Licensing and publication
 
-Synthserver's own additions are licensed under the GNU GPL v3.0 (root `LICENSE`, the
+The SYNTH server's own additions are licensed under the GNU GPL v3.0 (root `LICENSE`, the
 unmodified GPLv3 text, chosen 2026-10-06). The root `MIT-LICENSE` is the unmodified inherited
 HerikaServer/DialecticServer notice ("Augusto Beiro and others"). It names no SYNTH copyright
 holder, and the GPLv3 does not narrow those MIT terms. Keep `MIT-LICENSE` and the bundled

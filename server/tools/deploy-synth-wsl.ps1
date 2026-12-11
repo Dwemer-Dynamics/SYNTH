@@ -1,13 +1,13 @@
 param(
     [string]$Distro = "DwemerAI4Skyrim3",
-    [string]$Target = "/var/www/html/Synthserver"
+    [string]$Target = "/var/www/html/synth"
 )
 
 $ErrorActionPreference = "Stop"
 
 $sourceRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path.Replace('\', '/')
 $sourceLinux = (& wsl.exe -d $Distro -- wslpath -a -u -- $sourceRoot).Trim()
-$expectedTarget = "/var/www/html/Synthserver"
+$expectedTarget = "/var/www/html/synth"
 if ($Target -ne $expectedTarget) {
     throw "Refusing unexpected deployment target '$Target'. Expected '$expectedTarget'."
 }
@@ -26,13 +26,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 & wsl.exe -d $Distro -- sudo install -d -m 0755 -o www-data -g www-data $Target
-if ($LASTEXITCODE -ne 0) { throw "Failed to create the Synthserver deployment directory." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to create the SYNTH server deployment directory." }
 
 # Production PHP dependencies come only from the tracked composer.lock, installed with the distro's own PHP and
 # Composer as an unprivileged user in a private staging directory (no plugins, no package scripts). They are
 # synchronized before the source, so an install or upgrade never serves new code against an older vendor tree.
-$vendorStage = (& wsl.exe -d $Distro -- sudo mktemp -d /tmp/synthserver-vendor.XXXXXXXX | Out-String).Trim()
-if ($LASTEXITCODE -ne 0 -or $vendorStage -notmatch '^/tmp/synthserver-vendor\.[A-Za-z0-9]{8}$') {
+$vendorStage = (& wsl.exe -d $Distro -- sudo mktemp -d /tmp/synth-vendor.XXXXXXXX | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $vendorStage -notmatch '^/tmp/synth-vendor\.[A-Za-z0-9]{8}$') {
     throw "Failed to create the dependency staging directory; nothing was deployed."
 }
 try {
@@ -95,7 +95,7 @@ try {
     --exclude=data/voices/ `
     --exclude=/protocol/ `
     "$sourceLinux/" "$Target/"
-if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize Synthserver source." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize the SYNTH server source." }
 
 # The protocol schemas live once at the repository root, beside server/; the server reads them from its own protocol/.
 & wsl.exe -d $Distro -- sudo rsync -a --delete "$sourceLinux/../protocol/" "$Target/protocol/"
@@ -105,36 +105,36 @@ if ($LASTEXITCODE -ne 0) { throw "Failed to synchronize the protocol schemas." }
     "$Target/log" "$Target/logs" "$Target/soundcache" "$Target/cache" `
     "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/pictures/gallery" `
     "$Target/data/plugin_packages" "$Target/data/voices"
-if ($LASTEXITCODE -ne 0) { throw "Failed to prepare Synthserver runtime directories." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to prepare the SYNTH server runtime directories." }
 
 & wsl.exe -d $Distro -- bash -lc "if [ ! -f '$Target/conf/conf.php' ]; then sudo cp '$Target/conf/conf.sample.php' '$Target/conf/conf.php'; fi"
-if ($LASTEXITCODE -ne 0) { throw "Failed to initialize Synthserver configuration." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to initialize the SYNTH server configuration." }
 
 & wsl.exe -d $Distro -- sudo chown -R www-data:www-data $Target
-if ($LASTEXITCODE -ne 0) { throw "Failed to apply Synthserver runtime ownership." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server runtime ownership." }
 
 # Rsync preserves the Windows source-root mode, so restore least-privilege runtime modes afterward.
 & wsl.exe -d $Distro -- sudo chmod 0755 `
     $Target "$Target/log" "$Target/logs" "$Target/soundcache" "$Target/cache" `
     "$Target/media" "$Target/db" "$Target/uploads" "$Target/data/pictures/gallery" `
     "$Target/data/plugin_packages" "$Target/data/voices"
-if ($LASTEXITCODE -ne 0) { throw "Failed to apply Synthserver runtime directory permissions." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to apply the SYNTH server runtime directory permissions." }
 
 & wsl.exe -d $Distro -- sudo chmod 0640 "$Target/conf/conf.php"
-if ($LASTEXITCODE -ne 0) { throw "Failed to protect Synthserver configuration." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to protect the SYNTH server configuration." }
 
 & wsl.exe -d $Distro -- sudo -u www-data php "$Target/tools/bootstrap-database.php"
-if ($LASTEXITCODE -ne 0) { throw "Synthserver database bootstrap or schema verification failed." }
+if ($LASTEXITCODE -ne 0) { throw "SYNTH server database bootstrap or schema verification failed." }
 
-$apacheSource = "$sourceLinux/tools/apache/synthserver.conf"
-& wsl.exe -d $Distro -- sudo install -m 0644 $apacheSource /etc/apache2/sites-available/synthserver.conf
-if ($LASTEXITCODE -ne 0) { throw "Failed to install the Synthserver Apache site." }
+$apacheSource = "$sourceLinux/tools/apache/synth.conf"
+& wsl.exe -d $Distro -- sudo install -m 0644 $apacheSource /etc/apache2/sites-available/synth.conf
+if ($LASTEXITCODE -ne 0) { throw "Failed to install the SYNTH server Apache site." }
 
-& wsl.exe -d $Distro -- sudo a2ensite synthserver.conf
-if ($LASTEXITCODE -ne 0) { throw "Failed to enable the Synthserver Apache site." }
+& wsl.exe -d $Distro -- sudo a2ensite synth.conf
+if ($LASTEXITCODE -ne 0) { throw "Failed to enable the SYNTH server Apache site." }
 
 & wsl.exe -d $Distro -- sudo apache2ctl configtest
-if ($LASTEXITCODE -ne 0) { throw "Apache rejected the Synthserver site configuration." }
+if ($LASTEXITCODE -ne 0) { throw "Apache rejected the SYNTH server site configuration." }
 
 & wsl.exe -d $Distro -- sudo apache2ctl graceful
 if ($LASTEXITCODE -ne 0) { throw "Failed to reload Apache." }
@@ -146,4 +146,4 @@ if ($LASTEXITCODE -ne 0) {
     Write-Warning "The notification channel (bin/notify-server.php) did not answer its health check; see $Target/log/notify-server.log. The plugin falls back to polling."
 }
 
-Write-Host "Synthserver deployed to $Target on http://127.0.0.1:8087/Synthserver/."
+Write-Host "SYNTH server deployed to $Target on http://127.0.0.1:8087/synth/."

@@ -8,7 +8,7 @@
  * unknown fallback, a limit out of range, a context that cannot be sent as JSON) is a mistake in the calling code and
  * is refused here, before any model call.
  *
- * The API follows chevo's ChoiceQuestion. SynthServer adds per-question knobs so existing SYNTH callers keep their
+ * The API follows chevo's ChoiceQuestion. SYNTH adds per-question knobs so existing SYNTH callers keep their
  * exact behaviour (see README.md, "SYNTH knobs"): the floor mode, a lower minimum time limit, the Jev wire names of the
  * question and of "none", and a closed chat answer format for callers that already have their own prompt.
  */

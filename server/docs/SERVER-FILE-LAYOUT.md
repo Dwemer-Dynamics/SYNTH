@@ -1,6 +1,6 @@
-# Synthserver file layout
+# SYNTH server file layout
 
-Synthserver follows the layout of **chevo**, the CHIM 4 server (`abeiro/chevo`, branch `unstable`),
+The SYNTH server follows the layout of **chevo**, the CHIM 4 server (`abeiro/chevo`, branch `unstable`),
 directory for directory. The owner ordered this rework on 2026-12-08, even where it means rewriting a
 lot of code. This document describes the **target tree**, the SYNTH-specific parts that stay, and the
 legacy paths that remain until an R-series package replaces them. The package order is in
@@ -91,7 +91,7 @@ No `class_alias` stubs: a moved class is referenced by its new name everywhere i
 Entities take chevo's names; UI labels stay Fallout. Under the schema-from-scratch rule there is no
 upgrade migration for the rename.
 
-| Synthserver today | chevo name | UI label |
+| SYNTH today | chevo name | UI label |
 | --- | --- | --- |
 | `Worldknowledge*` | `Oghma*` | World Knowledge |
 | `VisualContext` | `VisionDescription` | PipVision |
@@ -183,9 +183,9 @@ moves them.
 
 ## Local deployment and persistent state
 
-`tools/deploy-synthserver-wsl.ps1` copies the source layout directly to
-`/var/www/html/Synthserver` in the WSL distribution selected by `-Distro`; there is no nested `public/`
-web root. The installed health endpoint is `http://127.0.0.1:8087/Synthserver/health.php`.
+`tools/deploy-synth-wsl.ps1` copies the source layout directly to
+`/var/www/html/synth` in the WSL distribution selected by `-Distro`; there is no nested `public/`
+web root. The installed health endpoint is `http://127.0.0.1:8087/synth/health.php`.
 `start-dev.ps1` runs the standalone development server on port 8085.
 
 The deploy runs `composer install --no-dev` in a staging area and syncs the untracked `vendor/`

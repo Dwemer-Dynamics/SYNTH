@@ -18,7 +18,7 @@ P06's action resolver builds on the same service.
 | Class | Holds |
 | --- | --- |
 | `ChoiceQuestion` | The typed question: purpose, instruction, context, options, allow-none flag, fallback, optional limits, cancel check, log labels and the SYNTH knobs. A malformed question throws `InvalidArgumentException` here, before any model call. |
-| `ChoiceResult` | Every option with its probability (most likely first), the chosen ID, `source`, `reason`, the duration in ms, and three SynthServer fields: the Jev `confidence`, a fixed failure `detail` and the raw closed-chat `answer` (never logged). |
+| `ChoiceResult` | Every option with its probability (most likely first), the chosen ID, `source`, `reason`, the duration in ms, and three SYNTH fields: the Jev `confidence`, a fixed failure `detail` and the raw closed-chat `answer` (never logged). |
 | `TypedChoice` | `choose(ChoiceQuestion): ChoiceResult`. The constructor takes the model call as a closure (`complete` for the chat lane, `decide` for the Jev lane), which tests replace. `forJevConnector()` and `forChatConnector()` build it for a stored connector. |
 
 Related files:

@@ -463,7 +463,7 @@ namespace Synth\Drivers\Tts\Drivers {
         $textString = applyZonosWordSubstitutes($textString, \Synth\Bootstrap::coalescePath('TTS', ['ZONOS_GRADIO', 'language'], "en-us"));
 
         $baseURL = rtrim(\Synth\Bootstrap::config("TTS")["ZONOS_GRADIO"]["endpoint"], '/');
-        $voiceSamplePath = "/var/www/html/Synthserver/data/voices/{$voice}.wav";
+        $voiceSamplePath = "/var/www/html/synth/data/voices/{$voice}.wav";
         $cachedVoicePath = \Synth\Bootstrap::coalescePath('TTS', ['ZONOS_GRADIO', 'cached_voice_path'], "");
 
         // POST the voice sample to zonos if it doesn't already exist

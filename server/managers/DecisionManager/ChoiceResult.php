@@ -4,7 +4,7 @@
  * The answer of TypedChoice: every option with a probability, the chosen one, and where the choice came from.
  *
  * A result is never a hidden failure: "source" tells a choice the model made from the caller's fallback, and "reason"
- * says why the fallback was used. Same shape as chevo's ChoiceResult, plus three SynthServer fields: the Jev confidence,
+ * says why the fallback was used. Same shape as chevo's ChoiceResult, plus three SYNTH fields: the Jev confidence,
  * a fixed credential-safe failure detail, and the raw closed-chat answer a caller may parse further (never logged).
  */
 declare(strict_types=1);

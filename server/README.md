@@ -1,6 +1,6 @@
-# SynthServer
+# SYNTH server
 
-Synthserver is the Fallout 4 backend for [SYNTH](https://github.com/Dwemer-Dynamics/SYNTH/tree/unstable). It owns
+The SYNTH server is the Fallout 4 backend for [SYNTH](https://github.com/Dwemer-Dynamics/SYNTH/tree/unstable). It owns
 the runtime, management UI, PostgreSQL schema, prompts, memory, and the LLM, TTS and STT
 connector configuration used by the native SYNTH (F4SE) and SYNTHVR (F4SEVR) plugins.
 
@@ -13,8 +13,8 @@ accepts no PRs. Only same-repository managed branches have promotion semantics: 
 promote `unstable` to `dev` and `dev` to `synth`. Branch names do not imply gameplay acceptance.
 
 ```powershell
-git clone --branch unstable https://github.com/Dwemer-Dynamics/SynthServer.git Synthserver
-cd Synthserver
+git clone --branch unstable https://github.com/Dwemer-Dynamics/SYNTH.git
+cd SYNTH
 git switch -c feature/my-change
 ```
 
@@ -40,12 +40,12 @@ acceptance has not been performed.** See [docs/HANDOFF.md](docs/HANDOFF.md) and
 | Piece | Where | Address |
 |---|---|---|
 | SYNTH client | Windows, Fallout 4 / Fallout 4 VR | sends to `BaseUrl` |
-| Apache and PHP (normal) | WSL, `/var/www/html/Synthserver` | `http://127.0.0.1:8087/Synthserver/` |
+| Apache and PHP (normal) | WSL, `/var/www/html/synth` | `http://127.0.0.1:8087/synth/` |
 | PostgreSQL 17 with `pgvector` and `pg_trgm` | WSL, database `synth` | `127.0.0.1:5432`, loopback only |
-| Optional standalone dev launcher | Windows PHP, `start-dev.ps1` | `http://127.0.0.1:8085/Synthserver/` by default |
+| Optional standalone dev launcher | Windows PHP, `start-dev.ps1` | `http://127.0.0.1:8085/synth/` by default |
 
-The client's default `BaseUrl=http://127.0.0.1:8087/Synthserver/` matches the Apache site in
-`tools/apache/synthserver.conf`. Apache allows local requests only. The dashboard also refuses a `Host` header that
+The client's default `BaseUrl=http://127.0.0.1:8087/synth/` matches the Apache site in
+`tools/apache/synth.conf`. Apache allows local requests only. The dashboard also refuses a `Host` header that
 is not loopback, an IP address or this machine's name; to open it by another name, list that name in
 `SYNTH_ALLOWED_HOSTS` (see [docs/HANDOFF.md](docs/HANDOFF.md), Dashboard request safety).
 
@@ -77,9 +77,9 @@ is not loopback, an IP address or this machine's name; to open it by another nam
    ```
 
    `dwemer`/`dwemer` is a local development default. Keep PostgreSQL bound to loopback.
-3. **Checkout.** Clone this repository on Windows into a folder named `Synthserver`.
+3. **Checkout.** Clone `Dwemer-Dynamics/SYNTH` on Windows and run the steps below from its `server/` folder.
 4. **Database.** This step uses your default WSL distribution and needs passwordless `sudo` and the
-   production dependencies. Install them from the tracked `composer.lock` in the checkout root first:
+   production dependencies. Install them from the tracked `composer.lock` in `server/` first:
 
    ```bash
    composer install --no-dev --no-interaction --prefer-dist
@@ -99,10 +99,10 @@ is not loopback, an IP address or this machine's name; to open it by another nam
 5. **Deploy to Apache:**
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File .\tools\deploy-synthserver-wsl.ps1 -Distro <your-wsl-distro>
+   powershell -ExecutionPolicy Bypass -File .\tools\deploy-synth-wsl.ps1 -Distro <your-wsl-distro>
    ```
 
-   The script only deploys to `/var/www/html/Synthserver`. It installs the production PHP
+   The script only deploys to `/var/www/html/synth`. It installs the production PHP
    dependencies from the tracked `composer.lock` with the distribution's Composer, and syncs them
    before the source (see [docs/DOCTRINE-SETTINGS-PILOT.md](docs/DOCTRINE-SETTINGS-PILOT.md)).
    This step needs network access to the locked package sources. It preserves `conf/conf.php`,
@@ -136,8 +136,8 @@ is not loopback, an IP address or this machine's name; to open it by another nam
    never installs distribution (apt) packages; the only packages it installs are the locked
    Composer dependencies, into a private staging directory. If Composer is missing it stops
    before changing the deployment target.
-6. **Check.** Open `http://127.0.0.1:8087/Synthserver/health.php`, then
-   `http://127.0.0.1:8087/Synthserver/ui/quickstart`. Health answers HTTP 200 only when the
+6. **Check.** Open `http://127.0.0.1:8087/synth/health.php`, then
+   `http://127.0.0.1:8087/synth/ui/quickstart`. Health answers HTTP 200 only when the
    database, its UTF8 encoding, the schema and the migration ledger are ready. Otherwise it answers
    503 with an `error` naming the fix, for example running `php tools/bootstrap-database.php` in
    the server root (see [docs/SCHEMA-MIGRATIONS.md](docs/SCHEMA-MIGRATIONS.md#readiness)). The
@@ -160,7 +160,7 @@ powershell -ExecutionPolicy Bypass -File .\start-dev.ps1 -Port 8087 # match the 
 ```
 
 The launcher serves the checkout's parent folder with the PHP built-in server. It still needs
-the WSL database above, and `composer install --no-dev` in the checkout root. If you keep port 8085, set the client's `BaseUrl` to match.
+the WSL database above, and `composer install --no-dev` in `server/`. If you keep port 8085, set the client's `BaseUrl` to match.
 
 ## Configuration
 
@@ -185,7 +185,7 @@ SYNTH requires UTF-8 because NPC `metadata` and `extended_data` are stored as `j
 test builds could inherit `SQL_ASCII`. To migrate without losing data, run this inside WSL:
 
 ```bash
-sudo bash /var/www/html/Synthserver/tools/migrate-synth-db-utf8-wsl.sh
+sudo bash /var/www/html/synth/tools/migrate-synth-db-utf8-wsl.sh
 ```
 
 It creates a safety dump and a rollback database, and compares row counts before switching.

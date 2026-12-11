@@ -3,7 +3,7 @@
 // SYNTH's in-game Control menu.
 //
 // This is the second - and last - F4SE Menu Framework window SYNTH owns. It
-// replaces the old "open the local Synthserver management UI" meaning of the
+// replaces the old "open the local SYNTH server management UI" meaning of the
 // SYNTH Control hotkey with a keyboard-navigable in-game menu: chat mode, LLM
 // model slot, dynamic profile refreshes, and the "wait here" / "release wait"
 // pair for the NPC the player is talking to.

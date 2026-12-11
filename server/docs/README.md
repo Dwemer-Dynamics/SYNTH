@@ -1,4 +1,4 @@
-# Synthserver documentation index
+# SYNTH server documentation index
 
 Where to find the current notes for each part of the server, and the source and tests behind
 them. This index only points to existing documents. Status and open checks stay in
@@ -56,7 +56,7 @@ source comments.
 | Database schema and migrations | [SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md), [CONTRIBUTING](../CONTRIBUTING.md#rules), [HANDOFF.md](HANDOFF.md#fresh-install) | `core/dbmanager/SchemaMigrations.php`, `core/dbmanager/migrations/` (fresh install: `Version20261117000000.fresh.sql`), `data/database_default.sql` (legacy fixture and reset command), `tools/bootstrap-database.php`, `tools/schema-check.php` (read-only drift check), `core/dbmanager/SchemaCheck.php`, `core/dbmanager/migrations/schema-manifest.json` | `SchemaMigrationOwnerTest`, `SchemaCheckCoreTablesTest`, `EntityMappingTest` (disposable PostgreSQL only) |
 | Runtime (`0xFF`) actors, load-order continuity, deferred references (design only) | [RUNTIME-ACTORS.md](RUNTIME-ACTORS.md) | none yet | none yet |
 | LLM providers | [CODEX-LOCAL-PROVIDER.md](CODEX-LOCAL-PROVIDER.md) | `drivers/llm/`, `lib/core/llm_connector.class.php`, `drivers/llm/OpenAiCompatibleDriver.php`, `tools/codex_bridge.py` | `tools/test_codex_*.py` |
-| Install, deploy and launchers | [README](../README.md#install), [WINDOWS-LAUNCHER.md](WINDOWS-LAUNCHER.md) | `tools/create-synth-db-wsl.ps1`, `tools/deploy-synthserver-wsl.ps1`, `start-dev.ps1`, `tools/windows-launcher/` | Launcher tests only: `tools/windows-launcher/Tests/`, `tools/codex-launcher/Test-Startup.ps1`, `tools/test_codex_startup.py`; install and deploy scripts have no automated test |
+| Install, deploy and launchers | [README](../README.md#install), [WINDOWS-LAUNCHER.md](WINDOWS-LAUNCHER.md) | `tools/create-synth-db-wsl.ps1`, `tools/deploy-synth-wsl.ps1`, `start-dev.ps1`, `tools/windows-launcher/` | Launcher tests only: `tools/windows-launcher/Tests/`, `tools/codex-launcher/Test-Startup.ps1`, `tools/test_codex_startup.py`; install and deploy scripts have no automated test |
 | Management UI | No dedicated note; [HANDOFF.md](HANDOFF.md#roleplay-page-cleanup) | `ui/`, `ui/api/`, `ui/core/` | `RequestBoundaryTest` |
 | Release-tree audit and publication | [server-release-file-audit.md](server-release-file-audit.md), [PUBLIC-SNAPSHOT.md](PUBLIC-SNAPSHOT.md), [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | `tools/audit-release-tree.ps1` | The audit itself |
 

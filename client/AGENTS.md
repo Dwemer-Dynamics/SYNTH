@@ -3,7 +3,7 @@
 ## Scope
 
 This repository owns the Fallout 4 client: the F4SE plugin, client configuration, optional
-interface assets, packaging scripts, unit tests, and client-side protocol fixtures. Synthserver
+interface assets, packaging scripts, unit tests, and client-side protocol fixtures. The SYNTH server
 owns PHP, Apache, PostgreSQL, prompts, connectors, memory, TTS/STT services, and the management UI.
 
 ## Hard boundaries

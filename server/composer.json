@@ -1,6 +1,6 @@
 {
     "name": "synth/synthserver",
-    "description": "Synthserver production PHP dependencies",
+    "description": "SYNTH server production PHP dependencies",
     "type": "project",
     "require": {
         "php": "^8.2",

@@ -11,7 +11,7 @@
 
 namespace synth::core {
 
-// Talking objects (Synthserver docs/TALKING-OBJECTS.md): choosing the one world object a private narrator is bound to
+// Talking objects (server/docs/TALKING-OBJECTS.md): choosing the one world object a private narrator is bound to
 // or addressed through. Engine-free; it reads only the copied snapshot, so flat and VR share it. Actors are never
 // candidates (a robot speaks through the NPC path), stacks are refused, and nothing is ever matched by name,
 // base or position alone.

@@ -1,10 +1,10 @@
-# Synthserver engineering rules
+# SYNTH server engineering rules
 
 These instructions apply to the entire repository.
 
 ## Scope and lineage
 
-- Implement the Fallout 4 Synthserver plan in this repository only.
+- Implement the Fallout 4 SYNTH server plan in `server/` only.
 - The inherited runtime lineage is HerikaServer via DialecticServer, recorded in
   `docs/provenance/DIALECTICSERVER-BASELINE.md` (earlier research: `docs/MIGRATION-SOURCE-AUDIT.md`).
 - Preserve MIT attribution (`MIT-LICENSE`) for reused HerikaServer/DialecticServer code. Do not copy

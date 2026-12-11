@@ -1,4 +1,4 @@
-# Contributing to Synthserver
+# Contributing to the SYNTH server
 
 Read [AGENTS.md](AGENTS.md) for the engineering rules and [docs/HANDOFF.md](docs/HANDOFF.md)
 for the current state.

@@ -24,7 +24,7 @@ FIELDS = ['core', 'npc_static_bio', 'worldknowledge_tags', 'personality', 'occup
           'appearance', 'skills', 'speechstyle', 'goals']
 AUTHORED = set(FIELDS) - {'skills', 'worldknowledge_tags'}
 HOSTS = {'fallout.wiki', 'fallout.fandom.com'}
-AGENT = 'SYNTH-BiographyAudit/1.0 (+https://github.com/Dwemer-Dynamics/SynthServer)'
+AGENT = 'SYNTH-BiographyAudit/1.0 (+https://github.com/Dwemer-Dynamics/SYNTH)'
 RIGHTS = ('Creative Commons Attribution-ShareAlike License 4.0',
           'Creative Commons Attribution-Share Alike License 3.0 (Unported)',
           'Creative Commons Attribution-ShareAlike 3.0 Unported')

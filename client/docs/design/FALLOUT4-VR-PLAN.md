@@ -152,7 +152,7 @@ The Dialectic parity experience remains the target in VR, with these adaptations
 - Controller family/handedness is resolved at runtime. Do not persist raw device indices or assume
   Oculus Touch, Index, WMR, or Vive button numbers are interchangeable.
 - Open-mic VAD remains disabled by default and must suspend during loading, system overlays, menus,
-  Synthserver loss, and hard halt.
+  SYNTH server loss, and hard halt.
 - Haptics for accepted target, recording start/stop, response ready, and failure are optional and
   individually configurable.
 
@@ -281,7 +281,7 @@ No row may inherit `IN-GAME PROVEN` from flat Fallout 4. VR proof is independent
 
 ## Server and protocol effects
 
-Synthserver keeps one Fallout 4 world/memory product but receives:
+The SYNTH server keeps one Fallout 4 world/memory product but receives:
 
 - `game: "fo4"`;
 - `runtime_variant: "flat" | "vr"`;

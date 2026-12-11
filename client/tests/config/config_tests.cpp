@@ -24,7 +24,7 @@ void rejects(Function&& function) {
 
 constexpr std::string_view defaults = R"ini(
 [Server]
-BaseUrl=http://127.0.0.1:8087/Synthserver/
+BaseUrl=http://127.0.0.1:8087/synth/
 ConnectTimeoutMs=2000
 RequestTimeoutMs=30000
 AllowRemote=false

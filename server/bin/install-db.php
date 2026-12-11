@@ -37,7 +37,7 @@ $encodingRow = $encodingResult ? pg_fetch_assoc($encodingResult) : [];
 $databaseEncoding = strtoupper(trim(strval($encodingRow['server_encoding'] ?? '')));
 if ($databaseEncoding !== 'UTF8') {
     echo "Database rebuild stopped: SYNTH requires UTF8, but '{$dbname}' uses {$databaseEncoding}.\n";
-    echo "Run sudo bash /var/www/html/Synthserver/tools/migrate-synth-db-utf8-wsl.sh first.\n";
+    echo "Run sudo bash /var/www/html/synth/tools/migrate-synth-db-utf8-wsl.sh first.\n";
     pg_close($conn);
     exit(1);
 }

@@ -3,7 +3,7 @@
 **Status: implemented and tested without the game. The flat reader, trigger, automatic export and advertisement are built
 for the flat lane; VR builds without them. Nothing here has run in either game lane yet: no in-game test has been done.**
 
-The design, the Fallout 4 data mapping and the server storage are in the paired SynthServer change
+The design, the Fallout 4 data mapping and the server storage are in the paired server change
 (`docs/LOCATION-CATALOG.md` there). This note says what the client owns.
 
 ## Pieces

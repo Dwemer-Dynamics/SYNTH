@@ -1,6 +1,6 @@
 # Location ancestry
 
-Status: implemented with paired Synthserver validation and native prompt integration. Native unit tests,
+Status: implemented with paired server validation and native prompt integration. Native unit tests,
 protocol fixtures and both lane builds are the only evidence. Nothing here is verified in game.
 
 ## What it adds
@@ -66,7 +66,7 @@ entry is not the same form as `location_ref`, no ancestry is sent at all.
   explicit and nothing past the last entry is inferred.
 - **No knowledge grant.** The chain describes where the captured scene is. It adds no audience,
   witness or memory and does not tell other NPCs about the place.
-- **Server prompt integration.** Synthserver uses
+- **Server prompt integration.** The SYNTH server uses
   `synth_location_prompt_line()` and `synth_location_ancestry_facts()` in `lib/synth_location.php`
   in the native turn context. Ordinary dialogue already receives the immutable world object.
 

@@ -1,6 +1,6 @@
 /* ===========================================================================
-   Synthserver shared UI theme
-   Compact, flat styling for first-party Synthserver pages.
+   SYNTH server shared UI theme
+   Compact, flat styling for first-party SYNTH server pages.
    ========================================================================== */
 
 /* The --synth-* tokens live in ui/assets/css/tokens.css (served by ui/public/index.php). @import must come first. */

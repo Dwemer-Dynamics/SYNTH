@@ -211,7 +211,7 @@ budgets and the in-headset acceptance matrix.
 - Unit tests: parsing, IDs, config, task queues, generation, geometry, actions.
 - Fake runtimes: flat and VR `IFalloutRuntime` fakes with thread, transform freshness, handedness and
   capability assertions.
-- Fake server and loopback dialogue: HTTP and NDJSON fixtures shared with Synthserver.
+- Fake server and loopback dialogue: HTTP and NDJSON fixtures shared with the SYNTH server.
 - R01 golden-byte tests: every C++ v2 encoder against the `protocol/` fixtures.
 - Fuzz and negative cases: malformed, truncated or oversized JSON, duplicate IDs, stale generations,
   hostile strings, paths and URLs, stream interruption.

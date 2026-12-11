@@ -40,7 +40,7 @@ port; never forward the publish port. The channel has no authentication because 
 use. The plugin connects to the host of its `BaseUrl` on the acknowledged port.
 
 `bin/synth-services.sh` keeps one running beside the workers and starts it again within 5 seconds if it stops;
-`SYNTH_NOTIFY_SERVER=0` turns that off. `tools/deploy-synthserver-wsl.ps1` restarts it from the new code through
+`SYNTH_NOTIFY_SERVER=0` turns that off. `tools/deploy-synth-wsl.ps1` restarts it from the new code through
 `tools/notify-server-wsl.sh` and warns when `php bin/notify-server.php --check` fails. Without it the plugin polls.
 
 ## Publishers

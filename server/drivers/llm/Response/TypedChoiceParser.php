@@ -22,7 +22,7 @@ final class TypedChoiceParser
     public const MAX_OPTIONS = 12;
 
     /**
-     * The most options a choice may list when its caller opts in. chevo allows 32; SynthServer allows 40 because the
+     * The most options a choice may list when its caller opts in. chevo allows 32; SYNTH allows 40 because the
      * negotiated Fallout 4 catalogue holds 36 action codes (plus Talk for Jev) and two-step shows up to 40.
      */
     public const EXTENDED_MAX_OPTIONS = 40;

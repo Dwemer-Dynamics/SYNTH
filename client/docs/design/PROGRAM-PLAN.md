@@ -11,11 +11,11 @@ Create a Fallout 4 sibling to CHIM and Dialectic with two independently releasab
 
 - `SYNTH`: shared native product core plus flat Fallout 4/F4SE and Fallout 4 VR/F4SEVR clients,
   input, engine state, audio, actions, and independent packaging.
-- `Synthserver`: WSL2 Apache/PHP/PostgreSQL backend, AI pipeline, connectors, memory, UI, workers.
+- `server/` (the SYNTH server): WSL2 Apache/PHP/PostgreSQL backend, AI pipeline, connectors, memory, UI, workers.
 
 The first useful milestone is a complete no-ESP vertical slice in both runtime lanes. A player
 targets a Fallout 4 NPC by crosshair or VR HMD/controller ray, submits typed or microphone input,
-the correct native plugin sends a strict request to Synthserver, the server produces a mocked or
+the correct native plugin sends a strict request to the SYNTH server, the server produces a mocked or
 real model response, and the plugin queues observable text/audio for the correct actor. Save/load
 or a new request invalidates stale work.
 
@@ -67,7 +67,7 @@ flowchart LR
   WORK -->|"versioned JSON over loopback"| APACHE["Apache 2 + PHP"]
   APACHE --> DB["PostgreSQL + pgvector"]
   APACHE --> AI["LLM / STT / TTS connectors"]
-  APACHE --> UI["Synthserver management UI"]
+  APACHE --> UI["SYNTH server management UI"]
   AI -->|"streamed response envelope"| WORK
   WORK -->|"generation-bound typed commands"| CORE
   CORE --> DLL
@@ -102,7 +102,7 @@ layout. Microsoft Store/Game Pass, Epic, and consoles remain out of scope.
   build rules; create flat and VR x64 Debug/Release targets, warnings policy, formatting, unit-test
   targets, independent package manifests, and Windows CI.
 - Define `synth.*.v1` schemas and shared fixtures in both repositories.
-- Add a fake Synthserver and no-game tests.
+- Add a fake SYNTH server and no-game tests.
 
 Gate: a clean Windows runner builds/tests/packages both targets twice with identical tracked
 package contents and proves that neither archive contains the other runtime's DLL/dependencies.
@@ -111,7 +111,7 @@ package contents and proves that neither archive contains the other runtime's DL
 
 - Target-specific load/version declaration, shared log/INI, F4SE/F4SEVR messaging, generation,
   task manager, dispatcher, HMD/controller fake snapshots, and capability negotiation.
-- Synthserver health/config/database bootstrap and mock connector.
+- The SYNTH server health/config/database bootstrap and mock connector.
 - Init and text request round trip with strict IDs, timeout, cancellation, and diagnostics.
 
 Gate: fake-server E2E passes for both runtime variants; later corresponding Windows game loads show

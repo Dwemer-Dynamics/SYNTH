@@ -1,5 +1,5 @@
 /**
- * SynthUi.api: JSON requests with the headers and error shapes of SynthServer's /api/v1.
+ * SynthUi.api: JSON requests with the headers and error shapes of the SYNTH server's /api/v1.
  *
  * Every request: cache 'no-store', credentials 'same-origin' and Accept: application/json. With a body:
  * Content-Type: application/json and the body as JSON. With a purpose: X-Synth-Request: <purpose>. The edit API
@@ -7,7 +7,7 @@
  * {purpose: SynthUi.api.EDIT}.
  * An aborted request rethrows the AbortError unchanged, so callers can keep ignoring it by name.
  *
- * SynthServer error bodies are {schema: 'synth.error.response.v1', ok: false, error: <message>, code?: <machine code>}.
+ * SYNTH server error bodies are {schema: 'synth.error.response.v1', ok: false, error: <message>, code?: <machine code>}.
  */
 (() => {
     'use strict';

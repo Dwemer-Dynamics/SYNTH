@@ -84,7 +84,7 @@ is not a release package: use step 4 for that.
 2. Required: F4SE `0.7.9` and Address Library for 1.11.240 (flat), or F4SEVR `0.6.21` and VR Address
    Library `v1.13.1` (VR). The plugin refuses other builds.
 3. Put your settings in `SYNTH_custom.ini` next to `SYNTH.ini`; never put API keys in either file.
-4. Start Synthserver (default `http://127.0.0.1:8087/Synthserver/`, see the Synthserver README). Match
+4. Start the SYNTH server (default `http://127.0.0.1:8087/synth/`, see `server/README.md`). Match
    `[Server] BaseUrl` if you use the standalone launcher on port `8085`.
 
 ## What this does not prove

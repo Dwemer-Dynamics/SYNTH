@@ -47,7 +47,7 @@ safe form ID allocation, current compatibility tooling, and xEdit validation are
 
 ## Papyrus rules
 
-- Papyrus is an event/form adapter; native C++ and Synthserver own the runtime and AI pipeline.
+- Papyrus is an event/form adapter; native C++ and the SYNTH server own the runtime and AI pipeline.
 - No polling loops for state already available from F4SE.
 - No file-based request/response bridge.
 - Every callback is generation-aware and bounded; no long work in Papyrus events.

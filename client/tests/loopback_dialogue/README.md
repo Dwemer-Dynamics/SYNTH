@@ -1,24 +1,24 @@
 # Loopback dialogue driver (opt-in, test-only)
 
 `loopback_dialogue_driver.cpp` runs the real `SynthClient`, `SaveContextStore` and `SaveCheckpoint`
-and the shared speech receipt path over real HTTP against a disposable Synthserver that is already
+and the shared speech receipt path over real HTTP against a disposable SYNTH server that is already
 listening on `127.0.0.1`. CMake, xmake, ctest and hosted CI don't build it, and it is never
 packaged. The source comment describes what it does.
 
 The driver refuses any base URL other than `http://127.0.0.1:PORT`. Point it only at a disposable
 server, a throwaway database and a loopback fake provider, all inside an isolated network
-namespace. Never point it at a real Synthserver, a real provider or a game install.
+namespace. Never point it at a real SYNTH server, a real provider or a game install.
 
 ## Run
 
-The Synthserver repository owns the harness. From any clean server/client checkout pair, as root
+The server tests own the harness. From any clean server/client checkout pair, as root
 on Linux or in WSL (`wsl -u root`):
 
 ```sh
 sudo bash SERVER/unittests/loopback/run-loopback-dialogue.sh CLIENT
 ```
 
-`SERVER` is a Synthserver checkout and `CLIENT` is this checkout. The command exports the `HEAD`
+`SERVER` is the `server/` folder of a checkout and `CLIENT` is this checkout. The command exports the `HEAD`
 commit of each checkout into private namespaces and builds this driver from the export. It
 starts a disposable PostgreSQL cluster and the server on loopback, then runs the server's
 `LoopbackDialogueTest`. Prerequisites, isolation and exit statuses are in that repository's

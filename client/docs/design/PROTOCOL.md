@@ -531,11 +531,11 @@ safety of untested game/runtime combinations.
 
 
 This is the human-readable companion to the closed schemas, golden fixtures, and synchronized
-SHA-256 manifest under `protocol/v1` in SYNTH and Synthserver.
+SHA-256 manifest under the shared `protocol/v1`.
 
 ## Transport
 
-- Default base: `http://127.0.0.1:8087/Synthserver/`.
+- Default base: `http://127.0.0.1:8087/synth/`.
 - Primary request endpoint: `main.php` until a versioned router replaces it.
 - JSON request/response; NDJSON for streamed response events.
 - Loopback only by default. Remote hosts require explicit opt-in, HTTPS, and a documented trust
@@ -573,7 +573,7 @@ Required rules:
 - The client accepts only responses for an outstanding request in the current generation.
 - Actor authority uses the current reference's full form ID plus originating plugin and current
   snapshot verification. Each actor state also carries the base actor/NPC full form ID and its
-  originating plugin, allowing Synthserver to apply stable Fallout 4 creature/profile mappings
+  originating plugin, allowing the SYNTH server to apply stable Fallout 4 creature/profile mappings
   without trusting display names or load-order-dependent local IDs.
 - Text fields are untrusted data, bounded, UTF-8 validated, and never interpreted as code/path.
 - Init advertises exact executable/script-extender/adapter versions plus typed input, presentation,

@@ -34,7 +34,7 @@ negotiated. The approach quest is conversation-owned (bounded, listener alias), 
 - **Capabilities.** `action.follow_player`, `action.stop_following`, `action.take_a_seat` and
   `action.order_verified`, flat only, and only when `IFalloutRuntime::orders_ready()` is true (default false).
 
-Paired server change: Synthserver `docs/COMPANION-ORDERS.md`.
+Paired server change: `server/docs/COMPANION-ORDERS.md`.
 
 ## Not done (needs the game and its master data)
 

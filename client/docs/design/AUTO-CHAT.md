@@ -4,7 +4,7 @@ Auto Chat (`AUTOCHAT`) is an explicitly selected targeted mode. Typed text, or v
 server transcribes, is an instruction for what the player says. The server rewrites it into one
 player line, sends that line immediately as player speech and then returns the selected NPC's
 ordinary targeted reply. There is no preview, no shorthand, no NPC initiation and no approach.
-The server contract is Synthserver `docs/AUTO-CHAT.md`. Open checks are in
+The server contract is `server/docs/AUTO-CHAT.md`. Open checks are in
 [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#auto-chat).
 
 ## Selection and admission

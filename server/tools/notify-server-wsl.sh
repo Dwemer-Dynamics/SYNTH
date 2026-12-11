@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Restart or health-check the wake-up and game-RPC channel (bin/notify-server.php) of a deployed Synthserver.
+# Restart or health-check the wake-up and game-RPC channel (bin/notify-server.php) of a deployed SYNTH server.
 #
-#   sudo bash tools/notify-server-wsl.sh restart /var/www/html/Synthserver
-#   sudo bash tools/notify-server-wsl.sh check /var/www/html/Synthserver
+#   sudo bash tools/notify-server-wsl.sh restart /var/www/html/synth
+#   sudo bash tools/notify-server-wsl.sh check /var/www/html/synth
 #
 # restart stops only the channel started from that target, starts a new one as www-data detached from the caller, and waits
 # up to 5 seconds for `notify-server.php --check` to pass. Exit 0 when healthy, 1 when not. bin/synth-services.sh also keeps one
@@ -11,7 +11,7 @@ set -u
 
 ACTION="${1:-}"
 TARGET="${2:-}"
-EXPECTED_TARGET="/var/www/html/Synthserver"
+EXPECTED_TARGET="/var/www/html/synth"
 
 if [ "$TARGET" != "$EXPECTED_TARGET" ]; then
     echo "Refusing unexpected target '$TARGET'. Expected '$EXPECTED_TARGET'." >&2

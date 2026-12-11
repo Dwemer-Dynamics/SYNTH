@@ -2,7 +2,7 @@
 
 SYNTH is the Fallout 4 and Fallout 4 VR client for AI-driven NPC conversation. It consists of
 two native 64-bit plugins, F4SE `SYNTH.dll` and F4SEVR `SYNTHVR.dll`, built from one
-engine-free shared core. Both talk to [Synthserver](https://github.com/Dwemer-Dynamics/SynthServer/tree/unstable).
+engine-free shared core. Both talk to [the SYNTH server](../server/).
 
 ## Development branches
 
@@ -58,20 +58,20 @@ shipped.
 `SYNTH.ini` holds the shipped defaults. Put your changes in `SYNTH_custom.ini` in the same
 folder. Git ignores it, and the in-game pages write to it.
 
-- `[Server] BaseUrl=http://127.0.0.1:8087/Synthserver/` is the default. `AllowRemote=false`
+- `[Server] BaseUrl=http://127.0.0.1:8087/synth/` is the default. `AllowRemote=false`
   keeps the client on loopback. `ConnectionNotice=true` shows one notice when the server stops
   answering and one when it returns ([docs/design/CONNECTION-NOTICE.md](docs/design/CONNECTION-NOTICE.md)).
 - `[Hotkeys]` takes DirectInput scan codes. All hotkeys are unbound by default.
 - `[Input]`, `[OpenMic]`, `[Audio]`, `[Behavior]`, `[AutoActivate]` and `[Distance]` control
   speech input, playback, pause, combat and NPC selection.
 
-Never put API keys or other secrets in either INI file. Provider keys belong in Synthserver.
+Never put API keys or other secrets in either INI file. Provider keys belong in the SYNTH server.
 
 ## Server
 
-Synthserver normally runs under Apache in WSL on `127.0.0.1:8087`, which matches the client
+The SYNTH server normally runs under Apache in WSL on `127.0.0.1:8087`, which matches the client
 default. Its standalone PHP development launcher defaults to port `8085`. If you use the
-launcher, set `BaseUrl` to match. Setup is described in the Synthserver README.
+launcher, set `BaseUrl` to match. Setup is described in [server/README.md](../server/README.md).
 
 ## Build and test
 

@@ -12,7 +12,7 @@ The adapter skips any book record that carries the vanilla note keyword, and the
 this schema. Terminal entries stay automatic, target-only captures: a terminal is world text, a note a personal
 item.
 
-On the server these are Fallout 4 "readables" (`core_readable`, SynthServer `managers/ReadingManager`). Only
+On the server these are Fallout 4 "readables" (`core_readable`, `server/managers/ReadingManager`). Only
 terminal entries, shared notes and mod books are read aloud by the addressed NPC; a magazine is stored but only
 commented on, and a holotape (it already speaks) is a history mention with no stored text. The wire `kind`
 values below are unchanged.

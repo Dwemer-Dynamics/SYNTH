@@ -3,7 +3,7 @@
 /**
  * Where this install keeps temp and lock files that requests find again by a fixed name.
  *
- * Two installs behind one web server (the live /Synthserver and a test copy) would otherwise share those names in the
+ * Two installs behind one web server (the live /synth and a test copy) would otherwise share those names in the
  * system temp directory: one install's preview lock would make the other answer busy. SYNTH_BACKGROUND_STATE_DIR, the
  * private directory an install already sets for its background processor, is used when set. Otherwise each install
  * gets its own subdirectory of sys_get_temp_dir(), named from its path and the running account, so a directory one

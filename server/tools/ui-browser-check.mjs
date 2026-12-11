@@ -7,7 +7,7 @@
  * the active menu). No dependencies: it drives Chrome over the DevTools protocol with Node's own WebSocket (Node 22+).
  *
  * Usage:
- *   node tools/ui-browser-check.mjs --base http://127.0.0.1:8085/Synthserver [--out shots/] [--chrome <path>]
+ *   node tools/ui-browser-check.mjs --base http://127.0.0.1:8085/synth [--out shots/] [--chrome <path>]
  *       [--widths 1920,390] [--settle 1200] [--allow <text>]... /ui/?section=control&tab=health /ui/?section=home ...
  *
  * Routes are appended to --base. --out writes one PNG per route and width. Each --allow names text of a known,

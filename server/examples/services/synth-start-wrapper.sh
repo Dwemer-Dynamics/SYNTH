@@ -5,7 +5,7 @@
 # notification ports, so its workers never share the defaults (12348, 8091/8092, locks in /tmp).
 # Give Apache the same SYNTH_BACKGROUND_PORT, SYNTH_BACKGROUND_STATE_DIR and SYNTH_NOTIFY_* values.
 [ "$(id -un)" = www-data ] || { echo "run as www-data" >&2; exit 1; }
-SERVER_ROOT=/var/www/html/SynthserverSecond
+SERVER_ROOT=/var/www/html/synth-second
 export SYNTH_BACKGROUND_PORT=12358
 export SYNTH_BACKGROUND_STATE_DIR=/var/lib/synth-second/state
 export TMPDIR=/var/lib/synth-second/tmp

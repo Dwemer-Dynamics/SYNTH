@@ -1,11 +1,11 @@
-# Synthserver: structure rework plan
+# SYNTH server: structure rework plan
 
 ## 1. Purpose
 
-Synthserver is the PHP and PostgreSQL server for SYNTH, the Fallout 4 AI mod (flat and VR). It sits
+The SYNTH server is the PHP and PostgreSQL server for SYNTH, the Fallout 4 AI mod (flat and VR). It sits
 between the F4SE plugin, game data, AI providers and the management UI.
 
-On 2026-12-08 the owner ordered Synthserver and the SYNTH client to be reworked to match the CHIM 4
+On 2026-12-08 the owner ordered the SYNTH server and the SYNTH client to be reworked to match the CHIM 4
 layout: the chevo server (`abeiro/chevo`) and the CHIM_4 client (`abeiro/CHIM_4`). The work runs as
 the **R-series** of packages listed below. Each package is one draft PR to `unstable`; the command
 centre merges.
@@ -70,4 +70,4 @@ classes before R05 and R07.
 ## 6. Guiding rule
 
 Move code into the chevo shape without changing what the game sees. Do not assume the server is
-deployed at the web root: `http://localhost/Synthserver/` and `http://localhost/` are both valid.
+deployed at the web root: `http://localhost/synth/` and `http://localhost/` are both valid.

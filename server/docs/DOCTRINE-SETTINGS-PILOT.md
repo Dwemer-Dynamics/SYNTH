@@ -50,7 +50,7 @@ hydration, never the identity map, so a direct legacy write is visible to the ne
 
 ## Install and upgrade
 
-`tools/deploy-synthserver-wsl.ps1` copies the two Composer files into a private `/tmp` staging
+`tools/deploy-synth-wsl.ps1` copies the two Composer files into a private `/tmp` staging
 directory. It then uses the distro's own Composer (Debian 12: 2.5.5), running as `nobody` with
 plugins and scripts disabled. It runs `composer validate` (exit 2 on a stale lock),
 `install --no-dev` and `check-platform-reqs --no-dev`. It syncs `vendor/` into the target

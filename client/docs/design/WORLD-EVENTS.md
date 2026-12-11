@@ -5,7 +5,7 @@ Flat-only, negotiated `context.world_events`: things that happen around the play
 shows one sentence each in the prompt. VR does not offer the capability.
 
 Source: `src/adapters/flat_world_events.hpp`, `src/core/world_event.hpp`, `src/client/world_event_delivery.hpp`;
-schema `protocol/v2/schemas/world-events.schema.json`. Server: `docs/WORLD-EVENTS.md` in Synthserver.
+schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORLD-EVENTS.md`.
 
 ## Kinds
 

@@ -236,7 +236,7 @@ function deleteCartesiaVoiceMetadata($voiceName, ?array $config = null): void {
 }
 
 function findCartesiaVoiceSamplePath($voiceName): string {
-    foreach ([SYNTH_TTS_SCRIPT_DIR . "/../data/voices/{$voiceName}.wav", "/var/www/html/Synthserver/data/voices/{$voiceName}.wav"] as $path) {
+    foreach ([SYNTH_TTS_SCRIPT_DIR . "/../data/voices/{$voiceName}.wav", "/var/www/html/synth/data/voices/{$voiceName}.wav"] as $path) {
         $resolved = realpath($path);
         if ($resolved !== false && is_file($resolved)) return $resolved;
     }

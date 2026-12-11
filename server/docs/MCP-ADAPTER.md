@@ -24,20 +24,20 @@ Give the agent the server URL as it is reached from this machine, with the trans
 "Streamable HTTP":
 
 ```
-http://127.0.0.1:8087/Synthserver/api/v1/mcp
+http://127.0.0.1:8087/synth/api/v1/mcp
 ```
 
 Use your server's own port and path. In an agent that takes a JSON list of servers this is usually:
 
 ```json
-{"mcpServers": {"synth": {"type": "http", "url": "http://127.0.0.1:8087/Synthserver/api/v1/mcp"}}}
+{"mcpServers": {"synth": {"type": "http", "url": "http://127.0.0.1:8087/synth/api/v1/mcp"}}}
 ```
 
 No key or login is asked for. An agent that only speaks the older "SSE" transport, or only an MCP revision other
 than `2025-06-18`, cannot connect. A quick check without an agent:
 
 ```sh
-curl -s http://127.0.0.1:8087/Synthserver/api/v1/mcp -H 'Content-Type: application/json' \
+curl -s http://127.0.0.1:8087/synth/api/v1/mcp -H 'Content-Type: application/json' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 

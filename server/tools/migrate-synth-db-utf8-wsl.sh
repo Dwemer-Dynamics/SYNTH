@@ -28,7 +28,7 @@ validate_identifier "$backup_database" "backup database name"
 
 if [[ "$(id -u)" -ne 0 && "$(id -un)" != "postgres" ]]; then
     echo "Run this migration as root or postgres, for example:" >&2
-    echo "  sudo bash /var/www/html/Synthserver/tools/migrate-synth-db-utf8-wsl.sh" >&2
+    echo "  sudo bash /var/www/html/synth/tools/migrate-synth-db-utf8-wsl.sh" >&2
     exit 2
 fi
 

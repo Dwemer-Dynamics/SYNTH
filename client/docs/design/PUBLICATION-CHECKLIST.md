@@ -3,7 +3,7 @@
 The repository is **not** ready for public release. The human already authorized mechanical
 content hygiene (workstation paths, scratch locations and private backup destinations in tracked
 docs), and that pass is done. The project license is chosen. The remaining history and
-publication decisions below need human direction. The Synthserver repository keeps its own
+publication decisions below need human direction. The `server/` folder keeps its own
 checklist.
 
 ## License

@@ -1,4 +1,4 @@
-# Synthserver open-alpha acceptance
+# SYNTH server open-alpha acceptance
 
 ## Auto Chat
 

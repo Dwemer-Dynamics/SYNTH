@@ -19,7 +19,7 @@ if (preg_match('#/api/v1(?:/|$)#', $synthRequestPath) === 1) {
     return;
 }
 
-// The application may live below a folder such as /Synthserver/, so its base is the folder of this script
+// The application may live below a folder such as /synth/, so its base is the folder of this script
 // (the development router names it through $synthBasePath instead).
 $synthBasePath = (string) ($synthBasePath
     ?? rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'))), '/'));

@@ -1,6 +1,6 @@
 // Opt-in, test-only loopback dialogue driver. Never built by CMake/xmake, never run by ctest or hosted CI, never
 // shipped. It drives the real SynthClient and the real SaveContextStore over real HTTP against a disposable
-// Synthserver that the caller has already started on loopback, so it needs no game and no WinHTTP.
+// the SYNTH server that the caller has already started on loopback, so it needs no game and no WinHTTP.
 //
 // One run, in order: init and native-turn ACK; a context; an explicit /talk (context, then input_text with the
 // conversation intent bound to that exact context ACK) whose NDJSON dialogue is parsed as it streams; the same

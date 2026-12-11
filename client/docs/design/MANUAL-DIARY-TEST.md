@@ -2,7 +2,7 @@
 
 This is a local-development acceptance check, not a claim of in-game validation.
 
-1. Start the game yourself after deploying matching SYNTH and Synthserver builds.
+1. Start the game yourself after deploying matching SYNTH client and server builds.
 2. Choose a diary connector in the target NPC's server profile. Automatic-diary enablement
    is not required for this explicit request. No configuration is changed by deployment.
 3. Point at that NPC and submit the exact command `/diary` through the existing text input.

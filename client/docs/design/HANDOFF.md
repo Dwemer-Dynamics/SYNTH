@@ -360,7 +360,7 @@ The opt-in loopback driver in `tests/loopback_dialogue/` is the first off-game s
 compiled client instead of hand-built events. The real `SynthClient` and `SaveContextStore` talk
 over real HTTP to a disposable server: init, an explicit native /talk with streamed dialogue, an
 audio_completed receipt sent twice from the shipped delivery boundary, a checkpoint, and two
-sessions that load the older and the newer co-save. The Synthserver repository owns the harness.
+sessions that load the older and the newer co-save. The server tests own the harness.
 From any clean checkout pair, as root on Linux or WSL:
 `sudo bash SERVER/unittests/loopback/run-loopback-dialogue.sh CLIENT`. It builds the driver from
 the client `HEAD` and runs it against the server `HEAD`, a disposable PostgreSQL cluster and a
@@ -451,7 +451,7 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 | Paired server | `RANGROO/Synthserver` `codex/chim-queue-parity` at `bcb0c06` |
 | Plugin version | `0.1.0` (`xmake.lua`, `vcpkg.json`, `src/adapters/adapter_descriptor.hpp`). This cleanup does not change it. |
 | Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. Client and server share the repository root `protocol/`. |
-| Default endpoint | `http://127.0.0.1:8087/Synthserver/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
+| Default endpoint | `http://127.0.0.1:8087/synth/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
 
 The public repositories are `Dwemer-Dynamics/SYNTH` and `Dwemer-Dynamics/Synthserver`.
 Start all work from `unstable` and target every topic PR at `unstable`. Promotions are only
@@ -500,7 +500,7 @@ The [documentation index](README.md) maps each component to its notes, source an
 - `papyrus/Source/` holds the original Papyrus sources. `plugin/build_gameplay.py` generates
   `SYNTH.esp` deterministically. `packaging/` and `tools/audit_release_tree.py` hold the release
   layout and its audit.
-- `protocol/` holds the versioned JSON schemas and fixtures shared with Synthserver.
+- The root `protocol/` holds the versioned JSON schemas and fixtures shared with the server.
 - `tests/` holds native unit suites, build gates and packaging tests.
 
 ## Client session ownership
@@ -583,7 +583,7 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
   run `tests/packaging/test_release_audit.py`, build both packages and audit both archives.
   The hosted `windows-native` jobs build each DLL and run its native suites; they no longer
   package. The hosted `contracts` job keeps the portable C++ suites, `verify_protocol.py`
-  and the build gates, and no longer runs the packaging tests. Synthserver CI never
+  and the build gates, and no longer runs the packaging tests. The SYNTH server CI never
   packaged and keeps its tracked source-tree safety audit. Do not weaken the audit or commit
   a fabricated PEX.
 - Previous hosted results (client `5342870`, before this policy): the flat DLL built and its
@@ -595,7 +595,7 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
 - Locally, the static-md VR build, all 17 native tests and the real package audit pass, and
   packaging passed with the pinned compiler and the user's own game imports.
 - `scripts/verify_protocol.py` checks the shared root `protocol/` tree; `--peer` is ignored.
-- Synthserver's `unittests/tests/AutoGreetingRuntimeTest.php` reads this repository through
+- The SYNTH server's `unittests/tests/AutoGreetingRuntimeTest.php` reads this repository through
   `SYNTH_CLIENT_ROOT` (default `../SYNTH`). If this repository is missing, the test is skipped.
 
 ## Gameplay records and save compatibility
@@ -641,7 +641,7 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
   when the server's init acknowledgement carries `narrator_object`, which the server does not send until its
   storage lands, so nothing here is reachable against an installed server today. Open: hotkey/semantic action,
   FF reference persistence, inventory-item identity, positional audio, flat and VR in-game acceptance. Design:
-  Synthserver `docs/TALKING-OBJECTS.md`.
+  `server/docs/TALKING-OBJECTS.md`.
 
 - **Stage 1 native typed turn (source candidate).** The client advertises
   `dialogue.native_turn`; only `/talk <message>` in the existing text entry
@@ -732,9 +732,9 @@ See [README](../../README.md#build-and-test) for the commands. Points to know:
 - Scope amendment of 2026-09-08: companion affinity is excluded. Server TTS scope is XTTS,
   Chatterbox, PocketTTS, Cartesia and Inworld.
 - Server native embedding-space work is deferred and is **not** alpha-ready. It lives on
-  Synthserver `codex/dialectic-parity-core` at `3808838`. Its migration IDs
+  the server branch `codex/dialectic-parity-core` at `3808838`. Its migration IDs
   `20260908001`Ã¢â‚¬â€œ`006` sort below the baseline's `20260909001`, so they must be renumbered
-  before that work resumes. See the Synthserver handoff.
+  before that work resumes. See `server/docs/HANDOFF.md`.
 - The flat package audit verifies only SYNTH-owned ESP/PEX bytes. A Script VM call or record
   behavior is proven only by in-game evidence.
 
@@ -755,7 +755,7 @@ Private crash dumps and ad-hoc diagnostic scratch are intentionally not imported
 
 Feature docs keep dated deployment and validation receipts as historical evidence. Their dates,
 commit hashes, file hashes, runtime versions, record IDs and the fixed server path
-`/var/www/html/Synthserver` are original. Workstation-specific locations were replaced with
+`/var/www/html/synth` are original. Workstation-specific locations were replaced with
 these placeholders:
 
 | Placeholder | Meaning |
@@ -764,7 +764,7 @@ these placeholders:
 | `<clean-audit-checkout>` | A clean detached checkout used for a CI reproduction |
 | `<MO2-mods>` | The Mod Organizer 2 `mods` folder of the test modlist |
 | `<Fallout4-install>` | The Fallout 4 game folder |
-| `<wsl-distro>` | The WSL distribution that hosted Synthserver |
+| `<wsl-distro>` | The WSL distribution that hosted the SYNTH server |
 | `<scratch>` | Ad-hoc probe scripts and scratch output, retained outside the repository |
 | `<private-backup>`, `<server-backup>` | Pre-deployment backups (Windows and WSL), retained privately |
 

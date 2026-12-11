@@ -290,7 +290,7 @@ $TTS["XVASYNTH"]["model"]='fo4_maleadult02'; //Fallout 4 voice model.
 $TTS["XVASYNTH"]["pace"]=1.0; //Speech pace.
 $TTS["XVASYNTH"]["waveglowPath"]='resources/app/models/waveglow_256channels_universal_v4.pt'; //Relative WaveGlow path.
 $TTS["XVASYNTH"]["vocoder"]='n/a'; //Vocoder.
-$TTS["XVASYNTH"]["distroname"]='DwemerAI4Skyrim3'; //WSL distribution containing Synthserver.
+$TTS["XVASYNTH"]["distroname"]='DwemerAI4Skyrim3'; //WSL distribution containing the SYNTH server.
 //Azure TTS
 $TTS["AZURE"]["fixedMood"]=''; //Optional forced voice style.
 $TTS["AZURE"]["region"]='westeurope'; //Azure region.

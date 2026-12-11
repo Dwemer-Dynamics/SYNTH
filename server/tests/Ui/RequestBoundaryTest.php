@@ -46,7 +46,7 @@ final class RequestBoundaryTest extends TestCase
             '/ui/core/npc_master.php', '/ui/cmd/deleteRow.php', '/ui/api/audience_control.php',
             '/ui/tests/tts-test.php', '/ui/core/tests/llmtest.php', '/ui/css/main.css', '/ui/lib/ui/bootstrap/bootstrap.min.css',
             '/ui/lib/ui/bootstrap/bootstrap.bundle.min.js', '/soundcache/a.wav',
-            '/data/pictures/gallery/a.png', '/Synthserver/main.php', '/Synthserver/ui/home.php',
+            '/data/pictures/gallery/a.png', '/synth/main.php', '/synth/ui/home.php',
             '/api/index.php/v1/health'] as $path) {
             yield $path => [$path];
         }
@@ -63,11 +63,11 @@ final class RequestBoundaryTest extends TestCase
             '/ui/tmpl/head.html', '/ui/nav.php', '/ui/lib/ui/x.php', '/ui/lib/ui/bootstrap/x.php', '/ui/lib/ui/bootstrap/bootstrap.css', '/ui/tmp/x.php', '/ui/data/manualbackup/x.php', '/ui/profile_loader.php',
             '/ui/cmd/ai_profile_generation_helper.php', '/ui/tests/other.php', '/ui/core/tests/other.php', '/ui/cmd/install-db.php',
             '/ui/home.php/extra', '/media.php/media/not-hex', '/api/routes.php', '/api/v2/dispatch.php', '/ui/css/../../conf/conf.php',
-            '/soundcache/a.php', '/data/pictures/a.php', '/Synthserver/debug/db_updates.php',
+            '/soundcache/a.php', '/data/pictures/a.php', '/synth/debug/db_updates.php',
             // Paths the Slim/Twig rule hands to ui/public/index.php that name no route or no servable asset.
             '/ui/assets/../conf/conf.php', '/ui/assets/../../conf/conf.php', '/ui/assets/x.php', '/ui/assets/.hidden.css',
             '/ui/assets/about-style.css/', '/ui/assets/', '/ui/public/index.php', '/ui/no-such-page', '/ui/About-Style',
-            '/Synthserver/ui/assets/../../conf/conf.php'] as $path) {
+            '/synth/ui/assets/../../conf/conf.php'] as $path) {
             yield $path => [$path];
         }
     }
@@ -75,8 +75,8 @@ final class RequestBoundaryTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function slimPaths(): iterable
     {
-        foreach (['/ui/about-style', '/Synthserver/ui/about-style', '/ui/assets/about-style.css',
-            '/Synthserver/ui/assets/about-style.css', '/ui/about-style?x=1'] as $path) {
+        foreach (['/ui/about-style', '/synth/ui/about-style', '/ui/assets/about-style.css',
+            '/synth/ui/assets/about-style.css', '/ui/about-style?x=1'] as $path) {
             yield $path => [$path];
         }
     }
