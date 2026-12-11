@@ -916,7 +916,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         }
         // Offered speakers: shapes here, the actor among them and one playthrough in EventCommentSpeaker.
         if (array_key_exists('candidates',$payload) || $kind==='world_reaction') {
-            if (!in_array($kind,['player_reaction','world_reaction'],true) || !is_array($payload['candidates'] ?? null))
+            if (!in_array($kind,['player_reaction','world_reaction','quest_updated'],true) || !is_array($payload['candidates'] ?? null))
                 synth_protocol_fail('invalid_payload',422,[['field'=>'payload.candidates','issue'=>'invalid']]);
             foreach ($payload['candidates'] as $index=>$candidate)
                 $payload['candidates'][$index]=synth_protocol_validate_identity($candidate,'payload.candidates.'.$index);

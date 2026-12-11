@@ -153,6 +153,8 @@ final class TurnPromptBuilder
         $nearbySections .= \Synth\Managers\ContextManager\NpcActionOutcomes::forCurrentRequest();
         // What the responding NPC can see from where it stands (game RPC actor.perception, flat only).
         $nearbySections .= \Synth\Managers\ContextManager\NpcPerception::forCurrentRequest($targetIdentity);
+        // The quest steps the playthrough reached, for the narrator only (NPCs never read the player's journal).
+        $nearbySections .= \Synth\Managers\QuestManager\QuestMilestones::narratorSection($playerIdentity);
         if ($turnActorStates !== []) {
             $promptActorStates = synth_protocol_prompt_actor_states(
                 $turnActorStates,

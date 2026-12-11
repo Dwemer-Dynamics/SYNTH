@@ -45,7 +45,7 @@ Capability `dialogue.event_comments`, flat and v2 only. Only an init whose statu
 it; VR and older servers never do, so the client never sends `candidates` or `world_reaction` without that grant.
 
 - `candidates` (`trigger.schema.json`): 1 to 8 distinct NPC identities of the trigger's playthrough, the asked `actor`
-  among them. Allowed on `player_reaction` and `world_reaction` only. The client offers the idle NPCs near the player;
+  among them. Allowed on `player_reaction`, `world_reaction` and `quest_updated` (2026-12-11) only. The client offers the idle NPCs near the player;
   the server picks the one who speaks (or none) and the dialogue line's `speaker` names it. The client presents a line
   only from an offered NPC.
 - `world_reaction`: a comment on one acknowledged world event. `event_id` is the `world:<n>` of an event the client

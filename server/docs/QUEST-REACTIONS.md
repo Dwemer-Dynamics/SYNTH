@@ -52,6 +52,12 @@ Existing NPC RPG enabled-event list, chance and atomic owner-isolated 60-second
 cooldown still govern generation. Detection is not a promise of speech.
 No setting, schema migration, provider or prompt override is introduced.
 
+Server-chosen speakers (P22, 2026-12-11): with `dialogue.event_comments` granted, the client offers every idle NPC
+nearby as `candidates`. The server keeps only the NPCs already told about a changed quest, then picks one of them with
+`EventCommentSpeaker` (event `quest_updated`, the unprompted-line gap, budget and a 5-minute cooldown instead of the
+60-second RPG window) and binds the reaction above on that NPC. With no informed NPC there is no comment. See
+`managers/QuestManager/README.md`.
+
 ## Verification and manual acceptance
 
 At the historical client quest-reaction checkpoint, both native DLL builds and all

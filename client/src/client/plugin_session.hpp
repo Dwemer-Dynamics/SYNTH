@@ -672,10 +672,14 @@ public:
             actions_.active() != 0) return false;
         const auto previous_sequence = context_.quest_reaction_sequence(*snapshot);
         if (!previous_sequence) return false;
-        const auto selected = activation_.select_observation_reactor(*snapshot, now);
+        // With event comments negotiated the client offers every idle NPC nearby and the server picks who speaks.
+        std::vector<protocol_native::Identity> candidates;
+        const auto selected = activation_.select_observation_reactor(*snapshot, now,
+            client_.event_comments_ready() ? &candidates : nullptr);
         if (!selected) return false;
         return activation_.queue_context_trigger("quest_updated", identity(*selected), std::move(snapshot),
-            "quest reaction stopped", std::nullopt, *previous_sequence);
+            "quest reaction stopped", std::nullopt, *previous_sequence, std::nullopt, std::nullopt,
+            std::nullopt, std::move(candidates));
     }
 
     // Only acknowledged, recent transitions can request one comment; lack of a speaker never blocks history delivery.

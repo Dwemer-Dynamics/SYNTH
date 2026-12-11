@@ -44,7 +44,7 @@ constraint|public|core_note_read|core_note_read_title_check|c|t|CHECK (((title I
 constraint|public|core_note_read|core_note_read_variant_check|c|t|CHECK ((runtime_variant = 'flat'::text))
 constraint|public|core_note_revision|core_note_revision_body_check|c|t|CHECK (((octet_length(body) >= 1) AND (octet_length(body) <= 16384)))
 constraint|public|core_note_revision|core_note_revision_key_body_key|u|t|UNIQUE (note_key, body_sha256)
-constraint|public|core_note_revision|core_note_revision_key_check|c|t|CHECK (((note_key ~ '^[^/\:[:cntrl:]]+\.(esm|esp|esl):[0-9A-F]{8}$'::text) AND (char_length(note_key) <= 273)))
+constraint|public|core_note_revision|core_note_revision_key_check|c|t|CHECK (((note_key ~ '^[^/\\:[:cntrl:]]+\.(esm|esp|esl):[0-9A-F]{8}$'::text) AND (char_length(note_key) <= 273)))
 constraint|public|core_note_revision|core_note_revision_pkey|p|t|PRIMARY KEY (id)
 constraint|public|core_note_revision|core_note_revision_sha_check|c|t|CHECK ((body_sha256 ~ '^[0-9a-f]{64}$'::text))
 constraint|public|core_note_share|core_note_share_context_check|c|t|CHECK ((context_sequence > 0))

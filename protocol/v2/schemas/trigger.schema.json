@@ -83,7 +83,7 @@
     },
     {
       "if": {"required": ["candidates"]},
-      "then": {"properties": {"kind": {"enum": ["player_reaction", "world_reaction"]}}}
+      "then": {"properties": {"kind": {"enum": ["player_reaction", "world_reaction", "quest_updated"]}}}
     },
     {
       "if": {"properties": {"kind": {"const": "quest_updated"}}},
