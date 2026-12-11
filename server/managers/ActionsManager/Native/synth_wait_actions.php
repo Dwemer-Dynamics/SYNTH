@@ -283,65 +283,6 @@ function synth_wait_record_consequence($db,array $event,array $outcome): void
     catch (Throwable $failure) { throw new RuntimeException('Unable to persist native wait consequence', 0, $failure); }
 }
 
-// Only the validated terminal source can grant this special actor-scoped history row; labels grant nothing.
-function synth_wait_history_visibility_sql(): string
-{
-    return "EXISTS(SELECT 1 FROM public.core_action_intent wi
-        JOIN public.core_action_result wt ON wt.action_id=wi.action_id AND wt.idempotency_key=wi.idempotency_key
-        JOIN public.core_protocol_event wr ON wr.session_id=h.session_id AND wr.request_id=h.request_id AND wr.generation=h.generation AND wr.turn_id=wi.turn_id
-        JOIN public.core_request_execution we ON we.session_id=wr.session_id AND we.request_id=wr.request_id AND we.request_sha256=wr.event_sha256
-        JOIN public.core_protocol_event wo ON wo.session_id=wi.session_id AND wo.request_id=wi.request_id AND wo.generation=wi.generation AND wo.turn_id=wi.turn_id
-        JOIN public.core_request_execution weo ON weo.session_id=wo.session_id AND weo.request_id=wo.request_id AND weo.request_sha256=wo.event_sha256
-        JOIN public.core_runtime_context wc ON wc.session_id=h.session_id AND wc.generation=h.generation AND wc.snapshot_sequence=h.context_sequence AND wc.target_identity_id=wi.actor_identity_id
-        JOIN public.core_actor_identity wa ON wa.id=wi.actor_identity_id AND wa.playthrough_id=h.playthrough_id
-        WHERE h.event_payload->>'type'='infoaction' AND wi.state='complete' AND wi.session_id=h.session_id AND wi.generation=h.generation
-            AND wi.actor_identity_id::text=h.event_payload#>>'{synth_wait_consequence,actor_identity_id}'
-            AND (wi.actor_identity_id=s.reader_identity_id OR s.reader_identity_id=s.reader_player_id)
-            AND h.event_payload#>>'{synth_wait_consequence,schema}'='synth.wait.consequence.v1'
-            AND h.event_payload#>'{synth_wait_consequence,result}'=wt.result AND wt.result=wr.canonical_event#>'{payload,result}'
-            AND h.event_payload->>'data'=h.event_payload#>>'{synth_wait_consequence,message}'
-            AND wr.event_type='action_result' AND wr.canonical_event->>'protocol_version'='2' AND wr.canonical_event->>'runtime_variant'='flat'
-            AND wr.canonical_event->>'context_sequence'=wo.canonical_event->>'context_sequence'
-            AND wo.event_type IN ('input_text','input_audio') AND wo.canonical_event->>'protocol_version'='2' AND wo.canonical_event->>'runtime_variant'='flat'
-            AND h.event_payload#>>'{synth_wait_consequence,origin_sha256}'=wo.event_sha256
-            AND ((wi.action_name IN ('WaitHere','wait_here') AND wi.capability='action.wait_here' AND h.event_payload#>>'{synth_wait_consequence,action}'='wait_here')
-                OR (wi.action_name IN ('ReleaseWait','release_wait') AND wi.capability='action.release_wait' AND h.event_payload#>>'{synth_wait_consequence,action}'='release_wait'))
-            AND ((h.event_payload#>'{synth_wait_consequence,verified}')='false'::jsonb OR
-                ((h.event_payload#>'{synth_wait_consequence,verified}')='true'::jsonb AND wt.status='succeeded'
-                    AND wr.canonical_event->'capabilities' @> '[\"action.wait_verified\"]'::jsonb AND wo.canonical_event->'capabilities' @> '[\"action.wait_verified\"]'::jsonb
-                    AND CASE WHEN octet_length(wt.result->>'detail')<=1024 AND synth_meta.json_object_has_unique_keys(wt.result->>'detail') THEN (wt.result->>'detail')::jsonb END=h.event_payload#>'{synth_wait_consequence,proof}'
-                    AND h.event_payload#>>'{synth_wait_consequence,proof,schema}'='synth.action.wait.result.v1'
-                    AND h.event_payload#>>'{synth_wait_consequence,proof,action_id}'=wi.action_id
-                    AND h.event_payload#>>'{synth_wait_consequence,proof,action}'=h.event_payload#>>'{synth_wait_consequence,action}'
-                    AND upper(h.event_payload#>>'{synth_wait_consequence,proof,actor,form_id}')=upper(wa.full_form_id)
-                    AND lower(h.event_payload#>>'{synth_wait_consequence,proof,actor,origin_plugin}')=lower(wa.origin_plugin)
-                    AND h.event_payload#>>'{synth_wait_consequence,proof,actor,playthrough_id}'=wa.playthrough_id
-                    AND h.event_payload#>'{synth_wait_consequence,proof,owned_hold}'=to_jsonb((h.event_payload#>>'{synth_wait_consequence,action}')='wait_here')
-                    AND jsonb_typeof(h.event_payload#>'{synth_wait_consequence,proof,restrained}')='boolean'
-                    AND jsonb_typeof(h.event_payload#>'{synth_wait_consequence,proof,stationary}')='boolean'
-                    AND ((h.event_payload#>>'{synth_wait_consequence,action}'='wait_here'
-                        AND (h.event_payload#>>'{synth_wait_consequence,proof,owned_package}') ~* '^0x[0-9a-f]{2}0009[0-9a-f]{2}$'
-                        AND upper(substr(h.event_payload#>>'{synth_wait_consequence,proof,owned_package}',3,2))<>'FF'
-                        AND h.event_payload#>'{synth_wait_consequence,proof,stationary}'='true'::jsonb)
-                        OR (h.event_payload#>>'{synth_wait_consequence,action}'='release_wait'
-                            AND lower(h.event_payload#>>'{synth_wait_consequence,proof,owned_package}')='0x00000000'))
-                    AND h.event_payload#>'{synth_wait_consequence,proof,lease_ms}'='90000'::jsonb
-                    AND h.event_payload#>>'{synth_wait_consequence,proof,reload_policy}'='release_owned_hold')))";
-}
-
-
-// Legacy display-name tool logs must not duplicate or supersede the owned consequence.
-function synth_wait_unscoped_history_sql(): string
-{
-    return "(CASE WHEN original.type IN ('funcret','infoaction') THEN EXISTS(SELECT 1 FROM public.core_protocol_event raw_receipt
-        JOIN public.core_action_intent raw_intent ON raw_intent.action_id=raw_receipt.canonical_event#>>'{payload,result,action_id}'
-            AND raw_intent.session_id=raw_receipt.session_id AND raw_intent.generation=raw_receipt.generation
-        WHERE raw_receipt.session_id=h.session_id AND raw_receipt.request_id=h.request_id AND raw_receipt.generation=h.generation
-            AND raw_receipt.event_type='action_result' AND raw_receipt.canonical_event->>'protocol_version'='2'
-            AND raw_intent.capability IN ('action.wait_here','action.release_wait')) ELSE false END)";
-}
-
-
 // Pure prompt observer. Call only after normal native admission/binding has authenticated the selected target.
 function synth_wait_observer_message(array $event,array $states,array $target): array
 {

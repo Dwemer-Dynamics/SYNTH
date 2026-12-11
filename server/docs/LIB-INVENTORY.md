@@ -88,7 +88,7 @@ Kinds: **keep**, **hook (done)** (already a thin hook over a moved file), **mana
 | `lib/fuz_convert.php` | 4 | hook (done) | `drivers/tts/Native/fuz_convert.php` | done (L6) |
 | `lib/itt_service.php` | 4 | hook (done) | `drivers/itt/Native/itt_service.php` | done (L6) |
 | `lib/lazy_xml.php` | 4 | hook (done) | `drivers/llm/Native/lazy_xml.php` | done (L11) |
-| `lib/legacy_row_management.php` | 4 | hook (done) | `core/dbmanager/Legacy/legacy_row_management.php` | done (L11) |
+| `lib/legacy_row_management.php` | 4 | hook (done) | `core/dbmanager/dao/LegacyRowDao.php` | done (L11, R08f) |
 | `lib/llm_randomizer.php` | 4 | hook (done) | `drivers/llm/Native/llm_randomizer.php` | done (L6) |
 | `lib/log_trim.php` | 4 | hook (done) | `managers/ServerStatus/Native/log_trim.php` | done (L7) |
 | `lib/logger.php` | 47 | keep (shim) | global `Logger` shim over `Synth\Lib\Logger`; goes when callers use the namespaced class | - |
@@ -110,7 +110,7 @@ Kinds: **keep**, **hook (done)** (already a thin hook over a moved file), **mana
 | `lib/playthrough_schema.php` | 4 | hook (done) | `managers/SaveState/Native/playthrough_schema.php` | done (L7) |
 | `lib/playthrough_snapshot.php` | 4 | hook (done) | `managers/SaveState/Native/playthrough_snapshot.php` | done (L7) |
 | `lib/plugin_package_manager.php` | 4 | hook (done) | `managers/ExtensionManager/Native/plugin_package_manager.php` | done (L7) |
-| `lib/postgresql.class.php` | 1172 | driver / db adapter | `core/dbmanager` adapter (the `sql` class); stays while raw SQL callers remain and shrinks as DAOs replace them | schema session |
+| `lib/postgresql.class.php` | 4 | hook (done) | `core/dbmanager/legacy_session.php` (the `sql` class); stays while raw SQL callers remain and shrinks as DAOs replace them | schema session |
 | `lib/power_awareness.php` | 4 | hook (done) | `managers/ActionsManager/Native/power_awareness.php` | done (L8) |
 | `lib/profile_autofill_async.php` | 4 | hook (done) | `workers/Profiles/Native/profile_autofill_async.php` | done (L7) |
 | `lib/prompt_composition.php` | 4 | hook (done) | `managers/PromptManager/Native/prompt_composition.php` | done (L9) |

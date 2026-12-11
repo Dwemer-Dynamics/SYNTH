@@ -220,6 +220,36 @@ class ContextEventDao
         return $this->connection()->quote($value);
     }
 
+    /** The event log visibility filter: none of the excluded types, and only $selectedType when one is given. @param list<string> $excludedTypes */
+    public function visibleWhereSql(array $excludedTypes, string $selectedType): string
+    {
+        $escapedTypes = array_map(function ($type) {
+            return $this->quoteLiteral(strval($type));
+        }, $excludedTypes);
+
+        $clauses = [
+            "type NOT IN (" . implode(',', $escapedTypes) . ")",
+        ];
+
+        if ($selectedType !== '') {
+            $clauses[] = "type = " . $this->quoteLiteral($selectedType);
+        }
+
+        return implode(' AND ', $clauses);
+    }
+
+    // Match one NPC token without allowing partial-name matches or far-away audience markers.
+    /** The people filter for one NPC name on $peopleColumn (an already checked column reference). */
+    public function peopleMatchSql(string $npcName, string $peopleColumn): string
+    {
+        $quotedNpcName = $this->quoteLiteral($npcName);
+        return "EXISTS (
+            SELECT 1
+            FROM unnest(string_to_array(trim(BOTH '|' FROM COALESCE({$peopleColumn}, '')), '|')) AS synth_person(person_name)
+            WHERE lower(regexp_replace(btrim(synth_person.person_name), ' \\((busy|hostile|in combat|restrained)\\)$', '', 'i')) = lower({$quotedNpcName})
+        )";
+    }
+
     /** Every visible event type (not excluded) with its count, by type. @param list<string> $excludedTypes @return list<array<string, mixed>> */
     public function visibleTypeCounts(array $excludedTypes): array
     {

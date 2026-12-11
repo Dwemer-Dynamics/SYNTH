@@ -1,6 +1,6 @@
 <?php
 
-require_once dirname(__DIR__) . '/core/dbmanager/Legacy/legacy_row_management.php';
+require_once dirname(__DIR__) . '/core/dbmanager/dao/LegacyRowDao.php';
 // Both management pages start their session before output; other callers remain read-only without one.
 if (session_status()===PHP_SESSION_ACTIVE && (!is_string($_SESSION['synth_row_delete_csrf'] ?? null)
     || !preg_match('/^[a-f0-9]{64}$/D',$_SESSION['synth_row_delete_csrf']))) {
@@ -69,7 +69,7 @@ function print_array_as_table($data)
             } elseif ($n == "rowid") {
                 $table=$_GET['table'] ?? '';
                 $deletable=session_status()===PHP_SESSION_ACTIVE;
-                try { synthLegacyRowTarget(['table'=>$table,'rowid'=>$cell]); }
+                try { \Synth\Core\DbManager\Dao\LegacyRowDao::target(['table'=>$table,'rowid'=>$cell]); }
                 catch (InvalidArgumentException $error) { $deletable=false; }
                 $safeId=htmlspecialchars((string)$cell,ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
                 if ($deletable) {

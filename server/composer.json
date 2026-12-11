@@ -56,6 +56,7 @@
             "core/dbmanager/SchemaMigrations.php",
             "core/dbmanager/SharedApiKeyStore.php",
             "core/dbmanager/SharedSessionDriver.php",
+            "core/dbmanager/legacy_session.php",
             "core/dbmanager/shared-migrations/",
             "core/entities/dialogue.php",
             "drivers/**/Native/",

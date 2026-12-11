@@ -705,21 +705,7 @@ if (!function_exists('synthBuildVisibleEventLogWhereClause')) {
             synthGetVisibleEventLogExcludedTypes(),
             is_array($additionalExcludedTypes) ? $additionalExcludedTypes : []
         )));
-        $events = \Synth\Core\DbManager\Dao\ContextEventDao::current($db);
-        $escapedTypes = array_map(function ($type) use ($events) {
-            return $events->quoteLiteral(strval($type));
-        }, $excludedTypes);
-
-        $clauses = [
-            "type NOT IN (" . implode(',', $escapedTypes) . ")",
-        ];
-
-        $selectedType = trim((string)$selectedType);
-        if ($selectedType !== '') {
-            $clauses[] = "type = " . $events->quoteLiteral($selectedType);
-        }
-
-        return implode(' AND ', $clauses);
+        return \Synth\Core\DbManager\Dao\ContextEventDao::current($db)->visibleWhereSql($excludedTypes, trim((string)$selectedType));
     }
 }
 
@@ -732,12 +718,7 @@ if (!function_exists('synthBuildNpcEventLogPeopleWhereClause')) {
             $peopleColumn = 'people';
         }
 
-        $quotedNpcName = \Synth\Core\DbManager\Dao\ContextEventDao::current($db)->quoteLiteral(trim((string)$npcName));
-        return "EXISTS (
-            SELECT 1
-            FROM unnest(string_to_array(trim(BOTH '|' FROM COALESCE({$peopleColumn}, '')), '|')) AS synth_person(person_name)
-            WHERE lower(regexp_replace(btrim(synth_person.person_name), ' \\((busy|hostile|in combat|restrained)\\)$', '', 'i')) = lower({$quotedNpcName})
-        )";
+        return \Synth\Core\DbManager\Dao\ContextEventDao::current($db)->peopleMatchSql(trim((string)$npcName), $peopleColumn);
     }
 }
 

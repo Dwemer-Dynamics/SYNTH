@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\WorldKnowledgeManager;
 
+use Synth\Core\DbManager\Dao\WorldKnowledgeHistoryDao;
 use Synth\Managers\DialogueManager\TurnContext;
 
 // World Knowledge for a legacy dialogue turn, formerly the gate in main_synth_pipeline.php and
@@ -344,37 +345,13 @@ final class TurnWorldKnowledge
             return $db->withNativeRequestLock(static function ($connection, array $owner) use ($db, $event, $chatOnly, $limit): array {
                 if ($owner !== $event) throw new \LogicException('worldknowledge_history_owner_changed');
                 $canonical = synth_protocol_canonical_json($event);
-                $result = @pg_query_params($connection, "SELECT 1
-                    FROM public.core_request_execution e JOIN public.core_protocol_event p USING(session_id,request_id)
-                    JOIN public.core_runtime_session r ON r.session_id=e.session_id
-                    JOIN public.core_runtime_context c ON c.session_id=e.session_id AND c.generation=e.generation
-                        AND c.snapshot_sequence=$4
-                    WHERE e.session_id=$1 AND e.request_id=$2 AND e.generation=$3 AND e.turn_id=$5
-                        AND e.state IN ('claimed','streaming','complete') AND p.canonical_event=$6::jsonb
-                        AND p.event_sha256=$7 AND e.request_sha256=p.event_sha256
-                        AND p.generation=e.generation AND p.turn_id=e.turn_id AND p.event_type=e.event_type
-                        AND r.active_generation=e.generation AND r.state='active' AND r.playthrough_id=c.playthrough_id
-                        AND r.runtime_variant=$8
-                        AND ($9::boolean=false OR (r.active_turn_id=e.turn_id AND r.active_turn_sequence=c.snapshot_sequence))",
-                    [$event['session_id'], $event['request_id'], $event['generation'], $event['context_sequence'],
-                        $event['turn_id'], $canonical, hash('sha256', $canonical), $event['runtime_variant'],
-                        synth_protocol_owns_dialogue_turn($event) ? 't' : 'f']);
-                if (!$result) throw new \RuntimeException('worldknowledge_history_owner_read_failed');
-                if (!pg_fetch_assoc($result)) return [];
+                if (!WorldKnowledgeHistoryDao::requestOwnsTurn($connection, $event, $canonical,
+                    synth_protocol_owns_dialogue_turn($event))) return [];
                 // The CTE derives action/rechat responders from their persisted selection, never a display name.
                 $scope = synth_protocol_history_cte($db, $event,
                     playerPerspective: synth_protocol_quest_response_is_narrator($db, $event));
-                $types = $chatOnly ? "('chat')" : "('inputtext','inputtext_s','chat','rechat')";
-                $result = @pg_query_params($connection, $scope . "SELECT n.type,n.data FROM native_history n
-                    JOIN public.core_history_event h ON h.id=n.history_event_id
-                    JOIN public.core_protocol_event p ON p.session_id=h.session_id AND p.request_id=h.request_id
-                        AND p.generation=h.generation
-                    WHERE n.type IN {$types} AND octet_length(n.data) BETWEEN 1 AND 16384
-                        AND p.canonical_event->>'runtime_variant'=$1
-                    ORDER BY n.history_event_id DESC LIMIT {$limit}", [$event['runtime_variant']]);
-                if (!$result) throw new \RuntimeException('worldknowledge_history_read_failed');
                 $rows = [];
-                while ($row = pg_fetch_assoc($result)) {
+                foreach (WorldKnowledgeHistoryDao::nativeDialogue($connection, $scope, $chatOnly, $limit, $event['runtime_variant']) as $row) {
                     if (!is_string($row['data'] ?? null) || preg_match('//u', $row['data']) !== 1) continue;
                     $rows[] = ['type' => $row['type'], 'data' => mb_strcut($row['data'], 0, 4096, 'UTF-8')];
                 }
@@ -408,8 +385,7 @@ final class TurnWorldKnowledge
                 $rows = self::nativeDialogueRows($db, $event);
             } else {
                 $peopleWhere = synthBuildNpcEventLogPeopleWhereClause($db, $npcName);
-                $rows = $db->fetchAll("SELECT type, data FROM core_context_event WHERE type IN ('inputtext','chat','rechat')"
-                    . " AND {$peopleWhere} ORDER BY rowid DESC LIMIT 6");
+                $rows = WorldKnowledgeHistoryDao::legacyDialogue($db, $peopleWhere);
             }
         } catch (\SYNTHProtocolCancelled $cancelled) {
             throw $cancelled;

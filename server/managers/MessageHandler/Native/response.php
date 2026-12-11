@@ -495,8 +495,7 @@ function synth_location_sync_verdict(array $event): ?array
     if (!\Synth\Bootstrap::has('db') || !is_object(\Synth\Bootstrap::db())) return null;
     $db = \Synth\Bootstrap::db();
     try {
-        $installed = $db->fetchOne("SELECT to_regclass('public.core_location_catalog_state') IS NOT NULL AS ready");
-        if (!is_array($installed) || !in_array($installed['ready'] ?? null, [true, 't', 1, '1'], true)) return null;
+        if (!\Synth\Core\DbManager\Dao\LocationCatalogStateDao::current($db)->installed()) return null;
         $names = [];
         foreach (is_array($event['payload']['plugins'] ?? null) ? $event['payload']['plugins'] : [] as $plugin) {
             if (is_array($plugin) && is_string($plugin['plugin_name'] ?? null)) $names[] = $plugin['plugin_name'];
