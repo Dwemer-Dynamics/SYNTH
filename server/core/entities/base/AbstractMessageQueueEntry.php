@@ -14,6 +14,12 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'core_message_queue', schema: 'public')]
 class AbstractMessageQueueEntry
 {
+    #[ORM\Column(name: 'ack_required', type: 'boolean')]
+    protected bool $ackRequired = false;
+
+    #[ORM\Column(name: 'acknowledged_at', type: 'datetime_immutable', nullable: true)]
+    protected ?DateTimeImmutable $acknowledgedAt = null;
+
     #[ORM\Column(name: 'cancelled_at', type: 'datetime_immutable', nullable: true)]
     protected ?DateTimeImmutable $cancelledAt = null;
 
@@ -50,6 +56,9 @@ class AbstractMessageQueueEntry
 
     #[ORM\Column(name: 'notify_attempts', type: 'integer')]
     protected int $notifyAttempts = 0;
+
+    #[ORM\Column(name: 'notify_clients', type: 'boolean')]
+    protected bool $notifyClients = true;
 
     #[ORM\Column(type: 'json', nullable: true, options: ['jsonb' => true])]
     protected mixed $payload = null;

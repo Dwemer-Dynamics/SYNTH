@@ -11,7 +11,8 @@ use Synth\Drivers\Tts\SpeechStorage;
  * its message is admitted too (admit()); when the job reaches a final state the worker settles it (settle()): a finished job
  * completes the message with the `synth.tts_status.v1` document the legacy poll would have shown, a failed one completes it
  * with the failed status, and a job cancelled with its turn cancels the request's messages. Settling is idempotent, so the
- * worker, the dispatcher and a retry may all call it.
+ * worker, the dispatcher and a retry may all call it. A session that also negotiated `message.outbox` gets the result until it
+ * acknowledges it, so a lost answer is fetched again.
  */
 final class SpeechMessages
 {
@@ -26,7 +27,8 @@ final class SpeechMessages
             strval($event['session_id']),
             strval($event['request_id']),
             intval($event['generation']),
-            $utteranceId
+            $utteranceId,
+            ackRequired: ResponseOutbox::negotiated($event)
         );
     }
 

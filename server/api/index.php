@@ -77,6 +77,7 @@ $synthApiBodyLimits = [
     'library/npcbio/import' => 8388608 + 65536,       // a library page's CSV import: one 8 MiB file plus multipart framing
     'library/items/import' => 8388608 + 65536,
     'library/worldknowledge/import' => 8388608 + 65536,
+    'messages/ack' => 16384,                 // a synth.message.ack.v1 document: at most 64 request and 64 message ids
 ];
 // An extension route takes a small JSON object (api/v1/ext.php); a DELETE without a body is fine.
 if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && str_starts_with($route, 'ext/')) {
