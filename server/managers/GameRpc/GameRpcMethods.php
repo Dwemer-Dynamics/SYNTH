@@ -1,0 +1,108 @@
+<?php
+
+// The closed list of calls the server may make to the running game, and the bounds of their parameters. The same list is the
+// `method` enum of protocol/v2/schemas/rpc-frame.schema.json. A method here is only a request the game may answer: the client
+// answers `method_unavailable` for one whose game feature it does not have, so nothing in this list is guaranteed to succeed.
+
+declare(strict_types=1);
+
+namespace Synth\Managers\GameRpc;
+
+/** Allowlist and parameter validation for game calls. */
+final class GameRpcMethods
+{
+    public const PING = 'ping';
+    public const SESSION_INFO = 'session.info';
+    public const INVENTORY_PLAYER = 'inventory.player';
+    public const NEARBY_ITEMS = 'world.nearby_items';
+    public const GAME_STATE = 'game.state';
+    public const QUESTS_ACTIVE = 'quests.active';
+    public const ACTOR_INVENTORY = 'actor.inventory';
+    public const ACTOR_PERCEPTION = 'actor.perception';
+    public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
+        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION];
+    /** The `error` codes a game may answer with; no free text crosses the wire. */
+    public const ERRORS = ['method_unavailable', 'invalid_params', 'busy', 'failed'];
+    public const MIN_TIMEOUT_MS = 100;
+    public const MAX_TIMEOUT_MS = 10000;
+
+    /** Whether the method is on the allowlist. */
+    public static function isAllowed(string $method): bool
+    {
+        return in_array($method, self::METHODS, true);
+    }
+
+    /**
+     * The parameters a method accepts, or null when they are not acceptable. Unknown keys are refused, not dropped.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    public static function cleanParams(string $method, array $params): ?array
+    {
+        if ($method === self::QUESTS_ACTIVE) {
+            return self::cleanScoped($params, [], ['playthrough_id', 'request_id']);
+        }
+        if ($method === self::ACTOR_INVENTORY || $method === self::ACTOR_PERCEPTION) {
+            $clean = self::cleanScoped($params, ['form_id', 'origin_plugin', 'playthrough_id'], ['request_id']);
+            if ($clean === null || preg_match('/^0x[0-9A-F]{8}$/D', $clean['form_id']) !== 1
+                || strlen($clean['origin_plugin']) > 255 || preg_match('#^[^/\\\\]+\.(esm|esp|esl)$#D', $clean['origin_plugin']) !== 1) {
+                return null;
+            }
+
+            return $clean;
+        }
+        if ($method === self::NEARBY_ITEMS) {
+            $clean = [];
+            foreach ($params as $key => $value) {
+                if ($key === 'radius' && is_int($value) && $value >= 1 && $value <= 5000) {
+                    $clean['radius'] = $value;
+                } elseif ($key === 'limit' && is_int($value) && $value >= 1 && $value <= 50) {
+                    $clean['limit'] = $value;
+                } else {
+                    return null;
+                }
+            }
+
+            return $clean;
+        }
+
+        return self::isAllowed($method) && $params === [] ? [] : null;
+    }
+
+    /**
+     * String parameters of a scoped read: every required key present, optional keys allowed, nothing else. Each value is a
+     * string of 1 to 128 bytes; the format of form ids and plugins is checked by the caller.
+     *
+     * @param array<string, mixed> $params
+     * @param list<string> $required
+     * @param list<string> $optional
+     * @return array<string, string>|null
+     */
+    private static function cleanScoped(array $params, array $required, array $optional): ?array
+    {
+        $clean = [];
+        foreach ($params as $key => $value) {
+            if (!in_array($key, $required, true) && !in_array($key, $optional, true)) {
+                return null;
+            }
+            if (!is_string($value) || $value === '' || strlen($value) > ($key === 'origin_plugin' ? 255 : 128)) {
+                return null;
+            }
+            $clean[$key] = $value;
+        }
+        foreach ($required as $key) {
+            if (!isset($clean[$key])) {
+                return null;
+            }
+        }
+
+        return $clean;
+    }
+
+    /** A timeout inside the bounds the protocol allows. */
+    public static function clampTimeout(int $milliseconds): int
+    {
+        return max(self::MIN_TIMEOUT_MS, min(self::MAX_TIMEOUT_MS, $milliseconds));
+    }
+}

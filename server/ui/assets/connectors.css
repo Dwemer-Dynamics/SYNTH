@@ -1,0 +1,40 @@
+/*
+  Connector workbench (templates/connectors.twig): the list beside the editor on desktop, stacked with the editor
+  second at 900px and below. Buttons, inputs, pills and cards are ui/assets/app.css.
+*/
+.connectors-page :where(input, select) { box-sizing: border-box; }
+.cw-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--synth-space-6); align-items: start; }
+.cw-side { position: sticky; top: var(--synth-space-5); display: flex; flex-direction: column; gap: var(--synth-space-3); min-width: 0; }
+.cw-side-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--synth-space-3); }
+.cw-side :where(label) { margin: 0; }
+.cw-side .synth-status { margin: 0; min-height: 0; }
+.cw-side .synth-status:empty { display: none; }
+.cw-filter { max-width: none; }
+.cw-list { display: flex; flex-direction: column; gap: var(--synth-space-2); max-height: calc(100vh - 260px); margin: 0; padding: 0; overflow-x: hidden; overflow-y: auto; list-style: none; }
+.cw-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name pill" "meta pill"; gap: 2px var(--synth-space-3);
+    width: 100%; padding: var(--synth-space-3) var(--synth-space-4); text-align: left; background: var(--synth-surface-1); border-color: var(--synth-border); font-weight: 600; }
+.cw-item.is-current { border-color: var(--synth-accent); box-shadow: inset 3px 0 0 var(--synth-accent); }
+.cw-item-name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw-item-meta { grid-area: meta; overflow: hidden; color: var(--synth-text-muted); font-size: .78rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.cw-item .synth-pill { grid-area: pill; align-self: center; }
+.cw-editor { min-width: 0; }
+.cw-editor-head { display: flex; align-items: baseline; gap: var(--synth-space-4); }
+.cw-editor-head h2 { margin: 0; color: var(--synth-accent); font-size: 1.15rem; overflow-wrap: anywhere; }
+.cw-ready { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2); margin: var(--synth-space-4) 0; }
+.cw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 var(--synth-space-6); }
+.cw-grid :where(label) { margin: var(--synth-space-3) 0; }
+.cw-editor :where(input, select) { max-width: none; }
+.cw-check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2); }
+.cw-check input { order: -1; margin-left: 0; }
+.cw-help { display: block; margin-top: var(--synth-space-1); color: var(--synth-text-muted); font-size: .78rem; font-weight: 400; overflow-wrap: anywhere; }
+.cw-check .cw-help { flex-basis: 100%; }
+.cw-provider { margin: var(--synth-space-4) 0; padding: 0 var(--synth-space-5) var(--synth-space-3); }
+.cw-advanced { margin: var(--synth-space-4) 0; }
+.cw-advanced summary { cursor: pointer; color: var(--synth-accent); font-weight: 700; }
+.cw-actions { margin-bottom: 0; }
+
+@media (max-width: 900px) {
+    .cw-layout { grid-template-columns: minmax(0, 1fr); }
+    .cw-side { position: static; }
+    .cw-list { max-height: 40vh; }
+}

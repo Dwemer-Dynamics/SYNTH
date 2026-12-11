@@ -1,0 +1,10 @@
+* text=auto
+
+# The release audit pins the project license bytes.
+/LICENSE text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+# Wire golden copies are compared byte for byte with what the encoders emit.
+/tests/wire_golden/golden/** -text
+/tests/wire_golden/decoded/** -text

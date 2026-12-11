@@ -1,0 +1,8 @@
+{#
+  The Event Log's two views (P37), shown above both pages: Events (every recorded line, for inspection) and Adventure (the
+  playthrough day by day), as chevo's Event Log subtabs. `view` is the page's own: 'events' or 'adventure'.
+#}
+<nav class="roleplay-views" aria-label="Event Log views">
+    <a href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"{% if view == 'events' %} aria-current="page"{% endif %}><b>Events</b><small>Every recorded event, for inspection</small></a>
+    <a href="{{ ui_base_path }}/?section=roleplay&amp;tab=adventure"{% if view == 'adventure' %} aria-current="page"{% endif %}><b>Adventure</b><small>Your playthrough day by day</small></a>
+</nav>

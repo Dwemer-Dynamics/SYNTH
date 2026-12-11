@@ -1,0 +1,99 @@
+# ReadingManager
+
+Owns what the player reads in Fallout 4 (protocol v2 `context.reading_events`): the bounded title and text of
+a terminal entry, magazine, holotape title or mod book (paper notes are private and arrive only through an explicit share; see SynthServer #41),
+the stored readables, and companion reading aloud. Client side: the SYNTH repository's
+`docs/design/READING-EVENTS.md`. Schema: `protocol/v2/schemas/reading-event.schema.json`.
+
+## Public methods
+
+- `ReadingEvent::validate()` checks a `payload.reading_event` against the closed contract.
+- `ReadingEvent::isOffered()` and `isAllowedOn()` say whether an init or an event may use it (v2, flat,
+  capability listed).
+- `ReadingEvent::describe()` writes the prompt sentence, quoting the text as game content.
+- `ReadingHistory::persist()` stores the text once in `core_readable` and writes one `reading_event` row in the
+  existing observation timeline, naming the `readable_id`.
+- `CompanionReading::reply()` turns a player line into the passage the addressed NPC reads aloud, or null.
+
+## What it refuses
+
+VR, v1 or un-negotiated readings; unknown keys or kinds; titles over 128 or text over 4000 characters;
+control characters other than newline in text; invalid UTF-8; a truncation flag without text; the same
+event ID with different content (conflict).
+
+## Who can recall it
+
+The row's people token is the capture's target alone, so only the addressed NPC can recall the reading.
+No other NPC in the audience, and no player-side reader, sees it.
+
+Terminal entries are captured automatically for that target. This is a deliberate difference from paper notes,
+which stay private until the player explicitly shares one: a terminal is world text anyone at the screen can
+read, a note is a personal item.
+
+## Kinds
+
+| Kind | Stored in `core_readable` | Read aloud |
+| --- | --- | --- |
+| `terminal` | yes | yes |
+| `note` | only through an explicit note share (readable-notes design) | yes, by the share's recipient |
+| `magazine` | yes | no: next to no text, so the NPC comments instead |
+| `holotape` | no: title-only history mention, it already speaks | no |
+| `book` | yes (mod content; vanilla Fallout 4 has almost none) | yes |
+
+## Storage
+
+- `core_readable` (migration `Version20261209190000`, `Readable`, `ReadableDao`) keeps each text once, shared by every
+  playthrough. `source` is `game` and `source_key` is `<plugin>:<local id>` (lower case, the plugin-local
+  form id of six hex digits), plus `#<title>` for a terminal entry, because one terminal holds several
+  entries. A load order change finds the same row. A changed text (a mod update) replaces the stored one.
+  `metadata.text_truncated` records a capture cut at 4000 characters. A title-only reading, a holotape and a
+  form created at runtime (`0xFF`) are not stored: they stay history rows only.
+- Open: the terminal key `#<title>` can collide when one terminal has two entries with the same title, and a
+  title resolved at runtime can differ between loads. A key from the menu-item index would be steadier, but needs
+  a Creation Kit check that the index is stable.
+- Each read stays a `reading_event` history row; its party document carries `readable_id`. Loading an earlier
+  save removes later reads like any event; readables stay.
+- `ReadingHistory` also holds the lookup of an earlier row with the same event ID.
+
+## Companion reading aloud
+
+The NPC the player addresses reads a stored text aloud, one passage per turn, as that NPC's ordinary
+speech: history, subtitles and voice go through `returnLines()` with no model call. Hook:
+`main_synth_pipeline.php`, after combat identification. Only v2 typed or spoken lines in Standard,
+Whisper, Close or Shout, with a Normal audience, outside Auto Chat.
+
+- **Which texts.** Only terminal entries, notes and mod books that NPC saw the player read: the
+  `reading_event` rows whose people token is that NPC (`Readable::readBy()`, `READ_ALOUD_KINDS`, newest 32).
+  No inventory check is made.
+- **Start.** A line with "read" that asks for it ("read me ...", "can you read ...", "... aloud",
+  "... to me"). The longest stored title in the line wins (a leading "the" is ignored). With no title,
+  "read it to me", "read the terminal" and the like read the newest text, of the named kind when one
+  is named (book, note or letter, terminal, entry or log). Naming a magazine reads nothing, so the model
+  comments on it; holotapes are not parsed. A title the NPC never saw reads
+  nothing, and the model answers. The first passage opens with the title.
+- **Continue.** "keep reading", "go on", "continue", "read on", "next", "more" and the like read the
+  next passage of the current reading.
+- **Stop.** "stop reading" or "that's enough" ends the reading; the model then answers the line.
+- **Pause.** Any other line leaves the reading where it is and the model answers as usual.
+- **Passages.** The text is split into paragraphs, then sentences, then words for a sentence over 240
+  characters; the same text always gives the same lines. A passage holds whole lines up to 600
+  characters (at least one) and 8 lines. Asterisks and angle brackets are dropped, so copied game text
+  cannot become narration or markup.
+- **Progress.** `core_companion_reading` keeps one reading per playthrough: the reader, the readable, a
+  SHA-256 of its text and the next line. A passage counts as read once its lines were emitted; a turn
+  cancelled before that reads the same passage again. A reading belongs to the load (session and
+  generation) that started it, so a load ends it. A text changed since the start is read again from the
+  beginning. The last passage ends the reading.
+- The answer ends with status `companion_reading_passage` (status codes are open; no protocol change).
+
+Not done (chevo has them): model comments between passages, automatic continuation on speech receipts,
+an inventory check through the game and `/talk` native turns. Capture of anything read from the Pip-Boy is a
+client gap (see the SYNTH repository's `docs/design/READING-EVENTS.md`).
+
+## Notes
+
+Paper notes are private until the player shares one (`ReadableNotes`, [docs/READABLE-NOTES.md](../../docs/READABLE-NOTES.md)).
+A share keeps its exact revision as a `core_readable` row of kind `note`; `Readable::readBy()` unites those shared
+notes with the NPC's reading rows, so only the recipient can have a note read aloud.
+
+Legacy hooks (thin, no logic): `managers/ListenerManager/Native/synth_ingress.php`, `managers/MessageHandler/Native/synth_protocol_state.php`, `managers/MessageHandler/Native/response.php`.

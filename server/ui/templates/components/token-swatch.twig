@@ -1,0 +1,11 @@
+{#
+  One theme token: its name, its value and, for a colour, a swatch drawn with the token itself.
+  token: {name, value, swatch}; swatch is a CSS colour expression (var(--synth-bg)) or null.
+#}
+{% macro token_swatch(token) %}
+<li class="token">
+    {% if token.swatch %}<span class="token-swatch" style="background: {{ token.swatch }}"></span>{% else %}<span class="token-swatch token-swatch-none"></span>{% endif %}
+    <code class="token-name">{{ token.name }}</code>
+    <code class="token-value">{{ token.value }}</code>
+</li>
+{% endmacro %}

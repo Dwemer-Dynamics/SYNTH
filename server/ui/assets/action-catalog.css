@@ -1,0 +1,66 @@
+/*
+  Action Catalog (templates/action-catalog.twig). Every rule is scoped to .action-catalog-page. Shared cards, tables,
+  pills and dialogs are ui/assets/app.css.
+*/
+
+/* Buttons and rows set their own display, which would otherwise override the hidden attribute. */
+.action-catalog-page [hidden] { display: none !important; }
+.action-catalog-page .synth-table-scroll { position: relative; }
+/* An empty status line takes no room. */
+.action-catalog-page .synth-status:empty { display: none; }
+
+/* Summary: one compact row of counts with the one-line rule beside it. */
+.action-catalog-page .ac-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-3) var(--synth-space-6); margin: 0 0 var(--synth-space-5); }
+.action-catalog-page .ac-stat { display: flex; flex-direction: column; min-width: 84px; }
+.action-catalog-page .ac-stat .synth-stat-value { font-size: 1.35rem; line-height: 1.2; }
+.action-catalog-page .ac-about { flex: 1 1 320px; margin: 0; font-size: .85rem; }
+
+/* Sections */
+.action-catalog-page .ac-npc, .action-catalog-page .ac-custom { margin: 0 0 var(--synth-space-5); }
+.action-catalog-page .ac-section-title { margin: 0 0 var(--synth-space-2); font-size: 1.05rem; color: var(--synth-accent); }
+.action-catalog-page .ac-subtitle { margin: var(--synth-space-5) 0 var(--synth-space-3); font-size: .95rem; }
+.action-catalog-page .ac-intro { margin: 0 0 var(--synth-space-4); font-size: .85rem; }
+
+/* Forms: compact inline labels that wrap; the actions sit on the row's baseline. */
+.action-catalog-page :is(.ac-filters, .ac-npc-form) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--synth-space-3) var(--synth-space-5); margin: 0 0 var(--synth-space-4); }
+.action-catalog-page :is(.ac-filters, .ac-npc-form) label { margin: 0; font-size: .82rem; color: var(--synth-text-muted); }
+.action-catalog-page :is(.ac-filters, .ac-npc-form) :where(input, select) { box-sizing: border-box; min-width: 150px; margin-top: var(--synth-space-1); }
+.action-catalog-page .ac-grow { flex: 1 1 240px; }
+.action-catalog-page .ac-grow input { width: 100%; max-width: none; }
+.action-catalog-page .ac-actions { display: flex; gap: var(--synth-space-3); }
+.action-catalog-page .ac-shown { margin: 0 0 var(--synth-space-3); font-size: .85rem; }
+
+/* Tables */
+.action-catalog-page .ac-table { font-size: .875rem; }
+.action-catalog-page .ac-table th[scope="row"] { font-weight: 400; text-align: left; }
+.action-catalog-page .ac-name { display: block; font-weight: 600; }
+.action-catalog-page .ac-code { font-family: var(--synth-font-mono); font-size: .78rem; color: var(--synth-text-muted); }
+.action-catalog-page .ac-nowrap { white-space: nowrap; }
+.action-catalog-page .ac-custom-text { max-width: 60ch; font-size: .8rem; }
+.action-catalog-page .ac-chips { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); }
+.action-catalog-page .ac-chip { padding: 1px var(--synth-space-3); background: var(--synth-surface-2); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-pill); font-size: .8rem; }
+
+/* Details dialog */
+.action-catalog-page .ac-dialog { width: min(860px, calc(100vw - 2rem)); }
+.action-catalog-page .ac-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--synth-space-4); margin-bottom: var(--synth-space-4); }
+.action-catalog-page .ac-dialog-title { margin: 0; font-size: 1.1rem; color: var(--synth-accent); overflow-wrap: anywhere; }
+.action-catalog-page .ac-description { margin: 0 0 var(--synth-space-4); overflow-wrap: anywhere; }
+.action-catalog-page .ac-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--synth-space-2) var(--synth-space-5); margin: 0; }
+.action-catalog-page .ac-fields > div { display: contents; }
+.action-catalog-page .ac-fields dt { color: var(--synth-text-muted); font-size: .82rem; }
+.action-catalog-page .ac-fields dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.action-catalog-page .ac-fields code { overflow-wrap: anywhere; }
+.action-catalog-page .ac-params { margin: 0; padding-left: 1.1rem; }
+.action-catalog-page .ac-params li + li { margin-top: var(--synth-space-2); }
+
+@media (max-width: 760px) {
+    .action-catalog-page :is(.ac-filters, .ac-npc-form) :where(input, select) { min-width: 0; width: 100%; }
+    .action-catalog-page :is(.ac-filters, .ac-npc-form) label { flex: 1 1 100%; }
+    .action-catalog-page .ac-fields { grid-template-columns: minmax(0, 1fr); }
+    .action-catalog-page .ac-fields dt { margin-top: var(--synth-space-2); }
+}
+
+/* R13b: the details dialog's edit form. */
+.action-catalog-page .ac-edit { display: grid; gap: var(--synth-space-3); margin-top: var(--synth-space-5); }
+.action-catalog-page .ac-edit label { display: grid; gap: var(--synth-space-1); }
+.action-catalog-page .ac-edit .ac-check { display: flex; align-items: center; gap: var(--synth-space-2); }

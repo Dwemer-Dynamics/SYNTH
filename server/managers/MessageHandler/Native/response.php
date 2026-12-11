@@ -1,0 +1,1290 @@
+<?php
+
+require_once dirname(__DIR__, 3).'/lib'.'/autoload.php';
+require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_jev_actions.php';
+
+require_once(dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_command_payload.php');
+require_once(dirname(__DIR__, 3).'/managers/TtsStudio/Native/npc_tts_status.php');
+require_once __DIR__.'/synth_protocol_state.php';
+require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_combat_target.php';
+require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_attack_actions.php';
+require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_social_contract.php';
+require_once dirname(__DIR__, 3).'/managers/ListenerManager/Native/synth_location.php';
+
+// An explicit validated wire event gives request-local context; otherwise the legacy request globals do.
+function synth_protocol_response_context(?array $wire = null): array
+{
+    if ($wire !== null) {
+        return ['session_id' => strval($wire['session_id']), 'request_id' => strval($wire['request_id']),
+            'turn_id' => strval($wire['turn_id']), 'generation' => intval($wire['generation']),
+            'runtime_variant' => strval($wire['runtime_variant']), 'protocol_version' => intval($wire['protocol_version']),
+            'context_sequence' => intval($wire['context_sequence'] ?? 0)];
+    }
+    $event = is_array(\Synth\Bootstrap::requestEvent() ?? null) ? \Synth\Bootstrap::requestEvent() : [];
+    return [
+        'session_id' => strval($event['json']['session_id'] ?? $event['session_id'] ?? ''),
+        'request_id' => strval($event['request_id'] ?? \Synth\Bootstrap::config('SYNTH_REQUEST_ID') ?? ''),
+        'turn_id' => strval($event['turn_id'] ?? \Synth\Bootstrap::config('SYNTH_TURN_ID') ?? ''),
+        'generation' => intval($event['generation'] ?? \Synth\Bootstrap::config('SYNTH_GENERATION') ?? 0),
+        'runtime_variant' => strval($event['runtime_variant'] ?? \Synth\Bootstrap::config('SYNTH_RUNTIME_VARIANT') ?? 'flat'),
+        'protocol_version' => intval($event['protocol_version'] ?? 1),
+        'context_sequence' => intval($event['context_sequence'] ?? 0),
+    ];
+}
+
+function synth_protocol_encode_response_line(string $type, array $payload, string $suffix, ?array $wire = null): string
+{
+    $context = synth_protocol_response_context($wire);
+    $line = [
+        'schema' => 'synth.response.line.v' . $context['protocol_version'],
+        'protocol_version' => $context['protocol_version'],
+        'type' => $type,
+        'line_id' => ($context['request_id'] !== '' ? $context['request_id'] : 'response') . ':' . $suffix,
+        'request_id' => $context['request_id'],
+        'turn_id' => $context['turn_id'],
+        'generation' => $context['generation'],
+        'game' => 'fo4',
+        'runtime_variant' => $context['runtime_variant'],
+        'payload' => $payload,
+    ];
+    if ($context['protocol_version'] === 2) $line['context_sequence'] = $context['context_sequence'];
+    if ($type === 'dialogue') {
+        // A companion order names the exact NPC reply line it rides on.
+        \Synth\Managers\ActionsManager\CompanionOrders::noteReplyLine($line);
+    }
+    return json_encode($line, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . PHP_EOL;
+}
+
+function synth_protocol_write_response_line(string $type, array $payload, string $suffix, array $routeMetadata = []): void
+{
+    $wire = synth_protocol_encode_response_line($type, $payload, $suffix);
+    $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    $ownedRechat=synth_protocol_owns_rechat($event);
+    if ($ownedRechat && in_array($type,['dialogue','action'],true)) {
+        if (empty(\Synth\Bootstrap::claimedRequest())) throw new LogicException('rechat_emission_claim_required');
+        $line=json_decode($wire,true,flags:JSON_THROW_ON_ERROR);
+        foreach (['request_id','turn_id','generation','context_sequence','runtime_variant','protocol_version'] as $field) {
+            if (($line[$field] ?? null)!==($event[$field] ?? null)) throw new LogicException('rechat_emission_owner_mismatch');
+        }
+        if ($type==='action') {
+            require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_emission.php';
+            synth_rechat_assert_action_emission(\Synth\Bootstrap::db(),$event,$payload['action'] ?? [],true);
+        }
+    }
+    // An owned rechat dialogue line has already required the claim above.
+    $wire = synth_protocol_prepare_line(\Synth\Bootstrap::db() ?? null, $event, !empty(\Synth\Bootstrap::claimedRequest()),
+        $type, $wire, $routeMetadata);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', (\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '') . $wire);
+    echo $wire;
+    if ($type==='action' && is_array($payload['action']??null)) {
+        $issued=$payload['action'];$policy=synth_jev_action_policy();
+        $code=match($issued['name']??'') {'wait_here'=>'WaitHere','release_wait'=>'ReleaseWait',default=>null};
+        if($code!==null){
+            $trace=['action_code'=>$code,'action_id'=>$issued['action_id']??'',
+                'status'=>'dispatched','reason'=>'emitted','route'=>$policy===null?'ordinary_llm':
+                    ((\Synth\Bootstrap::config('SYNTH_JEV_WAIT_HANDOFF')??'')===synth_jev_action_owner($event)?'jev_handoff':'jev_narrowed')];
+            if($policy!==null){$trace['selected_code']=$policy['code'];$trace['confidence']=$policy['confidence']??null;}
+            if(is_numeric(\Synth\Bootstrap::config('SYNTH_TURN_START_TIME')??null))
+                $trace['elapsed_ms']=round((microtime(true)-(float)\Synth\Bootstrap::config('SYNTH_TURN_START_TIME'))*1000,2);
+            try { synth_jev_action_trace('dispatch',$event,$trace); }
+            catch(Throwable) { /* Logging cannot invalidate an already emitted command. */ }
+        }
+    }
+    synth_protocol_flush_output();
+}
+
+// Records the speaker/utterance route of a claimed owned-rechat or v2 turn-owned dialogue line before it is
+// buffered or sent. Shared by the legacy writer and request-local protocol output (which passes its explicit
+// claimed owner); returns the bytes to deliver.
+function synth_protocol_prepare_line($db, array $event, bool $claimed, string $type, string $wire, array $routeMetadata = [],
+    ?SYNTHClaimedRequest $owner = null): string
+{
+    if ($type === 'dialogue' && $claimed && (synth_protocol_owns_rechat($event) || (($event['protocol_version'] ?? 1) === 2
+        && intval($event['context_sequence'] ?? 0) > 0
+        && in_array('dialogue.turn_ownership', $event['capabilities'] ?? [], true)))) {
+        require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_routes.php';
+        $wire = synth_rechat_record_emitted_route($db, $event, $wire, $routeMetadata, $owner);
+        $line = json_decode($wire, true, flags: JSON_THROW_ON_ERROR);
+        $utterance = $line['payload']['speech']['utterance_id'] ?? $routeMetadata['utterance_id']
+            ?? $routeMetadata['metadata']['utterance_id'] ?? null;
+        synth_receipt_note_route(is_string($utterance) ? $utterance : null, !empty($line['payload']['receipt_required']));
+    }
+    return $wire;
+}
+
+// Ordinary delivery receipts, request-local. An enrolled NPC line's emission-time prechat and chat rows are never
+// written: only an accepted heard receipt inserts its history. A held row is written once the line's route shows it
+// was not enrolled (or its line never reached a route), so no row is ever inserted and later rewritten. Streaming
+// lines are routed before returnLines logs them; buffered lines are routed later, at emission. Diagnostics stay.
+function synth_receipt_history_owner(): bool
+{
+    $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
+    if (empty(\Synth\Bootstrap::claimedRequest()) || !is_array($event)) return false;
+    require_once dirname(__DIR__, 3).'/core/dbmanager/dao/UtteranceDao.php';
+    return \Synth\Core\DbManager\Dao\UtteranceDao::ordinaryOrigin($event, \Synth\Core\DbManager\Dao\UtteranceDao::DELIVERY_RECEIPTS);
+}
+
+function synth_receipt_note_route(?string $utterance, bool $enrolled): void
+{
+    if ($utterance === null || $utterance === '') return;
+    \Synth\Bootstrap::setAt('SYNTH_RECEIPT_ROUTED', $utterance, $enrolled);
+    if (!$enrolled) synth_receipt_release_history($utterance);
+    else \Synth\Bootstrap::unsetPath('SYNTH_RECEIPT_HELD_HISTORY', [$utterance]);
+}
+
+// True when the caller must not log these rows now: they belong to an enrolled line or wait for its route.
+function synth_receipt_hold_history(string $utterance, array $rows): bool
+{
+    if ($utterance === '' || !synth_receipt_history_owner()) return false;
+    if (array_key_exists($utterance, \Synth\Bootstrap::config('SYNTH_RECEIPT_ROUTED') ?? [])) return \Synth\Bootstrap::config('SYNTH_RECEIPT_ROUTED')[$utterance];
+    \Synth\Bootstrap::setAt('SYNTH_RECEIPT_HELD_HISTORY', $utterance, array_merge(
+        \Synth\Bootstrap::config('SYNTH_RECEIPT_HELD_HISTORY')[$utterance] ?? [], $rows));
+    return true;
+}
+
+// Null releases every held row whose line never reached a route (an unresolved speaker), as before receipts.
+function synth_receipt_release_history(?string $utterance = null): void
+{
+    $held = \Synth\Bootstrap::config('SYNTH_RECEIPT_HELD_HISTORY') ?? [];
+    foreach ($utterance === null ? array_keys($held) : [$utterance] as $key) {
+        $rows = $held[$key] ?? [];
+        \Synth\Bootstrap::unsetPath('SYNTH_RECEIPT_HELD_HISTORY', [$key]);
+        foreach ($rows as $row) logEvent($row);
+    }
+}
+
+function synth_protocol_flush_output(): void
+{
+    if (ob_get_level()) {
+        @ob_flush();
+    }
+    @flush();
+}
+
+// Streaming responses are uncached and unbuffered by proxies; single-shot terminal bodies are never stored.
+function synth_protocol_ndjson_headers(bool $streaming): void
+{
+    if ($streaming) {
+        @ini_set("display_errors", "0");
+        @ini_set("output_buffering", "0");
+        @ini_set("zlib.output_compression", "0");
+    }
+    if (PHP_SAPI === 'cli' || headers_sent()) return;
+    header('Content-Type: application/x-ndjson; charset=utf-8');
+    if ($streaming) {
+        header('Cache-Control: no-cache');
+        header('X-Accel-Buffering: no');
+        return;
+    }
+    header('Cache-Control: no-store');
+    header('X-Content-Type-Options: nosniff');
+}
+
+// The configured server version, else 'source', opens every response.
+function synth_protocol_start_payload(?array $event = null): array
+{
+    $payload = ['server_version' => strval(\Synth\Bootstrap::config('SYNTH_SERVER_VERSION') ?? 'source')];
+    // Every response to a request that carried a conversation_id echoes it unchanged, on both dialogue lanes.
+    $conversation = \Synth\Managers\Conversation\ConversationManager::idOf($event ?? (\Synth\Bootstrap::requestEvent()['json'] ?? null));
+    if ($conversation !== null) $payload['conversation_id'] = $conversation;
+    return $payload;
+}
+
+function synth_protocol_ensure_response_started(): void
+{
+    if (!empty(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_STARTED'))) {
+        return;
+    }
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_STARTED', true);
+    synth_protocol_write_response_line('response_start', synth_protocol_start_payload(), 'start');
+}
+
+function synth_protocol_next_line_suffix(string $kind): string
+{
+    $next = intval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_SEQUENCE') ?? 0) + 1;
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_SEQUENCE', $next);
+    return $kind . ':' . $next;
+}
+
+// An explicit event and connection replace the request globals (durable speech admission passes both).
+function synth_protocol_response_speaker(string $speaker, ?string $speechRole = null, ?array $event = null, $explicitDb = null): ?array
+{
+    $event=$event ?? \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    if (function_exists('synth_protocol_owns_rechat') && synth_protocol_owns_rechat($event)) {
+        $db=$explicitDb ?? \Synth\Bootstrap::db() ?? null;
+        $identity=$db ? synth_protocol_resolve_speaker_identity($db,$speaker) : null;
+        $requestedRole=$speechRole ?? \Synth\Bootstrap::config('SYNTH_SPEECH_ROLE') ?? null;
+        // A temporary lane cannot impersonate the selected rechat responder, even with the same label.
+        if ($identity!==null && $requestedRole!==null
+            && $requestedRole!==(isset($identity['kind']) ? 'narrator' : 'npc')) return null;
+        return $identity;
+    }
+    $speechRole = $speechRole ?? synth_protocol_current_speech_role($speaker);
+    if (!in_array($speechRole,['npc','player','narrator'],true)) return null;
+    if (($event['protocol_version'] ?? 1)===2) {
+        $db=$explicitDb ?? \Synth\Bootstrap::db() ?? null;
+        $context=$db ? synth_protocol_current_context($db,$event) : null;
+        if (!$context) return null;
+        if ($speechRole==='player') return $context['player'];
+        if ($speechRole==='npc') {
+            $actor=synth_protocol_response_actor_identity($db,$event,$context);
+            return $actor!==null && strcasecmp(trim($actor['display_name'] ?? ''),trim($speaker))===0 ? $actor : null;
+        }
+    }
+    if ($speechRole==='narrator') {
+        return [
+            'kind' => 'narrator',
+            'id' => 'narrator',
+            'display_name' => function_exists('synthGetNarratorRoleplayName')
+                ? synthGetNarratorRoleplayName()
+                : strval(\Synth\Bootstrap::config('NARRATOR_ROLEPLAY_NAME') ?? 'The Narrator'),
+        ];
+    }
+    $db = \Synth\Bootstrap::db() ?? null;
+    return $db && function_exists('synth_protocol_resolve_speaker_identity')
+        ? synth_protocol_resolve_speaker_identity($db, $speaker)
+        : null;
+}
+
+function synth_protocol_action_from_legacy_line(array $line): ?array
+{
+    $db = \Synth\Bootstrap::db() ?? null;
+    if (!$db || !function_exists('synth_protocol_record_action_intent')) {
+        return null;
+    }
+    $serverCode = trim(strval($line['command_name'] ?? $line['text'] ?? ''));
+    if ($serverCode === '') {
+        return null;
+    }
+    if (function_exists('getFunctionCodeName')) {
+        $resolved = getFunctionCodeName($serverCode);
+        if (is_string($resolved) && $resolved !== '') {
+            $serverCode = $resolved;
+        }
+    }
+    if (!synth_jev_action_code_allowed($serverCode)) return null;
+    $capability = function_exists('synthActionCapabilityForCode')
+        ? synthActionCapabilityForCode($serverCode)
+        : 'action.' . strtolower(preg_replace('/(?<!^)[A-Z]/', '_$0', $serverCode));
+    $capabilities = is_array(\Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES') ?? null)
+        ? \Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES')
+        : [];
+    if (!in_array($capability, $capabilities, true)) {
+        return null;
+    }
+    $event=\Synth\Bootstrap::requestEvent()['json'] ?? [];
+    if ($serverCode==='ReleaseWait' || ($serverCode==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
+        require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_wait_actions.php';
+        if (!synth_wait_action_supported($event,$serverCode) || !synth_wait_action_legacy_empty($line)) return null;
+    }
+    $order = in_array($serverCode,['FollowPlayer','StopFollowing','TakeASeat'],true);
+    if ($order) {
+        if (!\Synth\Managers\ActionsManager\CompanionOrders::supported($event,$serverCode) || !synth_wait_action_legacy_empty($line)) return null;
+    }
+    if ($capability==='action.attack' && ($event['protocol_version'] ?? 1)===2 && !synth_attack_supported($event)) return null;
+    if ($capability==='action.read_quests' && !synth_protocol_player_journal_action_allowed()) return null;
+    if (($event['protocol_version'] ?? 1)===2 && ($event['type'] ?? '')==='trigger'
+        && ($event['payload']['kind'] ?? '')==='rechat' && !synth_rechat_action_code_allowed($serverCode)) return null;
+    if ($capability==='action.consume' && ($event['protocol_version'] ?? 1)===2
+        && !synth_protocol_supports_consumption($event)) return null;
+    if ($capability==='action.give_item_to' && !synth_protocol_supports_transfer($event)) return null;
+    if ($capability==='action.give_caps_to' && ($event['protocol_version'] ?? 1)===2
+        && (!synth_protocol_supports_caps_transfer($event) || synth_protocol_owns_rechat($event))) return null;
+    if ($capability==='action.take_caps_from_player' && ($event['protocol_version'] ?? 1)===2
+        && (!synth_protocol_supports_player_caps($event) || synth_protocol_owns_rechat($event))) return null;
+    if ($capability==='action.take_item_from_player' && !synth_player_item_request_allowed($event,$db)) return null;
+    if ($capability==='action.barter') {
+        if (!\Synth\Managers\ActionsManager\TradeOffer::requestAllowed($event)) return null;
+    }
+    if ($capability==='action.open_inventory' && ($event['protocol_version'] ?? 1)===2 && !synth_gift_menu_request_allowed($event,$db)) return null;
+    $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
+    // A player-confirmed action (managers/ActionsManager: the narrator's cheat actions) is carried out by the game for
+    // the player once the player says Yes, so its actor is the captured player; nobody else may send one.
+    $declared = \Synth\Managers\ActionsManager\ActionRegistry::find($serverCode);
+    $playerConfirm = $declared !== null && $declared->needsPlayerConfirm();
+    if ($playerConfirm) {
+        $captured = is_array($actor) && ($actor['kind'] ?? '') === 'narrator' ? synth_protocol_current_context($db,$event) : null;
+        $actor = is_array($captured['player'] ?? null) ? $captured['player'] : null;
+    }
+    if (!$actor || isset($actor['kind'])) {
+        return null;
+    }
+    $targetName = trim(strval($line['target'] ?? $line['metadata']['target'] ?? ''));
+    if ($serverCode === 'DirectorCommand') {
+        // The director takes free text; its legacy target slot carries the instruction, never an actor.
+        $instruction = trim(strval($line['instruction'] ?? $line['metadata']['instruction'] ?? ''));
+        if ($instruction === '') $line['instruction'] = $targetName;
+        $targetName = '';
+    }
+    $nativeTarget = ($event['protocol_version'] ?? 1)===2;
+    $consumeItem = null;
+    if ($nativeTarget && $capability === 'action.consume') {
+        // Consume's legacy target is the item, never another actor. Reject conflicting model selectors.
+        $consumeItem = trim(strval($line['item'] ?? $line['metadata']['item'] ?? ''));
+        if ($consumeItem !== '' && $targetName !== '' && $consumeItem !== $targetName) return null;
+        if ($consumeItem === '') $consumeItem = $targetName;
+        if ($consumeItem === '' || strlen($consumeItem) > 255) return null;
+        $targetName = '';
+    }
+    $target = $targetName === '' || $nativeTarget
+        ? null : synth_protocol_resolve_speaker_identity($db, $targetName);
+    // CheckInventory's legacy target slot is an item filter, not an actor to resolve.
+    if ($targetName!=='' && $nativeTarget && $capability==='action.attack') {
+        $captured=synth_protocol_current_context($db,$event);
+        $target=$captured ? synth_attack_target_named($captured,$actor,$targetName) : null;
+        if ($target===null) return null;
+    } elseif ($targetName!=='' && $nativeTarget && $capability!=='action.check_inventory') {
+        // An action target is not another response speaker; resolve only an unambiguous captured actor.
+        require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_routes.php';
+        $captured=synth_protocol_current_context($db,$event);
+        $matches=[];
+        foreach (array_merge([$captured['player'] ?? null,$captured['target'] ?? null],$captured['payload']['audience'] ?? []) as $candidate) {
+            if (is_array($candidate) && strcasecmp(trim($candidate['display_name'] ?? ''),$targetName)===0) {
+                $matches[synth_rechat_actor_key($candidate)]=$candidate;
+            }
+        }
+        if (in_array(strtolower($targetName),['player','sole survivor','the sole survivor'],true) && is_array($captured['player'] ?? null)) {
+            $matches[synth_rechat_actor_key($captured['player'])]=$captured['player'];
+        }
+        $target=count($matches)===1 ? reset($matches) : null;
+        if ($target===null) return null;
+    }
+    if ($capability === 'action.inspect_actor' && $target === null) {
+        return null;
+    }
+    $arguments = [];
+    foreach (['item', 'location', 'message', 'instruction', 'speed'] as $key) {
+        $value = trim(strval($line[$key] ?? $line['metadata'][$key] ?? ''));
+        if ($value !== '') {
+            $arguments[$key] = substr($value, 0, in_array($key, ['message', 'instruction'], true) ? 1024 : 255);
+        }
+    }
+    $amount = $line['amount'] ?? $line['metadata']['amount'] ?? null;
+    if ($consumeItem !== null && $amount !== null && trim(strval($amount)) !== '') return null;
+    if (is_numeric($amount) && intval($amount) > 0) {
+        $arguments['amount'] = min(1000000, intval($amount));
+    }
+    if ($targetName !== '') {
+        $arguments['target_name'] = substr($targetName, 0, 255);
+    }
+    if ($consumeItem !== null) {
+        // This native contract consumes exactly one item; do not silently discard amount or unrelated arguments.
+        if (array_diff(array_keys($arguments), ['item']) !== []) return null;
+        $arguments = ['item' => $consumeItem];
+    }
+    if ($nativeTarget && $capability==='action.open_inventory') {
+        require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_wait_actions.php';
+        if (!synth_wait_action_legacy_empty($line)) return null;
+        $captured=synth_protocol_current_context($db,$event);
+        if (!$captured) return null;
+        $target=$captured['player'];$arguments=[];
+        try {synth_gift_menu_validate($event,['name'=>'open_inventory','capability'=>$capability,'actor'=>$actor,'target'=>$target,'arguments'=>[]],$captured);}
+        catch(DomainException $error){return null;}
+    }
+    if ($capability === 'action.give_item_to' || ($nativeTarget && in_array($capability,['action.give_caps_to','action.take_caps_from_player','action.take_item_from_player'],true))) {
+        // Preserve the canonical target separately; never round, truncate or discard conflicting transfer arguments.
+        $item = $line['item'] ?? $line['metadata']['item'] ?? null;
+        $taking = in_array($capability,['action.take_caps_from_player','action.take_item_from_player'],true);
+        $caps = $capability === 'action.take_caps_from_player' || $capability === 'action.give_caps_to';
+        $metadata = is_array($line['metadata'] ?? null) ? $line['metadata'] : [];
+        foreach (['item','amount','target'] as $key)
+            if (array_key_exists($key,$line) && array_key_exists($key,$metadata) && $line[$key]!==$metadata[$key]) return null;
+        $hasAmount = array_key_exists('amount', $line) || array_key_exists('amount', $metadata);
+        if (!$target || ($caps ? (!$hasAmount || array_key_exists('item',$line) || array_key_exists('item',$metadata))
+            : (!is_string($item) || trim($item)==='' || strlen(trim($item))>255))
+            || array_diff(array_keys($arguments), $caps ? ['amount','target_name'] : ['item','amount','target_name']) !== []) return null;
+        // The legacy command buffer represents an omitted third argument as an empty string.
+        $quantity = !$caps && (!$hasAmount || $amount === '') ? 1 : $amount;
+        // Legacy command fields are text; accept only a canonical positive decimal integer before producing JSON integer data.
+        if (is_string($quantity) && preg_match('/^[1-9][0-9]{0,6}$/D', $quantity) === 1) $quantity = intval($quantity);
+        if (!is_int($quantity) || $quantity<1 || $quantity>1000000) return null;
+        if (isset($metadata['command_args'])) {
+            $ordered=$metadata['command_args'];
+            if (!is_array($ordered) || !array_is_list($ordered) || count($ordered)<2 || count($ordered)>($caps?2:3)
+                || ($ordered[0] ?? '')!==$targetName || ($ordered[1] ?? '')!==($caps?$amount:trim($item))
+                || (!$caps && array_key_exists(2,$ordered) && $ordered[2]!==(!$hasAmount ? '' : $amount))) return null;
+        }
+        $arguments = $caps ? ['amount'=>$quantity] : ['item'=>trim($item),'amount'=>$quantity];
+        if (!synth_protocol_valid_transfer_intent(['name'=>substr($capability,7),'capability'=>$capability,
+            'actor'=>$actor,'target'=>$target,'arguments'=>$arguments])) return null;
+        if ($capability==='action.take_item_from_player') {
+            try { synth_player_item_validate($db,$event,['actor'=>$actor,'target'=>$target,'arguments'=>$arguments],$captured ?? []); }
+            catch (DomainException $e) { return null; }
+        }
+        if ($caps && !synth_protocol_caps_inventory_allows($captured ?? [],$taking?$target:$actor,$quantity)) return null;
+    }
+    if ($nativeTarget && $capability==='action.attack') {
+        if (!$target || array_diff(array_keys($arguments),['target_name'])!==[]) return null;
+        $arguments=[];
+    }
+    if ($capability==='action.barter') {
+        // The sale is an offer only: the captured player is its buyer and the client asks before anything moves.
+        $captured=$captured ?? synth_protocol_current_context($db,$event);
+        if (!is_array($captured) || !is_array($captured['player'] ?? null)) return null;
+        $target=$captured['player'];
+        $arguments=\Synth\Managers\ActionsManager\TradeOffer::arguments($captured,$actor,$target,$line);
+        if ($arguments===null) return null;
+    }
+    $context = synth_protocol_response_context();
+    $ordinal = intval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_SEQUENCE') ?? 0) + 1;
+    $seed = $context['session_id'] . '|' . $context['generation'] . '|' . $context['request_id']
+        . '|' . $context['turn_id'] . '|' . $serverCode . '|' . $ordinal;
+    $action = [
+        'schema' => 'synth.action.v1',
+        'action_id' => 'action:' . substr(hash('sha256', $seed), 0, 32),
+        'idempotency_key' => 'idem:' . substr(hash('sha256', $seed . '|v1'), 0, 32),
+        'name' => substr($capability, 7),
+        'capability' => $capability,
+        'actor' => $actor,
+        'arguments' => (object)$arguments,
+        'deadline_ms' => $nativeTarget && $capability==='action.open_inventory' ? 120000 : ($nativeTarget && $capability==='action.attack' ? 5000 : ($capability==='action.barter' ? \Synth\Managers\ActionsManager\TradeOffer::DEADLINE_MS : 30000)),
+        'server_code' => $serverCode,
+    ];
+    if ($target !== null) {
+        $action['target'] = $target;
+    }
+    if ($serverCode==='ReleaseWait' || ($serverCode==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
+        try { synth_wait_action_validate($db,$event,$action); }
+        catch (DomainException) { return null; }
+    }
+    if ($capability==='action.barter') {
+        // Bound to the NPC's own first reply line in this response, and at most one offer per response.
+        $replyLine = \Synth\Managers\ActionsManager\TradeOffer::claimReplyLine($context['request_id'],$actor);
+        if ($replyLine === null) return null;
+        $action['reply_line_id'] = $replyLine;
+    }
+    if ($order) {
+        // Bound to the NPC's own first reply line in this response; the game applies it, never the server.
+        $replyLine = \Synth\Managers\ActionsManager\CompanionOrders::claimReplyLine($context['request_id'],$actor);
+        if ($replyLine === null) return null;
+        $action['reply_line_id'] = $replyLine;
+        try { \Synth\Managers\ActionsManager\CompanionOrders::validate($db,$event,$action); }
+        catch (DomainException) { return null; }
+    }
+    if ($nativeTarget && $capability==='action.attack') {
+        try { synth_attack_validate($db,$event,$action); } catch (DomainException) { return null; }
+    }
+    if ($declared !== null) {
+        // Eligibility: a game-time cooldown, or a confirmation the game cannot ask for, sends nothing.
+        $admission = \Synth\Managers\ActionsManager\ActionResolver::admit($serverCode,
+            $playerConfirm ? (function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator')
+                : strval($actor['display_name'] ?? ''),
+            $playerConfirm ? null : (isset($actor['form_id']) ? strval($actor['form_id']) : null), $db);
+        if (!$admission['admitted']) return null;
+    }
+    if ($playerConfirm) {
+        foreach (['item_baseid' => 'item_form_id', 'location_refid' => 'location_form_id'] as $legacyKey => $wireKey) {
+            $formId = trim(strval($line[$legacyKey] ?? $line['metadata'][$legacyKey] ?? ''));
+            if (preg_match('/^0x[0-9A-Fa-f]{8}$/D', $formId) === 1) $arguments[$wireKey] = $formId;
+        }
+        $action['arguments'] = (object)$arguments;
+        $action['confirmation'] = \Synth\Managers\ActionsManager\ActionResolver::confirmation($declared, $arguments, $targetName);
+        $action['deadline_ms'] = \Synth\Managers\ActionsManager\ActionResolver::CONFIRM_DEADLINE_MS;
+    }
+    synth_protocol_record_action_intent($db, $action);
+    if (synth_jev_action_policy() !== null) \Synth\Bootstrap::setAt('SYNTH_JEV_ACTION_POLICY', 'emitted', true);
+    unset($action['server_code']);
+    return $action;
+}
+
+// The catalog sync verdict for an init that was granted the location catalog, judged against that init's own plugin list.
+// Null (and the init acknowledged without it) when no database is bound or the catalog state table is not installed; the
+// read never fails inside the admission transaction, because the table is checked first.
+function synth_location_sync_verdict(array $event): ?array
+{
+    if (!\Synth\Bootstrap::has('db') || !is_object(\Synth\Bootstrap::db())) return null;
+    $db = \Synth\Bootstrap::db();
+    try {
+        $installed = $db->fetchOne("SELECT to_regclass('public.core_location_catalog_state') IS NOT NULL AS ready");
+        if (!is_array($installed) || !in_array($installed['ready'] ?? null, [true, 't', 1, '1'], true)) return null;
+        $names = [];
+        foreach (is_array($event['payload']['plugins'] ?? null) ? $event['payload']['plugins'] : [] as $plugin) {
+            if (is_array($plugin) && is_string($plugin['plugin_name'] ?? null)) $names[] = $plugin['plugin_name'];
+        }
+        return (new \Synth\Managers\LocationManager\LocationStore($db))->syncStatus($names);
+    } catch (\Throwable) {
+        return null;
+    }
+}
+
+// Separate encoding allows admission to persist its acknowledgment atomically with durable work.
+function synth_protocol_encode_ack(string $status, array $detail = [], ?array $wire = null): string
+{
+    // Explicit opt-in support, bound to the admitted init; older clients keep their original acknowledgement.
+    $event = $wire ?? \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    $combatTargets = $status === 'init_accepted' && ($event['type'] ?? '') === 'init'
+        && ($event['protocol_version'] ?? 1) === 2
+        && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
+        && in_array('context.combat_targets', $event['capabilities'] ?? [], true);
+    $rechatScene = $status === 'init_accepted' && ($event['type'] ?? '') === 'init'
+        && ($event['protocol_version'] ?? 1) === 2
+        && in_array($event['runtime_variant'] ?? '', ['flat','vr'], true)
+        && count(array_diff(['dialogue.turn_ownership','dialogue.rechat.ownership','dialogue.rechat.scene'],
+            $event['capabilities'] ?? [])) === 0;
+    $ambientNpc=$rechatScene && count(array_diff(['dialogue.ambient_npc','dialogue.listener_identity'],
+        $event['capabilities'] ?? []))===0;
+    // Native typed turns and speech receipts are granted only to the init that asked for both contracts.
+    $nativeTurn=$status==='init_accepted' && ($event['type'] ?? '')==='init' && ($event['protocol_version'] ?? 1)===2
+        && in_array($event['runtime_variant'] ?? '',['flat','vr'],true)
+        && count(array_diff(['dialogue.turn_ownership','dialogue.native_turn'],$event['capabilities'] ?? []))===0;
+    // Ordinary NPC delivery receipts are a separate grant; /talk receipts never imply them and they never select /talk.
+    $deliveryReceipts=$status==='init_accepted' && ($event['type'] ?? '')==='init' && ($event['protocol_version'] ?? 1)===2
+        && in_array($event['runtime_variant'] ?? '',['flat','vr'],true)
+        && count(array_diff(['dialogue.turn_ownership','dialogue.delivery_receipts'],$event['capabilities'] ?? []))===0;
+    $actorStats=$status==='init_accepted' && ($event['type'] ?? '')==='init'
+        && in_array($event['runtime_variant'] ?? '',['flat','vr'],true)
+        && in_array('context.actor_stats',$event['capabilities'] ?? [],true) && ($event['protocol_version'] ?? 1)===2;
+    $actorCondition=$status==='init_accepted' && ($event['type'] ?? '')==='init'
+        && in_array($event['runtime_variant'] ?? '',['flat','vr'],true)
+        && in_array('context.actor_condition',$event['capabilities'] ?? [],true) && ($event['protocol_version'] ?? 1)===2;
+    $privateNarrator=false;
+    if ($status==='init_accepted' && ($event['type'] ?? '')==='init') {
+        require_once dirname(__DIR__, 3).'/lib'.'/synth_private_narrator.php';
+        $privateNarrator=synth_private_narrator_supported($event) && \Synth\Bootstrap::has('db')
+            && synth_private_narrator_schema_ready(\Synth\Bootstrap::db());
+    }
+    // Participant-bound postcombat remarks are granted only to a flat init that asked for every prerequisite.
+    $companionComments=$status==='init_accepted' && ($event['type'] ?? '')==='init' && ($event['protocol_version'] ?? 1)===2
+        && ($event['runtime_variant'] ?? '')==='flat'
+        && count(array_diff(['context.player_events','dialogue.player_reactions','dialogue.companion_combat_comments'],
+            $event['capabilities'] ?? []))===0;
+    $socialTasks=$status==='init_accepted' && ($event['type'] ?? '')==='init'
+        && synth_social_supported($event) && in_array('context.location_identity',$event['capabilities'] ?? [],true);
+    $locationAncestry=$status==='init_accepted' && ($event['type'] ?? '')==='init' && synth_location_ancestry_supported($event);
+    $locationCatalog=$status==='init_accepted' && ($event['type'] ?? '')==='init' && \Synth\Managers\LocationManager\LocationCatalog::isAcknowledged($event);
+    // Runtime (0xFF) actor registration and typed references: only an init that asked with turn ownership is granted it.
+    $runtimeActors=$status==='init_accepted' && \Synth\Managers\NpcRegistration\RuntimeActorWire::isAcknowledged($event);
+    // First-observed vanilla dialogue is flat-only; VR and older clients never receive the acknowledgement.
+    $observedDialogue=$status==='init_accepted' && ($event['type'] ?? '')==='init' && ($event['protocol_version'] ?? 1)===2
+        && ($event['runtime_variant'] ?? '')==='flat' && in_array('context.observed_dialogue',$event['capabilities'] ?? [],true);
+    // Reading context (terminals, magazines, holotape titles, mod books) is flat-only; computed before the status chain below.
+    require_once dirname(__DIR__, 3).'/lib'.'/../managers/ReadingManager/ReadingEvent.php';
+    $readingEvents=$status==='init_accepted' && \Synth\Managers\ReadingManager\ReadingEvent::isOffered($event);
+    // World events (crime seen, fast travel, furniture, pickups, companion exchanges, downed) are flat-only.
+    require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEvent.php';
+    $worldEvents=$status==='init_accepted' && \Synth\Managers\ContextManager\WorldEvent::isOffered($event);
+    // Server-picked event comment speakers and world reactions are flat-only.
+    $eventComments=$status==='init_accepted' && \Synth\Managers\ContextManager\EventCommentSpeaker::isOffered($event);
+    // Readable notes: only an exact audited flat init with its plugin manifest, on a migrated schema.
+    $readableNotes=$status==='init_accepted' && \Synth\Bootstrap::has('db')
+        && \Synth\Managers\ReadingManager\ReadableNotes::isOffered(\Synth\Bootstrap::db(),$event);
+    if ($status === 'init_accepted' && ($event['type'] ?? '') === 'init'
+        && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat') {
+        $quests = in_array('context.quest_events', $event['capabilities'] ?? [], true);
+        $tracking = in_array('context.quest_tracking', $event['capabilities'] ?? [], true);
+        if (synth_protocol_supports_gift_menu($event))
+            $status='init_gift_menu_inventory_accepted';
+        elseif (synth_protocol_supports_player_items($event))
+            $status = 'init_player_item_inventory_accepted';
+        elseif (synth_protocol_supports_player_caps($event))
+            $status = 'init_player_caps_inventory_accepted';
+        elseif (synth_protocol_supports_caps_transfer($event))
+            $status = 'init_caps_inventory_accepted';
+        elseif (synth_protocol_supports_transfer($event))
+            $status = 'init_transfer_inventory_accepted';
+        elseif (synth_protocol_supports_consumption($event))
+            $status = 'init_consume_inventory_accepted';
+        elseif (in_array('action.inventory_observation', $event['capabilities'] ?? [], true)
+            && in_array('dialogue.turn_ownership', $event['capabilities'] ?? [], true))
+            $status = 'init_action_inventory_accepted';
+        elseif (in_array('context.inventory_512', $event['capabilities'] ?? [], true))
+            $status = 'init_inventory_512_accepted';
+        elseif (in_array('context.actor_events', $event['capabilities'] ?? [], true))
+            $status = 'init_actor_events_accepted';
+        elseif (in_array('context.player_events', $event['capabilities'] ?? [], true)
+            && in_array('dialogue.player_reactions', $event['capabilities'] ?? [], true))
+            $status = 'init_player_reactions_accepted';
+        elseif (in_array('context.player_events', $event['capabilities'] ?? [], true))
+            $status = 'init_player_events_accepted';
+        elseif ($tracking && in_array('dialogue.quest_reactions', $event['capabilities'] ?? [], true))
+            $status = 'init_quest_reactions_accepted';
+        elseif ($quests && $tracking) $status = 'init_quest_events_tracking_accepted';
+        elseif ($quests) $status = 'init_quest_events_accepted';
+        elseif ($tracking) $status = 'init_quest_tracking_accepted';
+    }
+    $body = synth_protocol_encode_response_line('response_start', synth_protocol_start_payload($wire), 'start', $wire);
+    $statusPayload = ['code' => $status];
+    if ($rechatScene) $statusPayload['rechat_scene'] = true;
+    if ($ambientNpc) $statusPayload['ambient_npc'] = true;
+    if ($socialTasks) $statusPayload['social_tasks'] = true;
+    if ($locationAncestry) $statusPayload['location_ancestry'] = true;
+    if ($locationCatalog) $statusPayload['location_catalog'] = true;
+    if ($runtimeActors) $statusPayload['runtime_actors'] = true;
+    // With the catalog granted, the init also says whether the game should export now; the client never polls for it.
+    if ($locationCatalog) {
+        $locationSync = synth_location_sync_verdict($event);
+        if ($locationSync !== null) $statusPayload['location_sync'] = $locationSync;
+    }
+    // The wake-up channel is acknowledged only to a v2 init that asked for it and only while it is running, so a
+    // client never tries to connect to a channel that is not there.
+    if (($event['type'] ?? '') === 'init' && ($event['protocol_version'] ?? 1) === 2
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
+        && in_array('notify.wake', $event['capabilities'] ?? [], true)) {
+        $notifyPort = \Synth\Managers\Notification\NotifyPublisher::acknowledgedPort();
+        if ($notifyPort !== null) $statusPayload['notify_wake'] = ['port' => $notifyPort];
+        // Game RPC rides the same connection, so it needs the channel and its own opt-in; the token binds that connection to this session.
+        if ($notifyPort !== null && in_array('rpc.game', $event['capabilities'] ?? [], true) && is_string($event['session_id'] ?? null)) {
+            $rpcToken = \Synth\Managers\GameRpc\RpcLoopback::mintSessionToken($event['session_id']);
+            if ($rpcToken !== null) $statusPayload['rpc_game'] = ['token' => $rpcToken];
+        }
+    }
+    if ($observedDialogue) $statusPayload['observed_dialogue'] = true;
+    if ($readingEvents) $statusPayload['reading_events'] = true;
+    if ($worldEvents) $statusPayload['world_events'] = true;
+    if ($eventComments) $statusPayload['event_comments'] = true;
+    if ($readableNotes) $statusPayload['readable_notes'] = true;
+    if ($nativeTurn) $statusPayload['native_turn'] = true;
+    if ($deliveryReceipts) $statusPayload['delivery_receipts'] = true;
+    if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
+    if ($actorStats) $statusPayload['actor_stats'] = true;
+    if ($actorCondition) $statusPayload['actor_condition'] = true;
+    // Confirmed NPC sales: granted only to a flat init that negotiated the whole contract.
+    if (($event['type'] ?? '')==='init' && \Synth\Managers\ActionsManager\TradeOffer::supported($event)) $statusPayload['trade_confirmation'] = true;
+    if ($status === 'init_accepted' && ($event['type'] ?? '')==='init'
+        && \Synth\Managers\ActionsManager\ActionEligibility::confirmAvailable($event, $event['capabilities'] ?? [])) $statusPayload['player_confirm'] = true;
+    if ($privateNarrator) $statusPayload['private_narrator'] = true;
+    if ($companionComments) $statusPayload['companion_combat_comments'] = true;
+    if ($combatTargets) $statusPayload['combat_targets'] = true;
+    if ($combatTargets && synth_combat_contacts_supported($event)) $statusPayload['combat_contacts'] = true;
+    if ($combatTargets && synth_enemy_awareness_supported($event)) $statusPayload['enemy_awareness'] = true;
+    if (isset($detail['detail']) && trim(strval($detail['detail'])) !== '') {
+        $statusPayload['detail'] = substr(trim(strval($detail['detail'])), 0, 1024);
+    }
+    // Only an init or control_state of a session that negotiated Everyone carries the closed audience object.
+    $audience = $detail['control_audience'] ?? null;
+    if (is_array($audience) && ($status === 'control_state' || ($event['type'] ?? '') === 'init')) {
+        require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/synth_control.php';
+        if (synth_control_everyone_supported($event) && in_array($audience['intent'] ?? null, ['normal','everyone'], true)
+            && is_int($audience['reset_epoch'] ?? null) && $audience['reset_epoch'] >= 0)
+            $statusPayload['control_audience'] = ['intent'=>$audience['intent'], 'reset_epoch'=>$audience['reset_epoch']];
+    }
+    $body .= synth_protocol_encode_response_line('status', $statusPayload, 'status', $wire);
+    if ($status==='social_task_accepted' && in_array($event['type'] ?? '',['input_text','input_audio'],true)
+        && synth_social_supported($event) && is_string(\Synth\Bootstrap::config('SYNTH_SOCIAL_INPUT_TEXT') ?? null)
+        && is_array(\Synth\Bootstrap::config('SYNTH_PLAYER_IDENTITY') ?? null)) {
+        $body .= synth_protocol_encode_response_line('dialogue',['speaker'=>\Synth\Bootstrap::config('SYNTH_PLAYER_IDENTITY'),
+            'text'=>\Synth\Bootstrap::config('SYNTH_SOCIAL_INPUT_TEXT')],'player_input',$wire);
+    }
+    if (synth_social_supported($event) && in_array($status,
+            ['context_accepted','social_task_accepted','social_task_progress_accepted'],true)) {
+        $tasks=\Synth\Bootstrap::config('SYNTH_SOCIAL_ACK_TASKS') ?? [];
+        if (!is_array($tasks) || !array_is_list($tasks) || count($tasks)>8)
+            throw new LogicException('social_task_ack_invalid');
+        foreach ($tasks as $index=>$task)
+            $body .= synth_protocol_encode_response_line('social_task',['task'=>$task],'social_task_'.$index,$wire);
+    }
+    $body .= synth_protocol_encode_response_line('response_end', ['status' => 'complete'], 'end', $wire);
+    return $body;
+}
+
+function synth_protocol_emit_ack(string $status, array $detail = []): void
+{
+    synth_protocol_ndjson_headers(false);
+    $body=synth_protocol_encode_ack($status,$detail);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $body);
+    echo $body;
+    $db = \Synth\Bootstrap::db() ?? null;
+    if ($db && function_exists('synth_protocol_complete_request')) {
+        synth_protocol_complete_request($db, 'complete', 'application/x-ndjson', $body);
+    }
+}
+
+function synth_protocol_emit_replay(array $claim): void
+{
+    $body = strval($claim['body'] ?? '');
+    if ($body === '') {
+        synth_reject_json_request(409, 'Completed request has no replayable response', [
+            'code' => strval($claim['error_code'] ?? 'replay_unavailable'),
+            'retryable' => false,
+        ]);
+    }
+    if (PHP_SAPI !== 'cli' && !headers_sent()) {
+        header('Content-Type: ' . strval($claim['content_type'] ?? 'application/x-ndjson'));
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+    }
+    echo $body;
+}
+
+function synth_protocol_encode_terminal_error(string $code, string $detail = '', ?array $wire = null): string
+{
+    $payload = ['code' => $code];
+    if ($detail !== '') {
+        $payload['detail'] = substr($detail, 0, 1024);
+    }
+    $body = synth_protocol_encode_response_line('response_start', synth_protocol_start_payload($wire), 'start', $wire);
+    $body .= synth_protocol_encode_response_line('status', $payload, 'status', $wire);
+    return $body . synth_protocol_encode_response_line('response_end', ['status' => 'error'], 'end', $wire);
+}
+
+function synth_protocol_emit_terminal_error(string $code, string $detail = ''): void
+{
+    synth_protocol_ndjson_headers(false);
+    $body = synth_protocol_encode_terminal_error($code, $detail);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $body);
+    echo $body;
+    $db = \Synth\Bootstrap::db() ?? null;
+    if ($db && function_exists('synth_protocol_complete_request')) {
+        synth_protocol_complete_request($db, 'failed', 'application/x-ndjson', $body, $code);
+    }
+}
+
+function synth_json_response_enabled(): bool
+{
+    return (\Synth\Bootstrap::config("SYNTH_RESPONSE_FORMAT") ?? "json") === "json";
+}
+
+function synth_response_stream_requested(): bool
+{
+    return !empty(\Synth\Bootstrap::config('SYNTH_RESPONSE_STREAMING'));
+}
+
+function synth_json_streaming_enabled(): bool
+{
+    return synth_json_response_enabled() && synth_response_stream_requested();
+}
+
+function synth_should_generate_npc_tts_before_emit(): bool
+{
+    return !synth_response_stream_requested();
+}
+
+// Native player speech may share the durable queue; legacy and process-local plans stay synchronous.
+function synth_should_defer_speech_tts(?array $plan): bool
+{
+    if (!synth_json_response_enabled()) return false;
+    if (synth_protocol_current_speech_role() !== 'player') return true;
+    $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    return !empty(\Synth\Bootstrap::claimedRequest())
+        && synth_protocol_owns_dialogue_turn($event)
+        && !empty($plan['portable'])
+        && in_array($plan['inputs']['TTSFUNCTION'] ?? '',
+            ['xtts-fastapi', 'chatterbox', 'pockettts', 'cartesia', 'inworld'], true);
+}
+
+function synth_emit_json_response_envelope(array $lines, bool $close = false): void
+{
+    if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+    synth_protocol_ensure_response_started();
+    foreach ($lines as $line) {
+        if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+        $action = strtolower(trim(strval($line['action'] ?? '')));
+        if ($action==='social_task') {
+            $event=\Synth\Bootstrap::requestEvent()['json'] ?? [];
+            $task=$line['metadata']['task'] ?? null;
+            if (!synth_social_supported($event) || !is_array($task)
+                || ($task['schema'] ?? '')!=='synth.social.task.v1')
+                throw new LogicException('social_task_response_unavailable');
+            synth_protocol_write_response_line('social_task',['task'=>$task],synth_protocol_next_line_suffix('social_task'));
+            continue;
+        }
+        if ($action === 'say') {
+            $speaker = synth_protocol_response_speaker(strval($line['speaker'] ?? ''),$line['speech_role'] ?? null);
+            if ($speaker === null) {
+                synth_protocol_write_response_line('status', [
+                    'code' => 'speaker_identity_unresolved',
+                    'detail' => substr('No canonical identity is available for ' . strval($line['speaker'] ?? ''), 0, 1024),
+                ], synth_protocol_next_line_suffix('status'));
+                continue;
+            }
+            $text = trim(strval($line['subtitle'] ?? $line['text'] ?? ''));
+            if ($text !== '') {
+                $payload = [
+                    'speaker' => $speaker,
+                    'text' => substr($text, 0, 4096),
+                ];
+                $textOnly = !empty($line['text_only']) || !empty($line['metadata']['text_only']);
+                $cacheKey = $textOnly ? '' : synth_npc_tts_status_key(strval($line['tts_cache_key'] ?? ''));
+                if ($cacheKey !== '') {
+                    $ttsStatus = synth_read_npc_tts_status($cacheKey, dirname(__DIR__, 3));
+                    if (isset($ttsStatus['_job_id'])) {
+                        require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_tts_worker.php';
+                        $ttsStatus=synth_tts_resolve_job_status(\Synth\Bootstrap::db(),$ttsStatus);
+                    }
+                    if (($ttsStatus['status'] ?? '')==='ready' && is_array($ttsStatus['media'] ?? null)) {
+                        try { synth_media_require_ready(\Synth\Bootstrap::db() ?? null,$ttsStatus['media']); }
+                        catch (SynthMediaException) {
+                            $ttsStatus['status']='failed';
+                            unset($ttsStatus['media']);
+                        }
+                    }
+                    $state = strval($ttsStatus['status'] ?? 'unknown');
+                    if (!in_array($state, ['ready', 'failed'], true)) {
+                        $state = 'pending';
+                    }
+                    $utteranceId = trim(strval($line['utterance_id'] ?? $line['metadata']['utterance_id'] ?? ''));
+                    if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $utteranceId) !== 1) {
+                        $utteranceId = 'utterance:' . substr(hash('sha256', $cacheKey . '|' . $text), 0, 32);
+                    }
+                    $payload['speech'] = [
+                        'schema' => 'synth.speech.v1',
+                        'utterance_id' => $utteranceId,
+                        'cache_key' => $cacheKey,
+                        'status' => $state,
+                        'deadline_ms' => 30000,
+                    ];
+                    if ($state === 'ready' && is_array($ttsStatus['media'] ?? null)) {
+                        $payload['speech']['media'] = $ttsStatus['media'];
+                    }
+                }
+                synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
+            }
+            continue;
+        }
+        if ($action === 'rolecommand') {
+            $typedAction = synth_protocol_action_from_legacy_line($line);
+            if ($typedAction !== null) {
+                synth_protocol_write_response_line('action', ['action' => $typedAction], synth_protocol_next_line_suffix('action'));
+            } else {
+                synth_protocol_write_response_line('status', [
+                    'code' => 'action_capability_unavailable',
+                    'detail' => substr('Action was not emitted because its exact actor, target, or negotiated capability was unavailable: ' . strval($line['command_name'] ?? $line['text'] ?? ''), 0, 1024),
+                ], synth_protocol_next_line_suffix('status'));
+            }
+        }
+    }
+}
+
+function synth_buffer_response_close(): void
+{
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_CLOSE', true);
+}
+
+function synth_abort_json_response(): void
+{
+    synth_buffer_response_close();
+    if (function_exists("terminate")) {
+        terminate();
+    }
+    synth_emit_buffered_json_response();
+    die();
+}
+
+function synth_buffer_response_line(string $speaker, string $action, string $text, array $metadata = [], ?string $speechRole = null): void
+{
+    $speaker = trim($speaker);
+    $action = trim($action);
+    $text = trim($text);
+    // Final delivery boundary also covers direct acknowledgements which bypass
+    // returnLines. Never retain an audio key for rejected or replaced speech.
+    if (strcasecmp($action,'say')===0
+        && ($speechRole ?? synth_protocol_current_speech_role($speaker))==='npc') {
+        require_once dirname(__DIR__, 3).'/managers/CharacterManager/Native/synth_character_forms.php';
+        $policy=synth_character_current_speech_policy();
+        if ($policy!=='') {
+            $emitted=(bool)(\Synth\Bootstrap::config('SYNTH_CANONICAL_SPEECH_BUFFERED') ?? false);
+            $constrained=synth_character_constrain_lines([$text],$policy,$emitted);
+            \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_BUFFERED', $emitted);
+            if ($constrained===[]) return;
+            if ($text!==$constrained[0]) unset($metadata['tts_cache_key']);
+            $text=$constrained[0];
+        }
+    }
+    if ($speaker === "" && $action === "" && $text === "") {
+        return;
+    }
+    if (strcasecmp($action, "rolecommand") === 0 && $text === "" &&
+        trim(strval($metadata["command_name"] ?? $metadata["command"] ?? "")) === "") {
+        if (class_exists('Logger')) {
+            Logger::warn('[plugin-response] Dropped empty rolecommand response line');
+        }
+        return;
+    }
+
+    $line = [
+        "schema" => "synth.response.line.v1",
+        "speaker" => $speaker,
+        "action" => $action,
+        "text" => $text,
+    ];
+
+    if (strtolower($action)==='say') {
+        // Freeze the producer lane now; buffered emission may happen after its voice/profile is restored.
+        // Listener/model metadata must not grant a different speaker role.
+        $line['speech_role']=$speechRole ?? synth_protocol_current_speech_role($speaker);
+        if (!in_array($line['speech_role'],['npc','player','narrator'],true)) throw new LogicException('invalid_speech_role');
+    }
+    if (($line['speech_role'] ?? null)==='narrator') {
+        $line["display_name"] = function_exists('synthGetNarratorRoleplayName')
+            ? synthGetNarratorRoleplayName()
+            : 'The Narrator';
+    }
+
+    if (strtolower($action) === "say") {
+        $listener = strtolower(trim(strval($metadata["listener"] ?? "")));
+        // Player producers select their own connector or explicitly emit text-only output.
+        // Do not infer that lane from a display name: an NPC can also be named Player.
+        $playerSpeech = in_array($listener, ['__player_tts', '__player_menu_tts'], true);
+        $textOnly = $listener === '__player_text_only' || !empty($metadata['text_only']) ||
+            (!$playerSpeech && strtolower(trim(strval(\Synth\Bootstrap::config('TTSFUNCTION') ?? ''))) === 'none');
+        $line["action"] = "say";
+        $line["text"] = $text;
+        $line["subtitle"] = $text;
+        // Freeze the selected profile's decision before another profile can replace the globals.
+        $line['text_only'] = $textOnly;
+        if ($textOnly) {
+            $metadata['text_only'] = true;
+            unset($metadata['tts_cache_key']);
+        }
+        if (!$textOnly) {
+            $line["tts_text"] = $text;
+            if (function_exists("synth_tts_cache_key")) {
+                $line["tts_cache_key"] = synth_tts_cache_key(dirname(__DIR__, 3), $speaker, $text);
+            }
+            $explicitTtsCacheKey = trim(strval($metadata["tts_cache_key"] ?? ""));
+            if ($explicitTtsCacheKey !== "") {
+                $line["tts_cache_key"] = $explicitTtsCacheKey;
+            }
+        }
+    }
+
+    $requestId = class_exists('Logger') ? Logger::getRequestId() : (\Synth\Bootstrap::config("SYNTH_REQUEST_ID") ?? "");
+    if ($requestId !== "") {
+        $line["request_id"] = $requestId;
+        $metadata["request_id"] = $requestId;
+    }
+
+    $metadata = array_filter($metadata, static function ($value) {
+        return $value !== null && $value !== "";
+    });
+    if (!empty($metadata)) {
+        $topLevelMetadataKeys = [
+            "listener",
+            "listener_formid",
+            "rechat_target",
+            "rechat_target_formid",
+            "utterance_id",
+            "message",
+            "target",
+            "item",
+            "amount",
+            "location",
+            "npc",
+            "speaker_refid",
+            "speaker_formid",
+            "target_refid",
+            "target_formid",
+            "item_refid",
+            "item_baseid",
+            "item_plugin",
+            "item_stable_key",
+            "location_refid",
+            "baseid",
+            "command",
+            "command_name",
+            "payload",
+            "model",
+            "setting",
+            "value",
+            "refid",
+            "name",
+            "character",
+            "instruction",
+            "task_id",
+            "speech",
+            "request_type",
+            "action_source",
+            "authority",
+            "display_name",
+        ];
+        foreach ($topLevelMetadataKeys as $metadataKey) {
+            if (isset($metadata[$metadataKey]) && trim(strval($metadata[$metadataKey])) !== "") {
+                $line[$metadataKey] = trim(strval($metadata[$metadataKey]));
+            }
+        }
+        if (isset($metadata["command_args"]) && is_array($metadata["command_args"])) {
+            $line["command_args"] = array_values(array_map("strval", $metadata["command_args"]));
+        }
+        $line["metadata"] = $metadata;
+    }
+
+    \Synth\Bootstrap::append('SYNTH_JSON_RESPONSE_LINES', $line);
+
+    if (synth_json_streaming_enabled()) {
+        if (class_exists('Logger')) {
+            $elapsedMs = null;
+            if (\Synth\Bootstrap::has('SYNTH_TURN_START_TIME') && is_numeric(\Synth\Bootstrap::config("SYNTH_TURN_START_TIME"))) {
+                $elapsedMs = round((microtime(true) - (float)\Synth\Bootstrap::config("SYNTH_TURN_START_TIME")) * 1000, 2);
+            }
+            Logger::info("[plugin-response] streamed JSON envelope" . Logger::formatContext([
+                "elapsed_ms" => $elapsedMs,
+                "speaker" => $line["speaker"] ?? "",
+                "action" => $line["action"] ?? "",
+                "utterance_id" => $line["utterance_id"] ?? ($line["metadata"]["utterance_id"] ?? ""),
+                "tts_cache_key" => $line["tts_cache_key"] ?? "",
+                "chars" => strlen((string)($line["text"] ?? "")),
+            ]));
+        }
+        synth_emit_json_response_envelope([$line], false);
+    }
+}
+
+function synth_buffer_speech_response_line(
+    string $speaker,
+    string $subtitle,
+    string $expression = "",
+    string $listener = "",
+    string $animation = "",
+    string $phonetic = "",
+    $volume = null,
+    string $rechatTarget = "",
+    string $utteranceId = "",
+    string $ttsCacheKey = "",
+    ?string $speechRole = null
+): void {
+    if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+    $metadata = [
+        "expression" => trim($expression),
+        "listener" => trim($listener),
+        "animation" => trim($animation),
+        "phonetic" => trim($phonetic),
+        "volume" => $volume,
+        "rechat_target" => trim($rechatTarget),
+        "utterance_id" => trim($utteranceId),
+        "tts_cache_key" => trim($ttsCacheKey),
+    ];
+    $speakerFormId = trim((string)(\Synth\Bootstrap::config("SYNTH_RESPONSE_SPEAKER_FORMID") ?? ""));
+    $activeSpeaker = trim((string)(\Synth\Bootstrap::config("SYNTH_NAME") ?? ""));
+    if ($speakerFormId !== "" && $activeSpeaker !== "" && strcasecmp($speaker, $activeSpeaker) === 0) {
+        $metadata["speaker_formid"] = $speakerFormId;
+        $metadata["speaker_refid"] = $speakerFormId;
+    }
+    if ((\Synth\Bootstrap::gameRequest()[0] ?? "") === "rechat") {
+        $previousSpeakerFormId = trim((string)(\Synth\Bootstrap::config("RECHAT_REQUEST_PAYLOAD")["speaker_formid"] ?? ""));
+        if ($previousSpeakerFormId !== "") {
+            $metadata["listener_formid"] = $previousSpeakerFormId;
+            $metadata["rechat_target_formid"] = $previousSpeakerFormId;
+        }
+    }
+    synth_buffer_response_line($speaker, "say", $subtitle, $metadata, $speechRole);
+}
+
+function synth_buffer_command_response_line(string $speaker, string $command, array $args = []): void
+{
+    $decodedCommand = synthDecodeCommandAction($command, $args);
+    $metadata = $decodedCommand["metadata"];
+    $commandPayload = $decodedCommand["command_payload"];
+    $commandName = $decodedCommand["command_name"];
+    $commandArgs = $decodedCommand["command_args"];
+    if (trim($commandName) === "") {
+        if (class_exists('Logger')) {
+            Logger::warn('[plugin-response] Dropped command response without a command name');
+        }
+        return;
+    }
+    if ($commandPayload !== "") {
+        $metadata["command"] = $commandPayload;
+    }
+    if ($commandName !== "") {
+        $metadata["command_name"] = $commandName;
+    }
+    if (!empty($commandArgs)) {
+        $metadata["command_args"] = $commandArgs;
+    }
+
+    $normalizedCommand = strtolower($commandName);
+    if (!empty($commandArgs)) {
+        if (in_array($normalizedCommand, ["attack", "follow", "moveto", "inspect", "travelto"], true)) {
+            $metadata["target"] = $metadata["target"] ?? $commandArgs[0];
+            if ($normalizedCommand === "travelto") {
+                $metadata["location"] = $metadata["location"] ?? $commandArgs[0];
+            }
+        } elseif ($normalizedCommand === "givecapsto") {
+            $metadata["target"] = $metadata["target"] ?? ($commandArgs[0] ?? "");
+            $metadata["amount"] = $metadata["amount"] ?? ($commandArgs[1] ?? "");
+        } elseif ($normalizedCommand === "takecapsfromplayer") {
+            if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
+                $metadata['target'] = $metadata['target'] ?? ($commandArgs[0] ?? '');
+                $metadata['amount'] = $metadata['amount'] ?? ($commandArgs[1] ?? '');
+            } else $metadata["amount"] = $metadata["amount"] ?? ($commandArgs[0] ?? "");
+        } elseif ($normalizedCommand === "giveitemto") {
+            $metadata["target"] = $metadata["target"] ?? ($commandArgs[0] ?? "");
+            $metadata["item"] = $metadata["item"] ?? ($commandArgs[1] ?? "");
+            $metadata["amount"] = $metadata["amount"] ?? ($commandArgs[2] ?? "");
+        } elseif (in_array($normalizedCommand, ["pickupitem", "consume", "equipitem", "unequipitem"], true)) {
+            $metadata["item"] = $metadata["item"] ?? ($commandArgs[0] ?? "");
+        } elseif ($normalizedCommand === "spawncaps") {
+            $metadata["target"] = $metadata["target"] ?? ($commandArgs[0] ?? "");
+            $metadata["amount"] = $metadata["amount"] ?? ($commandArgs[1] ?? "");
+        } elseif ($normalizedCommand === "spawnitem") {
+            $metadata["target"] = $metadata["target"] ?? ($commandArgs[0] ?? "");
+            $metadata["item"] = $metadata["item"] ?? ($commandArgs[1] ?? "");
+            $metadata["amount"] = $metadata["amount"] ?? ($commandArgs[2] ?? "");
+        } elseif ($normalizedCommand === "teleportactor") {
+            $metadata["target"] = $metadata["target"] ?? ($commandArgs[0] ?? "");
+            $metadata["location"] = $metadata["location"] ?? ($commandArgs[1] ?? "");
+        } elseif ($normalizedCommand === "killtarget") {
+            $metadata["target"] = $metadata["target"] ?? ($commandArgs[0] ?? "");
+        } elseif ($normalizedCommand === "debugnotification") {
+            $metadata["message"] = $metadata["message"] ?? ($commandArgs[0] ?? "");
+        } elseif ($normalizedCommand === "refreshnpcvoice") {
+            $metadata["npc"] = $metadata["npc"] ?? ($commandArgs[0] ?? "");
+        } else {
+            $metadata["target"] = $metadata["target"] ?? ($commandArgs[0] ?? "");
+            $metadata["item"] = $metadata["item"] ?? ($commandArgs[1] ?? "");
+            $metadata["amount"] = $metadata["amount"] ?? ($commandArgs[2] ?? "");
+        }
+    }
+
+    foreach ([
+        "message",
+        "target",
+        "item",
+        "amount",
+        "location",
+        "npc",
+        "speaker_refid",
+        "speaker_formid",
+        "target_refid",
+        "target_formid",
+        "item_refid",
+        "item_baseid",
+        "item_plugin",
+        "item_stable_key",
+        "location_refid",
+        "baseid",
+        "request_type",
+        "action_source",
+        "authority",
+    ] as $key) {
+        if (array_key_exists($key, $args) && is_scalar($args[$key]) && trim(strval($args[$key])) !== "") {
+            $metadata[$key] = trim(strval($args[$key]));
+        }
+    }
+    synth_buffer_response_line($speaker, "rolecommand", $commandName, $metadata);
+}
+
+function synth_capture_response_output(string $chunk): string
+{
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_RAW', (\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_RAW") ?? "") . $chunk);
+    return "";
+}
+
+function synth_start_json_response_buffer(): void
+{
+    \Synth\Bootstrap::forget('SYNTH_NATIVE_PLAYER_TRANSCRIPT_OWNER');
+    \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_EMITTED', false);
+    \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_BUFFERED', false);
+    if (!synth_json_response_enabled()) {
+        return;
+    }
+
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_LINES', []);
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_RAW', "");
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_CLOSE', false);
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', false);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_STARTED', false);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_SEQUENCE', 0);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', '');
+
+    $streamingEnabled = synth_json_streaming_enabled();
+    if ($streamingEnabled) {
+        synth_protocol_ndjson_headers(true);
+    } elseif (PHP_SAPI !== "cli" && !headers_sent()) {
+        header("Content-Type: application/x-ndjson; charset=utf-8");
+        header("Cache-Control: no-store");
+    }
+
+    if ($streamingEnabled) {
+        return;
+    }
+
+    ob_start("synth_capture_response_output");
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_BUFFER_LEVEL', ob_get_level());
+}
+
+function synth_emit_buffered_json_response(): void
+{
+    if (!synth_json_response_enabled()) {
+        return;
+    }
+    if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
+    if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+
+    if (synth_json_streaming_enabled()) {
+        if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) {
+            return;
+        }
+
+        \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
+        synth_protocol_ensure_response_started();
+        synth_receipt_release_history();
+        synth_protocol_write_response_line('response_end', ['status' => 'complete'], 'end');
+        $db = \Synth\Bootstrap::db() ?? null;
+        if ($db && function_exists('synth_protocol_complete_request')) {
+            synth_protocol_complete_request(
+                $db,
+                'complete',
+                'application/x-ndjson',
+                strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '')
+            );
+            require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
+            synth_relationship_complete_inline_response($db);
+        }
+        return;
+    }
+
+    $bufferLevel = intval(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_BUFFER_LEVEL") ?? 0);
+    if ($bufferLevel > 0) {
+        while (ob_get_level() >= $bufferLevel) {
+            @ob_end_clean();
+        }
+    }
+
+    synth_emit_json_response_envelope(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES") ?? []);
+    if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+    synth_receipt_release_history();
+    synth_protocol_write_response_line('response_end', ['status' => 'complete'], 'end');
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
+    $db = \Synth\Bootstrap::db() ?? null;
+    if ($db && function_exists('synth_protocol_complete_request')) {
+        synth_protocol_complete_request(
+            $db,
+            'complete',
+            'application/x-ndjson',
+            strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '')
+        );
+        require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
+        synth_relationship_complete_inline_response($db);
+    }
+}
+
+// Discard any captured legacy output and close an interrupted response exactly once.
+function synth_emit_cancelled_json_response(): void
+{
+    if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
+    $bufferLevel = intval(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_BUFFER_LEVEL') ?? 0);
+    if ($bufferLevel > 0) {
+        while (ob_get_level() >= $bufferLevel) @ob_end_clean();
+    }
+    synth_protocol_ensure_response_started();
+    synth_protocol_write_response_line('response_end', ['status' => 'cancelled'], 'end');
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
+}
+
+// A failed context/prompt read must close the same stream, without reflecting
+// exception text or replacing an already delivered response with a second one.
+function synth_emit_failed_json_response(): void
+{
+    if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
+    $bufferLevel = intval(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_BUFFER_LEVEL') ?? 0);
+    if ($bufferLevel > 0) {
+        while (ob_get_level() >= $bufferLevel) @ob_end_clean();
+    }
+    synth_protocol_ensure_response_started();
+    synth_protocol_write_response_line('status', ['code'=>'backend_request_failed'],
+        synth_protocol_next_line_suffix('status'));
+    synth_protocol_write_response_line('response_end', ['status'=>'error'], 'end');
+    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
+    if (!empty(\Synth\Bootstrap::claimedRequest()) && \Synth\Bootstrap::has('db')) {
+        try {
+            synth_protocol_complete_request(\Synth\Bootstrap::db(), 'failed', 'application/x-ndjson',
+                strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? ''), 'backend_request_failed');
+        } catch (Throwable) {
+            // The terminal bytes have already been delivered. Never reopen them.
+            Logger::error('[request] failed response persistence unavailable');
+        }
+    }
+}
+
+?>

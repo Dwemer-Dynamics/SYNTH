@@ -1,0 +1,18 @@
+{#
+  Server setup required (/ui/setup, R13d; formerly ui/synth_setup.php): the steps before the database exists. Classic pages
+  that find no PostgreSQL extension (ui/profile_loader.php) send the browser here. Static: no database, no script.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'setup', class: 'setup-page', title: 'SYNTH server setup required', note: 'Finish the local PHP and PostgreSQL steps before the configuration pages can open.'} %}
+{% block page_body %}
+<section class="synth-card">
+    <p>The Fallout 4 and Fallout 4 VR client endpoint is <code>main.php</code> under the configured SYNTH server URL.</p>
+    <h2>Next steps</h2>
+    <ol>
+        <li>Enable PHP's PostgreSQL extension, so <code>pg_connect()</code> is available.</li>
+        <li>Create or choose the local PostgreSQL database configured for SYNTH.</li>
+        <li>Run the SYNTH database bootstrap and schema update tools.</li>
+        <li>Open <a href="{{ ui_base_path }}/quickstart">Quickstart</a> to finish the provider and client setup.</li>
+    </ol>
+</section>
+{% endblock %}

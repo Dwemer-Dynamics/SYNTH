@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Verify the shared SYNTH protocol schemas, fixtures and manifest."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+# The one protocol tree lives at the repository root, shared by client/ and server/.
+PROTOCOL = Path(__file__).resolve().parents[2] / "protocol"
+V1 = PROTOCOL / "v1"
+MANIFEST = V1 / "manifest.sha256"
+VERSIONS = (V1, PROTOCOL / "v2")
+
+
+class ValidationError(ValueError):
+    pass
+
+
+PLAYER_CONFIRM_ACTIONS = {"director_command", "spawn_caps", "spawn_item", "teleport_actor", "kill_target"}
+
+
+def unique_pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in items:
+        if key in result:
+            raise ValidationError(f"duplicate key {key!r}")
+        result[key] = value
+    return result
+
+
+def parse_json(text: str) -> Any:
+    return json.loads(
+        text,
+        object_pairs_hook=unique_pairs,
+        parse_constant=lambda value: (_ for _ in ()).throw(ValidationError(f"invalid number {value}")),
+    )
+
+
+def load_json(path: Path) -> Any:
+    return parse_json(path.read_text(encoding="utf-8"))
+
+
+def resolve_ref(ref: str, schema_path: Path) -> tuple[dict[str, Any], Path]:
+    if ref.startswith("#"):
+        document = load_json(schema_path)
+        node: Any = document
+        for part in ref.removeprefix("#/").split("/") if ref != "#" else []:
+            node = node[part.replace("~1", "/").replace("~0", "~")]
+        return node, schema_path
+    path, separator, fragment = ref.partition("#")
+    target = (schema_path.parent / path).resolve()
+    if PROTOCOL.resolve() not in target.parents:
+        raise ValidationError(f"reference escapes protocol tree: {ref}")
+    if separator:
+        return resolve_ref("#" + fragment, target)
+    return load_json(target), target
+
+
+def validate(value: Any, schema: dict[str, Any], schema_path: Path, at: str = "$") -> None:
+    if "$ref" in schema:
+        target, target_path = resolve_ref(schema["$ref"], schema_path)
+        validate(value, target, target_path, at)
+    for child in schema.get("allOf", []):
+        validate(value, child, schema_path, at)
+    if "anyOf" in schema:
+        matches = 0
+        for child in schema["anyOf"]:
+            try:
+                validate(value, child, schema_path, at)
+                matches += 1
+            except ValidationError:
+                pass
+        if matches == 0:
+            raise ValidationError(f"{at}: value did not match any allowed schema")
+    if "oneOf" in schema:
+        matches = 0
+        for child in schema["oneOf"]:
+            try:
+                validate(value, child, schema_path, at)
+                matches += 1
+            except ValidationError:
+                pass
+        if matches != 1:
+            raise ValidationError(f"{at}: value matched {matches} oneOf schemas")
+    if "not" in schema:
+        try:
+            validate(value, schema["not"], schema_path, at)
+        except ValidationError:
+            pass
+        else:
+            raise ValidationError(f"{at}: value matched a forbidden schema")
+    if "if" in schema:
+        try:
+            validate(value, schema["if"], schema_path, at)
+            condition = True
+        except ValidationError:
+            condition = False
+        branch = schema.get("then" if condition else "else")
+        if branch is not None:
+            validate(value, branch, schema_path, at)
+    if "const" in schema and value != schema["const"]:
+        raise ValidationError(f"{at}: expected constant {schema['const']!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        raise ValidationError(f"{at}: value is outside enum")
+    kind = schema.get("type")
+    type_ok = {
+        "object": lambda: isinstance(value, dict),
+        "array": lambda: isinstance(value, list),
+        "string": lambda: isinstance(value, str),
+        "integer": lambda: isinstance(value, int) and not isinstance(value, bool),
+        "number": lambda: isinstance(value, (int, float)) and not isinstance(value, bool),
+        "boolean": lambda: isinstance(value, bool),
+        "null": lambda: value is None,
+    }
+    if kind and (kind not in type_ok or not type_ok[kind]()):
+        raise ValidationError(f"{at}: expected {kind}")
+    if isinstance(value, dict):
+        required = schema.get("required", [])
+        missing = [key for key in required if key not in value]
+        if missing:
+            raise ValidationError(f"{at}: missing {missing}")
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            unknown = sorted(set(value) - set(properties))
+            if unknown:
+                raise ValidationError(f"{at}: unknown properties {unknown}")
+        if "maxProperties" in schema and len(value) > schema["maxProperties"]:
+            raise ValidationError(f"{at}: too many properties")
+        for key, child in value.items():
+            if key in properties:
+                validate(child, properties[key], schema_path, f"{at}.{key}")
+    if isinstance(value, list):
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            raise ValidationError(f"{at}: too few items")
+        if "contains" in schema:
+            matched = False
+            for item in value:
+                try:
+                    validate(item, schema["contains"], schema_path, at)
+                    matched = True
+                    break
+                except ValidationError:
+                    pass
+            if not matched:
+                raise ValidationError(f"{at}: missing required array member")
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            raise ValidationError(f"{at}: too many items")
+        if schema.get("uniqueItems"):
+            encoded = [json.dumps(item, sort_keys=True, separators=(",", ":")) for item in value]
+            if len(encoded) != len(set(encoded)):
+                raise ValidationError(f"{at}: duplicate items")
+        if "items" in schema:
+            for index, child in enumerate(value):
+                validate(child, schema["items"], schema_path, f"{at}[{index}]")
+    if isinstance(value, str):
+        if "minLength" in schema and len(value) < schema["minLength"]:
+            raise ValidationError(f"{at}: string too short")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            raise ValidationError(f"{at}: string too long")
+        if "pattern" in schema and re.fullmatch(schema["pattern"], value) is None:
+            raise ValidationError(f"{at}: pattern mismatch")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValidationError(f"{at}: below minimum")
+        if "maximum" in schema and value > schema["maximum"]:
+            raise ValidationError(f"{at}: above maximum")
+
+
+def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
+    if value.get("schema") == "synth.notify.hint.v1":
+        return PROTOCOL / "v2/schemas/notify-hint.schema.json"
+    if value.get("schema") == "synth.rpc.v1":
+        return PROTOCOL / "v2/schemas/rpc-frame.schema.json"
+    if value.get("schema") == "synth.message.v1":
+        return PROTOCOL / "v2/schemas/message-result.schema.json"
+    if value.get("schema") == "synth.visual_context.capture.v2":
+        return PROTOCOL / "v2/schemas/visual-context-capture.schema.json"
+    if value.get("schema") == "synth.event.v2":
+        return PROTOCOL / "v2/schemas/event.schema.json"
+    if value.get("schema") == "synth.response.line.v2":
+        return PROTOCOL / "v2/schemas/response-line.schema.json"
+    if value.get("schema") == "synth.event.v1":
+        return V1 / "schemas/event.schema.json"
+    if value.get("schema") == "synth.response.line.v1":
+        return V1 / "schemas/response-line.schema.json"
+    if value.get("schema") == "synth.media.v1":
+        return V1 / "schemas/media.schema.json"
+    if value.get("schema") == "synth.visual_context.capture.v1":
+        return V1 / "schemas/visual-context-capture.schema.json"
+    if value.get("schema") == "synth.visual_context.response.v1":
+        return V1 / "schemas/visual-context-response.schema.json"
+    raise ValidationError(f"{path}: unknown fixture schema")
+
+
+def validate_payloads(value: dict[str, Any], path: Path) -> None:
+    if value.get("schema") in {
+        "synth.media.v1",
+        "synth.visual_context.capture.v1",
+        "synth.visual_context.capture.v2",
+        "synth.visual_context.response.v1",
+        "synth.notify.hint.v1",
+        "synth.rpc.v1",
+        "synth.message.v1",
+    }:
+        return
+    catalog_path = V1 / "schemas/payloads.schema.json"
+    catalog = load_json(catalog_path)
+    payload_type = value.get("type")
+    payload_schema = catalog.get("$defs", {}).get(payload_type)
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status":
+        catalog_path = PROTOCOL / "v2/schemas/status.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "control":
+        catalog_path = PROTOCOL / "v2/schemas/control.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type in {"input_text", "input_audio"}:
+        payload_schema = dict(payload_schema)
+        payload_schema["properties"] = dict(payload_schema["properties"])
+        payload_schema["properties"]["control"] = {"$ref": "../../v2/schemas/control.schema.json#/$defs/selection"}
+        # Explicit public audience; its pairing and capability rules live in v2/schemas/event.schema.json.
+        payload_schema["properties"]["audience_intent"] = {"const": "everyone"}
+        payload_schema["properties"]["audience_reset_epoch"] = {"type": "integer", "minimum": 0, "maximum": 9007199254740991}
+        if payload_type == "input_text":
+            payload_schema["properties"]["intent"] = {"const": "conversation"}
+        # Conversation continuity (dialogue.conversation): a client-created UUID; the capability rule is in event.schema.json.
+        payload_schema["properties"]["conversation_id"] = {"$ref": "../../v2/schemas/conversation.schema.json#/$defs/conversation_id"}
+    if value.get("schema") == "synth.event.v2" and payload_type == "cancel":
+        catalog_path = PROTOCOL / "v2/schemas/conversation.schema.json"
+        payload_schema = {"$ref": "#/$defs/cancel"}
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "response_start":
+        catalog_path = PROTOCOL / "v2/schemas/conversation.schema.json"
+        payload_schema = {"$ref": "#/$defs/response_start"}
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "dialogue":
+        # Explicit native-turn marker: only a receipt-owned native-turn line carries it, always true.
+        payload_schema = dict(payload_schema)
+        payload_schema["properties"] = dict(payload_schema["properties"])
+        payload_schema["properties"]["native_turn"] = {"const": True}
+        payload_schema["properties"]["receipt_required"] = {"const": True}
+    if value.get("schema") == "synth.event.v2" and payload_type == "context":
+        catalog_path = PROTOCOL / "v2/schemas/context.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "trigger":
+        catalog_path = PROTOCOL / "v2/schemas/trigger.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "diary_request":
+        catalog_path = PROTOCOL / "v2/schemas/diary-request.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "action_result":
+        catalog_path = PROTOCOL / "v2/schemas/action-result-payload.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type in {"social_task_request", "social_task_progress"}:
+        catalog_path = PROTOCOL / "v2/schemas" / ("social-task-request.schema.json" if payload_type == "social_task_request" else "social-task-progress.schema.json")
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "speech_receipt":
+        catalog_path = PROTOCOL / "v2/schemas/speech-receipt.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "save_created":
+        catalog_path = PROTOCOL / "v2/schemas/save-created.schema.json"
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "location_catalog":
+        catalog_path = PROTOCOL / "v2/schemas/location-catalog.schema.json"
+        payload_schema = load_json(catalog_path)
+    runtime_actor_payloads = {"runtime_actor_register": "runtime-actor-register.schema.json",
+                              "runtime_actor_retire": "runtime-actor-retire.schema.json",
+                              "runtime_actor_sync": "runtime-actor-sync.schema.json"}
+    if value.get("schema") == "synth.event.v2" and payload_type in runtime_actor_payloads:
+        catalog_path = PROTOCOL / "v2/schemas" / runtime_actor_payloads[payload_type]
+        payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type in {"note_read", "note_share"}:
+        catalog_path = PROTOCOL / "v2/schemas/note.schema.json"
+        payload_schema = {"$ref": "#/$defs/" + ("read" if payload_type == "note_read" else "share")}
+    narrator_payloads = {"narrator_command": "command", "narrator_turn": "turn", "narrator_receipt": "receipt",
+                         "narrator_reply": "reply", "narrator_state": "state"}
+    if value.get("schema") in {"synth.event.v2", "synth.response.line.v2"} and payload_type in narrator_payloads:
+        catalog_path = PROTOCOL / "v2/schemas/narrator.schema.json"
+        payload_schema = {"$ref": "#/$defs/" + narrator_payloads[payload_type]}
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "action"             and value.get("payload", {}).get("action", {}).get("name") == "barter":
+        catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
+        payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
+                          "properties": {"action": {"$ref": "barter-action.schema.json"}}}
+    # A player-confirmed action (action.player_confirm) is checked whole against its own schema by response-line.schema.json.
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "action"             and value.get("payload", {}).get("action", {}).get("name") in PLAYER_CONFIRM_ACTIONS:
+        catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
+        payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
+                          "properties": {"action": {"$ref": "confirm-action.schema.json"}}}
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "social_task":
+        catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
+        payload_schema = {"type": "object", "additionalProperties": False, "required": ["task"],
+                          "properties": {"task": {"$ref": "social-task.schema.json"}}}
+    if payload_schema is None:
+        raise ValidationError(f"{path}: no payload schema for {payload_type!r}")
+    validate(value.get("payload"), payload_schema, catalog_path, f"{path}:payload")
+    payload = value.get("payload", {})
+    # A runtime actor answer carries its result as JSON in the status detail (identity.runtime_actors).
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "runtime_actor_result":
+        result_path = PROTOCOL / "v2/schemas/runtime-actor-result.schema.json"
+        validate(parse_json(payload.get("detail", "")), load_json(result_path), result_path, f"{path}:payload.detail")
+    if payload_type == "dialogue" and payload.get("receipt_required") is True:
+        if "native_turn" in payload or not payload.get("speaker", {}).get("form_id") or value.get("context_sequence", 0) < 1:
+            raise ValidationError(f"{path}: ordinary receipt marker requires a bound NPC dialogue line")
+    if payload_type in {"social_task_request", "social_task_progress"}:
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or not {
+            "social.tasks.v1", "context.saved_anchor", "dialogue.turn_ownership"
+        }.issubset(value.get("capabilities", [])):
+            raise ValidationError(f"{path}: social tasks require negotiated saved v2 flat ownership")
+    if payload_type == "speech_receipt":
+        capabilities = set(value.get("capabilities", []))
+        if ("dialogue.turn_ownership" not in capabilities
+                or not {"dialogue.native_turn", "dialogue.delivery_receipts"} & capabilities
+                or not payload["line_id"].startswith(payload["dialogue_request_id"] + ":dialogue:")):
+            raise ValidationError(f"{path}: speech receipt requires negotiated ownership of its exact line")
+    if payload_type in {"narrator_command", "narrator_turn", "narrator_receipt"}:
+        if value.get("protocol_version") != 2 or int(value.get("context_sequence", 0)) < 1 or not {
+            "narrator.private.v1", "context.saved_anchor", "dialogue.turn_ownership"
+        }.issubset(value.get("capabilities", [])):
+            raise ValidationError(f"{path}: private narrator requires a bound, saved, owned v2 context")
+    if payload_type == "narrator_receipt" and payload["line_id"] != payload["narrator_request_id"] + ":narrator":
+        raise ValidationError(f"{path}: narrator receipt must name its exact reply line")
+    if payload_type == "narrator_reply" and value["line_id"] != value["request_id"] + ":narrator":
+        raise ValidationError(f"{path}: narrator reply line is not owned by its request")
+    if payload_type == "narrator_state" and payload["state_id"] == 0 and "selected" in payload:
+        raise ValidationError(f"{path}: an empty narrator state has no selection")
+    if payload_type == "input_text" and "intent" in payload:
+        if not {"dialogue.native_turn", "dialogue.turn_ownership"}.issubset(value.get("capabilities", [])) or                 value.get("protocol_version") != 2 or int(value.get("context_sequence", 0)) < 1:
+            raise ValidationError(f"{path}: conversation intent requires a bound native-turn context")
+    if payload_type == "context" and "location_ref" in payload.get("world", {}):
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.location_identity" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: canonical location requires negotiated v2 flat capability")
+    if payload_type == "context" and "location_ancestry" in payload.get("world", {}):
+        world = payload["world"]
+        reference = world.get("location_ref")
+        if reference is None or "context.location_ancestry" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: location ancestry requires negotiated location identity")
+        runtime = int(reference["form_id"], 16)
+        local = runtime & 0xFFF if runtime >> 24 == 0xFE else runtime & 0xFFFFFF
+        chain = world["location_ancestry"]["chain"]
+        keys = {(entry["origin_plugin"].lower(), entry["local_form_id"]) for entry in chain}
+        if runtime >> 24 == 0xFF or chain[0]["origin_plugin"] != reference["origin_plugin"] \
+                or int(chain[0]["local_form_id"], 16) != local or len(keys) != len(chain):
+            raise ValidationError(f"{path}: location ancestry is not the plugin-local chain of location_ref")
+    wait_caps={"context.wait_state", "action.wait_verified"}
+    caps=set(value.get("capabilities", []))
+    if wait_caps & caps and (value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat"
+                            or "dialogue.turn_ownership" not in caps):
+        raise ValidationError(f"{path}: native wait observations require owned v2 flat capability")
+    if payload_type == "context" and any("wait_held" in state for state in payload.get("actor_states", [])):
+        if "context.wait_state" not in caps:
+            raise ValidationError(f"{path}: owned wait state requires negotiated capability")
+    if payload_type == "action_result" and payload.get("result", {}).get("schema") == "synth.action.result.v2":
+        if value.get("protocol_version") != 2 or not {"action.inventory_observation", "dialogue.turn_ownership"}.issubset(value.get("capabilities", [])):
+            raise ValidationError(f"{path}: post-action inventory requires owned v2 capability")
+        if len(payload["result"]["inventory"]["items"]) > 32 and (value.get("runtime_variant") != "flat" or "context.inventory_512" not in value.get("capabilities", [])):
+            raise ValidationError(f"{path}: post-action extended inventory requires flat capability")
+    if payload_type == "context" and any(len(state["inventory"]) > 32 for state in payload.get("actor_states", [])):
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.inventory_512" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: extended inventory requires v2 flat capability")
+    if payload_type == "trigger" and payload.get("kind") in {"player_reaction", "companion_combat_comment"} and int(payload["event_id"][7:]) > 9007199254740991:
+        raise ValidationError(f"{path}: player reaction ID exceeds wire-safe integer")
+    if payload_type == "trigger" and payload.get("kind") == "world_reaction" and int(payload["event_id"][6:]) > 9007199254740991:
+        raise ValidationError(f"{path}: world reaction ID exceeds wire-safe integer")
+    if payload_type == "trigger" and "candidates" in payload:
+        # The asked actor is one of the offered speakers, and every offer belongs to its playthrough.
+        key = lambda actor: (actor["form_id"].upper(), actor["origin_plugin"].lower(), actor["playthrough_id"])
+        offered = [key(actor) for actor in payload["candidates"]]
+        if len(set(offered)) != len(offered) or key(payload["actor"]) not in offered \
+                or any(actor["playthrough_id"] != payload["actor"]["playthrough_id"] for actor in payload["candidates"]):
+            raise ValidationError(f"{path}: event comment candidates must be distinct, same-playthrough and include the actor")
+    if payload_type == "context" and "actor_events" in payload:
+        batch = payload["actor_events"]
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.actor_events" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: native actor events require v2 flat capability")
+        if int(batch["batch_id"][6:]) > 9007199254740991:
+            raise ValidationError(f"{path}: actor batch ID exceeds wire-safe integer")
+        for record in batch["events"]:
+            other = record["other_actor"]
+            if other and (other["form_id"].upper() != str(record["other_form_id"]).upper() or other["playthrough_id"] != record["actor"]["playthrough_id"]):
+                raise ValidationError(f"{path}: secondary identity differs from original evidence")
+    if payload_type == "context" and "observed_dialogue" in payload:
+        observed = payload["observed_dialogue"]
+        evidence = observed["witnesses"]
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.observed_dialogue" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: observed dialogue requires negotiated v2 flat capability")
+        key = lambda actor: (actor["form_id"].upper(), actor["origin_plugin"].lower(), actor["playthrough_id"], actor.get("display_name"))
+        audience = [key(actor) for actor in payload["audience"]]
+        witnesses = [key(actor) for actor in evidence["actors"]]
+        world = payload.get("world", {})
+        if int(observed["observation_id"][9:]) > 9007199254740991 or "target" in payload \
+                or audience != [key(observed["speaker"])] + witnesses or len(set(audience)) != len(audience) \
+                or observed["speaker"]["playthrough_id"] != payload["playthrough_id"] \
+                or world.get("scene") != evidence["scene"] or world.get("game_time_ticks") != evidence["game_time_ticks"]:
+            raise ValidationError(f"{path}: observed dialogue is not bound to its first-observation scene")
+    if payload_type == "context" and "player_event" in payload:
+        event = payload["player_event"]
+        before, after = event["before"], event["after"]
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.player_events" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: native player event requires v2 flat capability")
+        if int(event["event_id"][7:]) > 9007199254740991 or after["game_time_ticks"] < before["game_time_ticks"] or after["level"] < before["level"]:
+            raise ValidationError(f"{path}: invalid player transition ordering or ID")
+        if event["kind"] == "level_up" and after["level"] <= before["level"]:
+            raise ValidationError(f"{path}: level increase is unproven")
+        participants = event.get("participants", [])
+        if len({p["form_id"] for p in participants}) != len(participants) or any(
+                p["playthrough_id"] != payload["playthrough_id"] or p["observed_game_time_ticks"] > after["game_time_ticks"]
+                or p["form_id"] == payload["player"]["form_id"] for p in participants):
+            raise ValidationError(f"{path}: combat participant evidence is not bound to this encounter")
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and "location_sync" in payload:
+        # The catalog sync verdict only accompanies a granted catalog: a client never exports into a server that does not store.
+        if payload.get("location_catalog") is not True or not str(payload.get("code", "")).startswith("init_"):
+            raise ValidationError(f"{path}: location_sync requires an init acknowledgement that grants location_catalog")
+    if payload_type == "context" and "quest_events" in payload:
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.quest_events" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: native quest batch requires v2 flat capability")
+        if any(event["visibility_sequence"] >= payload["snapshot_sequence"] for event in payload["quest_events"]["events"]):
+            raise ValidationError(f"{path}: quest visibility witness must precede context or use zero")
+    if payload_type == "context" and "reading_event" in payload:
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.reading_events" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: reading event requires negotiated v2 flat capability")
+        if int(payload["reading_event"]["event_id"][8:]) > 9007199254740991:
+            raise ValidationError(f"{path}: reading event ID exceeds wire-safe integer")
+    if payload_type == "context" and "world_events" in payload:
+        if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.world_events" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: world events require negotiated v2 flat capability")
+        ids = [event["event_id"] for event in payload["world_events"]]
+        if len(set(ids)) != len(ids) or any(int(event_id[6:]) > 9007199254740991 for event_id in ids):
+            raise ValidationError(f"{path}: world event IDs must be unique wire-safe integers")
+    if payload_type == "context" and "loaded_context" in payload:
+        if "context.saved_anchor" not in value.get("capabilities", []) or payload["loaded_context"]["playthrough_id"] != payload["playthrough_id"]:
+            raise ValidationError(f"{path}: unnegotiated or cross-playthrough loaded context")
+
+
+def verify_fixtures(version: Path = V1) -> int:
+    checked = 0
+    # fixtures/notify holds wake-up hint frames, which are not events and so stay out of the event fixture directories
+    # that the server's ingress tests replay.
+    extra = version / "fixtures/notify"
+    valid_dirs = [version / "fixtures/valid"] + ([extra / "valid"] if extra.is_dir() else [])
+    invalid_dirs = [version / "fixtures/invalid"] + ([extra / "invalid"] if extra.is_dir() else [])
+    for path in sorted(item for directory in valid_dirs for item in directory.iterdir()):
+        lines = path.read_text(encoding="utf-8").splitlines() if path.suffix == ".ndjson" else [path.read_text(encoding="utf-8")]
+        values = []
+        for line in lines:
+            value = parse_json(line)
+            schema_path = schema_for_fixture(path, value)
+            validate(value, load_json(schema_path), schema_path, str(path))
+            validate_payloads(value, path)
+            values.append(value)
+            checked += 1
+        if path.suffix == ".ndjson":
+            types = [value["type"] for value in values]
+            if not types or types[0] != "response_start" or types[-1] != "response_end" or types.count("response_end") != 1:
+                raise ValidationError(f"{path}: invalid stream lifecycle")
+            correlation = {(v["request_id"], v["turn_id"], v["generation"], v["runtime_variant"], v["protocol_version"], v.get("context_sequence", 0)) for v in values}
+            if len(correlation) != 1:
+                raise ValidationError(f"{path}: inconsistent stream correlation")
+            line_ids = [v["line_id"] for v in values]
+            if len(line_ids) != len(set(line_ids)):
+                raise ValidationError(f"{path}: duplicate line ids")
+    for path in sorted(item for directory in invalid_dirs for item in directory.iterdir()):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines() if path.suffix == ".ndjson" else [path.read_text(encoding="utf-8")]
+            for line in lines:
+                value = parse_json(line)
+                schema_path = schema_for_fixture(path, value)
+                validate(value, load_json(schema_path), schema_path, str(path))
+                validate_payloads(value, path)
+        except (json.JSONDecodeError, ValidationError, TypeError):
+            checked += 1
+            continue
+        raise ValidationError(f"{path}: invalid fixture unexpectedly passed")
+    return checked
+
+
+def verify_schema_closure(version: Path = V1) -> int:
+    checked = 0
+    for path in sorted((version / "schemas").glob("*.json")):
+        value = load_json(path)
+        if value.get("type") == "object" and value.get("additionalProperties") is not False:
+            raise ValidationError(f"{path}: root object schema is not closed")
+        checked += 1
+    return checked
+
+
+def protocol_files(root: Path) -> list[Path]:
+    # pathlib's native ordering differs between Windows and Linux; the wire manifest must not.
+    return sorted((path for path in root.rglob("*") if path.is_file() and path.name != "manifest.sha256"),
+                  key=lambda path: path.relative_to(root).as_posix())
+
+
+def generate_manifest(version: Path = V1) -> str:
+    rows = []
+    for path in protocol_files(version):
+        rows.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(version).as_posix()}")
+    return "\n".join(rows) + "\n"
+
+
+def verify_canonical_bytes() -> int:
+    checked = 0
+    for path in protocol_files(PROTOCOL):
+        data = path.read_bytes()
+        if data.startswith(b"\xef\xbb\xbf") or b"\r" in data or not data.endswith(b"\n") or data.endswith(b"\n\n"):
+            raise ValidationError(f"{path}: non-canonical text bytes")
+        checked += 1
+    for version in VERSIONS:
+        expected = generate_manifest(version)
+        manifest = version / "manifest.sha256"
+        if not manifest.exists() or manifest.read_text(encoding="utf-8") != expected:
+            raise ValidationError(f"{manifest} is missing or stale; run with --write-manifest")
+    return checked
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    # Kept so older commands still run: client and server now read the same protocol/ tree.
+    parser.add_argument("--peer", type=Path, help="ignored; there is one shared protocol/ tree")
+    parser.add_argument("--write-manifest", action="store_true")
+    args = parser.parse_args()
+    if args.write_manifest:
+        for version in VERSIONS:
+            (version / "manifest.sha256").write_text(generate_manifest(version), encoding="utf-8", newline="\n")
+    schemas = sum(verify_schema_closure(version) for version in VERSIONS)
+    fixtures = sum(verify_fixtures(version) for version in VERSIONS)
+    files = verify_canonical_bytes()
+    if args.peer:
+        print("--peer ignored: client/ and server/ share the root protocol/ tree, so there is no mirror to compare")
+    print(f"protocol verification passed: schemas={schemas} fixture-cases={fixtures} canonical-files={files}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except ValidationError as error:
+        print(f"protocol verification failed: {error}", file=sys.stderr)
+        raise SystemExit(1)

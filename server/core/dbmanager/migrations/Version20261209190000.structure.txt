@@ -1,0 +1,32 @@
+# Structure of Version20261209190000 (readables and companion reading aloud). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_companion_reading|content_sha256|text|text|NO||
+column|public|core_companion_reading|generation|bigint|int8|NO||
+column|public|core_companion_reading|next_offset|integer|int4|NO|0|
+column|public|core_companion_reading|playthrough_id|text|text|NO||
+column|public|core_companion_reading|readable_id|bigint|int8|NO||
+column|public|core_companion_reading|reader|text|text|NO||
+column|public|core_companion_reading|session_id|text|text|NO||
+column|public|core_companion_reading|updated_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_readable|base_id|text|text|YES||
+column|public|core_readable|content|text|text|NO||
+column|public|core_readable|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_readable|id|bigint|int8|NO|nextval('core_readable_id_seq'::regclass)|
+column|public|core_readable|kind|text|text|NO||
+column|public|core_readable|metadata|jsonb|jsonb|NO|'{}'::jsonb|
+column|public|core_readable|plugin|text|text|YES||
+column|public|core_readable|source_key|text|text|NO||
+column|public|core_readable|source|text|text|NO||
+column|public|core_readable|title|text|text|NO||
+column|public|core_readable|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_companion_reading|core_companion_reading_offset_check|c|t|CHECK ((next_offset >= 0))
+constraint|public|core_companion_reading|core_companion_reading_pkey|p|t|PRIMARY KEY (playthrough_id)
+constraint|public|core_companion_reading|core_companion_reading_readable_fkey|f|t|FOREIGN KEY (readable_id) REFERENCES core_readable(id) ON DELETE CASCADE
+constraint|public|core_readable|core_readable_kind_check|c|t|CHECK ((kind = ANY (ARRAY['note'::text, 'magazine'::text, 'terminal'::text, 'holotape'::text, 'book'::text])))
+constraint|public|core_readable|core_readable_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_readable|core_readable_source_check|c|t|CHECK ((source = ANY (ARRAY['game'::text, 'dynamic'::text])))
+index|public|core_companion_reading|core_companion_reading_pkey|CREATE UNIQUE INDEX core_companion_reading_pkey ON public.core_companion_reading USING btree (playthrough_id)
+index|public|core_readable|core_readable_pkey|CREATE UNIQUE INDEX core_readable_pkey ON public.core_readable USING btree (id)
+index|public|core_readable|core_readable_source_idx|CREATE UNIQUE INDEX core_readable_source_idx ON public.core_readable USING btree (source, source_key)
+index|public|core_readable|core_readable_title_idx|CREATE INDEX core_readable_title_idx ON public.core_readable USING btree (title)
+table|public|core_companion_reading|BASE TABLE
+table|public|core_readable|BASE TABLE

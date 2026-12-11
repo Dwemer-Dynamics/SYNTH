@@ -1,0 +1,114 @@
+{#
+  Home (/ui/?section=home), the SYNTH dashboard in chevo's home.twig shape: the active playthrough first, anything that
+  needs fixing, service status, then recent dialogue, quests and the key numbers. ui/assets/home.js fills it from
+  /api/v1/home/summary, the health checks and the read-only edit API (playthroughs, connectors). Loading it reads
+  saved data and cheap checks only: it never calls an AI provider or the game. R13e brought back the classic Home's word
+  cloud of recent dialogue and its Fallout stats (both from /api/v1/home/summary). Test LLM sends one short request to the
+  default NPC profile's Standard LLM, only when pressed. Home keeps its own hero instead of the page header bar
+  (docs/UI-PAGE-SHELL.md). The classic Home (ui/home.php) answers 302 here since R13d.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'home', class: 'home-page', title: 'Home'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css">{% endblock %}
+{% block page_head %}<h1 class="visually-hidden">SYNTH Home</h1>{% endblock %}
+{% block page_body %}
+{# Hero: who you are playing, where and when, and whether everything works. Browse saves lists saved playthroughs
+   read-only; the game sets the active one. #}
+<section class="hd-hero" aria-labelledby="home-playthrough-title">
+    <div class="hd-hero-main">
+        <p class="hd-eyebrow" id="home-playthrough-title">Active playthrough <span class="hd-playthrough-state" data-home-status role="status">Loading…</span></p>
+        <p class="hd-name" data-home-character>…</p>
+        <p class="hd-welcome" data-home-welcome hidden>Load a save in Fallout 4 to begin.</p>
+        <p class="hd-meta"><span data-home-gametime></span><span data-home-location></span><span data-home-activity></span></p>
+        <nav class="hd-actions" aria-label="Playthrough links">
+            <a class="button btn-primary" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
+            <a class="button" href="{{ ui_base_path }}/configuration?tab=player">Player</a>
+            <button type="button" data-home-saves aria-haspopup="dialog">Browse saves</button>
+            <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=playthrough">Manage saves</a>
+        </nav>
+    </div>
+    <div class="hd-hero-side">
+        <p class="hd-overall" data-home-overall data-state="pending"><span class="hd-dot" aria-hidden="true"></span><span data-overall-text>Checking…</span></p>
+        <div class="hd-test">
+            <span class="hd-test-result" data-test-result role="status"></span>
+            <button type="button" class="btn-sm" data-test-llm title="Sends one short request to the default NPC profile's Standard LLM">Test LLM</button>
+            <a class="hd-link" href="{{ ui_base_path }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a>
+        </div>
+    </div>
+</section>
+
+{# Only problems appear here, each with the page that fixes it; the list is hidden when all is well. #}
+<ul class="hd-alerts" data-home-alerts aria-live="polite" hidden></ul>
+
+{# Service status. Each tile opens the page that changes it. #}
+<section aria-label="Service status">
+    <ul class="hd-status" data-home-health>
+        {% set tiles = [
+            {key: 'server', icon: '🖥️', name: 'Server', href: '/?section=control&tab=health'},
+            {key: 'db', icon: '🗄️', name: 'Database', href: '/?section=control&tab=health'},
+            {key: 'game', icon: '🎮', name: 'Game', href: '/?section=roleplay&tab=eventlog'},
+            {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=llm'},
+            {key: 'tts', icon: '🔊', name: 'Voices', href: '/configuration?tab=ttscfg'},
+            {key: 'stt', icon: '🎤', name: 'Microphone', href: '/configuration?tab=sttcfg'},
+        ] %}
+        {% for tile in tiles %}
+        <li class="hd-tile" data-health="{{ tile.key }}" data-state="pending"><a href="{{ ui_base_path }}{{ tile.href }}"><span class="hd-tile-icon" aria-hidden="true">{{ tile.icon }}</span><span class="hd-tile-name">{{ tile.name }}</span><span class="hd-tile-value" data-value>Checking…</span><span class="hd-tile-sub" data-sub></span></a></li>
+        {% endfor %}
+    </ul>
+</section>
+
+<div class="hd-grid">
+    <section class="synth-card hd-card" aria-labelledby="home-dialogue-heading">
+        <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent Dialogue</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
+        <div data-home-dialogue><p class="synth-muted">Loading…</p></div>
+    </section>
+    <div class="hd-stack">
+        <section class="synth-card hd-card" aria-labelledby="home-quests-heading">
+            <div class="hd-card-head"><h2 id="home-quests-heading">Active Quests</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=player#player-quests">All quests</a></div>
+            <div data-home-quests><p class="synth-muted">Reading the quest log…</p></div>
+        </section>
+        <section class="synth-card hd-card" aria-labelledby="home-numbers-heading">
+            <div class="hd-card-head"><h2 id="home-numbers-heading">At a Glance</h2></div>
+            <div class="hd-numbers">
+                <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
+                <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>LLM requests (24h)</span><span class="hd-number-note" data-llm-note></span></button>
+                <div class="hd-number"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span></div>
+                <div class="hd-number"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></div>
+            </div>
+            <p id="home-llm-hint" class="visually-hidden">Recorded LLM requests that answered, of all recorded. Press to cycle 24 hours, 72 hours, 7 days and lifetime.</p>
+            <p class="synth-status" data-summary-status role="status"></p>
+        </section>
+    </div>
+</div>
+
+{# R13e: the classic Home's word cloud and Fallout stats. #}
+<div class="hd-grid">
+    <section class="synth-card hd-card" aria-labelledby="home-words-heading">
+        <div class="hd-card-head"><h2 id="home-words-heading">Recent Most Used Words</h2><span class="synth-muted" data-word-count aria-live="polite"></span></div>
+        <div data-home-words><p class="synth-muted">Loading…</p></div>
+    </section>
+    <section class="synth-card hd-card" aria-labelledby="home-stats-heading">
+        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout Stats</h2></div>
+        <div data-home-stats><p class="synth-muted">Loading…</p></div>
+    </section>
+</div>
+
+<footer class="hd-footer">
+    <a href="{{ ui_base_path }}/quickstart">Quickstart</a>
+</footer>
+
+{# Browse saves: the saved playthroughs, read-only. #}
+<dialog class="hd-saves" data-saves-dialog aria-labelledby="home-saves-heading">
+    <div class="hd-card-head"><h2 id="home-saves-heading">Saved playthroughs</h2><button type="button" class="btn-sm" data-saves-close aria-label="Close">×</button></div>
+    <p class="synth-muted">The game picks the active playthrough when a save loads. Manage saves lists them; saving and restoring snapshots are paused.</p>
+    <p class="synth-status" data-saves-status role="status"></p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-saves-region hidden>
+        <table class="synth-table">
+            <caption class="visually-hidden">Saved playthroughs</caption>
+            <thead><tr><th scope="col">Name</th><th scope="col">Player</th><th scope="col">Events</th><th scope="col">Created (UTC)</th><th scope="col">State</th></tr></thead>
+            <tbody data-saves-rows></tbody>
+        </table>
+    </div>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/home.js" defer></script>{% endblock %}

@@ -1,0 +1,28 @@
+{#
+  Diaries > Diary Archive (/ui/?section=roleplay&tab=diaryarchive, R13d; formerly ui/diaries.php): the written diaries,
+  20 per page, newest first, filtered by author, role, playthrough and text, from GET /api/v1/roleplay/diary-archive.
+  Read-only; the filters and page live in the address. ui/assets/roleplay-diary-archive.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-diary-archive', class: 'control-view roleplay-view', title: 'Diary Archive', note: 'Every diary your characters have written, by author and playthrough.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set actions %}<a class="button" href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaries">Diary books</a>{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}
+{% endblock %}
+{% block page_body %}
+<form class="control-filters" data-filters role="search" aria-label="Filter diaries">
+    <label>Author<select name="author"><option value="">All authors</option></select></label>
+    <label>Role<select name="role"><option value="">Any role</option><option value="npc">NPC</option><option value="player">Player</option><option value="narrator">Narrator</option></select></label>
+    <label>Playthrough<select name="save"><option value="">All playthroughs</option></select></label>
+    <label class="control-grow">Search<input type="search" name="search" maxlength="512" placeholder="Title or diary text"></label>
+    <div class="control-filter-actions"><button type="submit" class="btn-primary">Find entries</button><a class="button" data-clear hidden>Clear</a></div>
+</form>
+<p class="synth-status" data-status role="status" tabindex="-1">Loading diaries…</p>
+<div class="diary-archive" data-entries></div>
+<nav class="synth-toolbar" aria-label="Diary pages" data-pager hidden>
+    <button type="button" data-previous>Previous</button><span class="synth-muted" data-range></span><button type="button" data-next>Next</button>
+</nav>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-diary-archive.js" defer></script>{% endblock %}

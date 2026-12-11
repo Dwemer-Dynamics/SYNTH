@@ -1,0 +1,78 @@
+{#
+  Shared skeleton of the library pages (NPC Biographies, Descriptions, World Knowledge), chevo's library-page.twig on the
+  SYNTH page shell: the header bar, one Batch Upload & Export card, the toolbar (name letters and Source filter above Add
+  New Entry and Search), the table, the pager and the edit dialog. ui/assets/lib/library.js (SynthUi.library.mount) fills
+  them; the page module names the rows, columns and actions.
+
+  A page extends this layout, sets `page` as for layouts/page.twig plus `library` = {noun, add_label, search_label, kind,
+  delete_words}, and fills library_batch (the card's text). The card's CSV tools (R13c: import, example, export, delete
+  all, and the stock catalog sync for World Knowledge) post to /api/v1/library/{kind}/… with the session token data-csrf;
+  SynthUi.library.mount wires them. Its styles block adds library.css itself only
+  when it overrides styles; its scripts block must call parent() before its own module.
+#}
+{% extends 'layouts/page.twig' %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<details class="synth-card library-card">
+    <summary><h2>Batch Upload &amp; Export</h2></summary>
+    {% block library_batch %}{% endblock %}
+    <div class="library-files" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">
+        <form class="library-import" data-library-import>
+            <label>CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
+            <button type="submit" class="btn-primary">Import CSV</button>
+        </form>
+        <a class="button" href="{{ api_root_path }}/library/{{ library.kind }}/example.csv" download>Example CSV</a>
+        <a class="button" href="{{ api_root_path }}/library/{{ library.kind }}/export.csv" download>Export yours</a>
+        {% if library.kind == 'worldknowledge' %}<button type="button" data-library-sync>Sync stock catalog</button>{% endif %}
+        <button type="button" class="danger" data-library-delete-all>Delete all of yours</button>
+    </div>
+    <p class="synth-status" data-library-files-status role="status"></p>
+</details>
+
+<div class="library-toolbar">
+    <div class="library-filters">
+        <div class="library-filter">
+            <strong class="library-filter-label" id="library-letter-label">Filter by name:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="library-letter-label" data-library-letters></div>
+        </div>
+        <div class="library-filter">
+            <strong class="library-filter-label" id="library-source-label">Source:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="library-source-label" data-library-sources></div>
+        </div>
+    </div>
+    <div class="library-search-row">
+        <button type="button" class="btn-primary" data-library-add>{{ library.add_label|default('Add New Entry') }}</button>
+        <form class="library-search" role="search" data-library-search>
+            <input type="search" name="q" maxlength="128" placeholder="{{ library.search_label }}" aria-label="{{ library.search_label }}" autocomplete="off">
+            <button type="submit">Search</button>
+        </form>
+    </div>
+</div>
+<p class="synth-status" data-library-status role="status">Loading {{ library.noun }}…</p>
+<div class="synth-callout library-undo" data-library-undo role="status" hidden></div>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="{{ page.title }}">
+    <table class="synth-table library-table">
+        <thead data-library-head></thead>
+        <tbody data-library-rows></tbody>
+    </table>
+</div>
+<nav class="library-pager" aria-label="{{ page.title }} pages" data-library-pager hidden></nav>
+
+<dialog class="library-dialog" data-library-dialog aria-labelledby="library-dialog-title">
+    <form method="dialog" novalidate>
+        <div class="library-dialog-head">
+            <h2 id="library-dialog-title" data-library-dialog-title></h2>
+            <button type="button" class="library-dialog-close" data-library-close aria-label="Close">&times;</button>
+        </div>
+        <div class="library-fields" data-library-fields></div>
+        <div class="library-dialog-actions">
+            <button type="submit" value="cancel" formnovalidate>Cancel</button>
+            <button type="submit" value="save" class="btn-save">Save</button>
+        </div>
+    </form>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/library.js" defer></script>{% endblock %}

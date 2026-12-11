@@ -1,0 +1,40 @@
+# World events
+
+Flat-only `context.world_events` (protocol v2). The client sends things that happened around the player as one closed
+list of 1 to 8 events on its own context: `crime_witnessed`, `fast_travel`, `furniture_used`, `item_picked_up`,
+`container_exchange` and `downed`. The server admits them, writes one history row per event and lets the NPCs present
+refer to them. The client side and its hook evidence are in the SYNTH repository's `docs/design/WORLD-EVENTS.md`; the
+schema is `protocol/v2/schemas/world-events.schema.json` (mirrored byte for byte).
+
+Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sentence) and
+`managers/ContextManager/WorldEventHistory.php` (storage); thin hooks in
+`managers/ListenerManager/Native/synth_ingress.php` (closed payload key, validation, capability gate),
+`managers/MessageHandler/Native/synth_protocol_state.php` (persist inside context admission, history types) and
+`managers/MessageHandler/Native/response.php` (`status.world_events` grant).
+
+## Behavior
+
+- The grant: an init that is v2, flat and lists `context.world_events` receives `status.world_events: true`. VR and
+  older clients never do, and `world_events` from either is rejected before it touches storage (HTTP 422).
+- Validation is closed per kind (see `protocol/v2/README.md`): unknown kinds, missing or foreign fields, empty
+  exchanges, crimes without witnesses, zero form IDs, duplicate event IDs and more than 8 events are refused (HTTP 422).
+- Storage reuses the observation timeline: one `world_event` history row per event, written inside context admission's
+  session lock with the same frontier rules as reading and player events. No new table, column or migration. The context
+  snapshot drops the list; the history rows are the only copy.
+- Who may recall it: the player, the context's audience and every actor or witness the events name.
+- Idempotency: the same `event_id` in the same session, generation and playthrough with the same content is a no-op;
+  different content is a conflict (HTTP 409) that rolls the admission back. The lookup reaches back 256 contexts.
+- Prompt sentences (names are untrusted game text: quotes become typographic, the people separator and line or bidi
+  controls are removed):
+  - `<Player> was seen stealing by <Witness> and <Witness>.` (also murder, attacking someone, picking someone's pocket)
+  - `<Player> fast travels to <Destination>, a journey of 3.5 hours.`
+  - `<Actor> starts using the <Furniture>.`
+  - `<Player> picks up <Item> x2.`
+  - `<Player> gives <Partner> <Item> x3. <Player> takes <Item> from <Partner>.`
+  - `<Actor> falls to the ground, badly hurt.`
+
+A nearby companion may comment on `downed`, `container_exchange`, `item_picked_up` and `furniture_used` through a
+`world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
+
+The flat client does not send `fast_travel` yet, and sends `crime_witnessed` only when its INI turns it on; the server
+handles both already.

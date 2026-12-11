@@ -1,0 +1,221 @@
+/**
+ * Database (templates/control-database.twig): the backups from GET /api/v1/edit/database, and the page's actions on the
+ * POST routes of api/v1/editing/database.php, each with the session token (data-csrf) and X-Synth-Request: edit-api.
+ * Download asks for a single-use token, then navigates to it. Delete, restore and reset open one dialog that shows what
+ * will happen and enables Confirm only when the typed word matches; restore and reset send only their preview token.
+ */
+SynthUi.page('database', ctx => {
+    'use strict';
+    const {root, h, api, status, signal, url, toast} = ctx;
+    const csrf = root.dataset.csrf || '';
+    const line = root.querySelector('[data-status]');
+    const notReady = root.querySelector('[data-not-ready]');
+    const live = root.querySelector('[data-live]');
+    const create = root.querySelector('[data-create]');
+    const createButton = root.querySelector('[data-create-button]');
+    const report = root.querySelector('[data-report]');
+    const dialog = root.querySelector('[data-dialog]');
+    const confirmInput = dialog.querySelector('[data-confirm]');
+    const okButton = dialog.querySelector('[data-dialog-ok]');
+    const dialogStatus = dialog.querySelector('[data-dialog-status]');
+    let busy = false;
+    let pending = null;
+
+    const size = bytes => (bytes >= 1073741824 ? (bytes / 1073741824).toFixed(2) + ' GB' : bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB'
+        : bytes >= 1024 ? (bytes / 1024).toFixed(1) + ' KB' : bytes + ' B');
+    const when = iso => (typeof iso === 'string' ? iso.replace('T', ' ').replace('Z', ' UTC') : '');
+    const number = value => Number(value || 0).toLocaleString();
+    const post = (path, body = {}) => api.json(url.edit('/database' + path), {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: csrf}, signal});
+    const kindLabel = {'manual': 'Manual', 'pre-restore': 'Before restore', 'pre-reset': 'Before reset'};
+    const sessionText = sessions => sessions.map(s => s.playthrough_id + ' (' + s.runtime_variant + ', last seen ' + when(s.last_seen) + ')').join('; ');
+
+    const showLive = (sessions, minutes) => {
+        live.hidden = !sessions.length;
+        live.textContent = sessions.length ? 'A game session is in progress: ' + sessionText(sessions) + '. Restore and reset wait until '
+            + 'the game is closed or has been quiet for ' + minutes + ' minutes.' : '';
+    };
+
+    const row = backup => {
+        if (!backup.readable) {
+            return h('tr', {}, h('td', {class: 'synth-mono', text: backup.id}), h('td', {colspan: '4', text: 'The manifest of this backup cannot be read.'}),
+                h('td', {}, h('button', {type: 'button', class: 'btn-danger', 'data-delete': backup.id, text: 'Delete…'})));
+        }
+        const counts = Object.entries(backup.row_counts || {}).map(([table, count]) => table.replace(/^core_/, '') + ' ' + number(count)).join(', ');
+        return h('tr', {},
+            h('td', {class: 'control-nowrap', title: backup.id, text: when(backup.created_at)}),
+            h('td', {}, h('strong', {text: kindLabel[backup.kind] || backup.kind}), backup.label ? h('div', {text: backup.label}) : '',
+                backup.request_logs_included ? '' : h('div', {class: 'db-meta', text: 'Without request logs'})),
+            h('td', {class: 'control-nowrap', text: size(Number(backup.bytes) || 0)}),
+            h('td', {class: 'synth-mono', title: backup.database, text: String(backup.schema_version || '').replace(/^Version/, '')}),
+            h('td', {class: 'db-counts', text: counts}),
+            h('td', {class: 'db-actions'},
+                h('button', {type: 'button', 'data-download': backup.id, text: 'Download'}),
+                h('button', {type: 'button', 'data-restore': backup.id, text: 'Restore…'}),
+                h('button', {type: 'button', class: 'btn-danger', 'data-delete': backup.id, text: 'Delete…'})));
+    };
+
+    const load = async () => {
+        try {
+            const data = await api.json(url.edit('/database'), {signal});
+            const reasons = {
+                missing: 'The backup folder ' + data.directory + ' does not exist. Create it and let the web server write to it.',
+                not_writable: 'The web server cannot write to the backup folder ' + data.directory + '.',
+                not_absolute: 'The backup folder setting (SYNTH_DB_BACKUP_DIR) must be an absolute path.',
+                tools_missing: 'Missing PostgreSQL programs: ' + (data.missing_tools || []).join(', ') + '.',
+                database_mismatch: 'The server is connected to a different database than its settings name, so this page will not act on it.',
+            };
+            notReady.hidden = Boolean(data.ready);
+            notReady.textContent = data.ready ? '' : (reasons[data.reason] || 'Backups are not available on this server.');
+            createButton.disabled = !data.ready || busy;
+            root.querySelector('[data-facts]').textContent = 'Database ' + data.database + ', schema ' + String(data.schema_version || '?').replace(/^Version/, '')
+                + '. Safety backups made before a restore or reset keep the newest ' + data.keep_safety + ' of each.';
+            showLive(data.live_sessions || [], data.live_session_minutes);
+            const backups = Array.isArray(data.backups) ? data.backups : [];
+            root.querySelector('[data-rows]').replaceChildren(...backups.map(row));
+            root.querySelector('[data-region]').hidden = backups.length === 0;
+            status(line, backups.length ? '' : data.ready ? 'No backups yet. Press Back up now to make the first one.' : '');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message || 'The backups could not be read.', 'error');
+        }
+    };
+
+    // Runs one action with the page's buttons held, and reports the server's message on failure.
+    const run = async (text, work) => {
+        if (busy) return;
+        busy = true;
+        createButton.disabled = true;
+        status(line, text);
+        try {
+            await work();
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            status(line, error.message || 'The request failed.', 'error');
+            busy = false;
+            await load();
+            return;
+        }
+        busy = false;
+        await load();
+    };
+
+    create.addEventListener('submit', event => {
+        event.preventDefault();
+        const form = new FormData(create);
+        run('Making a backup… This can take a few minutes.', async () => {
+            const answer = await post('/backups', {label: String(form.get('label') || ''), include_request_logs: form.get('include_request_logs') !== null});
+            create.elements.label.value = '';
+            toast('Backup made: ' + answer.backup.id);
+        });
+    });
+    root.querySelector('[data-refresh]').addEventListener('click', load);
+
+    // The dialog: a title, what will happen, the word to type, and the action Confirm runs.
+    const openDialog = ({title, body, word, label, action}) => {
+        pending = action;
+        dialog.querySelector('[data-dialog-title]').textContent = title;
+        dialog.querySelector('[data-dialog-body]').replaceChildren(...body);
+        dialog.querySelector('[data-confirm-label]').hidden = !word;
+        dialog.querySelector('[data-confirm-word]').textContent = word || '';
+        confirmInput.value = '';
+        confirmInput.dataset.word = word || '';
+        okButton.textContent = label;
+        okButton.disabled = Boolean(word) || !action;
+        status(dialogStatus, '');
+        dialog.showModal();
+        if (word) confirmInput.focus();
+    };
+    confirmInput.addEventListener('input', () => { okButton.disabled = !pending || confirmInput.value !== confirmInput.dataset.word; });
+    dialog.querySelector('[data-dialog-cancel]').addEventListener('click', () => { pending = null; dialog.close(); });
+    dialog.querySelector('[data-dialog-form]').addEventListener('submit', event => {
+        event.preventDefault();
+        if (!pending || okButton.disabled) return;
+        const action = pending;
+        const typed = confirmInput.value;
+        pending = null;
+        dialog.close();
+        action(typed);
+    });
+
+    const sessionsWarning = sessions => (sessions && sessions.length
+        ? [h('p', {class: 'synth-callout is-warning', text: 'A game session is in progress (' + sessionText(sessions) + '). This will be refused until the game is closed.'})] : []);
+
+    root.querySelector('[data-rows]').addEventListener('click', async event => {
+        const button = event.target.closest('button');
+        if (!button || busy) return;
+        if (button.dataset.download) {
+            try {
+                const answer = await post('/backups/' + encodeURIComponent(button.dataset.download) + '/download-token');
+                window.location.assign(url.edit('/database/download/' + answer.token));
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(line, error.message || 'The download could not start.', 'error');
+            }
+        } else if (button.dataset.delete) {
+            const id = button.dataset.delete;
+            openDialog({title: 'Delete backup', label: 'Delete backup', word: id,
+                body: [h('p', {text: 'The backup ' + id + ' will be deleted from this server. This cannot be undone.'})],
+                action: typed => run('Deleting the backup…', async () => {
+                    await post('/backups/' + encodeURIComponent(id) + '/delete', {confirm: typed});
+                    toast('Backup deleted.');
+                })});
+        } else if (button.dataset.restore) {
+            const id = button.dataset.restore;
+            try {
+                const preview = await post('/backups/' + encodeURIComponent(id) + '/restore-preview');
+                const schema = {same: 'It has the same schema as this server.',
+                    older: 'It comes from an older schema; the server brings it up to date after the restore.',
+                    newer: 'It comes from a newer server.'}[preview.schema] || '';
+                openDialog({title: 'Restore backup', label: 'Restore', word: preview.restorable ? 'RESTORE' : '',
+                    body: [h('p', {text: 'Restoring replaces the whole SYNTH database with the backup made ' + when(preview.backup.created_at)
+                        + (preview.backup.label ? ' (' + preview.backup.label + ')' : '') + '. ' + schema}),
+                        h('p', {text: 'A safety backup of the current database is made first. If any step fails, the database is left as it was.'}),
+                        ...(preview.restorable ? sessionsWarning(preview.live_sessions) : [h('p', {class: 'synth-callout is-error', text: preview.why_not})])],
+                    action: preview.restorable ? () => run('Restoring… Keep this page open; this can take several minutes.', async () => {
+                        const answer = await post('/restore', {preview_token: preview.preview_token, confirm: 'RESTORE'});
+                        toast('Backup restored. Safety backup: ' + answer.safety_backup_id);
+                        if (answer.migration_message) status(line, answer.migration_message, 'error');
+                    }) : null});
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(line, error.message || 'The restore preview failed.', 'error');
+            }
+        }
+    });
+
+    root.querySelector('[data-reset]').addEventListener('click', async () => {
+        if (busy) return;
+        try {
+            const preview = await post('/reset/preview', {include_logs: root.querySelector('[data-reset-logs]').checked});
+            const tables = Object.entries(preview.tables || {});
+            openDialog({title: 'Reset game data', label: 'Reset game data', word: 'RESET',
+                body: [h('p', {text: number(preview.total) + ' rows will be deleted' + (tables.length ? ':' : '.')}),
+                    tables.length ? h('ul', {class: 'db-reset-list'}, ...tables.slice(0, 20).map(([table, count]) => h('li', {text: table + ': ' + number(count)})),
+                        tables.length > 20 ? h('li', {text: 'and ' + (tables.length - 20) + ' more tables'}) : '') : '',
+                    h('p', {text: 'A safety backup is made first and can restore everything.'}), ...sessionsWarning(preview.live_sessions)],
+                action: () => run('Making the safety backup, then resetting…', async () => {
+                    const answer = await post('/reset', {preview_token: preview.preview_token, confirm: 'RESET'});
+                    toast(number(answer.total) + ' rows deleted. Safety backup: ' + answer.safety_backup_id);
+                })});
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message || 'The reset preview failed.', 'error');
+        }
+    });
+
+    const tableOf = (caption, rows, columns) => h('div', {class: 'synth-table-scroll', tabindex: '0', role: 'region', 'aria-label': caption},
+        h('table', {class: 'synth-table control-table'}, h('caption', {text: caption}),
+            h('thead', {}, h('tr', {}, ...columns.map(([label]) => h('th', {scope: 'col', text: label})))),
+            h('tbody', {}, ...rows.map(item => h('tr', {}, ...columns.map(([, value]) => h('td', {text: value(item)})))))));
+    const tableColumns = [['Table', t => t.schema + '.' + t.table], ['Size', t => size(t.bytes)], ['Live rows', t => number(t.live_rows)],
+        ['Dead rows', t => number(t.dead_rows)], ['Last vacuum', t => when(t.last_vacuum) || 'never'], ['Last analyze', t => when(t.last_analyze) || 'never']];
+
+    root.querySelector('[data-size]').addEventListener('click', () => run('Reading the database statistics…', async () => {
+        const {report: data} = await api.json(url.edit('/database/size'), {signal});
+        report.replaceChildren(h('p', {class: 'db-meta', text: 'Database ' + data.database + ': ' + size(data.database_bytes) + ' (checked ' + when(data.checked_at) + ').'}),
+            tableOf('Largest tables', data.largest || [], tableColumns),
+            (data.dead || []).length ? tableOf('Tables with dead rows', data.dead, tableColumns) : h('p', {class: 'db-meta', text: 'No table has dead rows.'}));
+    }));
+    root.querySelector('[data-vacuum]').addEventListener('click', () => run('Vacuuming and analyzing… This can take a few minutes.', async () => {
+        const {result} = await post('/maintenance/vacuum');
+        toast('Vacuum and analyze done: ' + size(result.database_bytes_before) + ' before, ' + size(result.database_bytes_after) + ' after.');
+    }));
+
+    load();
+});

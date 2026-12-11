@@ -1,0 +1,49 @@
+{#
+  Control Panel > Relationships (/ui/?section=control&tab=relationships): the authored relationships of a playthrough
+  (docs/AUTHORED-RELATIONSHIPS.md). Pick a playthrough and an NPC, then the NPC it sees; the form reads and replaces that
+  one directed pair through /api/v1/edit/playthrough/{pt}/relationships/{source}/{target} with the revision it was read
+  at (stale_revision keeps the draft). Private notes never reach a prompt. Build preview asks the relationship connector
+  for proposals, only when pressed; it stores nothing. ui/assets/relationships.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'relationships', class: 'control-view relationships-page', title: 'Relationships', note: 'How each NPC sees another: authored background, a baseline the evaluator starts from, and an optional lock.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<form class="control-filters" data-pick aria-label="Choose the NPC">
+    <label>Playthrough<select name="playthrough" data-playthrough></select></label>
+    <label class="control-grow">NPC<select name="source" data-source><option value="">Choose an NPC…</option></select></label>
+</form>
+<p class="synth-status" data-status role="status">Loading playthroughs…</p>
+<div class="pf-layout" data-editor hidden>
+    <aside class="pf-side" aria-label="Who this NPC sees">
+        <label>Another NPC<select data-target><option value="">Choose…</option></select></label>
+        <ul class="pf-list" data-list></ul>
+    </aside>
+    <section class="pf-editor synth-card">
+        <h2 data-form-title>Choose another NPC</h2>
+        <p class="synth-status" data-notice role="status"></p>
+        <form class="rel-form" data-form hidden>
+            <div class="pf-rule-grid">
+                <label class="pf-rule-wide">Relation detail <span class="synth-muted" data-count="relation_detail"></span><textarea name="relation_detail" maxlength="512" rows="2"></textarea></label>
+                <label class="pf-rule-wide">Custom info <span class="synth-muted" data-count="custom_info"></span><textarea name="custom_info" maxlength="4096" rows="3"></textarea></label>
+                <label class="pf-rule-wide">Private notes (for you only, never sent to the model) <span class="synth-muted" data-count="private_notes"></span><textarea name="private_notes" maxlength="4096" rows="2"></textarea></label>
+                <label>Baseline type<input name="baseline_type" maxlength="50" list="rel-types" autocomplete="off"></label>
+                <label>Baseline affinity (−100 to 100)<input name="baseline_affinity" type="number" min="-100" max="100" step="1"></label>
+                <label class="pf-check"><input name="automatic_updates_locked" type="checkbox"> Lock: the evaluator never changes this pair</label>
+                <label>Last signal<input name="signal_last" maxlength="240"></label>
+                <label>Best signal<input name="signal_best" maxlength="240"></label>
+                <label>Worst signal<input name="signal_worst" maxlength="240"></label>
+                <label>Best change<input name="signal_best_delta" type="number" min="-100" max="100" step="1"></label>
+                <label>Worst change<input name="signal_worst_delta" type="number" min="-100" max="100" step="1"></label>
+            </div>
+            <datalist id="rel-types" data-types></datalist>
+            <div class="synth-toolbar"><button type="submit" class="btn-save">Save</button><button type="button" data-defaults>Reset to defaults</button><button type="button" data-reload>Reload</button><span class="synth-muted" data-revision></span></div>
+        </form>
+        <div class="synth-toolbar"><button type="button" data-preview>Build preview from recent lines</button><span class="synth-muted">Asks the relationship connector. Nothing is stored; a proposal only fills the form.</span></div>
+        <div data-proposals></div>
+    </section>
+</div>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/relationships.js" defer></script>{% endblock %}

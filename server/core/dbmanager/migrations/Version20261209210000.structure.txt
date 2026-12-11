@@ -1,0 +1,15 @@
+# Structure of Version20261209210000 (NPC perception scans). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_npc_perception|actor_form_id|text|text|NO||
+column|public|core_npc_perception|actor_plugin|text|text|NO||
+column|public|core_npc_perception|observed_at|timestamp with time zone|timestamptz|NO|clock_timestamp()|
+column|public|core_npc_perception|playthrough_id|text|text|NO||
+column|public|core_npc_perception|scan|jsonb|jsonb|NO||
+column|public|core_npc_perception|session_id|text|text|NO||
+constraint|public|core_npc_perception|core_npc_perception_form_check|c|t|CHECK ((actor_form_id ~ '^0x[0-9A-F]{8}$'::text))
+constraint|public|core_npc_perception|core_npc_perception_pkey|p|t|PRIMARY KEY (playthrough_id, actor_form_id, actor_plugin)
+constraint|public|core_npc_perception|core_npc_perception_playthrough_check|c|t|CHECK (((length(playthrough_id) >= 1) AND (length(playthrough_id) <= 128)))
+constraint|public|core_npc_perception|core_npc_perception_plugin_check|c|t|CHECK ((((length(actor_plugin) >= 1) AND (length(actor_plugin) <= 255)) AND (actor_plugin = lower(actor_plugin))))
+constraint|public|core_npc_perception|core_npc_perception_scan_check|c|t|CHECK (((jsonb_typeof(scan) = 'object'::text) AND (octet_length((scan)::text) <= 16384)))
+constraint|public|core_npc_perception|core_npc_perception_session_check|c|t|CHECK (((length(session_id) >= 1) AND (length(session_id) <= 128)))
+index|public|core_npc_perception|core_npc_perception_pkey|CREATE UNIQUE INDEX core_npc_perception_pkey ON public.core_npc_perception USING btree (playthrough_id, actor_form_id, actor_plugin)
+table|public|core_npc_perception|BASE TABLE

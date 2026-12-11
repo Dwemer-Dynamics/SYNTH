@@ -1,0 +1,39 @@
+{#
+  Settings > AI & Voice: the LLM, TTS, STT and ITT connector workbench (/ui/configuration?tab=llm|ttscfg|sttcfg|pipvision),
+  chevo's connectors.twig in SYNTH form. One template and one module serve all four kinds: `connector` (ui/public/index.php)
+  names the edit API entity, the short kind and the header note. The template is the skeleton only; ui/assets/connectors.js
+  (SynthUi.page('connectors')) fills the list and the editor from /api/v1/edit/<entity>, its _setup and readiness routes.
+  Saved API keys are never sent to this page: a connector names a key by reference, set through /<entity>/<id>/key.
+  Test opens the kind's test page (the classic popup tool) in the dialog below, only when pressed.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'connectors', class: 'connectors-page connectors-' ~ connector.tab, title: connector.kind ~ ' Connectors', note: connector.note} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css">{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
+{% block page_attrs %} data-entity="{{ connector.entity }}" data-kind="{{ connector.kind }}" data-tab="{{ connector.tab }}"{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="cw-layout">
+    <aside class="cw-side" aria-label="{{ connector.kind }} connectors">
+        <div class="cw-side-actions">
+            <button type="button" class="btn-save" data-cw-new>New</button>
+            <button type="button" class="btn-primary" data-cw-import>Import</button>
+            <input type="file" accept=".csv,text/csv" multiple hidden data-cw-import-file>
+        </div>
+        <label class="cw-preset">Start from a service
+            <select data-cw-preset disabled><option value="">Loading services…</option></select>
+        </label>
+        <p class="synth-status" data-cw-side-status role="status"></p>
+        <label class="visually-hidden" for="cw-filter">Filter connectors</label>
+        <input type="search" id="cw-filter" class="cw-filter" placeholder="Filter connectors" autocomplete="off" data-cw-filter>
+        <ul class="cw-list" data-cw-list aria-busy="true"></ul>
+    </aside>
+    <section class="cw-editor synth-card" data-cw-editor aria-live="polite">
+        {{ ui.loading('Loading connectors…') }}
+    </section>
+</div>
+{{ ui.modal('cw-test', connector.kind ~ ' connector test', {class: 'synth-test-modal', close_attrs_html: 'data-close',
+    content_html: '<iframe title="' ~ connector.kind ~ ' connector test" src="about:blank"></iframe>'}) }}
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/connectors.js" defer></script>{% endblock %}

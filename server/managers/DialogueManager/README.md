@@ -1,0 +1,98 @@
+# DialogueManager
+
+## Native conversation turn
+
+`DialogueManager::converse()` runs one explicit conversation turn (`input_text` with `payload.intent = conversation`):
+admission, context, prompt, provider stream, utterance records, speech and completion. Once admitted there is no
+legacy fallback; failures are terminal. It is reached through `api/v2` (`Bootstrap`), never from the legacy pipeline.
+
+## Legacy dialogue turn (R07a, R07b)
+
+Every other v2 turn (`input_text` without conversation intent, `input_audio`, `trigger`, `profile_refresh`,
+`action_result`) is admitted by `ListenerManager\TurnAdmission` and still runs its dialogue in
+`main_synth_pipeline.php`. R07a moves that dialogue into managers one section at a time, without changing what the game
+receives.
+
+`TurnContext` is the turn's explicit state, built once after admission and passed to each moved section instead of the
+pipeline's globals: the database handle, `$gameRequest`, the wire event, the transcript, the Auto Chat selection, the
+inventory prompt text and the turn's start time. `$gameRequest` and the inventory prompt text are references to the
+pipeline's own variables, so the legacy code that still runs at global scope and the moved classes always see the
+same values.
+
+`TurnRequestSetup` (R10) is the request setup that used to open the pipeline: `defaults()` sets the SYNTH runtime defaults
+before the configuration loads (so stored settings still win), and `begin()` sets the per-turn values and starts a
+`TurnState`. `TurnState` holds what `call_llm()`, the LLM drivers and the speech output (`returnLines()`) used to read
+from the pipeline's globals by name: the context messages, the call overrides, the spoken lines, the sent actions and the
+error flag. The pipeline's `$contextData`, `$overrideParameters`, `$talkedSoFar`, `$alreadysent` and `$ERROR_TRIGGERED`
+are references to its properties. Settings and other runtime values are read from the ConfigManager projection
+(`RuntimeConfig`, through `Bootstrap::config()`), not from `$GLOBALS`.
+
+Each moved section returns what the rest of the pipeline still reads (`TurnProfile`, `TurnHistory`,
+`TurnSystemPrompt`), and the pipeline copies those values back into the same globals until the code that reads them
+moves too.
+
+The moved sections keep their legacy calls (settings through `Bootstrap::config()`, the legacy `sql` helper, the
+global helper functions) and the legacy log lines. They carry no `declare(strict_types=1)` so the moved calls coerce
+their arguments as before; later R07 packages type them.
+
+| Section | Class |
+| --- | --- |
+| Input preparation and the `**` player rewrite | `ListenerManager\TurnInput` |
+| Profile binding before the profile loads | `CharacterManager\TurnProfileBinding` |
+| Profile loading, model-slot refusal, active profile | `CharacterManager\TurnProfileLoader` (returns `TurnProfile`) |
+| Request field clean-up, diary cooldown, event-only rows, bored redirect, combat bark cooldown (R07b) | `ListenerManager\TurnEventGates` |
+| Which requests may offer actions (R07b) | `ActionsManager\TurnActionScope` |
+| Party cache and `IS_NPC` (R07b) | `ContextManager\TurnPartyContext` |
+| Rechat pre-management (R07b) | `Conversation\TurnRechatPreparation` (returns the history filter) |
+| Game events that need no model call, formerly `processor/comm.php` (R07b) | `ListenerManager\TurnEvents` (returns `MUST_END`) |
+| Narrator re-sync for Narrator-scoped turns (R07b) | `CharacterManager\TurnNarratorScope` |
+| Trainer NPC training action (R07b) | `ActionsManager\TurnTrainingAction` |
+| Model request, formerly `processor/request.php`, combat bark limits, safe stop (R07b) | `PromptManager\TurnRequestBuilder` (returns the request) |
+| People, location and party caches, audience scope, event log row (R07b) | `ContextManager\TurnPeopleScope` |
+| Rechat action catalog, action enforcement, Rolemaster state (R07b) | `ActionsManager\TurnActionCatalogFilter` |
+| Offered memory row, short-term memory, compact history, owned rechat chain (R07b) | `ContextManager\TurnHistoryCompaction` (returns `TurnCompactHistory`) |
+| Model call messages, formerly `processor/funcret.php` for follow-ups (R07b) | `DialogueManager\TurnCallBuilder` (returns `$contextData`) |
+| `AVOID_LLM_CALL`, diary request, model call and retry (R07b) | `DialogueManager\TurnModelCall` |
+| Topic, post-reply memory search, scene classifier, formerly `processor/postrequest.php` (R07b) | `MemoryManager\TurnPostRequest` |
+| Fast commands and the MAIN lock (R07b) | `ServerStatus\TurnMainLock` |
+| `delete_event`, formerly in `processor/misc.php` (R07b) | `ListenerManager\TurnEventGates::deleteEvent()` |
+| Narrator profile and voice defaults, formerly `processor/narrator_init.php` (R07b) | `Narrator\TurnNarratorInit` |
+| Default profile, funcret actor, Narrator welcome and quest comment, early end (R07b) | `CharacterManager\TurnRuntimePreparation` |
+| History window, world context, offered memory, mode notes | `ContextManager\TurnHistoryLoader` (returns `TurnHistory`) |
+| Execution mode and its request rewrite (R14a) | `ContextManager\TurnExecutionMode` |
+| Prompt texts, prompt table, command prompts and action definitions (R14a) | `PromptManager\TurnPrompts` |
+| Player reaction, random narration, bored and Narrator welcome cues (R14a) | `PromptManager\TurnCueInjections` |
+| World Knowledge gate and articles (R14a) | `WorldKnowledgeManager\TurnWorldKnowledge` |
+| Relationship context in `SYNTH_PERS` and `#REL:` instructions, formerly `Relationships/Legacy/context_pre.php` (R07c) | `Relationships\TurnRelationshipContext` |
+| System prompt | `PromptManager\TurnPromptBuilder` (returns `TurnSystemPrompt`) |
+| Relationship evaluation queue or inline `#REL:` changes, formerly `Relationships/Legacy/postrequest.php` (R07c) | `Relationships\TurnRelationshipEvaluation` |
+| Outcome bookkeeping and the response emit after the model call | `DialogueManager\TurnResponse` |
+
+### Still in the pipeline
+
+These sections stay in `main_synth_pipeline.php` because they include legacy files at global scope that read and
+write the pipeline's local variables directly, or sit between such includes: the gift, wait, combat identification,
+reading and RPG comment shortcuts. They move once those included files become classes.
+
+## Model call (R07b)
+
+- `TurnCallBuilder::build()` returns the model call's messages (`$contextData`): the system prompt, context and request,
+  or for a funcret follow-up the action's tool call and result (formerly `processor/funcret.php`), then the combat, wait
+  and equipment observations and the prompt composition log. The pipeline stores the result in `$contextData`, which
+  `call_llm()` reads.
+- `TurnModelCall::run()` stops on `AVOID_LLM_CALL`, writes a diary request without a reply, then runs `call_llm()` and
+  its retry.
+
+(`processor/misc.php`, `narrator_init.php`, `funcret.php`,
+`postrequest.php`) that read and write the pipeline's local variables directly,
+or sit between such includes: the request setup, the fast commands and MAIN lock, the gift, wait, combat identification and reading shortcuts, the rechat
+action filter and Rolemaster state, compact history and chain history, the call building, the diary
+call, the model call itself and `processor/postrequest.php`. They move once those included files become classes.
+
+## ReplyReview
+
+The Roleplay page's AI Responses (P37b). Reads recorded replies (`core_log`) with their rating, and rates them 1 to 5
+stars with a note (`core_reply_rating`, removed with its reply). `explain()` is the page's only provider call: one
+completion through the Summaries connector Diagnose uses, with the recorded prompt (its last 24,000 characters) and reply
+sent as untrusted data, request purpose `reply_explain`. Nothing goes to the game. Routes: `roleplay/responses*` and
+`edit/reply-ratings/{rowid}` (`api/v1/README.md`).

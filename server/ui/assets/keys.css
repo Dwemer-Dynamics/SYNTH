@@ -1,0 +1,26 @@
+/*
+  API Keys (templates/keys.twig): one row per provider or key, name on the left and the write-only controls on the
+  right; stacked at 760px and below. Buttons, inputs, pills and cards are ui/assets/app.css.
+*/
+.keys-page :where(input, select) { box-sizing: border-box; }
+.keys-section { margin-bottom: var(--synth-space-6); }
+.keys-section-title { margin: 0 0 var(--synth-space-2); color: var(--synth-accent); font-size: 1.1rem; }
+.keys-intro { margin: 0 0 var(--synth-space-4); }
+.keys-list { display: flex; flex-direction: column; }
+.keys-row { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: var(--synth-space-4); align-items: center;
+    padding: var(--synth-space-3) 0; border-top: 1px solid var(--synth-border-soft); }
+.keys-row-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--synth-space-3); min-width: 0; }
+.keys-row-name h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.keys-uses { font-size: .78rem; overflow-wrap: anywhere; }
+.keys-link { font-size: .8rem; }
+.keys-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-3); }
+.keys-controls :where(input) { flex: 1 1 220px; width: auto; max-width: 520px; margin: 0; }
+.keys-controls .keys-label { flex-basis: 160px; max-width: 240px; }
+.keys-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--synth-space-4); margin-top: var(--synth-space-4); }
+.keys-add :where(label) { flex: 1 1 200px; margin: 0; }
+.keys-add :where(input) { max-width: none; }
+.keys-page [data-keys-status] { margin-bottom: var(--synth-space-4); }
+
+@media (max-width: 760px) {
+    .keys-row { grid-template-columns: minmax(0, 1fr); gap: var(--synth-space-2); }
+}

@@ -1,6 +1,6 @@
 # SYNTH protocol artifacts
 
-This tree is the executable companion to the human-readable protocol note (`docs/PROTOCOL.md` in Synthserver, `docs/design/PROTOCOL.md` in SYNTH). Every file under `protocol/` is mirrored byte-for-byte between SYNTH and Synthserver.
+This tree is the executable companion to the human-readable protocol note (`server/docs/PROTOCOL.md`, `docs/design/PROTOCOL.md` in SYNTH). This one tree at the repository root serves both `client/` and `server/`.
 
 ## Version 1 decisions
 
@@ -17,10 +17,10 @@ This tree is the executable companion to the human-readable protocol note (`docs
 
 ## Canonical bytes
 
-Files are UTF-8 without a BOM, use LF endings, and end in one LF. `manifest.sha256` lists every regular file under `v1/` except itself, sorted by POSIX path. The verifier checks JSON parsing, closed production object schemas, fixture expectations, manifest integrity, and sibling-tree identity.
+Files are UTF-8 without a BOM, use LF endings, and end in one LF. `manifest.sha256` lists every regular file under `v1/` except itself, sorted by POSIX path. The verifier checks JSON parsing, closed production object schemas, fixture expectations, and manifest integrity.
 
 Run:
 
 ```sh
-python3 scripts/verify_protocol.py --peer ../SYNTH/protocol
+python3 client/scripts/verify_protocol.py
 ```

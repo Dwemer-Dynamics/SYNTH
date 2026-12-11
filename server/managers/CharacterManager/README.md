@@ -1,0 +1,73 @@
+# CharacterManager
+
+`Synth\Managers\CharacterManager\CharacterManager::resolve(TurnRequest)` resolves the addressed target to a
+registered placed NPC (`PlacedCharacter`): the stable placed key, the current runtime binding, the profile that owns
+its model, backup models and voice, and the save-visible dynamic profile.
+
+- Reads go through `CharacterDao`; the manager holds no SQL.
+- A target without a placed reference, an unregistered NPC or an ambiguous load order throws `TurnRejected` with a
+  fixed code (`target_missing`, `target_not_placed_reference`, `npc_not_registered`,
+  `load_order_identity_ambiguous`); it never guesses by name.
+- The admitted save's latest revision replaces only the five dynamic profile fields of this turn's copy.
+- Backup dialogue connectors: when the profile's metadata sets `LLM_FALLBACK_ENABLED`, `llm_fallback_id`, then
+  `LLM_FALLBACK_2_ID` and `LLM_FALLBACK_3_ID` (`Profile::dialogueFallbackConnectorIds()`) ride on `PlacedCharacter`.
+  `DialogueManager` tries them in order, each once, only while no line of the turn has been sent: after a provider
+  failure or an empty reply. Over-limit output and any failure after the first line stand.
+
+## BiographyGenerator
+
+`BiographyGenerator::generate($npcId, $publish)` writes a first biography (core, background, personality, occupation,
+speech style) for an NPC that has none, from its name, race and gender, with one call to the Dynamic Profile connector
+(`CORE_CONNECTOR_PROFILES`). It returns a reason instead of calling the model when the NPC is locked, has no Fallout 4
+actor, already has biography text, or a biography template carries its name. The answer is stored only while the NPC
+is still unlocked and every one of those fields is still empty, so authored text is never replaced. The
+`biography-autofill` worker calls it while `BIOGRAPHY_AUTOFILL_ENABLED` is on (see [workers/README.md](../../workers/README.md)).
+
+See the CharacterManager row in
+[docs/CHEVO-PARITY.md](../../docs/CHEVO-PARITY.md).
+
+## TurnProfileBinding
+
+`TurnProfileBinding::bind()` picks the active runtime profile for a legacy dialogue turn before the profile loads: a
+game event (bored, auto_greeting, level-up, combat, ...) binds to its named NPC, player input and external speech bind
+to the addressed NPC (created or updated from the turn's actor state), and a bored event can route to The Narrator by
+the narrator's `bored_chance` roll. It takes the turn's `DialogueManager\TurnContext` and was moved unchanged from
+`main_synth_pipeline.php` (R07a).
+
+## TurnProfileLoader
+
+`TurnProfileLoader::load()` then loads the profile the turn speaks with: the captured ambient or rechat speaker, the
+active NPC or The Narrator (with the unknown-hash recovery to a default profile), the connector slot and the legacy
+settings globals each row installs. It also refuses a request model slot the profile leaves empty, checks the voice
+refresh, stops an empty player line and sets the final active profile. It returns a `TurnProfile` with the NPC,
+profile and connector rows and the legacy objects the rest of the pipeline still reads; the pipeline copies them back
+into its globals. Moved unchanged from `main_synth_pipeline.php` (R07a).
+
+## TurnRuntimePreparation
+
+`TurnRuntimePreparation::prepare()` settles the profile after `ListenerManager\TurnEvents` and rechat pre-management: the default NPC
+profile when input arrived without a connector, the funcret follow-up's actor, and the Narrator's profile, connector
+and welcome prompt for a welcome or quest comment. It then ends a turn that needs no model (`MUST_END`,
+`INJECTION_LOG`) and records the previous speaker of a `continue`. Moved unchanged from `main_synth_pipeline.php`
+(R07b); the welcome and quest comment loaders, which differed only in their log tag, are one method.
+
+## TurnNarratorScope
+
+`TurnNarratorScope::resync()` runs before the prompt is built. It marks direct Narrator dialogue
+(`DIRECT_NARRATOR_DIALOGUE`) and re-loads the Narrator's profile, connector and character for a Narrator-scoped turn that
+loaded an NPC profile. Moved unchanged from `main_synth_pipeline.php` (R07b).
+
+## NpcAdmin
+
+`NpcAdmin` (R13c) serves the SYNTH NPCs page's actions the edit API does not cover: the bulk actions (unlock all, delete
+every unlocked NPC, move the NPCs on one profile to another; each needs its typed word) and the portrait chosen from the
+image gallery (copied to `data/pictures/profile`, stored as `metadata.portrait`). Routes: `GET /api/v1/npcs/pictures`,
+`POST /api/v1/npcs/bulk/{unlock|delete|switch-profile}` and `POST /api/v1/npcs/{id}/picture` (`api/v1/npc/admin.php`; the
+edit API write gate and the session token). Export, import and history restore run on the page through the edit API.
+R13d moved the classic page's last tools here and deleted `ui/core/npc_master.php` and `npc_report.php`:
+`GET /api/v1/npcs/{id}/template` (`NpcAdmin::template`, Reset from template: the biography template with the NPC's
+saved name; the page fills the form and Save keeps it), `POST /api/v1/npcs/{id}/evolution-report`
+(`NpcAdmin::evolutionReport`, one call to the Memory summary connector) and AI Generate Profile,
+`POST /api/v1/npcs/{id}/ai-profile/preview` and `POST /api/v1/npcs/{id}/ai-profile` (`api/v1/npc/ai.php`, a call-through to
+the legacy generator in `ui/cmd/ai_profile_generation_service.php`, which writes the profile). Model calls run only when
+pressed, behind the same gate and token.

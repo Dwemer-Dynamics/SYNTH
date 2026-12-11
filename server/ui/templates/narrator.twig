@@ -1,0 +1,51 @@
+{#
+  World > Characters > Narration (/ui/configuration?tab=narrator): the narrator's settings, chevo's narrator page in SYNTH
+  form (R13b). ui/assets/narrator.js reads GET /api/v1/narrator/settings and saves the changed fields with one
+  PATCH /api/v1/narrator/settings (edit API write gate); the server checks every field and mirrors the narration switches
+  into the general settings, as the classic page did. Narration prompts open in the Prompts Manager. Narrator actions
+  are switched on or off through PATCH /api/v1/edit/action-catalog/{code}?scope=narrator. The private narrator library
+  (immutable revisions players select in game, R13c) reads GET /api/v1/narrator/private and saves or retires through its
+  POST routes (edit API write gate and the session token data-csrf).
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'narrator', class: 'settings-page narrator-page', title: 'Narration'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<a class="button" href="#private-narrators">Private narrators</a><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'The narrator: when it speaks, who it is, and how narration text is handled.', {actions_html: actions}) }}{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<p class="synth-status" data-status role="status">Loading the narrator…</p>
+<div data-panels></div>
+<section class="synth-card st-card" aria-labelledby="nr-prompts-title" data-prompts hidden>
+    <h2 id="nr-prompts-title">Narration prompts</h2>
+    <p class="synth-muted st-note">The prompt texts narration uses. Each opens in the Prompts Manager.</p>
+    <ul class="nr-links" data-prompt-links></ul>
+</section>
+<section class="synth-card st-card" aria-labelledby="nr-actions-title" data-actions hidden>
+    <h2 id="nr-actions-title">Narrator actions</h2>
+    <p class="synth-muted st-note">Actions the narrator may be offered. Switching one off removes it for everyone who is offered it.</p>
+    <p class="synth-status" data-actions-status role="status"></p>
+    <div class="synth-table-scroll"><table class="synth-table"><thead><tr><th scope="col">Action</th><th scope="col">Code</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Switch</span></th></tr></thead><tbody data-action-rows></tbody></table></div>
+</section>
+<section class="synth-card st-card" id="private-narrators" aria-labelledby="nr-private-title" data-private hidden>
+    <h2 id="nr-private-title">Private narrators</h2>
+    <p class="synth-muted st-note">Named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
+    <p class="synth-status" data-private-status role="status"></p>
+    <div class="synth-table-scroll" data-private-list><table class="synth-table"><thead><tr><th scope="col">Name</th><th scope="col">Revision</th><th scope="col">Profile</th><th scope="col">Voice</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody data-private-rows></tbody></table></div>
+    <form class="nr-private-form" data-private-form novalidate>
+        <h3 data-private-form-title>New private narrator</h3>
+        <div class="nr-private-grid">
+            <label>Name <input type="text" name="name" maxlength="64" required></label>
+            <label>Voice <input type="text" name="voice" maxlength="128" placeholder="Profile default"></label>
+            <label>Profile <select name="profile_id"><option value="">Default narrator profile</option></select></label>
+        </div>
+        <label>Personality <textarea name="personality" rows="3" maxlength="4000"></textarea></label>
+        <label>Background <textarea name="background" rows="3" maxlength="4000"></textarea></label>
+        <label>Speaking style <textarea name="style" rows="2" maxlength="2000"></textarea></label>
+        <p class="synth-muted st-note">The profile supplies the language model and text-to-speech connector. Replies need a voiced profile.</p>
+        <div class="nr-private-buttons"><button type="submit" class="btn-save" data-private-save>Create Narrator</button><button type="button" data-private-cancel hidden>Cancel</button></div>
+    </form>
+</section>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js" defer></script>{% endblock %}

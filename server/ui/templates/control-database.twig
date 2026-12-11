@@ -1,0 +1,58 @@
+{#
+  Control Panel > Data & Tools > Database (/ui/?section=control&tab=database): the database backups kept on this server,
+  restore, maintenance and the game-data reset. ui/assets/database.js fills it from GET /api/v1/edit/database and acts
+  through the POST routes of api/v1/editing/database.php (edit API write gate and the session token data-csrf).
+  Delete, restore and reset ask for a typed confirmation in the dialog; restore and reset first show what they will do,
+  are refused while a game is live, and make a safety backup. Opening the page never starts a backup or maintenance.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'database', class: 'control-view database-page', title: 'Database', note: 'Back up, restore, check and reset this server\'s SYNTH database.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/database.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_body %}
+<p class="synth-status" data-status role="status">Reading the backups…</p>
+<p class="synth-callout is-warning" data-not-ready hidden></p>
+<p class="synth-callout is-warning" data-live hidden></p>
+<section class="db-section" aria-labelledby="db-backups-title">
+    <h2 id="db-backups-title" class="db-heading">Backups</h2>
+    <p class="db-meta" data-facts></p>
+    <form class="synth-toolbar db-create" data-create novalidate>
+        <label class="control-grow">Label<input type="text" name="label" maxlength="80" autocomplete="off" placeholder="Optional, for example Before new mods"></label>
+        <label class="db-check"><input type="checkbox" name="include_request_logs" checked> Include LLM request logs</label>
+        <button type="submit" class="btn-primary" data-create-button disabled>Back up now</button>
+        <button type="button" data-refresh>Refresh</button>
+    </form>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Backups" data-region hidden>
+        <table class="synth-table control-table">
+            <caption>Backups on this server, newest first</caption>
+            <thead><tr><th scope="col">Made</th><th scope="col">Kind / Label</th><th scope="col">Size</th><th scope="col">Schema</th><th scope="col">Rows</th><th scope="col">Actions</th></tr></thead>
+            <tbody data-rows></tbody>
+        </table>
+    </div>
+    <p class="db-meta">A backup is a compressed copy of the whole SYNTH database: playthroughs, NPCs, memories, events, profiles and settings. API keys in the shared key store, voice samples, the audio cache and conf.php are not included. The game can keep running while a backup is made.</p>
+</section>
+<section class="db-section" aria-labelledby="db-maintenance-title">
+    <h2 id="db-maintenance-title" class="db-heading">Maintenance</h2>
+    <p class="db-meta">Checks and tidies the database without changing your data. Nothing runs until you press a button.</p>
+    <div class="synth-toolbar"><button type="button" data-size>Check size</button><button type="button" data-vacuum>Vacuum and analyze</button></div>
+    <div data-report></div>
+</section>
+<section class="db-section db-danger" aria-labelledby="db-danger-title">
+    <h2 id="db-danger-title" class="db-heading">Danger zone</h2>
+    <p class="db-meta"><strong>Reset game data</strong> deletes everything recorded in your playthroughs: events, memories, diaries, relationships, quests, sessions and save points. Settings, profiles, connectors, registered NPCs, libraries, prompts and backups stay. A safety backup is made first, and nothing is deleted if it fails.</p>
+    <div class="synth-toolbar">
+        <label class="db-check"><input type="checkbox" data-reset-logs> Also clear the LLM request log and message queue</label>
+        <button type="button" class="btn-danger" data-reset>Review reset…</button>
+    </div>
+</section>
+<dialog class="db-dialog" data-dialog aria-labelledby="db-dialog-title">
+    <form method="dialog" data-dialog-form>
+        <h2 id="db-dialog-title" data-dialog-title></h2>
+        <div data-dialog-body></div>
+        <label class="db-confirm" data-confirm-label>Type <code data-confirm-word></code> to confirm<input type="text" name="confirm" autocomplete="off" spellcheck="false" data-confirm></label>
+        <p class="synth-status" data-dialog-status role="status"></p>
+        <div class="synth-toolbar db-dialog-actions"><button type="button" value="cancel" data-dialog-cancel>Cancel</button><button type="submit" class="btn-danger" data-dialog-ok disabled>Confirm</button></div>
+    </form>
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/database.js" defer></script>{% endblock %}

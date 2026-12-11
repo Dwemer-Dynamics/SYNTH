@@ -1,0 +1,142 @@
+<?php
+
+/**
+ * Lists the background workers by their command-line name.
+ */
+declare(strict_types=1);
+
+namespace Synth\Workers;
+
+use InvalidArgumentException;
+use Synth\Workers\BiographyAutofill\BiographyAutofillWorker;
+use Synth\Workers\ExtensionEvents\ExtensionEventsWorker;
+use Synth\Workers\Memory\MemoryWorker;
+use Synth\Workers\Memory\MiddleTermWorker;
+use Synth\Workers\MemoryContext\MemoryContextWorker;
+use Synth\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
+use Synth\Workers\MemorySources\MemorySourcesWorker;
+use Synth\Workers\Player2\Player2HealthWorker;
+use Synth\Workers\Profiles\DynamicProfileWorker;
+use Synth\Workers\Profiles\ProfileAutofillWorker;
+use Synth\Workers\Relationships\RelationshipWorker;
+use Synth\Workers\Speech\SpeechWorker;
+use Synth\Workers\WaitDiary\WaitDiaryWorker;
+
+final class WorkerRegistry
+{
+    // Every worker, by name. A new worker is added here and nowhere else.
+    private const WORKERS = [
+        WaitDiaryWorker::NAME => WaitDiaryWorker::class,
+        MemoryContextWorker::NAME => MemoryContextWorker::class,
+        MemorySourcesWorker::NAME => MemorySourcesWorker::class,
+        MemoryEmbeddingWorker::NAME => MemoryEmbeddingWorker::class,
+        MiddleTermWorker::NAME => MiddleTermWorker::class,
+        RelationshipWorker::NAME => RelationshipWorker::class,
+        DynamicProfileWorker::NAME => DynamicProfileWorker::class,
+        BiographyAutofillWorker::NAME => BiographyAutofillWorker::class,
+        Player2HealthWorker::NAME => Player2HealthWorker::class,
+        SpeechWorker::NAME => SpeechWorker::class,
+        ProfileAutofillWorker::NAME => ProfileAutofillWorker::class,
+        ExtensionEventsWorker::NAME => ExtensionEventsWorker::class,
+        // The former name of memory-context, in no lane; kept so older launch scripts still work.
+        MemoryWorker::NAME => MemoryWorker::class,
+    ];
+
+    // The workers each supervisor runs, in the order they feed each other. A lane is its own supervisor
+    // process, so slow work in one lane never delays another. Speech has a lane of its own because its
+    // deadlines are short. A worker in no lane runs only on demand (`bin/worker.php <name>`), like "profile".
+    // The memory chain comes first: diaries and summaries, their copies and embeddings, then the digests that read them.
+    public const LANES = [
+        'general' => [
+            WaitDiaryWorker::NAME,
+            MemoryContextWorker::NAME,
+            MemorySourcesWorker::NAME,
+            MemoryEmbeddingWorker::NAME,
+            MiddleTermWorker::NAME,
+            RelationshipWorker::NAME,
+            DynamicProfileWorker::NAME,
+            BiographyAutofillWorker::NAME,
+            Player2HealthWorker::NAME,
+            ExtensionEventsWorker::NAME,
+        ],
+        'speech' => [SpeechWorker::NAME],
+    ];
+
+    // Seconds between the end of one run and the start of the next, for workers that always ran on a timer:
+    // the legacy manager ticked 5 seconds after each pass and the speech loop restarted after 1 second.
+    // The extension-events queue is polled on the same 5-second tick, and so are the diary and summary jobs that tick ran.
+    // memory-sources and memory-embedding have no fixed cadence: they back off when idle or failing and become due as soon as
+    // an earlier worker of the lane did work, or a wake signal (WorkerWake) names them.
+    public const FIXED_SECONDS = [
+        WaitDiaryWorker::NAME => 5,
+        MemoryContextWorker::NAME => 5,
+        RelationshipWorker::NAME => 5,
+        MiddleTermWorker::NAME => 5,
+        DynamicProfileWorker::NAME => 5,
+        Player2HealthWorker::NAME => 5,
+        SpeechWorker::NAME => 1,
+        ExtensionEventsWorker::NAME => 5,
+    ];
+
+    /**
+     * Returns the names of every worker.
+     *
+     * @return array<int, string>
+     */
+    public static function names(): array
+    {
+        return [...array_keys(self::WORKERS), ...self::extensionWorkers()];
+    }
+
+    /**
+     * The workers enabled extensions declare, as "<id>:<name>" (read from their manifests; no extension is loaded).
+     * They run in the general lane. An extension that cannot be read adds none.
+     *
+     * @return list<string>
+     */
+    public static function extensionWorkers(?string $root = null): array
+    {
+        try {
+            require_once dirname(__DIR__) . '/managers/ExtensionManager/ExtensionManager.php';
+
+            return \Synth\Managers\ExtensionManager\ExtensionManager::forRoot($root ?? dirname(__DIR__))->workerNames();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * Returns the names of the workers a lane runs, or null when there is no such lane.
+     *
+     * @return list<string>|null
+     */
+    public static function lane(string $lane): ?array
+    {
+        $workers = self::LANES[$lane] ?? null;
+
+        return $workers !== null && $lane === 'general' ? [...$workers, ...self::extensionWorkers()] : $workers;
+    }
+
+    /**
+     * Creates the worker with this name, with its default settings.
+     *
+     * @param array<string, string|true> $options Command-line options for workers that take them, such as the "job" of the profile worker.
+     * @throws InvalidArgumentException When no worker has this name.
+     */
+    public static function create(string $name, array $options = []): WorkerInterface
+    {
+        if (str_contains($name, ':')) {
+            require_once dirname(__DIR__) . '/managers/ExtensionManager/ExtensionManager.php';
+
+            return \Synth\Managers\ExtensionManager\ExtensionManager::forRoot(dirname(__DIR__))->createWorker($name);
+        }
+        if (!isset(self::WORKERS[$name])) {
+            throw new InvalidArgumentException(
+                "Unknown worker '{$name}'. Known workers: " . implode(', ', self::names()) . '.'
+            );
+        }
+        $class = self::WORKERS[$name];
+
+        return new $class(null, $options);
+    }
+}

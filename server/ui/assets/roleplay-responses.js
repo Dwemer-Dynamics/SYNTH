@@ -1,0 +1,232 @@
+/**
+ * AI Responses (templates/roleplay-responses.twig): one page of recorded replies from GET /api/v1/roleplay/responses,
+ * newest first, filtered by text and rating; filters and page live in the address. Review reads one reply afresh
+ * (GET …/responses/{rowid}) with its prompt and rating. Save rating and Clear rating write PUT/DELETE
+ * /api/v1/edit/reply-ratings/{rowid}. Explain (POST …/responses/{rowid}/explain) is the only provider call and runs only on
+ * its button. Ratings shows GET …/responses/summary. Delete all (R13d) posts the typed words DELETE ALL REPLIES to
+ * …/responses/delete-all with the session token; the server checks them again.
+ */
+SynthUi.page('roleplay-responses', ctx => {
+    'use strict';
+    const {root, h, api, status, signal, url, toast} = ctx;
+    const form = root.querySelector('[data-filters]');
+    const line = root.querySelector('[data-status]');
+    const region = root.querySelector('[data-region]');
+    const rows = root.querySelector('[data-rows]');
+    const pager = root.querySelector('[data-pager]');
+    const dialog = root.querySelector('[data-dialog]');
+    const summaryDialog = root.querySelector('[data-summary-dialog]');
+    const LIMITS = [50, 100, 200];
+
+    const params = new URLSearchParams(window.location.search);
+    const whole = (name, fallback) => /^(0|[1-9][0-9]{0,8})$/.test(params.get(name) ?? '') ? Number(params.get(name)) : fallback;
+    const state = {
+        q: (params.get('q') ?? '').trim().slice(0, 200),
+        rated: ['0', '1'].includes(params.get('rated')) ? params.get('rated') : '',
+        limit: LIMITS.includes(whole('limit', 0)) ? whole('limit', 0) : 50,
+        offset: whole('offset', 0),
+    };
+    const filtered = Boolean(state.q || state.rated);
+    const pageUrl = (changes = {}) => url.ui('/', {section: 'roleplay', tab: 'responselog', ...state, limit: state.limit === 50 ? '' : state.limit, offset: '', ...changes});
+    form.elements.q.value = state.q;
+    form.elements.rated.value = state.rated;
+    const clear = root.querySelector('[data-clear]');
+    clear.href = url.ui('/', {section: 'roleplay', tab: 'responselog'});
+    clear.hidden = !filtered;
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        window.location.assign(pageUrl({q: String(data.get('q') ?? '').trim(), rated: String(data.get('rated') ?? '')}));
+    });
+    const limitSelect = root.querySelector('[data-limit]');
+    limitSelect.value = String(state.limit);
+    limitSelect.addEventListener('change', () => window.location.assign(pageUrl({limit: limitSelect.value === '50' ? '' : limitSelect.value})));
+
+    const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().slice(0, 19).replace('T', ' ') : '';
+    const validId = id => Number.isSafeInteger(Number(id)) && Number(id) > 0;
+    const stars = score => Number.isInteger(score) && score >= 1 && score <= 5
+        ? h('span', {class: 'roleplay-score', role: 'img', 'aria-label': `Rated ${score} of 5`, text: '★'.repeat(score) + '☆'.repeat(5 - score)})
+        : h('span', {class: 'synth-muted', text: 'Not rated'});
+    const size = chars => Number(chars) >= 1000 ? (Number(chars) / 1000).toFixed(1) + 'k chars' : Number(chars || 0) + ' chars';
+
+    // ---- Review dialog ----
+    let reading = 0;
+    let record = null;
+    let opener = null;
+    const dialogStatus = dialog.querySelector('[data-dialog-status]');
+    const body = dialog.querySelector('[data-dialog-body]');
+    const ratingForm = dialog.querySelector('[data-rating-form]');
+    const explainStatus = dialog.querySelector('[data-explain-status]');
+    const answer = dialog.querySelector('[data-answer]');
+    const remember = id => history.replaceState(null, '', pageUrl({offset: state.offset || '', reply: id || ''}));
+    const fill = item => {
+        record = item;
+        dialog.querySelector('[data-service]').textContent = [time(item.localts) + ' UTC', item.url].filter(Boolean).join(' · ');
+        dialog.querySelector('[data-reply]').textContent = item.response ?? '';
+        dialog.querySelector('[data-prompt]').textContent = item.prompt ?? '';
+        dialog.querySelector('[data-prompt-label]').textContent = 'Prompt (' + size(String(item.prompt ?? '').length) + ')';
+        ratingForm.querySelectorAll('input[name="score"]').forEach(input => { input.checked = Number(input.value) === item.score; });
+        ratingForm.elements.note.value = item.note ?? '';
+        dialog.querySelector('[data-clear-rating]').disabled = !item.score;
+    };
+    const open = async (id, from) => {
+        if (!validId(id)) return;
+        opener = from ?? null;
+        record = null;
+        const sequence = ++reading;
+        dialog.querySelector('[data-dialog-title]').textContent = 'Reply ' + Number(id);
+        body.hidden = true;
+        answer.hidden = true;
+        status(explainStatus, '');
+        dialog.querySelector('[data-question]').value = '';
+        status(dialogStatus, 'Loading the reply…');
+        remember(id);
+        if (!dialog.open) dialog.showModal();
+        try {
+            const item = (await api.json(url.root('/roleplay/responses/' + Number(id)), {signal})).item;
+            if (sequence !== reading) return;
+            if (Number(item?.rowid) !== Number(id)) throw new Error('The returned reply does not match this row.');
+            fill(item);
+            body.hidden = false;
+            status(dialogStatus, '');
+        } catch (error) {
+            if (error?.name === 'AbortError' || sequence !== reading) return;
+            status(dialogStatus, error.message || 'The reply could not be read.', 'error');
+        }
+    };
+    const close = () => {
+        reading++;
+        dialog.close();
+        remember(null);
+        (opener?.isConnected ? opener : root).focus?.();
+    };
+    dialog.querySelector('[data-close]').addEventListener('click', close);
+    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+
+    const rate = async (method, payload) => {
+        if (!record) return;
+        try {
+            const item = (await api.json(url.edit('/reply-ratings/' + record.rowid), {method, body: payload, purpose: api.EDIT, signal})).item;
+            fill(item);
+            toast(method === 'PUT' ? 'Rating saved.' : 'Rating cleared.');
+            load();
+        } catch (error) {
+            if (error?.name !== 'AbortError') toast(error.message || 'The rating could not be saved.', {kind: 'error'});
+        }
+    };
+    ratingForm.addEventListener('submit', event => {
+        event.preventDefault();
+        const score = Number(new FormData(ratingForm).get('score'));
+        if (!score) {
+            toast('Choose 1 to 5 stars first.', {kind: 'error'});
+            return;
+        }
+        rate('PUT', {score, note: ratingForm.elements.note.value});
+    });
+    dialog.querySelector('[data-clear-rating]').addEventListener('click', () => rate('DELETE'));
+
+    // Explain: one provider call, only on this button.
+    const explainButton = dialog.querySelector('[data-explain]');
+    explainButton.addEventListener('click', async () => {
+        if (!record) return;
+        const id = record.rowid;
+        explainButton.disabled = true;
+        answer.hidden = true;
+        status(explainStatus, 'Asking the model… this can take a minute.');
+        try {
+            const result = await api.json(url.root('/roleplay/responses/' + id + '/explain'), {method: 'POST', purpose: 'explain',
+                body: {question: dialog.querySelector('[data-question]').value.trim()}, signal});
+            if (record?.rowid !== id) return;
+            answer.textContent = result.answer ?? '';
+            answer.hidden = false;
+            status(explainStatus, 'Answered by ' + [result.connector?.label, result.connector?.model].filter(Boolean).join(' · ') + '.');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(explainStatus, error.message || 'Explain did not answer.', 'error');
+        } finally {
+            explainButton.disabled = false;
+        }
+    });
+
+    // ---- Ratings summary ----
+    root.querySelector('[data-summary-open]').addEventListener('click', async () => {
+        summaryDialog.showModal();
+        const summaryStatus = summaryDialog.querySelector('[data-summary-status]');
+        status(summaryStatus, 'Loading ratings…');
+        try {
+            const summary = await api.json(url.root('/roleplay/responses/summary'), {signal});
+            summaryDialog.querySelector('[data-scores]').replaceChildren(...[5, 4, 3, 2, 1].map(score =>
+                h('div', {}, h('dt', {}, stars(score)), h('dd', {text: String(summary.scores?.[score] ?? 0)}))));
+            summaryDialog.querySelector('[data-by-url]').replaceChildren(...(summary.by_url ?? []).map(item => h('tr', {},
+                h('td', {class: 'synth-mono', text: item.url || '(none recorded)'}),
+                h('td', {text: String(item.replies)}), h('td', {text: String(item.rated)}),
+                h('td', {text: item.average === null ? '—' : Number(item.average).toFixed(2)}))));
+            const explainBy = summary.explain ? [summary.explain.label, summary.explain.model].filter(Boolean).join(' · ') : null;
+            status(summaryStatus, explainBy ? 'Explain uses ' + explainBy + '.' : 'Explain needs a Summaries connector (Settings > AI & Voice).');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(summaryStatus, error.message || 'Ratings could not be read.', 'error');
+        }
+    });
+    summaryDialog.querySelector('[data-close]').addEventListener('click', () => summaryDialog.close());
+
+    // ---- List ----
+    const render = list => {
+        rows.replaceChildren(...list.items.map(item => h('tr', {},
+            h('td', {class: 'synth-mono', text: item.rowid}),
+            h('td', {class: 'control-nowrap', text: time(item.localts)}),
+            h('td', {class: 'roleplay-text'}, h('div', {text: (item.response ?? '') + (Number(item.response_chars) > String(item.response ?? '').length ? ' …' : '')}),
+                item.url ? h('div', {class: 'synth-muted synth-mono', text: item.url}) : ''),
+            h('td', {class: 'control-nowrap', text: size(item.prompt_chars)}),
+            h('td', {class: 'control-nowrap', title: item.note || null}, stars(item.score)),
+            h('td', {}, validId(item.rowid) ? h('button', {type: 'button', class: 'btn-sm', 'data-open': item.rowid, 'aria-label': 'Review reply ' + item.rowid, text: 'Review'}) : ''))));
+        rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => open(button.dataset.open, button)));
+        region.hidden = list.items.length === 0;
+        const first = list.items.length ? state.offset + 1 : 0;
+        status(line, list.items.length === 0
+            ? (state.offset > 0 ? 'No replies on this page.' : filtered ? 'No replies match these filters.' : 'No replies recorded yet.')
+            : `Showing ${first}–${state.offset + list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}replies.`);
+        pager.hidden = list.total <= LIMITS[0] && state.offset === 0;
+        const previous = pager.querySelector('[data-previous]');
+        const next = pager.querySelector('[data-next]');
+        previous.hidden = state.offset === 0;
+        previous.href = pageUrl({offset: Math.max(0, state.offset - state.limit) || ''});
+        next.hidden = state.offset + list.items.length >= list.total;
+        next.href = pageUrl({offset: state.offset + state.limit});
+        pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
+    };
+    const load = async () => {
+        const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset)});
+        if (state.q) query.set('q', state.q);
+        if (state.rated) query.set('rated', state.rated);
+        try {
+            const list = await api.json(url.root('/roleplay/responses?' + query), {signal});
+            if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Replies could not be read.');
+            render(list);
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message || 'Replies could not be read.', 'error');
+        }
+    };
+
+    // ---- Delete all replies: typed words, checked again by the server; not undoable. ----
+    root.querySelector('[data-delete-all]').addEventListener('click', async () => {
+        const words = 'DELETE ALL REPLIES';
+        const typed = window.prompt(`This deletes every recorded reply with its prompt and rating, and cannot be undone. Export first to keep a copy.
+
+Type ${words} to continue.`);
+        if (typed === null) return;
+        if (typed.trim() !== words) {
+            toast('Nothing was deleted: the words did not match.', {kind: 'error'});
+            return;
+        }
+        try {
+            const result = await api.json(url.root('/roleplay/responses/delete-all'), {method: 'POST', purpose: api.EDIT, signal,
+                body: {confirm: words, csrf_token: root.dataset.csrf || ''}});
+            toast(`Deleted ${result.deleted} replies.`);
+            await load();
+        } catch (error) {
+            if (error?.name !== 'AbortError') toast(error.message || 'The replies could not be deleted.', {kind: 'error'});
+        }
+    });
+
+    load().then(() => { if (validId(params.get('reply'))) open(params.get('reply')); });
+    return () => { reading++; };
+});

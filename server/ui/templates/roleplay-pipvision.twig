@@ -1,0 +1,62 @@
+{#
+  Playthrough > PipVision Gallery (/ui/?section=roleplay&tab=pipvision): what PipVision captured in game, locked captures
+  first, from /api/v1/roleplay/pipvision. A capture can be kept as its place's look (locked), left out of prompts
+  (active), have a legacy description corrected, or be deleted, through /api/v1/edit/pipvision/{id}; its actions (Use as
+  portrait, Describe appearance, Keep as place look) post to /api/v1/edit/pipvision/{id}/{action}.
+  The Looks view (?view=looks) lists the kept looks of places and NPCs from /api/v1/roleplay/looks and edits them through
+  /api/v1/edit/looks/{id}. ui/assets/roleplay-pipvision.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'roleplay-pipvision', class: 'control-view roleplay-view', title: 'PipVision Gallery', note: 'What your Pip-Boy saw: every captured scene, and the looks kept for each place and person.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<form class="control-filters" data-filters role="search" aria-label="Filter captures">
+    <label>View<select name="view"><option value="">Captures</option><option value="looks">Looks</option></select></label>
+    <label data-show-filter>Show<select name="show"><option value="">All captures</option><option value="looks">Kept looks (locked)</option><option value="prompts">Used in prompts</option><option value="unused">Left out of prompts</option></select></label>
+    <label class="control-grow">Search<input type="search" name="q" maxlength="200" placeholder="Place, person or description"></label>
+</form>
+<p class="synth-status" data-status role="status">Loading captures…</p>
+<div class="pipvision-grid" data-grid></div>
+<div class="pipvision-looks" data-looks hidden></div>
+<datalist id="pipvision-npcs" data-npc-options></datalist>
+<dialog class="control-dialog" data-dialog aria-labelledby="capture-title">
+    <form method="dialog" data-form>
+        <div class="control-dialog-head">
+            <h2 id="capture-title" class="control-dialog-title" data-dialog-title>Capture</h2>
+            <div class="control-dialog-actions"><button type="submit" class="btn-primary">Save</button><button type="button" class="danger" data-delete>Delete</button><button type="button" data-close>Close</button></div>
+        </div>
+        <p class="synth-status" data-dialog-status role="status"></p>
+        <img class="pipvision-full" data-image alt="" hidden>
+        <p class="synth-muted" data-meta></p>
+        <label>Description<textarea name="description" rows="7" maxlength="12000"></textarea></label>
+        <p class="synth-muted" data-native-note hidden>This description is the game's own observation. Only its use can change.</p>
+        <label class="roleplay-check"><input type="checkbox" name="locked"> Keep as this place's look (across saves, beyond the scene time limit)</label>
+        <label class="roleplay-check"><input type="checkbox" name="active"> Use in prompts</label>
+        <fieldset class="pipvision-actions">
+            <legend>Use this capture</legend>
+            <label class="control-grow">Person in the picture<input name="npc" list="pipvision-npcs" maxlength="128" autocomplete="off" placeholder="NPC name"></label>
+            <div class="pipvision-action-row">
+                <button type="button" data-action="portrait" title="Crop this picture and make it the person's portrait">Use as portrait</button>
+                <button type="button" data-action="appearance" title="Ask the vision connector once to describe how this person looks, and keep it as their look">Describe appearance</button>
+                <button type="button" data-action="place-look" title="Make this description the locked look of its place">Keep as place look</button>
+            </div>
+        </fieldset>
+    </form>
+</dialog>
+<dialog class="control-dialog" data-look-dialog aria-labelledby="look-title">
+    <form method="dialog" data-look-form>
+        <div class="control-dialog-head">
+            <h2 id="look-title" class="control-dialog-title" data-look-title>Look</h2>
+            <div class="control-dialog-actions"><button type="submit" class="btn-primary">Save</button><button type="button" data-forget>Forget description</button><button type="button" class="danger" data-look-delete>Delete</button><button type="button" data-look-close>Close</button></div>
+        </div>
+        <p class="synth-status" data-look-status role="status"></p>
+        <p class="synth-muted" data-look-meta></p>
+        <label>Described by PipVision<textarea name="description" rows="5" readonly></textarea></label>
+        <label>Your text (shown in prompts instead, while it has any)<textarea name="authored" rows="5" maxlength="12000"></textarea></label>
+        <label class="roleplay-check"><input type="checkbox" name="locked"> Locked: new captures never replace this look</label>
+    </form>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-pipvision.js" defer></script>{% endblock %}

@@ -1,0 +1,114 @@
+<?php
+
+/**
+ * The SYNTH NPCs editor's model calls (R13d; formerly ui/core/npc_master.php and npc_report.php); included by routes.php.
+ *
+ * - POST npcs/{id}/ai-profile/preview  {csrf_token, event_limit}: the events AI Generate Profile would use (no model call).
+ * - POST npcs/{id}/ai-profile          {csrf_token, event_limit, selected_events, user_prompt?, connector_id?}: rewrites the
+ *                                      profile with the legacy generator (one model call) and answers its JSON.
+ * - POST npcs/{id}/evolution-report    {csrf_token}: a Markdown report from the Memory summary connector; nothing is stored.
+ *
+ * They run only when pressed: the edit API's write gate (LocalAccess, the management guard with origin evidence,
+ * "X-Synth-Request: edit-api") and the dashboard session token come first. Answers are never cached; a failure logs only
+ * the exception class.
+ */
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 3) . '/lib/autoload.php';
+require_once dirname(__DIR__, 3) . '/lib/management_request_guard.php';
+require_once dirname(__DIR__, 3) . '/lib/RequestBody.php';
+require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
+
+use Synth\Core\Entities\System\Npc;
+use Synth\Managers\CharacterManager\NpcAdmin;
+
+if (!isset($route, $method)) {
+    http_response_code(404);
+    return;
+}
+
+(static function (string $route): void {
+    if (!headers_sent()) {
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+    }
+    if (PHP_SAPI !== 'cli' && (
+        !\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+        || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null
+        || ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
+    )) {
+        synthApiRefuse(403, 'Request not allowed', 'forbidden');
+        return;
+    }
+    if (preg_match('#^npcs/([1-9][0-9]{0,9})/(ai-profile/preview|ai-profile|evolution-report)$#D', $route, $match) !== 1 || $_GET !== []) {
+        synthApiRefuse(404, 'No such route.', 'not_found');
+        return;
+    }
+    [, $id, $action] = $match;
+    // 200 selected events of a few kilobytes each.
+    \Synth\Lib\RequestBody::limit($action === 'ai-profile' ? 1048576 : 4096);
+    $raw = \Synth\Lib\RequestBody::read();
+    $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 6) : null;
+    $allowed = match ($action) {
+        'ai-profile' => ['csrf_token', 'event_limit', 'selected_events', 'user_prompt', 'connector_id'],
+        'ai-profile/preview' => ['csrf_token', 'event_limit'],
+        default => ['csrf_token'],
+    };
+    $prompt = is_array($body) ? ($body['user_prompt'] ?? '') : null;
+    $connectorId = is_array($body) ? ($body['connector_id'] ?? '') : null;
+    if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []
+        || !is_int($body['event_limit'] ?? 100) || !is_array($body['selected_events'] ?? [])
+        || !is_string($prompt) || mb_strlen($prompt, 'UTF-8') > 4000
+        || !is_string($connectorId) || preg_match('/\A(?:[1-9][0-9]{0,9})?\z/', $connectorId) !== 1) {
+        synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
+        return;
+    }
+    if (!synthManagementCsrfValid($body['csrf_token'] ?? null)) {
+        synthApiRefuse(403, 'The page expired. Reload it and try again.', 'csrf');
+        return;
+    }
+    session_write_close();
+
+    $root = dirname(__DIR__, 3);
+    try {
+        synthRuntimeBootstrap($root . DIRECTORY_SEPARATOR, ['load_general_settings' => true, 'load_player_name' => true, 'load_narrator' => true]);
+        \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+        if ($action === 'evolution-report') {
+            synthApiSend(200, ['ok' => true, 'report' => NpcAdmin::evolutionReport((int) $id)]);
+            return;
+        }
+        $npc = Npc::row((int) $id);
+        if ($npc === null) {
+            throw new \InvalidArgumentException('No such NPC.');
+        }
+        $name = (string) ($npc['npc_name'] ?? '');
+        $eventLimit = max(10, min(200, (int) ($body['event_limit'] ?? 100)));
+        // A thin call-through to the legacy generator (frozen path), which owns the prompt, the model call and the save.
+        \Synth\Bootstrap::set('ENGINE_PATH', $root . DIRECTORY_SEPARATOR);
+        require_once $root . '/ui/cmd/ai_profile_generation_service.php';
+        $db = \Synth\Bootstrap::db();
+        if ($action === 'ai-profile/preview') {
+            $legacy = new \NpcMaster();
+            $current = $legacy->getByName($name);
+            if (!$current) {
+                throw new \InvalidArgumentException('No such NPC.');
+            }
+            $preview = aiProfileBuildPreviewEvents($name, $current, $db, $eventLimit);
+            synthApiSend(200, ['ok' => true, 'events' => $preview['events'], 'total_available' => $preview['total_available'],
+                'event_limit' => $eventLimit, 'middle_term_memory_included' => !empty($legacy->getExtendedData($current)['middle_term_memory'])]);
+            return;
+        }
+        $result = aiProfileGenerate(['db' => $db, 'name' => $name, 'connector_id' => $connectorId, 'user_prompt' => trim($prompt), 'event_limit' => $eventLimit,
+            'selected_events' => $body['selected_events'] ?? [], 'selected_events_provided' => array_key_exists('selected_events', $body), 'source' => 'manual']);
+        if (empty($result['done'])) {
+            synthApiRefuse(422, (string) ($result['error'] ?? 'The profile could not be generated.'), 'not_generated');
+            return;
+        }
+        synthApiSend(200, ['ok' => true, 'fields_updated' => $result['fields_updated'] ?? null, 'events_used' => $result['events_used'] ?? null]);
+    } catch (\InvalidArgumentException $invalid) {
+        synthApiRefuse(400, $invalid->getMessage(), 'invalid');
+    } catch (\Throwable $error) {
+        \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'npc', 'ai ' . $action . ' failed: ' . get_class($error));
+        synthApiRefuse(500, $action === 'evolution-report' ? 'The report could not be written.' : 'The profile could not be generated.', 'internal');
+    }
+})((string) $route);

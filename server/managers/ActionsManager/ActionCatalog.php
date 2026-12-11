@@ -1,0 +1,269 @@
+<?php
+
+/**
+ * The read-only Action Catalog behind the configuration page (/ui/configuration?tab=actioncatalog): every built-in
+ * action as the registry declares it with its Action Editor row merged over it, the custom actions the Action Editor
+ * added, and one NPC's view of them: what it may be offered in a scope, which cooldowns still hold and the receipts its
+ * recent actions got.
+ *
+ * Nothing here decides a turn. The live checks stay in ActionResolver and ActionEligibility, which use the request's
+ * own game clock, history and negotiated capabilities. The NPC view is rebuilt from stored records only, so it says so.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\ActionsManager;
+
+use Synth\Core\Entities\System\Action;
+use Synth\Core\Entities\System\ActionCustom;
+use Synth\Core\Entities\System\ActionIssued;
+use Synth\Core\Entities\System\ActionReceiptLog;
+use Synth\Core\Entities\System\ContextEvent;
+
+final class ActionCatalog
+{
+    /** The receipts the NPC view shows, newest first. */
+    public const RECEIPT_LIMIT = 20;
+
+    /** Receipt reasons the server writes for an action it never sent; such an action was not issued. */
+    private const SERVER_REFUSALS = ['cooldown', 'confirm_unavailable'];
+
+    /** The row fields an Action Editor row may change (ActionRegistry::merge), in the order the page lists them. */
+    private const EDITABLE = [
+        'action_name' => 'Prompt name',
+        'description' => 'Description',
+        'return_message' => 'Return message',
+        'parameters_json' => 'Parameter descriptions',
+        'is_activated' => 'Activation',
+        'available_to_npc' => 'NPC offer',
+        'available_to_followers' => 'Follower offer',
+        'available_to_narrator' => 'Narrator offer',
+    ];
+
+    /** Scope => the row field that offers an action in it. */
+    private const SCOPE_FIELDS = ['npc' => 'available_to_npc', 'follower' => 'available_to_followers', 'narrator' => 'available_to_narrator'];
+
+    /**
+     * The catalog from the database: ActionCustom (the Action Editor's rows) over Action (the stored base rows).
+     *
+     * @return array<string, mixed> See build().
+     */
+    public static function read(): array
+    {
+        return self::build(ActionCustom::catalogRows(), Action::catalogRows());
+    }
+
+    /**
+     * The catalog from the Action Editor rows and the stored base rows. Pure.
+     *
+     * As at runtime (synthGetActionCatalogRowsByCode), text the editor merely copied from the stored base row when it
+     * saved a toggle is not an edit, and a custom row whose code no declaration owns is a custom action.
+     *
+     * @param list<array<string, mixed>> $customRows core_action_custom catalog columns.
+     * @param list<array<string, mixed>> $baseRows core_action catalog columns.
+     * @return array{families: list<array{key: string, label: string, about: string}>, actions: list<array<string, mixed>>,
+     *     custom: list<array<string, mixed>>, scopes: list<string>}
+     */
+    public static function build(array $customRows, array $baseRows): array
+    {
+        $declaredByLower = [];
+        foreach (ActionRegistry::codes() as $code) {
+            $declaredByLower[strtolower($code)] = $code;
+        }
+        $baseByLower = [];
+        foreach ($baseRows as $row) {
+            $baseByLower[strtolower(trim((string) ($row['code_name'] ?? '')))] = $row;
+        }
+        $overrides = [];
+        $custom = [];
+        foreach ($customRows as $row) {
+            $lower = strtolower(trim((string) ($row['code_name'] ?? '')));
+            if ($lower === '') {
+                continue;
+            }
+            if (isset($declaredByLower[$lower])) {
+                $overrides[$declaredByLower[$lower]] = self::editedFields($row, $baseByLower[$lower] ?? null);
+                continue;
+            }
+            $custom[] = [
+                'code' => trim((string) $row['code_name']),
+                'prompt_name' => (string) ($row['action_name'] ?? ''),
+                'description' => (string) ($row['description'] ?? ''),
+                'activated' => self::flag($row['is_activated'] ?? false),
+                'offers' => array_map(static fn (string $field): bool => self::flag($row[$field] ?? false), self::SCOPE_FIELDS),
+                'game_function' => self::flag($row['game_function'] ?? false),
+            ];
+        }
+
+        $actions = [];
+        foreach (ActionRegistry::rows($overrides) as $code => $row) {
+            $declaration = ActionRegistry::find($code);
+            $declared = $declaration->row();
+            $edited = [];
+            foreach (array_keys(self::EDITABLE) as $field) {
+                if ($row[$field] !== $declared[$field]) {
+                    $edited[] = self::EDITABLE[$field];
+                }
+            }
+            $actions[] = [
+                'code' => $code,
+                'family' => $declaration->family,
+                'prompt_name' => (string) $row['action_name'],
+                'wire' => $declaration->wireName(),
+                'capability' => $declaration->capability,
+                'description' => (string) $row['description'],
+                'return_message' => (string) $row['return_message'],
+                'parameters' => self::parameters($row['parameters_json']),
+                'scopes' => $declaration->scopes,
+                'activated' => (bool) $row['is_activated'],
+                'offers' => array_map(static fn (string $field): bool => (bool) $row[$field], self::SCOPE_FIELDS),
+                'edited' => $edited,
+                'receipt' => $declaration->receipt,
+                'confirmation' => $declaration->confirmation,
+                'cooldown_seconds' => $declaration->cooldownSeconds,
+                'dispatch' => $declaration->dispatch,
+            ];
+        }
+
+        $families = [];
+        foreach (ActionDefinitions::FAMILIES as $key => $family) {
+            $families[] = ['key' => $key, 'label' => $family['label'], 'about' => $family['about']];
+        }
+
+        return ['families' => $families, 'actions' => $actions, 'custom' => $custom, 'scopes' => array_keys(self::SCOPE_FIELDS)];
+    }
+
+    /**
+     * One NPC's view of the catalog from the database. $actor is the NPC's name as the game reports it.
+     *
+     * @param 'npc'|'follower'|'narrator' $scope
+     * @return array<string, mixed> See actorView().
+     */
+    public static function forActor(string $actor, string $scope): array
+    {
+        $now = ContextEvent::latestGamets();
+        $lastIssued = [];
+        foreach (ActionIssued::lastGametsByAction($actor) as $code => $gamets) {
+            $seconds = ActionEligibility::gameSeconds($gamets);
+            if ($seconds !== null) {
+                $lastIssued[$code] = $seconds;
+            }
+        }
+
+        return self::actorView(self::read()['actions'], $actor, $scope, $now === null ? null : ActionEligibility::gameSeconds($now),
+            $lastIssued, ActionReceiptLog::newestForActor($actor, self::RECEIPT_LIMIT));
+    }
+
+    /**
+     * One NPC's view of the built-in actions. Pure.
+     *
+     * Each action gets one state, checked in this order: off (not activated), not_offered (not offered in $scope),
+     * cooldown (game seconds left, counted from the newest issue the records hold), confirm (offered, but sent only to
+     * a flat v2 game that can ask the player) and offered. An action's last issue is the newer of its v1 issue and its
+     * newest receipt that is not a server refusal.
+     *
+     * @param list<array<string, mixed>> $actions build()['actions'].
+     * @param array<string, int> $lastIssuedSeconds v1 issues: action code => game seconds.
+     * @param list<array{action: string, outcome: string, reason: ?string, game_seconds: int}> $receipts Newest first.
+     * @return array{actor: string, scope: string, now_game_seconds: ?int, counts: array<string, int>,
+     *     actions: list<array{code: string, state: string, remaining_seconds: int, last_game_seconds: ?int}>, receipts: list<array<string, mixed>>}
+     */
+    public static function actorView(array $actions, string $actor, string $scope, ?int $nowGameSeconds, array $lastIssuedSeconds, array $receipts): array
+    {
+        $last = $lastIssuedSeconds;
+        foreach ($receipts as $receipt) {
+            $isRefusal = $receipt['outcome'] === 'refused' && in_array($receipt['reason'], self::SERVER_REFUSALS, true);
+            if (!$isRefusal && $receipt['game_seconds'] > 0) {
+                $last[$receipt['action']] = max($last[$receipt['action']] ?? 0, $receipt['game_seconds']);
+            }
+        }
+        $counts = ['offered' => 0, 'confirm' => 0, 'cooldown' => 0, 'not_offered' => 0, 'off' => 0];
+        $view = [];
+        foreach ($actions as $action) {
+            $lastSeconds = $last[$action['code']] ?? null;
+            $remaining = ActionEligibility::cooldownRemaining($action['cooldown_seconds'], $nowGameSeconds, $lastSeconds);
+            $state = match (true) {
+                !$action['activated'] => 'off',
+                !($action['offers'][$scope] ?? false) => 'not_offered',
+                $remaining > 0 => 'cooldown',
+                $action['confirmation'] === ActionDeclaration::CONFIRM_PLAYER => 'confirm',
+                default => 'offered',
+            };
+            $counts[$state]++;
+            $view[] = ['code' => $action['code'], 'state' => $state, 'remaining_seconds' => $remaining, 'last_game_seconds' => $lastSeconds];
+        }
+
+        return ['actor' => $actor, 'scope' => $scope, 'now_game_seconds' => $nowGameSeconds, 'counts' => $counts,
+            'actions' => $view, 'receipts' => $receipts];
+    }
+
+    /**
+     * The fields of an Action Editor row that differ from the stored base row it was copied from (the runtime's
+     * synthActionCatalogEditedFields(), for the page): equal text and equal parameter descriptions are not edits.
+     *
+     * @param array<string, mixed> $custom
+     * @param array<string, mixed>|null $base
+     * @return array<string, mixed>
+     */
+    private static function editedFields(array $custom, ?array $base): array
+    {
+        if ($base === null) {
+            return $custom;
+        }
+        foreach (['action_name', 'description', 'return_message'] as $field) {
+            if ((string) ($custom[$field] ?? '') === (string) ($base[$field] ?? '')) {
+                unset($custom[$field]);
+            }
+        }
+        $customProperties = self::json($custom['parameters_json'] ?? null)['properties'] ?? [];
+        $customProperties = is_array($customProperties) ? $customProperties : [];
+        foreach (self::json($base['parameters_json'] ?? null)['properties'] ?? [] as $name => $property) {
+            if (is_array($customProperties[$name] ?? null) && is_array($property)
+                && (string) ($customProperties[$name]['description'] ?? '') === (string) ($property['description'] ?? '')) {
+                unset($customProperties[$name]['description']);
+            }
+        }
+        $custom['parameters_json'] = ['properties' => $customProperties];
+
+        return $custom;
+    }
+
+    /**
+     * A parameter schema as a list the page can show.
+     *
+     * @param array<string, mixed> $schema
+     * @return list<array{name: string, type: string, required: bool, description: string, enum: list<string>}>
+     */
+    private static function parameters(array $schema): array
+    {
+        $required = is_array($schema['required'] ?? null) ? $schema['required'] : [];
+        $list = [];
+        foreach (is_array($schema['properties'] ?? null) ? $schema['properties'] : [] as $name => $property) {
+            $property = is_array($property) ? $property : [];
+            $list[] = [
+                'name' => (string) $name,
+                'type' => is_string($property['type'] ?? null) ? $property['type'] : '',
+                'required' => in_array($name, $required, true),
+                'description' => is_string($property['description'] ?? null) ? $property['description'] : '',
+                'enum' => array_values(array_map('strval', is_array($property['enum'] ?? null) ? $property['enum'] : [])),
+            ];
+        }
+
+        return $list;
+    }
+
+    private static function flag(mixed $value): bool
+    {
+        return is_bool($value) ? $value : in_array(strtolower(trim((string) $value)), ['1', 't', 'true', 'yes', 'on'], true);
+    }
+
+    /** @return array<string, mixed> */
+    private static function json(mixed $value): array
+    {
+        if (is_array($value)) {
+            return $value;
+        }
+        $decoded = is_string($value) && trim($value) !== '' ? json_decode($value, true) : null;
+
+        return is_array($decoded) ? $decoded : [];
+    }
+}

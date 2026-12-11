@@ -1,0 +1,20 @@
+{#
+  Settings > Extensions (/ui/configuration?tab=extensions): the installed extensions with their state, switched on or off
+  through POST /api/v1/extensions/{id}/enable|disable. The API owns validation, the allowlist and the state file.
+  ui/assets/extensions.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'extensions', class: 'control-view', title: 'Extensions', note: 'Extensions add behaviour to dialogue. One that keeps failing is switched off; enable it again once it is fixed.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<p class="synth-status" data-status role="status">Loading extensions…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Installed extensions" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">Extension</th><th scope="col">Version</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Switch</span></th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/extensions.js" defer></script>{% endblock %}

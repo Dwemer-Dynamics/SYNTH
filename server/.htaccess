@@ -1,0 +1,64 @@
+# Deny by default: every request that does not match an allowed rule below goes to index.php, which answers
+# 404 (or sends the bare root to the dashboard). Nothing else in this tree is reachable from the web: not
+# debug/, tools/, bin/, the other root scripts, processor/, service/, workers/, conf/, log/ or data/.
+#
+# The rules are read in order and the first match wins. router.php (the development server) reads the same
+# rules from this file, so Apache and `php -S` cannot disagree. A new web-reachable path needs a rule here;
+# docs/REQUEST-BOUNDARY.md says why each one exists.
+#
+# No CORS grant: native and plugin clients are not browsers and need none, and the dashboard calls itself
+# same-origin. Management scripts also refuse cross-origin browser requests (lib/management_request_guard.php).
+# Without mod_rewrite the version one routes still work as /api/index.php/v1/<route>.
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# The front controller: the root, unknown paths and the redirect to the dashboard.
+RewriteRule ^index\.php$ - [L]
+
+# The SYNTH game client's endpoints (the F4SE plugin posts to these).
+RewriteRule ^(?:main|itt|diary_status|tts_status|vsx)\.php$ - [L]
+RewriteRule ^media\.php/media/[a-f0-9]{64}$ - [L]
+RewriteRule ^processor/npc_tts_play\.php$ - [L]
+
+# Readiness probe: the dashboard (system health, quickstart) and the launcher poll it.
+RewriteRule ^health\.php$ - [L]
+
+# The version one API: api/index.php answers every /api/v1 path, including the dashboard's voice scripts.
+RewriteRule ^api/v1(?:/.*)?$ api/index.php [L,QSA]
+RewriteRule ^api/index\.php(?:/v1(?:/.*)?)?$ - [L]
+
+# Dashboard pages and endpoints. Include-only helpers are left out (ui/profile_loader.php, ui/nav.php), as are
+# ui/tests, ui/core/tests, ui/tools, ui/tmp, ui/data, ui/tmpl and ui/lib, except the exact scripts and files
+# the dashboard itself opens.
+# The bare /ui/ is the Slim/Twig dashboard's Home. The classic scripts the UI cutover (R13) retired go there too, so
+# their bookmarks answer 302 from ui/public/legacy-redirects.php; this list goes before the classic page rules.
+RewriteRule ^ui/?$ ui/public/index.php [L,QSA]
+RewriteRule ^ui/(?:index|control_panel|events-memories|system_health|server_logs|response_queue|audit|cache_browser|worldknowledge_audit|xtts_clone|diary_book|pipvision_gallery|immersion|native-diaries|native-memories|native-narratives|native-relationships|native_visual_context|core/config_hub|global_settings|core/api_badge|core/tts_connectors|stt_connectors|itt_connectors|core/llm_connectors|core/core_profiles|prompts_manager|server_plugins|extensions|relationships|playthrough_manager|playthrough_stats|function_editor|core/narrator_management|ai-response|adventurelog|npc_upload|description_upload|worldknowledge_upload|worldknowledge_reset|core/player_management|core/npc_master|core/npc_report|diaries|diarylog|image_gallery|quickstart|local_llm_quickstart|synth_setup|home|request_logs|relationship_logs)\.php$ ui/public/index.php [L,QSA]
+RewriteRule ^ui/(?!(?:profile_loader|nav)\.php$)[A-Za-z0-9_-]+\.php$ - [L]
+RewriteRule ^ui/core/[A-Za-z0-9_-]+\.php$ - [L]
+RewriteRule ^ui/cmd/(?!ai_profile_generation_|install-db\.php$|action_player_generate_speech_style\.php$)[A-Za-z0-9_-]+\.php$ - [L]
+RewriteRule ^ui/api/[A-Za-z0-9_-]+\.php$ - [L]
+RewriteRule ^ui/addons/pmstt/(?:index\.html|pmstt_speech\.php)$ - [L]
+RewriteRule ^ui/tools/(?:check_url|server_version)\.php$ - [L]
+RewriteRule ^ui/tests/(?:itt-test|stt-test|tts-test)\.php$ - [L]
+RewriteRule ^ui/core/tests/(?:apikey_test|llmtest)\.php$ - [L]
+
+# Dashboard static assets.
+RewriteRule ^ui/(?:css|js|images|addons/pmstt)/.+\.(?:css|js|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf)$ - [L,NC]
+# The bundled Bootstrap the connector test tools load (ui/tmpl/tool_head.php): these two files only, nothing else in ui/lib.
+RewriteRule ^ui/lib/ui/bootstrap/bootstrap\.(?:min\.css|bundle\.min\.js)$ - [L]
+
+# Generated media the dashboard plays or shows: cached speech and the image gallery and portraits.
+RewriteRule ^soundcache/.+\.(?:wav|mp3|ogg)$ - [L,NC]
+RewriteRule ^data/pictures/.+\.(?:jpe?g|png|webp|gif|mp4)$ - [L,NC]
+RewriteRule ^data/fonts/[^/]+\.(?:ttf|otf|woff2?)$ - [L,NC]
+
+# The Slim/Twig dashboard (ui/public/index.php): extension-less /ui pages such as /ui/about-style and its confined
+# /ui/assets route. The classic .php pages still in use match a rule above; any other path that reaches this rule is
+# answered 404 by Slim unless it names a route.
+RewriteRule ^ui/(?:assets/.+|[a-z][a-z0-9-]*(?:/[A-Za-z0-9_.-]+)*)$ ui/public/index.php [L,QSA]
+
+# Everything else.
+RewriteRule ^ index.php [QSA,L]
+</IfModule>

@@ -1,0 +1,70 @@
+{#
+  World > Characters > Profiles (/ui/configuration?tab=profiles), chevo's Profiles page in SYNTH form: the profile list
+  beside one profile's editor. A profile is the connector set, prompt and setting overrides the NPCs assigned to it use.
+  The profile that new NPCs start with is shown as NPC defaults; it and the Narrator's default profile cannot be deleted,
+  and Make NPC default / Make Narrator default move them (PUT /api/v1/edit/profile/{id}/default). ui/assets/profiles.js
+  (SynthUi.page('profiles')) reads /api/v1/edit/profile, the LLM and TTS connectors and the config schema, and Save All
+  writes the changed columns of one profile with PATCH /api/v1/edit/profile/{id}. The backup dialogue connectors (P13) are
+  llm_fallback_id and metadata LLM_FALLBACK_2_ID/LLM_FALLBACK_3_ID, used only with LLM Fallback Chain on.
+  R13b ported the classic page's rest: Export and Import (the classic JSON file, export_version 1.0), the NPC profile
+  rules (edit API entity npc-profile-rule) and the profile's whole metadata as JSON.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'profiles', class: 'profiles-page', title: 'Profiles'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block page_attrs %} data-labels="{{ setting_labels|json_encode }}"{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-pf-import>Import</button><input type="file" accept=".json,application/json" hidden data-pf-import-file><button type="button" data-pf-export>Export</button><button type="button" data-pf-metadata>Metadata JSON</button><button type="button" data-pf-rules>Rules</button>{% endset %}{{ ui.page_head(page.title, 'Connectors, prompt and setting overrides shared by the NPCs that use each profile.', {actions_html: actions}) }}{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<div class="pf-layout">
+    <aside class="pf-side" aria-label="Profiles">
+        <form class="pf-add" data-pf-new>
+            <label class="visually-hidden" for="pf-new-name">New profile name</label>
+            <input id="pf-new-name" type="text" maxlength="200" placeholder="New profile name" autocomplete="off" required>
+            <button type="submit" class="btn-save">New</button>
+        </form>
+        <p class="synth-status" data-pf-side-status role="status"></p>
+        <ul class="pf-list" data-pf-list aria-busy="true"></ul>
+    </aside>
+    <section class="pf-editor synth-card" data-pf-editor aria-live="polite">
+        {{ ui.loading('Loading profiles…') }}
+    </section>
+</div>
+<dialog class="st-dialog pf-dialog" data-pf-rules-dialog aria-labelledby="pf-rules-title">
+    <div class="st-dialog-head"><h2 id="pf-rules-title">NPC profile rules</h2><span><button type="button" class="btn-save" data-pf-rule-new>New rule</button> <button type="button" data-close>Close</button></span></div>
+    <p class="synth-muted">Choose the profile of a newly registered NPC. Every filled condition must match (regular expressions); the highest priority wins, then the lowest rule ID. NPCs already registered keep their profile.</p>
+    <p class="synth-status" data-pf-rules-status role="status"></p>
+    <div class="synth-table-scroll"><table class="synth-table"><thead><tr><th scope="col">ID</th><th scope="col">Description</th><th scope="col">Conditions</th><th scope="col">Profile</th><th scope="col">Priority</th><th scope="col">On</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody data-pf-rules-rows></tbody></table></div>
+    <form class="pf-rule-form" data-pf-rule-form hidden>
+        <h3 data-pf-rule-title>New rule</h3>
+        <div class="pf-rule-grid">
+            <label>Description<input name="description" maxlength="500" required></label>
+            <label>Profile<select name="profile"></select></label>
+            <label>Priority<input name="priority" type="number" step="1" value="0"></label>
+            <label class="pf-check"><input name="enabled" type="checkbox" checked> Enabled</label>
+            <label>Name matches<input name="match_name" placeholder="regular expression"></label>
+            <label>Race matches<input name="match_race" placeholder="regular expression"></label>
+            <label>Gender matches<input name="match_gender" placeholder="regular expression"></label>
+            <label>Base matches<input name="match_base" placeholder="regular expression"></label>
+            <label>Faction matches<input name="match_faction" placeholder="regular expression"></label>
+            <label class="pf-rule-wide">Action (JSON, optional)<textarea name="action" rows="3" spellcheck="false"></textarea></label>
+        </div>
+        <div class="synth-toolbar"><button type="submit" class="btn-save">Save rule</button><button type="button" data-pf-rule-cancel>Cancel</button></div>
+    </form>
+</dialog>
+<dialog class="st-dialog" data-pf-test-dialog aria-labelledby="pf-test-title">
+    <div class="st-dialog-head"><h2 id="pf-test-title" data-pf-test-title>Connector test</h2><button type="button" data-close>Close</button></div>
+    <p class="synth-status" data-pf-test-status role="status"></p>
+    <table class="synth-table"><thead><tr><th scope="col">Slot</th><th scope="col">Connector</th><th scope="col">Result</th></tr></thead><tbody data-pf-test-rows></tbody></table>
+</dialog>
+<dialog class="st-dialog pf-dialog" data-pf-meta-dialog aria-labelledby="pf-meta-title">
+    <form method="dialog" data-pf-meta-form>
+        <div class="st-dialog-head"><h2 id="pf-meta-title">Metadata JSON</h2><span><button type="submit" class="btn-save" value="save">Save</button> <button type="button" data-close>Close</button></span></div>
+        <p class="synth-muted">Every metadata key of this profile, saved whole. Keys you remove are removed. Secret values show as "" and are kept when left as "".</p>
+        <p class="synth-status" data-pf-meta-status role="status"></p>
+        <textarea class="pf-meta-text" rows="20" spellcheck="false" aria-label="Profile metadata as JSON" data-pf-meta-text></textarea>
+    </form>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js" defer></script>{% endblock %}

@@ -1,0 +1,23 @@
+{#
+  Control Panel > Diagnostics > World Knowledge Audit (/ui/?section=control&tab=worldknowledgeaudit): recent World
+  Knowledge retrieval decisions, newest first: the topics matched, the articles each character received or was refused,
+  and the fallback's outcome. ui/assets/worldknowledge-audit.js fills it from /api/v1/control/worldknowledge-audit.
+  Read-only; article text is never shown here.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'worldknowledge-audit', class: 'control-view worldknowledge-audit-page', title: 'World Knowledge Audit', note: 'Recent World Knowledge retrieval decisions: topics matched, articles shared or withheld, and fallbacks.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+<form class="control-filters" data-filters aria-label="Filter retrieval decisions">
+    <label>Status<select name="status"><option value="">All</option></select></label>
+    <label class="control-check"><input type="checkbox" name="matched" value="1">Matched only</label>
+    <label class="control-grow">Find on this page<input type="search" data-find maxlength="200" placeholder="Input, NPC or topic"></label>
+    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button></div>
+</form>
+<p class="synth-status" data-status role="status">Loading decisions…</p>
+<div class="control-cards" data-cards></div>
+<nav class="synth-toolbar" aria-label="Decision pages" data-pager hidden>
+    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
+</nav>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-audit.js" defer></script>{% endblock %}

@@ -1,0 +1,29 @@
+{#
+  Control Panel > Diagnostics > System Health (/ui/?section=control&tab=health): the first page on the R11 pattern.
+  The template is the skeleton only; ui/assets/system-health.js (SynthUi.page('system-health')) fills it from
+  /api/v1/health and /api/v1/health?check=all and refreshes it every 10 seconds. Read-only. server_build comes from
+  the serverBuild loader (ui/public/index.php).
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'system-health', class: 'system-health-page', title: 'System Health', note: 'The runtime health checks of this SYNTH server.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/system-health.css">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<p class="synth-status" data-health-summary role="status">Checking the health endpoint…</p>
+<div class="synth-card-grid" data-health-grid></div>
+<p class="synth-callout is-error" data-health-error role="alert" hidden></p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Granular checks">
+    <table class="synth-table system-health-checks">
+        <caption>Granular checks</caption>
+        <thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead>
+        <tbody data-health-checks></tbody>
+    </table>
+</div>
+<div class="synth-toolbar">
+    <button type="button" class="btn-primary" data-health-refresh>Refresh health</button>
+{% if server_build %}
+    <span class="synth-muted">Server build <span class="synth-mono">{{ server_build }}</span></span>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/system-health.js" defer></script>{% endblock %}

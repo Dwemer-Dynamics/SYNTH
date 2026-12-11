@@ -1,0 +1,47 @@
+{#
+  Control Panel > Data & Tools > Image Gallery (/ui/?section=control&tab=gallery, R13d; formerly ui/image_gallery.php): the
+  pictures and videos in data/pictures/gallery, newest first, from GET /api/v1/gallery/files. Upload adds one JPEG or PNG
+  (at most 20 MB); a picture opens in a viewer with Download, Delete and the Reimagine tools (GPT, Replicate, OpenRouter),
+  which send it to that provider only when pressed and save the answer as a new picture. R13e brought back Animate (a short
+  video through OpenRouter and Replicate, also only when pressed and confirmed). ui/assets/gallery.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'gallery', class: 'control-view gallery-page', title: 'Image Gallery', note: 'Pictures for NPC portraits and the Reimagine tools, stored on this server.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set actions %}<label class="button gallery-upload">Upload picture<input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" data-upload hidden></label><button type="button" data-refresh>Refresh</button>{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}
+{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<p class="synth-status" data-status role="status" tabindex="-1">Reading the gallery…</p>
+<div class="gallery-grid" data-grid></div>
+<dialog class="control-dialog gallery-viewer" data-viewer aria-labelledby="gallery-title">
+    <div class="control-dialog-head">
+        <h2 id="gallery-title" class="control-dialog-title" data-viewer-title>Picture</h2>
+        <div class="control-dialog-actions"><a class="button" data-download download>Download</a><button type="button" class="danger" data-delete>Delete</button><button type="button" data-close>Close</button></div>
+    </div>
+    <div class="gallery-view" data-view></div>
+    <details class="gallery-reimagine" data-reimagine>
+        <summary>Reimagine (paid provider call)</summary>
+        <p class="synth-muted">Sends this picture to the provider and saves its answer as a new picture. Each press is billed to your provider account; the key comes from API Keys.</p>
+        <label>Hint (optional)<textarea rows="2" maxlength="1000" data-hint placeholder="For example: keep the Vault-Tec jumpsuit, night lighting."></textarea></label>
+        <div class="synth-toolbar">
+            <button type="button" data-provider="gpt" title="Key labelled openai">GPT Reimagine</button>
+            <button type="button" data-provider="replicate" title="Key labelled replicate">Replicate Reimagine</button>
+            <button type="button" data-provider="openrouter" title="Key labelled openrouter">OpenRouter Reimagine</button>
+        </div>
+    </details>
+    <details class="gallery-reimagine" data-animate>
+        <summary>Animate (paid provider calls)</summary>
+        <p class="synth-muted">Makes a short video (about 7 seconds) of this picture and saves it in the gallery. OpenRouter writes the directions and Replicate makes the video; each press is billed to both accounts and can take several minutes. Keys labelled openrouter and replicate come from API Keys.</p>
+        <label>Movement (optional)<textarea rows="2" maxlength="1000" data-animate-hint placeholder="For example: she checks her pistol, then looks up slowly."></textarea></label>
+        <div class="synth-toolbar"><button type="button" data-animate-run title="Keys labelled openrouter and replicate">Animate</button></div>
+    </details>
+    <p class="synth-status" data-viewer-status role="status"></p>
+</dialog>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/gallery.js" defer></script>{% endblock %}

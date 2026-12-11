@@ -1,0 +1,100 @@
+/*
+  Global Settings, Profiles and the Prompts Manager (templates/settings.twig, profiles.twig, prompts.twig). Buttons,
+  inputs, cards, pills and the toast are ui/assets/app.css; this file lays out the category tabs, the setting rows and
+  the list beside the editor. Desktop shows the list and the editor side by side; at 900px and below they stack.
+*/
+.settings-page :where(input, select, textarea), .profiles-page :where(input, select, textarea), .prompts-page :where(input, select, textarea) { box-sizing: border-box; max-width: none; }
+
+/* Category tabs: marked by colour and an inset underline only, so the row never moves. */
+.st-tabs { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); margin: 0 0 var(--synth-space-5); }
+.st-tab { min-height: var(--synth-control-sm); padding: 0 var(--synth-space-4); background: var(--synth-surface-1); border-color: var(--synth-border); font-weight: 600; }
+/* The legacy theme (ui/css/synth-theme.css) sets every button's border, colour and shadow with !important, so the marks do too. */
+.st-tab[aria-selected="true"] { color: var(--synth-accent) !important; border-color: var(--synth-accent) !important; box-shadow: inset 0 -3px 0 var(--synth-accent) !important; }
+.st-tab-count { margin-left: var(--synth-space-1); color: var(--synth-accent); }
+
+.st-panel { display: flex; flex-direction: column; gap: var(--synth-space-5); }
+.st-card h2 { margin: 0; color: var(--synth-accent); font-size: 1.1rem; }
+.st-note { margin: var(--synth-space-1) 0 var(--synth-space-4); font-size: .85rem; }
+.st-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--synth-space-4) var(--synth-space-6); }
+.st-row { display: flex; flex-direction: column; gap: var(--synth-space-2); min-width: 0; padding: var(--synth-space-3); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
+.st-row.is-wide { grid-column: 1 / -1; }
+.st-row.is-dirty { border-color: var(--synth-accent); }
+.st-row-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--synth-space-2); }
+.synth-shell-twig .st-label { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.st-tag { color: var(--synth-text-muted); font-size: .72rem; white-space: nowrap; }
+.st-tag.is-global { color: var(--synth-warning); }
+.st-help { margin: 0; color: var(--synth-text-muted); font-size: .78rem; overflow-wrap: anywhere; }
+.st-row-error { margin: 0; color: #ffb0b0; font-size: .82rem; }
+.synth-shell-twig .st-switch { display: flex; align-items: center; gap: var(--synth-space-2); margin: 0; }
+.st-context { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--synth-space-4); }
+.st-context-group { margin: 0; }
+.synth-shell-twig .st-context-option { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--synth-space-2); margin: var(--synth-space-2) 0; }
+.st-context-option .st-help { grid-column: 2; }
+
+/* Profiles and Prompts Manager: the list beside the editor. */
+.pf-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--synth-space-6); align-items: start; }
+.pf-side { position: sticky; top: var(--synth-space-5); display: flex; flex-direction: column; gap: var(--synth-space-3); min-width: 0; }
+.pf-side .synth-status { margin: 0; min-height: 0; }
+.pf-side .synth-status:empty { display: none; }
+.pf-list { display: flex; flex-direction: column; gap: var(--synth-space-2); max-height: calc(100vh - 260px); margin: 0; padding: 0; overflow-x: hidden; overflow-y: auto; list-style: none; }
+.pf-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--synth-space-3); width: 100%; padding: var(--synth-space-3) var(--synth-space-4);
+    text-align: left; background: var(--synth-surface-1); border-color: var(--synth-border); font-weight: 600; }
+.pf-item.is-current { border-color: var(--synth-accent) !important; box-shadow: inset 3px 0 0 var(--synth-accent) !important; }
+.pf-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-item-meta { grid-column: 1 / -1; overflow: hidden; color: var(--synth-text-muted); font-size: .78rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.pf-item.is-dirty .pf-item-name::after { content: ' •'; color: var(--synth-accent); }
+.pf-editor { min-width: 0; }
+.pf-editor-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-3); margin-bottom: var(--synth-space-4); }
+.pf-editor-head h2 { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--synth-accent); font-size: 1.15rem; overflow-wrap: anywhere; }
+.pf-section { margin: 0 0 var(--synth-space-5); }
+.pf-section > h3 { margin: 0 0 var(--synth-space-1); font-size: 1rem; }
+.pf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--synth-space-3) var(--synth-space-6); }
+.synth-shell-twig .pf-grid :where(label) { margin: 0; }
+.pf-check { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2); }
+.pf-check .st-help { flex-basis: 100%; }
+.pf-override { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--synth-space-2) var(--synth-space-3); align-items: end;
+    padding: var(--synth-space-3) 0; border-bottom: 1px solid var(--synth-border); }
+.pf-override .st-help { grid-column: 1 / -1; }
+.pf-add { display: flex; flex-wrap: wrap; gap: var(--synth-space-3); align-items: center; margin-top: var(--synth-space-3); }
+.pf-add select { flex: 1 1 240px; min-width: 0; width: 100%; }
+
+.pm-text { margin: 0; padding: var(--synth-space-3); max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+    background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); font-family: var(--synth-font-mono); font-size: .82rem; }
+.prompts-page textarea { min-height: 14rem; font-family: var(--synth-font-mono); font-size: .85rem; }
+.pm-actions { display: flex; flex-wrap: wrap; gap: var(--synth-space-3); align-items: center; margin-top: var(--synth-space-3); }
+.pm-actions .synth-muted { margin-right: auto; font-size: .8rem; }
+
+/* R13b: presets bar, Browse pickers and the test and picker dialogs; the Profiles page's rules and metadata dialogs. */
+.pf-dialog { width: min(1100px, calc(100vw - 2rem)); }
+.pf-rule-form { margin-top: var(--synth-space-4); }
+.pf-rule-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--synth-space-3); }
+.pf-rule-grid label { display: grid; gap: var(--synth-space-1); }
+.pf-rule-wide { grid-column: 1 / -1; }
+.pf-meta-text { width: 100%; font-family: var(--synth-font-mono); }
+.st-presets { flex-wrap: wrap; align-items: center; margin-bottom: var(--synth-space-4); }
+.st-presets select { min-width: 220px; }
+.st-preset-note { flex: 1 1 260px; }
+.st-pick-field { display: flex; gap: var(--synth-space-2); align-items: flex-start; }
+.st-pick-field > :first-child { flex: 1 1 auto; min-width: 0; }
+.st-dialog { width: min(820px, calc(100vw - 2rem)); }
+.st-dialog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--synth-space-4); margin-bottom: var(--synth-space-4); }
+.st-dialog-head h2 { margin: 0; font-size: 1.1rem; }
+.st-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--synth-space-2); max-height: 55vh; overflow-y: auto; margin-top: var(--synth-space-3); }
+.st-pick-item { display: flex; gap: var(--synth-space-2); align-items: center; }
+
+@media (max-width: 900px) {
+    .pf-layout { grid-template-columns: minmax(0, 1fr); }
+    .pf-side { position: static; }
+    .pf-list { max-height: 40vh; }
+    .st-rows { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Narration: the private narrator library (R13c). */
+.nr-private-form { display: grid; gap: var(--synth-space-3); margin-top: var(--synth-space-4); }
+.nr-private-form h3 { margin: 0; }
+.nr-private-form label { display: grid; gap: 4px; }
+.nr-private-form textarea { width: 100%; box-sizing: border-box; }
+.nr-private-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--synth-space-4); }
+.nr-private-buttons, .nr-private-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.nr-private-history { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+@media (max-width: 760px) { .nr-private-grid { grid-template-columns: minmax(0, 1fr); } }

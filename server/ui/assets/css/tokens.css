@@ -1,0 +1,73 @@
+/*
+  SYNTH design tokens: the one place each shared value is defined (chevo's ui/assets/css/tokens.css, in SYNTH colours).
+
+  ui/css/synth-theme.css imports this file first, so every page that links the theme (the connector test tools through
+  tmpl/tool_head.php, the pages that link it themselves, and the Slim/Twig layouts/shell.twig) gets the same values.
+  The colour, radius and control tokens are the ones synth-theme.css always defined (moved here unchanged); the
+  space, extra radius and font steps below name values already in use in SYNTH CSS. Add no new colours here:
+  the Pip-Boy green accent ramp is --synth-accent-rgb, and status colours are not brand colours.
+*/
+:root {
+    --synth-bg: #171717;
+    --synth-surface-1: #232323;
+    --synth-surface-2: #2b2b2b;
+    --synth-surface-3: #1d1d1d;
+    --synth-border: #404040;
+    --synth-border-soft: #343434;
+    --synth-text: #f5f1e8;
+    --synth-text-muted: #aaa69e;
+    /* --------------------------------------------------------------------
+       SYNTH brand accent. Single source of truth: every accent surface in
+       ui/ resolves through one of these tokens. Alpha variants compose
+       --synth-accent-rgb so the whole ramp moves with the base hue.
+       Semantic status colours below (warning/success/danger/info) are NOT
+       brand colours and must not be retargeted here.
+       -------------------------------------------------------------------- */
+    --synth-accent-rgb: 182, 193, 33;
+    --synth-accent: rgb(var(--synth-accent-rgb));
+    --synth-accent-bright: rgb(207, 218, 82);
+    --synth-accent-dark-rgb: 92, 98, 16;
+    --synth-accent-dark: rgb(var(--synth-accent-dark-rgb));
+    --synth-accent-deep-rgb: 66, 71, 11;
+    --synth-accent-deep: rgb(var(--synth-accent-deep-rgb));
+    --synth-accent-border: rgb(143, 154, 28);
+    --synth-accent-soft: rgba(var(--synth-accent-rgb), 0.13);
+    --synth-accent-line: rgba(var(--synth-accent-rgb), 0.2);
+    --synth-accent-ring: rgba(var(--synth-accent-rgb), 0.95);
+    --synth-accent-selected: #33380f;
+    --synth-accent-on: #10130a;
+    --synth-gold: var(--synth-accent-bright);
+    --synth-success: #42a36d;
+    --synth-success-dark: #176529;
+    --synth-danger: #c65353;
+    --synth-danger-dark: #8f3939;
+    --synth-warning: #d5a849;
+    --synth-info: #5d91bd;
+    --synth-radius-sm: 6px;
+    --synth-radius-md: 10px;
+    --synth-radius-lg: 14px;
+    --synth-control-sm: 30px;
+    --synth-control: 36px;
+    --synth-control-lg: 44px;
+    --synth-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+
+    /* Spacing: the gap, padding and margin steps the pages use (chevo --chim-space-1..6). */
+    --synth-space-1: 4px;
+    --synth-space-2: 6px;
+    --synth-space-3: 8px;
+    --synth-space-4: 10px;
+    --synth-space-5: 12px;
+    --synth-space-6: 16px;
+    --synth-space-7: 20px;
+
+    /* Radius steps in use alongside --synth-radius-sm/md/lg. */
+    --synth-radius-xs: 4px;
+    --synth-radius: 8px;
+    --synth-radius-pill: 999px;
+
+    /* Fonts. The Gothic821 and Monofonto families resolve to installed system fonts (synth-theme.css @font-face). */
+    --synth-font-title: "Monofonto", Arial, sans-serif;
+    --synth-font-heading: "Gothic821", sans-serif;
+    --synth-font-body: Arial, sans-serif;
+    --synth-font-mono: Consolas, "Courier New", monospace;
+}

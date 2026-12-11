@@ -1,0 +1,63 @@
+{#
+  The SYNTH top bar of layouts/shell.twig: the brand image and SYNTH wordmark (SYNTH Home), the menus of nav.menus in ui/nav.php
+  in bar order (Playthrough, Diaries, World, Settings, Control Panel; a menu of several sections shows them side by side),
+  the "Pages" menu of narrow screens and the DwemerDistro Home link. Each menu is a <details>; top-nav.js keeps one
+  open at a time and closes it on Escape or an outside click. Below 1000px the menus fold into the one "Pages" menu.
+  The page's menu (nav_menu) and tab (nav_current) are marked by class and aria-current only, so nothing moves.
+#}
+{% set nav_current = nav_current|default(null) %}
+{% set nav_menu = nav_menu|default(null) %}
+{% import _self as top %}
+<div class="synth-navbar-wrapper"><nav class="synth-navbar synth-top-nav" aria-label="Main navigation">
+    <a class="synth-top-brand{{ nav_menu == 'home' ? ' is-current' : '' }}" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"{% if nav_menu == 'home' %} aria-current="page"{% endif %}><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="40" height="40"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
+    <ul class="synth-top-menus">
+{% for menu in nav.menus %}
+        <li>{{ top.menu(menu, menu.key == nav_menu ? nav_current : null, menu.key == nav_menu, ui_base_path, loop.index0 >= 2 ? 'synth-top-panel-end' : '') }}</li>
+{% endfor %}
+    </ul>
+    <details class="synth-top-menu synth-top-all" data-synth-menu>
+        <summary class="synth-top-link"><span aria-hidden="true">☰</span> Pages</summary>
+        <div class="synth-top-panel synth-top-panel-all">
+            <section class="synth-top-section"><p class="synth-top-section-head">SYNTH</p><ul><li>{{ top.item({key: 'home', icon: '🏠', label: 'Home', href: '/?section=home'}, nav_menu == 'home' ? 'home' : null, ui_base_path) }}</li></ul></section>
+{% for menu in nav.menus %}
+{% for section in menu.sections %}
+            <section class="synth-top-section">
+                <p class="synth-top-section-head">{{ section.label }}</p>
+                <ul>
+{% for item in section.items %}
+                    <li>{{ top.item(item, menu.key == nav_menu ? nav_current : null, ui_base_path) }}</li>
+{% endfor %}
+                </ul>
+            </section>
+{% endfor %}
+{% endfor %}
+        </div>
+    </details>
+    <a class="synth-top-link synth-top-out" href="{{ nav.distro_home|default('/Dwemer-Dashboard/index.php')|e }}">DwemerDistro Home<span aria-hidden="true"> ↗</span></a>
+</nav></div>
+
+{% macro menu(menu, current, on, base, panel_class) %}
+{% import _self as top %}
+<details class="synth-top-menu{{ on ? ' is-current' : '' }}" data-synth-menu data-menu="{{ menu.key|e }}">
+            <summary class="synth-top-link synth-top-title"{% if on %} aria-current="true"{% endif %}><span class="synth-top-icon" aria-hidden="true">{{ menu.icon }}</span><span class="synth-top-label">{{ menu.label }}</span></summary>
+            <div class="synth-top-panel{{ panel_class ? ' ' ~ panel_class : '' }}" style="--synth-panel-columns: {{ menu.sections|length }}">
+{% for section in menu.sections %}
+                <section class="synth-top-section">
+{% if menu.sections|length > 1 %}
+                    <p class="synth-top-section-head">{{ section.label }}</p>
+{% endif %}
+                    <ul>
+{% for item in section.items %}
+                        <li>{{ top.item(item, current, base) }}</li>
+{% endfor %}
+                    </ul>
+                </section>
+{% endfor %}
+            </div>
+        </details>
+{%- endmacro %}
+
+{% macro item(item, current, base) %}
+{%- set on = current is not null and item.key == current -%}
+<a class="synth-top-item{{ on ? ' active' : '' }}" href="{{ (base ~ item.href)|e }}"{% if on %} aria-current="page"{% endif %}><span class="synth-top-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a>
+{%- endmacro %}

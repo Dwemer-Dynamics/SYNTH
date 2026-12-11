@@ -1,0 +1,68 @@
+{#
+  Settings > AI & Voice > API Keys (/ui/configuration?tab=keys), chevo's keys.twig in SYNTH form. Global keys live in the
+  shared dwemer api_keys store (one key for every Dwemer mod) and SYNTH-only keys in core_api_badge; both are read and
+  written through the edit API entity api-badge (ApiBadgeEditor). A saved key is never sent to this page: rows show only
+  whether one is saved, a blank field keeps it, and only an explicit Clear empties a SYNTH-only key.
+  ui/assets/keys.js (SynthUi.page('keys')) fills the rows. Test (OpenRouter, OpenAI) posts to ui/core/tests/apikey_test.php
+  in the dialog below with the apiKeyTestToken loader's session token, only when pressed.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'keys', class: 'keys-page', title: 'API Keys', note: 'Keys for hosted LLM, TTS, STT and image services. A saved key is never shown.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/keys.css">{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
+{% block page_attrs %} data-key-test-token="{{ key_test_token }}"{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+{# Provider presets in the legacy page's order: [provider id of the shared store, label, where to get a key, used by]. #}
+{% set presets = [
+    ['openrouter', 'OpenRouter', 'https://openrouter.ai/keys', 'LLM, ITT'],
+    ['openai', 'OpenAI', 'https://platform.openai.com/api-keys', 'LLM, STT, TTS, ITT'],
+    ['deepgram', 'Deepgram', 'https://console.deepgram.com/', 'STT, TTS'],
+    ['google', 'Google', 'https://console.cloud.google.com/apis/credentials', 'LLM, STT, ITT'],
+    ['azure', 'Azure', 'https://ai.azure.com/', 'STT, TTS'],
+    ['elevenlabs', 'ElevenLabs', 'https://elevenlabs.io/app/settings/api-keys', 'TTS'],
+    ['cartesia', 'Cartesia', 'https://play.cartesia.ai/console', 'TTS'],
+    ['inworld', 'Inworld', 'https://studio.inworld.ai/', 'TTS, STT'],
+    ['replicate', 'Replicate', 'https://replicate.com/account/api-tokens', 'Gallery'],
+    ['groq', 'Groq', 'https://console.groq.com/keys', 'LLM'],
+    ['nano_gpt', 'Nano-GPT', 'https://nano-gpt.com/', 'LLM'],
+] %}
+<p class="synth-status" data-keys-status role="status" tabindex="-1">Loading keys…</p>
+<p class="synth-callout is-warning" data-keys-store hidden></p>
+
+<section class="synth-card keys-section" aria-labelledby="keys-global-title">
+    <h2 class="keys-section-title" id="keys-global-title">Global keys</h2>
+    <p class="synth-muted keys-intro">Shared by every Dwemer mod on this machine. Changing or deleting one changes it everywhere; a key a connector uses cannot be deleted.</p>
+    <div class="keys-list" data-keys-global>
+{% for preset in presets %}
+        <div class="keys-row" data-provider="{{ preset[0] }}" data-provider-label="{{ preset[1] }}" role="group" aria-labelledby="keys-{{ preset[0] }}-name">
+            <div class="keys-row-name">
+                <h3 id="keys-{{ preset[0] }}-name">{{ preset[1] }}</h3>
+                <span class="synth-muted keys-uses">{{ preset[3] }}</span>
+                <a class="keys-link" href="{{ preset[2] }}" target="_blank" rel="noopener noreferrer" aria-label="Get a {{ preset[1] }} key (opens the provider site)">Get key ↗</a>
+            </div>
+            <div class="keys-row-body" data-keys-slot><span class="synth-muted">Loading…</span></div>
+        </div>
+{% endfor %}
+    </div>
+    <div class="keys-list" data-keys-other></div>
+</section>
+
+<section class="synth-card keys-section" aria-labelledby="keys-local-title">
+    <h2 class="keys-section-title" id="keys-local-title">SYNTH-only keys</h2>
+    <p class="synth-muted keys-intro">Kept in this SYNTH server only, for a custom endpoint or a second account. A connector picks one by name.</p>
+    <div class="keys-list" data-keys-local></div>
+    <form class="keys-add" data-keys-add>
+        <label>Name<input type="text" name="label" maxlength="200" autocomplete="off" required></label>
+        <label>Key<input type="password" name="api_key" maxlength="4096" autocomplete="new-password" spellcheck="false"></label>
+        <button type="submit" class="btn-save">Add key</button>
+    </form>
+</section>
+<form method="post" action="{{ ui_base_path }}/core/tests/apikey_test.php" target="key-test-frame" hidden data-key-test-form>
+    <input type="hidden" name="provider"><input type="hidden" name="api_key"><input type="hidden" name="badge_id"><input type="hidden" name="csrf_token">
+</form>
+{{ ui.modal('key-test', 'API key test', {class: 'synth-test-modal', close_attrs_html: 'data-close',
+    content_html: '<iframe name="key-test-frame" title="API key test" src="about:blank"></iframe>'}) }}
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/keys.js" defer></script>{% endblock %}

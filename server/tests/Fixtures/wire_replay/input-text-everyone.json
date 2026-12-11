@@ -1,0 +1,124 @@
+{
+    "fixture": "input-text-everyone.json",
+    "type": "input_text",
+    "route": "main_synth_pipeline.php",
+    "primed": {
+        "init": {
+            "http_status": 200,
+            "content_type": "application/x-ndjson",
+            "body": [
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_start",
+                    "line_id": "replay-52048cc1:session:flat:fixture:init:start",
+                    "request_id": "replay-52048cc1:session:flat:fixture:init",
+                    "turn_id": "replay-52048cc1:session:flat:fixture:init-turn",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "server_version": "<string>"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "status",
+                    "line_id": "replay-52048cc1:session:flat:fixture:init:status",
+                    "request_id": "replay-52048cc1:session:flat:fixture:init",
+                    "turn_id": "replay-52048cc1:session:flat:fixture:init-turn",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "code": "init_accepted",
+                        "control_audience": {
+                            "intent": "normal",
+                            "reset_epoch": "<int>"
+                        }
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_end",
+                    "line_id": "replay-52048cc1:session:flat:fixture:init:end",
+                    "request_id": "replay-52048cc1:session:flat:fixture:init",
+                    "turn_id": "replay-52048cc1:session:flat:fixture:init-turn",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "status": "complete"
+                    },
+                    "context_sequence": 0
+                }
+            ]
+        },
+        "context": {
+            "http_status": 200,
+            "content_type": "application/x-ndjson",
+            "body": [
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_start",
+                    "line_id": "replay-52048cc1:session:flat:fixture:context-7:start",
+                    "request_id": "replay-52048cc1:session:flat:fixture:context-7",
+                    "turn_id": "replay-52048cc1:session:flat:fixture:context-turn-7",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "server_version": "<string>"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "status",
+                    "line_id": "replay-52048cc1:session:flat:fixture:context-7:status",
+                    "request_id": "replay-52048cc1:session:flat:fixture:context-7",
+                    "turn_id": "replay-52048cc1:session:flat:fixture:context-turn-7",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "code": "context_accepted"
+                    },
+                    "context_sequence": 0
+                },
+                {
+                    "schema": "synth.response.line.v2",
+                    "protocol_version": 2,
+                    "type": "response_end",
+                    "line_id": "replay-52048cc1:session:flat:fixture:context-7:end",
+                    "request_id": "replay-52048cc1:session:flat:fixture:context-7",
+                    "turn_id": "replay-52048cc1:session:flat:fixture:context-turn-7",
+                    "generation": 2,
+                    "game": "fo4",
+                    "runtime_variant": "flat",
+                    "payload": {
+                        "status": "complete"
+                    },
+                    "context_sequence": 0
+                }
+            ]
+        }
+    },
+    "response": {
+        "http_status": 409,
+        "content_type": "application/json",
+        "body": {
+            "schema": "synth.error.response.v1",
+            "ok": false,
+            "error": "Request does not match the SYNTH event contract",
+            "code": "audience_target_not_captured",
+            "retryable": false
+        }
+    }
+}

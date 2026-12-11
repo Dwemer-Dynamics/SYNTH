@@ -1,0 +1,119 @@
+<?php
+
+namespace Synth\Managers\Narrator;
+
+
+// Private narrator protocol rules shared by the request boundary and the context claim: the capability gate, the
+// trust-boundary shape of the three narrator events (protocol/v2/schemas/narrator.schema.json) and the lane-state
+// capture. A context publication records the lane's applied private narrator state by opaque ID only; a lane's
+// first publication restores it from the exact loaded_context anchor that publication names, never from the newest
+// global state. The SCTX co-save and its anchor stay unchanged. lib/synth_private_narrator.php keeps the legacy
+// function names as thin hooks over this class.
+final class PrivateNarratorProtocol
+{
+    public const CAPABILITY = 'narrator.private.v1';
+
+    public static function supported(array $event): bool
+    {
+        return ($event['protocol_version'] ?? 1) === 2
+            && count(array_diff([self::CAPABILITY, 'context.saved_anchor', 'dialogue.turn_ownership'],
+                $event['capabilities'] ?? [])) === 0;
+    }
+
+    public static function validDefinitionId($value): bool
+    {
+        return is_string($value) && preg_match('/^nd-[0-9a-f]{32}$/D', $value) === 1;
+    }
+
+    public static function validRecordId($value, int $minimum = 1): bool
+    {
+        return is_int($value) && $value >= $minimum && $value <= 9007199254740991;
+    }
+
+    // Trust-boundary shape of the three private narrator events (protocol/v2/schemas/narrator.schema.json).
+    public static function validatePayload(string $type, array $payload): array
+    {
+        $invalid = static fn(string $issue) => synth_protocol_fail('invalid_payload', 422, [['field' => 'payload', 'issue' => $issue]]);
+        if ($type === 'narrator_command') {
+            $action = $payload['action'] ?? null;
+            $needsDefinition = $action === 'select' || $action === 'bind_object';
+            synth_protocol_expect_exact_keys($payload, $needsDefinition ? ['action', 'definition_id', ...($action === 'bind_object' ? ['object'] : [])] : ['action'],
+                $action === 'transcript' ? ['cursor', 'definition_id'] : [], 'payload');
+            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object'], true)
+                || (($needsDefinition || array_key_exists('definition_id', $payload)) && !self::validDefinitionId($payload['definition_id']))) $invalid('narrator_command_invalid');
+            if ($action === 'bind_object') $payload['object'] = NarratorObjectIdentity::validate($payload['object']);
+            if (array_key_exists('cursor', $payload) && (!is_string($payload['cursor']) || preg_match('/^[0-9a-f]{64}$/D', $payload['cursor']) !== 1))
+                $invalid('narrator_cursor_invalid');
+        } elseif ($type === 'narrator_turn') {
+            $kind = $payload['kind'] ?? null;
+            $extra = ['typed' => ['text'], 'voice' => ['media'], 'scene' => []][$kind] ?? null;
+            if ($extra === null) $invalid('narrator_turn_invalid');
+            synth_protocol_expect_exact_keys($payload, ['kind', 'definition_id', 'state_id', ...$extra], ['object', 'object_name'], 'payload');
+            if (array_key_exists('object', $payload)) {
+                // Object turns are typed or push-to-talk only; scene commentary belongs to the selected narrator.
+                if ($kind === 'scene') $invalid('narrator_object_invalid');
+                $payload['object'] = NarratorObjectIdentity::validate($payload['object']);
+            }
+            if (array_key_exists('object_name', $payload) && (!array_key_exists('object', $payload) || !is_string($payload['object_name'])
+                || trim($payload['object_name']) === '' || mb_strlen($payload['object_name']) > 64 || str_contains($payload['object_name'], "\0")
+                || preg_match('//u', $payload['object_name']) !== 1)) $invalid('narrator_object_invalid');
+            if (!self::validDefinitionId($payload['definition_id'])
+                || !self::validRecordId($payload['state_id'], 0)
+                || ($kind === 'typed' && (!is_string($payload['text']) || trim($payload['text']) === ''
+                    || strlen($payload['text']) > 4096 || str_contains($payload['text'], "\0")
+                    || preg_match('//u', $payload['text']) !== 1))) $invalid('narrator_turn_invalid');
+            if ($kind === 'voice') $payload['media'] = synth_protocol_validate_media($payload['media'], 'payload.media');
+        } else {
+            synth_protocol_expect_exact_keys($payload, ['narrator_request_id', 'line_id', 'definition_id', 'revision_id',
+                'parent_state_id', 'outcome'], [], 'payload');
+            if (!synth_protocol_valid_id($payload['narrator_request_id']) || !is_string($payload['line_id'])
+                || $payload['line_id'] !== $payload['narrator_request_id'].':narrator'
+                || !self::validDefinitionId($payload['definition_id'])
+                || !self::validRecordId($payload['revision_id'])
+                || !self::validRecordId($payload['parent_state_id'])
+                || !in_array($payload['outcome'], ['audio_completed', 'interrupted', 'failed'], true)) $invalid('narrator_receipt_invalid');
+        }
+        return $payload;
+    }
+
+    // An install whose migration has not run yet keeps publishing contexts and never grants the capability.
+    public static function schemaReady($db): bool
+    {
+        return \Synth\Core\DbManager\Dao\NarratorContextStateDao::current($db)->storageReady();
+    }
+
+    // Runs inside synth_protocol_claim_request's transaction under the session advisory lock, after the context
+    // snapshot row exists. Private turns, selections and receipts take the same lock, so the captured head covers every
+    // private change committed before this publication and none committed after it.
+    public static function captureContext($db, array $event, string $sessionId): void
+    {
+        if (!self::supported($event) || !self::schemaReady($db)) return;
+        $payload = $event['payload'];
+        $generation = intval($event['generation']);
+        $sequence = intval($payload['snapshot_sequence']);
+        $playthrough = strval($payload['playthrough_id']);
+        try { $head = \Synth\Core\DbManager\Dao\NarratorLaneHeadDao::current($db)->lockHead($sessionId, $generation); }
+        catch (\Throwable $failure) { throw new \RuntimeException('Unable to read private narrator lane', 0, $failure); }
+        if ($head === null) {
+            $state = null;
+            $anchor = synth_protocol_loaded_context($db, $event);
+            if ($anchor !== null) {
+                try { $state = \Synth\Core\DbManager\Dao\NarratorContextStateDao::current($db)->savedStateId(strval($anchor['session_id']), intval($anchor['generation']),
+                    intval($anchor['snapshot_sequence']), $playthrough); }
+                catch (\Throwable $failure) { throw new \RuntimeException('Unable to read saved private narrator state', 0, $failure); }
+                // A save made before this feature (or without it) restores the empty state.
+            }
+            try { \Synth\Core\DbManager\Dao\NarratorLaneHeadDao::current($db)->open($sessionId, $generation, $playthrough, $state); }
+            catch (\Throwable $failure) { throw new \RuntimeException('Unable to open private narrator lane', 0, $failure); }
+            // A load or same-world replacement starts a new lane; replies owned by any earlier lane of this playthrough
+            // can no longer reach a transcript.
+            try { \Synth\Core\DbManager\Dao\NarratorPendingOutputDao::current($db)->cancelSuperseded($playthrough, $sessionId, $generation); }
+            catch (\Throwable $failure) { throw new \RuntimeException('Unable to retire superseded private narrator replies', 0, $failure); }
+            $head = ['state_id' => $state, 'playthrough_id' => $playthrough];
+        } elseif ($head['playthrough_id'] !== $playthrough) {
+            throw new \DomainException('context_playthrough_mismatch');
+        }
+        try { \Synth\Core\DbManager\Dao\NarratorContextStateDao::current($db)->capture($sessionId, $generation, $sequence, $playthrough, $head['state_id']); }
+        catch (\Throwable $failure) { throw new \RuntimeException('Unable to capture private narrator state', 0, $failure); }
+    }
+}

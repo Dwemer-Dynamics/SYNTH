@@ -1,0 +1,1008 @@
+<?php
+
+/**
+ * Reads, creates, changes and deletes records of any generic entity listed in EntityCatalog.
+ *
+ * The editor works from the Doctrine mapping of core/entities/base, so it needs no code per entity: columns, types,
+ * keys and whether a value may be empty all come from the mapped class. The mapping is read from the attributes alone,
+ * so describing entities needs no database. The mapped classes are read-only to Doctrine, so records are read and
+ * written with DBAL statements built only from mapped column names; every value is a bound parameter.
+ *
+ * Records are exchanged as plain arrays keyed by database column name, with timestamps as ISO 8601 text, so they
+ * translate directly to JSON. A composite key is given as one value per key column, in mapping order.
+ *
+ * This is a generic data editor: it writes columns as given and runs no domain rules. Columns EntityCatalog marks
+ * write-only are never returned, searched, filtered or ordered on; server-set and generated columns are returned but
+ * never written. In every JSON column, values under secret-named keys (API keys, tokens, passwords; SECRET_KEY) are
+ * returned as "" and kept on update when the new value leaves the key out or sends "" (null clears it), so a client can
+ * write a JSON column back whole without seeing or losing a stored secret. A record matching the entity's
+ * undeletable_when is refused on delete. Database rule failures (duplicate key, missing reference, check) answer 400 or
+ * 409 with a fixed message. Every write is one statement on the session's native connection (see write()), so it commits
+ * or fails as a whole and no transaction is opened.
+ *
+ * Ported from the generic core of chevo's EntityEditor (list, read, create, update, delete, describe). chevo's NPC
+ * revisions, relationships, player background, settings overrides, Oghma and connector setup are not part of it.
+ */
+declare(strict_types=1);
+
+namespace Synth\Core\DbManager\Editor;
+
+use DateTime;
+use DateTimeImmutable;
+use DateTimeInterface;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractPlatform;
+use Doctrine\DBAL\Types\Type;
+use Doctrine\ORM\Mapping\ClassMetadata;
+use Doctrine\ORM\Mapping\Driver\AttributeDriver;
+use Doctrine\Persistence\Mapping\RuntimeReflectionService;
+use Exception;
+use PgSql\Connection as PgSqlConnection;
+use RuntimeException;
+use Synth\Core\DbManager\Database;
+
+final class EntityEditor
+{
+    public const DEFAULT_LIMIT = 50;
+    public const MAX_LIMIT = 500;
+
+    /** Query parameters a list accepts; anything else is refused. */
+    private const LIST_PARAMETERS = ['limit', 'offset', 'order', 'q', 'filter', 'prefix', 'exclude'];
+
+    /** Longest text a key part may have. */
+    private const MAX_KEY_LENGTH = 512;
+
+    private const INTEGER_RANGES = [
+        'smallint' => [-32768, 32767],
+        'integer' => [-2147483648, 2147483647],
+        'bigint' => [PHP_INT_MIN, PHP_INT_MAX],
+    ];
+    private const TEXT_TYPES = ['text', 'string', 'ascii_string'];
+    private const DATE_TYPES = ['date', 'date_immutable'];
+    private const DATETIME_TYPES = [
+        'datetime', 'datetime_immutable', 'datetimetz', 'datetimetz_immutable', 'datetimetz_precise',
+    ];
+    private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
+
+    /**
+     * JSON keys whose values are secrets. Narrower than "token" alone so max_tokens and eos_token stay readable.
+     */
+    private const SECRET_KEY = '/api[_.-]?key|secret|passw(or)?d|credential|(access|auth|bearer|refresh|session|api)[_.-]?token|\Atoken\z/i';
+
+    // SQLSTATEs of values the database refuses: check violation, too long, out of range, bad text form, bad date.
+    private const VALUE_STATES = ['23514', '22001', '22003', '22P02', '22007', '22008', '22023', '22021'];
+
+    /** @var array<class-string, ClassMetadata<object>> Mapping read from the attributes, once per process. */
+    private static array $metadata = [];
+
+    /**
+     * Keeps the connection every read and write uses; null serves describe() only.
+     */
+    public function __construct(private readonly ?Connection $connection = null)
+    {
+        // Columns of the project's own types (datetimetz_precise) are bound and read by type name.
+        Database::registerTypes();
+    }
+
+    /**
+     * Creates an editor on the shared database set up by Database::boot().
+     */
+    public static function createDefault(): self
+    {
+        return new self(Database::getEntityManager()->getConnection());
+    }
+
+    /**
+     * Describes every generic entity, in the same form as describe().
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function describeAll(): array
+    {
+        return array_map(fn (string $name): array => $this->describe($name), EntityCatalog::genericNames());
+    }
+
+    /**
+     * Describes one entity: its operations, key, fields and a JSON Schema of its records.
+     *
+     * This is what a UI or a tool reads to know which values it may send.
+     *
+     * @return array<string, mixed>
+     */
+    public function describe(string $name): array
+    {
+        $settings = EntityCatalog::get($name);
+        $fields = [];
+        foreach ($this->columns($name) as $column) {
+            $fields[] = $this->describeField($name, $column);
+        }
+
+        return [
+            'name' => $name,
+            'label' => $settings['label'],
+            'description' => $settings['description'],
+            'operations' => $settings['writable'] ? ['list', 'read', 'create', 'update', 'delete'] : ['list', 'read'],
+            'key' => $this->keyColumns($name),
+            'fields' => $fields,
+            'json_schema' => $this->buildJsonSchema($name, $fields),
+        ];
+    }
+
+    /**
+     * Lists records: limit (1..500, default 50), offset, order ("column" or "-column"), q (text search across text
+     * columns), filter[column]=value (exact match), prefix[column]=text (a text column starting with text, any case;
+     * the NPC list's letter filter) and exclude[column][]=value (none of up to 100 values; empty columns stay listed;
+     * the Event Log's hidden types).
+     *
+     * @param array<string, mixed> $query
+     * @return array{items: list<array<string, mixed>>, total: int, limit: int, offset: int}
+     */
+    public function list(string $name, array $query): array
+    {
+        $columns = $this->columns($name);
+        foreach (array_keys($query) as $parameter) {
+            if (!in_array($parameter, self::LIST_PARAMETERS, true)) {
+                throw EditError::invalid('Lists accept only limit, offset, order, q, filter[column], prefix[column] and exclude[column].', 'unknown_parameter');
+            }
+        }
+        $limit = $this->readPageNumber($query, 'limit', self::DEFAULT_LIMIT);
+        $offset = $this->readPageNumber($query, 'offset', 0);
+        if ($limit < 1 || $limit > self::MAX_LIMIT) {
+            throw EditError::invalid('limit must be from 1 to ' . self::MAX_LIMIT . '.');
+        }
+
+        $where = [];
+        $params = [];
+        $types = [];
+        $filters = $query['filter'] ?? [];
+        if (!is_array($filters)) {
+            throw EditError::invalid('filter must be given as filter[column]=value.');
+        }
+        foreach ($filters as $columnName => $text) {
+            $column = $this->readableColumn($name, (string) $columnName);
+            if ($column['type'] === 'json') {
+                throw EditError::invalid('JSON columns cannot be filtered.', 'unfilterable');
+            }
+            if (!is_string($text)) {
+                throw EditError::invalid('A filter must be a single value.');
+            }
+            $where[] = $this->quote($column['column']) . ' = ?';
+            $params[] = $this->convertQueryText($column, $text);
+            $types[] = $column['type'];
+        }
+
+        $prefixes = $query['prefix'] ?? [];
+        if (!is_array($prefixes)) {
+            throw EditError::invalid('prefix must be given as prefix[column]=text.');
+        }
+        foreach ($prefixes as $columnName => $text) {
+            $column = $this->readableColumn($name, (string) $columnName);
+            if (!in_array($column['type'], self::TEXT_TYPES, true)) {
+                throw EditError::invalid('Only text columns take a prefix.', 'unfilterable');
+            }
+            if (!is_string($text) || $text === '') {
+                throw EditError::invalid('A prefix must be a single, non-empty text.');
+            }
+            $where[] = 'LOWER(' . $this->quote($column['column']) . ') LIKE ?';
+            $params[] = addcslashes(mb_strtolower(mb_substr($text, 0, 200)), '%_\\') . '%';
+            $types[] = 'text';
+        }
+
+        $exclusions = $query['exclude'] ?? [];
+        if (!is_array($exclusions)) {
+            throw EditError::invalid('exclude must be given as exclude[column][]=value.');
+        }
+        foreach ($exclusions as $columnName => $values) {
+            $column = $this->readableColumn($name, (string) $columnName);
+            if ($column['type'] === 'json') {
+                throw EditError::invalid('JSON columns cannot be filtered.', 'unfilterable');
+            }
+            $values = is_string($values) ? [$values] : $values;
+            if (!is_array($values) || $values === [] || count($values) > 100 || !array_is_list($values)) {
+                throw EditError::invalid('exclude takes from 1 to 100 values per column.');
+            }
+            $marks = [];
+            foreach ($values as $text) {
+                if (!is_string($text)) {
+                    throw EditError::invalid('An excluded value must be text.');
+                }
+                $marks[] = '?';
+                $params[] = $this->convertQueryText($column, $text);
+                $types[] = $column['type'];
+            }
+            $quoted = $this->quote($column['column']);
+            $where[] = '(' . $quoted . ' IS NULL OR ' . $quoted . ' NOT IN (' . implode(', ', $marks) . '))';
+        }
+
+        $search = $query['q'] ?? '';
+        if (!is_string($search)) {
+            throw EditError::invalid('q must be a single text.');
+        }
+        if ($search !== '') {
+            $conditions = [];
+            foreach ($columns as $column) {
+                if (in_array($column['type'], self::TEXT_TYPES, true) && !$this->isWriteOnly($name, $column['column'])) {
+                    $conditions[] = 'LOWER(' . $this->quote($column['column']) . ') LIKE ?';
+                    $params[] = '%' . addcslashes(mb_strtolower(mb_substr($search, 0, 200)), '%_\\') . '%';
+                    $types[] = 'text';
+                }
+            }
+            if ($conditions === []) {
+                throw EditError::invalid('This entity has no text columns to search.', 'unsearchable');
+            }
+            $where[] = '(' . implode(' OR ', $conditions) . ')';
+        }
+
+        $whereSql = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
+        $table = $this->table($name);
+        $total = (int) $this->db()->executeQuery("SELECT COUNT(*) FROM {$table}{$whereSql}", $params, $types)->fetchOne();
+
+        $order = [];
+        foreach ($this->readOrder($name, $query['order'] ?? null) as $columnName => $direction) {
+            $order[] = $this->quote($columnName) . ' ' . $direction;
+        }
+        $rows = $this->db()->executeQuery(
+            'SELECT ' . $this->selectList($name) . " FROM {$table}{$whereSql} ORDER BY " . implode(', ', $order)
+                . ' LIMIT ' . $limit . ' OFFSET ' . $offset,
+            $params,
+            $types
+        )->fetchAllAssociative();
+
+        return [
+            'items' => array_map(fn (array $row): array => $this->toArray($name, $row), $rows),
+            'total' => $total,
+            'limit' => $limit,
+            'offset' => $offset,
+        ];
+    }
+
+    /**
+     * Reads one record by its key, one value per key column.
+     *
+     * @param list<string> $key
+     * @return array<string, mixed>
+     */
+    public function read(string $name, array $key): array
+    {
+        [$whereSql, $params, $types] = $this->keyCondition($name, $key);
+        $row = $this->db()->executeQuery(
+            'SELECT ' . $this->selectList($name) . ' FROM ' . $this->table($name) . $whereSql,
+            $params,
+            $types
+        )->fetchAssociative();
+        if ($row === false) {
+            throw EditError::notFound('No record has this key.', 'record_not_found');
+        }
+
+        return $this->toArray($name, $row);
+    }
+
+    /**
+     * Creates a record from column => value and returns it as stored.
+     *
+     * Generated key columns are filled in by the database; touch columns are set to now.
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    public function create(string $name, array $values): array
+    {
+        $this->requireWritable($name);
+        $insert = $this->writeValues($name, $values, true);
+        foreach (EntityCatalog::get($name)['touch'] ?? [] as $columnName) {
+            $insert[$columnName] = [new DateTimeImmutable(), $this->column($name, $columnName)['type']];
+        }
+
+        $keys = implode(', ', array_map($this->quote(...), $this->keyColumns($name)));
+        if ($insert === []) {
+            $sql = 'INSERT INTO ' . $this->table($name) . " DEFAULT VALUES RETURNING {$keys}";
+        } else {
+            $sql = 'INSERT INTO ' . $this->table($name)
+                . ' (' . implode(', ', array_map($this->quote(...), array_keys($insert))) . ')'
+                . ' VALUES (' . implode(', ', array_fill(0, count($insert), '?')) . ") RETURNING {$keys}";
+        }
+        $stored = $this->write($sql, array_column(array_values($insert), 0), array_column(array_values($insert), 1))['rows'][0] ?? null;
+        if (!is_array($stored)) {
+            throw EditError::conflict('The record was not stored.');
+        }
+
+        return $this->read($name, array_map(static fn (mixed $part): string => (string) $part, array_values($stored)));
+    }
+
+    /**
+     * Changes the given columns of one record and returns it as stored. Key columns cannot change.
+     *
+     * @param list<string> $key
+     * @param array<string, mixed> $values
+     * @return array<string, mixed>
+     */
+    public function update(string $name, array $key, array $values): array
+    {
+        $this->requireWritable($name);
+        [$whereSql, $keyParams, $keyTypes] = $this->keyCondition($name, $key);
+        $set = $this->writeValues($name, $values, false);
+        if ($set === []) {
+            throw EditError::invalid('Send at least one column to change.', 'empty_change');
+        }
+        $jsonColumns = array_keys(array_filter($set, static fn (array $value): bool => $value[1] === 'json' && is_array($value[0])));
+        if ($jsonColumns !== []) {
+            // The client saw "" for each stored secret; put the stored value back wherever it was left out or sent as "".
+            $stored = $this->db()->executeQuery(
+                'SELECT ' . implode(', ', array_map($this->quote(...), $jsonColumns)) . ' FROM ' . $this->table($name) . $whereSql,
+                $keyParams,
+                $keyTypes
+            )->fetchAssociative() ?: [];
+            foreach ($jsonColumns as $columnName) {
+                $old = is_string($stored[$columnName] ?? null) ? json_decode($stored[$columnName], true, 512, JSON_THROW_ON_ERROR) : null;
+                $set[$columnName][0] = self::keepSecrets($set[$columnName][0], $old);
+            }
+        }
+        foreach (EntityCatalog::get($name)['touch'] ?? [] as $columnName) {
+            $set[$columnName] = [new DateTimeImmutable(), $this->column($name, $columnName)['type']];
+        }
+
+        $assignments = implode(', ', array_map(fn (string $column): string => $this->quote($column) . ' = ?', array_keys($set)));
+        $changed = $this->write(
+            'UPDATE ' . $this->table($name) . " SET {$assignments}{$whereSql}",
+            [...array_column(array_values($set), 0), ...$keyParams],
+            [...array_column(array_values($set), 1), ...$keyTypes]
+        )['count'];
+        if ($changed === 0) {
+            throw EditError::notFound('No record has this key.', 'record_not_found');
+        }
+
+        return $this->read($name, $key);
+    }
+
+    /**
+     * Deletes one record. A record other records still point at is refused (409) unless the database cascades.
+     *
+     * @param list<string> $key
+     */
+    public function delete(string $name, array $key): void
+    {
+        $this->requireWritable($name);
+        [$whereSql, $params, $types] = $this->keyCondition($name, $key);
+        $guard = EntityCatalog::get($name)['undeletable_when'] ?? null;
+        $guardSql = '';
+        foreach ($guard['columns'] ?? [] as $columnName => $value) {
+            // Checked in the statement, so a record that becomes protected while this runs is not deleted.
+            $guardSql .= ' AND ' . $this->quote($this->column($name, $columnName)['column']) . ' IS DISTINCT FROM ?';
+            $params[] = $value;
+            $types[] = 'text';
+        }
+        $deleted = $this->write('DELETE FROM ' . $this->table($name) . $whereSql . $guardSql, $params, $types)['count'];
+        if ($deleted === 0) {
+            if ($guard !== null) {
+                [$whereSql, $params, $types] = $this->keyCondition($name, $key);
+                $exists = $this->db()->executeQuery('SELECT 1 FROM ' . $this->table($name) . $whereSql, $params, $types)->fetchOne() !== false;
+                if ($exists) {
+                    throw EditError::conflict($guard['message'], $guard['code']);
+                }
+            }
+            throw EditError::notFound('No record has this key.', 'record_not_found');
+        }
+    }
+
+    /**
+     * Returns the key column names of an entity, in mapping order.
+     *
+     * @return list<string>
+     */
+    public function keyColumns(string $name): array
+    {
+        $metadata = $this->metadataFor($name);
+
+        return array_map(
+            static fn (string $field): string => $metadata->getColumnName($field),
+            $metadata->getIdentifierFieldNames()
+        );
+    }
+
+    // ---- columns and mapping
+
+    /**
+     * Returns the mapping of an entity, read from the attributes of its class without a database.
+     *
+     * @return ClassMetadata<object>
+     */
+    private function metadataFor(string $name): ClassMetadata
+    {
+        $class = EntityCatalog::get($name)['class'];
+        if (!isset(self::$metadata[$class])) {
+            $metadata = new ClassMetadata($class);
+            $metadata->initializeReflection(new RuntimeReflectionService());
+            (new AttributeDriver([dirname(__DIR__, 2) . '/entities/base']))->loadMetadataForClass($class, $metadata);
+            self::$metadata[$class] = $metadata;
+        }
+
+        return self::$metadata[$class];
+    }
+
+    /**
+     * Returns every mapped column of an entity: column name, type, whether it may be null and whether it is a key.
+     *
+     * @return list<array{column: string, type: string, nullable: bool, key: bool}>
+     */
+    private function columns(string $name): array
+    {
+        $metadata = $this->metadataFor($name);
+        $keys = $metadata->getIdentifierFieldNames();
+        $columns = [];
+        foreach ($metadata->getFieldNames() as $field) {
+            $mapping = $metadata->getFieldMapping($field);
+            $columns[] = [
+                'column' => $metadata->getColumnName($field),
+                'type' => (string) $mapping->type,
+                'nullable' => (bool) ($mapping->nullable ?? false),
+                'key' => in_array($field, $keys, true),
+            ];
+        }
+
+        return $columns;
+    }
+
+    /**
+     * Returns one mapped column by its database name.
+     *
+     * @return array{column: string, type: string, nullable: bool, key: bool}
+     * @throws EditError When the entity has no such column.
+     */
+    private function column(string $name, string $columnName): array
+    {
+        foreach ($this->columns($name) as $column) {
+            if ($column['column'] === $columnName) {
+                return $column;
+            }
+        }
+
+        throw EditError::invalid('Unknown column ' . self::safeName($columnName) . '.', 'unknown_column');
+    }
+
+    /**
+     * Returns a column that may be returned, searched, filtered or ordered on.
+     *
+     * @return array{column: string, type: string, nullable: bool, key: bool}
+     */
+    private function readableColumn(string $name, string $columnName): array
+    {
+        if ($this->isWriteOnly($name, $columnName)) {
+            throw EditError::invalid('Unknown column ' . self::safeName($columnName) . '.', 'unknown_column');
+        }
+
+        return $this->column($name, $columnName);
+    }
+
+    private function isWriteOnly(string $name, string $columnName): bool
+    {
+        return in_array($columnName, EntityCatalog::get($name)['write_only'] ?? [], true);
+    }
+
+    /**
+     * Returns why a client may not write a column, or null when it may.
+     */
+    private function writeRefusal(string $name, array $column, bool $creating): ?string
+    {
+        $settings = EntityCatalog::get($name);
+        if (in_array($column['column'], $settings['generated'] ?? [], true)) {
+            return 'is filled in by the database';
+        }
+        if (in_array($column['column'], $settings['server_set'] ?? [], true)
+            || in_array($column['column'], $settings['touch'] ?? [], true)) {
+            return 'is set by the server';
+        }
+        if (!$creating && $column['key']) {
+            return 'is part of the key and cannot change';
+        }
+
+        return null;
+    }
+
+    /**
+     * Checks and converts a write body into column => [value, type], refusing unknown or protected columns.
+     *
+     * @param array<string, mixed> $values
+     * @return array<string, array{0: mixed, 1: string}>
+     */
+    private function writeValues(string $name, array $values, bool $creating): array
+    {
+        if ($values !== [] && array_is_list($values)) {
+            throw EditError::invalid('The request body must be a JSON object of column => value.', 'bad_body');
+        }
+        $converted = [];
+        foreach ($values as $columnName => $value) {
+            $column = $this->column($name, (string) $columnName);
+            $refusal = $this->writeRefusal($name, $column, $creating);
+            if ($refusal !== null) {
+                throw EditError::invalid('Column ' . $column['column'] . ' ' . $refusal . '.', 'not_writable');
+            }
+            $converted[$column['column']] = [$this->convertInput($column, $value), $column['type']];
+        }
+
+        return $converted;
+    }
+
+    // ---- keys, order and paging
+
+    /**
+     * Builds " WHERE k1 = ? AND k2 = ?" for a key given as one text per key column, converted to each column's type.
+     *
+     * @param list<string> $key
+     * @return array{0: string, 1: list<mixed>, 2: list<string>}
+     */
+    private function keyCondition(string $name, array $key): array
+    {
+        $keyColumns = $this->keyColumns($name);
+        if (count($key) !== count($keyColumns)) {
+            throw EditError::invalid(
+                'This entity\'s key has ' . count($keyColumns) . ' part(s): ' . implode(', ', $keyColumns) . '.',
+                'invalid_key'
+            );
+        }
+        $conditions = [];
+        $params = [];
+        $types = [];
+        foreach (array_values($key) as $index => $part) {
+            $column = $this->column($name, $keyColumns[$index]);
+            $conditions[] = $this->quote($column['column']) . ' = ?';
+            $params[] = $this->convertKeyText($column, $part);
+            $types[] = $column['type'];
+        }
+
+        return [' WHERE ' . implode(' AND ', $conditions), $params, $types];
+    }
+
+    /**
+     * Converts one key part to its column's type, refusing anything that could not be a stored key.
+     *
+     * @param array{column: string, type: string, nullable: bool, key: bool} $column
+     */
+    private function convertKeyText(array $column, mixed $text): mixed
+    {
+        if (!is_string($text) || $text === '' || strlen($text) > self::MAX_KEY_LENGTH || preg_match('/[\x00-\x1F\x7F]/', $text) === 1) {
+            throw EditError::invalid('Key part ' . $column['column'] . ' is not valid.', 'invalid_key');
+        }
+        try {
+            return $this->convertQueryText($column, $text);
+        } catch (EditError) {
+            throw EditError::invalid('Key part ' . $column['column'] . ' is not valid.', 'invalid_key');
+        }
+    }
+
+    /**
+     * Reads "column" or "-column" into column => direction, followed by the key columns for a stable order.
+     *
+     * @return array<string, 'ASC'|'DESC'>
+     */
+    private function readOrder(string $name, mixed $order): array
+    {
+        $sort = [];
+        if ($order !== null && $order !== '') {
+            if (!is_string($order)) {
+                throw EditError::invalid('order must be a column name, with a leading - for descending order.');
+            }
+            $column = $this->readableColumn($name, ltrim($order, '-'));
+            if ($column['type'] === 'json') {
+                throw EditError::invalid('JSON columns cannot be ordered on.', 'unorderable');
+            }
+            $sort[$column['column']] = str_starts_with($order, '-') ? 'DESC' : 'ASC';
+        }
+        foreach ($this->keyColumns($name) as $keyColumn) {
+            $sort[$keyColumn] ??= 'ASC';
+        }
+
+        return $sort;
+    }
+
+    /**
+     * Reads a non-negative whole number from the query, or returns the default when it is absent.
+     *
+     * @param array<string, mixed> $query
+     */
+    private function readPageNumber(array $query, string $option, int $default): int
+    {
+        if (!isset($query[$option]) || $query[$option] === '') {
+            return $default;
+        }
+        $value = $query[$option];
+        if ((!is_string($value) && !is_int($value)) || preg_match('/\A[0-9]{1,9}\z/', (string) $value) !== 1) {
+            throw EditError::invalid("{$option} must be a whole number.");
+        }
+
+        return (int) $value;
+    }
+
+    // ---- values
+
+    /**
+     * Converts a JSON value to the PHP value DBAL binds for the column's type.
+     *
+     * @param array{column: string, type: string, nullable: bool, key: bool} $column
+     */
+    private function convertInput(array $column, mixed $value): mixed
+    {
+        $name = $column['column'];
+        $type = $column['type'];
+        if ($value === null) {
+            if (!$column['nullable']) {
+                throw EditError::invalid("Column {$name} cannot be empty.", 'invalid_value');
+            }
+
+            return null;
+        }
+        if (isset(self::INTEGER_RANGES[$type])) {
+            if (is_string($value) && preg_match('/\A-?[0-9]{1,19}\z/', $value) === 1 && filter_var($value, FILTER_VALIDATE_INT) !== false) {
+                $value = (int) $value;
+            }
+            [$min, $max] = self::INTEGER_RANGES[$type];
+            if (!is_int($value) || $value < $min || $value > $max) {
+                throw EditError::invalid("Column {$name} takes a whole number from {$min} to {$max}.", 'invalid_value');
+            }
+
+            return $value;
+        }
+        if ($type === 'decimal' || $type === 'float') {
+            $numeric = (is_int($value) || (is_float($value) && is_finite($value)))
+                || (is_string($value) && preg_match('/\A-?[0-9]{1,30}(\.[0-9]{1,30})?\z/', $value) === 1);
+            if (!$numeric) {
+                throw EditError::invalid("Column {$name} takes a number.", 'invalid_value');
+            }
+
+            return $type === 'float' ? (float) $value : (string) $value;
+        }
+        if ($type === 'boolean') {
+            if (!is_bool($value)) {
+                throw EditError::invalid("Column {$name} takes true or false.", 'invalid_value');
+            }
+
+            return $value;
+        }
+        if ($type === 'json') {
+            if (!is_array($value)) {
+                throw EditError::invalid("Column {$name} takes a JSON object or array.", 'invalid_value');
+            }
+
+            return $value;
+        }
+        if ($type === 'guid') {
+            if (!is_string($value) || preg_match(self::UUID_PATTERN, strtolower($value)) !== 1) {
+                throw EditError::invalid("Column {$name} takes a UUID.", 'invalid_value');
+            }
+
+            return strtolower($value);
+        }
+        if (in_array($type, self::DATETIME_TYPES, true) || in_array($type, self::DATE_TYPES, true)) {
+            return $this->parseDate($column, $value);
+        }
+        if (!is_string($value)) {
+            throw EditError::invalid("Column {$name} takes text.", 'invalid_value');
+        }
+        if (str_contains($value, "\0")) {
+            throw EditError::invalid("Column {$name} cannot hold a NUL character.", 'invalid_value');
+        }
+
+        return $value;
+    }
+
+    /**
+     * Converts the text of a filter or key to the column's type.
+     *
+     * @param array{column: string, type: string, nullable: bool, key: bool} $column
+     */
+    private function convertQueryText(array $column, string $text): mixed
+    {
+        $type = $column['type'];
+        if (isset(self::INTEGER_RANGES[$type]) || $type === 'decimal' || $type === 'float' || $type === 'guid'
+            || in_array($type, self::DATETIME_TYPES, true) || in_array($type, self::DATE_TYPES, true)) {
+            return $this->convertInput(['nullable' => false] + $column, $text);
+        }
+        if ($type === 'boolean') {
+            return match (strtolower($text)) {
+                'true', '1' => true,
+                'false', '0' => false,
+                default => throw EditError::invalid('Column ' . $column['column'] . ' takes true or false.', 'invalid_value'),
+            };
+        }
+        if (str_contains($text, "\0")) {
+            throw EditError::invalid('Column ' . $column['column'] . ' cannot hold a NUL character.', 'invalid_value');
+        }
+
+        return $text;
+    }
+
+    /**
+     * Parses ISO 8601 text into the date object the column's type binds.
+     *
+     * @param array{column: string, type: string, nullable: bool, key: bool} $column
+     */
+    private function parseDate(array $column, mixed $value): DateTimeInterface
+    {
+        if (!is_string($value) || strlen($value) > 64
+            || preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}([T ][0-9:.]+(Z|[+-][0-9:]+)?)?\z/', $value) !== 1) {
+            throw EditError::invalid('Column ' . $column['column'] . ' takes an ISO 8601 date and time.', 'invalid_value');
+        }
+        try {
+            $date = new DateTimeImmutable($value);
+        } catch (Exception) {
+            throw EditError::invalid('Column ' . $column['column'] . ' takes an ISO 8601 date and time.', 'invalid_value');
+        }
+
+        return in_array($column['type'], ['datetime', 'datetimetz', 'date'], true) ? DateTime::createFromImmutable($date) : $date;
+    }
+
+    /**
+     * Converts a database row into the array the API returns, leaving out write-only columns.
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function toArray(string $name, array $row): array
+    {
+        $platform = $this->platform();
+        $record = [];
+        foreach ($this->columns($name) as $column) {
+            if ($this->isWriteOnly($name, $column['column'])) {
+                continue;
+            }
+            $raw = $row[$column['column']] ?? null;
+            if ($column['type'] === 'json' && is_string($raw)) {
+                // Decoded as objects so an empty object stays {} in the answer instead of becoming [].
+                $record[$column['column']] = self::redactSecrets(json_decode($raw, false, 512, JSON_THROW_ON_ERROR));
+                continue;
+            }
+            $value = Type::getType($column['type'])->convertToPHPValue($raw, $platform);
+            if ($value instanceof DateTimeInterface) {
+                $value = in_array($column['type'], self::DATE_TYPES, true) ? $value->format('Y-m-d') : $value->format('Y-m-d\TH:i:s.uP');
+            }
+            $record[$column['column']] = $value;
+        }
+
+        return $record;
+    }
+
+    /**
+     * Replaces the value under every secret-named key of decoded JSON, at any depth, with "" (null stays null).
+     */
+    private static function redactSecrets(mixed $value): mixed
+    {
+        if (!is_array($value) && !is_object($value)) {
+            return $value;
+        }
+        foreach ($value as $key => $item) {
+            $item = is_string($key) && preg_match(self::SECRET_KEY, $key) === 1 && $item !== null ? '' : self::redactSecrets($item);
+            if (is_object($value)) {
+                $value->{$key} = $item;
+            } else {
+                $value[$key] = $item;
+            }
+        }
+
+        return $value;
+    }
+
+    /**
+     * Returns the new JSON value with each stored secret kept where the new value leaves its key out or sends "".
+     * Secrets are matched by key at the same path; null in the new value clears one.
+     *
+     * @param array<mixed> $new
+     * @return array<mixed>
+     */
+    private static function keepSecrets(array $new, mixed $stored): array
+    {
+        if (!is_array($stored) || $stored === [] || array_is_list($stored) || ($new !== [] && array_is_list($new))) {
+            return $new;
+        }
+        foreach ($stored as $key => $old) {
+            if (is_string($key) && preg_match(self::SECRET_KEY, $key) === 1) {
+                if ((!array_key_exists($key, $new) || $new[$key] === '') && $old !== null && $old !== '') {
+                    $new[$key] = $old;
+                }
+            } elseif (is_array($new[$key] ?? null)) {
+                $new[$key] = self::keepSecrets($new[$key], $old);
+            }
+        }
+
+        return $new;
+    }
+
+    // ---- description
+
+    /**
+     * Describes one column for a UI: its types, whether it can be written on create or update, and what it points at.
+     *
+     * @param array{column: string, type: string, nullable: bool, key: bool} $column
+     * @return array<string, mixed>
+     */
+    private function describeField(string $name, array $column): array
+    {
+        $settings = EntityCatalog::get($name);
+        $writable = $settings['writable'];
+        $field = [
+            'name' => $column['column'],
+            'type' => $this->jsonTypeOf($column['type']),
+            'db_type' => $column['type'],
+            'nullable' => $column['nullable'],
+            'key' => $column['key'],
+            'generated' => in_array($column['column'], $settings['generated'] ?? [], true),
+            'writable_on_create' => $writable && $this->writeRefusal($name, $column, true) === null,
+            'writable_on_update' => $writable && $this->writeRefusal($name, $column, false) === null,
+            'write_only' => $this->isWriteOnly($name, $column['column']),
+            'server_set' => in_array($column['column'], [...($settings['server_set'] ?? []), ...($settings['touch'] ?? [])], true),
+        ];
+        if (isset($settings['references'][$column['column']])) {
+            $field['references'] = $settings['references'][$column['column']];
+        }
+
+        return $field;
+    }
+
+    /**
+     * Builds the JSON Schema (draft 2020-12) of a record as a client sends it on create.
+     *
+     * @param list<array<string, mixed>> $fields
+     * @return array<string, mixed>
+     */
+    private function buildJsonSchema(string $name, array $fields): array
+    {
+        $properties = [];
+        $required = [];
+        foreach ($fields as $field) {
+            if ($field['write_only'] === false && !$field['writable_on_create'] && !$field['writable_on_update']) {
+                $property = ['readOnly' => true];
+            } else {
+                $property = [];
+            }
+            $type = $field['type'];
+            $property['type'] = $field['nullable'] ? [...(array) $type, 'null'] : $type;
+            if ($field['db_type'] === 'guid') {
+                $property['format'] = 'uuid';
+            } elseif (in_array($field['db_type'], self::DATETIME_TYPES, true)) {
+                $property['format'] = 'date-time';
+            }
+            if ($field['write_only']) {
+                $property['writeOnly'] = true;
+            }
+            $properties[$field['name']] = $property;
+            if ($field['key'] && $field['writable_on_create']) {
+                $required[] = $field['name'];
+            }
+        }
+
+        return [
+            '$schema' => 'https://json-schema.org/draft/2020-12/schema',
+            'title' => EntityCatalog::get($name)['label'],
+            'type' => 'object',
+            'properties' => $properties,
+            'required' => $required,
+            'additionalProperties' => false,
+        ];
+    }
+
+    /**
+     * Returns the JSON type (or types) a column's values take.
+     *
+     * @return string|list<string>
+     */
+    private function jsonTypeOf(string $type): string|array
+    {
+        return match (true) {
+            isset(self::INTEGER_RANGES[$type]) => 'integer',
+            $type === 'float' => 'number',
+            $type === 'decimal' => ['number', 'string'],
+            $type === 'boolean' => 'boolean',
+            $type === 'json' => ['object', 'array'],
+            default => 'string',
+        };
+    }
+
+    // ---- SQL helpers
+
+    /**
+     * Runs one write statement ("?" placeholders) on the session's native connection and returns its rows and count.
+     *
+     * The statement goes straight to PostgreSQL so its SQLSTATE is known and a refused value is never written to the
+     * server log: duplicate key and missing reference answer 409, a missing required value or a value the table refuses
+     * answers 400 with a fixed message. Any other failure throws a RuntimeException without the database's text.
+     *
+     * @param list<mixed> $params
+     * @param list<string> $types
+     * @return array{rows: list<array<string, mixed>>, count: int}
+     */
+    private function write(string $sql, array $params, array $types): array
+    {
+        $platform = $this->platform();
+        $values = [];
+        foreach ($params as $index => $value) {
+            $stored = Type::getType($types[$index])->convertToDatabaseValue($value, $platform);
+            $values[] = match (true) {
+                $stored === null => null,
+                is_bool($stored) => $stored ? 't' : 'f',
+                default => (string) $stored,
+            };
+        }
+        $number = 0;
+        $sql = (string) preg_replace_callback('/\?/', static function () use (&$number): string {
+            return '$' . ++$number;
+        }, $sql);
+
+        $native = $this->db()->getNativeConnection();
+        if (!$native instanceof PgSqlConnection || !pg_send_query_params($native, $sql, $values)) {
+            throw new RuntimeException('The edit statement could not be sent.');
+        }
+        $result = pg_get_result($native);
+        while (pg_get_result($native) !== false) {
+            // A single statement yields one result; anything after it is drained so the session stays usable.
+        }
+        if ($result === false) {
+            throw new RuntimeException('The edit statement returned no result.');
+        }
+        $state = (string) pg_result_error_field($result, PGSQL_DIAG_SQLSTATE);
+        $status = pg_result_status($result);
+        if ($status === PGSQL_COMMAND_OK || $status === PGSQL_TUPLES_OK) {
+            return ['rows' => pg_fetch_all($result, PGSQL_ASSOC), 'count' => pg_affected_rows($result)];
+        }
+
+        throw match (true) {
+            $state === '23505' => EditError::conflict('A record with this key or unique value already exists.', 'duplicate'),
+            $state === '23503' => EditError::conflict(
+                'The change points at a record that does not exist, or other records still point at this one.',
+                'reference'
+            ),
+            $state === '23502' => EditError::invalid('A required column is missing or empty.', 'required'),
+            in_array($state, self::VALUE_STATES, true)
+                => EditError::invalid('A value does not fit its column or breaks a rule of this table.', 'invalid_value'),
+            default => new RuntimeException('The edit statement failed with SQLSTATE ' . preg_replace('/[^0-9A-Z]/', '', $state) . '.'),
+        };
+    }
+
+    private function requireWritable(string $name): void
+    {
+        if (!EntityCatalog::get($name)['writable']) {
+            throw EditError::notAllowed('This entity is read-only here.');
+        }
+    }
+
+    /** Returns the quoted schema and table of an entity. */
+    private function table(string $name): string
+    {
+        $metadata = $this->metadataFor($name);
+        $schema = $metadata->getSchemaName();
+
+        return ($schema !== null && $schema !== '' ? $this->quote($schema) . '.' : '') . $this->quote($metadata->getTableName());
+    }
+
+    /** Returns the quoted list of readable columns. */
+    private function selectList(string $name): string
+    {
+        $list = [];
+        foreach ($this->columns($name) as $column) {
+            if (!$this->isWriteOnly($name, $column['column'])) {
+                $list[] = $this->quote($column['column']);
+            }
+        }
+
+        return implode(', ', $list);
+    }
+
+    /** Quotes a mapped identifier; only names from the mapping reach this. */
+    private function quote(string $identifier): string
+    {
+        return '"' . str_replace('"', '""', $identifier) . '"';
+    }
+
+    private function db(): Connection
+    {
+        return $this->connection ?? throw new \LogicException('This editor was created without a database connection.');
+    }
+
+    private function platform(): AbstractPlatform
+    {
+        return $this->db()->getDatabasePlatform();
+    }
+
+    /** Returns a client-sent column name for a message, or a neutral word when it is not a plain name. */
+    private static function safeName(string $name): string
+    {
+        return preg_match('/\A[a-z0-9_]{1,64}\z/', $name) === 1 ? $name : '(invalid name)';
+    }
+}

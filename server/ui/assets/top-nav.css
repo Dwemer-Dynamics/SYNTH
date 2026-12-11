@@ -1,0 +1,421 @@
+/*
+  The SYNTH top bar and the section row under it, for the Slim/Twig layouts/shell.twig
+  (components/top-nav.twig, components/synth-nav.twig). The fixed, animated banner behind the bar is .synth-navbar-wrapper in ui/css/navbar.css.
+
+  The bar uses the page gutter of page-shell.css, so the brand lines up with the page header below it. The page's
+  menu and tab are marked by colour and an inset underline only, never by a size or weight change, so marking one
+  moves nothing.
+*/
+:root {
+    --synth-bar-height: 64px;
+}
+
+.synth-navbar.synth-top-nav {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--synth-bar-height);
+    margin: 0;
+    padding: 0 max(10px, var(--synth-page-gutter, 10%));
+    background: transparent;
+    font-family: "Monofonto", Arial, sans-serif;
+}
+
+.synth-top-nav a,
+.synth-top-nav a:hover,
+.synth-top-nav a:visited {
+    text-decoration: none;
+}
+
+.synth-top-brand {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-right: 10px;
+    padding: 4px 6px;
+    border-radius: var(--synth-radius-sm, 6px);
+    color: var(--synth-accent) !important;
+}
+
+.synth-top-brand img {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+}
+
+.synth-top-brand .synth-brand-wordmark {
+    font-size: 1.15rem;
+    letter-spacing: 2px;
+    white-space: nowrap;
+}
+
+.synth-top-brand.is-current,
+.synth-top-brand:hover {
+    box-shadow: inset 0 -2px rgba(var(--synth-accent-rgb), 0.8);
+}
+
+.synth-top-menus {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.synth-top-menus > li {
+    position: relative;
+    margin: 0;
+    padding: 0;
+}
+
+.synth-top-menu {
+    position: relative;
+}
+
+.synth-top-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 6px 12px;
+    border-radius: var(--synth-radius-sm, 6px);
+    color: var(--synth-text) !important;
+    cursor: pointer;
+    font-size: 0.95rem;
+    letter-spacing: 1px;
+    list-style: none;
+    text-transform: uppercase;
+    white-space: nowrap;
+    background: rgba(0, 0, 0, 0.35);
+}
+
+.synth-top-link::-webkit-details-marker {
+    display: none;
+}
+
+.synth-top-link::marker {
+    content: "";
+}
+
+.synth-top-link:hover,
+.synth-top-menu[open] > .synth-top-link {
+    color: var(--synth-accent) !important;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.synth-top-link:focus-visible,
+.synth-top-item:focus-visible,
+.synth-top-brand:focus-visible {
+    outline: 2px solid var(--synth-accent-ring);
+    outline-offset: 2px;
+}
+
+.synth-top-menu.is-current > .synth-top-link {
+    color: var(--synth-accent) !important;
+    box-shadow: inset 0 -2px rgba(var(--synth-accent-rgb), 0.85);
+}
+
+.synth-top-icon {
+    flex: 0 0 auto;
+    font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+    font-size: 1rem;
+    line-height: 1;
+}
+
+.synth-top-panel {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 1040;
+    display: grid;
+    grid-template-columns: repeat(var(--synth-panel-columns, 1), minmax(190px, max-content));
+    gap: 6px 14px;
+    padding: 10px;
+    border: 1px solid var(--synth-border);
+    border-radius: var(--synth-radius-md, 10px);
+    background: var(--synth-surface-1);
+    box-shadow: var(--synth-shadow);
+}
+
+.synth-top-panel-end {
+    right: 0;
+    left: auto;
+}
+
+.synth-top-section {
+    min-width: 0;
+}
+
+.synth-top-section ul {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.synth-top-section-head {
+    margin: 2px 0 6px;
+    padding: 0 8px 4px;
+    border-bottom: 1px solid var(--synth-accent-line);
+    color: var(--synth-text-muted);
+    font-size: 0.78rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+}
+
+.synth-top-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--synth-radius-sm, 6px);
+    color: var(--synth-text) !important;
+    font-size: 0.92rem;
+    white-space: nowrap;
+}
+
+.synth-top-item:hover {
+    background: var(--synth-surface-2);
+    color: var(--synth-accent) !important;
+}
+
+.synth-top-item.active {
+    background: var(--synth-accent-selected);
+    color: var(--synth-accent) !important;
+    box-shadow: inset 2px 0 var(--synth-accent);
+}
+
+.synth-top-all {
+    display: none;
+    margin-left: auto;
+}
+
+.synth-top-panel-all {
+    box-sizing: border-box;
+    right: 0;
+    left: auto;
+    width: min(92vw, 360px);
+    max-height: calc(100vh - var(--synth-bar-height) - 16px);
+    overflow-y: auto;
+    grid-template-columns: 1fr;
+}
+
+.synth-top-out {
+    margin-left: auto;
+    font-size: 0.82rem;
+}
+
+@media (max-width: 1000px) {
+    .synth-top-menus {
+        display: none;
+    }
+
+    .synth-top-all {
+        display: block;
+    }
+
+    .synth-top-out {
+        margin-left: 0;
+    }
+
+    /* Below the bar, inside the page gutters, whatever sits to the right of the Pages button. */
+    .synth-top-panel-all {
+        position: fixed;
+        top: calc(var(--synth-bar-height) + 4px);
+        right: max(10px, var(--synth-page-gutter, 10px));
+        left: auto;
+    }
+}
+
+@media (max-width: 480px) {
+    .synth-navbar.synth-top-nav {
+        gap: 4px;
+    }
+
+    .synth-top-brand {
+        margin-right: 0;
+        padding: 4px 2px;
+    }
+
+    .synth-top-brand .synth-brand-wordmark {
+        font-size: 0.95rem;
+        letter-spacing: 1px;
+    }
+
+    .synth-top-link {
+        padding: 6px 8px;
+        font-size: 0.82rem;
+    }
+
+    .synth-top-out {
+        font-size: 0.72rem;
+        white-space: normal;
+        line-height: 1.1;
+        text-align: center;
+    }
+}
+
+/*
+  The row under the bar: the tabs of the page's menu, in the hub style of ui/css/hub-navigation.css. Scoped to
+  .synth-subnav, because legacy pages have .tab-button elements of their own.
+*/
+.synth-subnav.config-navigation {
+    margin: 0 0 10px;
+    padding: 8px;
+    border: 1px solid var(--synth-border, #404040);
+    border-radius: 10px;
+    background: var(--synth-surface-3, #1d1d1d);
+    box-shadow: none;
+}
+
+.synth-subnav .tab-groups {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    align-items: stretch;
+}
+
+.synth-subnav .tab-groups.two-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.synth-subnav .tab-groups.one-group {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.synth-subnav .tab-group {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--synth-border, #404040);
+    border-radius: 8px;
+    background: var(--synth-surface-1, #232323);
+}
+
+.synth-subnav .tab-group.active {
+    border-color: rgba(var(--synth-accent-rgb), 0.62);
+    box-shadow: inset 0 0 0 1px rgba(var(--synth-accent-rgb), 0.08);
+}
+
+.synth-subnav .tab-group-label {
+    padding: 6px 10px 5px;
+    border-bottom: 1px solid var(--synth-accent-line);
+    color: #9ba147;
+    font-family: "Gothic821", sans-serif;
+    font-size: 0.86em;
+    letter-spacing: 1.5px;
+    word-spacing: 5px;
+    text-transform: uppercase;
+}
+
+.synth-subnav .tab-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    margin: 0;
+    padding: 7px;
+    border: 0;
+}
+
+.synth-subnav .one-group .tab-buttons {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.synth-subnav .tab-button {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    padding: 7px 9px;
+    overflow: hidden;
+    border: 1px solid #4a4a4a;
+    border-radius: 6px;
+    background: #303030;
+    color: #f0f0f0;
+    font-family: "Gothic821", sans-serif;
+    font-size: 0.91em;
+    letter-spacing: 1.2px;
+    text-decoration: none;
+    word-spacing: 5px;
+    white-space: nowrap;
+    box-shadow: none;
+}
+
+.synth-subnav .tab-button .tab-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.synth-subnav .tab-icon {
+    flex: 0 0 auto;
+    font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif;
+    font-size: 1.05em;
+    line-height: 1;
+}
+
+.synth-subnav .tab-button:hover {
+    border-color: rgba(var(--synth-accent-rgb), 0.45);
+    background: #38332f;
+    color: var(--synth-accent);
+}
+
+.synth-subnav .tab-button.active {
+    border-color: rgba(var(--synth-accent-rgb), 0.75);
+    background: var(--synth-accent-selected);
+    color: var(--synth-accent);
+    box-shadow: inset 0 -2px rgba(var(--synth-accent-rgb), 0.65);
+}
+
+.synth-subnav .tab-button:focus-visible {
+    outline: 3px solid var(--synth-accent-ring);
+    outline-offset: 2px;
+}
+
+@media (max-width: 1500px) {
+    .synth-subnav .tab-buttons {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 1000px) {
+    .synth-subnav .tab-groups,
+    .synth-subnav .tab-groups.two-groups {
+        grid-template-columns: 1fr;
+    }
+
+    .synth-subnav .tab-buttons {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 620px) {
+    .synth-subnav .tab-buttons {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* Phones: the row keeps only the group of the page's tab (the "Pages" menu lists every page), in two columns. */
+@media (max-width: 760px) {
+    .synth-subnav .tab-groups:has(.tab-group.active) .tab-group:not(.active) {
+        display: none;
+    }
+
+    .synth-subnav .tab-buttons,
+    .synth-subnav .one-group .tab-buttons {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 390px) {
+    .synth-subnav.config-navigation {
+        padding: 6px;
+    }
+}

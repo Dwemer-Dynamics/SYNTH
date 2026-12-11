@@ -1,0 +1,83 @@
+{#
+  Player (/ui/configuration?tab=player), chevo's Player tab: the player's background, the player diary, the quests the
+  game reported and what the player has read. ui/assets/player.js reads GET /api/v1/player/summary and saves the
+  background and the player voice with PATCH /api/v1/player/background (the edit API's write gate). R13c moved the rest
+  of the classic Player page here: the voice (Preview through POST /api/v1/tts/studio), AI Generate of the speech style
+  (POST /api/v1/player/speech-style) and the game's stats, survival, inventory, equipment and skills. Both provider calls
+  run only when pressed and carry the session token (data-csrf).
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'player', class: 'player-page', title: 'Player'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css">{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<a class="button" href="#player-game">Stats &amp; inventory</a>{% endset %}{{ ui.page_head(page.title, 'Who the Sole Survivor is, what they wrote and what they are doing. NPCs read the background.', {actions_html: actions}) }}{% endblock %}
+{% block page_body %}
+<p class="synth-status" data-status role="status">Loading the player…</p>
+<div class="pl-grid">
+    <form class="synth-card hd-card pl-background" data-background aria-labelledby="player-background-heading" hidden>
+        <div class="hd-card-head"><h2 id="player-background-heading">Background</h2><button type="submit" class="btn-primary btn-sm" data-save disabled>Save</button></div>
+        <label for="player-name">Player name</label>
+        <input id="player-name" data-field="name" readonly aria-describedby="player-name-help">
+        <p id="player-name-help" class="synth-muted">Read from the game when a save loads.</p>
+        <label for="player-appearance">Appearance</label>
+        <textarea id="player-appearance" data-field="appearance" rows="3" maxlength="20000" placeholder="How the Sole Survivor looks…"></textarea>
+        <label for="player-bio">Biography</label>
+        <textarea id="player-bio" data-field="bio" rows="6" maxlength="20000" placeholder="Backstory and character context…"></textarea>
+        <label class="pl-check"><input type="checkbox" data-field="bio_known_by_all"> Every NPC knows this biography <span class="synth-muted">(otherwise only the Narrator)</span></label>
+        <label for="player-speech">Speech style</label>
+        <textarea id="player-speech" data-field="speech_style" rows="3" maxlength="20000" placeholder="How the Sole Survivor talks…"></textarea>
+        <details class="pl-generate">
+            <summary>AI Generate from the last 200 player lines</summary>
+            <label for="player-speech-guidance">Guidance (optional)</label>
+            <textarea id="player-speech-guidance" data-guidance rows="2" maxlength="2000" placeholder="Traits or tone to prioritise…"></textarea>
+            <button type="button" class="btn-sm" data-generate>Generate</button>
+            <p class="synth-muted">Asks the player LLM connector once. The result fills Speech style; Save keeps it.</p>
+        </details>
+        <fieldset class="pl-voice">
+            <legend>Player voice</legend>
+            <label for="player-tts-connector">TTS connector</label>
+            <select id="player-tts-connector" data-field="tts_connector_id"><option value="">Off</option></select>
+            <label for="player-tts-voice">Voice ID</label>
+            <input id="player-tts-voice" data-field="tts_voice_override" maxlength="128" placeholder="TheNarrator">
+            <div class="pl-preview"><button type="button" class="btn-sm" data-preview>Preview saved voice</button><audio data-preview-audio controls hidden></audio></div>
+            <div class="pl-eleven" data-eleven hidden>
+                <p class="synth-muted">ElevenLabs overrides for the player. Leave a field blank to inherit the connector.</p>
+                <label for="player-el-model">Model ID</label><input id="player-el-model" data-field="tts_elevenlabs_model_id" maxlength="64" placeholder="eleven_v3">
+                <label for="player-el-speed">Speed</label><input id="player-el-speed" data-field="tts_elevenlabs_speed" type="number" step="0.05" min="0" max="4" placeholder="1.0">
+                <label for="player-el-stability">Stability</label><input id="player-el-stability" data-field="tts_elevenlabs_stability" type="number" step="0.05" min="0" max="4" placeholder="0.75">
+                <label for="player-el-similarity">Similarity boost</label><input id="player-el-similarity" data-field="tts_elevenlabs_similarity_boost" type="number" step="0.05" min="0" max="4" placeholder="0.75">
+                <label for="player-el-style">Style</label><input id="player-el-style" data-field="tts_elevenlabs_style" type="number" step="0.05" min="0" max="4" placeholder="0.0">
+                <label for="player-el-boost">Speaker boost</label>
+                <select id="player-el-boost" data-field="tts_elevenlabs_use_speaker_boost"><option value="">Connector default</option><option value="true">On</option><option value="false">Off</option></select>
+                <label for="player-el-tags">v3 audio tags</label><textarea id="player-el-tags" data-field="tts_elevenlabs_v3_audio_tags" rows="2" maxlength="2000" placeholder="[whispers] [curious]"></textarea>
+            </div>
+        </fieldset>
+        <fieldset class="pl-diary-switches">
+            <legend>Player diary</legend>
+            <label class="pl-check"><input type="checkbox" data-field="diary_enabled"> Let the player write diary entries</label>
+            <label class="pl-check"><input type="checkbox" data-field="auto_diary_enabled"> Write one automatically when sleeping</label>
+            <label class="pl-check"><input type="checkbox" data-field="auto_diary_wait_enabled"> …and when waiting</label>
+        </fieldset>
+        <p class="synth-status" data-save-status role="status"></p>
+    </form>
+    <div class="hd-stack">
+        <section class="synth-card hd-card" id="player-diary" aria-labelledby="player-diary-heading">
+            <div class="hd-card-head"><h2 id="player-diary-heading">Player Diary</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=diaryarchive&amp;role=player">All entries</a></div>
+            <div data-diary><p class="synth-muted">Loading…</p></div>
+        </section>
+        <section class="synth-card hd-card" id="player-quests" aria-labelledby="player-quests-heading">
+            <div class="hd-card-head"><h2 id="player-quests-heading">Active Quests</h2></div>
+            <div data-quests><p class="synth-muted">Loading…</p></div>
+        </section>
+    </div>
+</div>
+<section class="synth-card hd-card" id="player-readables" aria-labelledby="player-readables-heading">
+    <div class="hd-card-head"><h2 id="player-readables-heading">Notes, terminals &amp; magazines</h2><span class="synth-muted">The newest 25 reads</span></div>
+    <div data-readables><p class="synth-muted">Loading…</p></div>
+</section>
+<section class="synth-card hd-card" id="player-game" aria-labelledby="player-game-heading">
+    <div class="hd-card-head"><h2 id="player-game-heading">Stats &amp; Inventory</h2><span class="synth-muted">As the game last reported them</span></div>
+    <div class="pl-game" data-game><p class="synth-muted">Loading…</p></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/player.js" defer></script>{% endblock %}
