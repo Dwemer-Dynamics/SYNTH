@@ -19,7 +19,7 @@
 // After NOMINMAX: these reach <windows.h> through the client transports.
 #include "client/location_catalog_sync.hpp"
 #include "client/context_publication.hpp"
-#include "runtime/fake_fallout_runtime.hpp"
+#include "fallout/fake_fallout_runtime.hpp"
 
 #include <algorithm>
 #include <iostream>

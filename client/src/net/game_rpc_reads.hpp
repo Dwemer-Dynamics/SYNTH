@@ -4,7 +4,7 @@
 #include "features/vision/NpcPerception.h"
 #include "protocol/json.hpp"
 #include "protocol/v1_codec.hpp"
-#include "runtime/game_thread_dispatcher.hpp"
+#include "fallout/game_thread_dispatcher.hpp"
 #include "net/game_rpc.hpp"
 
 #include <algorithm>

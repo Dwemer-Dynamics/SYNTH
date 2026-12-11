@@ -70,7 +70,7 @@ class BuildDefinitionTests(unittest.TestCase):
         self.assertIn("PresentationCheck::rejected: stop_dialogue()", routing)
 
     def test_flat_spin_lock_avoids_rw_lock_relocation(self) -> None:
-        capture = read("src/adapters/commonlib_capture.hpp")
+        capture = read("src/fallout/commonlib_capture.hpp")
         guard = capture.split("class TrySpinLock final", 1)[1].split("class TryReadLock", 1)[0]
         package = capture.split("current_package(RE::Actor& actor)", 1)[1].split("// Read an already-owned flat string", 1)[0]
         override = package.split("// Flat's running-package selector", 1)[1].split("#endif", 1)[0]
@@ -86,7 +86,7 @@ class BuildDefinitionTests(unittest.TestCase):
         self.assertIn("if (owns_) lock_.unlock()", guard)
 
     def test_flat_package_metadata_holds_a_native_lifetime_lease(self) -> None:
-        capture = read("src/adapters/commonlib_capture.hpp")
+        capture = read("src/fallout/commonlib_capture.hpp")
         lease = capture.split("class FlatPackageReadLease final", 1)[1].split("#endif", 1)[0]
         self.assertIn("offsetof(RE::TESPackage, refCount) == 0xC4", lease)
         self.assertIn("offsetof(RE::TESPackage, data) == 0x20", lease)
@@ -182,12 +182,12 @@ class BuildDefinitionTests(unittest.TestCase):
     def test_plugin_targets_compile_entries_and_adapter_headers(self) -> None:
         cmake = read("CMakeLists.txt")
         xmake = read("xmake.lua")
-        self.assertIn('src/adapters/vr_fallout_runtime.hpp', cmake)
+        self.assertIn('src/fallout/vr/vr_fallout_runtime.hpp', cmake)
         self.assertIn(
             'target_compile_definitions(SYNTHVR PRIVATE SYNTH_WITH_F4SEVR=1',
             ' '.join(cmake.split()),
         )
-        self.assertIn('add_headerfiles("src/adapters/**.hpp")', xmake)
+        self.assertIn('add_headerfiles("src/fallout/**.hpp")', xmake)
         self.assertIn('add_defines("SYNTH_WITH_F4SE=1"', ' '.join(xmake.split()))
 
     def test_each_lane_has_one_source_owned_version_export(self) -> None:
@@ -488,7 +488,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
 
     def test_capture_cost_is_split_from_connection_and_open_mic_frames(self) -> None:
         entry = read("src/flat/plugin_entry.cpp")
-        capture = read("src/adapters/commonlib_capture.hpp")
+        capture = read("src/fallout/commonlib_capture.hpp")
         session = read("src/client/plugin_session.hpp")
 
         self.assertIn("struct FlatCaptureCache final", capture)
@@ -654,7 +654,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         dialogue = read("src/client/player_dialogue.hpp")
         observe = dialogue[dialogue.index("bool observe_autochat(") : dialogue.index("prepare_chat_target(")]
         self.assertNotIn("departures", observe)
-        capture = read("src/adapters/commonlib_capture.hpp")
+        capture = read("src/fallout/commonlib_capture.hpp")
         presence = capture[capture.index("conversation_actor_presence(") :]
         presence = presence[: presence.index("\n}\n")]
         # Missing player/actor cell is unavailable before any dead/disabled/deleted departure.
@@ -739,7 +739,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
     scripts = ("scripts/build-flat.ps1", "scripts/build-vr.ps1")
 
     def test_player_event_sampling_is_scalar_and_independent_of_response_work(self) -> None:
-        capture = read("src/adapters/commonlib_capture.hpp").split("player_event_sample(", 1)[1].split("struct FactionCapture", 1)[0]
+        capture = read("src/fallout/commonlib_capture.hpp").split("player_event_sample(", 1)[1].split("struct FactionCapture", 1)[0]
         self.assertLess(capture.index("runtime.assert_game_thread()"), capture.index("RE::PlayerCharacter"))
         for expected in ("player->GetLevel()", "player->IsInCombat()", "player->IsDead(false)", "game_time_ticks()",
                          "runtime.generation() == generation"):
@@ -1157,7 +1157,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertLess(execution.index("!client_.consumption_ready()"), execution.index("dispatcher_.try_enqueue("))
         self.assertIn("RuntimeActionName::consume", execution)
         self.assertIn('(action.name=="consume" && client_.consumption_ready())', execution)
-        native = read("src/adapters/commonlib_actions.hpp")
+        native = read("src/fallout/commonlib_actions.hpp")
         self.assertIn("case runtime::RuntimeActionName::consume:", native)
         self.assertNotIn("actor->DrinkPotion(", native)
         self.assertNotIn("REL::ID(2698330)", native)
@@ -1254,7 +1254,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("route_line_(continuation, continuation_snapshot, cancellation)", session)
         self.assertIn("actions_{{configuration_, client_, network_, dispatcher_, dialogue_, context_, terminal_, cancellation_.token(),", read("src/client/plugin_session.hpp"))
         self.assertIn("pending.binding, std::move(inventory), std::move(transfer)", session)
-        native = read("src/adapters/commonlib_actions.hpp")
+        native = read("src/fallout/commonlib_actions.hpp")
         transfer = native.split("case runtime::RuntimeActionName::give_item: {", 1)[1].split(
             "case runtime::RuntimeActionName::equip_item:", 1)[0]
         self.assertIn("#if defined(SYNTH_WITH_F4SEVR)", transfer)
@@ -1276,7 +1276,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertNotIn("AddObjectToContainer(", transfer)
 
     def test_equipped_transfer_has_one_immediate_owned_unequip_before_remove(self) -> None:
-        native = read("src/adapters/commonlib_actions.hpp")
+        native = read("src/fallout/commonlib_actions.hpp")
         transfer = native.split("case runtime::RuntimeActionName::give_item: {", 1)[1].split(
             "case runtime::RuntimeActionName::equip_item:", 1)[0]
         unequip = transfer.index("equipment->UnequipObject(")
@@ -1301,7 +1301,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("const auto finish =", transfer)
 
     def test_native_inventory_postconditions_recheck_load_boundary(self) -> None:
-        native = read("src/adapters/commonlib_actions.hpp")
+        native = read("src/fallout/commonlib_actions.hpp")
         transfer = native.split("(void)actor->RemoveItem(remove);", 1)[1].split("return result;", 1)[0]
         equipment = native.split("bool accepted{};", 1)[1].split("return finish(std::move(result));", 1)[0]
         for body, reader in ((transfer, "actor"), (transfer, "recipient"), (equipment, "actor")):
@@ -1313,7 +1313,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertEqual(native.count("if (!request.cancellation.is_cancelled() && epoch == FlatPickedReference::stamp() && !menu_mode_active())"), 2)
 
     def test_pickup_package_preparation_stays_flat_and_uninstalled(self) -> None:
-        package = read("src/adapters/flat_pickup_package.hpp")
+        package = read("src/fallout/flat/flat_pickup_package.hpp")
         self.assertIn("#if defined(SYNTH_WITH_F4SEVR)", package)
         self.assertIn("runtime.assert_game_thread()", package)
         self.assertIn("REL::Version{1, 11, 240, 0}", package)
@@ -1329,7 +1329,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertNotIn("flat_pickup_package.hpp", read("src/vr/plugin_entry.cpp"))
 
     def test_pickup_inspection_stays_read_only_and_flat(self) -> None:
-        inspection = read("src/adapters/flat_pickup_inspection.hpp")
+        inspection = read("src/fallout/flat/flat_pickup_inspection.hpp")
         self.assertIn("#if defined(SYNTH_WITH_F4SEVR)", inspection)
         self.assertIn("runtime.assert_game_thread()", inspection)
         self.assertIn("REL::Version{1,11,240,0}", inspection)
@@ -1401,7 +1401,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
 
 class WaitPackageGates(unittest.TestCase):
     def test_native_menu_pause_is_owned_and_released_before_capture(self):
-        adapter = read('src/adapters/flat_menu_pause.hpp')
+        adapter = read('src/fallout/flat/flat_menu_pause.hpp')
         host = read('src/flat/plugin_entry.cpp')
         self.assertIn('UI_MENU_FLAGS::kPausesGame', adapter)
         self.assertIn('UI_MESSAGE_TYPE::kForceHide', adapter)
@@ -1414,7 +1414,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('caption ? caption->facing', pump)
 
     def test_wait_requires_owned_alias_package_and_physical_completion(self):
-        adapter=read('src/adapters/flat_wait_package.hpp')
+        adapter=read('src/fallout/flat/flat_wait_package.hpp')
         script=read('papyrus/Source/SYNTHWait.psc')
         for forbidden in ('PutCreatedPackage','SetPlayerTeammate','ProcessLists::GetSingleton()'):
             self.assertNotIn(forbidden,adapter)
@@ -1445,7 +1445,7 @@ class WaitPackageGates(unittest.TestCase):
             self.assertNotIn(forbidden,script)
 
     def test_wait_dispatch_is_scalar_and_release_preserves_original_identity(self):
-        adapter=read('src/adapters/flat_wait_package.hpp')
+        adapter=read('src/fallout/flat/flat_wait_package.hpp')
         dispatch=adapter.split('bool queued{};',1)[1].split('NativeFaultRecorder::phase',1)[0]
         for method in ('ResetByFormId','ApplyByFormIds','RefreshByFormIds','ReleaseByFormIds'):
             self.assertIn('"'+method+'",callback,ticket',dispatch)
@@ -1467,7 +1467,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('Function Apply(String ticket, Int slot, Quest owner, Actor subject, ObjectReference anchor, Cell startCell,',script)
 
     def test_wait_vm_timeout_cannot_release_or_reuse_an_undrained_stack(self):
-        source=read('src/adapters/flat_wait_package.hpp')
+        source=read('src/fallout/flat/flat_wait_package.hpp')
         timeout=source.split('std::optional<Job> completed;bool draining{},warn{};',1)[1].split('if(completed)',1)[0]
         self.assertIn('if(!job_->receipt.done())',timeout)
         self.assertIn('job_->receipt.revoke_install()',timeout)
@@ -1493,7 +1493,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertEqual(script.count('SetRestrained(False)'),1)
 
     def test_wait_reset_is_native_verified_before_admission(self):
-        source=read('src/adapters/flat_wait_package.hpp')
+        source=read('src/fallout/flat/flat_wait_package.hpp')
         inventory=source.split('static std::optional<AliasInventory> alias_inventory()',1)[1].split('static void request_recovery(',1)[0]
         self.assertIn('const TryReadLock lock{owner->aliasAccessLock}',inventory)
         self.assertIn('owner->aliasedHandles.size()>512',inventory)
@@ -1558,7 +1558,7 @@ class WaitPackageGates(unittest.TestCase):
             self.assertIn(operation, cancellation)
 
     def test_conversation_does_not_acquire_wait_package(self):
-        package = read('src/adapters/flat_wait_package.hpp')
+        package = read('src/fallout/flat/flat_wait_package.hpp')
         speech = package.split('static void update_conversation(', 1)[1].split('static runtime::RuntimeActionResult apply(', 1)[0]
         self.assertNotIn('RuntimeActionName::wait_here', speech)
         self.assertNotIn('apply(*actor', speech)
@@ -1627,7 +1627,7 @@ class ConversationApproachGates(unittest.TestCase):
         self.assertIn('entry.hold.approach_player=entry.hold.approach_player || approach_player',modes)
 
     def test_vm_timeout_does_not_drop_undrained_alias_ownership(self):
-        source=read('src/adapters/flat_conversation_approach.hpp')
+        source=read('src/fallout/flat/flat_conversation_approach.hpp')
         timeout=source[source.index('bool draining{}, report_timeout{}'):source.index('if (completed) {')]
         self.assertIn('if (!job_->receipt.done())',timeout)
         self.assertIn('job_->receipt.revoke_install()',timeout)
@@ -1636,7 +1636,7 @@ class ConversationApproachGates(unittest.TestCase):
         self.assertIn('return; // No alias release or reuse',timeout)
 
     def test_unknown_saved_completion_requests_recovery_without_replacing_a_live_owner(self):
-        source=read('src/adapters/flat_conversation_approach.hpp')
+        source=read('src/fallout/flat/flat_conversation_approach.hpp')
         callback=source[source.index('static void finished('):source.index('static void observed(')]
         self.assertIn('job_->ticket==ticket',callback)
         self.assertIn('else recovery_requested_=true',callback)

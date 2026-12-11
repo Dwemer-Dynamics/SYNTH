@@ -7,7 +7,7 @@ and text and grants canonical witnesses once, inside the published scene. Policy
 first-observed frame, game clock ticks and capture age. It never claims a voice start,
 audibility, line of sight or that anyone listened. VR does not offer the capability.
 
-Source: `src/adapters/flat_vanilla_dialogue.hpp`, `src/core/event_witness.hpp`,
+Source: `src/fallout/flat/flat_vanilla_dialogue.hpp`, `src/core/event_witness.hpp`,
 `src/client/dialogue_observation_delivery.hpp`; schema
 `protocol/v2/schemas/witness-observation.schema.json`.
 

@@ -210,13 +210,13 @@ if(SYNTH_BUILD_VR)
 
   add_library(SYNTHVR SHARED
     "${_synth_vr_entry}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/adapter_descriptor.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/adapter_lifecycle.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/commonlib_actions.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/commonlib_capture.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/adapter_descriptor.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/adapter_lifecycle.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/commonlib_actions.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/commonlib_capture.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/client/plugin_session.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/detail/runtime_base.hpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/adapters/vr_fallout_runtime.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/detail/runtime_base.hpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/vr/vr_fallout_runtime.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/settings_catalog.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/settings_store.hpp")
   target_link_libraries(SYNTHVR PRIVATE synth_core CommonLibF4::CommonLibF4 winhttp xaudio2 winmm

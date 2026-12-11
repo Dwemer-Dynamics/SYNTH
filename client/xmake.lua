@@ -169,7 +169,7 @@ if has_config("build_flat") then
         add_files(plugin_sources)
         -- src/PCH.h picks the libxse/CommonLibF4 headers from SYNTH_WITH_F4SE.
         set_pcxxheader("src/PCH.h")
-        add_headerfiles("src/adapters/**.hpp")
+        add_headerfiles("src/fallout/**.hpp")
         add_headerfiles("src/ui/**.hpp")
         add_includedirs("src")
         -- Header-only consumer API: no import library, resolved at runtime.

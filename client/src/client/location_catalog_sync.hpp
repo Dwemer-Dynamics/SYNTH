@@ -14,7 +14,7 @@
 #include "client/synth_client.hpp"
 #include "core/cancellation.hpp"
 #include "core/snapshot.hpp"
-#include "runtime/fallout_runtime.hpp"
+#include "fallout/fallout_runtime.hpp"
 #include "core/task_lanes.hpp"
 
 #include <atomic>

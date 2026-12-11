@@ -4,7 +4,7 @@
 #include "audio/speech_animation.hpp"
 #include "audio/speech_lease.hpp"
 #include "audio/active_spatial.hpp"
-#include "runtime/fallout_runtime.hpp"
+#include "fallout/fallout_runtime.hpp"
 #include "presentation/dialogue_presentation.hpp"
 
 #if !defined(_WIN32)

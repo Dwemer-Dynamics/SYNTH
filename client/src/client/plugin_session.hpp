@@ -34,7 +34,7 @@
 #include "core/save_context.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
-#include "runtime/game_thread_dispatcher.hpp"
+#include "fallout/game_thread_dispatcher.hpp"
 #include "net/game_rpc_reads.hpp"
 #include "targeting/targeting.hpp"
 #include "core/task_lanes.hpp"

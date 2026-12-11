@@ -27,7 +27,7 @@ negotiated. The approach quest is conversation-owned (bounded, listener alias), 
 - **Verified receipt.** `RuntimeOrderObservation` must show an owned game package (Follow, Sit with a seat) or no
   owned package (Stop). `verified_order_result` emits `synth.action.order.result.v1`, at most 1024 bytes.
 - **Release.** `stop_following` releases only SYNTH's own order and does not dismiss a native follower.
-- **Unreachable seat cooldown.** `SeatOrderWatch` (`src/runtime/seat_order.hpp`) ports the CHIM 4 Sit supervision:
+- **Unreachable seat cooldown.** `SeatOrderWatch` (`src/fallout/seat_order.hpp`) ports the CHIM 4 Sit supervision:
   no-progress, walk-timeout and arrived-but-not-seated retry the next seat; after three seats the NPC sits on the
   ground, then waits. A seat that could not be reached is skipped for ten minutes; an occupied seat is retried
   later. It takes copied observations and an injected clock.

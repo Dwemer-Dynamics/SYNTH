@@ -1,6 +1,6 @@
 #include "radio/probe_host.hpp"
-#include "adapters/flat_fallout_runtime.hpp"
-#include "adapters/vr_fallout_runtime.hpp"
+#include "fallout/flat/flat_fallout_runtime.hpp"
+#include "fallout/vr/vr_fallout_runtime.hpp"
 #include <iostream>
 #include <stdexcept>
 #include <thread>

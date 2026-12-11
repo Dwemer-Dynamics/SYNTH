@@ -2,7 +2,7 @@
 
 #include "protocol/v1_codec.hpp"
 #include "presentation/dialogue_presentation.hpp"
-#include "runtime/social_task.hpp"
+#include "fallout/social_task.hpp"
 #include <cstdio>
 
 namespace synth::client {

@@ -18,9 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_FILES = ('plugin/build_radio_gameplay.py', 'plugin/build_radio_papyrus.py',
                 'plugin/build_radio_bundle.py', 'scripts/prepare_radio_media.py',
                 'src/radio/diagnostic.hpp', 'src/radio/probe_host.hpp',
-                'src/adapters/flat_radio_probe.hpp', 'src/adapters/commonlib_radio_probe_api.hpp',
-                'src/adapters/commonlib_papyrus_api.hpp', 'src/adapters/flat_fallout_runtime.hpp',
-                'src/runtime/fallout_runtime.hpp', 'src/flat/plugin_entry.cpp',
+                'src/fallout/flat/flat_radio_probe.hpp', 'src/fallout/commonlib_radio_probe_api.hpp',
+                'src/fallout/commonlib_papyrus_api.hpp', 'src/fallout/flat/flat_fallout_runtime.hpp',
+                'src/fallout/fallout_runtime.hpp', 'src/flat/plugin_entry.cpp',
                 'tests/radio/radio_tests.cpp', 'tests/radio/test_radio_gameplay.py',
                 'tests/radio/test_radio_media.py', 'docs/design/RADIO-PROTOTYPE.md')
 NOTICES = ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'LICENSES/DIALECTIC-MIT.txt',

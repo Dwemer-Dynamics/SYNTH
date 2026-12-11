@@ -1,7 +1,7 @@
 #pragma once
 
 #include "protocol/v1_codec.hpp"
-#include "runtime/fallout_runtime.hpp"
+#include "fallout/fallout_runtime.hpp"
 #include "actions/equipment.hpp"
 #include <charconv>
 #include <cstdio>

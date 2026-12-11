@@ -90,7 +90,7 @@
 #include <vector>
 
 #if SYNTH_HAS_MENU_FRAMEWORK
-#include "input/native_microphone.hpp"
+#include "fallout/native_microphone.hpp"
 #include "ui/settings_store.hpp"
 
 // The consumer header declares an input-event callback over `RE::InputEvent`,

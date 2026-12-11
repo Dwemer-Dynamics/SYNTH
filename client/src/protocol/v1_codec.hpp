@@ -11,7 +11,7 @@
 #include "core/reading_event.hpp"
 #include "core/world_event.hpp"
 #include "client/actor_event_binding.hpp"
-#include "runtime/social_task_codec.hpp"
+#include "fallout/social_task_codec.hpp"
 
 #include "protocol/json.hpp"
 #include "net/game_rpc.hpp"

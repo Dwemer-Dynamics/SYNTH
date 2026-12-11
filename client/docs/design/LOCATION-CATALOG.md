@@ -33,7 +33,7 @@ The design, the Fallout 4 data mapping and the server storage are in the paired 
 - **Sync owner**: `src/client/location_catalog_sync.hpp` (`LocationCatalogSync`), owned by `PluginSession`. On the game thread it
   takes the triggers, starts runs, reads records through `IFalloutRuntime` and hands answers to the export. Requests go to the
   session's own one-worker `locations` lane, never the dialogue lanes, so a slow batch never stalls dialogue.
-- **Flat reader**: `src/adapters/flat_location_catalog.hpp`, installed on `FlatFalloutRuntime` by the flat entry. VR never
+- **Flat reader**: `src/fallout/flat/flat_location_catalog.hpp`, installed on `FlatFalloutRuntime` by the flat entry. VR never
   includes it, and `IFalloutRuntime`'s defaults report the export unavailable.
 
 ## Triggers

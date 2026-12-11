@@ -8,10 +8,10 @@
 #include "core/conversation_trace.hpp"
 #include "features/speech/BargeInGate.h"
 #include "features/speech/MicCalibration.h"
-#include "input/native_microphone.hpp"
+#include "fallout/native_microphone.hpp"
 #include "integration/external_requests.hpp"
 #include "integration/prompt_target.hpp"
-#include "runtime/fallout_runtime.hpp"
+#include "fallout/fallout_runtime.hpp"
 #include "targeting/targeting.hpp"
 #include "core/task_lanes.hpp"
 

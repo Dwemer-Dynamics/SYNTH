@@ -1,25 +1,25 @@
-#include "adapters/adapter_descriptor.hpp"
-#include "adapters/adapter_lifecycle.hpp"
+#include "fallout/adapter_descriptor.hpp"
+#include "fallout/adapter_lifecycle.hpp"
 
 #if defined(SYNTH_WITH_F4SE) && defined(SYNTH_WITH_F4SEVR)
 #error "flat and VR ABI macros are mutually exclusive"
 #endif
 
 #if defined(SYNTH_WITH_F4SEVR)
-#include "adapters/vr_fallout_runtime.hpp"
-#include "adapters/commonlib_actions.hpp"
-#include "adapters/commonlib_capture.hpp"
-#include "adapters/commonlib_runtime_actors.hpp"
-#include "adapters/commonlib_external_requests.hpp"
-#include "adapters/commonlib_papyrus_api.hpp"
-#include "adapters/commonlib_save_context.hpp"
-#include "runtime/game_thread_dispatcher.hpp"
+#include "fallout/vr/vr_fallout_runtime.hpp"
+#include "fallout/commonlib_actions.hpp"
+#include "fallout/commonlib_capture.hpp"
+#include "fallout/commonlib_runtime_actors.hpp"
+#include "fallout/commonlib_external_requests.hpp"
+#include "fallout/commonlib_papyrus_api.hpp"
+#include "fallout/commonlib_save_context.hpp"
+#include "fallout/game_thread_dispatcher.hpp"
 #include "client/plugin_session.hpp"
 #include "client/connection_notice.hpp"
 #include "client/plugin_session_host.hpp"
-#include "input/press_gesture.hpp"
+#include "fallout/press_gesture.hpp"
 #include "presentation/commonlib_face_animation.hpp"
-#include "adapters/commonlib_speech_facing.hpp"
+#include "fallout/commonlib_speech_facing.hpp"
 #include "ui/settings_store.hpp"
 
 #include <F4SE/F4SE.h>

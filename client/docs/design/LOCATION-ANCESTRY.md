@@ -18,7 +18,7 @@ different plugins are always different locations. The wire contract is in
 
 ## Capture
 
-`location_ancestry()` in `src/adapters/commonlib_capture.hpp` runs on the game thread inside the
+`location_ancestry()` in `src/fallout/commonlib_capture.hpp` runs on the game thread inside the
 existing world capture. It reads only the declared `BGSLocation::parentLoc` member, which the pinned
 flat and VR adapter headers both place at `0x50` with a `0x140` size assertion.
 No address, relocation or new hook is used. Each lane compiles the walk against its own headers.

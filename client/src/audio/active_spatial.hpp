@@ -1,7 +1,7 @@
 #pragma once
 
 #include "audio/dialogue_audio.hpp"
-#include "runtime/fallout_runtime.hpp"
+#include "fallout/fallout_runtime.hpp"
 
 #include <algorithm>
 #include <bit>

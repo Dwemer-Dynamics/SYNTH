@@ -449,7 +449,7 @@ audits under `docs/` are kept as feature evidence, and some carry a historical b
 |---|---|
 | Client source | `RANGROO/SYNTH` `codex/chim-conversation-targeting` at `f34da88` (includes `c32f624` and four later targeting/restraint fixes) |
 | Paired server | `RANGROO/Synthserver` `codex/chim-queue-parity` at `bcb0c06` |
-| Plugin version | `0.1.0` (`xmake.lua`, `vcpkg.json`, `src/adapters/adapter_descriptor.hpp`). This cleanup does not change it. |
+| Plugin version | `0.1.0` (`xmake.lua`, `vcpkg.json`, `src/fallout/adapter_descriptor.hpp`). This cleanup does not change it. |
 | Protocol | The client sends `protocol_version` 2 and accepts responses with version 1 or 2. Client and server share the repository root `protocol/`. |
 | Default endpoint | `http://127.0.0.1:8087/synth/` (`Data/F4SE/Plugins/SYNTH.ini` `[Server] BaseUrl`) |
 

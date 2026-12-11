@@ -33,7 +33,7 @@ its one-shot facing and text fallback for NPC audio ([NPC-SPEECH-OWNERSHIP.md](N
 - Capture still uses `waveIn`; the endpoint ID is matched through the driver's
   `DRV_QUERYFUNCTIONINSTANCEID`. Names are the driver product names, which Windows cuts at 31 characters.
 
-Source: `src/input/native_microphone.hpp`, `src/ui/menu_framework_ui.hpp` (`draw_microphone`).
+Source: `src/fallout/native_microphone.hpp`, `src/ui/menu_framework_ui.hpp` (`draw_microphone`).
 
 ## Barge-in ducking
 
@@ -94,7 +94,7 @@ Same index-0 handle, IsValid and Stop functions; no new address. The hold is fra
 existing stop: a vanilla line can start and is stopped on the next frame. Nothing is stored on the
 actor, so nothing needs restoring. Load and new game clear the list; a cancelled line (Halt, an
 interruption) adds no hold. At most 8 actors are held.
-Source: `src/features/speech/VoiceMuteHold.*`, `src/adapters/flat_speech_exclusion.hpp`.
+Source: `src/features/speech/VoiceMuteHold.*`, `src/fallout/flat/flat_speech_exclusion.hpp`.
 
 ## Skipped: gesture idles while speaking
 

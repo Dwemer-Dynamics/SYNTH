@@ -43,7 +43,7 @@ def verify_bundle(pex: bytes, manifest: bytes, source: bytes, flags: bytes) -> N
                 or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
             raise ValueError('invalid binary import identity/hash')
     text = source.decode('utf-8')
-    verify(text, (ROOT / 'src/adapters/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
+    verify(text, (ROOT / 'src/fallout/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
     if inspect_pex(pex, text) != pex:
         raise ValueError('Papyrus artifact contains noncanonical header metadata')
 
@@ -148,7 +148,7 @@ def main() -> None:
     parser.add_argument('--normalize-output', type=Path)
     args = parser.parse_args()
     source = (ROOT / 'papyrus/Source/SYNTHNative.psc').read_text(encoding='utf-8')
-    verify(source, (ROOT / 'src/adapters/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
+    verify(source, (ROOT / 'src/fallout/commonlib_papyrus_api.hpp').read_text(encoding='utf-8'))
     canonical = inspect_pex(args.pex.read_bytes(), source)
     if args.normalize_output:
         if args.normalize_output.resolve() == args.pex.resolve():
