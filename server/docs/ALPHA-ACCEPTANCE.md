@@ -22,6 +22,20 @@ See `managers/ContextManager/README.md` ("NpcPerception").
   right side and at rough distances; a stored scan is reused only in the same session and for 60 seconds.
 - [ ] VR: no `actor.perception` call and no section.
 
+## Background Life roster and tracking
+
+See `managers/BglManager/README.md`.
+
+- [ ] Automated: the migration bootstraps on a disposable database and `SchemaMigrationOwnerTest` passes with
+  `Version20261214100000`; `schema-check.php` finds no drift.
+- [ ] Off by default: with `BGL_ENABLED` off, `bgl-track` is idle and no game call is made.
+- [ ] Automatic enrolment: a companion joins on the next run; an NPC joins after `BGL_AUTO_ENROLL_MIN_LINES` replies; a
+  removed NPC stays removed; the roster stops at `BGL_ROSTER_MAX`.
+- [ ] Flat in game: `actors.positions` stores a sample for a loaded and an unloaded roster NPC every `BGL_TRACK_MINUTES`;
+  an NPC that is gone is held back; a paused game is not asked.
+- [ ] Page: enrol and remove by hand; an unloaded NPC with a running P17 routine shows its routine place.
+- [ ] VR: `actors.positions` is not listed and `bgl-track` makes no call.
+
 ## Schema migration owner
 
 See [SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md).

@@ -230,6 +230,12 @@ if ($route === 'edit/quests' || str_starts_with($route, 'edit/quests/')) {
     return;
 }
 
+// The Background Life page (managers/BglManager): the roster of a playthrough and the player's own enrolment; own gates.
+if ($route === 'edit/bgl' || str_starts_with($route, 'edit/bgl/')) {
+    require __DIR__ . '/v1/editing/bgl-roster.php';
+    return;
+}
+
 // The Database page (managers/DatabaseBackups): backups, restore, maintenance and reset answer their own methods and gates.
 if ($route === 'edit/database' || str_starts_with($route, 'edit/database/')) {
     require __DIR__ . '/v1/editing/database.php';

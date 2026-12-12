@@ -64,12 +64,23 @@ public:
         assert_game_thread();
         return perception_ ? perception_(form_id) : std::nullopt;
     }
+    // The flat Background Life position reader (fallout/flat/FlatActorPositions). Without it no read is answered.
+    using PositionsPump = std::function<std::optional<BglPositions::Read>(std::span<const BglPositions::Target>)>;
+    void set_positions_pump(PositionsPump read) {
+        assert_game_thread();
+        positions_ = std::move(read);
+    }
+    [[nodiscard]] std::optional<BglPositions::Read> read_actor_positions(std::span<const BglPositions::Target> targets) override {
+        assert_game_thread();
+        return positions_ ? positions_(targets) : std::nullopt;
+    }
 private:
     RadioCapturePump radio_capture_;
     RadioActionPump radio_action_;
     CatalogListPump catalog_list_;
     CatalogReadPump catalog_read_;
     PerceptionPump perception_;
+    PositionsPump positions_;
     std::atomic_bool catalog_available_{};
 
 };

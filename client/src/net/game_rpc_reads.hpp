@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/snapshot.hpp"
+#include "features/bgl/BglPositions.h"
 #include "features/vision/NpcPerception.h"
 #include "protocol/json.hpp"
 #include "protocol/v1_codec.hpp"
@@ -79,66 +80,108 @@ struct GameReadOutcome final {
 // GameRead::perception.
 using GameReader = std::function<GameReadOutcome(GameRead read, std::uint32_t actor_form_id, std::chrono::milliseconds deadline)>;
 
-// The reader the plugin uses: the capture runs as a dispatcher command on the game thread; this thread waits for it until a
-// little before the request's deadline. A read not run in time (the game thread is busy or paused) is busy; a stale
-// generation, a stopped dispatcher, a stopping session or a capture that threw is failed. A late capture is dropped.
+namespace game_rpc_detail {
+
+// Runs `capture` as a dispatcher command on the game thread and waits for it until a little before `deadline`. A command
+// not run in time (the game thread is busy or paused) is busy; a stale generation, a stopped dispatcher, a stopping session
+// or a capture that threw is failed (a throwing capture yields `Value{}`). A late capture is dropped.
+template <class Value, class Capture>
+[[nodiscard]] std::pair<GameReadStatus, Value> run_on_game_thread(runtime::GameThreadDispatcher& dispatcher,
+                                                                 core::RuntimeGeneration generation,
+                                                                 const std::function<bool()>& stopping,
+                                                                 std::chrono::milliseconds deadline, Capture capture) {
+    const auto started = std::chrono::steady_clock::now();
+    // Answer a little before the server's own deadline so the response is not dropped as late.
+    const auto margin = std::min(std::chrono::milliseconds{50}, deadline / 10);
+    const auto until = started + deadline - margin;
+    if (stopping && stopping()) return {GameReadStatus::failed, Value{}};
+    auto promise = std::make_shared<std::promise<Value>>();
+    auto future = promise->get_future();
+    runtime::DispatchResult dispatch{};
+    try {
+        dispatch = dispatcher.try_enqueue(generation, [promise, capture = std::move(capture)](runtime::IFalloutRuntime& fallout) {
+            Value captured{};
+            try {
+                captured = capture(fallout);
+            } catch (...) {
+                captured = Value{};
+            }
+            promise->set_value(std::move(captured));
+        });
+    } catch (...) {
+        return {GameReadStatus::failed, Value{}};
+    }
+    if (dispatch == runtime::DispatchResult::saturated) return {GameReadStatus::busy, Value{}};
+    if (dispatch != runtime::DispatchResult::accepted) return {GameReadStatus::failed, Value{}};
+    while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
+        if (stopping && stopping()) return {GameReadStatus::failed, Value{}};
+        if (std::chrono::steady_clock::now() >= until) return {GameReadStatus::busy, Value{}};
+    }
+    return {GameReadStatus::ok, future.get()};
+}
+
+}  // namespace game_rpc_detail
+
+// The reader the plugin uses: the capture runs as a dispatcher command on the game thread, and this thread waits for it
+// until a little before the request's deadline (game_rpc_detail::run_on_game_thread).
 [[nodiscard]] inline GameReader dispatched_game_reader(runtime::GameThreadDispatcher& dispatcher,
                                                        std::function<core::RuntimeGeneration()> generation,
                                                        std::function<bool()> stopping,
                                                        core::RuntimeVariant variant) {
     return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping), variant](
                GameRead read, std::uint32_t actor_form_id, std::chrono::milliseconds deadline) -> GameReadOutcome {
-        using Snapshot = std::shared_ptr<const core::RuntimeSnapshot>;
         struct Captured final {
-            Snapshot snapshot;
+            std::shared_ptr<const core::RuntimeSnapshot> snapshot;
             std::optional<NpcPerception::Scan> perception;
         };
-        const auto started = std::chrono::steady_clock::now();
-        // Answer a little before the server's own deadline so the response is not dropped as late.
-        const auto margin = std::min(std::chrono::milliseconds{50}, deadline / 10);
-        const auto until = started + deadline - margin;
-        if (stopping && stopping()) return {GameReadStatus::failed, nullptr};
-        auto promise = std::make_shared<std::promise<Captured>>();
-        auto future = promise->get_future();
-        runtime::DispatchResult dispatch{};
-        try {
-            dispatch = dispatcher.try_enqueue(generation(), [promise, read, actor_form_id, variant](runtime::IFalloutRuntime& fallout) {
-                Captured captured;
-                try {
-                    const auto now = core::SnapshotClock::now();
-                    if (read == GameRead::perception) {
-                        captured.perception = fallout.scan_perception(actor_form_id);
-                    } else if (read == GameRead::player_inventory) {
-                        // Flat has an isolated inventory capture; VR reads the player (32-item cap) with its ordinary capture.
-                        captured.snapshot = fallout.capture_snapshot(now, variant == core::RuntimeVariant::flat
-                                                                              ? runtime::RuntimeCapturePurpose::player_inventory
-                                                                              : runtime::RuntimeCapturePurpose::dialogue);
-                    } else {
-                        captured.snapshot = fallout.capture_snapshot(now, runtime::RuntimeCapturePurpose::dialogue);
-                        if (read == GameRead::actor && captured.snapshot)
-                            captured.snapshot = fallout.enrich_actor_snapshot(captured.snapshot, actor_form_id);
-                    }
-                } catch (...) {
-                    captured = {};
+        auto [status, captured] = game_rpc_detail::run_on_game_thread<Captured>(
+            dispatcher, generation(), stopping, deadline, [read, actor_form_id, variant](runtime::IFalloutRuntime& fallout) {
+                Captured result;
+                const auto now = core::SnapshotClock::now();
+                if (read == GameRead::perception) {
+                    result.perception = fallout.scan_perception(actor_form_id);
+                } else if (read == GameRead::player_inventory) {
+                    // Flat has an isolated inventory capture; VR reads the player (32-item cap) with its ordinary capture.
+                    result.snapshot = fallout.capture_snapshot(now, variant == core::RuntimeVariant::flat
+                                                                        ? runtime::RuntimeCapturePurpose::player_inventory
+                                                                        : runtime::RuntimeCapturePurpose::dialogue);
+                } else {
+                    result.snapshot = fallout.capture_snapshot(now, runtime::RuntimeCapturePurpose::dialogue);
+                    if (read == GameRead::actor && result.snapshot)
+                        result.snapshot = fallout.enrich_actor_snapshot(result.snapshot, actor_form_id);
                 }
-                promise->set_value(std::move(captured));
+                return result;
             });
-        } catch (...) {
-            return {GameReadStatus::failed, nullptr};
-        }
-        if (dispatch == runtime::DispatchResult::saturated) return {GameReadStatus::busy, nullptr};
-        if (dispatch != runtime::DispatchResult::accepted) return {GameReadStatus::failed, nullptr};
-        while (future.wait_for(std::chrono::milliseconds{10}) != std::future_status::ready) {
-            if (stopping && stopping()) return {GameReadStatus::failed, nullptr};
-            if (std::chrono::steady_clock::now() >= until) return {GameReadStatus::busy, nullptr};
-        }
-        auto captured = future.get();
+        if (status != GameReadStatus::ok) return {status, nullptr};
         if (read == GameRead::perception) {
             if (!captured.perception) return {GameReadStatus::failed, nullptr};
             return {GameReadStatus::ok, nullptr, std::move(captured.perception)};
         }
         if (!captured.snapshot) return {GameReadStatus::failed, nullptr};
         return {GameReadStatus::ok, std::move(captured.snapshot)};
+    };
+}
+
+// One actors.positions read on the game thread, or busy/failed with no read.
+struct PositionsOutcome final {
+    GameReadStatus status{GameReadStatus::failed};
+    std::optional<BglPositions::Read> read;
+};
+using PositionsReader = std::function<PositionsOutcome(std::vector<BglPositions::Target> targets, std::chrono::milliseconds deadline)>;
+
+// The positions reader the flat plugin uses; it waits like dispatched_game_reader.
+[[nodiscard]] inline PositionsReader dispatched_positions_reader(runtime::GameThreadDispatcher& dispatcher,
+                                                                 std::function<core::RuntimeGeneration()> generation,
+                                                                 std::function<bool()> stopping) {
+    return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
+               std::vector<BglPositions::Target> targets, std::chrono::milliseconds deadline) -> PositionsOutcome {
+        auto [status, read] = game_rpc_detail::run_on_game_thread<std::optional<BglPositions::Read>>(
+            dispatcher, generation(), stopping, deadline, [targets = std::move(targets)](runtime::IFalloutRuntime& fallout) {
+                return fallout.read_actor_positions(targets);
+            });
+        if (status != GameReadStatus::ok) return {status, std::nullopt};
+        if (!read) return {GameReadStatus::failed, std::nullopt};
+        return {GameReadStatus::ok, std::move(read)};
     };
 }
 
@@ -401,6 +444,46 @@ template <class Make>
     });
 }
 
+// The actors.positions result: one sample per NPC found, the request indexes of those not found, and the echoed ids.
+[[nodiscard]] inline json::Value actor_positions_result(const BglPositions::Read& read, const std::optional<std::string>& request_id) {
+    using namespace game_rpc_detail;
+    const auto add_form = [](json::Value::Object& row, std::string_view prefix, const BglPositions::Form& form) {
+        if (form.formId == 0 || !valid_plugin(form.plugin)) return;
+        row.emplace_back(std::string{prefix} + "_form_id", hex_form(form.formId));
+        row.emplace_back(std::string{prefix} + "_plugin", form.plugin);
+        if (!form.name.empty()) row.emplace_back(std::string{prefix} + "_name", form.name);
+    };
+    json::Value::Array rows;
+    for (const auto& sample : read.samples) {
+        if (rows.size() == BglPositions::MAX_ACTORS) break;
+        json::Value::Object row{{"form_id", hex_form(sample.formId)},
+                                {"origin_plugin", sample.originPlugin},
+                                {"loaded", sample.loaded},
+                                {"interior", sample.interior},
+                                {"dead", sample.dead},
+                                {"x", sample.x},
+                                {"y", sample.y},
+                                {"z", sample.z}};
+        add_form(row, "cell", sample.cell);
+        add_form(row, "worldspace", sample.worldspace);
+        add_form(row, "location", sample.location);
+        rows.emplace_back(std::move(row));
+    }
+    json::Value::Array missing;
+    for (const auto index : read.missing) {
+        if (missing.size() == BglPositions::MAX_ACTORS) break;
+        missing.emplace_back(static_cast<std::uint64_t>(index));
+    }
+    return fit(std::move(rows), false, [&](json::Value::Array positions, bool cut) {
+        json::Value::Object object{{"playthrough_id", read.playthroughId}};
+        if (request_id) object.emplace_back("request_id", *request_id);
+        object.emplace_back("positions", std::move(positions));
+        object.emplace_back("missing", missing);
+        object.emplace_back("truncated", cut);
+        return json::Value{std::move(object)};
+    });
+}
+
 // What the game-reading methods need from the session.
 struct GameRpcReads final {
     std::string session_id;
@@ -408,6 +491,7 @@ struct GameRpcReads final {
     const GameStateProbe* state{};           // Null: game.state is not registered.
     std::function<bool()> quest_tracking;    // Whether quest tracking is negotiated, for the `tracked` member.
     bool perception{};                       // Whether actor.perception is offered (flat only; VR has no scan).
+    PositionsReader positions;               // Empty: actors.positions is not offered (flat only; VR has no reader).
 };
 
 namespace game_rpc_detail {
@@ -508,6 +592,32 @@ namespace game_rpc_detail {
             auto result = actor_perception_result(*read.perception, plugin->as_string(), playthrough->as_string(), request_id(params));
             if (!result) return RpcResult::failure("failed");
             return RpcResult::success(std::move(*result));
+        });
+    }
+    if (reads.positions) {
+        table.add("actors.positions", [read_positions = reads.positions](const json::Value& params, std::chrono::milliseconds deadline) {
+            if (!only_keys(params, {"actors", "playthrough_id", "request_id"})) return RpcResult::failure("invalid_params");
+            const auto* actors = params.find("actors");
+            const auto* playthrough = params.find("playthrough_id");
+            const auto* request = params.find("request_id");
+            if (!actors || !actors->is_array() || actors->as_array().empty() || actors->as_array().size() > BglPositions::MAX_ACTORS ||
+                !playthrough || !valid_scoped_id(*playthrough) || (request && !valid_scoped_id(*request)))
+                return RpcResult::failure("invalid_params");
+            std::vector<BglPositions::Target> targets;
+            for (const auto& actor : actors->as_array()) {
+                if (!actor.is_object() || actor.as_object().size() != 2) return RpcResult::failure("invalid_params");
+                const auto* form = actor.find("form_id");
+                const auto* plugin = actor.find("origin_plugin");
+                if (!form || !form->is_string() || !plugin || !plugin->is_string() || !valid_plugin(plugin->as_string()))
+                    return RpcResult::failure("invalid_params");
+                const auto form_id = parse_hex_form(form->as_string());
+                if (!form_id) return RpcResult::failure("invalid_params");
+                targets.push_back({*form_id, plugin->as_string()});
+            }
+            const auto read = read_positions(std::move(targets), deadline);
+            if (read.status != GameReadStatus::ok) return read_failure(read.status);
+            if (read.read->playthroughId != playthrough->as_string()) return RpcResult::failure("failed");
+            return RpcResult::success(actor_positions_result(*read.read, request_id(params)));
         });
     }
     add_session_rpc_methods(table, std::move(facts));

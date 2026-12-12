@@ -1,0 +1,138 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Serves the Background Life page (managers/BglManager): the roster of one playthrough and the player's own enrolment.
+ * The playthrough id is percent-encoded in the path; "current" asks for the loaded (else newest) playthrough with actors.
+ *
+ * - GET  edit/bgl/{pt}          the playthroughs, the loaded one, the chosen one's roster (BglRoster::overview, removed
+ *        NPCs included), the NPCs that may be enrolled by hand and the settings that shape the roster.
+ * - POST edit/bgl/{pt}/enroll   body {"identity_id": N}: puts that NPC of the playthrough on the roster (also one the
+ *        player removed). 409 roster_full when the roster holds BGL_ROSTER_MAX NPCs.
+ * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........"}: takes the NPC off the roster; automatic enrolment never
+ *        adds it back.
+ *
+ * Gates (the P09a edit API conventions): every request passes the dashboard's management guard (allowed host,
+ * same-origin); POST also needs LocalAccess::allows(), the header "X-Synth-Request: edit-api" and an application/json
+ * object body of at most 1 KiB, checked before the body is read. Answers are never cached and carry fixed texts; a failure
+ * logs only its exception class.
+ */
+
+require_once dirname(__DIR__, 3) . '/lib/autoload.php';
+require_once dirname(__DIR__, 3) . '/lib/management_request_guard.php';
+require_once dirname(__DIR__, 3) . '/lib/RequestBody.php';
+require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
+
+use Synth\Core\Entities\System\AiQuest;
+use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Managers\BglManager\BglRoster;
+
+if (!isset($route, $method)) {
+    // Run on its own (not through api/index.php): there is nothing here.
+    http_response_code(404);
+    return;
+}
+
+(static function () use ($route, $method): void {
+    if (!headers_sent()) {
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+    }
+    if (PHP_SAPI !== 'cli' && synthManagementRequestRefusal($_SERVER, 'browser') !== null) {
+        synthApiRefuse(403, 'Request not allowed', 'forbidden');
+        return;
+    }
+    $parts = array_map('rawurldecode', explode('/', (string) $route));
+    $count = count($parts);
+    $pt = $parts[2] ?? '';
+    $read = $count === 3;
+    $operation = $count === 4 && in_array($parts[3], ['enroll', 'remove'], true) ? $parts[3] : null;
+    if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
+        synthApiRefuse(404, 'Route not found', 'not_found');
+        return;
+    }
+    $allowed = $read ? ['GET', 'HEAD'] : ['POST'];
+    if (!in_array($method, $allowed, true)) {
+        header('Allow: ' . implode(', ', $allowed));
+        synthApiRefuse(405, 'Method not allowed', 'method_not_allowed');
+        return;
+    }
+    if ($_GET !== []) {
+        synthApiRefuse(400, 'This route accepts no query parameters.', 'unknown_parameter');
+        return;
+    }
+    $body = [];
+    if (!$read) {
+        if (PHP_SAPI !== 'cli' && (!\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+            || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null
+            || ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api')) {
+            synthApiRefuse(403, 'Request not allowed', 'forbidden');
+            return;
+        }
+        $limit = 1024;
+        $status = \Synth\Lib\RequestBody::refusalStatus($_SERVER, $limit);
+        if ($status !== null) {
+            synthApiRefuse($status, $status === 411 ? 'Content-Length is required' : 'The request body is too large',
+                $status === 411 ? 'length_required' : 'too_large');
+            return;
+        }
+        if (strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0])) !== 'application/json') {
+            synthApiRefuse(415, 'The request body must be application/json', 'bad_body');
+            return;
+        }
+        \Synth\Lib\RequestBody::limit($limit);
+        $raw = \Synth\Lib\RequestBody::read();
+        try {
+            $body = is_string($raw) && $raw !== '' ? json_decode($raw, true, 4, JSON_THROW_ON_ERROR) : null;
+        } catch (\JsonException) {
+            $body = null;
+        }
+        $valid = is_array($body) && count($body) === 1 && ($operation === 'enroll'
+            ? is_int($body['identity_id'] ?? null) && $body['identity_id'] >= 1 && $body['identity_id'] <= PHP_INT_MAX
+            : is_string($body['form_id'] ?? null) && preg_match('/\A0x[0-9A-F]{8}\z/', $body['form_id']) === 1);
+        if (!$valid) {
+            synthApiRefuse(400, $operation === 'enroll' ? 'The body must be {"identity_id": N}.' : 'The body must be {"form_id": "0x........"}.',
+                'bad_body');
+            return;
+        }
+    }
+
+    try {
+        synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
+        \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+        $playthroughs = AiQuest::playthroughs();
+        $known = array_column($playthroughs, 'playthrough_id');
+        if ($read) {
+            $loaded = AiQuest::loadedPlaythroughId();
+            $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
+            $settings = ['enabled' => BglRoster::enabled(), 'auto_enroll' => BglRoster::autoEnrollEnabled(),
+                'min_lines' => BglRoster::minLines(), 'track_minutes' => intdiv(BglRoster::trackSeconds(), 60)];
+            synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
+                'playthrough_id' => $chosen, 'settings' => $settings] + ($chosen === null ? [] : [
+                    'roster' => BglRoster::overview($chosen, true),
+                    'pickable' => BglEnrollment::pickable(null, $chosen, 500),
+                ]));
+            return;
+        }
+        if (!in_array($pt, $known, true)) {
+            synthApiRefuse(404, 'The playthrough was not found.', 'unknown_playthrough');
+            return;
+        }
+        if ($operation === 'enroll') {
+            $outcome = BglRoster::enrollByHand($pt, $body['identity_id']);
+            if ($outcome !== 'enrolled') {
+                synthApiRefuse($outcome === 'full' ? 409 : 404, $outcome === 'full'
+                    ? 'The roster is full. Remove an NPC or raise Background Life: Roster Size.' : 'That NPC is not in this playthrough.',
+                    $outcome === 'full' ? 'roster_full' : 'unknown_npc');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'outcome' => $outcome]);
+            return;
+        }
+        synthApiSend(200, ['ok' => true, 'removed' => BglRoster::remove($pt, $body['form_id'])]);
+    } catch (\Throwable $error) {
+        \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'edit', 'background life roster request failed: ' . get_class($error));
+        synthApiRefuse(500, 'The Background Life request could not complete. A change may or may not have been stored.', 'edit_failed');
+    }
+})();

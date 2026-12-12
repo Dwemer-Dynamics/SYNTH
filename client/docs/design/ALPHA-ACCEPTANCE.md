@@ -113,6 +113,15 @@ See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 See [NPC-TASKS.md](NPC-TASKS.md). No gameplay or deployment proof.
 
+## Background Life positions
+
+- [ ] Automated: both DLLs built; protocol fixtures and the wire goldens for `actors.positions` match.
+- [ ] Flat in game: `actors.positions` answers for a loaded and an unloaded roster NPC within its deadline; a deleted or
+  foreign actor is listed in `missing`; another playthrough id is `failed`.
+- [ ] VR: builds; `actors.positions` is not listed in `session.info`.
+
+See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
+
 ## World events
 
 - [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue, VR never advertises.

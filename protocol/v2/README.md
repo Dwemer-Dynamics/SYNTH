@@ -203,12 +203,13 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
-  `actor.perception`. A client
+  `actor.perception`, `actors.positions`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
   takes `form_id` (`0x` and eight uppercase hex digits), `origin_plugin` and `playthrough_id`, and optional `request_id`;
-  `actor.perception` takes the same keys as `actor.inventory`; the others take none.
+  `actor.perception` takes the same keys as `actor.inventory`; `actors.positions` takes `actors` (1 to 20 objects of `form_id`
+  and `origin_plugin`), `playthrough_id` and optional `request_id`; the others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
@@ -239,6 +240,14 @@ Results (`$defs/result`, each a closed object):
   only when the NPC's own detection reports a line of sight to it; an object is kept when it is inside the cone and range,
   without a sight ray. At most 24 tags, nearest first; the scan inspects at most 64 actors and 512 references of the NPC's
   cell. An actor that is not loaded, or whose identity or playthrough differs, is `failed`.
+- `actors.positions` (flat only; VR never lists it; Background Life, 2026-12-11): where the asked-for NPCs are, loaded or
+  not. `playthrough_id`, `request_id` when the request carried one, `positions`, `missing` (the indexes of the asked-for
+  actors this game does not have: gone, not an actor, or defined by another plugin) and `truncated`. A position is
+  `form_id`, `origin_plugin`, `loaded` (its 3D is in the world, near the player), `interior`, `dead`, `x`, `y`, `z` (game
+  units, within one million) and, when the game names them, the `cell_*`, `worldspace_*` (exteriors only) and `location_*`
+  form id, plugin and name (1 to 80 characters). An unloaded persistent NPC keeps the cell and coordinates the game last
+  gave it. A runtime-created cell, worldspace or location is left out. A `playthrough_id` that is not the running
+  playthrough is `failed`.
 
 Every result fits one 16384-byte frame: the client drops list entries from the end until it fits and then sets `truncated`.
 The VR client keeps its native 32-item inventory limit. Reads of game state run on the game thread and wait at most the

@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"response","id":9,"ok":true,"result":{"playthrough_id":"playthrough-7f3a","positions":[{"form_id":"0x0001D16A","origin_plugin":"Fallout4.esm","loaded":true,"interior":true,"dead":false,"x":312.5,"y":-1180.25,"z":64,"worldspace_form_id":"0x0000003C","worldspace_plugin":"Fallout4.esm"}],"missing":[],"truncated":false}}
