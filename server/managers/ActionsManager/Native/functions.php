@@ -15,7 +15,7 @@ if (!function_exists('synthTraceFunctionsIncludePhase')) {
 
 \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'functions', "TRACE:\t".__LINE__. "\t".__FILE__.":\t".(microtime(true) - $startTime));
 
-// The 40 built-in action codes, in prompt order: a read of the action registry (managers/ActionsManager).
+// The 45 built-in action codes, in prompt order: a read of the action registry (managers/ActionsManager).
 function synthCanonicalActionCodes()
 {
     return \Synth\Managers\ActionsManager\ActionRegistry::codes();
@@ -448,6 +448,11 @@ function synthActionCodeIsNegotiated(string $codeName): bool
         return ($event['protocol_version'] ?? 1) === 2 && is_array($capabilities)
             && (in_array('context.reading_events', $capabilities, true) || in_array('note.share.v1', $capabilities, true));
     }
+    // The NPC's own tasks, places and routine are server actions (NpcTaskManager); Go_To_Place also needs a remembered place.
+    if (in_array($codeName, \Synth\Managers\NpcTaskManager\NpcTaskActions::CODES, true)) {
+        return \Synth\Managers\NpcTaskManager\NpcTaskActions::offered($codeName);
+    }
+    if ($codeName === 'GoToPlace' && !\Synth\Managers\NpcTaskManager\NpcTaskActions::offered($codeName)) return false;
     if ($codeName==='ReleaseWait' || ($codeName==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
         require_once __DIR__.'/synth_wait_actions.php';
         if (!synth_wait_action_supported($event,$codeName)) return false;

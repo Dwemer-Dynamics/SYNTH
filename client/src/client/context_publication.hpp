@@ -14,6 +14,7 @@
 #include "trade/confirmed_trade.hpp"
 #include "client/order_action.hpp"
 #include "client/npc_action.hpp"
+#include "client/npc_schedule.hpp"
 #include "client/wait_action.hpp"
 #include "core/config.hpp"
 #include "context/context.hpp"
@@ -215,6 +216,8 @@ public:
             // After a load the flat client asks Keep or Delete about history recorded after that save, in the game's message box.
             // VR does not list it until the box's VR address is verified in a headset.
             result.push_back("session.save_rollback");
+            // Daily routines: the flat game applies the server's list on its own clock (client/npc_schedule.hpp).
+            result.push_back("npc.schedules");
             result.push_back("dialogue.quest_reactions");
             // Only the exact owned flat BookMenu capture can report a note the player opened.
             if (readable_notes) result.push_back("note.read.v1");
@@ -715,6 +718,11 @@ public:
                 previous, snapshot.frame(), std::memory_order_release, std::memory_order_acquire)) {}
         }
         if (published_audience && outcome.status == RequestStatus::complete) *published_audience = std::move(audience);
+        // A flat acknowledgement carries the playthrough's daily routines (npc.schedules); the newest list replaces the last.
+        if (outcome.status == RequestStatus::complete && !cancellation.is_cancelled() && snapshot.generation() == session_.generation())
+            for (const auto& line : outcome.lines)
+                if (const auto* status = std::get_if<protocol_native::Status>(&line.payload); status && status->npc_schedules)
+                    schedules_.replace(*status->npc_schedules, snapshot.generation());
         const auto now=core::SnapshotClock::now();
         if(client_.social_tasks_ready()&&outcome.status==RequestStatus::complete&&!cancellation.is_cancelled()&&
             !terminal_.load(std::memory_order_acquire)&&snapshot.generation()==session_.generation()&&
@@ -732,6 +740,9 @@ public:
     [[nodiscard]] std::optional<protocol_native::Identity> reading_target(const core::RuntimeSnapshot& scene) const {
         return select_target_(scene);
     }
+
+    // The daily routines the last accepted context carried; the session pumps them on the game thread.
+    [[nodiscard]] NpcScheduleBook& schedules() noexcept { return schedules_; }
 
 private:
     // Retries keep the original capture, so the age grows; a backwards clock is a validation failure.
@@ -870,6 +881,7 @@ private:
     std::atomic_size_t world_context_tasks_{};
     std::atomic_bool world_context_failure_reported_{};
     std::atomic_uint64_t acknowledged_inventory_frame_{};
+    NpcScheduleBook schedules_;
     std::mutex world_context_mutex_;
     std::optional<context::WorldObservation> acknowledged_world_context_;
     std::optional<context::QuestObservation> acknowledged_quest_context_;

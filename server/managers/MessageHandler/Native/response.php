@@ -331,7 +331,11 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     // These NPC actions take no target and no argument; the model's blank target placeholder is ignored. Pickup names
     // only its exact world item.
     $bare = in_array($capability, ['action.come_closer', 'action.surrender', 'action.return_home', 'action.sleep', 'action.make_follower'], true);
-    if ($bare || $capability === 'action.pickup_item') $targetName = '';
+    // Go_To_Place names one of the NPC's remembered places; the game gets that place's location, never a free name.
+    $place = $capability === 'action.go_to_place'
+        ? \Synth\Managers\NpcTaskManager\NpcTaskActions::wireArguments($db, $actor, $targetName) : null;
+    if ($capability === 'action.go_to_place' && $place === null) return null;
+    if ($bare || $place !== null || $capability === 'action.pickup_item') $targetName = '';
     $target = $targetName === '' || $nativeTarget
         ? null : synth_protocol_resolve_speaker_identity($db, $targetName);
     // CheckInventory's legacy target slot is an item filter, not an actor to resolve.
@@ -374,6 +378,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         $arguments['target_name'] = substr($targetName, 0, 255);
     }
     if ($bare) $arguments = [];
+    if ($place !== null) $arguments = $place;
     if ($capability === 'action.pickup_item') {
         if (!isset($arguments['item'])) return null;
         $arguments = ['item' => $arguments['item']];
@@ -709,6 +714,11 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
         if (synth_control_everyone_supported($event) && in_array($audience['intent'] ?? null, ['normal','everyone'], true)
             && is_int($audience['reset_epoch'] ?? null) && $audience['reset_epoch'] >= 0)
             $statusPayload['control_audience'] = ['intent'=>$audience['intent'], 'reset_epoch'=>$audience['reset_epoch']];
+    }
+    // A flat game that applies daily routines gets the playthrough's whole list with every accepted context (NpcTaskManager).
+    if ($status === 'context_accepted') {
+        $routines = \Synth\Managers\NpcTaskManager\NpcSchedules::forStatus(\Synth\Bootstrap::db() ?? null, $event);
+        if ($routines !== null) $statusPayload['npc_schedules'] = $routines;
     }
     $body .= synth_protocol_encode_response_line('status', $statusPayload, 'status', $wire);
     if ($status==='social_task_accepted' && in_array($event['type'] ?? '',['input_text','input_audio'],true)
@@ -1126,6 +1136,10 @@ function synth_buffer_command_response_line(string $speaker, string $command, ar
     }
     // ReadBook is read aloud by the server (ReadingManager), never sent to the game.
     if (\Synth\Managers\ReadingManager\ReadBookAction::consume($speaker, $commandName, strval($args['target'] ?? $commandArgs[0] ?? ''))) {
+        return;
+    }
+    // Create_Task, Resolve_Task, Remember_Place and Set_Schedule are the server's own (NpcTaskManager), never sent to the game.
+    if (\Synth\Managers\NpcTaskManager\NpcTaskActions::consume($speaker, $commandName, $args, strval($commandArgs[0] ?? ''))) {
         return;
     }
     if ($commandPayload !== "") {

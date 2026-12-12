@@ -803,6 +803,8 @@ void pump_runtime_impl() {
                     });
             }
         } catch (...) {}
+        if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active())
+            session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
         if (session->social_task_capture_due(now)) {
             const auto* owner=session.get();
             const auto generation=runtime->generation();

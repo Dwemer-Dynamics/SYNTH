@@ -1,6 +1,6 @@
 #pragma once
 
-// Come Closer, Surrender, Return Home, Sleep, Make Follower and Pick Up Item. The server only names the action; the
+// Come Closer, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place. The server only names the action; the
 // flat game applies it through one owned Papyrus call and reports what it observed. Nothing here touches an actor:
 // validation is engine-free, the adapter (FlatNpcAction) owns the physical action.
 
@@ -8,21 +8,42 @@
 #include "client/action_inventory.hpp"
 #include "fallout/fallout_runtime.hpp"
 #include <charconv>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace synth::client {
 
 [[nodiscard]] inline bool is_npc_action(std::string_view name) noexcept {
     return name == "come_closer" || name == "surrender" || name == "return_home" || name == "sleep" ||
-        name == "make_follower" || name == "pickup_item";
+        name == "make_follower" || name == "pickup_item" || name == "go_to_place";
 }
 
 // Flat only: VR has no audited adapter for these yet, so it never lists them and the server never sends them.
 inline void append_npc_action_capabilities(std::vector<std::string>& capabilities, core::RuntimeVariant variant) {
     if (variant != core::RuntimeVariant::flat) return;
-    for (const auto* name : {"come_closer", "surrender", "return_home", "sleep", "make_follower", "pickup_item"})
+    for (const auto* name : {"come_closer", "surrender", "return_home", "sleep", "make_follower", "pickup_item", "go_to_place"})
         capabilities.push_back(std::string{"action."} + name);
+}
+
+// Go_To_Place's arguments: exactly the place's name, its BGSLocation form id and the plugin that defines it, as the server
+// resolved them from the NPC's remembered places. The adapter checks the plugin against the loaded form.
+[[nodiscard]] inline std::optional<std::pair<std::uint32_t, std::string>> go_to_place_arguments(const json::Value& arguments) {
+    if (!arguments.is_object() || arguments.as_object().size() != 3) return std::nullopt;
+    const auto* name = arguments.find("location");
+    const auto* form = arguments.find("location_form_id");
+    const auto* plugin = arguments.find("location_origin_plugin");
+    if (!name || !name->is_string() || name->as_string().empty() || name->as_string().size() > 255 ||
+        !form || !form->is_string() || !plugin || !plugin->is_string()) return std::nullopt;
+    const auto& text = form->as_string();
+    const auto& file = plugin->as_string();
+    std::uint32_t form_id{};
+    if (text.size() != 10 || !text.starts_with("0x")) return std::nullopt;
+    const auto parsed = std::from_chars(text.data() + 2, text.data() + 10, form_id, 16);
+    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + 10 || form_id == 0 || (form_id >> 24) == 0xFF ||
+        file.size() < 5 || file.size() > 255 || file.find_first_of("/\\") != std::string::npos) return std::nullopt;
+    return std::pair{form_id, file};
 }
 
 // The NPC must be the addressed, live, non-player actor of this playthrough. Pick Up Item names one exact observed world
@@ -41,7 +62,8 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
         deadline <= core::SnapshotClock::now() || deadline <= snapshot.captured_at() ||
         !is_npc_action(action.name) || action.capability != "action." + action.name ||
         action.action_id.empty() || action.action_id.size() > 128 || action.target ||
-        !action.arguments.is_object() || !action.arguments.as_object().empty())
+        (action.name == "go_to_place" ? !go_to_place_arguments(action.arguments)
+            : !action.arguments.is_object() || !action.arguments.as_object().empty()))
         throw std::invalid_argument{"invalid NPC action owner, deadline or arguments"};
     (void)protocol_native::identity(protocol_native::identity_value(action.actor));
     std::uint32_t form_id{};
@@ -67,8 +89,15 @@ inline void append_npc_action_capabilities(std::vector<std::string>& capabilitie
     const auto name = action.name == "come_closer" ? runtime::RuntimeActionName::come_closer
         : action.name == "surrender" ? runtime::RuntimeActionName::surrender
         : action.name == "return_home" ? runtime::RuntimeActionName::return_home
-        : action.name == "sleep" ? runtime::RuntimeActionName::sleep : runtime::RuntimeActionName::make_follower;
-    return {name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn, deadline, action.action_id};
+        : action.name == "sleep" ? runtime::RuntimeActionName::sleep
+        : action.name == "go_to_place" ? runtime::RuntimeActionName::go_to_place : runtime::RuntimeActionName::make_follower;
+    runtime::RuntimeActionRequest request{name, {form_id, performer->origin_plugin(), performer->playthrough_id()}, {}, turn,
+        deadline, action.action_id};
+    if (const auto place = action.name == "go_to_place" ? go_to_place_arguments(action.arguments) : std::nullopt) {
+        request.form = place->first;
+        request.form_plugin = place->second;
+    }
+    return request;
 }
 
 }  // namespace synth::client

@@ -1,5 +1,20 @@
 # SYNTH protocol v2
 
+## NPC daily routines and Go To Place (2026-12-11)
+
+`npc.schedules` is a flat v2 capability; the server refuses a VR or v1 event that lists it. To such a game every
+`context_accepted` status carries `npc_schedules`: the playthrough's whole routine list (`$defs/npc_schedule` in
+`schemas/status.schema.json`, at most 32), each entry `schedule_id` (`npc-schedule-<n>`), `revision` (a changed entry
+gets a new one), the NPC's `actor` identity, `activity` (`sleep` or `work`), `start_minute` and `end_minute` of the game
+day (different; the window may cross midnight) and, always for work and optionally for sleep, `location_form_id` with
+`location_origin_plugin`: the BGSLocation of a place the NPC remembers. The client replaces its list with each one and
+applies it on its own game clock; nothing is reported back. A server that predates the capability never sends the key.
+
+`go_to_place` (`action.go_to_place`, flat) is an ordinary v1 action whose `arguments` are exactly `location` (the NPC's
+name for the place), `location_form_id` and `location_origin_plugin`, filled by the server from the NPC's remembered
+place. The result is the ordinary action result. Design: `client/docs/design/NPC-TASKS.md`; server:
+`server/managers/NpcTaskManager/README.md`.
+
 ## Readable paper notes (2026-12-10)
 
 `note.read.v1` and optional `note.share.v1` are flat-only. Both need

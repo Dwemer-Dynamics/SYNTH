@@ -102,6 +102,17 @@ See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
 
 See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
+## NPC tasks, places and routines
+
+- [ ] Automated: both DLLs built; the server lints; the migration bootstraps on a disposable database.
+- [ ] Model answers: an NPC takes on a promised task, sees it in `<npc_tasks>`, closes it, and an overdue task expires.
+- [ ] Flat in game: Remember Place then Go To Place walks the NPC back; a sleep routine puts it in a bed at night at its
+  place; a work routine sends it to its place and back again when it wanders; a companion following the player ignores
+  its routine.
+- [ ] VR: builds; `action.go_to_place` and `npc.schedules` are not listed.
+
+See [NPC-TASKS.md](NPC-TASKS.md). No gameplay or deployment proof.
+
 ## World events
 
 - [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue, VR never advertises.

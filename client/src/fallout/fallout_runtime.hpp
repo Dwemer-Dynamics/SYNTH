@@ -59,6 +59,8 @@ enum class RuntimeActionName : unsigned char {
     sleep,
     make_follower,
     pickup_item,
+    // A remembered place (form = its BGSLocation, form_plugin its plugin): Go_To_Place and the daily routine; flat only.
+    go_to_place,
 };
 
 enum class RuntimeActionStatus : unsigned char {
@@ -139,7 +141,9 @@ struct RuntimeActionRequest final {
     // Wait execution is turn-owned; an accepted hold survives later input until Stop/load or its existing timeout.
     std::optional<core::CancellationToken> wait_session;
     // Player-confirmed actions only: the base item to create (spawn_item) or the destination form (teleport_actor).
+    // Go_To_Place and a routine's sleep: the place's BGSLocation, with the plugin that must define it.
     std::uint32_t form{};
+    std::string form_plugin;
 };
 
 // Copied after action execution, never an engine pointer or a replacement for the original scene snapshot.
