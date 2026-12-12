@@ -4,13 +4,16 @@
 #include "fallout/flat/flat_wait_package.hpp"
 #include <RE/B/BSFurnitureMarker.h>
 #include <RE/T/TESFurniture.h>
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <mutex>
 #include <random>
 
 namespace synth::adapters::commonlib {
-// Come Closer, Surrender, Return Home, Sleep, Make Follower and Pick Up Item: one owned SYNTHWait Papyrus call each.
+// Come Closer, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place: one owned SYNTHWait Papyrus
+// call each (Go To Place reuses Return Home's walk to a marker). The daily routine (NpcScheduleBook) sends sleep and
+// Go To Place through here too, with action ids starting "schedule:".
 // The VM sees only a random ticket and form IDs; the pump polls the script's answer and then the game's own state, and
 // reports success only for what it observed. Like FlatAttackAction, one action is in flight at a time.
 class FlatNpcAction final {
@@ -21,6 +24,8 @@ class FlatNpcAction final {
     // A furniture marker whose allowed animations include lying down marks a bed.
     static constexpr std::uint32_t kLayAnimation = 0x2;
     static constexpr float kBedRadius = 2048.0F;
+    // Within this many units of a place's marker the NPC is at the place and is not sent again.
+    static constexpr double kPlaceRadius = 1024.0;
 
     static bool current(std::monostate,std::string_view ticket) {
         std::scoped_lock lock{mutex_};
@@ -71,6 +76,20 @@ class FlatNpcAction final {
         const auto marker=location->worldLocMarker.get();
         return marker && !marker->IsDeleted() ? marker.get() : nullptr;
     }
+    // The world marker of a remembered place: the request's BGSLocation, only when the named plugin defines it.
+    static RE::TESObjectREFR* place_marker(const runtime::RuntimeActionRequest& request) {
+        auto* location=request.form!=0 ? RE::TESForm::GetFormByID<RE::BGSLocation>(request.form) : nullptr;
+        const auto* file=location ? location->GetFile(0) : nullptr;
+        const auto fold=[](unsigned char c){return c>='A'&&c<='Z'?c+('a'-'A'):c;};
+        if (!file || !std::ranges::equal(file->GetFilename(),request.form_plugin,[&](unsigned char a,unsigned char b){return fold(a)==fold(b);}))
+            return nullptr;
+        const auto marker=location->worldLocMarker.get();
+        return marker && !marker->IsDeleted() ? marker.get() : nullptr;
+    }
+    // Close enough to count as being at a place: in the same area and within the radius of its marker.
+    static bool near(const RE::TESObjectREFR& actor,const RE::TESObjectREFR& marker,double radius) {
+        return same_area(actor,marker) && distance(actor,marker)<=radius;
+    }
     // The game state that shows the action took place, read after the script answered.
     static std::optional<std::string> observed(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         auto* player=RE::PlayerCharacter::GetSingleton();
@@ -83,6 +102,8 @@ class FlatNpcAction final {
             return std::nullopt;
         case runtime::RuntimeActionName::return_home:
             return "the NPC set off for its home marker; arrival is not observed";
+        case runtime::RuntimeActionName::go_to_place:
+            return "the NPC set off for the place; arrival is not observed";
         case runtime::RuntimeActionName::sleep:
             if (sleeping(actor)) return "the NPC is lying down in a bed";
             return std::nullopt;
@@ -105,6 +126,14 @@ public:
         return ok;
     }
     static void retire() { std::scoped_lock lock{mutex_};job_.reset(); }
+    // Midnights passed and the minute of the game day (GameHour), for the daily routine; nothing until a game runs.
+    static std::optional<std::pair<std::uint32_t,std::uint16_t>> game_clock() noexcept {
+        const auto* calendar=RE::Calendar::GetSingleton();
+        if (!calendar || !calendar->gameHour) return std::nullopt;
+        const auto hour=calendar->gameHour->GetValue();
+        if (!std::isfinite(hour) || hour<0.0F || hour>=24.0F) return std::nullopt;
+        return std::pair{calendar->midnightsPassed,static_cast<std::uint16_t>(std::min(1439,static_cast<int>(hour*60.0F)))};
+    }
     static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         using Status=runtime::RuntimeActionStatus;
         using Name=runtime::RuntimeActionName;
@@ -137,6 +166,9 @@ public:
             return {Status::rejected,request.name==Name::surrender ? "the NPC is not fighting" : "the NPC is in combat or hostile"};
         if (request.name!=Name::surrender && request.name!=Name::pickup_item && FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
             return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
+        // A daily routine (NpcScheduleBook) never pulls a companion away from the player.
+        if (request.action_id.starts_with("schedule:") && teammate(actor))
+            return {Status::rejected,"the NPC travels with the player and keeps no routine"};
         const char* function{};
         std::uint32_t object{};
         switch (request.name) {
@@ -154,9 +186,23 @@ public:
             function="ReturnHomeByFormIds";object=marker->GetFormID();
             break;
         }
+        case Name::go_to_place: {
+            auto* marker=place_marker(request);
+            if (!marker) return {Status::rejected,"the place has no marker the game can walk to"};
+            if (near(actor,*marker,kPlaceRadius)) return {Status::succeeded,"the NPC is already at the place"};
+            // The same owned walk as Return Home: success is setting off.
+            function="ReturnHomeByFormIds";object=marker->GetFormID();
+            break;
+        }
         case Name::sleep: {
             if (sleeping(actor)) return {Status::succeeded,"the NPC is already asleep"};
             if (actor.DoGetSitSleepState()!=RE::SIT_SLEEP_STATE::kNormal) return {Status::unavailable,"the NPC is sitting or getting up"};
+            // A routine's sleep at a place waits until the NPC is there, so it never takes a stranger's bed on the way.
+            if (request.form!=0) {
+                auto* marker=place_marker(request);
+                if (!marker) return {Status::rejected,"the place has no marker the game can walk to"};
+                if (!near(actor,*marker,kBedRadius)) return {Status::unavailable,"the NPC is not at its sleeping place yet"};
+            }
             auto* bed=nearest_bed(actor);
             if (!bed) return {Status::rejected,"there is no bed near the NPC"};
             function="SleepByFormIds";object=bed->GetFormID();

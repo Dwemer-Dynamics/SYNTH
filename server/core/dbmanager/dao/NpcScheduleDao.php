@@ -1,0 +1,85 @@
+<?php
+
+// Reads and writes core_npc_schedule, the NPCs' daily routines (managers/NpcTaskManager).
+
+declare(strict_types=1);
+
+namespace Synth\Core\DbManager\Dao;
+
+/** At most one sleep and one work entry per NPC and playthrough; a change raises the revision. */
+final class NpcScheduleDao
+{
+    use UsesEntityManager;
+
+    private const COLUMNS = 'id, npc_form_id, npc_plugin, npc_name, activity, start_minute, end_minute, place_name,
+        location_form_id, location_plugin, revision';
+
+    /** One NPC's entries, sleep first. @return list<array<string, mixed>> */
+    public function forNpc(string $playthroughId, string $npcFormId): array
+    {
+        return $this->rows(
+            'SELECT ' . self::COLUMNS . ' FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ?
+             ORDER BY activity',
+            [$playthroughId, $npcFormId]
+        );
+    }
+
+    /** Every entry of a playthrough, oldest first, at most $limit. @return list<array<string, mixed>> */
+    public function forPlaythrough(string $playthroughId, int $limit): array
+    {
+        return $this->rows(
+            'SELECT ' . self::COLUMNS . ' FROM public.core_npc_schedule WHERE playthrough_id = ? ORDER BY id LIMIT ' . max(1, $limit),
+            [$playthroughId]
+        );
+    }
+
+    /** Sets the NPC's entry for one activity; an existing entry that changes gets the next revision. */
+    public function set(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $activity,
+        int $startMinute, int $endMinute, ?array $place): void
+    {
+        $this->connection()->executeStatement(
+            'INSERT INTO public.core_npc_schedule (playthrough_id, npc_form_id, npc_plugin, npc_name, activity, start_minute,
+                end_minute, place_name, location_form_id, location_plugin)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (playthrough_id, npc_form_id, activity) DO UPDATE SET start_minute = EXCLUDED.start_minute,
+                end_minute = EXCLUDED.end_minute, place_name = EXCLUDED.place_name, location_form_id = EXCLUDED.location_form_id,
+                location_plugin = EXCLUDED.location_plugin, npc_name = EXCLUDED.npc_name,
+                revision = core_npc_schedule.revision + 1, updated_at = now()
+             WHERE (core_npc_schedule.start_minute, core_npc_schedule.end_minute, core_npc_schedule.place_name,
+                    core_npc_schedule.location_form_id, core_npc_schedule.location_plugin)
+                IS DISTINCT FROM (EXCLUDED.start_minute, EXCLUDED.end_minute, EXCLUDED.place_name,
+                    EXCLUDED.location_form_id, EXCLUDED.location_plugin)',
+            [$playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute,
+             $place['name'] ?? null, $place['location_form_id'] ?? null, $place['location_plugin'] ?? null]
+        );
+    }
+
+    /** Removes the NPC's entry for one activity, or every entry when $activity is null; returns how many went. */
+    public function clear(string $playthroughId, string $npcFormId, ?string $activity): int
+    {
+        return $this->connection()->executeStatement(
+            'DELETE FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? AND (CAST(? AS text) IS NULL OR activity = ?)',
+            [$playthroughId, $npcFormId, $activity, $activity]
+        );
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function rows(string $sql, array $params): array
+    {
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'npc_form_id' => (string) $row['npc_form_id'],
+            'npc_plugin' => (string) $row['npc_plugin'],
+            'npc_name' => (string) $row['npc_name'],
+            'activity' => (string) $row['activity'],
+            'start_minute' => (int) $row['start_minute'],
+            'end_minute' => (int) $row['end_minute'],
+            'place' => $row['place_name'] === null ? null : [
+                'name' => (string) $row['place_name'],
+                'location_form_id' => (string) $row['location_form_id'],
+                'location_plugin' => (string) $row['location_plugin'],
+            ],
+            'revision' => (int) $row['revision'],
+        ], $this->connection()->fetchAllAssociative($sql, $params));
+    }
+}

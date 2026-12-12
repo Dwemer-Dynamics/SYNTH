@@ -1,0 +1,66 @@
+# NpcTaskManager: NPC tasks, places and daily routines
+
+What an NPC takes on in conversation and keeps doing afterwards, in one playthrough (CHIM 4 parity: chevo's
+`create_task` / `resolve_task` and its NPC schedules, Fallout 4 flavour). Client side: the SYNTH repository's
+`client/docs/design/NPC-TASKS.md`.
+
+Code:
+
+- `NpcTaskActions.php`: the server actions Create_Task, Resolve_Task, Remember_Place and Set_Schedule (offer, carry out,
+  receipt) and Go_To_Place's wire arguments.
+- `NpcRoutinePrompt.php`: `<npc_tasks>` for the responding NPC's prompt.
+- `NpcSchedules.php`: the `npc_schedules` list a flat game gets with every accepted context.
+- `core/entities/system/NpcTask.php`, `NpcPlace.php`, `NpcSchedule.php` and their DAOs in `core/dbmanager/dao`.
+- Migration `Version20261213170000`: `core_npc_task`, `core_npc_place`, `core_npc_schedule`.
+
+## Owner
+
+Every row belongs to one playthrough and one placed NPC: the runtime form id (`0x` and eight uppercase hex digits) and
+plugin of the speaking NPC as the captured scene of a v2 request names it, with its display name for the prompt. The
+player, the narrator and runtime-created (`0xFF`) actors own nothing. Names in the model's arguments never choose
+another NPC.
+
+## Actions
+
+| Action | Prompt name | Dispatch | Arguments | Effect |
+| --- | --- | --- | --- | --- |
+| CreateTask | `Create_Task` | server | `target` (3 to 200 characters), `kind` (`go`, `meet`, `fetch`, `deliver`, `wait`, `other`), `hours` (1 to 168, optional) | An open task, due that many game hours later. At most 5 open per NPC; the same text again adds nothing. |
+| ResolveTask | `Resolve_Task` | server | `target` (the number in `<npc_tasks>`, or the exact text), `outcome` (`done`, `failed`, `dropped`) | Closes that open task. |
+| RememberPlace | `Remember_Place` | server | `target` (1 to 60 characters) | Remembers the scene's game location (`world.location_ref`) under that name; the same name again moves it. At most 8 per NPC. |
+| GoToPlace | `Go_To_Place` | game (flat) | `target` (a remembered place) | The flat game walks the NPC to that location's marker. |
+| SetSchedule | `Set_Schedule` | server | `activity` (`sleep`, `work`, `clear`), `target` (a remembered place; work needs one), `from_hour`, `to_hour` (0 to 23, different) | Sets the NPC's sleep or work entry (one each), or clears both. The two may not overlap. |
+
+A server action leaves one receipt in `core_action_receipt`: `applied`, or `refused` / `command_refused` with the reason
+in the log only. They are shown in the NPC's next `<action_outcomes>` like any other receipt. Nothing is written into
+history, memories or NPC metadata.
+
+Offers: CreateTask while the NPC has fewer than 5 open tasks, ResolveTask while it has one, RememberPlace when the scene
+has a game location, GoToPlace while it remembers a place and the game lists `action.go_to_place`, SetSchedule when a
+flat game lists `npc.schedules`. Every offer needs a v2 request of a placed NPC.
+
+## Deadlines
+
+A deadline is game time (`gamets`, 10,000,000 a game day) from the request that created it. Reading `<npc_tasks>`
+first closes the NPC's open tasks whose deadline has passed as `expired`. Loading an earlier save does not reopen a
+closed task or remove a new one: tasks are the playthrough's, not the save's.
+
+## Prompt
+
+`<npc_tasks>` (legacy v2 `TurnPromptBuilder`) holds the open tasks, numbered oldest first with their kind and the game
+hours left, the tasks closed in the last game day (at most 3), the daily routine and the remembered places. It says
+that talking about a task does not finish it. Only the request's captured target, when it is the responding NPC, gets
+it; never the narrator.
+
+## Routines in the game
+
+`NpcSchedules::forStatus()` adds `npc_schedules` to every `context_accepted` status of a flat v2 game that lists
+`npc.schedules`: the playthrough's entries (at most 32), each with `schedule_id`, `revision`, the NPC's identity,
+`activity`, `start_minute`, `end_minute` and, with a place, `location_form_id` and `location_origin_plugin`. The game
+replaces its list with each one and applies it on its own clock (protocol v2 README, "NPC daily routines"). A changed
+entry gets a new revision, so the game applies it again the same day. A VR or v1 event that lists the capability is
+refused at ingress.
+
+## Not proven
+
+- Nothing here has run against a live database or in game.
+- A routine reaches the game with its next context publication, not at once.

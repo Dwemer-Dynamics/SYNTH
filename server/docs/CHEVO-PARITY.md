@@ -164,7 +164,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | BglManager | — | not started (P28–P32) |
 | DecisionManager | Two-step actions and Jev make their own bounded calls. | not started (P05) |
 | InteractManager | — | not started (P19) |
-| NpcTaskManager, ScheduleManager | Social visit tasks in `ActionsManager/Native/synth_social_tasks.php`. | not started (P17) |
+| NpcTaskManager, ScheduleManager | `NpcTaskManager`: Create_Task, Resolve_Task, Remember_Place, Go_To_Place and Set_Schedule; `core_npc_task`, `core_npc_place`, `core_npc_schedule`; `<npc_tasks>`; daily routines applied by the flat game on its own clock. Social visit tasks stay in `ActionsManager/Native/synth_social_tasks.php`. No editor API and no server tick (the game runs the routine). | partial (P17) |
 | PrivateThoughts | — | not started (P11) |
 | Diary | Diary code inside `MemoryManager/Native`; no WaitDiary. | partial (P10) |
 | QuestEngine, QuestAuthoring | `QuestManager` (access, knowledge, reactions, quest memory `QuestMilestones`, `QuestShadowDecision`, authored quests `AuthoredQuests`, `QuestDefinition`, `AuthoredQuestProgression`). | partial (P22: no Dynamic Oghma watch rules, P25. P23: authoring, activation, server-side progress and NPC-paid rewards; no draft generation, game-placed assets or Pip-Boy entry) |
@@ -196,7 +196,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | BglEnroll, BglLetters, BglLife, BglTrack workers | — | not started (P28–P30) |
 | TTS, profile and Player2 workers | `workers/{Speech,Profiles,Player2}`. | SYNTH-specific |
 | `bin/notify-server.php` | Wake-up hints and the GameRpc channel, on by default (D1, P02); `--check` is its health check. | parity |
-| `bin/npc-schedule-tick.php`, `bin/npc-task-destination.php` | — | not started (P17) |
+| `bin/npc-schedule-tick.php`, `bin/npc-task-destination.php` | — (the flat game applies routines and Go_To_Place itself) | not needed (P17) |
 | `bin/db-backup.php`, `bin/chevo-dbadmin` | Automatic backup only. | partial (P44) |
 | `bin/log-maintenance.php`, `bin/chevo-diagnostics.php` | Log trim in `ServerStatus`; the Diagnose assistant is on the Server Logs page (`managers/ServerLogs`, P34); no CLI diagnostics bundle. | partial (P34) |
 | `bin/mcp-access.php` | Root-only `status|off|read-only|read-write` over `core_mcp_access_policy`. | parity |
@@ -373,7 +373,7 @@ repository's `docs/design/FEATURE-PARITY-MATRIX.md`.
 | Quest engine | Quest access, knowledge and reactions; quest memory (`core_quest_milestone`) shown to the narrator only; journal-based shadow decide (logged, never applied, off by default); server-chosen quest comment speakers. Watch rules wait for Dynamic Oghma (P25), AI progression for AI-authored quests (P23) | partial | P22 |
 | Quest authoring | — | missing | P23 |
 | Background Life (roster, tracking, inner life, letters, drive, economy, map) | — | missing | P28–P32 |
-| NPC tasks and schedules | Social visit tasks and MoveTo only | missing | P17 |
+| NPC tasks and schedules | Tasks from conversation with deadlines and receipts, remembered places with Go_To_Place, daily sleep and work routines applied by the flat game, `<npc_tasks>`; no authored tasks, editor or arrival credit | partial | P17 |
 | Interact | — | missing | P19 |
 | NPC perception scan | `ContextManager/NpcPerception` and `<in_sight>` from the game's `actor.perception` read (flat); no view picture, object notes or noticed sightings | partial | P21 |
 | Vision looks and policy | Place and NPC looks in `core_vision_look`: a Describe capture keeps its place's look, Describe appearance keeps an NPC's, authored text and lock win; prompts show the place's and the speaker's look with the equipment seen. No background policy | partial | P26 |

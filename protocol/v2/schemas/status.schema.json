@@ -187,6 +187,107 @@
     },
     "plugin_actions": {
       "type": "boolean"
+    },
+    "npc_schedules": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/npc_schedule"
+      }
+    }
+  },
+  "$defs": {
+    "npc_schedule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schedule_id",
+        "revision",
+        "actor",
+        "activity",
+        "start_minute",
+        "end_minute"
+      ],
+      "properties": {
+        "schedule_id": {
+          "type": "string",
+          "pattern": "^npc-schedule-[1-9][0-9]{0,18}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "actor": {
+          "$ref": "../../v1/schemas/identity.schema.json"
+        },
+        "activity": {
+          "enum": [
+            "sleep",
+            "work"
+          ]
+        },
+        "start_minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1439
+        },
+        "end_minute": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1439
+        },
+        "location_form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-F]{8}$"
+        },
+        "location_origin_plugin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^/\\\\]+\\.([eE][sS][mMpPlL])$"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "location_form_id"
+            ]
+          },
+          "then": {
+            "required": [
+              "location_origin_plugin"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "location_origin_plugin"
+            ]
+          },
+          "then": {
+            "required": [
+              "location_form_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "activity": {
+                "const": "work"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "location_form_id"
+            ]
+          }
+        }
+      ]
     }
   }
 }

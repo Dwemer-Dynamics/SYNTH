@@ -160,6 +160,8 @@ final class TurnPromptBuilder
         // Whom this NPC knows and the news that reached it in this playthrough (gameplay World Knowledge, NPCs only).
         $nearbySections .= \Synth\Managers\WorldKnowledgeManager\GameplayKnowledge::forLegacyTurn(
             is_array($audienceSnapshot) ? $audienceSnapshot : [], (string) ($turn->gameRequest[3] ?? ''));
+        // The responding NPC's own open tasks, daily routine and remembered places (NpcTaskManager, NPCs only).
+        $nearbySections .= \Synth\Managers\NpcTaskManager\NpcRoutinePrompt::forCurrentRequest();
         if ($turnActorStates !== []) {
             $promptActorStates = synth_protocol_prompt_actor_states(
                 $turnActorStates,

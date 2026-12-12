@@ -317,6 +317,11 @@ public:
     // Fresh copied state enters here on the game thread; see SocialTaskExecution::pump.
     void pump_social_tasks(Snapshot snapshot, runtime::IFalloutRuntime& runtime) { social_.pump(std::move(snapshot), runtime); }
 
+    // Game thread, every frame: applies the daily routines on the game clock (NpcScheduleBook; flat only).
+    void pump_npc_schedules(runtime::IFalloutRuntime& runtime, GameClock clock) {
+        context_.schedules().pump(runtime, clock, core::SnapshotClock::now());
+    }
+
     // Check before optional native capture; queue admission repeats this gate afterward.
     [[nodiscard]] bool context_observation_ready() const {
         return !(!client_.ready() || terminal_.load(std::memory_order_acquire) ||

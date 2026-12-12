@@ -242,8 +242,13 @@ struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 // game should export again and why. A reason is present exactly when an export is needed.
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
+// One daily routine entry (npc.schedules, beside a context_accepted): sleep or work between two minutes of the game day,
+// at a remembered place's BGSLocation (required for work). The client applies it (client/npc_schedule.hpp).
+struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Identity actor; bool sleep{};
+    std::uint16_t start_minute{}, end_minute{}; std::string location_form_id, location_origin_plugin; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{}; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<std::vector<NpcScheduleWire>> npc_schedules; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -675,7 +680,7 @@ inline Line decode_line(std::string_view wire) {
         const auto& arguments=required(a,"arguments");
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
-                                  "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument"});
+                                  "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument", "location_form_id", "location_origin_plugin"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -729,7 +734,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "plugin_actions"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "plugin_actions", "npc_schedules"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -810,6 +815,36 @@ inline Line decode_line(std::string_view wire) {
             const auto& token = required(*rpc, "token").as_string();
             if (!transport::valid_rpc_token(token)) throw std::invalid_argument{"invalid rpc_game token"};
             std::get<Status>(line.payload).rpc_game_token = token;
+        }
+        if (const auto* routines = payload.find("npc_schedules")) {
+            // Only a flat context acknowledgement carries the list (status.schema.json $defs/npc_schedule).
+            if (line.runtime_variant != "flat" || std::get<Status>(line.payload).code != "context_accepted" ||
+                !routines->is_array() || routines->as_array().size() > 32)
+                throw std::invalid_argument{"invalid npc_schedules"};
+            std::vector<NpcScheduleWire> entries;
+            for (const auto& item : routines->as_array()) {
+                closed_object(item, {"schedule_id", "revision", "actor", "activity", "start_minute", "end_minute",
+                    "location_form_id", "location_origin_plugin"});
+                NpcScheduleWire entry{text(item, "schedule_id"), integer(item, "revision"), identity(required(item, "actor"))};
+                const auto activity = text(item, "activity");
+                const auto start = integer(item, "start_minute");
+                const auto end = integer(item, "end_minute");
+                const auto* form = item.find("location_form_id");
+                const auto* plugin = item.find("location_origin_plugin");
+                if (!entry.schedule_id.starts_with("npc-schedule-") || entry.schedule_id.size() > 32 || entry.revision < 1 ||
+                    (activity != "sleep" && activity != "work") || start > 1439 || end > 1439 || start == end ||
+                    (form == nullptr) != (plugin == nullptr) || (activity == "work" && form == nullptr))
+                    throw std::invalid_argument{"invalid npc_schedules entry"};
+                entry.sleep = activity == "sleep";
+                entry.start_minute = static_cast<std::uint16_t>(start);
+                entry.end_minute = static_cast<std::uint16_t>(end);
+                if (form) {
+                    entry.location_form_id = text(item, "location_form_id");
+                    entry.location_origin_plugin = text(item, "location_origin_plugin");
+                }
+                entries.push_back(std::move(entry));
+            }
+            std::get<Status>(line.payload).npc_schedules = std::move(entries);
         }
     }
     else if(type=="response_end") {

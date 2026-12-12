@@ -110,6 +110,9 @@ use Synth\Core\DbManager\Dao\QuestDao;
 use Synth\Core\DbManager\Dao\QuestMilestoneDao;
 use Synth\Core\DbManager\Dao\QuestShadowDecisionDao;
 use Synth\Core\DbManager\Dao\WorldKnowledgeGameplayDao;
+use Synth\Core\DbManager\Dao\NpcPlaceDao;
+use Synth\Core\DbManager\Dao\NpcScheduleDao;
+use Synth\Core\DbManager\Dao\NpcTaskDao;
 use Synth\Core\DbManager\Dao\RechatChainDao;
 use Synth\Core\DbManager\Dao\RechatContinuationDao;
 use Synth\Core\DbManager\Dao\RechatSelectionDao;
@@ -244,6 +247,9 @@ final class Database
         QuestShadowDecisionDao::class,
         AiQuestDao::class,
         WorldKnowledgeGameplayDao::class,
+        NpcPlaceDao::class,
+        NpcScheduleDao::class,
+        NpcTaskDao::class,
         ResponseLogDao::class,
         SpeechDao::class,
         RelationshipActorControlEventDao::class,

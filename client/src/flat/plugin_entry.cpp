@@ -806,6 +806,8 @@ void pump_runtime_impl() {
                     });
             }
         } catch (...) {}
+        if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active())
+            session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
         // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
         synth::ChatPanel::get().publishStatus(session->chat_status());
         session->pump_chat_panel(synth::adapters::commonlib::playthrough_id(), runtime->generation().value(),
