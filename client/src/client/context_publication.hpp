@@ -209,6 +209,9 @@ public:
             result.push_back("context.quest_tracking");
             // The flat F4SE adapter reports each finished save (kPostSaveGame); the server records it per playthrough.
             result.push_back("session.save_created");
+            // After a load the flat client asks Keep or Delete about history recorded after that save, in the game's message box.
+            // VR does not list it until the box's VR address is verified in a headset.
+            result.push_back("session.save_rollback");
             result.push_back("dialogue.quest_reactions");
             // Only the exact owned flat BookMenu capture can report a note the player opened.
             if (readable_notes) result.push_back("note.read.v1");
@@ -317,6 +320,10 @@ public:
 
     // A bound save requires an ACK as part of a checkpoint; without one, publication alone suffices.
     [[nodiscard]] bool save_bound() const noexcept { return checkpoint_.bound(); }
+    // session.save_rollback: the runtime generation whose first acknowledged context carried the loaded save's anchor (0: none).
+    [[nodiscard]] std::uint64_t anchor_acknowledged_generation() const noexcept {
+        return anchor_acknowledged_generation_.load(std::memory_order_acquire);
+    }
 
     // Background world publications, including the social checkpoint, track through this one counter.
     [[nodiscard]] std::size_t observation_tasks() const noexcept {
@@ -690,6 +697,8 @@ public:
         // Only an exact context_accepted saves the cutoff and covers the revision read before sending.
         outcome.save_checkpoint_acknowledged = checkpoint_.acknowledge(client_, outcome, snapshot.player().playthrough_id(),
             checkpoint_revision, snapshot.generation(), cancellation);
+        if (outcome.status == RequestStatus::complete && !cancellation.is_cancelled() && checkpoint_.binding().loaded_context)
+            anchor_acknowledged_generation_.store(snapshot.generation().value(), std::memory_order_release);
         // Acknowledgment belongs to copied values and the saved frontier, never merely to queue admission.
         if (outcome.status == RequestStatus::complete && !cancellation.is_cancelled() &&
             !terminal_.load(std::memory_order_acquire) &&
@@ -845,6 +854,7 @@ private:
     const std::atomic_bool& runtime_paused_;
     const core::CancellationToken session_;
     SaveCheckpoint checkpoint_;
+    std::atomic<std::uint64_t> anchor_acknowledged_generation_{};
     SelectTarget select_target_;
     HydrateSocial hydrate_social_;
     InvalidateResponse invalidate_response_;

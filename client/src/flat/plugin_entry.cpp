@@ -27,6 +27,7 @@
 #include "fallout/commonlib_external_requests.hpp"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
+#include "fallout/commonlib_message_box.hpp"
 #include "fallout/flat/flat_social_visit.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "client/connection_notice.hpp"
@@ -787,6 +788,19 @@ void pump_runtime_impl() {
             auto playthrough = synth::adapters::commonlib::playthrough_id();
             if (!playthrough.empty()) session->notify_save_created(std::move(playthrough));
         }
+        // session.save_rollback: after loading an older save, ask Keep or Delete about the later history once the player is
+        // out of combat and every menu (SYNTH's own windows included). The answer arrives through the game's message box.
+        try {
+            if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
+                const auto clear = !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
+                session->pump_save_rollback(std::move(playthrough), runtime->generation().value(), clear,
+                    [](const synth::RollbackPrompt::Offer& offer) {
+                        const auto shown = synth::adapters::commonlib::show_message_box("SYNTH", synth::RollbackPrompt::message(offer),
+                            {"Keep", "Delete", "Later"}, [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
+                        REX::INFO("SYNTH save rollback: {} events after the loaded save {}", offer.events, shown ? "asked" : "not asked (no message box)");
+                    });
+            }
+        } catch (...) {}
         if (session->social_task_capture_due(now)) {
             const auto* owner=session.get();
             const auto generation=runtime->generation();

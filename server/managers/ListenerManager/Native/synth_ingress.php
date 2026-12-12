@@ -1014,6 +1014,16 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         if ($version !== 2 || !synth_protocol_valid_id($payload['playthrough_id'] ?? null)) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.playthrough_id', 'issue' => 'invalid_id']]);
         }
+    } elseif ($type === 'save_rollback') {
+        $check = ($payload['decision'] ?? null) === 'check';
+        synth_protocol_expect_exact_keys($payload, $check ? ['playthrough_id', 'decision'] : ['playthrough_id', 'decision', 'through'], [], 'payload');
+        if ($version !== 2 || !synth_protocol_valid_id($payload['playthrough_id'] ?? null)) {
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.playthrough_id', 'issue' => 'invalid_id']]);
+        }
+        if (!in_array($payload['decision'], ['check', 'keep', 'delete'], true))
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.decision', 'issue' => 'invalid_enum']]);
+        if (!$check && (!is_int($payload['through']) || $payload['through'] < 1 || $payload['through'] > 9007199254740991))
+            synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.through', 'issue' => 'invalid_range']]);
     } elseif ($type === 'cancel') {
         $extended = $version === 2 && (array_key_exists('scope', $payload) || array_key_exists('reason', $payload)
             || array_key_exists('conversation_id', $payload));
@@ -1039,7 +1049,7 @@ function synth_protocol_validate_event(array $event): array
 
     $types = ['init', 'input_text', 'input_audio', 'context', 'activate', 'trigger', 'profile_refresh', 'diary_request', 'action_result', 'cancel', 'halt'];
     if ($version === 2) array_push($types,'control','social_task_request','social_task_progress','speech_receipt',
-        'narrator_command','narrator_turn','narrator_receipt','location_catalog','save_created','note_read','note_share',
+        'narrator_command','narrator_turn','narrator_receipt','location_catalog','save_created','save_rollback','note_read','note_share',
         ...\Synth\Managers\NpcRegistration\RuntimeActorWire::TYPES);
     $valid = in_array($version, [1, 2], true)
         && $event['schema'] === 'synth.event.v' . $version
@@ -1123,6 +1133,9 @@ function synth_protocol_validate_event(array $event): array
     $event['payload'] = synth_protocol_validate_payload($event['type'], $event['payload'], $event['protocol_version']);
     if ($event['type'] === 'save_created' && (!isset($seen['session.save_created']) || intval($event['context_sequence'] ?? -1) !== 0))
         synth_protocol_fail('invalid_payload', 422, [['field' => 'capabilities', 'issue' => 'save_created_capability_required']]);
+    if ($event['type'] === 'save_rollback' && (!isset($seen['session.save_rollback']) || !isset($seen['context.saved_anchor'])
+        || intval($event['context_sequence'] ?? -1) !== 0))
+        synth_protocol_fail('invalid_payload', 422, [['field' => 'capabilities', 'issue' => 'save_rollback_capability_required']]);
     \Synth\Managers\Conversation\ConversationManager::validateEvent($event, $seen);
     if ($event['type'] === 'action_result' && in_array($event['payload']['result']['schema'] ?? '',
         ['synth.action.result.v2', 'synth.action.transfer-result.v2'], true)) {

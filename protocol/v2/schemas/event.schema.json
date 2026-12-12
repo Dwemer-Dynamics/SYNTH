@@ -49,6 +49,7 @@
         "narrator_receipt",
         "location_catalog",
         "save_created",
+        "save_rollback",
         "runtime_actor_register",
         "runtime_actor_retire",
         "runtime_actor_sync",
@@ -1643,6 +1644,42 @@
           },
           "payload": {
             "$ref": "save-created.schema.json"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "save_rollback"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "session.save_rollback"
+                }
+              },
+              {
+                "contains": {
+                  "const": "context.saved_anchor"
+                }
+              }
+            ]
+          },
+          "context_sequence": {
+            "const": 0
+          },
+          "payload": {
+            "$ref": "save-rollback.schema.json"
           }
         }
       }
