@@ -63,6 +63,9 @@ struct HotkeysConfig {
     std::uint32_t write_diary{};
     // Explicit player cancel of the live conversation (dialogue.conversation); unbound by default.
     std::uint32_t cancel_conversation{};
+    // In-game chat panel (P48): ask the addressed NPC to keep talking; show the status line. Unbound by default.
+    std::uint32_t continue_speaking{};
+    std::uint32_t chat_status{};
 };
 
 struct ActivationConfig {
@@ -376,6 +379,10 @@ inline void apply(Config& config,
         config.hotkeys.write_diary = parse_range(value, 0, 255, qualified);
     else if (section == "Hotkeys" && key == "CancelConversation")
         config.hotkeys.cancel_conversation = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "ContinueSpeaking")
+        config.hotkeys.continue_speaking = parse_range(value, 0, 255, qualified);
+    else if (section == "Hotkeys" && key == "ChatStatus")
+        config.hotkeys.chat_status = parse_range(value, 0, 255, qualified);
     else if (section == "AutoActivate" && key == "Enabled")
         config.activation.enabled = parse_bool(value, qualified);
     else if (section == "AutoActivate" && key == "AutoAddHostile")

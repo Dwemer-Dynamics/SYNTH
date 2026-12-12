@@ -172,7 +172,14 @@ def validate(value: Any, schema: dict[str, Any], schema_path: Path, at: str = "$
             raise ValidationError(f"{at}: above maximum")
 
 
+# The in-game chat panel's HTTP bodies (P48) name themselves by `type`, not by `schema`.
+CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
+                    "scene.note.clear", "scene.note"}
+
+
 def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
+        return PROTOCOL / "v2/schemas/chat-panel.schema.json"
     if value.get("schema") == "synth.notify.hint.v1":
         return PROTOCOL / "v2/schemas/notify-hint.schema.json"
     if value.get("schema") == "synth.rpc.v1":
@@ -207,6 +214,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.message.replay.v1":
         for message in value.get("messages", []):
             validate_payloads(message["payload"], path)
+        return
+    # The chat panel's bodies have no payload envelope: the schema alone covers them.
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
         return
     if value.get("schema") in {
         "synth.media.v1",
@@ -468,11 +478,11 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
 
 def verify_fixtures(version: Path = V1) -> int:
     checked = 0
-    # fixtures/notify holds wake-up hint frames, which are not events and so stay out of the event fixture directories
-    # that the server's ingress tests replay.
-    extra = version / "fixtures/notify"
-    valid_dirs = [version / "fixtures/valid"] + ([extra / "valid"] if extra.is_dir() else [])
-    invalid_dirs = [version / "fixtures/invalid"] + ([extra / "invalid"] if extra.is_dir() else [])
+    # fixtures/notify holds wake-up hint frames and fixtures/chat the chat panel's HTTP bodies; neither is an event, so both
+    # stay out of the event fixture directories that the server's ingress tests replay.
+    extras = [version / "fixtures" / name for name in ("notify", "chat") if (version / "fixtures" / name).is_dir()]
+    valid_dirs = [version / "fixtures/valid"] + [extra / "valid" for extra in extras]
+    invalid_dirs = [version / "fixtures/invalid"] + [extra / "invalid" for extra in extras]
     for path in sorted(item for directory in valid_dirs for item in directory.iterdir()):
         lines = path.read_text(encoding="utf-8").splitlines() if path.suffix == ".ndjson" else [path.read_text(encoding="utf-8")]
         values = []

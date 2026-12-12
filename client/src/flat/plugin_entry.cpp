@@ -444,6 +444,9 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatSocialVisit::retire();
     synth::ui::Chatbox::close();
     synth::ui::ControlMenu::invalidate();
+    // In-game chat panel (P48): nothing of the retired session stays on the panel or the status HUD.
+    synth::ChatPanel::get().bind(0);
+    synth::ChatPanel::get().publishStatus({});
     (void)synth::ui::Chatbox::take_voice_action();
     control_target.reset();
     deferred_control_action.reset();
@@ -805,6 +808,10 @@ void pump_runtime_impl() {
         } catch (...) {}
         if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active())
             session->pump_npc_schedules(*runtime, synth::client::GameClock{clock->first, clock->second});
+        // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
+        synth::ChatPanel::get().publishStatus(session->chat_status());
+        session->pump_chat_panel(synth::adapters::commonlib::playthrough_id(), runtime->generation().value(),
+                                 [&] { return runtime->capture_snapshot(now); });
         if (session->social_task_capture_due(now)) {
             const auto* owner=session.get();
             const auto generation=runtime->generation();
@@ -1413,6 +1420,15 @@ void pump_runtime_impl() {
         }
         // Explicit player cancel of the live conversation. Unlike Halt it leaves the session running.
         if (session && hotkey_pressed(hotkeys.cancel_conversation)) session->cancel_conversation();
+        // In-game chat panel (P48): ask the pointed NPC to keep talking; hide or show the status HUD.
+        if (session && hotkey_pressed(hotkeys.continue_speaking) && !menu_mode) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            auto snapshot = runtime->capture_snapshot(now);
+            if (session.get() != owner || runtime->generation() != generation) return;
+            if (const auto refusal = session->continue_speaking(std::move(snapshot)); !refusal.empty()) present_notification("SYNTH: " + refusal);
+        }
+        if (hotkey_pressed(hotkeys.chat_status)) synth::ui::MenuFramework::toggle_status_hud();
         if (session && hotkey_pressed(hotkeys.hard_halt)) {
             cancel_control_wait();
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();

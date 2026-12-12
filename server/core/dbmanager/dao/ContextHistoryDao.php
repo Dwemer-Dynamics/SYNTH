@@ -68,10 +68,10 @@ final class ContextHistoryDao
         return $this->db->fetchAll($query);
     }
 
-    /** Director scene notes still alive at this time, oldest first. */
+    /** Director scene notes and the player's scene note (ChatPanelDao::PLAYER_NOTE_TYPE) still alive at this time, oldest first. */
     public function liveSceneNotes(int $timeCut): array
     {
-        return $this->db->fetchAll("SELECT data FROM core_director_note where type='scenenote' and localts+ttl>$timeCut order by localts asc");
+        return $this->db->fetchAll("SELECT data FROM core_director_note where type IN ('scenenote','player_scenenote') and localts+ttl>$timeCut order by localts asc");
     }
 
     /**

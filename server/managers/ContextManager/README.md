@@ -131,3 +131,11 @@ purges older ones. Memories, diaries and relationship changes already made from 
 `AdventureJournal` reads the story event types of the legacy Adventure Log by game day (`gamets / 10,000,000`) and dates
 each day in the Fallout calendar from the `fallout_start_date` setting. Routes: `edit/event-edits` and `roleplay/adventure`
 (`api/v1/README.md`).
+
+## SceneNote
+
+`SceneNote` serves `POST /api/v1/dialogue/scene-note` for the in-game chat panel (P48): `scene.note.read`, `scene.note.save`
+and `scene.note.clear` of one player-written note (1 to 500 characters, one line, no angle brackets). Saving replaces the
+previous note. It is stored as a `player_scenenote` director note that lives an hour, so every NPC prompt shows it in the
+`<scene_notes>` section with the rolemaster's live scene notes (`ContextHistoryDao::liveSceneNotes`). Requests need the
+active load of the named playthrough.

@@ -179,6 +179,21 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
 - [ ] Flat: Later, Escape or closing the box keeps the history (never deletes); it is offered again on a later load.
 - [ ] VR: nothing is advertised or asked until the message box address is verified in a headset.
 
+## In-game chat panel (P48)
+
+- [ ] Flat, paired server: open the chatbox on an NPC you talked to. The Message tab shows "<NPC> seems <mood>." once the
+  NPC has replied in this load; the History tab lists the conversation, oldest first, with speakers.
+- [ ] Flat: Delete then Confirm on a line said since the load removes it (server log `[history_delete]`); the list refreshes.
+  Lines from before the load show no Delete.
+- [ ] Flat: the Scene note tab saves a note (server log `[scene_note] saved`), the next NPC reply reflects it, Clear removes it,
+  and it is gone after an hour.
+- [ ] Flat: Continue closes the chatbox and the NPC says one more line; pressing it while a reply plays is refused with a
+  notification. The Continue Speaking hotkey does the same for the crosshair NPC.
+- [ ] Flat: the status line shows top-left (connected, who is speaking, pending replies, queued requests) and the Status HUD
+  hotkey hides and shows it; it turns red when the server is down.
+- [ ] VR: the Continue Speaking hotkey asks the NPC under the controller ray or gaze; the Status HUD hotkey shows the status
+  line as one HUD message. No chat window, history, Delete or scene note in VR.
+
 ## Readable paper notes (flat)
 
 - [ ] Flat: world and carried note opens each admit exactly one read with the matching BOOK ID

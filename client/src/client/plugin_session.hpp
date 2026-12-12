@@ -26,6 +26,7 @@
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
+#include "features/chat/ChatPanel.h"
 #include "features/saves/RollbackPrompt.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
@@ -602,6 +603,105 @@ public:
                     });
             }
         } catch (...) {}
+    }
+
+    // In-game chat panel (P48), game thread, every frame: binds the generation, then takes the window's one waiting order.
+    // History, Delete and the scene note run as one background network task each. Continue Speaking waits here until the
+    // chat window has closed (an open window pauses the runtime), then runs on a snapshot from `capture`; a refusal becomes
+    // a notification. Every other answer, including a refusal, is published back to the panel. Nothing blocks the frame.
+    void pump_chat_panel(std::string playthrough_id, std::uint64_t generation, const std::function<Snapshot()>& capture) noexcept {
+        try {
+            auto& panel = ChatPanel::get();
+            panel.bind(terminal_.load(std::memory_order_acquire) ? 0 : generation);
+            if (continue_pending_ && (continue_pending_->first != generation || !runtime_paused())) {
+                const auto [asked, form_id] = *continue_pending_;
+                continue_pending_.reset();
+                if (asked == generation) {
+                    auto refusal = continue_speaking(capture(), form_id);
+                    if (!refusal.empty()) push_notification("SYNTH: " + refusal);
+                    panel.publishMessage(generation, std::move(refusal));
+                }
+            }
+            auto request = panel.take(generation);
+            if (!request) return;
+            if (request->order == ChatPanel::Order::continue_speaking) {
+                continue_pending_.emplace(generation, request->formId);
+                return;
+            }
+            if (!client_.ready() || !runtime::social_id(playthrough_id)) {
+                panel.publishMessage(generation, "SYNTH is not connected to the server.");
+                return;
+            }
+            const auto submitted = network_.try_submit(
+                "network", tasks::TaskClass::background, tasks::TaskLanes::Clock::now() + std::chrono::seconds{15},
+                cancellation_.token(), [this, id = std::move(playthrough_id), generation, order = std::move(*request)](const core::CancellationToken&) {
+                    auto& panel = ChatPanel::get();
+                    try {
+                        const auto& session = client_.runtime_session_id();
+                        const auto refused = [&](int status) {
+                            panel.publishMessage(generation, status == 409 ? "The server no longer sees this load. Try again in a moment."
+                                                                           : "The server did not answer. Try again.");
+                        };
+                        if (order.order == ChatPanel::Order::delete_line) {
+                            const auto [status, body] = client_.post_chat_panel("context/history-delete",
+                                ChatPanel::encodeHistoryDelete(id, session, order.eventId));
+                            const auto kept = status == 200 ? ChatPanel::decodeDeleted(body, order.eventId) : std::nullopt;
+                            if (!kept) return refused(status);
+                            if (!kept->empty()) panel.publishMessage(generation, *kept == "earlier_load"
+                                ? "That line belongs to the loaded save, so it stays." : "That line could not be deleted: other records use it.");
+                        }
+                        if (order.order == ChatPanel::Order::save_note || order.order == ChatPanel::Order::clear_note) {
+                            const auto [status, body] = client_.post_chat_panel("dialogue/scene-note",
+                                ChatPanel::encodeNote(order.order == ChatPanel::Order::save_note ? "scene.note.save" : "scene.note.clear",
+                                                      id, session, order.text));
+                            const auto note = status == 200 ? ChatPanel::decodeNote(body) : std::nullopt;
+                            if (!note) return status == 400 ? panel.publishMessage(generation, "Notes are one line of up to 500 characters.")
+                                                            : refused(status);
+                            panel.publishNote(generation, *note);
+                            return;
+                        }
+                        // Refresh, and after a delete: the history, then the scene note.
+                        const auto [status, body] = client_.post_chat_panel("context/history", ChatPanel::encodeHistoryRead(id, session));
+                        auto history = status == 200 ? ChatPanel::decodeHistory(body, session) : std::nullopt;
+                        if (!history) return refused(status);
+                        panel.publishHistory(generation, std::move(*history));
+                        const auto [note_status, note_body] = client_.post_chat_panel("dialogue/scene-note",
+                            ChatPanel::encodeNote("scene.note.read", id, session));
+                        if (const auto note = note_status == 200 ? ChatPanel::decodeNote(note_body) : std::nullopt) panel.publishNote(generation, *note);
+                    } catch (...) {
+                        panel.publishMessage(generation, "The server did not answer. Try again.");
+                    }
+                });
+            if (submitted != tasks::SubmitResult::accepted) panel.publishMessage(generation, "SYNTH is busy. Try again in a moment.");
+        } catch (...) {}
+    }
+
+    // Continue Speaking (P48), game thread: asks the NPC the player addresses - argument form_id (the chat window's target),
+    // else the pointed NPC - to keep talking, through the external_reaction trigger. Only an idle pipeline admits it, so it
+    // never cuts into a reply. Returns the line to show the player: empty when it was sent.
+    [[nodiscard]] std::string continue_speaking(Snapshot snapshot, std::uint32_t form_id = 0) {
+        if (!snapshot || !client_.ready() || snapshot->generation() != cancellation_.token().generation()) return "SYNTH is not ready yet.";
+        if (!external_ready()) return "Wait until the current reply has finished.";
+        if (form_id == 0) {
+            const auto pointed = PlayerDialogue::pointed_subject(*snapshot);
+            if (!pointed) return "Look at the NPC you want to keep talking.";
+            form_id = pointed->identity().form().form_id();
+        }
+        const auto* selected = dialogue_.external_actor(*snapshot, form_id, core::SnapshotClock::now());
+        if (!selected) return "That NPC cannot talk right now.";
+        if (!activation_.queue_context_trigger("external_reaction", identity(*selected), std::move(snapshot), "continue speaking failed",
+                std::string{"Keep talking. Carry on from your last line with your next thought, without repeating what you already said."}))
+            return "SYNTH is busy. Try again in a moment.";
+        mark_activity();
+        return {};
+    }
+
+    // Status HUD (P48), game thread: connection, the NPC speaking now, replies still being written and requests waiting.
+    [[nodiscard]] ChatPanel::Status chat_status() const {
+        ChatPanel::Status status{true, client_.ready() && !terminal_.load(std::memory_order_acquire), {}, requests_.responses(), 0};
+        if (const auto frame = speech_.playback_frame(); frame && frame->caption) status.speaker = frame->caption->speaker;
+        for (const auto& lane : network_.health().lanes) status.queued += lane.pending_background + lane.pending_current_turn;
+        return status;
     }
 
     // identity.runtime_actors, game thread: when names, retirements or a post-load sync are queued, one network task sends
@@ -1525,6 +1625,8 @@ private:
     // steady_clock ticks of the last runtime actor flush submission (pump_runtime_actors: at most one a second).
     std::atomic<std::chrono::steady_clock::rep> runtime_actor_submitted_{};
     std::atomic<std::uint64_t> rollback_checked_generation_{};
+    // Game thread only: a Continue Speaking from the chat window, as (generation, target form id), until the window closes.
+    std::optional<std::pair<std::uint64_t, std::uint32_t>> continue_pending_;
     std::atomic_bool runtime_paused_{};
     std::atomic_bool composing_{};
     std::atomic_bool halting_{};

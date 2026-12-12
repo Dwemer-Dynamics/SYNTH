@@ -1,0 +1,1 @@
+{"ok":true,"type":"history.result","playthrough_id":"pt-1","session_id":"sess-1","generation":3,"target":"Piper","mood":"amused","messages":[{"id":41,"role":"player","speaker":"Nora","text":"Any news?","deletable":true},{"id":42,"role":"npc","speaker":"Piper","text":"Plenty. Sit down.","deletable":false}]}

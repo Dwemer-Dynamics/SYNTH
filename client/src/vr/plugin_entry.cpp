@@ -538,6 +538,17 @@ void pump_runtime_impl() {
             session->open_control_panel();
         }
         if (session && hotkey_pressed(configuration.hotkeys.cancel_conversation)) session->cancel_conversation();
+        // In-game chat panel (P48). VR has no chat window: Continue Speaking asks the NPC under the controller ray or gaze,
+        // and the Status HUD key shows the status line once as a HUD message.
+        if (session && !regular_dialogue_blocked && hotkey_pressed(configuration.hotkeys.continue_speaking)) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            auto snapshot = runtime->capture_snapshot(now);
+            if (session.get() != owner || runtime->generation() != generation) return;
+            if (const auto refusal = session->continue_speaking(std::move(snapshot)); !refusal.empty()) present_notification("SYNTHVR: " + refusal);
+        }
+        if (session && hotkey_pressed(configuration.hotkeys.chat_status))
+            present_notification(synth::ChatPanel::statusLine(session->chat_status()));
         if (session && hotkey_pressed(configuration.hotkeys.hard_halt)) {
             session->hard_halt();
             voice_capture_down = false;
