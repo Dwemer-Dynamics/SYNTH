@@ -46,6 +46,8 @@
 .npcs-page .npcs-overrides > legend { padding: 0 var(--synth-space-2); font-weight: 700; }
 .npcs-page .npcs-dynamic-fields { grid-column: 1 / -1; border: 0; padding: 0; }
 .npcs-page .npcs-dynamic-fields > legend { padding: 0; font-size: .85rem; font-weight: 600; }
+.npcs-page .npcs-refresh { grid-column: 1 / -1; }
+.npcs-page .npcs-refresh-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2) var(--synth-space-3); }
 .npcs-page .npcs-checks { display: flex; flex-wrap: wrap; gap: var(--synth-space-2) var(--synth-space-4); margin: 4px 0; }
 .npcs-page .npcs-checks .npcs-check { display: flex; align-items: center; gap: var(--synth-space-2); }
 .npcs-page .npcs-subhead { margin: var(--synth-space-3) 0 var(--synth-space-2); font-size: 1rem; }

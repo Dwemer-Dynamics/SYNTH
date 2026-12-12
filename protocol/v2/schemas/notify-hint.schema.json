@@ -23,7 +23,8 @@
       "enum": [
         "speech",
         "location_catalog.sync_requested",
-        "narrator.offer"
+        "narrator.offer",
+        "profile.refresh_requested"
       ]
     },
     "message_id": {

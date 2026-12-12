@@ -1,0 +1,25 @@
+# Structure of Version20261219100000 (NPC profile history and Update now). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_npc_profile_refresh_request|npc_id|integer|int4|NO||
+column|public|core_npc_profile_refresh_request|requested_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_npc_profile_refresh_request|sent_at|timestamp with time zone|timestamptz|YES||
+column|public|core_npc_profile_refresh_request|sent_request_id|text|text|YES||
+column|public|core_npc_profile_revision|after_profile|jsonb|jsonb|NO||
+column|public|core_npc_profile_revision|before_profile|jsonb|jsonb|NO||
+column|public|core_npc_profile_revision|changed_fields|jsonb|jsonb|NO||
+column|public|core_npc_profile_revision|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_npc_profile_revision|npc_id|integer|int4|NO||
+column|public|core_npc_profile_revision|revision_id|bigint|int8|NO|nextval('core_npc_profile_revision_revision_id_seq'::regclass)|
+column|public|core_npc_profile_revision|source|text|text|NO||
+constraint|public|core_npc_profile_refresh_request|core_npc_profile_refresh_request_npc_fkey|f|t|FOREIGN KEY (npc_id) REFERENCES core_npc(id) ON DELETE CASCADE
+constraint|public|core_npc_profile_refresh_request|core_npc_profile_refresh_request_pkey|p|t|PRIMARY KEY (npc_id)
+constraint|public|core_npc_profile_revision|core_npc_profile_revision_after_check|c|t|CHECK ((jsonb_typeof(after_profile) = 'object'::text))
+constraint|public|core_npc_profile_revision|core_npc_profile_revision_before_check|c|t|CHECK ((jsonb_typeof(before_profile) = 'object'::text))
+constraint|public|core_npc_profile_revision|core_npc_profile_revision_fields_check|c|t|CHECK ((jsonb_typeof(changed_fields) = 'array'::text))
+constraint|public|core_npc_profile_revision|core_npc_profile_revision_npc_fkey|f|t|FOREIGN KEY (npc_id) REFERENCES core_npc(id) ON DELETE CASCADE
+constraint|public|core_npc_profile_revision|core_npc_profile_revision_pkey|p|t|PRIMARY KEY (revision_id)
+constraint|public|core_npc_profile_revision|core_npc_profile_revision_source_check|c|t|CHECK ((source = ANY (ARRAY['web'::text, 'revert'::text, 'game'::text, 'server'::text])))
+index|public|core_npc_profile_refresh_request|core_npc_profile_refresh_request_pkey|CREATE UNIQUE INDEX core_npc_profile_refresh_request_pkey ON public.core_npc_profile_refresh_request USING btree (npc_id)
+index|public|core_npc_profile_revision|core_npc_profile_revision_npc_idx|CREATE INDEX core_npc_profile_revision_npc_idx ON public.core_npc_profile_revision USING btree (npc_id, revision_id)
+index|public|core_npc_profile_revision|core_npc_profile_revision_pkey|CREATE UNIQUE INDEX core_npc_profile_revision_pkey ON public.core_npc_profile_revision USING btree (revision_id)
+table|public|core_npc_profile_refresh_request|BASE TABLE
+table|public|core_npc_profile_revision|BASE TABLE

@@ -1,0 +1,92 @@
+<?php
+
+// One recorded change of an NPC's authored profile (core_npc_profile_revision) as pages and managers see it, and the
+// fixed list of profile fields a change records and a revert writes back.
+
+declare(strict_types=1);
+
+namespace Synth\Core\Entities\System;
+
+use Synth\Core\DbManager\Dao\NpcProfileRevisionDao;
+use Synth\Core\Entities\Base\AbstractNpcProfileRevision;
+
+/** One row of core_npc_profile_revision. */
+final class NpcProfileRevision extends AbstractNpcProfileRevision
+{
+    use CopiesMappedEntity;
+
+    /**
+     * The core_npc columns a change records: the authored profile text. Name, favorite, lock, voice, profile assignment,
+     * dynamic profile switch, metadata, extended data and the legacy relationships text are left out.
+     */
+    public const FIELDS = [
+        'prompt_head', 'core', 'base', 'npc_static_bio', 'personality', 'occupation', 'appearance', 'skills',
+        'speechstyle', 'goals', 'emote_moods', 'worldknowledge_tags', 'tags',
+    ];
+
+    /** Who made a change: the NPC editor, a revert there, a game request, or other server work (AI Generate, templates). */
+    public const SOURCES = ['web', 'revert', 'game', 'server'];
+
+    /** Changes kept per NPC; older ones are dropped. */
+    public const RETENTION = 30;
+
+    /** Copies a loaded row into an untracked system object. */
+    public static function fromMapped(AbstractNpcProfileRevision $mapped): self
+    {
+        return self::copyOf($mapped);
+    }
+
+    /** The allowlisted fields of a row, each text or null; an empty text counts as null. @return array<string, ?string> */
+    public static function profileOf(array $row): array
+    {
+        $profile = [];
+        foreach (self::FIELDS as $field) {
+            $value = $row[$field] ?? null;
+            $profile[$field] = is_scalar($value) && (string) $value !== '' ? (string) $value : null;
+        }
+
+        return $profile;
+    }
+
+    /** The allowlisted fields whose values differ. @return list<string> */
+    public static function changedFields(array $before, array $after): array
+    {
+        $before = self::profileOf($before);
+        $after = self::profileOf($after);
+
+        return array_values(array_filter(self::FIELDS, static fn (string $field): bool => $before[$field] !== $after[$field]));
+    }
+
+    /**
+     * An NPC's recorded changes, newest first, with the witness a revert must send and the current profile.
+     *
+     * @return array{npc_id: int, revision: int, retention: int, current: array<string, ?string>, locked: bool, versions: list<array<string, mixed>>}|null
+     */
+    public static function history(int $npcId): ?array
+    {
+        $dao = NpcProfileRevisionDao::current();
+        $current = $dao->currentProfile($npcId);
+        if ($current === null) {
+            return null;
+        }
+
+        return ['npc_id' => $npcId, 'revision' => $dao->witness($npcId), 'retention' => self::RETENTION,
+            'current' => $current['profile'], 'locked' => $current['locked'], 'versions' => $dao->listForNpc($npcId)];
+    }
+
+    /** Runs one NPC editor write and records the profile change it made. */
+    public static function recordedEdit(int $npcId, \Closure $write): mixed
+    {
+        return NpcProfileRevisionDao::current()->withRecordedEdit($npcId, 'web', $write);
+    }
+
+    /**
+     * Puts back the profile the NPC had before one recorded change.
+     *
+     * @return array{outcome: string, revision: int}
+     */
+    public static function revert(int $npcId, int $revisionId, int $expectedRevision): array
+    {
+        return NpcProfileRevisionDao::current()->revert($npcId, $revisionId, $expectedRevision);
+    }
+}

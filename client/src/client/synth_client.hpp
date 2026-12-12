@@ -1193,7 +1193,7 @@ public:
     }
 
     [[nodiscard]] RequestOutcome refresh_dynamic_profiles(
-        const std::vector<protocol_native::Identity>& actors, bool include_narrator, ContextBinding binding = {}) {
+        const std::vector<protocol_native::Identity>& actors, bool include_narrator, ContextBinding binding = {}, bool requested = false) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -1207,7 +1207,7 @@ public:
             turn_id = binding.turn_id.empty() ? next_id("turn") : binding.turn_id;
             generation = generation_;
             body = protocol_native::encode_profile_refresh(
-                context(request_id, turn_id, binding), actors, include_narrator);
+                context(request_id, turn_id, binding), actors, include_narrator, requested);
         }
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", binding);
     }

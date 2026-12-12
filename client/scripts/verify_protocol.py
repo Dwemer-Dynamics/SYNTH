@@ -250,6 +250,11 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
             payload_schema["properties"]["intent"] = {"const": "conversation"}
         # Conversation continuity (dialogue.conversation): a client-created UUID; the capability rule is in event.schema.json.
         payload_schema["properties"]["conversation_id"] = {"$ref": "../../v2/schemas/conversation.schema.json#/$defs/conversation_id"}
+    if value.get("schema") == "synth.event.v2" and payload_type == "profile_refresh":
+        # A refresh that answers the NPC editor's "Update now" (wake topic profile.refresh_requested).
+        payload_schema = dict(payload_schema)
+        payload_schema["properties"] = dict(payload_schema["properties"])
+        payload_schema["properties"]["requested"] = {"type": "boolean"}
     if value.get("schema") == "synth.event.v2" and payload_type == "cancel":
         catalog_path = PROTOCOL / "v2/schemas/conversation.schema.json"
         payload_schema = {"$ref": "#/$defs/cancel"}

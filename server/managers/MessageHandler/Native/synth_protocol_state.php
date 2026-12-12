@@ -2549,6 +2549,8 @@ function synth_protocol_bind_profile_refresh($db, array $wireEvent, array &$game
     if (($wireEvent['protocol_version'] ?? 1)===2) {
         require_once dirname(__DIR__, 3).'/workers/Profiles/Native/synth_profile_scope.php';
         $bindings=synth_profile_refresh_bindings($db,$wireEvent,true);
+        // The NPC editor's Update now: answer waiting requests; a `requested` refresh keeps only the NPCs that asked.
+        $bindings=\Synth\Managers\CharacterManager\ProfileRefresh::admit($bindings,$wireEvent);
         if (!$bindings) return false;
         $gameRequest[0]='updateprofiles_batch_async';
         $gameRequest[3]=json_encode(['schema'=>'synth.profile_update_batch.v2','npcs'=>array_keys($bindings),

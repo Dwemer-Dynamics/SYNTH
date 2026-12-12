@@ -1483,6 +1483,14 @@ public:
         return context_.refresh_dynamic_profiles(std::move(snapshot), scope, target_form_id);
     }
 
+    // Game thread: true once per burst of profile.refresh_requested wake hints (the NPC editor's Update now).
+    [[nodiscard]] bool take_profile_refresh_request() noexcept {
+        const auto requests = client_.wake_signal().profile_refresh_requests();
+        if (requests == profile_wakes_seen_) return false;
+        profile_wakes_seen_ = requests;
+        return true;
+    }
+
     [[nodiscard]] static config::Config load_configuration() {
         const auto root = std::filesystem::current_path();
         return config::load(root / "Data/F4SE/Plugins/SYNTH.ini",
@@ -1729,6 +1737,7 @@ private:
     NarratorTriggers narrator_triggers_{std::chrono::seconds{configuration_.behavior.bored_event_seconds}, NarratorTriggers::Clock::now()};
     bool narrator_state_requested_{};
     std::uint64_t narrator_wakes_seen_{};
+    std::uint64_t profile_wakes_seen_{};
     // Borrows client, network lane, context publication and the terminal/pause flags declared above. Its network tasks
     // capture it and its callbacks capture this session; ~PluginSession joins the network lane first.
     ReadableNotes notes_{{client_, network_, terminal_, runtime_paused_, cancellation_.token(),
