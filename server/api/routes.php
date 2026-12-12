@@ -221,6 +221,12 @@ if ($route === 'edit/worldknowledge-library' || str_starts_with($route, 'edit/wo
     return;
 }
 
+// The AI Quest Manager page (managers/QuestManager/AuthoredQuests): authored quests of a playthrough; own gates.
+if ($route === 'edit/quests' || str_starts_with($route, 'edit/quests/')) {
+    require __DIR__ . '/v1/editing/quest-authoring.php';
+    return;
+}
+
 // The Database page (managers/DatabaseBackups): backups, restore, maintenance and reset answer their own methods and gates.
 if ($route === 'edit/database' || str_starts_with($route, 'edit/database/')) {
     require __DIR__ . '/v1/editing/database.php';
