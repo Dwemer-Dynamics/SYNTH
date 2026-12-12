@@ -4,6 +4,9 @@ The `Synth\Managers\WorldKnowledgeManager\WorldKnowledgeManager` class is `World
 
 `WorldKnowledgeLibrary.php` holds the writes of the World Knowledge library page (`/ui/configuration?tab=worldknowledge`, served by `api/v1/editing/worldknowledge-library.php`): save, Edit copy of a stock article, recoverable remove (the article is marked inactive, not erased) and recover. It applies the legacy page's topic, alias and access-rule rules and refreshes the search vector.
 
+`GameplayKnowledge.php` and `GameplayLearning.php` are the gameplay layer (P25, chevo's Gameplay Dynamic Oghma); see
+[Gameplay World Knowledge](#gameplay-world-knowledge).
+
 `TurnWorldKnowledge.php` is World Knowledge for a legacy dialogue turn, formerly the gate in `main_synth_pipeline.php`
 and `processor/worldknowledge.php` (R14a): when `WORLDKNOWLEDGE_INFINIUM` is on, the grounded articles for the
 player's input, with the stored current topic, the previous exchange and the extractor fallback, then the forced
@@ -15,3 +18,45 @@ the global `isWorldKnowledgeSettingEnabled()` and `isWorldKnowledgeEnabled()`. M
 | `Native/worldknowledge_catalog.php`, `_topic.php`, `_vocabulary.php` | The shipped factory catalogue and its validation, topic identifiers, everyday vocabulary. | `lib/` |
 | `Native/worldknowledge_runtime.php`, `_retrieval.php`, `_forced_context.php`, `_llm_service.php` | Effective settings, deterministic retrieval, forced context and the LLM topic extractor. | `lib/` |
 | `Fallout/fallout_content_pack.php`, `_catalog.php`, `_stats.php` | The Fallout content pack installers. | `lib/` |
+
+## Gameplay World Knowledge
+
+What play teaches NPCs, recorded beside the authored articles and never changing them (migration
+`Version20261212100000`, `WorldKnowledgeGameplay`, `WorldKnowledgeGameplayDao`). Subjects and readers are access
+tags: an NPC's name as `synthWorldKnowledgeNormalizeAccessTag` makes it (`Preston Garvey` is `preston_garvey`).
+
+| Table | Holds | How it reaches prompts |
+| --- | --- | --- |
+| `core_worldknowledge_acquaintance` | Who knows whom: one row per subject, reader and level (`basic`, `advanced`), with the rule that taught it | The reader's name tag joins that level of every article about the subject (its topic or an alias as a tag), so it opens only what the article says. `<gameplay_knowledge>` lists how the NPC knows the people present or named |
+| `core_worldknowledge_fact` | A short fact with its audience tags and spread steps (`{after, tags}`) | `<gameplay_knowledge>` lists the newest facts that reached the NPC: its tags meet the audience, or a spread step's tags once its game time passed |
+
+**NPC-subject articles.** An article with category `person` is about the NPC whose name tag is its topic: that NPC
+reads its advanced level, and acquaintances open the level they know. A restricted level gains tags; an unrestricted
+one stays unrestricted. Negative tags, the quest gate and the prewar rule still apply.
+
+**Producers** (`GameplayLearning`, no model or network call; only registered NPCs, never the player):
+
+- **Introductions.** After an NPC answers the player (legacy v2 pipeline, `TurnPostRequest`), it and each companion
+  have met (`talk`, or `party` when the speaker is a companion too). Meeting on 3 different game days makes it advanced.
+- **Overheard names.** A registered NPC named in the player's line is heard of by the answering NPC and the party; in
+  the answer, by the party; in an overheard vanilla line (`context.observed_dialogue`), by its granted witnesses. At
+  most 3 names a line, whole words of four letters or more.
+- **Quest milestones.** A started quest with reviewed participants (`data/fallout_quest_knowledge_rules.json`)
+  introduces its participants to each other.
+- **World events.** `crime_witnessed`: "{{player}} was seen stealing at <place>." for the witnesses, the place after a
+  game day, and the worldspace region after three for murder. `downed` of a registered NPC: "<name> was badly hurt at
+  <place>." for the audience present, the place after a game day.
+
+The admission producers run inside context admission's transaction; every value is checked against the table
+constraints first.
+
+**Prompt.** `<gameplay_knowledge>` holds at most 4 people and 4 facts (no more than 10 game days old, facts about the
+people present or named first, never facts about the NPC itself), within 1600 bytes. The legacy v2 turn adds it in
+`TurnPromptBuilder`; the native turn appends it to `WorldKnowledgeManager::context()`. The narrator never gets it.
+Rows learned after the loaded game time are ignored, so loading an earlier save hides them.
+
+**Setting.** `WORLDKNOWLEDGE_GAMEPLAY` (global, on): records and reads the layer; needs World Knowledge on.
+
+**Not built.** A shipped Fallout NPC article pack (chevo ships about 1,150 written offline), deaths (the client sends
+no death event), Background Life, books, followers joining or leaving, places found, the admin view and suppression,
+per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).

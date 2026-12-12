@@ -314,6 +314,8 @@ function synthWorldKnowledgeQuestAccessGates(array $row, ?array $questView = nul
  *  A native caller passes ['npc', 'quest_view'] for its own request instead of the request globals. */
 function synthWorldKnowledgeAccessDecision(array $row, array $knowledgeTags, ?array $context = null): array
 {
+    // Gameplay acquaintances and person articles join the row's access classes (P25).
+    $row = \Synth\Managers\WorldKnowledgeManager\GameplayKnowledge::withAcquaintances($row);
     // Authored quest policy precedes knowall, flat access classes and basic fallback.
     // Protected tiers use reviewed replacements, never raw custom or legacy article text.
     $questGates = synthWorldKnowledgeQuestAccessGates($row, $context === null ? null

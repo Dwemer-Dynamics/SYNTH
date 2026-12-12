@@ -87,7 +87,7 @@ chevo has these and SYNTH has no equivalent. Feature-level gaps are in [Feature 
 | --- | --- | --- |
 | Generic EntityEditor (create, read, update and delete over DB entities via `/api/v1/editing`) | `api/v1/editing` covers the `config` entity only: list, read and PATCH, with no create or delete. chevo now has 26 `editing/*` routes. | P09 |
 | Dialogue websocket listener (`bin/dialogue-websocket-listener.php`) | `bin/notify-server.php` sends wake-up hints and carries the GameRpc channel. `bin/synth-services.sh` and the WSL deploy start and health-check it. Dialogue stays HTTP (D1). | P02 |
-| `managers/RumorManager` | chevo has an interface and class; rumors are part of Dynamic Oghma (chevo #719). No SYNTH code. | P25 |
+| `managers/RumorManager` | chevo has an interface and class; rumors are part of Dynamic Oghma (chevo #719). SYNTH reads rumors in `WorldKnowledgeManager/GameplayKnowledge` (no separate manager). | P25 |
 
 ## Core and persistence
 
@@ -159,7 +159,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | TtsStudio | `VoiceSampleStore`, `VoicePreviewManager`, and `Native/` TTS jobs, pronunciation, voice catalog and cloning. | parity (class); Native procedural |
 | Relationships | `AuthoredRelationships`, `Native/` evaluator, `Legacy/` relationship system. Statements moved to DAO methods in #206; the visible-history readers still query the caller's connection. | partial (procedural) |
 | WorldManager | `WorldManager` (#171) over the `world_context` payload: Fallout date, time, location, worldspace and weather. `ContextManager/Native/data_location.php` delegates to it. No hold or region concept and no derived weekday or season; the canonical region lookup is still legacy code. | partial |
-| RumorManager | — | not started (P25) |
+| RumorManager | `WorldKnowledgeManager/GameplayKnowledge`: learned facts and rumors in `<gameplay_knowledge>` | partial (P25: no deaths, Background Life, books or followers) |
 | BglManager | — | not started (P28–P32) |
 | DecisionManager | Two-step actions and Jev make their own bounded calls. | not started (P05) |
 | InteractManager | — | not started (P19) |
@@ -173,7 +173,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | McpAdapter | `managers/McpAdapter`: loopback-only MCP endpoint over the edit API; 11 read (three server-log tools over `ServerLogTools`) and 4 write tools. No `journal_list` (no Background Life journal yet). | partial (P46) |
 | DialogueManager (`ResolvedGesture`) | Flat `DialogueManager.php`; no gestures. | partial (P49) |
 | Skyrim | Skyrim stats. | skipped |
-| OghmaManager | Skyrim knowledge. SYNTH has `WorldKnowledgeManager` (with `Fallout/` content packs). Dynamic Oghma is P25. | SYNTH-specific |
+| OghmaManager | Skyrim knowledge. SYNTH has `WorldKnowledgeManager` (with `Fallout/` content packs); gameplay layer (who knows whom, facts, rumors) in `GameplayKnowledge` and `GameplayLearning` (P25). | SYNTH-specific |
 | (no chevo equivalent) | `Conversation` (rechat, autochat), `QuestManager`, `VisualContext`, and the flat `SpeechManager`, `SessionManager`, `ReceiptManager`, `DialogueManager`. | SYNTH-specific |
 
 ## Drivers
@@ -366,7 +366,7 @@ repository's `docs/design/FEATURE-PARITY-MATRIX.md`.
 | Diaries (requested, player, wait, book) | Requested, player, narrator and book; no WaitDiary | partial | P10 |
 | Biographies and dynamic profile | 204 Fallout templates, profile workers, automatic first biography, per-profile backup dialogue connectors on native `/talk`; NPC defaults are the default NPC profile. No dynamic profile "Update now" or "Revert": SYNTH revisions are save-bound and made only for a game `profile_refresh` | partial | P13 |
 | Relationships | No authored storage editor, build preview or evaluation hook | partial | P12 |
-| Oghma, Dynamic Oghma, rumors | `WorldKnowledgeManager` and quest-aware knowledge; no NPC articles or gameplay layer | partial | P25 |
+| Oghma, Dynamic Oghma, rumors | `WorldKnowledgeManager` and quest-aware knowledge; person articles open to the person and their acquaintances; gameplay layer (`core_worldknowledge_acquaintance`, `core_worldknowledge_fact`) from introductions, overheard names, quest starts, witnessed crimes and downed NPCs. No shipped NPC article pack, no deaths, no admin view | partial | P25 |
 | LocationManager | `LocationCatalog` classes; no stored catalog, prompt use or editor | partial | P03, P41 |
 | Books | Readables: reading events (terminals, magazines, holotape titles, mod books), `core_readable` and companion reading aloud by passage (terminals and mod books; not magazines or holotapes); no reading comments, receipt-driven continuation or inventory check | partial | P27 |
 | Quest engine | Quest access, knowledge and reactions; quest memory (`core_quest_milestone`) shown to the narrator only; journal-based shadow decide (logged, never applied, off by default); server-chosen quest comment speakers. Watch rules wait for Dynamic Oghma (P25), AI progression for AI-authored quests (P23) | partial | P22 |

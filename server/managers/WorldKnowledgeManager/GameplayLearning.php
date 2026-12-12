@@ -1,0 +1,307 @@
+<?php
+
+/**
+ * The producers of the gameplay layer of World Knowledge (chevo's GameplayOghma worker rules, #719 and #732, for
+ * Fallout 4): what play itself teaches NPCs, written to core_worldknowledge_acquaintance and core_worldknowledge_fact
+ * and read by GameplayKnowledge. No model or network call; only registered NPCs (core_npc) take part, never the player.
+ *
+ * - Introductions (talk, party): when an NPC answers the player, it and each companion in the party have met (basic).
+ *   Meeting on PARTY_DAYS different game days makes it advanced. Two companions travelling together count as party.
+ * - Overheard names (heard_of): a registered NPC named in the player's line is heard of by the answering NPC and the
+ *   party; named in the answer, by the party; named in an overheard vanilla line (context.observed_dialogue), by its
+ *   granted witnesses. At most HEARD_PER_LINE names a line.
+ * - Quest milestones (quest): when the game reports a quest started that has reviewed participants
+ *   (data/fallout_quest_knowledge_rules.json), its participants have met.
+ * - World events (crime, downed): a witnessed crime (context.world_events crime_witnessed) is a fact about the player
+ *   for its witnesses, heard in the place after a game day, and a murder across the region after three. A registered
+ *   NPC downed is a fact for the audience present, heard in the place after a game day.
+ *
+ * The context-admission producers run inside admission's transaction, so every value is checked against the table
+ * constraints before it is written. Nothing is recorded while WORLDKNOWLEDGE_GAMEPLAY is off.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\WorldKnowledgeManager;
+
+use Synth\Core\Entities\System\Npc;
+use Synth\Core\Entities\System\WorldKnowledgeGameplay;
+use Synth\Managers\DialogueManager\TurnContext;
+use Throwable;
+
+require_once __DIR__ . '/GameplayKnowledge.php';
+require_once dirname(__DIR__) . '/QuestManager/Native/quest_access.php';
+require_once dirname(__DIR__) . '/ExtensionManager/Native/game_plugins.php';
+
+final class GameplayLearning
+{
+    public const PARTY_DAYS = 3;
+    public const HEARD_PER_LINE = 3;
+    private const MAX_PARTY = 8;
+    private const MAX_AUDIENCE = 12;
+    private const MAX_QUEST_PARTICIPANTS = 6;
+    private const MAX_LINE_BYTES = 2048;
+    private const PLAYER_TAG = 'sole_survivor';
+
+    /** After an NPC answered a v2 player turn on the legacy pipeline (TurnPostRequest). Never throws. */
+    public static function afterReply(TurnContext $turn): void
+    {
+        $event = $turn->wireEvent;
+        $player = \Synth\Bootstrap::config('SYNTH_PLAYER_IDENTITY');
+        if (($event['protocol_version'] ?? 1) !== 2 || !in_array($turn->gameRequest[0] ?? '', ['inputtext', 'inputtext_s'], true)
+            || \synth_protocol_response_is_narrator() || !is_array($player)) {
+            return;
+        }
+        $world = \Synth\Bootstrap::config('SYNTH_TURN_WORLD_STATE');
+        self::learnFromExchange($turn->db, strval($player['playthrough_id'] ?? ''),
+            is_array($world) ? intval($world['game_time_ticks'] ?? 0) : 0, strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''),
+            strval($player['display_name'] ?? ''),
+            array_keys((array) json_decode(strval(\Synth\Bootstrap::config('CACHE_PARTY') ?? ''), true)),
+            strval($turn->gameRequest[3] ?? ''),
+            implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string')));
+    }
+
+    /**
+     * Introductions and overheard names of one answered exchange. $party are the companions' names; the player's own
+     * name is never a subject. Never throws.
+     *
+     * @param list<mixed> $party
+     */
+    public static function learnFromExchange(?object $db, string $playthrough, int $gamets, string $speaker, string $playerName,
+        array $party, string $playerLine, string $reply): void
+    {
+        $speakerTag = GameplayKnowledge::tag($speaker);
+        if ($playthrough === '' || $speakerTag === '' || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        try {
+            $companions = [];
+            foreach (array_slice(array_filter($party, 'is_string'), 0, self::MAX_PARTY) as $name) {
+                $tag = GameplayKnowledge::tag($name);
+                if ($tag !== '' && $tag !== GameplayKnowledge::tag($playerName)) {
+                    $companions[$tag] = self::name($name);
+                }
+            }
+            $day = intdiv(max(0, $gamets), GameplayKnowledge::GAMETS_PER_DAY);
+            $inParty = isset($companions[$speakerTag]);
+            foreach ($companions as $tag => $name) {
+                if ($tag !== $speakerTag) {
+                    self::meet($db, $playthrough, $gamets, $day, $inParty ? 'party' : 'talk', [$speakerTag, self::name($speaker)], [$tag, $name]);
+                }
+            }
+            $listeners = $companions;
+            unset($listeners[$speakerTag]);
+            self::hear($db, $playthrough, $gamets, $playerLine, [$speakerTag => true] + array_fill_keys(array_keys($listeners), true), $playerName);
+            self::hear($db, $playthrough, $gamets, $reply, array_fill_keys(array_keys($listeners), true), $playerName);
+        } catch (Throwable $exception) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'GameplayLearning', 'Nothing learned from the exchange (' . $exception::class . ').');
+        }
+    }
+
+    /**
+     * Names in an admitted overheard vanilla line, heard by its granted witnesses. Runs inside context admission.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     */
+    public static function observedDialogue(object $db, array $event): void
+    {
+        $payload = $event['payload'] ?? [];
+        $observed = $payload['observed_dialogue'] ?? null;
+        if (!is_array($observed) || !is_string($payload['playthrough_id'] ?? null) || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        $witnesses = [];
+        foreach (array_slice((array) ($observed['witnesses']['actors'] ?? []), 0, self::MAX_AUDIENCE) as $actor) {
+            $tag = is_array($actor) ? GameplayKnowledge::tag(strval($actor['display_name'] ?? '')) : '';
+            if ($tag !== '') {
+                $witnesses[$tag] = true;
+            }
+        }
+        self::hear($db, $payload['playthrough_id'], self::gamets($payload), strval($observed['text'] ?? ''), $witnesses,
+            strval($payload['player']['display_name'] ?? ''));
+    }
+
+    /**
+     * Facts from an admitted context's world events: witnessed crimes and registered NPCs downed. Runs inside context
+     * admission, after WorldEventHistory stored them.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     */
+    public static function worldEvents(object $db, array $event): void
+    {
+        $payload = $event['payload'] ?? [];
+        $playthrough = $payload['playthrough_id'] ?? null;
+        if (!isset($payload['world_events']) || !is_string($playthrough) || $playthrough === '' || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        $gamets = self::gamets($payload);
+        $day = GameplayKnowledge::GAMETS_PER_DAY;
+        $location = self::name(strval($payload['world']['location'] ?? ''));
+        $place = GameplayKnowledge::tag($location);
+        $regions = array_values(array_filter(\synthWorldKnowledgeNormalizeRegionTags(strval($payload['world']['worldspace'] ?? '')),
+            static fn (string $tag): bool => GameplayKnowledge::tag($tag) === $tag));
+        $at = $location === '' ? '' : ' at ' . $location;
+        $playerTag = GameplayKnowledge::tag(strval($payload['player']['display_name'] ?? ''));
+        $present = [];
+        foreach (array_slice((array) ($payload['audience'] ?? []), 0, self::MAX_AUDIENCE) as $member) {
+            $tag = is_array($member) ? GameplayKnowledge::tag(strval($member['display_name'] ?? '')) : '';
+            if ($tag !== '' && $tag !== $playerTag) {
+                $present[] = $tag;
+            }
+        }
+        $registered = null;
+        foreach (\Synth\Managers\ContextManager\WorldEvent::validate($payload['world_events']) as $world) {
+            $key = 'world:' . strval($event['session_id'] ?? '') . ':' . $world['event_id'];
+            if (strlen($key) > 200) {
+                continue;
+            }
+            if ($world['kind'] === 'crime_witnessed') {
+                $witnesses = [];
+                foreach ($world['witnesses'] as $form) {
+                    $tag = GameplayKnowledge::tag($form['display_name']);
+                    if ($tag !== '' && $tag !== $playerTag) {
+                        $witnesses[] = $tag;
+                    }
+                }
+                $spread = $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]];
+                if ($world['crime'] === 'murder' && $regions !== []) {
+                    $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
+                }
+                $what = ['murder' => 'committing murder', 'assault' => 'attacking someone', 'theft' => 'stealing',
+                    'pickpocket' => 'picking someone\'s pocket'][$world['crime']];
+                self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'crime',
+                    GameplayKnowledge::PLAYER . ' was seen ' . $what . $at . '.', $witnesses, $spread, $key, $gamets);
+            } elseif ($world['kind'] === 'downed') {
+                $name = self::name($world['actor']['display_name']);
+                $tag = GameplayKnowledge::tag($name);
+                $registered ??= array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
+                    Npc::namesForPlaythrough($db, $playthrough, 2000));
+                if ($tag === '' || $tag === $playerTag || !in_array($tag, $registered, true)) {
+                    continue;
+                }
+                self::fact($db, $playthrough, $tag, $name, 'downed', $name . ' was badly hurt' . $at . '.',
+                    array_values(array_unique(array_merge([$tag], $present))),
+                    $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]], $key, $gamets);
+            }
+        }
+    }
+
+    /**
+     * Quest participants meet when the game reports their quest started. Runs inside context admission, after
+     * QuestMilestones stored the steps.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     * @param list<array{event: array<string, mixed>, journal_witness: array<string, mixed>}> $grounded
+     */
+    public static function questSteps(object $db, array $event, array $grounded): void
+    {
+        $playthrough = $event['payload']['playthrough_id'] ?? null;
+        if (!is_string($playthrough) || $playthrough === '' || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        $started = [];
+        foreach ($grounded as $item) {
+            $record = $item['event'];
+            if (($record['kind'] ?? '') === 'started' && is_string($record['origin_plugin'] ?? null) && is_string($record['form_id'] ?? null)) {
+                $started[mb_strtolower($record['origin_plugin'], 'UTF-8') . '|' . \synthExtractLocalFormIdFromRuntimeFormId($record['form_id'])] = true;
+            }
+        }
+        if ($started === []) {
+            return;
+        }
+        $gamets = self::gamets($event['payload']);
+        try {
+            $quests = \synthQuestAccessCatalogue()['quests'];
+        } catch (Throwable) {
+            // An unreadable reviewed catalogue names no participants; the quest step itself is already stored.
+            return;
+        }
+        foreach ($quests as $quest) {
+            if (!isset($started[$quest['quest_key']])) {
+                continue;
+            }
+            $people = [];
+            foreach (array_slice($quest['participants'], 0, self::MAX_QUEST_PARTICIPANTS) as $participant) {
+                $tag = GameplayKnowledge::tag(strval($participant['actor_name'] ?? ''));
+                if ($tag !== '') {
+                    $people[$tag] = self::name(strval($participant['actor_name']));
+                }
+            }
+            foreach ($people as $subject => $name) {
+                foreach (array_keys($people) as $reader) {
+                    if ($reader !== $subject) {
+                        WorldKnowledgeGameplay::addAcquaintance($db, $playthrough, $subject, $name, $reader, 'basic', 'quest', $gamets);
+                    }
+                }
+            }
+        }
+    }
+
+    // Both NPCs met on game day $day; PARTY_DAYS different days make it advanced, both ways.
+    private static function meet(?object $db, string $playthrough, int $gamets, int $day, string $rule, array $left, array $right): void
+    {
+        foreach ([[$left, $right], [$right, $left]] as [[$subject, $subjectName], [$reader]]) {
+            if ($subjectName === '') {
+                continue;
+            }
+            $days = WorldKnowledgeGameplay::countMeeting($db, $playthrough, $subject, $subjectName, $reader, $rule, $gamets, $day);
+            if ($days >= self::PARTY_DAYS) {
+                WorldKnowledgeGameplay::addAcquaintance($db, $playthrough, $subject, $subjectName, $reader, 'advanced', $rule, $gamets);
+            }
+        }
+    }
+
+    // The registered NPCs a line names become heard of (basic) for each listener tag.
+    private static function hear(?object $db, string $playthrough, int $gamets, string $line, array $listeners, string $playerName): void
+    {
+        if ($listeners === [] || trim($line) === '') {
+            return;
+        }
+        $playerTag = GameplayKnowledge::tag($playerName);
+        foreach (GameplayKnowledge::mentioned($db, $playthrough, mb_strcut($line, 0, self::MAX_LINE_BYTES, 'UTF-8'), self::HEARD_PER_LINE) as $name) {
+            $subject = GameplayKnowledge::tag($name);
+            $name = self::name($name);
+            if ($subject === '' || $subject === $playerTag || $name === '') {
+                continue;
+            }
+            foreach (array_keys($listeners) as $reader) {
+                if ($reader !== $subject) {
+                    WorldKnowledgeGameplay::addAcquaintance($db, $playthrough, $subject, $name, $reader, 'basic', 'heard_of', $gamets);
+                }
+            }
+        }
+    }
+
+    // A fact with a valid audience, within the table's bounds; skipped when nobody can read it.
+    private static function fact(?object $db, string $playthrough, string $subject, string $subjectName, string $rule, string $text,
+        array $audience, array $spread, string $sourceKey, int $gamets): void
+    {
+        $audience = array_slice(array_values(array_unique($audience)), 0, 16);
+        if ($audience === [] || $subjectName === '') {
+            return;
+        }
+        $spreadTags = 0;
+        foreach ($spread as $index => $step) {
+            $spread[$index]['tags'] = array_slice(array_values(array_unique($step['tags'])), 0, max(0, 16 - $spreadTags));
+            $spreadTags += count($spread[$index]['tags']);
+        }
+        WorldKnowledgeGameplay::addFact($db, $playthrough, $subject, mb_substr($subjectName, 0, 120, 'UTF-8'), $rule,
+            mb_substr($text, 0, 300, 'UTF-8'), $audience, $spread, $sourceKey, $gamets);
+    }
+
+    // An NPC or place name as plain text: no markup or control characters, at most 60 characters.
+    private static function name(string $name): string
+    {
+        $name = preg_replace('/\s*\[[^\]]*\]\s*$/u', '', $name) ?? '';
+        $name = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\p{C}<>{}]+/u', ' ', $name) ?? '') ?? '');
+
+        return mb_substr($name, 0, 60, 'UTF-8');
+    }
+
+    /** The captured game time of a context payload; 0 when it has none. */
+    private static function gamets(array $payload): int
+    {
+        $ticks = $payload['world']['game_time_ticks'] ?? 0;
+
+        return is_int($ticks) && $ticks > 0 ? $ticks : 0;
+    }
+}
