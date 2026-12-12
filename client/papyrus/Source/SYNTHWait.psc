@@ -549,3 +549,81 @@ Function ClearLookAtByFormId(Int actorId, Int token) Global
         subject.ClearLookAt()
     EndIf
 EndFunction
+
+; Owned NPC actions: Come Closer, Surrender, Return Home, Sleep, Make Follower, Pick Up Item. The native guard names one
+; live ticket; the native side checks the game's own state before it reports success.
+Bool Function CurrentNpcAction(String ticket) Global Native
+Function FinishedNpcAction(String ticket, Bool success) Global Native
+
+Actor Function NpcActionSubject(String ticket, Int actorId) Global
+    Actor subject = Game.GetForm(actorId) as Actor
+    If subject && subject != Game.GetPlayer() && !subject.IsDead() && !subject.IsDisabled() && CurrentNpcAction(ticket)
+        Return subject
+    EndIf
+    Return None
+EndFunction
+
+Function ComeCloserByFormId(String ticket, Int actorId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    FinishedNpcAction(ticket, subject && !subject.IsInCombat() && subject.PathToReference(Game.GetPlayer(), 0.5))
+EndFunction
+
+; Unaggressive: the NPC never starts a fight again but still defends itself.
+Function SurrenderByFormId(String ticket, Int actorId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    If subject && subject.IsInCombat()
+        subject.SetValue(Game.GetAggressionAV(), 0.0)
+        subject.StopCombatAlarm()
+        subject.StopCombat()
+        FinishedNpcAction(ticket, True)
+        Return
+    EndIf
+    FinishedNpcAction(ticket, False)
+EndFunction
+
+; Success is setting off; the walk continues after the receipt and the NPC's own AI takes over on arrival.
+Function ReturnHomeByFormIds(String ticket, Int actorId, Int markerId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    ObjectReference home = Game.GetForm(markerId) as ObjectReference
+    If subject && home && !subject.IsInCombat()
+        FinishedNpcAction(ticket, True)
+        subject.PathToReference(home, 0.5)
+        subject.EvaluatePackage()
+        Return
+    EndIf
+    FinishedNpcAction(ticket, False)
+EndFunction
+
+Function SleepByFormIds(String ticket, Int actorId, Int bedId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    ObjectReference bed = Game.GetForm(bedId) as ObjectReference
+    FinishedNpcAction(ticket, subject && bed && !subject.IsInCombat() && !bed.IsFurnitureInUse() && bed.Activate(subject))
+EndFunction
+
+; The game's own recruitment (Followers quest SetCompanion), so only an actor with the companion script can join.
+Function MakeFollowerByFormId(String ticket, Int actorId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    Quest followers = Game.GetFormFromFile(0x000289E4, "Fallout4.esm") as Quest
+    If subject && followers && subject.CastAs("CompanionActorScript") && !subject.IsInCombat()
+        Var[] params = new Var[1]
+        params[0] = subject
+        followers.CallFunction("SetCompanion", params)
+        FinishedNpcAction(ticket, True)
+        Return
+    EndIf
+    FinishedNpcAction(ticket, False)
+EndFunction
+
+Function PickupByFormIds(String ticket, Int actorId, Int itemId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    ObjectReference item = Game.GetForm(itemId) as ObjectReference
+    If subject && item && !item.IsDisabled() && !item.GetContainer() && !subject.IsInCombat()
+        subject.PathToReference(item, 0.5)
+        If CurrentNpcAction(ticket) && !item.GetContainer() && subject.GetDistance(item) <= 256.0
+            item.Activate(subject)
+            FinishedNpcAction(ticket, item.GetContainer() == subject)
+            Return
+        EndIf
+    EndIf
+    FinishedNpcAction(ticket, False)
+EndFunction

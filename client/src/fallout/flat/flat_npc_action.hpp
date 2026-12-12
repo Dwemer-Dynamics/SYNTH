@@ -1,0 +1,200 @@
+#pragma once
+#include "fallout/commonlib_capture.hpp"
+#include "fallout/fallout_runtime.hpp"
+#include "fallout/flat/flat_wait_package.hpp"
+#include <RE/B/BSFurnitureMarker.h>
+#include <RE/T/TESFurniture.h>
+#include <bit>
+#include <cmath>
+#include <mutex>
+#include <random>
+
+namespace synth::adapters::commonlib {
+// Come Closer, Surrender, Return Home, Sleep, Make Follower and Pick Up Item: one owned SYNTHWait Papyrus call each.
+// The VM sees only a random ticket and form IDs; the pump polls the script's answer and then the game's own state, and
+// reports success only for what it observed. Like FlatAttackAction, one action is in flight at a time.
+class FlatNpcAction final {
+    struct Job { std::string ticket, action; core::CancellationToken cancellation;
+        core::SnapshotClock::time_point deadline; bool done{}, success{}, consumed{}; };
+    inline static std::mutex mutex_;
+    inline static std::optional<Job> job_;
+    // A furniture marker whose allowed animations include lying down marks a bed.
+    static constexpr std::uint32_t kLayAnimation = 0x2;
+    static constexpr float kBedRadius = 2048.0F;
+
+    static bool current(std::monostate,std::string_view ticket) {
+        std::scoped_lock lock{mutex_};
+        return job_ && job_->ticket==ticket && !job_->done && !job_->cancellation.is_cancelled() &&
+            core::SnapshotClock::now()<job_->deadline;
+    }
+    static void finished(std::monostate,std::string_view ticket,bool success) {
+        std::scoped_lock lock{mutex_};
+        if (job_ && job_->ticket==ticket && !job_->cancellation.is_cancelled() &&
+            core::SnapshotClock::now()<job_->deadline) { job_->done=true;job_->success=success; }
+    }
+    static bool same_area(const RE::TESObjectREFR& a,const RE::TESObjectREFR& b) {
+        const auto* x=a.GetParentCell();const auto* y=b.GetParentCell();
+        return x && y && (x==y || (!x->IsInterior() && !y->IsInterior() && x->worldSpace && x->worldSpace==y->worldSpace));
+    }
+    static double distance(const RE::TESObjectREFR& a,const RE::TESObjectREFR& b) {
+        const auto p=point(a.GetPosition()),q=point(b.GetPosition());
+        const auto dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
+        return std::sqrt(dx*dx+dy*dy+dz*dz);
+    }
+    static bool teammate(const RE::Actor& actor) { return (actor.niFlags.flags & (1u<<26))!=0; }
+    static bool sleeping(RE::Actor& actor) {
+        const auto state=actor.DoGetSitSleepState();
+        return state==RE::SIT_SLEEP_STATE::kWantToSleep || state==RE::SIT_SLEEP_STATE::kWaitingForSleepAnim ||
+            state==RE::SIT_SLEEP_STATE::kIsSleeping;
+    }
+    // The nearest enabled bed in the NPC's cell; the script checks that no one is using it.
+    static RE::TESObjectREFR* nearest_bed(RE::Actor& actor) {
+        auto* tes=RE::TES::GetSingleton();
+        if (!tes) return nullptr;
+        RE::TESObjectREFR* best{};double best_distance{};
+        tes->ForEachReferenceInRange(&actor,kBedRadius,[&](RE::TESObjectREFR* ref) {
+            auto* base=ref?ref->GetObjectReference():nullptr;
+            auto* furniture=base?base->As<RE::TESFurniture>():nullptr;
+            if (!furniture || ref->IsDeleted() || ref->IsDisabled() || ref->GetParentCell()!=actor.GetParentCell())
+                return RE::BSContainer::ForEachResult::kContinue;
+            bool bed=false;
+            for (const auto& marker:furniture->markersArray) bed=bed || (marker.allowedAnimations & kLayAnimation)!=0;
+            const auto gap=bed?distance(actor,*ref):0.0;
+            if (bed && std::isfinite(gap) && (!best || gap<best_distance)) { best=ref;best_distance=gap; }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        return best;
+    }
+    static RE::TESObjectREFR* home_marker(RE::Actor& actor) {
+        auto* location=actor.GetEditorLocation();
+        if (!location) return nullptr;
+        const auto marker=location->worldLocMarker.get();
+        return marker && !marker->IsDeleted() ? marker.get() : nullptr;
+    }
+    // The game state that shows the action took place, read after the script answered.
+    static std::optional<std::string> observed(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
+        auto* player=RE::PlayerCharacter::GetSingleton();
+        switch (request.name) {
+        case runtime::RuntimeActionName::come_closer:
+            if (player && same_area(actor,*player) && distance(actor,*player)<=400.0) return "the NPC walked up to the player";
+            return std::nullopt;
+        case runtime::RuntimeActionName::surrender:
+            if (!actor.IsInCombat()) return "the NPC stopped fighting and will no longer start a fight";
+            return std::nullopt;
+        case runtime::RuntimeActionName::return_home:
+            return "the NPC set off for its home marker; arrival is not observed";
+        case runtime::RuntimeActionName::sleep:
+            if (sleeping(actor)) return "the NPC is lying down in a bed";
+            return std::nullopt;
+        case runtime::RuntimeActionName::make_follower:
+            if (teammate(actor)) return "the NPC is now the player's companion";
+            return std::nullopt;
+        case runtime::RuntimeActionName::pickup_item: {
+            auto* item=RE::TESForm::GetFormByID<RE::TESObjectREFR>(request.form);
+            if (!item || item->IsDeleted() || !item->GetParentCell()) return "the item left the world for the NPC's inventory";
+            return std::nullopt;
+        }
+        default:
+            return std::nullopt;
+        }
+    }
+public:
+    static bool bind(RE::BSScript::IVirtualMachine& vm) {
+        bool ok=vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","CurrentNpcAction",current,false));
+        ok &= vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","FinishedNpcAction",finished,false));
+        return ok;
+    }
+    static void retire() { std::scoped_lock lock{mutex_};job_.reset(); }
+    static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
+        using Status=runtime::RuntimeActionStatus;
+        using Name=runtime::RuntimeActionName;
+        auto* player=RE::PlayerCharacter::GetSingleton();
+        if (!player || &actor==player || request.action_id.empty() || request.cancellation.is_cancelled())
+            return {Status::rejected,"the NPC action has no live owner"};
+        if (core::SnapshotClock::now()>=request.deadline) return {Status::timed_out,"the NPC action expired before it ran"};
+        {
+            std::scoped_lock lock{mutex_};
+            if (job_ && job_->action==request.action_id) {
+                if (job_->cancellation.is_cancelled() || core::SnapshotClock::now()>=job_->deadline)
+                    return {Status::timed_out,"the NPC action was started but its result was not observed in time"};
+                if (job_->done && !job_->success) { job_->consumed=true;return {Status::rejected,"the game refused the NPC action"}; }
+                if (job_->done) {
+                    if (auto seen=observed(actor,request)) { job_->consumed=true;return {Status::succeeded,std::move(*seen)}; }
+                }
+                return {Status::unavailable,"NPC action dispatched; awaiting the game's result",{},{},true};
+            }
+            if (job_ && !job_->consumed && !job_->cancellation.is_cancelled() && core::SnapshotClock::now()<job_->deadline)
+                return {Status::unavailable,"another NPC action is still pending"};
+        }
+        // A new action only: a pending one is judged by its result above, even mid-animation.
+        if (menu_mode_active()) return {Status::unavailable,"a menu is open"};
+        if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled() || !actor.Get3D() || !actor.currentProcess ||
+            actor.lifeState!=0 || actor.knockState!=0 || actor.inSyncAnim ||
+            (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0)
+            return {Status::unavailable,"the NPC is unavailable, restrained or in a scene"};
+        const bool fighting=actor.IsInCombat() || actor.GetHostileToActor(player);
+        if (request.name==Name::surrender ? !actor.IsInCombat() : fighting)
+            return {Status::rejected,request.name==Name::surrender ? "the NPC is not fighting" : "the NPC is in combat or hostile"};
+        if (request.name!=Name::surrender && request.name!=Name::pickup_item && FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
+            return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
+        const char* function{};
+        std::uint32_t object{};
+        switch (request.name) {
+        case Name::come_closer:
+            if (!same_area(actor,*player)) return {Status::unavailable,"the NPC and the player are not in the same area"};
+            if (distance(actor,*player)<=200.0) return {Status::succeeded,"the NPC is already next to the player"};
+            function="ComeCloserByFormId";
+            break;
+        case Name::surrender:
+            function="SurrenderByFormId";
+            break;
+        case Name::return_home: {
+            auto* marker=home_marker(actor);
+            if (!marker) return {Status::rejected,"the NPC has no home marker the game can walk to"};
+            function="ReturnHomeByFormIds";object=marker->GetFormID();
+            break;
+        }
+        case Name::sleep: {
+            if (sleeping(actor)) return {Status::succeeded,"the NPC is already asleep"};
+            if (actor.DoGetSitSleepState()!=RE::SIT_SLEEP_STATE::kNormal) return {Status::unavailable,"the NPC is sitting or getting up"};
+            auto* bed=nearest_bed(actor);
+            if (!bed) return {Status::rejected,"there is no bed near the NPC"};
+            function="SleepByFormIds";object=bed->GetFormID();
+            break;
+        }
+        case Name::make_follower:
+            if (teammate(actor)) return {Status::succeeded,"the NPC already travels with the player"};
+            function="MakeFollowerByFormId";
+            break;
+        case Name::pickup_item: {
+            auto* item=RE::TESForm::GetFormByID<RE::TESObjectREFR>(request.form);
+            if (!item || item->IsDeleted() || item->IsDisabled() || !item->GetParentCell() || !item->GetObjectReference())
+                return {Status::unavailable,"the item is no longer in the world"};
+            if (!same_area(actor,*item) || distance(actor,*item)>2048.0)
+                return {Status::unavailable,"the item is out of the NPC's reach"};
+            function="PickupByFormIds";object=item->GetFormID();
+            break;
+        }
+        default:
+            return {Status::unsupported_runtime,"not an NPC action"};
+        }
+        std::string ticket;
+        {
+            std::scoped_lock lock{mutex_};
+            std::random_device entropy;for(int i=0;i<4;++i)ticket+=std::to_string(entropy())+"-";
+            job_=Job{ticket,request.action_id,request.cancellation,request.deadline};
+        }
+        auto* game=RE::GameVM::GetSingleton();const auto vm=game?game->GetVM():nullptr;
+        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+        const auto subject=std::bit_cast<std::int32_t>(actor.GetFormID());
+        const bool queued=vm && (object==0 ? vm->DispatchStaticCall("SYNTHWait",function,callback,ticket,subject)
+            : vm->DispatchStaticCall("SYNTHWait",function,callback,ticket,subject,std::bit_cast<std::int32_t>(object)));
+        if (!queued) {
+            std::scoped_lock lock{mutex_};
+            job_.reset();
+            return {Status::failed,"NPC action script dispatch rejected; check SYNTHWait.pex"};
+        }
+        return {Status::unavailable,"NPC action dispatched; awaiting the game's result",{},{},true};
+    }
+};
+} // namespace synth::adapters::commonlib

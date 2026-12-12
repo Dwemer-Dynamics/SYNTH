@@ -52,6 +52,13 @@ enum class RuntimeActionName : unsigned char {
     spawn_item,
     teleport_actor,
     kill_target,
+    // NPC actions applied through one owned Papyrus call (FlatNpcAction); flat only.
+    come_closer,
+    surrender,
+    return_home,
+    sleep,
+    make_follower,
+    pickup_item,
 };
 
 enum class RuntimeActionStatus : unsigned char {

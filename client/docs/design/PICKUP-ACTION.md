@@ -3,9 +3,10 @@
 ## Current boundary
 
 Source preparation, frame-state control, flat read-only inspection and whole-inventory
-postconditions exist. No PickupItem capability, native dispatch, package installation,
-wire receipt or server action issuance is enabled. Do not deploy these components
-as a working pickup action.
+postconditions exist. The flat client now advertises `action.pickup_item` and applies it through
+the simpler Papyrus path in [NPC-ACTIONS.md](NPC-ACTIONS.md): walk to the exact reference and
+activate it. That path does not yet use `PickupProgress` or send the whole-inventory receipt
+designed below; this note stays the target for that receipt.
 The full behavioral target includes approaching a distant reference and restoring
 owned movement state, not only immediate close-range transfer.
 
