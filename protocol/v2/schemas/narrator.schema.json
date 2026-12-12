@@ -31,7 +31,9 @@
             "cancel",
             "transcript",
             "bind_object",
-            "retire"
+            "retire",
+            "accept_offer",
+            "decline_offer"
           ]
         },
         "definition_id": {
@@ -43,6 +45,9 @@
         },
         "object": {
           "$ref": "#/$defs/object_identity"
+        },
+        "offer_id": {
+          "$ref": "#/$defs/record_id"
         }
       },
       "allOf": [
@@ -115,6 +120,35 @@
             "not": {
               "required": [
                 "cursor"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "accept_offer",
+                  "decline_offer"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "offer_id"
+            ],
+            "not": {
+              "required": [
+                "definition_id"
+              ]
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "offer_id"
               ]
             }
           }
@@ -475,6 +509,9 @@
               "readable"
             ]
           }
+        },
+        "offer": {
+          "$ref": "#/$defs/offer"
         }
       }
     },
@@ -618,6 +655,32 @@
           }
         }
       ]
+    },
+    "offer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "offer_id",
+        "definition_id",
+        "revision_id",
+        "display_name"
+      ],
+      "properties": {
+        "offer_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "definition_id": {
+          "$ref": "#/$defs/definition_id"
+        },
+        "revision_id": {
+          "$ref": "#/$defs/record_id"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
     }
   }
 }

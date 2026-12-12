@@ -86,6 +86,7 @@ use Synth\Core\DbManager\Dao\NarratorContextStateDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionRevisionDao;
 use Synth\Core\DbManager\Dao\NarratorLaneHeadDao;
+use Synth\Core\DbManager\Dao\NarratorOfferDao;
 use Synth\Core\DbManager\Dao\NarratorPendingOutputDao;
 use Synth\Core\DbManager\Dao\NarratorStateDao;
 use Synth\Core\DbManager\Dao\NarratorTranscriptCursorDao;
@@ -281,6 +282,7 @@ final class Database
         NarratorDefinitionRevisionDao::class,
         NarratorDefinitionDao::class,
         NarratorLaneHeadDao::class,
+        NarratorOfferDao::class,
         NarratorPendingOutputDao::class,
         NarratorStateDao::class,
         NarratorTranscriptCursorDao::class,

@@ -152,7 +152,7 @@ public:
             "context.nearby_items", "context.points_of_interest", "agents.manage",
             "action.inspect_actor", "action.inspect_surroundings",
             "action.check_inventory", "action.read_quests", "action.end_conversation",
-            "action.sheathe_weapon", "narrator.private.v1", "narrator.object.v1", "narrator.triggers.v1", "narrator.roster.v1"};
+            "action.sheathe_weapon", "narrator.private.v1", "narrator.object.v1", "narrator.triggers.v1", "narrator.roster.v1", "narrator.offers.v1"};
         append_wait_capabilities(result, variant);
         append_order_capabilities(result, variant, orders_available);
         append_npc_action_capabilities(result, variant);

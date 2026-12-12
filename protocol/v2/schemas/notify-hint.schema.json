@@ -22,7 +22,8 @@
     "topic": {
       "enum": [
         "speech",
-        "location_catalog.sync_requested"
+        "location_catalog.sync_requested",
+        "narrator.offer"
       ]
     },
     "message_id": {

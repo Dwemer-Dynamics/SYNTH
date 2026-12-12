@@ -9,6 +9,8 @@
  * - POST narrator/private  {csrf_token, definition_id?, name, personality, background, style, voice, profile_id}: a new
  *        narrator, or a new revision of definition_id -> {"definition_id", "revision_id"}.
  * - POST narrator/private/{definition_id}/retire  {csrf_token}: retires one narrator.
+ * - POST narrator/private/{definition_id}/offer  {csrf_token, playthrough_id}: sends the newest revision to a playthrough
+ *        that applied an older one; the player accepts or declines it in game -> {"offer_id"}.
  * 400 for an invalid field, 409 when the library refuses the change (full, retired, tables missing); nothing is written then.
  *
  * Gates: the management guard (allowed host, same-origin) for every method; a POST also takes the edit API's write gate
@@ -35,6 +37,7 @@ if (!isset($route, $method)) {
         header('X-Content-Type-Options: nosniff');
     }
     $retireId = preg_match('#^narrator/private/([^/]+)/retire$#D', $route, $match) === 1 ? $match[1] : null;
+    $offerFor = preg_match('#^narrator/private/([^/]+)/offer$#D', $route, $match) === 1 ? $match[1] : null;
     $isWrite = $method === 'POST';
     if (PHP_SAPI !== 'cli' && (synthManagementRequestRefusal($_SERVER, 'browser', $isWrite) !== null || ($isWrite && (
         !\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
@@ -55,8 +58,8 @@ if (!isset($route, $method)) {
         } catch (\JsonException) {
             $body = null;
         }
-        $allowed = $retireId !== null ? ['csrf_token']
-            : ['csrf_token', 'definition_id', 'profile_id', ...array_keys(PrivateNarratorLibrary::FIELDS)];
+        $allowed = $retireId !== null ? ['csrf_token'] : ($offerFor !== null ? ['csrf_token', 'playthrough_id']
+            : ['csrf_token', 'definition_id', 'profile_id', ...array_keys(PrivateNarratorLibrary::FIELDS)]);
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
             return;
@@ -74,6 +77,13 @@ if (!isset($route, $method)) {
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
         if (!$isWrite) {
             synthApiSend(200, ['ok' => true] + PrivateNarratorLibrary::read());
+            return;
+        }
+        if ($offerFor !== null) {
+            if (!is_string($body['playthrough_id'] ?? null)) {
+                throw new \InvalidArgumentException('playthrough_id must be text.');
+            }
+            synthApiSend(200, ['ok' => true, 'offer_id' => PrivateNarratorLibrary::offer($offerFor, $body['playthrough_id'])]);
             return;
         }
         if ($retireId !== null) {

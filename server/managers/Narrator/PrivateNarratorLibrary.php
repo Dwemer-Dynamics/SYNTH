@@ -13,6 +13,8 @@ namespace Synth\Managers\Narrator;
 use Synth\Core\DbManager\Dao\NarratorDefinitionDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionRevisionDao;
 use Synth\Core\DbManager\Dao\NarratorLaneHeadDao;
+use Synth\Core\DbManager\Dao\NarratorOfferDao;
+use Synth\Managers\Notification\NotifyPublisher;
 use Synth\Core\DbManager\Dao\NarratorPendingOutputDao;
 use Synth\Core\DbManager\Dao\ProfileDao;
 use Synth\Core\DbManager\Dao\RequestExecutionDao;
@@ -43,7 +45,7 @@ final class PrivateNarratorLibrary
     public static function read(): array
     {
         if (!self::ready()) {
-            return ['ready' => false, 'narrators' => [], 'profiles' => [], 'rosters' => [], 'max' => self::MAX_ACTIVE];
+            return ['ready' => false, 'narrators' => [], 'profiles' => [], 'rosters' => [], 'offers' => [], 'max' => self::MAX_ACTIVE];
         }
         $db = \Synth\Bootstrap::db();
         $revisions = [];
@@ -64,7 +66,8 @@ final class PrivateNarratorLibrary
             ProfileDao::current($db)->idLabels() ?: []);
 
         return ['ready' => true, 'narrators' => $narrators, 'profiles' => $profiles,
-            'rosters' => NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS), 'max' => self::MAX_ACTIVE];
+            'rosters' => NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS),
+            'offers' => NarratorOfferDao::current($db)->pendingByPlaythrough(), 'max' => self::MAX_ACTIVE];
     }
 
     /**
@@ -157,5 +160,46 @@ final class PrivateNarratorLibrary
         NarratorDefinitionDao::current($db)->bumpEditGeneration($definitionId);
         RequestExecutionDao::current($db)->cancelNarratorTurnsAwaitingDefinition($definitionId);
         NarratorPendingOutputDao::current($db)->cancelForDefinition($definitionId);
+    }
+
+    /**
+     * Sends the library's newest revision of a narrator to a playthrough whose latest game session applied an older one
+     * (light web pairing). The game shows it on its next narrator state, woken by the narrator.offer hint, and only the
+     * player's answer there changes the save. Returns the offer id.
+     * @throws \InvalidArgumentException when an id is malformed; \DomainException when the playthrough has no older revision
+     */
+    public static function offer(string $definitionId, string $playthroughId): int
+    {
+        if (!PrivateNarratorProtocol::validDefinitionId($definitionId)) {
+            throw new \InvalidArgumentException('Unknown narrator.');
+        }
+        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $playthroughId) !== 1) {
+            throw new \InvalidArgumentException('Unknown playthrough.');
+        }
+        $db = \Synth\Bootstrap::db();
+        $latest = null;
+        foreach (NarratorDefinitionDao::current($db)->currentWithRevisionCounts() as $row) {
+            if ((string) $row['definition_id'] === $definitionId) $latest = (int) $row['revision_id'];
+        }
+        if ($latest === null) {
+            throw new \DomainException('That narrator is retired or does not exist.');
+        }
+        $applied = null;
+        foreach (NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS) as $roster) {
+            if ($roster['playthrough_id'] !== $playthroughId) continue;
+            foreach ($roster['applied'] as $item) {
+                if ($item['definition_id'] === $definitionId) $applied = $item['revision_id'];
+            }
+        }
+        if ($applied === null) {
+            throw new \DomainException('That playthrough has not applied this narrator.');
+        }
+        if ($applied >= $latest) {
+            throw new \DomainException('That playthrough already uses the newest revision.');
+        }
+        $offerId = NarratorOfferDao::current($db)->create($playthroughId, $definitionId, $latest);
+        // Without the wake-up channel the game still finds the update on its next narrator request.
+        NotifyPublisher::publish('narrator.offer');
+        return $offerId;
     }
 }

@@ -143,7 +143,7 @@ if ($route === 'roleplay/diaries/delete-all') {
     $synthApiRoutes[$route] = [['PATCH', 'DELETE'], 'roleplay/diary-edits.php'];
 }
 
-if (preg_match('#^narrator/private/[^/]+/retire$#D', $route) === 1) {
+if (preg_match('#^narrator/private/[^/]+/(retire|offer)$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['POST'], 'narrator/private.php'];
 }
 

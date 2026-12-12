@@ -237,14 +237,37 @@ SynthUi.page('narrator', ctx => {
                 h('td', {}, narrator.voice === '' ? h('span', {class: 'synth-muted', text: 'Profile default'}) : narrator.voice),
                 h('td', {}, h('div', {class: 'nr-private-actions'}, edit, retire)));
         }));
-        // Rosters are read-only here: a save's roster changes only in game, where the player approves it.
+        // A save's roster changes only in game. "Send to game" offers a newer library revision; the player accepts it there.
         const rosters = library.rosters ?? [];
+        const latest = new Map(library.narrators.map(narrator => [narrator.definition_id, narrator.revision_id]));
+        const offers = library.offers ?? {};
         $('[data-roster-empty]').hidden = rosters.length !== 0;
         $('[data-roster-list]').hidden = rosters.length === 0;
-        $('[data-roster-rows]').replaceChildren(...rosters.map(roster => h('tr', {},
-            h('td', {}, h('code', {text: roster.playthrough_id})), h('td', {text: roster.updated_at}),
-            h('td', {}, roster.applied.length === 0 ? h('span', {class: 'synth-muted', text: 'None'})
-                : roster.applied.map(item => item.name + ' (rev ' + item.revision_id + ')' + (item.definition_id === roster.selected ? ', selected' : '')).join('; ')))));
+        $('[data-roster-rows]').replaceChildren(...rosters.map(roster => {
+            const waiting = offers[roster.playthrough_id];
+            const items = roster.applied.map(item => {
+                const label = item.name + ' (rev ' + item.revision_id + ')' + (item.definition_id === roster.selected ? ', selected' : '');
+                const newest = latest.get(item.definition_id);
+                if (newest === undefined || newest <= item.revision_id) return h('li', {text: label});
+                if (waiting && waiting.definition_id === item.definition_id) return h('li', {}, label, ' ', h('span', {class: 'synth-muted', text: 'rev ' + waiting.revision_id + ' waiting in game'}));
+                const send = h('button', {type: 'button', class: 'btn-sm', text: 'Send rev ' + newest + ' to game', 'aria-label': 'Send revision ' + newest + ' of ' + item.name + ' to ' + roster.playthrough_id});
+                send.addEventListener('click', async () => {
+                    send.disabled = true;
+                    try {
+                        await privatePost('/' + encodeURIComponent(item.definition_id) + '/offer', {playthrough_id: roster.playthrough_id});
+                        toast('Sent. The game asks the player to /narrator accept or /narrator decline.');
+                        await loadPrivate();
+                    } catch (error) {
+                        if (error?.name === 'AbortError') return;
+                        send.disabled = false;
+                        status(privateStatus, error.message || 'The update could not be sent.', 'error');
+                    }
+                });
+                return h('li', {}, label, ' ', send);
+            });
+            return h('tr', {}, h('td', {}, h('code', {text: roster.playthrough_id})), h('td', {text: roster.updated_at}),
+                h('td', {}, items.length === 0 ? h('span', {class: 'synth-muted', text: 'None'}) : h('ul', {class: 'nr-roster'}, ...items)));
+        }));
     };
     privateCancel.addEventListener('click', () => editPrivate(null));
     privateForm.addEventListener('submit', async event => {

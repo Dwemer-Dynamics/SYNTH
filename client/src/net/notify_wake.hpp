@@ -52,6 +52,11 @@ public:
     // The server asked for a location catalog export (wake topic location_catalog.sync_requested). Counted, not queued:
     // the session compares the count with the one it last acted on, so a burst of hints asks for one export.
     void request_location_sync() noexcept { location_sync_requests_.fetch_add(1, std::memory_order_acq_rel); }
+    // The Narration page queued a private narrator update (wake topic narrator.offer); counted like location syncs.
+    void request_narrator_refresh() noexcept { narrator_refresh_requests_.fetch_add(1, std::memory_order_acq_rel); }
+    [[nodiscard]] std::uint64_t narrator_refresh_requests() const noexcept {
+        return narrator_refresh_requests_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] std::uint64_t location_sync_requests() const noexcept {
         return location_sync_requests_.load(std::memory_order_acquire);
     }
@@ -77,11 +82,12 @@ private:
     std::uint64_t epoch_{};
     std::atomic_bool connected_{};
     std::atomic<std::uint64_t> location_sync_requests_{};
+    std::atomic<std::uint64_t> narrator_refresh_requests_{};
 };
 
 enum class HintKind : unsigned char { welcome, wake, message_available };
 // What a wake hint is about: stored speech changed, or the server wants the location catalog exported again.
-enum class WakeTopic : unsigned char { speech, location_catalog_sync };
+enum class WakeTopic : unsigned char { speech, location_catalog_sync, narrator_offer };
 
 struct Hint final {
     HintKind kind{HintKind::welcome};
@@ -112,6 +118,7 @@ struct Hint final {
             if (members != 3 || message_id || !topic || !topic->is_string()) return std::nullopt;
             if (topic->as_string() == "speech") return Hint{HintKind::wake, 0, WakeTopic::speech};
             if (topic->as_string() == "location_catalog.sync_requested") return Hint{HintKind::wake, 0, WakeTopic::location_catalog_sync};
+            if (topic->as_string() == "narrator.offer") return Hint{HintKind::wake, 0, WakeTopic::narrator_offer};
             return std::nullopt;
         }
         if (type->as_string() == "message_available") {
@@ -330,6 +337,9 @@ private:
                     } else if (welcomed && *hint == HintKind::wake && parsed->topic == WakeTopic::location_catalog_sync) {
                         // Not a speech change: speech waits stay as they are, and the session decides whether to export.
                         signal_.request_location_sync();
+                    } else if (welcomed && *hint == HintKind::wake && parsed->topic == WakeTopic::narrator_offer) {
+                        // Not a speech change either: the session reads the narrator state in its next quiet moment.
+                        signal_.request_narrator_refresh();
                     } else if (welcomed) {
                         signal_.notify();
                     }
