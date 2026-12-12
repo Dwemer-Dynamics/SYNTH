@@ -23,6 +23,8 @@ final class TurnPostRequest
         self::postTasks($turn, $memoryInjectionCtx);
         // Shadow quest decision: logged only, never sent to the game; off by default (QuestManager).
         \Synth\Managers\QuestManager\QuestShadowDecision::afterReply($turn);
+        // Authored AI quests: whether this exchange completed the NPC's current quest step; off by default (QuestManager).
+        \Synth\Managers\QuestManager\AuthoredQuestProgression::afterReply($turn);
         // Introductions and overheard names for gameplay World Knowledge; no model call.
         \Synth\Managers\WorldKnowledgeManager\GameplayLearning::afterReply($turn);
         if ($synthResponseEmittedBeforePostrequest && !getenv("PHPUNIT_TEST")) {

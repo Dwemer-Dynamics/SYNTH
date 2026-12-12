@@ -197,6 +197,8 @@ $sectionPages = [
         'diaryarchive' => ['template' => 'roleplay-diary-archive.twig', 'menu' => 'diaries', 'tab' => 'diaryarchive', 'no_store' => true],
         // R13e: the diary calendar (the classic diary log's Fallout calendar view).
         'diarycalendar' => ['template' => 'roleplay-diary-calendar.twig', 'menu' => 'diaries', 'tab' => 'diarycalendar', 'no_store' => true],
+        // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
+        'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
     ],
     'control' => [
         'health' => ['template' => 'control-health.twig', 'menu' => 'control', 'tab' => 'health', 'no_store' => true, 'loader' => 'serverBuild'],

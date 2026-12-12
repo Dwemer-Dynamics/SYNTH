@@ -1,0 +1,68 @@
+{#
+  Playthrough > AI Quest Manager (/ui/?section=roleplay&tab=questgen), chevo's quest-authoring.twig: write quests for
+  one playthrough, save each change as a revision, activate one revision and follow its steps. Reads and writes go
+  through /api/v1/edit/quests/{pt} (managers/QuestManager/AuthoredQuests). ui/assets/quest-authoring.js fills it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'questgen', class: 'control-view questgen-page', title: 'AI Quest Manager', note: 'Quests NPCs carry through conversation: steps, the NPCs who know them, topics and rewards.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<form class="control-filters" data-pick aria-label="Choose the playthrough">
+    <label>Playthrough<select name="playthrough" data-playthrough></select></label>
+    <button type="button" data-new>New quest</button>
+    <span class="synth-muted" data-switches></span>
+</form>
+<p class="synth-status" data-status role="status">Loading quests…</p>
+<div class="pf-layout" data-editor hidden>
+    <aside class="pf-side" aria-label="Quests of this playthrough"><ul class="pf-list" data-list></ul></aside>
+    <section class="pf-editor synth-card">
+        <h2 data-form-title>New quest</h2>
+        <p class="synth-status" data-notice role="status"></p>
+        <form data-form>
+            <div class="pf-rule-grid">
+                <label class="pf-rule-wide">Title<input name="title" maxlength="120" required></label>
+                <label class="pf-rule-wide">Briefing (what the NPCs who know the quest know about it)<textarea name="briefing" maxlength="2000" rows="3" required></textarea></label>
+                <label class="pf-rule-wide">Also known by (besides each step's NPC and topic givers)<select name="cast" multiple size="4" data-cast></select></label>
+            </div>
+            <h3>Steps <span class="synth-muted">done in order; the quest is complete after the last</span></h3>
+            <ol data-steps></ol>
+            <div class="synth-toolbar"><button type="button" data-add-step>Add step</button></div>
+            <h3>Topics <span class="synth-muted">what one NPC can tell the player about this quest</span></h3>
+            <ol data-topics></ol>
+            <div class="synth-toolbar"><button type="button" data-add-topic>Add topic</button></div>
+            <div class="synth-toolbar">
+                <button type="submit" class="btn-save">Save revision</button>
+                <button type="button" data-op="activate">Activate this revision</button>
+                <button type="button" data-op="complete">Mark current step done</button>
+                <button type="button" data-op="restart">Restart</button>
+                <button type="button" data-op="stop">Stop</button>
+                <button type="button" data-op="delete">Delete</button>
+                <span class="synth-muted" data-revision></span>
+            </div>
+        </form>
+    </section>
+</div>
+<template data-step-template>
+    <li class="pf-rule-grid questgen-step">
+        <label>Step id<input name="id" maxlength="40" pattern="[a-z0-9]+([_-][a-z0-9]+)*" required></label>
+        <label>NPC<select name="character_id" data-npc required></select></label>
+        <label class="pf-rule-wide">Objective (what the player should do)<input name="objective" maxlength="300" required></label>
+        <label class="pf-rule-wide">Done when the player… (to that NPC)<input name="intent" maxlength="300" required placeholder="tells them the generator is fixed"></label>
+        <label>Reward<select name="reward_kind"><option value="">None</option><option value="caps">Caps</option><option value="item">Item</option></select></label>
+        <label>Caps or count<input name="reward_amount" type="number" min="1" max="1000" step="1"></label>
+        <label>Item (name in the NPC's inventory)<input name="reward_item" maxlength="80"></label>
+        <div class="synth-toolbar"><button type="button" data-remove>Remove step</button></div>
+    </li>
+</template>
+<template data-topic-template>
+    <li class="pf-rule-grid questgen-topic">
+        <label>Topic<input name="name" maxlength="80" required></label>
+        <label>Told by<select name="character_id" data-npc required></select></label>
+        <label class="pf-rule-wide">What they know<textarea name="info" maxlength="500" rows="2" required></textarea></label>
+        <div class="synth-toolbar"><button type="button" data-remove>Remove topic</button></div>
+    </li>
+</template>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/quest-authoring.js" defer></script>{% endblock %}
