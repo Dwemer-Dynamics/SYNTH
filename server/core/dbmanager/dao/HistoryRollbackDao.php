@@ -87,8 +87,10 @@ final class HistoryRollbackDao
     public function delete(string $sessionId, int $generation, string $playthroughId, int $frontier, int $through): ?array
     {
         $connection = $this->connection();
-        $connection->beginTransaction();
-        try {
+        $tables = $row = null;
+        // Too large returns before any DELETE: committing then only drops the temp sets, so nothing changes.
+        $fits = $this->inTransaction(function () use ($connection, $sessionId, $generation, $playthroughId, $frontier, $through,
+            &$tables, &$row): bool {
             $connection->executeStatement("SET LOCAL lock_timeout = '10s'");
             $connection->executeStatement("SET LOCAL statement_timeout = '60s'");
             $sets = [];
@@ -125,21 +127,17 @@ final class HistoryRollbackDao
             $tables = array_keys($sets);
             $total = 0;
             foreach ($tables as $table) $total += (int) $connection->fetchOne('SELECT count(*) FROM '.self::setName($table));
-            if ($total > self::MAX_DELETED_ROWS) {
-                $connection->rollBack();
-                return null;
-            }
+            if ($total > self::MAX_DELETED_ROWS) return false;
             $deletes = $counts = [];
             foreach ($tables as $index => $table) {
                 $deletes[] = "d{$index} AS (DELETE FROM public.{$table} WHERE ctid = ANY(ARRAY(SELECT row_id FROM ".self::setName($table).')) RETURNING 1)';
                 $counts[] = "(SELECT count(*) FROM d{$index}) AS d{$index}";
             }
             $row = $connection->fetchAssociative('WITH '.implode(', ', $deletes).' SELECT '.implode(', ', $counts));
-            $connection->commit();
-        } catch (\Throwable $error) {
-            if ($connection->isTransactionActive()) $connection->rollBack();
-            throw $error;
-        }
+
+            return true;
+        });
+        if (!$fits) return null;
         $deleted = [];
         foreach ($tables as $index => $table) {
             if ((int) ($row["d{$index}"] ?? 0) > 0) $deleted[$table] = (int) $row["d{$index}"];

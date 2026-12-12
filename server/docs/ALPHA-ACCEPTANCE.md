@@ -36,6 +36,22 @@ See `managers/BglManager/README.md`.
 - [ ] Page: enrol and remove by hand; an unloaded NPC with a running P17 routine shows its routine place.
 - [ ] VR: `actors.positions` is not listed and `bgl-track` makes no call.
 
+## Background Life inner life
+
+See `managers/BglManager/README.md`, "Inner life".
+
+- [ ] Automated: `SchemaMigrationOwnerTest` passes with `Version20261215100000`; `schema-check.php` finds no drift.
+- [ ] Off by default: with `BGL_LIFE_ENABLED` off, `bgl-life` is idle and makes no model call.
+- [ ] With a connector and a running game: an enrolled NPC away from the player gets one thought per
+  `BGL_LIFE_PERIOD_HOURS` game hours and one diary entry per game day; a paused game and an NPC near the player wait.
+- [ ] Caps: one run thinks for at most `BGL_LIFE_NPCS_PER_RUN` NPCs; past `BGL_LIFE_CALLS_PER_HOUR` runs in an hour the
+  worker is idle.
+- [ ] Letters: with `BGL_LIFE_LETTERS` on, only a companion writes, at most one every three game days; it is stored only.
+- [ ] Conversation: the NPC's prompt has `<background_life>` with its recent thoughts, diary entry and unsent letter.
+- [ ] Save rollback: after loading a save made before an entry, the entry is gone from the prompt and the page, and stays
+  gone after playing past its game time.
+- [ ] Memory: `memory-sources` copies each diary entry once into `core_memory`; it shows in the Roleplay diary book.
+
 ## Schema migration owner
 
 See [SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md).

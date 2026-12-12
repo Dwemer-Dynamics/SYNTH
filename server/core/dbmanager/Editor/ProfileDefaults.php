@@ -39,19 +39,27 @@ final class ProfileDefaults
             throw EditError::invalid('role must be "npc" or "narrator".', 'invalid_value');
         }
 
+        $db = $this->connection;
+        $move = static function () use ($db, $id, $column): void {
+            $db->executeStatement("SET LOCAL lock_timeout = '5s'");
+            $db->executeStatement('LOCK TABLE public.core_profiles IN SHARE ROW EXCLUSIVE MODE');
+            if ($db->fetchOne('SELECT 1 FROM public.core_profiles WHERE id = ?', [$id]) === false) {
+                throw EditError::notFound('No record has this key.', 'record_not_found');
+            }
+            $db->executeStatement(
+                "UPDATE public.core_profiles SET {$column} = CASE WHEN id = ? THEN '1' ELSE '0' END "
+                . "WHERE id = ? OR {$column} = '1'",
+                [$id, $id]
+            );
+        };
+        // The shared-session driver refuses BEGIN; its legacy owner's withManagementTransaction() runs the move there.
+        $driver = $db->getDriver();
         try {
-            $this->connection->transactional(function (Connection $db) use ($id, $column): void {
-                $db->executeStatement("SET LOCAL lock_timeout = '5s'");
-                $db->executeStatement('LOCK TABLE public.core_profiles IN SHARE ROW EXCLUSIVE MODE');
-                if ($db->fetchOne('SELECT 1 FROM public.core_profiles WHERE id = ?', [$id]) === false) {
-                    throw EditError::notFound('No record has this key.', 'record_not_found');
-                }
-                $db->executeStatement(
-                    "UPDATE public.core_profiles SET {$column} = CASE WHEN id = ? THEN '1' ELSE '0' END "
-                    . "WHERE id = ? OR {$column} = '1'",
-                    [$id, $id]
-                );
-            });
+            if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver) {
+                $driver->session()->withManagementTransaction(static fn () => $move());
+            } else {
+                $db->transactional($move);
+            }
         } catch (LockWaitTimeoutException) {
             throw EditError::unavailable('Profiles are being changed elsewhere. Try again.', 'busy');
         }
