@@ -117,7 +117,8 @@ if ($freshInstall) {
     try {
         $contentReport = synthInstallFalloutContentBundle($db, $root, false);
     } catch (\Throwable $error) {
-        fwrite(STDERR, "SYNTH database bootstrap failed: Fallout content install failed: " . $error->getMessage() . "\n");
+        fwrite(STDERR, "SYNTH database bootstrap failed: Fallout content install failed: " . $error->getMessage()
+            . "\nThe schema is installed; run php tools/install-fallout-content.php --apply to retry the content.\n");
         exit(1);
     }
 }
