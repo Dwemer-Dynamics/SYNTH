@@ -67,6 +67,19 @@ See `managers/BglManager/README.md`, "Letters".
   quotes the player's letter once the NPC read it.
 - [ ] VR: `bgl.letter.deliver` is not listed and `bgl-letters` makes no call.
 
+## Background Life encounters and conversations
+
+See `managers/BglManager/README.md`, "Encounters" and "Conversations between NPCs".
+
+- [ ] Automated: `SchemaMigrationOwnerTest` passes with `Version20261217100000`; `schema-check.php` finds no drift.
+- [ ] Off by default: with `BGL_ENCOUNTERS` off no meeting is stored; with `BGL_CONVERSATIONS` off no conversation call.
+- [ ] Flat in game: two roster NPCs in one settlement or interior are stored as a meeting once per 12 game hours, and both
+  know each other in `<gameplay_knowledge>`; a roster NPC walking up to the player is a meeting with the player, a following
+  companion is not.
+- [ ] Conversations: at most `BGL_CONVERSATIONS_PER_DAY` per game day, counted in `BGL_LIFE_CALLS_PER_HOUR`; both NPCs
+  mention it in `<background_life>`; the page shows the lines.
+- [ ] Save rollback: a meeting stored after the loaded save is gone from the prompt and the page.
+
 ## Schema migration owner
 
 See [SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md).

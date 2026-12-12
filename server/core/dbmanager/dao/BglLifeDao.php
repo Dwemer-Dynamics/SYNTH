@@ -378,9 +378,9 @@ final class BglLifeDao
 
     /**
      * The ancestry of the reader's load as `bgl_lineage`: one row per context the chain passes through. Binds :lsession,
-     * :lgeneration, :lsequence and :playthrough.
+     * :lgeneration, :lsequence and :playthrough. Shared with BglEncounterDao, as are visible() and loadParameters().
      */
-    private static function lineage(): string
+    public static function lineage(): string
     {
         $anchor = static fn (string $field): string => "CASE WHEN n.context_payload->'loaded_context'->>'{$field}' ~ '^[1-9][0-9]{0,15}$'
             THEN (n.context_payload->'loaded_context'->>'{$field}')::bigint END";
@@ -402,7 +402,7 @@ final class BglLifeDao
     }
 
     // The row of alias $alias was written in a load of the reader's ancestry, at or before the context it passes through.
-    private static function visible(string $alias): string
+    public static function visible(string $alias): string
     {
         return "EXISTS (SELECT 1 FROM bgl_lineage l WHERE l.session_id = {$alias}.session_id AND l.generation = {$alias}.generation
             AND {$alias}.context_sequence <= l.snapshot_sequence)";
@@ -418,7 +418,7 @@ final class BglLifeDao
      * @param array{session_id: string, generation: int, sequence: int} $load
      * @return array<string, int|string>
      */
-    private static function loadParameters(string $playthroughId, array $load): array
+    public static function loadParameters(string $playthroughId, array $load): array
     {
         return ['playthrough' => $playthroughId, 'lsession' => $load['session_id'], 'lgeneration' => $load['generation'],
             'lsequence' => $load['sequence']];

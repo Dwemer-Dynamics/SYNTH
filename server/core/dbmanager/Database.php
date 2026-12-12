@@ -117,6 +117,7 @@ use Synth\Core\DbManager\Dao\NpcTaskDao;
 use Synth\Core\DbManager\Dao\BglEnrollmentDao;
 use Synth\Core\DbManager\Dao\BglPositionDao;
 use Synth\Core\DbManager\Dao\BglLifeDao;
+use Synth\Core\DbManager\Dao\BglEncounterDao;
 use Synth\Core\DbManager\Dao\RechatChainDao;
 use Synth\Core\DbManager\Dao\RechatContinuationDao;
 use Synth\Core\DbManager\Dao\RechatSelectionDao;
@@ -257,6 +258,7 @@ final class Database
         BglEnrollmentDao::class,
         BglPositionDao::class,
         BglLifeDao::class,
+        BglEncounterDao::class,
         ResponseLogDao::class,
         SpeechDao::class,
         RelationshipActorControlEventDao::class,

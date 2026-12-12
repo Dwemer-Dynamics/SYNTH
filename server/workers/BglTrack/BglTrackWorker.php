@@ -7,13 +7,15 @@
  * Each run first lets automatic enrolment add companions and NPCs the player met (BGL_AUTO_ENROLL, once per connected
  * playthrough). A unit is then one actors.positions call to one connected game for at most 20 roster NPCs whose newest
  * position is older than BGL_TRACK_MINUTES. A game that is paused, does not list the method (VR, an older client) or is not
- * connected costs nothing. A failed call or a malformed answer stops the run, so the supervisor backs off.
+ * connected costs nothing. A failed call or a malformed answer stops the run, so the supervisor backs off. After a read that
+ * stored samples, BGL_ENCOUNTERS records the meetings they show (BglEncounters, no LLM).
  */
 declare(strict_types=1);
 
 namespace Synth\Workers\BglTrack;
 
 use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Managers\BglManager\BglEncounters;
 use Synth\Managers\BglManager\BglRoster;
 use Synth\Managers\BglManager\BglTracker;
 use Synth\Managers\GameRpc\GameRpcClient;
@@ -73,6 +75,17 @@ final class BglTrackWorker extends RuntimeWorker
             }
             $stored = BglTracker::read($client, $sessionId, $playthroughId, $due);
             \Logger::info("[bgl-track] stored {$stored} of " . count($due) . " roster positions for playthrough {$playthroughId}.");
+            if ($stored > 0 && BglEncounters::enabled()) {
+                try {
+                    $met = BglEncounters::detect($sessionId, $playthroughId);
+                    if ($met > 0) {
+                        \Logger::info("[bgl-track] stored {$met} encounters for playthrough {$playthroughId}.");
+                    }
+                } catch (\Throwable $error) {
+                    // The positions are stored; a failed encounter pass waits for the next read and never holds tracking back.
+                    \Logger::info('[bgl-track] encounters skipped (' . $error::class . ').');
+                }
+            }
 
             return 1;
         }
