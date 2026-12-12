@@ -1502,11 +1502,14 @@ void pump_runtime_impl() {
                                         !player_reaction && !quest_reaction && session->maybe_trigger_world_reaction(snapshot, now);
             const auto bored = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
                                !player_reaction && !quest_reaction && !world_reaction && session->maybe_trigger_bored(snapshot, now);
+            const auto narrator = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
+                                  !player_reaction && !quest_reaction && !world_reaction && !bored &&
+                                  session->maybe_trigger_narrator(snapshot, now);
             if (trace_background) {
                 REX::INFO("SYNTH runtime: first background boredom gate complete");
             }
             if (manual || (automatic && !player_history && !combat_bark && !companion_comment && !bored && !quest_reaction && !player_reaction &&
-                           !world_reaction)) {
+                           !world_reaction && !narrator)) {
                 (void)session->activate_target(snapshot, manual);
             }
             if (periodic && !manual && !player_history)

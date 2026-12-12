@@ -41,6 +41,40 @@ final class NarratorLaneHeadDao
         return $row === false ? null : $row;
     }
 
+    /**
+     * Each playthrough's roster as its newest lane left it, newest playthrough first: the applied revisions with their
+     * names and the selected definition. A lane that never applied a narrator lists none.
+     *
+     * @return list<array{playthrough_id: string, updated_at: string, selected: ?string, applied: list<array{definition_id: string, revision_id: int, name: string}>}>
+     */
+    public function rosters(int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT h.playthrough_id, h.updated_at, s.selected_definition_id, e.key AS definition_id, r.revision_id, r.name
+             FROM (SELECT DISTINCT ON (playthrough_id) playthrough_id, state_id, updated_at FROM public.core_narrator_lane_head
+                   ORDER BY playthrough_id, updated_at DESC) h
+             LEFT JOIN public.core_narrator_state s ON s.state_id = h.state_id
+             LEFT JOIN LATERAL jsonb_each_text(COALESCE(s.applied_revisions, \'{}\'::jsonb)) e ON true
+             LEFT JOIN public.core_narrator_definition_revision r ON r.revision_id = e.value::bigint
+             ORDER BY h.updated_at DESC, h.playthrough_id, lower(r.name)'
+        );
+        $rosters = [];
+        foreach ($rows as $row) {
+            $key = (string) $row['playthrough_id'];
+            if (!isset($rosters[$key])) {
+                if (count($rosters) >= max(1, $limit)) break;
+                $rosters[$key] = ['playthrough_id' => $key, 'updated_at' => substr((string) $row['updated_at'], 0, 16),
+                    'selected' => $row['selected_definition_id'] === null ? null : (string) $row['selected_definition_id'], 'applied' => []];
+            }
+            if ($row['definition_id'] !== null && $row['revision_id'] !== null) {
+                $rosters[$key]['applied'][] = ['definition_id' => (string) $row['definition_id'],
+                    'revision_id' => (int) $row['revision_id'], 'name' => (string) $row['name']];
+            }
+        }
+
+        return array_values($rosters);
+    }
+
     /** Opens the lane of this session generation at the given private narrator state (null for the empty state). */
     public function open(string $sessionId, int $generation, string $playthroughId, ?int $stateId): void
     {

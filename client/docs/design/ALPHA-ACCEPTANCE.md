@@ -156,6 +156,14 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
   selection and complete private transcript; verify the next NPC turn and diary contain no private lines.
 - [ ] VR: repeat independently in headset, including push-to-talk, centered audio and readable transcript controls.
 - [ ] Qualify configured live model, speech recognition and voice providers. Off-game synthetic audio is insufficient.
+- [ ] Flat and VR: with Welcome on, loading a save that selected a narrator speaks one welcome in the first quiet
+  moment; a second load inside the welcome cooldown and a new game (no selection) stay silent.
+- [ ] Flat and VR: Bored and Random on: a quiet spell speaks at most one line per interval, never during speech, combat,
+  menus or a live narrator reply; every switch off sends no line.
+- [ ] Flat: a quest journal change with no nearby NPC gets one narrator quest comment naming the quest; an NPC reaction
+  outranks it. Reading a note with Note comments on gets one comment on that note.
+- [ ] Flat and VR: `/narrator retire <name>` removes the narrator from this save only; the next save keeps the smaller
+  roster, an older save still has it, and the Narration page's Playthrough rosters show the change.
 
 ## Save rollback prompt (flat)
 

@@ -23,6 +23,11 @@ final class PrivateNarratorManager
     private const RECEIPT_STATES = ['audio_completed' => 'spoken', 'interrupted' => 'interrupted', 'failed' => 'failed'];
     private const SCENE_FACTS = ['location', 'cell', 'worldspace', 'weather', 'interior'];
 
+    /** @var list<string>|null the trigger kinds the settings switch on, when the client negotiated narrator.triggers.v1 */
+    private ?array $triggers = null;
+    /** @var array<string, mixed> NarratorSettings::read() for this request */
+    private array $settings = [];
+
     /**
      * @param \Closure(array):string $transcribe uploaded push-to-talk media to text through the configured STT
      * @param \Closure():array $context the request's claimed context snapshot (synth_protocol_original_context shape)
@@ -34,6 +39,10 @@ final class PrivateNarratorManager
     public function handle(array $event): void
     {
         try {
+            if (in_array(PrivateNarratorProtocol::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true)) {
+                $this->settings = NarratorSettings::read();
+                $this->triggers = PrivateNarratorTriggers::enabled($this->settings);
+            }
             match ($event['type']) {
                 'narrator_command' => $this->command($event['payload']),
                 'narrator_turn' => $this->turn($event),
@@ -52,6 +61,7 @@ final class PrivateNarratorManager
         }
         $stateId = match ($payload['action']) {
             'select' => $this->narrators->select($payload['definition_id']),
+            'retire' => $this->narrators->retireFromSave($payload['definition_id']),
             'cancel' => $this->narrators->cancelLane(),
             default => $this->lane()['state_id'],
         };
@@ -80,10 +90,22 @@ final class PrivateNarratorManager
         // Push-to-talk carries no scene facts. Typed turns add the copied facts that exist; scene commentary needs them.
         $scene = $payload['kind'] === 'voice' ? [] : self::sceneFacts($context);
         if ($payload['kind'] === 'scene' && $scene === []) throw new NarratorRejected('narrator_scene_unavailable');
+        // An automatic cue is admitted (switch, chance, cooldown) before anything is recorded; a refusal is silent.
+        $cue = null;
+        if ($payload['kind'] === 'trigger') {
+            $skipped = PrivateNarratorTriggers::admit($this->narrators, $payload['trigger']['kind'], $this->settings);
+            if ($skipped !== null) {
+                $this->output->emit('status', 'status', ['code' => 'narrator_trigger_skipped', 'detail' => $skipped]);
+                $this->output->complete();
+                return;
+            }
+            $cue = PrivateNarratorTriggers::cue($payload['trigger'], $context);
+        }
         $text = match ($payload['kind']) {
             'typed' => trim($payload['text']),
             'voice' => $this->transcribe($payload['media']),
             'scene' => 'Comment on the current scene.',
+            'trigger' => $cue['label'],
         };
         $this->output->assertActive();
         $history = $this->narrators->transcript($state['persona_heads'][$state['selected']] ?? null, self::PROMPT_HISTORY, $state['selected']);
@@ -92,7 +114,7 @@ final class PrivateNarratorManager
         $this->emitState($stateId);
         try {
             $reply = $this->generate($source['connector'], $this->messages($revision, $player, $scene, $history, $text, $payload['kind'],
-                strval($speech['LLM_LANG'] ?? '')));
+                strval($speech['LLM_LANG'] ?? ''), $cue));
             $this->output->assertActive();
             $lineId = $event['request_id'].':narrator';
             $voiced = $this->speech->synthesize($name, $lineId, $reply, $speech, ['request_id' => $event['request_id'],
@@ -154,7 +176,9 @@ final class PrivateNarratorManager
         return $reply;
     }
 
-    private function messages(array $revision, string $player, array $scene, array $history, string $text, string $kind, string $language): array
+    /** @param array{label: string, request: string, facts: string}|null $cue an admitted automatic line */
+    private function messages(array $revision, string $player, array $scene, array $history, string $text, string $kind, string $language,
+        ?array $cue = null): array
     {
         $name = trim($revision['name']);
         $system = "You are {$name}, a private narrator in Fallout 4 who speaks only to {$player}. Nobody in the world can hear"
@@ -168,11 +192,15 @@ final class PrivateNarratorManager
         $background = $this->narrators->playerBackground();
         if ($background !== '') $system .= "\nAbout {$player}: ".mb_substr($background, 0, 4000);
         if ($scene !== []) $system .= "\nCurrent scene: ".json_encode($scene, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        if ($cue !== null && $cue['facts'] !== '') $system .= "\n".$cue['facts'];
         $messages = [['role' => 'system', 'content' => $system]];
         foreach ($history as $entry) $messages[] = ['role' => $entry['role'] === 'narrator' ? 'assistant' : 'user',
             'content' => mb_substr(strval($entry['text']), 0, 1000)];
-        $messages[] = ['role' => 'user', 'content' => $kind === 'scene'
-            ? 'Comment privately on the current scene described above.' : $text];
+        $messages[] = ['role' => 'user', 'content' => match ($kind) {
+            'scene' => 'Comment privately on the current scene described above.',
+            'trigger' => $cue['request'],
+            default => $text,
+        }];
         return $messages;
     }
 
@@ -203,6 +231,7 @@ final class PrivateNarratorManager
                 'text' => mb_substr(strval($entry['text']), 0, 4096)],
             $entries)];
         if ($nextCursor !== null) $payload['next_cursor'] = $nextCursor;
+        if ($this->triggers !== null) $payload['triggers'] = $this->triggers;
         if ($state['selected'] !== null) {
             $revision = $this->narrators->revision($state['applied'][$state['selected']]);
             $payload['selected'] = ['definition_id' => $state['selected'], 'revision_id' => intval($revision['revision_id']),

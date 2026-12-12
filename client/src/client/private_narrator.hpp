@@ -65,7 +65,7 @@ public:
         std::uint32_t timeout_ms{30'000};
     };
 
-    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object };
+    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire };
     struct TextCommand final {
         Command command{Command::help};
         std::string argument;
@@ -111,15 +111,16 @@ public:
             {"list", Command::list}, {"select", Command::select}, {"talk", Command::talk}, {"npcs", Command::npcs},
             {"npc", Command::npcs}, {"scene", Command::scene}, {"transcript", Command::transcript},
             {"older", Command::older},
-            {"cancel", Command::cancel}};
+            {"cancel", Command::cancel}, {"retire", Command::retire}};
         for (const auto& [name, command] : words)
-            if (word == name && (command == Command::select) == !argument.empty()) return TextCommand{command, std::string{argument}};
+            if (word == name && (command == Command::select || command == Command::retire) == !argument.empty())
+                return TextCommand{command, std::string{argument}};
         return TextCommand{Command::help, {}};
     }
 
     [[nodiscard]] static constexpr std::string_view help_text() noexcept {
-        return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator talk, "
-               "/narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object";
+        return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
+               "/narrator talk, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object";
     }
 
     [[nodiscard]] bool ready() const noexcept { return client_.private_narrator_ready() && !terminal_.load(std::memory_order_acquire); }
@@ -170,6 +171,7 @@ public:
             break;
         case Command::cancel: (void)cancel(std::move(snapshot)); break;
         case Command::object: object_command(std::move(snapshot), parsed->argument); break;
+        case Command::retire: (void)retire_named(std::move(snapshot), parsed->argument); break;
         }
         return true;
     }
@@ -253,6 +255,54 @@ public:
             return false;
         }
         return select(std::move(snapshot), *found);
+    }
+
+    // `/narrator retire`: removes a narrator this save applied (1-based number from the last list, else a name). The
+    // library keeps it and older saves still have it; only a server that sends its trigger list knows the command.
+    [[nodiscard]] bool retire_named(Snapshot snapshot, std::string_view argument) {
+        const auto state = view().state;
+        if (!state.triggers_known) { notify_("SYNTH private narrator: this server cannot retire narrators from a save"); return false; }
+        const auto lower = [](std::string_view value) {
+            std::string out{value};
+            std::ranges::transform(out, out.begin(), [](unsigned char ch) { return static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); });
+            return out;
+        };
+        std::optional<std::string> found;
+        std::size_t number{};
+        for (const auto ch : argument) {
+            if (ch < '0' || ch > '9' || number > 99) { number = 0; break; }
+            number = number * 10 + static_cast<std::size_t>(ch - '0');
+        }
+        if (number >= 1 && number <= state.available.size()) found = state.available[number - 1].definition_id;
+        // A save may still apply a narrator the library has since retired, so its own roster names count too.
+        for (const auto* names : {&state.available, &state.definitions})
+            for (const auto& definition : *names)
+                if (!found && lower(definition.display_name) == lower(argument)) found = definition.definition_id;
+        if (!found || std::ranges::none_of(state.definitions, [&](const auto& applied) { return applied.definition_id == *found; })) {
+            notify_("SYNTH private narrator: that narrator is not in this save; use /narrator list");
+            return false;
+        }
+        if (state.selected && state.selected->definition_id == *found) cancel_local();
+        return submit_command(std::move(snapshot), protocol_native::NarratorAction::retire, *found, true);
+    }
+
+    // The automatic line kinds the server switched on, once its state is loaded; empty when it sent none.
+    [[nodiscard]] std::optional<std::vector<std::string>> trigger_kinds() const {
+        std::scoped_lock lock{mutex_};
+        if (!known_ || !state_.triggers_known) return std::nullopt;
+        return state_.triggers;
+    }
+
+    // Game thread: offers the selected narrator one automatic cue. Nothing is sent without a selection, while a narrator
+    // turn is live, or for a kind the server switched off; a refusal or failure is never shown to the player.
+    [[nodiscard]] bool trigger(Snapshot snapshot, protocol_native::NarratorTrigger cue) {
+        {
+            std::scoped_lock lock{mutex_};
+            if (!known_ || !state_.selected || (turn_ && !turn_->is_cancelled()) ||
+                std::ranges::find(state_.triggers, cue.kind) == state_.triggers.end()) return false;
+        }
+        if (address()) return false; // Talking to an object: the narrator keeps quiet.
+        return submit_turn(std::move(snapshot), protocol_native::NarratorTurnKind::trigger, {}, {}, std::move(cue));
     }
 
     // Cancel Reply: the live turn and its playback stop locally at once; the server retires every unfinished reply.
@@ -445,7 +495,8 @@ private:
                         [&](const protocol_native::EventContext& event) {
                             return protocol_native::encode_narrator_command(event, action, definition_id, cursor, bound_object);
                         });
-                    const auto mutating = action == protocol_native::NarratorAction::select || action == protocol_native::NarratorAction::bind_object;
+                    const auto mutating = action == protocol_native::NarratorAction::select || action == protocol_native::NarratorAction::bind_object ||
+                        action == protocol_native::NarratorAction::retire;
                     if (!absorb(outcome, cancellation, mutating) || stopped(cancellation)) {
                         if (!stopped(cancellation)) notify_("SYNTH private narrator: " + failure(outcome));
                         return;
@@ -453,6 +504,7 @@ private:
                     if (action == protocol_native::NarratorAction::cancel) notify_("SYNTH private narrator reply cancelled");
                     else if (action == protocol_native::NarratorAction::transcript) show_transcript();
                     else if (action == protocol_native::NarratorAction::bind_object) notify_("SYNTH object narrator bound; /narrator object talk");
+                    else if (action == protocol_native::NarratorAction::retire) notify_("SYNTH narrator retired from this save; the library and older saves keep it");
                     else if (announce) announce_state(action == protocol_native::NarratorAction::select);
                 } catch (const std::exception& error) {
                     if (!stopped(cancellation)) notify_(std::string{"SYNTH private narrator: "} + error.what());
@@ -463,13 +515,15 @@ private:
     }
 
     [[nodiscard]] bool submit_turn(Snapshot snapshot, protocol_native::NarratorTurnKind kind, std::string text,
-                                   std::vector<std::byte> wave) {
+                                   std::vector<std::byte> wave, std::optional<protocol_native::NarratorTrigger> cue = std::nullopt) {
         if (!admissible(snapshot)) return false;
+        const auto automatic = kind == protocol_native::NarratorTurnKind::trigger;
         protocol_native::NarratorTurn turn{kind, {}, {}, std::move(text), std::nullopt};
+        turn.trigger = std::move(cue);
         std::optional<core::CancellationToken> owner;
         // An addressed object takes typed and push-to-talk turns, never scene commentary (that is the narrator's). The
         // exact identity must still be in this snapshot within range; nothing else is ever adopted in its place.
-        if (const auto current = address(); current && kind != protocol_native::NarratorTurnKind::scene) {
+        if (const auto current = address(); current && kind != protocol_native::NarratorTurnKind::scene && !automatic) {
             const auto found = core::locate_talking_object(*snapshot, current->identity);
             if (!found) {
                 clear_address();
@@ -507,6 +561,7 @@ private:
             }
         }
         if (!owner) {
+            if (automatic) return false;
             notify_("SYNTH private narrator: select a narrator first (/narrator list, then /narrator select <number>)");
             (void)refresh(std::move(snapshot));
             return false;
@@ -516,12 +571,16 @@ private:
             requests_.track_response([this, snapshot = std::move(snapshot), turn = std::move(turn), wave = std::move(wave)](
                 const core::CancellationToken& cancellation) mutable {
                 if (stopped(cancellation)) return;
+                const auto quiet_failure = turn.kind == protocol_native::NarratorTurnKind::trigger;
                 try { run_turn(snapshot, std::move(turn), std::move(wave), cancellation); }
                 catch (const std::exception& error) {
-                    if (!stopped(cancellation)) notify_(std::string{"SYNTH private narrator: "} + error.what());
+                    if (!stopped(cancellation) && !quiet_failure) notify_(std::string{"SYNTH private narrator: "} + error.what());
                 }
             }));
-        if (accepted != tasks::SubmitResult::accepted) { notify_("SYNTH network queue is full; narrator input discarded"); return false; }
+        if (accepted != tasks::SubmitResult::accepted) {
+            if (!automatic) notify_("SYNTH network queue is full; narrator input discarded");
+            return false;
+        }
         return true;
     }
 
@@ -541,9 +600,10 @@ private:
         }
         const auto context_turn = client_.begin_context_turn();
         if (stopped(cancellation)) return;
+        const auto automatic = turn.kind == protocol_native::NarratorTurnKind::trigger;
         const auto context = publish_(snapshot, cancellation);
         if (context.status != RequestStatus::complete) {
-            if (!stopped(cancellation)) notify_("SYNTH private narrator could not publish the scene: " + context.detail);
+            if (!stopped(cancellation) && !automatic) notify_("SYNTH private narrator could not publish the scene: " + context.detail);
             return;
         }
         auto binding = context.context_binding;
@@ -557,7 +617,8 @@ private:
         for (const auto& line : outcome.lines)
             if (std::holds_alternative<protocol_native::NarratorReply>(line.payload)) reply_line = &line;
         if (outcome.status != RequestStatus::complete || !reply_line) {
-            notify_("SYNTH private narrator: " + failure(outcome));
+            // An automatic cue the server skipped or could not voice stays silent; the player asked for nothing.
+            if (!automatic) notify_("SYNTH private narrator: " + failure(outcome));
             if (failure_code(outcome) == "narrator_state_changed" || failure_code(outcome) == "narrator_selection_changed")
                 resync(context.context_binding, cancellation);
             return;
@@ -638,6 +699,11 @@ private:
     void announce_state(bool selected) {
         const auto state = view().state;
         if (selected && state.selected) { notify_("SYNTH private narrator selected: " + state.selected->display_name); return; }
+        if (state.triggers_known && !state.definitions.empty()) {
+            std::string roster{"SYNTH narrators in this save:"};
+            for (const auto& definition : state.definitions) roster += " " + definition.display_name;
+            notify_(roster);
+        }
         if (state.available.empty()) { notify_("SYNTH has no private narrators; create one on the server Narrator page"); return; }
         std::string list{"SYNTH private narrators:"};
         for (std::size_t index = 0; index < state.available.size(); ++index) {
@@ -672,6 +738,7 @@ private:
         if (code == "narrator_object_unbound") return "that object has no narrator; use /narrator object bind";
         if (code == "narrator_object_mismatch") return "that is not the object this narrator belongs to";
         if (code == "narrator_object_bound") return "that narrator or object is already bound";
+        if (code == "narrator_not_applied") return "that narrator is not in this save";
         if (!code.empty()) return code;
         return outcome.detail.empty() ? std::string{"request failed"} : outcome.detail;
     }

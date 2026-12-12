@@ -1178,6 +1178,8 @@ function synth_protocol_validate_event(array $event): array
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'private_narrator_capability_required']]);
     if (\Synth\Managers\Narrator\NarratorObjectIdentity::grantMissing($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'narrator_object_capability_required']]);
+    if (($narratorGrant=\Synth\Managers\Narrator\PrivateNarratorProtocol::grantMissing($event))!==null)
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>str_replace('.','_',$narratorGrant).'_required']]);
     $ownedRechat=in_array('dialogue.rechat.ownership',$event['capabilities'],true);
     $sceneRechat=in_array('dialogue.rechat.scene',$event['capabilities'],true);
     if ($event['type']==='context' && array_key_exists('scene',$event['payload']['world'] ?? []) && !$sceneRechat) {

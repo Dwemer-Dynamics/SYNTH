@@ -12,6 +12,7 @@ namespace Synth\Managers\Narrator;
 
 use Synth\Core\DbManager\Dao\NarratorDefinitionDao;
 use Synth\Core\DbManager\Dao\NarratorDefinitionRevisionDao;
+use Synth\Core\DbManager\Dao\NarratorLaneHeadDao;
 use Synth\Core\DbManager\Dao\NarratorPendingOutputDao;
 use Synth\Core\DbManager\Dao\ProfileDao;
 use Synth\Core\DbManager\Dao\RequestExecutionDao;
@@ -21,6 +22,8 @@ final class PrivateNarratorLibrary
     /** field => maximum length in characters. */
     public const FIELDS = ['name' => 64, 'personality' => 4000, 'background' => 4000, 'style' => 2000, 'voice' => 128];
     public const MAX_ACTIVE = 16;
+    // Playthrough rosters the page lists, newest first.
+    public const MAX_ROSTERS = 20;
 
     /** Whether the private narrator tables are installed. */
     public static function ready(): bool
@@ -33,13 +36,14 @@ final class PrivateNarratorLibrary
     }
 
     /**
-     * The live narrators by name, each with its newest revisions, and the profiles a narrator may use.
-     * @return array{ready: bool, narrators: list<array<string, mixed>>, profiles: list<array{id: int, label: string}>, max: int}
+     * The live narrators by name, each with its newest revisions, the profiles a narrator may use, and each playthrough's
+     * roster (the narrators its newest game session applied and selected; retired in game with /narrator retire).
+     * @return array{ready: bool, narrators: list<array<string, mixed>>, profiles: list<array{id: int, label: string}>, rosters: list<array<string, mixed>>, max: int}
      */
     public static function read(): array
     {
         if (!self::ready()) {
-            return ['ready' => false, 'narrators' => [], 'profiles' => [], 'max' => self::MAX_ACTIVE];
+            return ['ready' => false, 'narrators' => [], 'profiles' => [], 'rosters' => [], 'max' => self::MAX_ACTIVE];
         }
         $db = \Synth\Bootstrap::db();
         $revisions = [];
@@ -59,7 +63,8 @@ final class PrivateNarratorLibrary
         $profiles = array_map(static fn(array $row): array => ['id' => (int) $row['id'], 'label' => (string) ($row['label'] ?? '')],
             ProfileDao::current($db)->idLabels() ?: []);
 
-        return ['ready' => true, 'narrators' => $narrators, 'profiles' => $profiles, 'max' => self::MAX_ACTIVE];
+        return ['ready' => true, 'narrators' => $narrators, 'profiles' => $profiles,
+            'rosters' => NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS), 'max' => self::MAX_ACTIVE];
     }
 
     /**

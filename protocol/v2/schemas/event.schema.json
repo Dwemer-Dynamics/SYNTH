@@ -2407,6 +2407,16 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "dialogue.conversation"}}}}
     },
     {
+      "$comment": "narrator-trigger-capability",
+      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"properties": {"kind": {"const": "trigger"}}, "required": ["kind"]}}, "required": ["type", "payload"]},
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.triggers.v1"}}}}
+    },
+    {
+      "$comment": "narrator-roster-capability",
+      "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"const": "retire"}}, "required": ["action"]}}, "required": ["type", "payload"]},
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.roster.v1"}}}}
+    },
+    {
       "if": {
         "properties": {
           "type": {

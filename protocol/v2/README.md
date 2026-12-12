@@ -1016,6 +1016,14 @@ page of that exact immutable state; a stale cursor is refused. Each page walks a
 prompt history follows a separate parent link, so another persona cannot displace it. A save applies at most 16
 definitions; exceeding that bound is refused before changing its state.
 
+`narrator.triggers.v1` adds `narrator_turn` kind `trigger` with `trigger.kind` `welcome`, `random`, `bored`, `quest`
+or `readable` (only a readable carries the note's `text` and optional `title`, as quoted data). With the grant every
+`narrator_state` lists the `triggers` the server's settings switch on. The server applies its switch, chance and
+cooldown before recording anything; a refused cue ends with status `narrator_trigger_skipped` (detail `disabled`,
+`chance` or `cooldown`) and no reply. An admitted cue is a normal turn: a recorded label, a reply and its receipt.
+`narrator.roster.v1` adds `narrator_command` action `retire` with a `definition_id` the state applies: a new state
+without it, unselected when it was selected (`narrator_not_applied` otherwise).
+
 ## Player-confirmed actions and action receipts (2026-12-08)
 
 The narrator's cheat actions run only after the player says Yes: `director_command`, `spawn_caps`, `spawn_item`,

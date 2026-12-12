@@ -26,6 +26,7 @@
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
+#include "features/narrator/NarratorTriggers.h"
 #include "features/saves/RollbackPrompt.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
@@ -863,6 +864,28 @@ public:
         return true;
     }
 
+    // Automatic private narrator cues (features/narrator/NarratorTriggers): offered only in a quiet moment, after the
+    // NPC reactions had their chance, to the narrator the save selected. The server's settings decide what is spoken.
+    [[nodiscard]] bool maybe_trigger_narrator(Snapshot snapshot, core::SnapshotClock::time_point now) {
+        std::scoped_lock lock{narrator_triggers_mutex_};
+        if (!snapshot || !narrator_.ready() || player_voice_active() || composing_.load(std::memory_order_acquire) ||
+            runtime_paused_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) || !client_.ready() ||
+            !speech_.playback_idle() || !speech_.captions_idle() || speech_.jobs_active() || requests_.responses() != 0 ||
+            actions_.active() != 0 || !rechat_.idle() || snapshot->player().in_combat()) {
+            narrator_triggers_.busy(now);
+            return false;
+        }
+        const auto kinds = narrator_.trigger_kinds();
+        if (!kinds) {
+            // The save's narrator state is read once per session; the welcome waits for it.
+            if (!narrator_state_requested_) narrator_state_requested_ = narrator_.refresh(std::move(snapshot));
+            return false;
+        }
+        auto cue = narrator_triggers_.next(now, *kinds, context_.quest_reaction_sequence(*snapshot));
+        if (!cue) return false;
+        return narrator_.trigger(std::move(snapshot), {std::move(cue->kind), std::move(cue->title), std::move(cue->text)});
+    }
+
     [[nodiscard]] bool maybe_trigger_combat_bark(Snapshot snapshot,
                                                  core::SnapshotClock::time_point now) {
         if (!snapshot || dialogue_.recording() || runtime_paused_.load(std::memory_order_acquire) ||
@@ -1146,7 +1169,14 @@ public:
     }
 
     // Readable notes: ReadableNotes owns admission order, receipts and retries; the host captures each fresh scene.
-    bool observe_note_read(core::ReadableNoteGate::Read read) { return notes_.observe(std::move(read)); }
+    bool observe_note_read(core::ReadableNoteGate::Read read) {
+        {
+            // The selected private narrator may comment on the same note in the next quiet moment.
+            std::scoped_lock lock{narrator_triggers_mutex_};
+            narrator_triggers_.noteRead({}, read.body, NarratorTriggers::Clock::now());
+        }
+        return notes_.observe(std::move(read));
+    }
     [[nodiscard]] bool note_delivery_due() const { return notes_.due(); }
     [[nodiscard]] std::uint32_t note_capture_actor() const { return notes_.capture_actor(); }
     bool deliver_note(Snapshot snapshot) { return notes_.deliver(std::move(snapshot)); }
@@ -1564,6 +1594,10 @@ private:
     // network and speech lanes before this owner is destroyed.
     PrivateNarrator narrator_;
     std::optional<std::uint64_t> private_voice_state_;
+    // Paces the private narrator's automatic cues for this session; game thread and note hook share it under the mutex.
+    std::mutex narrator_triggers_mutex_;
+    NarratorTriggers narrator_triggers_{std::chrono::seconds{configuration_.behavior.bored_event_seconds}, NarratorTriggers::Clock::now()};
+    bool narrator_state_requested_{};
     // Borrows client, network lane, context publication and the terminal/pause flags declared above. Its network tasks
     // capture it and its callbacks capture this session; ~PluginSession joins the network lane first.
     ReadableNotes notes_{{client_, network_, terminal_, runtime_paused_, cancellation_.token(),

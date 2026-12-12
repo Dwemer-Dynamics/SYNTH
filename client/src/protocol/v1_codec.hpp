@@ -262,6 +262,9 @@ struct NarratorState {
     std::string next_cursor;
     std::vector<NarratorRef> object_definitions;
     std::vector<NarratorObjectBinding> objects;
+    // Automatic line kinds the server's settings switch on (narrator.triggers.v1); known only when the server sent them.
+    std::vector<std::string> triggers;
+    bool triggers_known{};
 };
 using Payload = std::variant<Start, Dialogue, Action, Status, End, SocialTaskOffer, NarratorReply, NarratorState>;
 struct Line {
@@ -544,8 +547,12 @@ inline NarratorObjectRef narrator_object(const json::Value& value) {
     if (!narrator_object_valid(out)) throw std::invalid_argument{"invalid narrator object"};
     return out;
 }
+// The automatic narrator line kinds of narrator.triggers.v1.
+inline bool narrator_trigger_kind(std::string_view value) noexcept {
+    return value == "welcome" || value == "random" || value == "bored" || value == "quest" || value == "readable";
+}
 inline NarratorState narrator_state(const json::Value& value) {
-    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects"});
+    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers"});
     NarratorState out{narrator_record_id(value, "state_id", 0), std::nullopt, {}, {}, {}, {}};
     if (const auto* selected = value.find("selected")) out.selected = narrator_ref(*selected);
     const auto& definitions = required(value, "definitions");
@@ -570,6 +577,16 @@ inline NarratorState narrator_state(const json::Value& value) {
             if (!narrator_definition_id(entry.definition_id)) throw std::invalid_argument{"invalid narrator object definition"};
             out.objects.push_back(std::move(entry));
         }
+    }
+    if (const auto* triggers = value.find("triggers")) {
+        if (!triggers->is_array() || triggers->as_array().size() > 5) throw std::invalid_argument{"invalid narrator triggers"};
+        for (const auto& entry : triggers->as_array()) {
+            auto kind = entry.is_string() ? entry.as_string() : std::string{};
+            if (!narrator_trigger_kind(kind) || std::ranges::find(out.triggers, kind) != out.triggers.end())
+                throw std::invalid_argument{"invalid narrator trigger"};
+            out.triggers.push_back(std::move(kind));
+        }
+        out.triggers_known = true;
     }
     if (value.find("next_cursor")) {
         out.next_cursor = text(value, "next_cursor");
@@ -1529,8 +1546,13 @@ struct RuntimeActorResult { std::string operation, runtime_actor_id, status, rea
 }
 // Private narrator requests (protocol/v2/schemas/narrator.schema.json). All three are bound to an acknowledged
 // context and require the negotiated capability set; a receipt names its exact reply and checkpoint.
-enum class NarratorAction { state, select, cancel, transcript, bind_object };
-enum class NarratorTurnKind { typed, voice, scene };
+enum class NarratorAction { state, select, cancel, transcript, bind_object, retire };
+enum class NarratorTurnKind { typed, voice, scene, trigger };
+// One automatic cue (narrator.triggers.v1). Only a readable carries its note's text, and optionally a title.
+struct NarratorTrigger {
+    std::string kind;
+    std::string title, text;
+};
 struct NarratorTurn {
     NarratorTurnKind kind{NarratorTurnKind::typed};
     std::string definition_id;
@@ -1540,6 +1562,7 @@ struct NarratorTurn {
     // Talking object: definition_id above is the object's, and its exact identity is repeated. Never a scene turn.
     std::optional<NarratorObjectRef> object;
     std::string object_name;
+    std::optional<NarratorTrigger> trigger;
 };
 enum class NarratorReceiptOutcome { audio_completed, interrupted, failed };
 struct NarratorReceipt {
@@ -1562,32 +1585,50 @@ inline void require_private_narrator_object(const EventContext& context) {
 inline std::string encode_narrator_command(const EventContext& context, NarratorAction action, std::string definition_id = {}, std::string cursor = {},
                                            std::optional<NarratorObjectRef> bound_object = std::nullopt) {
     require_private_narrator(context);
-    const auto binds = action == NarratorAction::bind_object;
+    const auto binds = action == NarratorAction::bind_object, retires = action == NarratorAction::retire;
     if (binds) require_private_narrator_object(context);
-    if (((action == NarratorAction::select) || binds) != narrator_definition_id(definition_id) ||
+    if (retires && std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
+        throw std::invalid_argument{"retiring a narrator requires the negotiated narrator.roster.v1 capability"};
+    if (((action == NarratorAction::select) || binds || retires) != narrator_definition_id(definition_id) ||
         binds != bound_object.has_value() || (binds && !narrator_object_valid(*bound_object)))
         throw std::invalid_argument{"invalid narrator command"};
     auto payload = object({{"action", action == NarratorAction::state ? "state" : action == NarratorAction::select ? "select" :
-        action == NarratorAction::transcript ? "transcript" : binds ? "bind_object" : "cancel"}});
+        action == NarratorAction::transcript ? "transcript" : binds ? "bind_object" : retires ? "retire" : "cancel"}});
     if (!cursor.empty()) {
         if (action != NarratorAction::transcript || cursor.size() != 64 || !std::ranges::all_of(cursor, [](char ch) {
             return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); })) throw std::invalid_argument{"invalid narrator cursor"};
         payload.emplace_back("cursor", json::Value{std::move(cursor)});
     }
-    if (action == NarratorAction::select || binds) payload.emplace_back("definition_id", json::Value{std::move(definition_id)});
+    if (action == NarratorAction::select || binds || retires) payload.emplace_back("definition_id", json::Value{std::move(definition_id)});
     if (binds) payload.emplace_back("object", narrator_object_value(*bound_object));
     return encode_event(context, "narrator_command", json::Value{std::move(payload)});
 }
 inline std::string encode_narrator_turn(const EventContext& context, const NarratorTurn& turn) {
     require_private_narrator(context);
     const auto typed = turn.kind == NarratorTurnKind::typed, voice = turn.kind == NarratorTurnKind::voice;
+    const auto cue = turn.kind == NarratorTurnKind::trigger;
     if (!narrator_definition_id(turn.definition_id) || turn.state_id > 9'007'199'254'740'991ULL ||
-        typed != (!turn.text.empty() && turn.text.size() <= 4096) || voice != turn.media.has_value())
+        typed != (!turn.text.empty() && turn.text.size() <= 4096) || voice != turn.media.has_value() ||
+        cue != turn.trigger.has_value() || (cue && turn.object))
         throw std::invalid_argument{"invalid narrator turn"};
-    auto payload = object({{"kind", typed ? "typed" : voice ? "voice" : "scene"}, {"definition_id", turn.definition_id},
+    auto payload = object({{"kind", typed ? "typed" : voice ? "voice" : cue ? "trigger" : "scene"}, {"definition_id", turn.definition_id},
         {"state_id", turn.state_id}});
     if (typed) payload.emplace_back("text", json::Value{turn.text});
     if (voice) payload.emplace_back("media", media_value(*turn.media));
+    if (cue) {
+        if (std::ranges::find(context.capabilities, "narrator.triggers.v1") == context.capabilities.end())
+            throw std::invalid_argument{"narrator triggers require the negotiated narrator.triggers.v1 capability"};
+        const auto& trigger = *turn.trigger;
+        const auto readable = trigger.kind == "readable";
+        // Byte limits keep the schema's character limits; the sender cuts on a character boundary.
+        if (!narrator_trigger_kind(trigger.kind) || readable == trigger.text.empty() || (!readable && !trigger.title.empty()) ||
+            trigger.title.size() > 128 || trigger.text.size() > 2000)
+            throw std::invalid_argument{"invalid narrator trigger"};
+        auto fields = object({{"kind", trigger.kind}});
+        if (!trigger.title.empty()) fields.emplace_back("title", json::Value{trigger.title});
+        if (readable) fields.emplace_back("text", json::Value{trigger.text});
+        payload.emplace_back("trigger", json::Value{std::move(fields)});
+    }
     if (turn.object) {
         require_private_narrator_object(context);
         if (turn.kind == NarratorTurnKind::scene || !narrator_object_valid(*turn.object) || turn.object_name.size() > 256)

@@ -575,7 +575,9 @@ void pump_runtime_impl() {
                                      session->maybe_trigger_combat_bark(snapshot, now);
             const auto bored = periodic && !regular_dialogue_blocked && !manual && !combat_bark &&
                                session->maybe_trigger_bored(snapshot, now);
-            if (manual || (automatic && !combat_bark && !bored)) {
+            const auto narrator = periodic && !regular_dialogue_blocked && !manual && !combat_bark && !bored &&
+                                  session->maybe_trigger_narrator(snapshot, now);
+            if (manual || (automatic && !combat_bark && !bored && !narrator)) {
                 (void)session->activate_target(snapshot, manual);
             }
             if (periodic && !manual) (void)session->observe_world_context(std::move(snapshot));

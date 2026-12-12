@@ -45,6 +45,10 @@
         <p class="synth-muted st-note">The profile supplies the language model and text-to-speech connector. Replies need a voiced profile.</p>
         <div class="nr-private-buttons"><button type="submit" class="btn-save" data-private-save>Create Narrator</button><button type="button" data-private-cancel hidden>Cancel</button></div>
     </form>
+    <h3>Playthrough rosters</h3>
+    <p class="synth-muted st-note">The narrators each playthrough's latest game session applied. Select or retire them in game with <code>/narrator select</code> and <code>/narrator retire</code>; each save keeps its own roster.</p>
+    <p class="synth-muted st-note" data-roster-empty hidden>No playthrough has applied a private narrator yet.</p>
+    <div class="synth-table-scroll" data-roster-list hidden><table class="synth-table"><thead><tr><th scope="col">Playthrough</th><th scope="col">Last played</th><th scope="col">Narrators</th></tr></thead><tbody data-roster-rows></tbody></table></div>
 </section>
 {{ ui.toast() }}
 {% endblock %}
