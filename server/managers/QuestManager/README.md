@@ -11,6 +11,9 @@ The old `lib/` hooks were removed in R03; callers require the `Native/` files di
 | `Native/quest_reaction.php` | Tracked-objective change detection and the quest reaction binding. | `lib/quest_reaction.php` |
 | `QuestMilestones.php` | Quest memory (P22): each quest started, stage set or stopped, once per playthrough, and the narrator's `<quest_progress>` section. | new |
 | `QuestShadowDecision.php` | Shadow quest decisions (P22): which displayed quest an exchange moved on, logged only. | new |
+| `QuestDefinition.php` | The authored quest definition (P23): validation and the NPCs a quest names. | new |
+| `AuthoredQuests.php` | The AI Quest Manager (P23): saving revisions, activation, the page's operations and the `<authored_quests>` prompt section. | new |
+| `AuthoredQuestProgression.php` | Authored quest progress (P23): whether an exchange completed the NPC's current step. | new |
 
 The reads over `core_runtime_context`, `core_protocol_event` and `synth.actor_identities` stay as they are: those tables have no DAO yet.
 
@@ -48,8 +51,37 @@ cooldown, the shared unprompted pacing). With no informed NPC there is no commen
 reader reads a picked speaker as itself, not the client's captured target. Without `candidates` the client's own pick
 and the shared 60-second RPG window stay as before.
 
+## Authored AI quests (chevo `QuestAuthoring` and `QuestEngine/QuestProgression`)
+
+The AI Quest Manager page (Playthrough > AI Quest Manager, `/ui/?section=roleplay&tab=questgen`, routes
+`/api/v1/edit/quests/{pt}`) writes quests for one playthrough. A definition (`QuestDefinition`, version 1) has a title,
+a briefing, 1 to 8 ordered steps and optional cast and topics. A step names one NPC (a `core_actor_identity` id of the
+playthrough), the objective and what the player must convey to that NPC; it may carry a reward of caps (1 to 1000) or
+an item by name (count 1 to 20). At most 16 NPCs per quest, 64 quests per playthrough, 50 revisions per quest and 16
+active quests.
+
+- **Storage.** Every save is a new revision (`core_ai_quest_definition`, insert-only); `core_ai_quest_activation` holds
+  the one active revision; `core_ai_quest_progress` keeps each step reached with its game time (`AiQuest`,
+  `AiQuestDao`). Switching an active quest to another revision starts it at its first step.
+- **Prompts.** An NPC named by an active quest (step NPC, cast or topic giver) gets `<authored_quests>`: the briefing,
+  the current objective, what completes the step when it is that step's NPC, and its own topics. The narrator gets
+  each active quest's current objective and its NPC. Only steps reached at or before the loaded game time count, so
+  loading an earlier save rewinds a quest.
+- **Progress.** After an NPC answered a v2 player turn (`TurnPostRequest`), `AuthoredQuestProgression` offers the
+  active quests whose current step names that NPC to the Jev decision connector (`CORE_CONNECTOR_DECISION`), with
+  `none` allowed, a 0.6 confidence floor and a 4-second limit. A model answer completes at most one step. Off unless
+  `QUEST_AUTHORED_PROGRESSION_ENABLED` is on (default off: one decision call per eligible answer). The page can also
+  mark the current step done, restart, stop or delete a quest.
+- **Rewards.** With `QUEST_AUTHORED_REWARDS_ENABLED` on (default off: it moves caps and items to the player), the NPC of
+  a completed step with a reward is told what it owes and to hand it over with its own `GiveCapsTo` or `GiveItemTo`.
+  The reminder ends once an applied receipt of either action by that NPC is stored after the step was reached. The NPC
+  pays from its own inventory; nothing is spawned.
+- Nothing is sent to the game: no protocol change, no Pip-Boy entry, no marker.
+
 ## Not built
 
 - chevo's watch and progress routes: the watch set comes from Dynamic Oghma rules (P25).
-- AI-driven progression and `ai-stop`: they act on AI-authored quests, which need quest authoring (P23).
+- Authored quests: model draft generation (chevo `QuestDraftGenerator`), game-placed NPCs, items and letters (chevo
+  `QuestAssetSync`, needs client code), a Pip-Boy quest entry or HUD notice for authored quests (client), and
+  progress from an NPC's own line (chevo's player-only switch off).
 - VR: quest events and reactions stay flat only.
