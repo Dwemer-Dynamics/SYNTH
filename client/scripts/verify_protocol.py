@@ -273,6 +273,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.event.v2" and payload_type == "save_created":
         catalog_path = PROTOCOL / "v2/schemas/save-created.schema.json"
         payload_schema = load_json(catalog_path)
+    if value.get("schema") == "synth.event.v2" and payload_type == "save_rollback":
+        catalog_path = PROTOCOL / "v2/schemas/save-rollback.schema.json"
+        payload_schema = load_json(catalog_path)
     if value.get("schema") == "synth.event.v2" and payload_type == "location_catalog":
         catalog_path = PROTOCOL / "v2/schemas/location-catalog.schema.json"
         payload_schema = load_json(catalog_path)
@@ -322,6 +325,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "runtime_actor_result":
         result_path = PROTOCOL / "v2/schemas/runtime-actor-result.schema.json"
         validate(parse_json(payload.get("detail", "")), load_json(result_path), result_path, f"{path}:payload.detail")
+    # A save rollback offer carries its counts as JSON in the status detail (session.save_rollback).
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "save_rollback_offered":
+        offer_path = PROTOCOL / "v2/schemas/save-rollback.schema.json"
+        validate(parse_json(payload.get("detail", "")), {"$ref": "#/$defs/offer"}, offer_path, f"{path}:payload.detail")
     if payload_type == "dialogue" and payload.get("receipt_required") is True:
         if "native_turn" in payload or not payload.get("speaker", {}).get("form_id") or value.get("context_sequence", 0) < 1:
             raise ValidationError(f"{path}: ordinary receipt marker requires a bound NPC dialogue line")

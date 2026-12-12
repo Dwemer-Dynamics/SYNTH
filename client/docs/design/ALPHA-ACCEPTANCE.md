@@ -91,6 +91,17 @@ See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). No gameplay 
 
 See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
 
+## NPC actions
+
+- [ ] Automated: both DLLs built; `SYNTHWait.pex` rebuilt with the NPC action functions.
+- [ ] Flat in game: Come Closer walks a calm NPC to the player; Surrender ends a raider's fight and it does not attack again;
+  Return Home sets an NPC walking to its home; Sleep puts an NPC in a nearby bed; Make Follower recruits a companion and
+  refuses a settler; Pick Up Item takes the named world item. Each sends one receipt with the observed detail.
+- [ ] Model answers: Read Aloud reads the first passage of a text the NPC saw the player read; "keep reading" continues.
+- [ ] VR: builds; the capabilities are not listed.
+
+See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
+
 ## World events
 
 - [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue, VR never advertises.
@@ -145,6 +156,17 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
   selection and complete private transcript; verify the next NPC turn and diary contain no private lines.
 - [ ] VR: repeat independently in headset, including push-to-talk, centered audio and readable transcript controls.
 - [ ] Qualify configured live model, speech recognition and voice providers. Off-game synthetic audio is insufficient.
+
+## Save rollback prompt (flat)
+
+- [ ] Flat, paired server: talk to an NPC, save, talk more, then load the earlier save. Once out of combat and every
+  menu for 3 seconds, a "SYNTH" box asks Keep, Delete or Later with the number of later conversation events.
+- [ ] Flat: loading during combat or with the Pip-Boy, a SYNTH window or any menu open holds the box until the player is free.
+- [ ] Flat: Keep leaves the later history hidden and the same events are not offered again; Delete removes them
+  (the server log shows `[save_rollback] deleted`), and loading the newer save afterwards shows no deleted lines.
+- [ ] Flat: a new game, a save without SYNTH data, or a load with no later history shows no box.
+- [ ] Flat: Later, Escape or closing the box keeps the history (never deletes); it is offered again on a later load.
+- [ ] VR: nothing is advertised or asked until the message box address is verified in a headset.
 
 ## Readable paper notes (flat)
 

@@ -1,0 +1,44 @@
+# Structure of Version20261212100000 (gameplay World Knowledge: acquaintances and learned facts). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_worldknowledge_acquaintance|contact_days|integer|int4|NO|0|
+column|public|core_worldknowledge_acquaintance|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_worldknowledge_acquaintance|gamets|bigint|int8|NO|0|
+column|public|core_worldknowledge_acquaintance|id|bigint|int8|NO|nextval('core_worldknowledge_acquaintance_id_seq'::regclass)|
+column|public|core_worldknowledge_acquaintance|last_contact_day|bigint|int8|YES||
+column|public|core_worldknowledge_acquaintance|level|text|text|NO||
+column|public|core_worldknowledge_acquaintance|playthrough_id|text|text|NO||
+column|public|core_worldknowledge_acquaintance|reader_tag|text|text|NO||
+column|public|core_worldknowledge_acquaintance|rule|text|text|NO||
+column|public|core_worldknowledge_acquaintance|subject_name|text|text|NO||
+column|public|core_worldknowledge_acquaintance|subject_tag|text|text|NO||
+column|public|core_worldknowledge_fact|audience_tags|ARRAY|_text|NO||
+column|public|core_worldknowledge_fact|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_worldknowledge_fact|fact_text|text|text|NO||
+column|public|core_worldknowledge_fact|gamets|bigint|int8|NO|0|
+column|public|core_worldknowledge_fact|id|bigint|int8|NO|nextval('core_worldknowledge_fact_id_seq'::regclass)|
+column|public|core_worldknowledge_fact|playthrough_id|text|text|NO||
+column|public|core_worldknowledge_fact|rule|text|text|NO||
+column|public|core_worldknowledge_fact|source_key|text|text|NO||
+column|public|core_worldknowledge_fact|spread_tags|ARRAY|_text|NO|'{}'::text[]|
+column|public|core_worldknowledge_fact|spread|jsonb|jsonb|NO|'[]'::jsonb|
+column|public|core_worldknowledge_fact|subject_name|text|text|NO||
+column|public|core_worldknowledge_fact|subject_tag|text|text|NO||
+constraint|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_days_check|c|t|CHECK ((contact_days >= 0))
+constraint|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_level_check|c|t|CHECK ((level = ANY (ARRAY['basic'::text, 'advanced'::text])))
+constraint|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_name_check|c|t|CHECK (((length(subject_name) >= 1) AND (length(subject_name) <= 120)))
+constraint|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_rule_check|c|t|CHECK ((rule = ANY (ARRAY['talk'::text, 'party'::text, 'heard_of'::text, 'quest'::text])))
+constraint|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_tag_check|c|t|CHECK (((subject_tag ~ '^[a-z0-9_]{1,64}$'::text) AND (reader_tag ~ '^[a-z0-9_]{1,64}$'::text) AND (subject_tag <> reader_tag)))
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_audience_check|c|t|CHECK (((cardinality(audience_tags) >= 1) AND (cardinality(audience_tags) <= 16) AND (cardinality(spread_tags) <= 16)))
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_rule_check|c|t|CHECK ((rule = ANY (ARRAY['crime'::text, 'downed'::text])))
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_spread_check|c|t|CHECK ((jsonb_typeof(spread) = 'array'::text))
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_tag_check|c|t|CHECK ((subject_tag ~ '^[a-z0-9_]{1,64}$'::text))
+constraint|public|core_worldknowledge_fact|core_worldknowledge_fact_text_check|c|t|CHECK (((length(subject_name) >= 1) AND (length(subject_name) <= 120) AND (length(fact_text) >= 1) AND (length(fact_text) <= 300) AND (length(source_key) >= 1) AND (length(source_key) <= 200)))
+index|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_edge_idx|CREATE UNIQUE INDEX core_worldknowledge_acquaintance_edge_idx ON public.core_worldknowledge_acquaintance USING btree (playthrough_id, subject_tag, reader_tag, level)
+index|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_pkey|CREATE UNIQUE INDEX core_worldknowledge_acquaintance_pkey ON public.core_worldknowledge_acquaintance USING btree (id)
+index|public|core_worldknowledge_acquaintance|core_worldknowledge_acquaintance_reader_idx|CREATE INDEX core_worldknowledge_acquaintance_reader_idx ON public.core_worldknowledge_acquaintance USING btree (playthrough_id, reader_tag)
+index|public|core_worldknowledge_fact|core_worldknowledge_fact_pkey|CREATE UNIQUE INDEX core_worldknowledge_fact_pkey ON public.core_worldknowledge_fact USING btree (id)
+index|public|core_worldknowledge_fact|core_worldknowledge_fact_source_idx|CREATE UNIQUE INDEX core_worldknowledge_fact_source_idx ON public.core_worldknowledge_fact USING btree (playthrough_id, source_key)
+index|public|core_worldknowledge_fact|core_worldknowledge_fact_time_idx|CREATE INDEX core_worldknowledge_fact_time_idx ON public.core_worldknowledge_fact USING btree (playthrough_id, gamets DESC)
+table|public|core_worldknowledge_acquaintance|BASE TABLE
+table|public|core_worldknowledge_fact|BASE TABLE

@@ -56,6 +56,12 @@ final class WorldKnowledgeManager
             $values = $effective['values'];
             // Disabled: no catalogue, tag or quest read.
             if (!$values['enabled']) return $this->finish($trace, '', $started);
+            // Gameplay acquaintances join the articles decided below for this playthrough and game time (P25).
+            $payload = is_array($request->context['payload'] ?? null) ? $request->context['payload'] : [];
+            $playthrough = strval($payload['playthrough_id'] ?? '');
+            $gamets = intval($payload['world']['game_time_ticks'] ?? 0);
+            $gameplay = GameplayKnowledge::enabled();
+            if ($gameplay) GameplayKnowledge::bind($this->db, $playthrough, $gamets);
             $catalog = \synthWorldKnowledgeFetchEffectiveCatalog($this->db);
             if ($catalog === []) { $trace['status'] = 'unavailable'; return $this->finish($trace, '', $started); }
             foreach ($catalog as $row) {
@@ -121,16 +127,22 @@ final class WorldKnowledgeManager
                 $articles[] = $this->article($row, $decision, 'conversation', $trace);
             }
             $trace['status'] = $articles === [] ? 'no_match' : 'grounded';
-            if ($articles === []) return $this->finish($trace, '', $started);
+            $present = [];
+            foreach ((array) ($payload['audience'] ?? []) as $member) $present[] = strval($member['display_name'] ?? '');
+            $learned = $gameplay ? GameplayKnowledge::section($this->db, $playthrough, $gamets, $character->displayName(), $tags,
+                $request->playerName(), $input, $present) : '';
+            if ($articles === []) return $this->finish($trace, '', $started).$learned;
             $block = '<oghma contract="oghma-parity-v1" status="grounded">'."\n".implode("\n", $articles)."\n</oghma>";
             $trace['prompt_hash'] = hash('sha256', $block);
-            return $this->finish($trace, $block, $started);
+            return $this->finish($trace, $block, $started).$learned;
         } catch (\SYNTHProtocolCancelled $cancelled) {
             throw $cancelled;
         } catch (\Throwable) {
             // Lore is optional context: an unreadable catalogue or setting yields no articles, never a failed turn.
             $trace['status'] = 'unavailable';
             return $this->finish($trace, '', $started);
+        } finally {
+            GameplayKnowledge::bind(null, '', 0);
         }
     }
 

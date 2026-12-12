@@ -946,6 +946,33 @@ public:
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 5000);
     }
 
+    // Network worker: session.save_rollback. `check` asks whether history was recorded after the loaded save and returns the
+    // offer, if any; `keep` and `delete` answer the offer named by `through`. Unbound and never retried: an answer that is lost
+    // leaves that history hidden from this save, and it is offered again on a later load.
+    [[nodiscard]] std::optional<protocol_native::SaveRollbackOffer> send_save_rollback(std::string_view playthrough_id,
+                                                                                      std::string_view decision, std::uint64_t through = 0) {
+        std::scoped_lock save_lock{save_created_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            request_id = next_id("save-rollback");
+            turn_id = next_id("turn");
+            generation = generation_;
+            body = protocol_native::encode_save_rollback(context(request_id, turn_id), playthrough_id, decision, through);
+        }
+        const auto outcome = send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false,
+                                        decision == "delete" ? 60000 : 5000);
+        if (outcome.status != RequestStatus::complete) return std::nullopt;
+        for (const auto& line : outcome.lines) {
+            if (const auto* status = std::get_if<protocol_native::Status>(&line.payload)) {
+                if (auto offer = protocol_native::save_rollback_offer(*status)) return offer;
+            }
+        }
+        return std::nullopt;
+    }
+
     // Worker-only private narrator request bound to an acknowledged context of this generation. Narrator lines are
     // accepted only on a negotiated session; a transport failure leaves the outcome unknown. Never retried here.
     [[nodiscard]] RequestOutcome send_narrator(std::string_view type, ContextBinding binding,

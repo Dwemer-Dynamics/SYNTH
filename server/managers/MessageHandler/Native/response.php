@@ -328,6 +328,10 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         if ($consumeItem === '' || strlen($consumeItem) > 255) return null;
         $targetName = '';
     }
+    // These NPC actions take no target and no argument; the model's blank target placeholder is ignored. Pickup names
+    // only its exact world item.
+    $bare = in_array($capability, ['action.come_closer', 'action.surrender', 'action.return_home', 'action.sleep', 'action.make_follower'], true);
+    if ($bare || $capability === 'action.pickup_item') $targetName = '';
     $target = $targetName === '' || $nativeTarget
         ? null : synth_protocol_resolve_speaker_identity($db, $targetName);
     // CheckInventory's legacy target slot is an item filter, not an actor to resolve.
@@ -368,6 +372,11 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     }
     if ($targetName !== '') {
         $arguments['target_name'] = substr($targetName, 0, 255);
+    }
+    if ($bare) $arguments = [];
+    if ($capability === 'action.pickup_item') {
+        if (!isset($arguments['item'])) return null;
+        $arguments = ['item' => $arguments['item']];
     }
     if ($consumeItem !== null) {
         // This native contract consumes exactly one item; do not silently discard amount or unrelated arguments.
@@ -1113,6 +1122,10 @@ function synth_buffer_command_response_line(string $speaker, string $command, ar
         if (class_exists('Logger')) {
             Logger::warn('[plugin-response] Dropped command response without a command name');
         }
+        return;
+    }
+    // ReadBook is read aloud by the server (ReadingManager), never sent to the game.
+    if (\Synth\Managers\ReadingManager\ReadBookAction::consume($speaker, $commandName, strval($args['target'] ?? $commandArgs[0] ?? ''))) {
         return;
     }
     if ($commandPayload !== "") {

@@ -864,6 +864,11 @@ const std::map<std::string, Encoder>& encoders() {
         {"save_created", [](const json::Value& f, const pn::EventContext& c) {
              return pn::encode_save_created(c, str(req(f, "payload"), "playthrough_id"));
          }},
+        {"save_rollback", [](const json::Value& f, const pn::EventContext& c) {
+             const auto& p = req(f, "payload");
+             const auto* through = opt(p, "through");
+             return pn::encode_save_rollback(c, str(p, "playthrough_id"), str(p, "decision"), through ? u64(*through) : 0);
+         }},
         {"narrator_command", encode_narrator_command},
         {"narrator_turn", encode_narrator_turn},
         {"narrator_receipt", encode_narrator_receipt},

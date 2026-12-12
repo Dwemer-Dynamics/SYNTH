@@ -35,6 +35,7 @@ use Synth\Core\DbManager\Dao\ConfigSettingDao;
 use Synth\Core\DbManager\Dao\ContextEventDao;
 use Synth\Core\DbManager\Dao\DialogueOriginPolicyDao;
 use Synth\Core\DbManager\Dao\DatabaseAdminDao;
+use Synth\Core\DbManager\Dao\HistoryRollbackDao;
 use Synth\Core\DbManager\Dao\DialogueRouteDao;
 use Synth\Core\DbManager\Dao\DialogueUtteranceDao;
 use Synth\Core\DbManager\Dao\DiaryControlRevisionDao;
@@ -106,6 +107,7 @@ use Synth\Core\DbManager\Dao\ProtocolEventDao;
 use Synth\Core\DbManager\Dao\QuestDao;
 use Synth\Core\DbManager\Dao\QuestMilestoneDao;
 use Synth\Core\DbManager\Dao\QuestShadowDecisionDao;
+use Synth\Core\DbManager\Dao\WorldKnowledgeGameplayDao;
 use Synth\Core\DbManager\Dao\RechatChainDao;
 use Synth\Core\DbManager\Dao\RechatContinuationDao;
 use Synth\Core\DbManager\Dao\RechatSelectionDao;
@@ -206,6 +208,7 @@ final class Database
         ReplyRatingDao::class,
         VisionLookDao::class,
         DatabaseAdminDao::class,
+        HistoryRollbackDao::class,
         MemorySummaryDao::class,
         MemorySummaryRevisionDao::class,
         MiddletermControlRevisionDao::class,
@@ -236,6 +239,7 @@ final class Database
         QuestDao::class,
         QuestMilestoneDao::class,
         QuestShadowDecisionDao::class,
+        WorldKnowledgeGameplayDao::class,
         ResponseLogDao::class,
         SpeechDao::class,
         RelationshipActorControlEventDao::class,

@@ -8,6 +8,7 @@
 #include "client/player_dialogue.hpp"
 #include "client/synth_client.hpp"
 #include "client/order_action.hpp"
+#include "client/npc_action.hpp"
 #include "client/wait_action.hpp"
 #include "core/config.hpp"
 #include "core/snapshot.hpp"
@@ -162,7 +163,7 @@ public:
             notify_("SYNTH action queue is full");
             return;
         }
-        if ((action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || action.name == "barter" || is_order_action(action.name) ||
+        if ((action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || action.name == "barter" || is_order_action(action.name) || is_npc_action(action.name) ||
              protocol_native::is_player_confirm_action(action.name)) && !wait_replays_.claim(action)) {
             notify_("SYNTH action was repeated or its session limit was reached");
             return;
@@ -340,7 +341,7 @@ private:
                     if (!outcome) return;
                     status = std::move(outcome->status);
                     detail = std::move(outcome->detail);
-                } else if ((action.name == "sheathe_weapon" || action.name == "equip_item" || action.name == "unequip_item" || action.name == "consume" || action.name == "give_item_to" || action.name == "give_caps_to" || action.name == "take_caps_from_player" || action.name == "take_item_from_player" || action.name == "open_inventory" || action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || is_order_action(action.name)) &&
+                } else if ((action.name == "sheathe_weapon" || action.name == "equip_item" || action.name == "unequip_item" || action.name == "consume" || action.name == "give_item_to" || action.name == "give_caps_to" || action.name == "take_caps_from_player" || action.name == "take_item_from_player" || action.name == "open_inventory" || action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || is_order_action(action.name) || is_npc_action(action.name)) &&
                     action.capability == "action." + action.name) {
                     std::uint32_t form_id{};
                     if (action.actor.form_id.size() != 10 ||
@@ -369,6 +370,9 @@ private:
                                 }
                             } else if (is_order_action(action.name)) {
                                 try { request = prepare_order_action(*snapshot, action, cancellation, deadline); }
+                                catch (const std::invalid_argument& error) { request_valid = false; status = "rejected"; detail = error.what(); }
+                            } else if (is_npc_action(action.name)) {
+                                try { request = prepare_npc_action(*snapshot, action, cancellation, deadline); }
                                 catch (const std::invalid_argument& error) { request_valid = false; status = "rejected"; detail = error.what(); }
                             } else if (action.name=="open_inventory") {
                                 try {request=prepare_gift_menu_action(*snapshot,action,cancellation,deadline);}

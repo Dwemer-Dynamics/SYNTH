@@ -34,6 +34,13 @@ final class Dispatcher
             // A save signal carries no turn: it is validated and recorded through the session manager, takes no request claim
             // and replays freely (the record is idempotent per save).
             if ($route === 'save_created') { self::saveCreated($app, $output, $event); return; }
+            // Keep or Delete of the history recorded after the loaded save: no turn and no request claim. A repeated check or
+            // Keep answers the same; a repeated Delete finds nothing left (managers/SaveState/SaveRollback).
+            if ($route === 'save_rollback') {
+                [$code, $detail] = \Synth\Managers\SaveState\SaveRollback::handle($event);
+                $output->ack($code, $detail === '' ? [] : ['detail' => $detail]);
+                return;
+            }
             // Runtime actor registration, retirement and post-load sync: validated by ingress, checked against the session and
             // written in their own transactions; idempotent, so no request claim (RuntimeActorService).
             if ($route === 'runtime_actor') { self::runtimeActor($app, $output, $event); return; }

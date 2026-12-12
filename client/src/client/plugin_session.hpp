@@ -26,6 +26,7 @@
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
 #include "client/readable_notes.hpp"
+#include "features/saves/RollbackPrompt.h"
 #include "net/winhttp_notify_transport.hpp"
 #include "net/winhttp_transport.hpp"
 #include "core/config.hpp"
@@ -42,6 +43,7 @@
 
 #include <atomic>
 #include <algorithm>
+#include <functional>
 #include <chrono>
 #include <charconv>
 #include <condition_variable>
@@ -563,6 +565,37 @@ public:
                 [this, id = std::move(playthrough_id)](const core::CancellationToken&) {
                     try { (void)client_.send_save_created(id); } catch (...) {}
                 });
+        } catch (...) {}
+    }
+
+    // session.save_rollback, game thread, every frame. Once per loaded save, after its anchored context is acknowledged, one
+    // network task checks for history recorded after that save. The offer is shown through `ask` once the player is free
+    // (`clear`: no menu, not in combat); the answer goes back on the network lane. Nothing blocks the frame.
+    void pump_save_rollback(std::string playthrough_id, std::uint64_t generation, bool clear,
+                            const std::function<void(const RollbackPrompt::Offer&)>& ask) noexcept {
+        try {
+            if (terminal_.load(std::memory_order_acquire) || !runtime::social_id(playthrough_id) || generation == 0) return;
+            auto& prompt = RollbackPrompt::get();
+            if (context_.anchor_acknowledged_generation() == generation &&
+                rollback_checked_generation_.exchange(generation, std::memory_order_acq_rel) != generation) {
+                (void)network_.try_submit(
+                    "network", tasks::TaskClass::background, tasks::TaskLanes::Clock::now() + std::chrono::seconds{10},
+                    cancellation_.token(), [this, id = playthrough_id, generation](const core::CancellationToken&) {
+                        try {
+                            if (const auto offer = client_.send_save_rollback(id, "check"))
+                                RollbackPrompt::get().offer({generation, offer->events, offer->through}, RollbackPrompt::Clock::now());
+                        } catch (...) {}
+                    });
+            }
+            if (const auto shown = prompt.poll(generation, clear, RollbackPrompt::Clock::now())) ask(*shown);
+            if (const auto answer = prompt.take_answer(generation)) {
+                const auto decision = answer->decision == RollbackPrompt::Decision::discard ? "delete" : "keep";
+                (void)network_.try_submit(
+                    "network", tasks::TaskClass::background, tasks::TaskLanes::Clock::now() + std::chrono::seconds{10},
+                    cancellation_.token(), [this, id = std::move(playthrough_id), decision, through = answer->offer.through](const core::CancellationToken&) {
+                        try { (void)client_.send_save_rollback(id, decision, through); } catch (...) {}
+                    });
+            }
         } catch (...) {}
     }
 
@@ -1486,6 +1519,7 @@ private:
     std::atomic_bool terminal_{};
     // steady_clock ticks of the last runtime actor flush submission (pump_runtime_actors: at most one a second).
     std::atomic<std::chrono::steady_clock::rep> runtime_actor_submitted_{};
+    std::atomic<std::uint64_t> rollback_checked_generation_{};
     std::atomic_bool runtime_paused_{};
     std::atomic_bool composing_{};
     std::atomic_bool halting_{};

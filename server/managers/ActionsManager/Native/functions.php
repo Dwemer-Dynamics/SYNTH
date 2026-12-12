@@ -15,7 +15,7 @@ if (!function_exists('synthTraceFunctionsIncludePhase')) {
 
 \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'functions', "TRACE:\t".__LINE__. "\t".__FILE__.":\t".(microtime(true) - $startTime));
 
-// The 36 built-in action codes, in prompt order: a read of the action registry (managers/ActionsManager).
+// The 40 built-in action codes, in prompt order: a read of the action registry (managers/ActionsManager).
 function synthCanonicalActionCodes()
 {
     return \Synth\Managers\ActionsManager\ActionRegistry::codes();
@@ -442,6 +442,12 @@ function synthActionCapabilityForCode(string $codeName): string
 function synthActionCodeIsNegotiated(string $codeName): bool
 {
     $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    if ($codeName === 'ReadBook') {
+        // The server reads it aloud (ReadingManager\ReadBookAction), so it needs a v2 game that reports reads or note shares.
+        $capabilities = \Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES') ?? [];
+        return ($event['protocol_version'] ?? 1) === 2 && is_array($capabilities)
+            && (in_array('context.reading_events', $capabilities, true) || in_array('note.share.v1', $capabilities, true));
+    }
     if ($codeName==='ReleaseWait' || ($codeName==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
         require_once __DIR__.'/synth_wait_actions.php';
         if (!synth_wait_action_supported($event,$codeName)) return false;

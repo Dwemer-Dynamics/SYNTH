@@ -1418,6 +1418,42 @@ inline std::string encode_save_created(const EventContext& context, std::string_
     if (!runtime::social_id(std::string{playthrough_id})) throw std::invalid_argument{"save created playthrough is not bounded"};
     return encode_event(context, "save_created", json::Value{object({{"playthrough_id", std::string{playthrough_id}}})});
 }
+// Save rollback (protocol/v2/schemas/save-rollback.schema.json): unbound. `check` asks whether history was recorded after the
+// loaded save; `keep` and `delete` answer the offer whose newest history event is `through`.
+inline std::string encode_save_rollback(const EventContext& context, std::string_view playthrough_id, std::string_view decision,
+                                        std::uint64_t through = 0) {
+    const auto has = [&](std::string_view value) { return std::ranges::find(context.capabilities, value) != context.capabilities.end(); };
+    if (context.protocol_version != 2 || context.context_sequence != 0 || !has("session.save_rollback") || !has("context.saved_anchor"))
+        throw std::invalid_argument{"save rollback requires the negotiated v2 capability"};
+    if (!runtime::social_id(std::string{playthrough_id})) throw std::invalid_argument{"save rollback playthrough is not bounded"};
+    const auto check = decision == "check";
+    if ((!check && decision != "keep" && decision != "delete") || check != (through == 0) || through > 9007199254740991ULL)
+        throw std::invalid_argument{"save rollback decision is not valid"};
+    auto payload = object({{"playthrough_id", std::string{playthrough_id}}, {"decision", std::string{decision}}});
+    if (!check) payload.emplace_back("through", json::Value{through});
+    return encode_event(context, "save_rollback", json::Value{std::move(payload)});
+}
+// The JSON detail of status save_rollback_offered; nullopt for any other status or a bad detail.
+struct SaveRollbackOffer { std::uint64_t events{}, through{}; };
+[[nodiscard]] inline std::optional<SaveRollbackOffer> save_rollback_offer(const Status& status) {
+    if (status.code != "save_rollback_offered" || status.detail.empty() || status.detail.size() > 256) return std::nullopt;
+    try {
+        const auto value = json::parse(status.detail);
+        const auto number = [&](const char* key) -> std::uint64_t {
+            const auto* found = value.is_object() ? value.find(key) : nullptr;
+            if (!found) return 0;
+            if (const auto* unsigned_value = std::get_if<std::uint64_t>(&found->storage())) return *unsigned_value;
+            if (const auto* signed_value = std::get_if<std::int64_t>(&found->storage()); signed_value && *signed_value > 0)
+                return static_cast<std::uint64_t>(*signed_value);
+            return 0;
+        };
+        SaveRollbackOffer offer{number("events"), number("through")};
+        if (offer.events == 0 || offer.through == 0 || offer.through > 9007199254740991ULL) return std::nullopt;
+        return offer;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
 // Runtime actors (protocol/v2/schemas/runtime-actor-*.schema.json): unbound v2 events of a session that negotiated
 // identity.runtime_actors together with dialogue.turn_ownership.
 inline void require_runtime_actor_context(const EventContext& context, std::string_view playthrough_id) {
