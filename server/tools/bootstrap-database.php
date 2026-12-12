@@ -4,6 +4,7 @@ $root = dirname(__DIR__);
 
 require_once $root . DIRECTORY_SEPARATOR . "lib" . DIRECTORY_SEPARATOR . "runtime_bootstrap.php";
 require_once $root . DIRECTORY_SEPARATOR . "managers/ListenerManager/Native/synth_runtime.php";
+require_once $root . DIRECTORY_SEPARATOR . "managers/WorldKnowledgeManager/Fallout/fallout_content_pack.php";
 
 try {
     // One bootstrap reads conf.php once and connects through the exception path: the legacy constructor's plaintext
@@ -15,6 +16,16 @@ try {
     ]);
     if (!synthRuntimeDatabaseEncodingIsSupported()) {
         throw new \RuntimeException(synthRuntimeDatabaseEncodingError());
+    }
+    // A database without the baseline record gets the baseline now. Its frozen seeds hold an older Fallout catalogue,
+    // so that install also gets the shipped content release below (same path as install-fallout-content.php --apply).
+    $baselineDb = \Synth\Bootstrap::db();
+    $ledgerRows = $baselineDb->fetchAll("SELECT to_regclass('synth_meta.doctrine_migration_versions') IS NOT NULL AS present");
+    $freshInstall = !in_array($ledgerRows[0]['present'] ?? false, [true, 't', 1, '1'], true);
+    if (!$freshInstall) {
+        $baselineRows = $baselineDb->fetchAll("SELECT COUNT(*) AS count FROM synth_meta.doctrine_migration_versions
+            WHERE version = 'Synth\\Migrations\\Version20261117000000'");
+        $freshInstall = intval($baselineRows[0]['count'] ?? 0) === 0;
     }
     synthRuntimeApplyBootstrapOptions($root, [
         'run_db_updates' => true,
@@ -101,10 +112,23 @@ if (!in_array('Synth\\Migrations\\Version20261117000000', $migrationVersions, tr
     exit(1);
 }
 
+$contentReport = null;
+if ($freshInstall) {
+    try {
+        $contentReport = synthInstallFalloutContentBundle($db, $root, false);
+    } catch (\Throwable $error) {
+        fwrite(STDERR, "SYNTH database bootstrap failed: Fallout content install failed: " . $error->getMessage() . "\n");
+        exit(1);
+    }
+}
+
 echo "SYNTH database bootstrap complete.\n";
 echo "core_catalog_version rows: {$versionCount}\n";
 echo "schema verification: complete\n";
 echo "schema migrations recorded: " . count($migrationVersions) . " (latest " . end($migrationVersions) . ")\n";
 foreach ($seedCounts as $seedName => $seedCount) {
     echo "{$seedName} rows: {$seedCount}\n";
+}
+if ($contentReport !== null) {
+    echo "fallout content installed: " . strval($contentReport['worldknowledge']['catalog_version'] ?? '') . "\n";
 }
