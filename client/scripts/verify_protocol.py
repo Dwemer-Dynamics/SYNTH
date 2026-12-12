@@ -302,6 +302,17 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
         payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
                           "properties": {"action": {"$ref": "confirm-action.schema.json"}}}
+    # An action another mod registered (action.plugin) is checked whole against its own schema by response-line.schema.json.
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "action" \
+            and value.get("payload", {}).get("action", {}).get("name") == "plugin_action":
+        catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
+        payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
+                          "properties": {"action": {"$ref": "plugin-action.schema.json"}}}
+    # A v2 init may declare the plugin actions other mods registered; the capability rule is checked below.
+    if value.get("schema") == "synth.event.v2" and payload_type == "init":
+        payload_schema = dict(payload_schema)
+        payload_schema["properties"] = dict(payload_schema["properties"])
+        payload_schema["properties"]["plugin_actions"] = {"$ref": "../../v2/schemas/plugin-actions.schema.json"}
     if value.get("schema") == "synth.response.line.v2" and payload_type == "social_task":
         catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
         payload_schema = {"type": "object", "additionalProperties": False, "required": ["task"],
@@ -446,6 +457,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         ids = [event["event_id"] for event in payload["world_events"]]
         if len(set(ids)) != len(ids) or any(int(event_id[6:]) > 9007199254740991 for event_id in ids):
             raise ValidationError(f"{path}: world event IDs must be unique wire-safe integers")
+    if payload_type == "init" and "plugin_actions" in payload:
+        ids = [declaration["id"] for declaration in payload["plugin_actions"]]
+        if "action.plugin" not in value.get("capabilities", []) or len(set(ids)) != len(ids):
+            raise ValidationError(f"{path}: plugin actions require action.plugin and unique ids")
     if payload_type == "context" and "loaded_context" in payload:
         if "context.saved_anchor" not in value.get("capabilities", []) or payload["loaded_context"]["playthrough_id"] != payload["playthrough_id"]:
             raise ValidationError(f"{path}: unnegotiated or cross-playthrough loaded context")

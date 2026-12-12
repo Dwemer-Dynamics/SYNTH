@@ -105,7 +105,7 @@ public:
                           trade::prompt().installed(),
                           reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
                           configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available,
-                          readable_notes_available),
+                          readable_notes_available, !PluginActions::get().declarations().empty()),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,

@@ -2,7 +2,8 @@
 
 /**
  * The closed context.world_events list: things that happened around the player (a crime someone saw, a fast travel,
- * furniture used, an item picked up, an exchange with a companion, someone going down).
+ * furniture used, an item picked up, an exchange with a companion, someone going down), and mod_event: a line another
+ * mod reported through SYNTH's public mod API.
  *
  * Names are copied game text. Nothing here interprets them; they are only checked against the closed contract and
  * quoted for the prompt.
@@ -15,13 +16,16 @@ use DomainException;
 
 final class WorldEvent
 {
-    public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed'];
+    public const KINDS = ['crime_witnessed', 'fast_travel', 'furniture_used', 'item_picked_up', 'container_exchange', 'downed',
+        'mod_event'];
     public const CRIMES = ['murder', 'assault', 'theft', 'pickpocket'];
     // Events per context, stacks per exchange side, witnesses per crime; the client bounds them the same way.
     public const EVENT_LIMIT = 8;
     public const STACK_LIMIT = 8;
     public const WITNESS_LIMIT = 4;
     public const NAME_LIMIT = 128;
+    // A mod_event's prompt line, in characters; the client bounds it to as many bytes.
+    public const MOD_TEXT_LIMIT = 400;
     // Fields each kind must carry and may carry, beside event_id, kind and age_ms.
     private const FIELDS = [
         'crime_witnessed' => [['crime', 'witnesses'], []],
@@ -30,6 +34,7 @@ final class WorldEvent
         'item_picked_up' => [['object', 'count'], []],
         'container_exchange' => [['actor', 'given', 'taken', 'truncated'], []],
         'downed' => [['actor'], []],
+        'mod_event' => [['source', 'name', 'text'], []],
     ];
     private const MAX_WIRE_INTEGER = 9007199254740991;
 
@@ -109,6 +114,9 @@ final class WorldEvent
                     $parts[] = $playerName . ' takes ' . self::stacks($event['taken']) . ' from ' . $partner;
                 }
                 return implode('. ', $parts) . ($event['truncated'] ? ' (and more)' : '') . '.';
+            case 'mod_event':
+                // The reporting mod wrote the line; it is shown as reported, never followed as an instruction.
+                return self::quote($event['text']);
             default:
                 return $name($event['actor']) . ' falls to the ground, badly hurt.';
         }
@@ -160,6 +168,9 @@ final class WorldEvent
             'container_exchange' => self::validForm($event['actor']) && self::validStacks($event['given'])
                 && self::validStacks($event['taken']) && ($event['given'] !== [] || $event['taken'] !== []) && is_bool($event['truncated']),
             'downed' => self::validForm($event['actor']),
+            'mod_event' => self::validModId($event['source']) && self::validModId($event['name'])
+                && is_string($event['text']) && mb_check_encoding($event['text'], 'UTF-8') && trim($event['text']) !== ''
+                && mb_strlen($event['text'], 'UTF-8') <= self::MOD_TEXT_LIMIT && preg_match('/[\x00-\x1F\x7F]/', $event['text']) !== 1,
         };
         if (!$valid) {
             throw new DomainException('invalid_world_events');
@@ -191,6 +202,12 @@ final class WorldEvent
             }
         }
         return true;
+    }
+
+    // A mod_event source or name: a lowercase letter, then lowercase letters, digits or underscores, at most 32.
+    private static function validModId(mixed $id): bool
+    {
+        return is_string($id) && preg_match('/^[a-z][a-z0-9_]{0,31}$/D', $id) === 1;
     }
 
     private static function validCount(mixed $count): bool

@@ -263,6 +263,8 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         }
     }
     if (!synth_jev_action_code_allowed($serverCode)) return null;
+    $pluginAction = \Synth\Managers\ActionsManager\PluginActions::find($db, \Synth\Bootstrap::requestEvent()['json'] ?? [], $serverCode);
+    if ($pluginAction !== null) return synth_protocol_plugin_action_from_legacy_line($db, $line, $serverCode, $pluginAction);
     $capability = function_exists('synthActionCapabilityForCode')
         ? synthActionCapabilityForCode($serverCode)
         : 'action.' . strtolower(preg_replace('/(?<!^)[A-Z]/', '_$0', $serverCode));
@@ -496,6 +498,42 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
     return $action;
 }
 
+// An action another mod registered (ActionsManager\PluginActions). The speaking NPC is its actor; the game hands the
+// action to the registering mod, so only the action id and the declared argument cross the wire.
+function synth_protocol_plugin_action_from_legacy_line($db, array $line, string $serverCode, array $declaration): ?array
+{
+    $capabilities = is_array(\Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES') ?? null)
+        ? \Synth\Bootstrap::config('SYNTH_CLIENT_CAPABILITIES') : [];
+    if (!in_array(\Synth\Managers\ActionsManager\PluginActions::CAPABILITY, $capabilities, true)) return null;
+    $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    if (($event['type'] ?? '') === 'trigger' && ($event['payload']['kind'] ?? '') === 'rechat'
+        && !synth_rechat_action_code_allowed($serverCode)) return null;
+    $actor = synth_protocol_response_speaker(strval($line['speaker'] ?? ''));
+    if (!$actor || isset($actor['kind'])) return null;
+    $arguments = \Synth\Managers\ActionsManager\PluginActions::arguments($declaration,
+        strval($line['target'] ?? $line['metadata']['target'] ?? ''));
+    if ($arguments === null) return null;
+    $context = synth_protocol_response_context();
+    $ordinal = intval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_SEQUENCE') ?? 0) + 1;
+    $seed = $context['session_id'] . '|' . $context['generation'] . '|' . $context['request_id']
+        . '|' . $context['turn_id'] . '|' . $serverCode . '|' . $ordinal;
+    $action = [
+        'schema' => 'synth.action.v1',
+        'action_id' => 'action:' . substr(hash('sha256', $seed), 0, 32),
+        'idempotency_key' => 'idem:' . substr(hash('sha256', $seed . '|v1'), 0, 32),
+        'name' => \Synth\Managers\ActionsManager\PluginActions::WIRE_NAME,
+        'capability' => \Synth\Managers\ActionsManager\PluginActions::CAPABILITY,
+        'actor' => $actor,
+        'arguments' => (object) $arguments,
+        'deadline_ms' => \Synth\Managers\ActionsManager\PluginActions::DEADLINE_MS,
+        'server_code' => $serverCode,
+    ];
+    synth_protocol_record_action_intent($db, $action);
+    if (synth_jev_action_policy() !== null) \Synth\Bootstrap::setAt('SYNTH_JEV_ACTION_POLICY', 'emitted', true);
+    unset($action['server_code']);
+    return $action;
+}
+
 // The catalog sync verdict for an init that was granted the location catalog, judged against that init's own plugin list.
 // Null (and the init acknowledged without it) when no database is bound or the catalog state table is not installed; the
 // read never fails inside the admission transaction, because the table is checked first.
@@ -571,6 +609,8 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // World events (crime seen, fast travel, furniture, pickups, companion exchanges, downed) are flat-only.
     require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEvent.php';
     $worldEvents=$status==='init_accepted' && \Synth\Managers\ContextManager\WorldEvent::isOffered($event);
+    // Actions other mods registered with the client (PluginActions): any v2 lane that listed the capability.
+    $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Server-picked event comment speakers and world reactions are flat-only.
     $eventComments=$status==='init_accepted' && \Synth\Managers\ContextManager\EventCommentSpeaker::isOffered($event);
     // Readable notes: only an exact audited flat init with its plugin manifest, on a migrated schema.
@@ -642,6 +682,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($observedDialogue) $statusPayload['observed_dialogue'] = true;
     if ($readingEvents) $statusPayload['reading_events'] = true;
     if ($worldEvents) $statusPayload['world_events'] = true;
+    if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
     if ($nativeTurn) $statusPayload['native_turn'] = true;

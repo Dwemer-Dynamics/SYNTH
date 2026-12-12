@@ -300,6 +300,47 @@
       }
     },
     {
+      "$comment": "plugin-action",
+      "if": {
+        "properties": {
+          "type": {
+            "const": "action"
+          },
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "plugin_action"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "payload": {
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "$ref": "plugin-action.schema.json"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "if": {
         "properties": {
           "type": {

@@ -25,6 +25,7 @@
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
+#include "features/plugins/ModEvents.h"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
 #include "fallout/commonlib_message_box.hpp"
@@ -1041,11 +1042,18 @@ void pump_runtime_impl() {
         }
         if (!session->world_events_ready()) {
             synth::adapters::FlatWorldEvents::reset();
+            synth::ModEvents::get().open(0);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
             auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes);
+            // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
+            auto& mod_events=synth::ModEvents::get();
+            mod_events.open(runtime->generation().value());
+            if (session->world_event_capture_ready() && polled.events.size()<synth::core::world_event_capacity)
+                for (auto& event:mod_events.take(synth::core::world_event_capacity-polled.events.size(),now))
+                    polled.events.push_back(std::move(event));
             if (!polled.events.empty() && session->world_event_capture_ready()) {
                 const auto owner_session=session.get();const auto generation=runtime->generation();
                 auto scene=runtime->capture_snapshot(now,synth::runtime::RuntimeCapturePurpose::actor_events);

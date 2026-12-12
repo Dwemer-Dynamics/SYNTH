@@ -5,6 +5,7 @@
 #include "core/cancellation.hpp"
 #include "protocol/v1_codec.hpp"
 #include "net/notify_wake.hpp"
+#include "features/plugins/PluginActions.h"
 
 #include <algorithm>
 #include <atomic>
@@ -278,6 +279,10 @@ public:
     [[nodiscard]] bool world_events_ready() const noexcept {
         return world_events_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Actions other plugins registered: v2, listed in init and granted by the server.
+    [[nodiscard]] bool plugin_actions_ready() const noexcept {
+        return plugin_actions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     // Server-picked event comment speakers: the client offers candidates and plays the line of whichever one the server named.
     [[nodiscard]] bool event_comments_ready() const noexcept {
         return event_comments_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
@@ -453,6 +458,7 @@ public:
             player_confirm_negotiated_.store(false, std::memory_order_release);
             reading_events_negotiated_.store(false, std::memory_order_release);
             world_events_negotiated_.store(false, std::memory_order_release);
+            plugin_actions_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
             message_outbox_negotiated_.store(false, std::memory_order_release);
             {
@@ -480,8 +486,13 @@ public:
             halted_.store(false, std::memory_order_release);
             request_id = next_id("init");
             turn_id = "turn:init:" + std::to_string(generation);
+            // The actions registered by now; the session listed action.plugin only when at least one already was.
+            std::vector<protocol_native::PluginActionDeclaration> plugin_actions;
+            if (std::ranges::find(options_.capabilities, "action.plugin") != options_.capabilities.end())
+                for (auto& declaration : PluginActions::get().declarations())
+                    plugin_actions.push_back({std::move(declaration.id), std::move(declaration.description), std::move(declaration.argument)});
             body = protocol_native::encode_init(
-                context(request_id, turn_id), options_.locale, hmd_pose_fresh, loaded_plugins);
+                context(request_id, turn_id), options_.locale, hmd_pose_fresh, loaded_plugins, plugin_actions);
         }
         // A caller's task cancellation is checked before the send and again before the response is accepted.
         auto outcome = send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php",
@@ -556,6 +567,10 @@ public:
             world_events_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->world_events &&
                 std::ranges::find(options_.capabilities,"context.world_events")!=options_.capabilities.end(),
+                std::memory_order_release);
+            plugin_actions_negotiated_.store(supported_init && options_.protocol_version == 2 &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->plugin_actions &&
+                std::ranges::find(options_.capabilities,"action.plugin")!=options_.capabilities.end(),
                 std::memory_order_release);
             event_comments_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->event_comments &&
@@ -2072,6 +2087,7 @@ private:
     std::atomic_bool trade_negotiated_{};
     std::atomic_bool reading_events_negotiated_{};
     std::atomic_bool world_events_negotiated_{};
+    std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};
     std::atomic_bool message_outbox_negotiated_{};
     // Acknowledgements waiting for the next flush: whole replies by request id, speech results by message id.
