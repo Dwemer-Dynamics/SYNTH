@@ -68,7 +68,7 @@ public:
         Act act;
     };
 
-    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire };
+    enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire, accept, decline };
     struct TextCommand final {
         Command command{Command::help};
         std::string argument;
@@ -115,7 +115,7 @@ public:
             {"list", Command::list}, {"select", Command::select}, {"talk", Command::talk}, {"npcs", Command::npcs},
             {"npc", Command::npcs}, {"scene", Command::scene}, {"transcript", Command::transcript},
             {"older", Command::older},
-            {"cancel", Command::cancel}, {"retire", Command::retire}};
+            {"cancel", Command::cancel}, {"retire", Command::retire}, {"accept", Command::accept}, {"decline", Command::decline}};
         for (const auto& [name, command] : words)
             if (word == name && (command == Command::select || command == Command::retire) == !argument.empty())
                 return TextCommand{command, std::string{argument}};
@@ -124,7 +124,8 @@ public:
 
     [[nodiscard]] static constexpr std::string_view help_text() noexcept {
         return "SYNTH private narrator: /narrator list, /narrator select <number or name>, /narrator retire <number or name>, "
-               "/narrator talk, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object";
+               "/narrator talk, /narrator npcs, /narrator scene, /narrator transcript, /narrator older, /narrator cancel, /narrator object, "
+               "/narrator accept, /narrator decline";
     }
 
     [[nodiscard]] bool ready() const noexcept { return client_.private_narrator_ready() && !terminal_.load(std::memory_order_acquire); }
@@ -176,6 +177,8 @@ public:
         case Command::cancel: (void)cancel(std::move(snapshot)); break;
         case Command::object: object_command(std::move(snapshot), parsed->argument); break;
         case Command::retire: (void)retire_named(std::move(snapshot), parsed->argument); break;
+        case Command::accept: (void)answer_offer(std::move(snapshot), true); break;
+        case Command::decline: (void)answer_offer(std::move(snapshot), false); break;
         }
         return true;
     }
@@ -288,6 +291,14 @@ public:
         }
         if (state.selected && state.selected->definition_id == *found) cancel_local();
         return submit_command(std::move(snapshot), protocol_native::NarratorAction::retire, *found, true);
+    }
+
+    // `/narrator accept` or `/narrator decline`: the player's answer to the Narration page update this state shows.
+    [[nodiscard]] bool answer_offer(Snapshot snapshot, bool accept) {
+        const auto offer = view().state.offer;
+        if (!offer) { notify_("SYNTH: no narrator update is waiting; send one from the server Narration page"); return false; }
+        return submit_command(std::move(snapshot), accept ? protocol_native::NarratorAction::accept_offer
+                                                           : protocol_native::NarratorAction::decline_offer, {}, false, {}, std::nullopt, offer->offer_id);
     }
 
     // The automatic line kinds the server switched on, once its state is loaded; empty when it sent none.
@@ -481,12 +492,13 @@ private:
 
     [[nodiscard]] bool submit_command(Snapshot snapshot, protocol_native::NarratorAction action, std::string definition_id,
                                       bool announce, std::string cursor = {},
-                                      std::optional<protocol_native::NarratorObjectRef> bound_object = std::nullopt) {
+                                      std::optional<protocol_native::NarratorObjectRef> bound_object = std::nullopt,
+                                      std::uint64_t offer_id = 0) {
         if (!admissible(snapshot)) return false;
         const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{timeout_ms_}, session_,
             requests_.track_response([this, snapshot = std::move(snapshot), action, definition_id = std::move(definition_id), announce,
-                                      cursor = std::move(cursor), bound_object = std::move(bound_object)](const core::CancellationToken& cancellation) {
+                                      cursor = std::move(cursor), bound_object = std::move(bound_object), offer_id](const core::CancellationToken& cancellation) {
                 if (stopped(cancellation)) return;
                 try {
                     const auto context_turn = client_.begin_context_turn();
@@ -497,10 +509,10 @@ private:
                     }
                     const auto outcome = client_.send_narrator("narrator_command", context.context_binding,
                         [&](const protocol_native::EventContext& event) {
-                            return protocol_native::encode_narrator_command(event, action, definition_id, cursor, bound_object);
+                            return protocol_native::encode_narrator_command(event, action, definition_id, cursor, bound_object, offer_id);
                         });
                     const auto mutating = action == protocol_native::NarratorAction::select || action == protocol_native::NarratorAction::bind_object ||
-                        action == protocol_native::NarratorAction::retire;
+                        action == protocol_native::NarratorAction::retire || action == protocol_native::NarratorAction::accept_offer;
                     if (!absorb(outcome, cancellation, mutating) || stopped(cancellation)) {
                         if (!stopped(cancellation)) notify_("SYNTH private narrator: " + failure(outcome));
                         return;
@@ -509,6 +521,8 @@ private:
                     else if (action == protocol_native::NarratorAction::transcript) show_transcript();
                     else if (action == protocol_native::NarratorAction::bind_object) notify_("SYNTH object narrator bound; /narrator object talk");
                     else if (action == protocol_native::NarratorAction::retire) notify_("SYNTH narrator retired from this save; the library and older saves keep it");
+                    else if (action == protocol_native::NarratorAction::accept_offer) notify_("SYNTH narrator update applied to this save");
+                    else if (action == protocol_native::NarratorAction::decline_offer) notify_("SYNTH narrator update declined");
                     else if (announce) announce_state(action == protocol_native::NarratorAction::select);
                 } catch (const std::exception& error) {
                     if (!stopped(cancellation)) notify_(std::string{"SYNTH private narrator: "} + error.what());
@@ -691,8 +705,14 @@ private:
             if (const auto* state = std::get_if<protocol_native::NarratorState>(&line.payload)) { latest = state; generation = line.generation; }
         if (!latest || generation != session_.generation().value() || stopped(cancellation)) return latest != nullptr;
         bool changed{};
+        std::optional<protocol_native::NarratorOffer> fresh_offer;
         {
             std::scoped_lock lock{mutex_};
+            // A Narration page update is announced once; the player answers with /narrator accept or decline.
+            if (latest->offer && latest->offer->offer_id != announced_offer_) {
+                announced_offer_ = latest->offer->offer_id;
+                fresh_offer = latest->offer;
+            }
             changed = mutating && (!known_ || *known_ != latest->state_id);
             known_ = latest->state_id;
             state_ = *latest;
@@ -702,6 +722,9 @@ private:
             }
         }
         if (changed) changed_(generation, cancellation);
+        if (fresh_offer)
+            notify_("SYNTH: the Narration page sent " + fresh_offer->narrator.display_name + " revision " +
+                    std::to_string(fresh_offer->narrator.revision_id) + " for this save; /narrator accept or /narrator decline");
         return true;
     }
 
@@ -774,6 +797,7 @@ private:
     bool draining_{};
     bool checkpointing_{};
     std::uint64_t changed_serial_{}, covered_serial_{};
+    std::uint64_t announced_offer_{};
     tasks::TaskLanes::Clock::time_point next_checkpoint_{};
 };
 

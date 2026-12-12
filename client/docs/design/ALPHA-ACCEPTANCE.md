@@ -187,6 +187,9 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
   refuses an undiscovered marker, combat and any NPC; VR offers nothing.
 - [ ] Flat and VR: with a private narrator selected, inline narration uses its voice, and ambient bored exchanges never
   speak as the old Narrator.
+- [ ] Flat and VR: edit a narrator the save uses, press Send to game on the Narration page: the game announces the
+  update within seconds (or on the next narrator request without the wake channel); `/narrator accept` applies the new
+  revision without changing the selection, `/narrator decline` and a ten-minute wait change nothing.
 - [ ] Flat and VR: `/narrator retire <name>` removes the narrator from this save only; the next save keeps the smaller
   roster, an older save still has it, and the Narration page's Playthrough rosters show the change.
 

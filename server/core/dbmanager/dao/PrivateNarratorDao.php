@@ -155,6 +155,45 @@ class PrivateNarratorDao
         });
     }
 
+    /** This lane's playthrough's newest Narration page update still waiting for an answer, with its narrator's name. */
+    public function pendingOffer(): ?array
+    {
+        $lane = $this->lane();
+        if ($lane === null) return null;
+        return $this->one("SELECT o.offer_id,o.definition_id,o.revision_id,r.name FROM public.core_narrator_offer o
+            JOIN public.core_narrator_definition_revision r ON r.revision_id=o.revision_id
+            WHERE o.playthrough_id=$1 AND o.state='pending' AND o.created_at > NOW() - $2 * INTERVAL '1 minute'
+            ORDER BY o.offer_id DESC LIMIT 1", [$lane['playthrough_id'], NarratorOfferDao::LIFETIME_MINUTES]);
+    }
+
+    /**
+     * The player's answer to a Narration page update. Accepting applies the offered revision to the narrator this save
+     * already has (the selection is unchanged and replies waiting on the older revision are retired); declining only
+     * records the answer. Returns the lane's state afterwards.
+     */
+    public function answerOffer(int $offerId, bool $accept): ?int
+    {
+        return $this->locked(function ($connection, array $event, array $head) use ($offerId, $accept): ?int {
+            $offer = $this->lockedOne($connection, "SELECT definition_id,revision_id FROM public.core_narrator_offer
+                WHERE offer_id=$1 AND playthrough_id=$2 AND state='pending' AND created_at > NOW() - $3 * INTERVAL '1 minute' FOR UPDATE",
+                [$offerId, $head['playthrough_id'], NarratorOfferDao::LIFETIME_MINUTES]);
+            if ($offer === null) throw new NarratorRejected('narrator_offer_unavailable');
+            $stateId = $head['state_id'];
+            if ($accept) {
+                $state = $this->state($head['state_id']);
+                if (!isset($state['applied'][$offer['definition_id']])) throw new NarratorRejected('narrator_not_applied');
+                $applied = $state['applied'];
+                $applied[$offer['definition_id']] = intval($offer['revision_id']);
+                self::retireLane($connection, $event);
+                $stateId = $this->insertState($connection, $event, $head, $applied, $state['selected'], $state['transcript_head'], 'select');
+            }
+            $answered = @pg_query_params($connection, 'UPDATE public.core_narrator_offer SET state=$2,decided_at=NOW() WHERE offer_id=$1',
+                [$offerId, $accept ? 'accepted' : 'declined']);
+            if (!$answered) throw new \RuntimeException('Unable to record the narrator update answer');
+            return $stateId;
+        });
+    }
+
     /**
      * Claims one automatic line of $kind for this playthrough: refused while the last one is younger than
      * $cooldownSeconds, and for a welcome also when this runtime session generation already had one.

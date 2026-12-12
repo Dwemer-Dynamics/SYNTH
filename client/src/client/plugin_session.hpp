@@ -996,6 +996,11 @@ public:
             narrator_triggers_.busy(now);
             return false;
         }
+        // The Narration page queued an update (wake topic narrator.offer): read the narrator state, which announces it.
+        if (const auto wakes = client_.wake_signal().narrator_refresh_requests(); wakes != narrator_wakes_seen_) {
+            narrator_wakes_seen_ = wakes;
+            return narrator_.refresh(std::move(snapshot));
+        }
         const auto kinds = narrator_.trigger_kinds();
         if (!kinds) {
             // The save's narrator state is read once per session; the welcome waits for it.
@@ -1721,6 +1726,7 @@ private:
     std::mutex narrator_triggers_mutex_;
     NarratorTriggers narrator_triggers_{std::chrono::seconds{configuration_.behavior.bored_event_seconds}, NarratorTriggers::Clock::now()};
     bool narrator_state_requested_{};
+    std::uint64_t narrator_wakes_seen_{};
     // Borrows client, network lane, context publication and the terminal/pause flags declared above. Its network tasks
     // capture it and its callbacks capture this session; ~PluginSession joins the network lane first.
     ReadableNotes notes_{{client_, network_, terminal_, runtime_paused_, cancellation_.token(),

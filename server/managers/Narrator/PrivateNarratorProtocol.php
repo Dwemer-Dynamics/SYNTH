@@ -15,6 +15,8 @@ final class PrivateNarratorProtocol
     // Automatic narrator lines (welcome, random, bored, quest, readable) and retiring a narrator from the save's roster.
     public const TRIGGER_CAPABILITY = 'narrator.triggers.v1';
     public const ROSTER_CAPABILITY = 'narrator.roster.v1';
+    // Narration page updates the player accepts or declines in game (accept_offer / decline_offer).
+    public const OFFERS_CAPABILITY = 'narrator.offers.v1';
     public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable'];
 
     public static function supported(array $event): bool
@@ -32,6 +34,7 @@ final class PrivateNarratorProtocol
         $needed = match (true) {
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger' => self::TRIGGER_CAPABILITY,
             $type === 'narrator_command' && ($payload['action'] ?? null) === 'retire' => self::ROSTER_CAPABILITY,
+            $type === 'narrator_command' && in_array($payload['action'] ?? null, ['accept_offer', 'decline_offer'], true) => self::OFFERS_CAPABILITY,
             default => null,
         };
         return $needed === null || in_array($needed, $event['capabilities'] ?? [], true) ? null : $needed;
@@ -54,9 +57,12 @@ final class PrivateNarratorProtocol
         if ($type === 'narrator_command') {
             $action = $payload['action'] ?? null;
             $needsDefinition = $action === 'select' || $action === 'bind_object' || $action === 'retire';
-            synth_protocol_expect_exact_keys($payload, $needsDefinition ? ['action', 'definition_id', ...($action === 'bind_object' ? ['object'] : [])] : ['action'],
+            $answersOffer = $action === 'accept_offer' || $action === 'decline_offer';
+            synth_protocol_expect_exact_keys($payload, $answersOffer ? ['action', 'offer_id']
+                : ($needsDefinition ? ['action', 'definition_id', ...($action === 'bind_object' ? ['object'] : [])] : ['action']),
                 $action === 'transcript' ? ['cursor', 'definition_id'] : [], 'payload');
-            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object', 'retire'], true)
+            if ($answersOffer && !self::validRecordId($payload['offer_id'])) $invalid('narrator_command_invalid');
+            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object', 'retire', 'accept_offer', 'decline_offer'], true)
                 || (($needsDefinition || array_key_exists('definition_id', $payload)) && !self::validDefinitionId($payload['definition_id']))) $invalid('narrator_command_invalid');
             if ($action === 'bind_object') $payload['object'] = NarratorObjectIdentity::validate($payload['object']);
             if (array_key_exists('cursor', $payload) && (!is_string($payload['cursor']) || preg_match('/^[0-9a-f]{64}$/D', $payload['cursor']) !== 1))

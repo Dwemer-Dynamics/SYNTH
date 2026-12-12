@@ -263,6 +263,8 @@ struct NarratorObjectRef {
     [[nodiscard]] bool operator==(const NarratorObjectRef&) const = default;
 };
 struct NarratorObjectBinding { std::string definition_id; NarratorObjectRef object; };
+// A Narration page update waiting for the player's answer (narrator.offers.v1): a newer revision of an applied narrator.
+struct NarratorOffer { std::uint64_t offer_id{}; NarratorRef narrator; };
 struct NarratorState {
     std::uint64_t state_id{};
     std::optional<NarratorRef> selected;
@@ -275,6 +277,7 @@ struct NarratorState {
     // Automatic line kinds the server's settings switch on (narrator.triggers.v1); known only when the server sent them.
     std::vector<std::string> triggers;
     bool triggers_known{};
+    std::optional<NarratorOffer> offer;
 };
 using Payload = std::variant<Start, Dialogue, Action, Status, End, SocialTaskOffer, NarratorReply, NarratorState>;
 struct Line {
@@ -562,7 +565,7 @@ inline bool narrator_trigger_kind(std::string_view value) noexcept {
     return value == "welcome" || value == "random" || value == "bored" || value == "quest" || value == "readable";
 }
 inline NarratorState narrator_state(const json::Value& value) {
-    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers"});
+    closed_object(value, {"state_id", "selected", "definitions", "transcript", "available", "next_cursor", "object_definitions", "objects", "triggers", "offer"});
     NarratorState out{narrator_record_id(value, "state_id", 0), std::nullopt, {}, {}, {}, {}};
     if (const auto* selected = value.find("selected")) out.selected = narrator_ref(*selected);
     const auto& definitions = required(value, "definitions");
@@ -597,6 +600,14 @@ inline NarratorState narrator_state(const json::Value& value) {
             out.triggers.push_back(std::move(kind));
         }
         out.triggers_known = true;
+    }
+    if (const auto* offer = value.find("offer")) {
+        closed_object(*offer, {"offer_id", "definition_id", "revision_id", "display_name"});
+        const auto id = narrator_record_id(*offer, "offer_id");
+        // The rest of an offer is a narrator reference; its id is checked on its own.
+        out.offer = NarratorOffer{id, NarratorRef{text(*offer, "definition_id"), narrator_record_id(*offer, "revision_id"),
+                                                  bounded_text(*offer, "display_name", 64)}};
+        if (!narrator_definition_id(out.offer->narrator.definition_id)) throw std::invalid_argument{"invalid narrator offer"};
     }
     if (value.find("next_cursor")) {
         out.next_cursor = text(value, "next_cursor");
@@ -1599,7 +1610,7 @@ struct RuntimeActorResult { std::string operation, runtime_actor_id, status, rea
 }
 // Private narrator requests (protocol/v2/schemas/narrator.schema.json). All three are bound to an acknowledged
 // context and require the negotiated capability set; a receipt names its exact reply and checkpoint.
-enum class NarratorAction { state, select, cancel, transcript, bind_object, retire };
+enum class NarratorAction { state, select, cancel, transcript, bind_object, retire, accept_offer, decline_offer };
 enum class NarratorTurnKind { typed, voice, scene, trigger };
 // One automatic cue (narrator.triggers.v1). Only a readable carries its note's text, and optionally a title.
 struct NarratorTrigger {
@@ -1636,17 +1647,23 @@ inline void require_private_narrator_object(const EventContext& context) {
         throw std::invalid_argument{"talking objects require the negotiated narrator.object.v1 capability"};
 }
 inline std::string encode_narrator_command(const EventContext& context, NarratorAction action, std::string definition_id = {}, std::string cursor = {},
-                                           std::optional<NarratorObjectRef> bound_object = std::nullopt) {
+                                           std::optional<NarratorObjectRef> bound_object = std::nullopt, std::uint64_t offer_id = 0) {
     require_private_narrator(context);
     const auto binds = action == NarratorAction::bind_object, retires = action == NarratorAction::retire;
     if (binds) require_private_narrator_object(context);
     if (retires && std::ranges::find(context.capabilities, "narrator.roster.v1") == context.capabilities.end())
         throw std::invalid_argument{"retiring a narrator requires the negotiated narrator.roster.v1 capability"};
+    const auto answers = action == NarratorAction::accept_offer || action == NarratorAction::decline_offer;
+    if (answers && std::ranges::find(context.capabilities, "narrator.offers.v1") == context.capabilities.end())
+        throw std::invalid_argument{"answering a narrator update requires the negotiated narrator.offers.v1 capability"};
+    if (answers != (offer_id != 0) || offer_id > 9'007'199'254'740'991ULL) throw std::invalid_argument{"invalid narrator update answer"};
     if (((action == NarratorAction::select) || binds || retires) != narrator_definition_id(definition_id) ||
         binds != bound_object.has_value() || (binds && !narrator_object_valid(*bound_object)))
         throw std::invalid_argument{"invalid narrator command"};
     auto payload = object({{"action", action == NarratorAction::state ? "state" : action == NarratorAction::select ? "select" :
-        action == NarratorAction::transcript ? "transcript" : binds ? "bind_object" : retires ? "retire" : "cancel"}});
+        action == NarratorAction::transcript ? "transcript" : binds ? "bind_object" : retires ? "retire" :
+        action == NarratorAction::accept_offer ? "accept_offer" : action == NarratorAction::decline_offer ? "decline_offer" : "cancel"}});
+    if (answers) payload.emplace_back("offer_id", json::Value{offer_id});
     if (!cursor.empty()) {
         if (action != NarratorAction::transcript || cursor.size() != 64 || !std::ranges::all_of(cursor, [](char ch) {
             return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'); })) throw std::invalid_argument{"invalid narrator cursor"};

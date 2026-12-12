@@ -9,6 +9,7 @@ Open SYNTH chat and type `/narrator` for help:
 - `/narrator list` lists available definitions.
 - `/narrator select <number or name>` applies the library's current revision and selects it.
 - `/narrator retire <number or name>` removes a narrator from this save's roster.
+- `/narrator accept` / `/narrator decline` answers an update sent from the Narration page.
 - `/narrator talk` directs typed chat and push-to-talk to the selected private narrator.
 - `/narrator npcs` returns to ordinary NPC input.
 - `/narrator scene` requests private commentary on the captured scene.
@@ -63,6 +64,12 @@ ambient bored exchanges no longer route to the old Narrator; the private narrato
 The narrators a save applied are its roster. `/narrator retire <number or name>` removes one from this save: the
 selection clears when it was the selected one, its transcript stays, and the library and older saves keep it. The
 next save stores the smaller roster.
+
+The Narration page's **Playthrough rosters** list shows what each playthrough's latest game session applied. When the
+library holds a newer revision of one of those narrators, **Send to game** offers it to that playthrough. The game wakes
+(or finds it on its next narrator request), shows "the Narration page sent <name> revision N for this save", and the
+player types `/narrator accept` or `/narrator decline` within ten minutes. Accepting applies that revision to the save's
+narrator and keeps the selection; nothing changes a save without that answer. A newer offer replaces an older one.
 
 This capability is separate from the legacy **Narrator** chat mode. Older servers keep that mode and refuse the
 private controls. Flat gameplay, VR headset presentation and actual microphone/provider quality require separate

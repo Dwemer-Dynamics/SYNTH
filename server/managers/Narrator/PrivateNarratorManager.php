@@ -27,6 +27,8 @@ final class PrivateNarratorManager
     private ?array $triggers = null;
     /** @var array<string, mixed> NarratorSettings::read() for this request */
     private array $settings = [];
+    // The client negotiated narrator.offers.v1, so its states carry the playthrough's pending Narration page update.
+    private bool $offers = false;
 
     /**
      * @param \Closure(array):string $transcribe uploaded push-to-talk media to text through the configured STT
@@ -39,6 +41,7 @@ final class PrivateNarratorManager
     public function handle(array $event): void
     {
         try {
+            $this->offers = in_array(PrivateNarratorProtocol::OFFERS_CAPABILITY, $event['capabilities'] ?? [], true);
             if (in_array(PrivateNarratorProtocol::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true)) {
                 $this->settings = NarratorSettings::read();
                 $this->triggers = PrivateNarratorTriggers::enabled($this->settings);
@@ -62,6 +65,8 @@ final class PrivateNarratorManager
         $stateId = match ($payload['action']) {
             'select' => $this->narrators->select($payload['definition_id']),
             'retire' => $this->narrators->retireFromSave($payload['definition_id']),
+            'accept_offer' => $this->narrators->answerOffer($payload['offer_id'], true),
+            'decline_offer' => $this->narrators->answerOffer($payload['offer_id'], false),
             'cancel' => $this->narrators->cancelLane(),
             default => $this->lane()['state_id'],
         };
@@ -264,6 +269,9 @@ final class PrivateNarratorManager
             $entries)];
         if ($nextCursor !== null) $payload['next_cursor'] = $nextCursor;
         if ($this->triggers !== null) $payload['triggers'] = $this->triggers;
+        if ($this->offers && ($offer = $this->narrators->pendingOffer()) !== null)
+            $payload['offer'] = ['offer_id' => intval($offer['offer_id']), 'definition_id' => $offer['definition_id'],
+                'revision_id' => intval($offer['revision_id']), 'display_name' => mb_substr(trim($offer['name']), 0, 64)];
         if ($state['selected'] !== null) {
             $revision = $this->narrators->revision($state['applied'][$state['selected']]);
             $payload['selected'] = ['definition_id' => $state['selected'], 'revision_id' => intval($revision['revision_id']),

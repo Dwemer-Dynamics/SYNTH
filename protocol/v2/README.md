@@ -1077,6 +1077,12 @@ turn carry one player-confirmed `action` line after its `narrator_reply`: `spawn
 reply has played; its `action_result` binds to that narrator turn's `turn_id` and `context_sequence`, records the
 receipt and gets no follow-up line. `teleport_actor` is the player's fast travel to a discovered map marker outside combat.
 
+`narrator.offers.v1` is the light web pairing. With the grant, `narrator_state` carries `offer` (`offer_id` and the
+offered `definition_id`, `revision_id`, `display_name`) while the Narration page's update for this playthrough waits
+(ten minutes at most), and `narrator_command` actions `accept_offer` / `decline_offer` take that `offer_id`. Accepting
+applies the revision to the narrator this save already has, keeping the selection; `narrator_offer_unavailable` answers
+an expired, answered or foreign offer. The notify wake topic `narrator.offer` asks the game to read its narrator state.
+
 ## Player-confirmed actions and action receipts (2026-12-08)
 
 The narrator's cheat actions run only after the player says Yes: `director_command`, `spawn_caps`, `spawn_item`,
