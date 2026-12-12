@@ -36,6 +36,8 @@ final class BglInnerLife
     // Game days after a letter before the NPC is offered another.
     private const LETTER_GAP_DAYS = 3;
     private const MAX_TOKENS = 1500;
+    // Most of the player's letters one run reads.
+    private const MAIL_READ = 3;
     // Longest profile text sent, in characters.
     private const MAX_PROFILE_TEXT = 600;
     private const PROFILE = ['core' => 'Who they are', 'npc_static_bio' => 'Background', 'personality' => 'Personality',
@@ -148,9 +150,13 @@ final class BglInnerLife
                 $letterGap = false;
             }
         }
-        $letter = $diaryDue && $letterGap && $npc['reason'] === 'companion' && self::lettersEnabled();
+        // The player's letters that reached the NPC and that it has not read: this run reads them and may answer.
+        $mail = array_values(array_filter(BglLife::playerLetters(null, $playthroughId, $formId, $load, self::MAIL_READ),
+            static fn (array $sent): bool => !$sent['read'] && $sent['arrives_gamets'] <= $now));
+        $reply = $mail !== [] && self::lettersEnabled();
+        $letter = $reply || ($diaryDue && $letterGap && $npc['reason'] === 'companion' && self::lettersEnabled());
         $place = self::place($playthroughId, $formId, $npc, $now);
-        $messages = self::messages($playthroughId, $load, $npc, $place, $recent, $diaryDue, $letter);
+        $messages = self::messages($playthroughId, $load, $npc, $place, $recent, $diaryDue, $letter, array_reverse($mail), $reply);
         try {
             $answer = ($this->completion ?? self::connectorCompletion(...))($connectorId, $messages);
             $entries = self::parse($answer, $diaryDue, $letter);
@@ -164,7 +170,7 @@ final class BglInnerLife
         }
 
         return $publish(static fn (): bool => BglLife::storeRun(null, $playthroughId, $formId, $name, $load, $slot, $place['name'],
-            $entries)) ? 'stored' : 'taken';
+            $entries, array_column($mail, 'id'))) ? 'stored' : 'taken';
     }
 
     /**
@@ -200,10 +206,11 @@ final class BglInnerLife
      * @param array<string, mixed> $npc
      * @param array{name: string, text: string} $place
      * @param list<array{kind: string, title: ?string, body: string, gamets: int}> $recent
+     * @param list<array{body: string, gamets: int}> $mail the player's letters read in this run, oldest first
      * @return list<array{role: string, content: string}>
      */
     private static function messages(string $playthroughId, array $load, array $npc, array $place, array $recent, bool $diary,
-        bool $letter): array
+        bool $letter, array $mail, bool $reply): array
     {
         $name = (string) $npc['npc_name'];
         $player = trim((string) $load['player']) !== '' ? trim((string) $load['player']) : 'the Sole Survivor';
@@ -217,9 +224,15 @@ final class BglInnerLife
             . self::MAX_THOUGHT . " characters.\n"
             . ($diary ? '- diary: today\'s diary entry, a few short paragraphs about the day; at most ' . self::MAX_DIARY . " characters.\n"
                 : "- Do not write a diary entry; today's is written.\n")
-            . ($letter ? "- letter (optional): only when {$name} truly has something to tell {$player}, an object with title (at most "
-                . self::MAX_LETTER_TITLE . ' characters) and body (at most ' . self::MAX_LETTER . " characters), written to {$player}. "
-                . "Leave it out otherwise.\n" : "- Do not write a letter.\n");
+            . match (true) {
+                $reply => "- letter: {$name} has just read the letters {$player} sent; answer them with a letter, an object with title "
+                    . '(at most ' . self::MAX_LETTER_TITLE . ' characters) and body (at most ' . self::MAX_LETTER . " characters), "
+                    . "written to {$player}. Leave it out only when {$name} would not answer.\n",
+                $letter => "- letter (optional): only when {$name} truly has something to tell {$player}, an object with title (at "
+                    . 'most ' . self::MAX_LETTER_TITLE . ' characters) and body (at most ' . self::MAX_LETTER . " characters), written "
+                    . "to {$player}. Leave it out otherwise.\n",
+                default => "- Do not write a letter.\n",
+            };
         $data = "Character: {$name}\n";
         foreach (BglLife::profile(null, $playthroughId, (string) $npc['npc_form_id'], $name) as $column => $text) {
             if (isset(self::PROFILE[$column])) {
@@ -256,6 +269,11 @@ final class BglInnerLife
         }
         if ($own !== []) {
             $data .= "Your recent thoughts and diary, oldest first:\n" . implode("\n", array_slice($own, -4)) . "\n";
+        }
+        if ($mail !== []) {
+            $data .= "Letters {$player} sent you, which you read now, oldest first:\n" . implode("\n", array_map(
+                static fn (array $sent): string => '- (' . ($journal->dateTimeOf($sent['gamets']) ?? '?') . '): ' . $sent['body'],
+                $mail)) . "\n";
         }
 
         return [

@@ -13,10 +13,13 @@ declare(strict_types=1);
  *        player removed). 409 roster_full when the roster holds BGL_ROSTER_MAX NPCs.
  * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........"}: takes the NPC off the roster; automatic enrolment never
  *        adds it back.
+ * - POST edit/bgl/{pt}/letter   body {"form_id": "0x........", "body": "..."}: the player's letter to an enrolled NPC
+ *        (BglLetters::write, 1 to 2000 characters). 409 letter_pending while the NPC has not read the last one, not_on_roster,
+ *        no_game_time or disabled (Background Life off).
  *
  * Gates (the P09a edit API conventions): every request passes the dashboard's management guard (allowed host,
  * same-origin); POST also needs LocalAccess::allows(), the header "X-Synth-Request: edit-api" and an application/json
- * object body of at most 1 KiB, checked before the body is read. Answers are never cached and carry fixed texts; a failure
+ * object body of at most 1 KiB (16 KiB for a letter), checked before the body is read. Answers are never cached and carry fixed texts; a failure
  * logs only its exception class.
  */
 
@@ -28,6 +31,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Managers\BglManager\BglInnerLife;
+use Synth\Managers\BglManager\BglLetters;
 use Synth\Managers\BglManager\BglRoster;
 
 if (!isset($route, $method)) {
@@ -49,7 +53,7 @@ if (!isset($route, $method)) {
     $count = count($parts);
     $pt = $parts[2] ?? '';
     $read = $count === 3;
-    $operation = $count === 4 && in_array($parts[3], ['enroll', 'remove'], true) ? $parts[3] : null;
+    $operation = $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter'], true) ? $parts[3] : null;
     if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
         synthApiRefuse(404, 'Route not found', 'not_found');
         return;
@@ -72,7 +76,7 @@ if (!isset($route, $method)) {
             synthApiRefuse(403, 'Request not allowed', 'forbidden');
             return;
         }
-        $limit = 1024;
+        $limit = $operation === 'letter' ? 16384 : 1024;
         $status = \Synth\Lib\RequestBody::refusalStatus($_SERVER, $limit);
         if ($status !== null) {
             synthApiRefuse($status, $status === 411 ? 'Content-Length is required' : 'The request body is too large',
@@ -90,12 +94,18 @@ if (!isset($route, $method)) {
         } catch (\JsonException) {
             $body = null;
         }
-        $valid = is_array($body) && count($body) === 1 && ($operation === 'enroll'
-            ? is_int($body['identity_id'] ?? null) && $body['identity_id'] >= 1 && $body['identity_id'] <= PHP_INT_MAX
-            : is_string($body['form_id'] ?? null) && preg_match('/\A0x[0-9A-F]{8}\z/', $body['form_id']) === 1);
+        $formId = is_array($body) && is_string($body['form_id'] ?? null) && preg_match('/\A0x[0-9A-F]{8}\z/', $body['form_id']) === 1;
+        $valid = is_array($body) && match ($operation) {
+            'enroll' => count($body) === 1 && is_int($body['identity_id'] ?? null) && $body['identity_id'] >= 1,
+            'remove' => count($body) === 1 && $formId,
+            'letter' => count($body) === 2 && $formId && is_string($body['body'] ?? null),
+        };
         if (!$valid) {
-            synthApiRefuse(400, $operation === 'enroll' ? 'The body must be {"identity_id": N}.' : 'The body must be {"form_id": "0x........"}.',
-                'bad_body');
+            synthApiRefuse(400, match ($operation) {
+                'enroll' => 'The body must be {"identity_id": N}.',
+                'remove' => 'The body must be {"form_id": "0x........"}.',
+                'letter' => 'The body must be {"form_id": "0x........", "body": "..."}.',
+            }, 'bad_body');
             return;
         }
     }
@@ -110,7 +120,8 @@ if (!isset($route, $method)) {
             $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
             $settings = ['enabled' => BglRoster::enabled(), 'auto_enroll' => BglRoster::autoEnrollEnabled(),
                 'min_lines' => BglRoster::minLines(), 'track_minutes' => intdiv(BglRoster::trackSeconds(), 60),
-                'life' => BglInnerLife::enabled(), 'letters' => BglInnerLife::lettersEnabled(), 'life_hours' => BglInnerLife::periodHours()];
+                'life' => BglInnerLife::enabled(), 'letters' => BglInnerLife::lettersEnabled(), 'life_hours' => BglInnerLife::periodHours(),
+                'letter_hours' => BglLetters::travelHours(), 'letter_max' => BglLetters::MAX_PLAYER_LETTER];
             synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
                 'playthrough_id' => $chosen, 'settings' => $settings] + ($chosen === null ? [] : [
                     'roster' => BglRoster::overview($chosen, true),
@@ -131,6 +142,21 @@ if (!isset($route, $method)) {
                 return;
             }
             synthApiSend(200, ['ok' => true, 'outcome' => $outcome]);
+            return;
+        }
+        if ($operation === 'letter') {
+            $outcome = BglLetters::write($pt, $body['form_id'], $body['body']);
+            if (is_string($outcome)) {
+                synthApiRefuse($outcome === 'bad_body' ? 400 : 409, match ($outcome) {
+                    'bad_body' => 'A letter is 1 to ' . BglLetters::MAX_PLAYER_LETTER . ' characters.',
+                    'letter_pending' => 'That NPC has not read your last letter yet.',
+                    'not_on_roster' => 'That NPC is not on the roster.',
+                    'no_game_time' => 'The playthrough has no game time yet. Play a little first.',
+                    default => 'Background Life is off.',
+                }, $outcome);
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'letter_id' => $outcome, 'travel_hours' => BglLetters::travelHours()]);
             return;
         }
         synthApiSend(200, ['ok' => true, 'removed' => BglRoster::remove($pt, $body['form_id'])]);

@@ -29,7 +29,7 @@ inline constexpr std::string_view rpc_schema = "synth.rpc.v1";
 // The closed method list of the schema; a request for anything else is not even parsed as a request.
 inline constexpr std::string_view rpc_methods[] = {"ping",        "session.info",  "inventory.player", "world.nearby_items",
                                                    "game.state",  "quests.active", "actor.inventory", "actor.perception",
-                                                   "actors.positions"};
+                                                   "actors.positions", "bgl.letter.deliver"};
 
 [[nodiscard]] constexpr bool is_rpc_method(std::string_view method) noexcept {
     for (const auto known : rpc_methods) if (known == method) return true;

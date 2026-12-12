@@ -1,0 +1,1 @@
+{"schema":"synth.rpc.v1","type":"request","id":12,"method":"bgl.letter.deliver","params":{"playthrough_id":"playthrough-7f3a","letter_id":41,"mode":"deliver","from_name":"Piper Wright","title":"News from Diamond City","body":"Blue,\n\nThe presses are running again. Come by when you can.\n\nPiper"},"deadline_ms":1500}

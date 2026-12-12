@@ -2,8 +2,8 @@
 
 Background Life lets chosen NPCs live their own day while the player is elsewhere (CHIM 4 parity: CHIM_4's
 `docs/design/background-life.md`, phase 1). The server keeps the roster and decides who is on it
-(`server/managers/BglManager/README.md`). The game only answers where those NPCs are. This first slice (P28) has no
-package watcher, no co-save roster and no in-game page.
+(`server/managers/BglManager/README.md`). The game answers where those NPCs are (P28) and shows the letters they write
+to the player (P30). There is no package watcher, no co-save roster and no in-game page.
 
 ## Game call `actors.positions` (flat only)
 
@@ -30,12 +30,41 @@ The server's `bgl-track` worker asks for at most 20 roster NPCs at a time over t
   through the dispatcher and waited for at most the request's deadline, like the other game reads.
 - `src/client/plugin_session.hpp`: registers the method on the flat lane only.
 
+## Game call `bgl.letter.deliver`: the courier (flat only)
+
+The server's `bgl-letters` worker hands over one letter per call (CHIM_4's `bgl.letter.queue` and `bgl.letter.status` in one
+method; `protocol/v2/README.md`, "Game RPC").
+
+- **Params:** `playthrough_id`, `letter_id` (positive) and `mode`. `deliver` also takes `from_name` (1 to 128 characters),
+  `title` (1 to 120) and `body` (1 to 4000 characters, 8000 bytes); `status` takes none of them.
+- **Answer:** `{"playthrough_id", "letter_id", "state"}`: `queued` until the courier's box was shown, `delivered` after
+  it, `read` once the player opened the letter, and `unknown` (status only) for a letter this load does not hold. A
+  letter already held is never kept or shown twice. No save loaded or another playthrough is `failed`; 16 unread letters
+  held is `busy`.
+
+Fallout 4 has no vanilla courier quest and no note item whose text can be set, so nothing is placed: the game's own message
+box (`fallout/commonlib_message_box.hpp`, flat only) is the courier.
+
+1. The letter waits in `BglLetterInbox` until the player has been out of combat and every menu (SYNTH's windows included)
+   for 5 seconds, and never in the frame the save-rollback question opens.
+2. The box says "A courier hands you a letter from <sender>." with the title: **Read** or **Later**. Showing it makes the
+   letter `delivered`. Later offers it again after 10 real minutes, three offers at most.
+3. Read opens the letter in pages of at most 900 bytes (cut at a space or line break, never inside a UTF-8 character):
+   **Next** and **Close**. The first page makes it `read`.
+4. A load, new game or main menu forgets every letter; the server delivers again what the loaded save did not see
+   delivered.
+
+Code: `src/features/bgl/BglLetterInbox.{h,cpp}` (engine-free: the letters, the settle timer, the pages and the answers),
+`src/net/game_rpc_reads.hpp` (the method, answered on the channel thread without the game thread), and
+`src/flat/plugin_entry.cpp` (binds the playthrough and generation every frame and shows the boxes).
+
 ## VR
 
-VR never registers or lists `actors.positions`. The reads involved have not been checked against the VR address library,
-and a missing address crashes the game, so the method stays off there until that is confirmed.
+VR never registers or lists `actors.positions` or `bgl.letter.deliver`. The reads involved have not been checked against the VR address library,
+and a missing address crashes the game, so the method stays off there until that is confirmed. The courier needs the
+message box, which is flat only until its VR address is verified in a headset.
 
 ## Not proven
 
-Built only. Nothing has run in game: that the method answers in time for 20 NPCs, and that an unloaded NPC's cell and
-coordinates follow its off-screen movement, are untested.
+Built only. Nothing has run in game: that `actors.positions` answers in time for 20 NPCs, that an unloaded NPC's cell and
+coordinates follow its off-screen movement, and that the courier's message box shows a 900-byte page in full are untested.

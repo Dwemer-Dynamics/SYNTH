@@ -179,7 +179,7 @@ final class RpcBridgeTest extends TestCase
     public function testMethodAllowlistAndParameterBounds(): void
     {
         $this->assertSame(['ping', 'session.info', 'inventory.player', 'world.nearby_items', 'game.state', 'quests.active',
-            'actor.inventory', 'actor.perception'], GameRpcMethods::METHODS);
+            'actor.inventory', 'actor.perception', 'actors.positions', 'bgl.letter.deliver'], GameRpcMethods::METHODS);
         $perception = ['form_id' => '0x0001A2B3', 'origin_plugin' => 'Fallout4.esm', 'playthrough_id' => 'p1'];
         $this->assertSame($perception, GameRpcMethods::cleanParams('actor.perception', $perception));
         $this->assertNull(GameRpcMethods::cleanParams('actor.perception', $perception + ['radius' => 9]));

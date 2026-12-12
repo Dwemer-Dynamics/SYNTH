@@ -1,6 +1,7 @@
 <?php
 
-// Reads and writes core_bgl_run and core_bgl_entry, the inner life of Background Life NPCs (managers/BglManager), and copies
+// Reads and writes core_bgl_run and core_bgl_entry, the inner life of Background Life NPCs (managers/BglManager), the courier
+// receipts of their letters (core_bgl_letter_delivery) and the player's letters to them (core_bgl_player_letter), and copies
 // their diary entries into core_memory.
 //
 // Visibility follows the saved history: a run or entry was written in one load (session, generation, newest context
@@ -147,14 +148,15 @@ final class BglLifeDao
 
     /**
      * Stores one run and what it wrote, unless a `done` run of the same NPC and slot is already visible from that load.
-     * Returns whether it was stored. Call inside the caller's transaction (the shared session refuses DBAL ones): its
-     * advisory lock keeps two writers of one NPC apart.
+     * Returns whether it was stored. The player's letters $readLetterIds to this NPC are marked read by the run. Call inside the
+     * caller's transaction (the shared session refuses DBAL ones): its advisory lock keeps two writers of one NPC apart.
      *
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      * @param list<array{kind: string, title: ?string, recipient: ?string, body: string}> $entries
+     * @param list<int> $readLetterIds
      */
     public function storeRun(string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries): bool
+        string $locationName, array $entries, array $readLetterIds = []): bool
     {
         $connection = $this->connection();
         $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-life:' || ? || ':' || ?, 0))",
@@ -173,6 +175,9 @@ final class BglLifeDao
             "WITH run AS (
                 INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, gamets, session_id, generation, context_sequence, status)
                 VALUES (:playthrough, :npc, :slot, :gamets, :lsession, :lgeneration, :lsequence, 'done') RETURNING id
+             ), letters AS (
+                UPDATE public.core_bgl_player_letter l SET read_run_id = run.id FROM run
+                 WHERE l.id = ANY(CAST(:read AS bigint[])) AND l.playthrough_id = :playthrough AND l.npc_form_id = :npc
              ) INSERT INTO public.core_bgl_entry (run_id, playthrough_id, npc_form_id, npc_name, kind, title, recipient, body,
                     location_name, gamets, session_id, generation, context_sequence)
                SELECT run.id, CAST(:playthrough AS text), CAST(:npc AS text), CAST(:name AS text), x.kind, x.title, x.recipient,
@@ -180,7 +185,8 @@ final class BglLifeDao
                     CAST(:lsequence AS bigint)
                  FROM run CROSS JOIN jsonb_to_recordset(CAST(:entries AS jsonb)) AS x(kind text, title text, recipient text, body text)",
             $parameters + ['gamets' => $load['gamets'], 'name' => $npcName, 'location' => $locationName,
-                'entries' => json_encode($entries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)],
+                'entries' => json_encode($entries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+                'read' => '{' . implode(',', array_map('intval', $readLetterIds)) . '}'],
             $types + ['gamets' => ParameterType::INTEGER]
         );
 
@@ -201,6 +207,138 @@ final class BglLifeDao
             [$playthroughId, $npcFormId, $slot, $load['gamets'], $load['session_id'], $load['generation'], $load['sequence'],
                 $status, $error]
         );
+    }
+
+    /**
+     * Letters NPCs wrote to the player that the courier may carry now: visible from the load, written at least $travel game
+     * time before $now and at most $maxAge before it, and not read yet. Oldest first, with whether a visible `delivered`
+     * receipt exists.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{id: int, npc_form_id: string, npc_name: string, title: string, body: string, gamets: int, delivered: bool}>
+     */
+    public function lettersToDeliver(string $playthroughId, array $load, int $now, int $travel, int $maxAge, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            self::lineage() . "
+             SELECT x.id, x.npc_form_id, x.npc_name, x.title, x.body, x.gamets,
+                    EXISTS (SELECT 1 FROM public.core_bgl_letter_delivery d WHERE d.entry_id = x.id AND d.state = 'delivered'
+                         AND " . self::visible('d') . ") AS delivered
+               FROM public.core_bgl_entry x
+              WHERE x.playthrough_id = :playthrough AND x.kind = 'letter' AND x.recipient = 'player' AND " . self::visible('x') . "
+                AND x.gamets <= :ready AND x.gamets >= :oldest
+                AND NOT EXISTS (SELECT 1 FROM public.core_bgl_letter_delivery d WHERE d.entry_id = x.id AND d.state = 'read'
+                     AND " . self::visible('d') . ")
+              ORDER BY x.gamets, x.id LIMIT :limit",
+            self::loadParameters($playthroughId, $load) + ['ready' => $now - $travel, 'oldest' => $now - $maxAge, 'limit' => max(1, $limit)],
+            ['ready' => ParameterType::INTEGER, 'oldest' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'npc_form_id' => (string) $row['npc_form_id'],
+            'npc_name' => (string) $row['npc_name'], 'title' => (string) $row['title'], 'body' => (string) $row['body'],
+            'gamets' => (int) $row['gamets'], 'delivered' => self::flag($row['delivered'])], $rows);
+    }
+
+    /**
+     * Stores a courier receipt (`delivered` or `read`) of one letter in the load, unless the same receipt is visible from it
+     * already. One statement, so it needs no transaction.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     */
+    public function recordDelivery(string $playthroughId, int $entryId, string $state, array $load): void
+    {
+        $this->connection()->executeStatement(
+            self::lineage() . "
+             INSERT INTO public.core_bgl_letter_delivery (entry_id, playthrough_id, state, gamets, session_id, generation, context_sequence)
+             SELECT CAST(:entry AS bigint), CAST(:playthrough AS text), CAST(:state AS text), CAST(:gamets AS bigint),
+                    CAST(:lsession AS text), CAST(:lgeneration AS bigint), CAST(:lsequence AS bigint)
+              WHERE NOT EXISTS (SELECT 1 FROM public.core_bgl_letter_delivery d WHERE d.entry_id = CAST(:entry AS bigint)
+                    AND d.state = CAST(:state AS text) AND " . self::visible('d') . ')',
+            self::loadParameters($playthroughId, $load) + ['entry' => $entryId, 'state' => $state, 'gamets' => $load['gamets']],
+            ['entry' => ParameterType::INTEGER, 'gamets' => ParameterType::INTEGER]
+        );
+    }
+
+    /**
+     * The courier state of each given letter as the load sees it: `read`, `delivered`, or absent when neither receipt is
+     * visible.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @param list<int> $entryIds
+     * @return array<int, string>
+     */
+    public function deliveryStates(string $playthroughId, array $load, array $entryIds): array
+    {
+        if ($entryIds === []) {
+            return [];
+        }
+        $rows = $this->connection()->fetchAllAssociative(
+            self::lineage() . "
+             SELECT d.entry_id, bool_or(d.state = 'read') AS read FROM public.core_bgl_letter_delivery d
+              WHERE d.playthrough_id = :playthrough AND d.entry_id = ANY(CAST(:ids AS bigint[])) AND " . self::visible('d') . '
+              GROUP BY d.entry_id',
+            self::loadParameters($playthroughId, $load) + ['ids' => '{' . implode(',', array_map('intval', $entryIds)) . '}']
+        );
+        $states = [];
+        foreach ($rows as $row) {
+            $states[(int) $row['entry_id']] = self::flag($row['read']) ? 'read' : 'delivered';
+        }
+
+        return $states;
+    }
+
+    /**
+     * Stores a letter from the player to a roster NPC, arriving at $arrives, unless a letter of the player to that NPC that
+     * the NPC has not read is visible from the load. Returns the new id, or null when one is still waiting.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     */
+    public function writePlayerLetter(string $playthroughId, string $npcFormId, string $npcName, string $body, array $load,
+        int $arrives): ?int
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $playthroughId, $npcFormId, $npcName, $body, $load, $arrives): ?int {
+            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-letter:' || ? || ':' || ?, 0))",
+                [$playthroughId, $npcFormId]);
+            foreach ($this->playerLetters($playthroughId, $npcFormId, $load, 5) as $letter) {
+                if (!$letter['read']) {
+                    return null;
+                }
+            }
+            $id = $connection->fetchOne(
+                'INSERT INTO public.core_bgl_player_letter (playthrough_id, npc_form_id, npc_name, body, gamets, arrives_gamets,
+                    session_id, generation, context_sequence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+                [$playthroughId, $npcFormId, $npcName, $body, $load['gamets'], $arrives, $load['session_id'], $load['generation'],
+                    $load['sequence']]
+            );
+
+            return $id === false ? null : (int) $id;
+        });
+    }
+
+    /**
+     * The player's letters to one NPC visible from the load, newest first, each with whether a visible run of the NPC read it.
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{id: int, body: string, gamets: int, arrives_gamets: int, read: bool}>
+     */
+    public function playerLetters(string $playthroughId, string $npcFormId, array $load, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            self::lineage() . "
+             SELECT l.id, l.body, l.gamets, l.arrives_gamets,
+                    EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.id = l.read_run_id AND " . self::visible('r') . ") AS read
+               FROM public.core_bgl_player_letter l
+              WHERE l.playthrough_id = :playthrough AND l.npc_form_id = :npc AND " . self::visible('l') . '
+              ORDER BY l.gamets DESC, l.id DESC LIMIT :limit',
+            self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'limit' => max(1, $limit)],
+            ['limit' => ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'body' => (string) $row['body'],
+            'gamets' => (int) $row['gamets'], 'arrives_gamets' => (int) $row['arrives_gamets'], 'read' => self::flag($row['read'])],
+            $rows);
     }
 
     /** How many diary entries have no core_memory copy yet (memory-sources worker). */
@@ -268,6 +406,12 @@ final class BglLifeDao
     {
         return "EXISTS (SELECT 1 FROM bgl_lineage l WHERE l.session_id = {$alias}.session_id AND l.generation = {$alias}.generation
             AND {$alias}.context_sequence <= l.snapshot_sequence)";
+    }
+
+    /** A boolean column as either PostgreSQL driver returns it. */
+    private static function flag(mixed $value): bool
+    {
+        return $value === true || $value === 't' || $value === 1 || $value === '1';
     }
 
     /**

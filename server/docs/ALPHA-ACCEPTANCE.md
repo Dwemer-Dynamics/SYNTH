@@ -52,6 +52,21 @@ See `managers/BglManager/README.md`, "Inner life".
   gone after playing past its game time.
 - [ ] Memory: `memory-sources` copies each diary entry once into `core_memory`; it shows in the Roleplay diary book.
 
+## Background Life letters
+
+See `managers/BglManager/README.md`, "Letters".
+
+- [ ] Automated: `SchemaMigrationOwnerTest` passes with `Version20261216100000`; `schema-check.php` finds no drift.
+- [ ] Off by default: with `BGL_LIFE_LETTERS` off, `bgl-letters` is idle and makes no game call.
+- [ ] Flat in game: a companion's letter reaches the player `BGL_LETTER_TRAVEL_HOURS` game hours after it was written,
+  out of combat and menus; Read shows every page; the page shows it delivered, then read.
+- [ ] Later offers the letter again after 10 minutes, at most three times; a load before delivery delivers it again.
+- [ ] The player's letter from the page reaches the NPC after the travel time; its next inner-life run reads it and may
+  answer; a second letter waits until the first is read.
+- [ ] Conversation: `<background_life>` says whether the courier brought the NPC's letter and the player read it, and
+  quotes the player's letter once the NPC read it.
+- [ ] VR: `bgl.letter.deliver` is not listed and `bgl-letters` makes no call.
+
 ## Schema migration owner
 
 See [SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md).

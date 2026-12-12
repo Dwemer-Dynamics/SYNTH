@@ -122,6 +122,16 @@ See [NPC-TASKS.md](NPC-TASKS.md). No gameplay or deployment proof.
 
 See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
 
+## Background Life courier
+
+- [ ] Automated: both DLLs built; protocol fixtures and the wire goldens for `bgl.letter.deliver` match.
+- [ ] Flat in game: a delivered letter waits through combat and menus, then the courier's message box names the sender and
+  title; Read shows every page of a long letter; `status` answers `delivered`, then `read`.
+- [ ] Flat in game: Later offers it again after 10 minutes, three offers at most; a load forgets it (`unknown`).
+- [ ] VR: builds; `bgl.letter.deliver` is not listed in `session.info`.
+
+See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
+
 ## World events
 
 - [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue, VR never advertises.

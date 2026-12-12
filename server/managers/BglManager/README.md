@@ -2,8 +2,8 @@
 
 Background Life (BGL) lets chosen NPCs live their own day while the player is elsewhere (CHIM 4 parity: chevo's
 `managers/BglManager`, phases 1 and 2). P28 is the roster, enrolment and position tracking; P29 the inner life
-(thoughts, diary entries and letters). Letter delivery and encounters (P30), drive mode and economy (P31) and the map
-page (P32) build on it. Client side: the
+(thoughts, diary entries and letters), P30 the courier and the player's own letters. Encounters (P30b), drive mode and
+economy (P31) and the map page (P32) build on it. Client side: the
 SYNTH repository's `client/docs/design/BACKGROUND-LIFE.md`.
 
 Code:
@@ -14,11 +14,13 @@ Code:
 - `workers/BglTrack/BglTrackWorker.php` (`bgl-track`, lane `general`): runs both, no LLM.
 - `BglInnerLife.php` and `workers/BglLife/BglLifeWorker.php` (`bgl-life`, lane `general`): the inner life, one model call
   per NPC run. `BglLifePrompt.php`: `<background_life>` in the NPC's dialogue prompt.
+- `BglLetters.php` and `workers/BglLetters/BglLettersWorker.php` (`bgl-letters`, lane `general`): the courier and the
+  player's letters, no LLM.
 - `api/v1/editing/bgl-roster.php` (`edit/bgl/{pt}`) and the page `ui/templates/roleplay-bgl.twig` with
   `ui/assets/bgl-roster.js` (Playthrough › World & Quests › Background Life).
 - `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php` and their DAOs in `core/dbmanager/dao`.
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
-  `core_bgl_run`, `core_bgl_entry`.
+  `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`.
 
 ## Settings
 
@@ -32,11 +34,12 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_ROSTER_MAX` | 20 (1 to 50) | Most enrolled NPCs per playthrough, automatic and by hand. |
 | `BGL_TRACK_MINUTES` | 5 (1 to 60) | Real minutes between two position reads of one NPC. |
 | `BGL_LIFE_ENABLED` | off | The inner life (needs `BGL_ENABLED`). |
-| `BGL_LIFE_LETTERS` | off | Companions may write the player letters. |
+| `BGL_LIFE_LETTERS` | off | Companions may write the player letters, the courier brings them, and NPCs answer the player's letters. |
 | `BGL_LIFE_PERIOD_HOURS` | 8 (2 to 72) | Game hours between two runs of one NPC. |
 | `BGL_LIFE_NPCS_PER_RUN` | 2 (1 to 10) | Most NPCs one `bgl-life` run thinks for. |
 | `BGL_LIFE_CALLS_PER_HOUR` | 12 (1 to 120) | Most runs (model calls) in one real hour, all playthroughs together. |
 | `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`). A JSON driver (as the first-biography writer) is needed. |
+| `BGL_LETTER_TRAVEL_HOURS` | 6 (0 to 72) | Game hours a letter travels, either way. |
 
 ## Roster
 
@@ -127,7 +130,8 @@ acts on history events only; inner-life rows are not offered or deleted there, t
 
 - Dialogue: `<background_life>` (`BglLifePrompt`, legacy v2 `TurnPromptBuilder`) for the responding, placed NPC while
   `BGL_ENABLED` is on: its newest 3 thoughts and diary entry of the last 3 game days and its letter of the last 7, as the
-  request's load sees them, at most 2400 bytes. It says the player does not know them and has not read the letter.
+  request's load sees them, at most 2400 bytes. It says the player does not know them, and whether the courier
+  brought the letter and the player read it (see "Letters").
 - Memory: `memory-sources` copies each diary entry once into `core_memory` as a diary row of the NPC (`topic`
   'Background Life', `tags` `Bgl-diary,<id>`), so it is in the Roleplay diary book and the legacy Memories page like a
   native diary's copy. Like those copies it is not hidden by a load; native recall does not read it. Thoughts and letters
@@ -137,20 +141,58 @@ acts on history events only; inner-life rows are not offered or deleted there, t
 Not ported from chevo's bgl-life: Run now and inception, standing orders, actions, the companion's recent-history
 prompt, the `daily` schedule mode and per-NPC letter switches.
 
+## Letters
+
+CHIM 4 parity: chevo's courier (`bgl.letter.queue`, receipts in `core_bgl_letter_courier_receipt`) and letters from the
+player (`BglLetters`, `bgl-letters`), for Fallout 4. Fallout 4 has no vanilla courier quest or note item that takes a
+text, so the courier is the game's own message box: nothing is placed in the world or the inventory.
+
+**From an NPC.** A letter an NPC wrote (`core_bgl_entry` `letter`, BglInnerLife) travels `BGL_LETTER_TRAVEL_HOURS` game
+hours. Then `bgl-letters` hands it to the running game with `bgl.letter.deliver` (`mode` `deliver`: sender, title, body;
+see `managers/GameRpc/README.md`), at most 5 calls a run, oldest letter first. The game keeps it until the player has been
+out of combat and every menu for a few seconds, then its message box says a courier hands over a letter from that NPC:
+Read opens it page by page, Later offers it again 10 real minutes later (3 offers at most). Later runs ask the state back
+(`mode` `status`) and store the receipts in `core_bgl_letter_delivery`, keyed by the entry id: `delivered` once the
+courier's box was shown, `read` once the player opened the letter. A run that stored no receipt counts as no work, so
+a letter waiting to be read is asked again on the supervisor's idle back-off (at most every 5 minutes), not in a loop.
+
+Only letters of the loaded save's ancestry that are not read and at most 14 game days old are carried, so switching the
+courier on does not bury the player in old mail. The courier runs while `BGL_ENABLED` and `BGL_LIFE_LETTERS` are on, for
+games bound to the channel that list `bgl.letter.deliver` (a flat client; VR never lists it). A game that forgets a
+letter (a load, a new game, the main menu) answers `unknown` and the letter is delivered again once the loaded save has
+no `delivered` receipt for it. Delivery needs no model call.
+
+**From the player.** The Background Life page's **Write a letter** (`POST edit/bgl/{pt}/letter`, 1 to 2000 characters)
+stores a letter to an enrolled NPC in `core_bgl_player_letter`, with the playthrough's newest load and an arrival
+`BGL_LETTER_TRAVEL_HOURS` game hours after its newest game time. One letter may wait per NPC: a second is refused
+(`letter_pending`) until the NPC has read the first. Once it has arrived, the NPC's next inner-life run reads it (at
+most 3 at once) and stores that run as `read_run_id`; with `BGL_LIFE_LETTERS` on that run may answer with a letter to
+the player, whatever the NPC's roster reason and the 3-day letter gap. The answer travels back by courier.
+
+**In the prompt.** `<background_life>` says, for the NPC's own newest letter, whether the courier brought it and the
+player read it, and for the player's newest letter to the NPC (last 7 game days) its text once the NPC read it, else
+that one is on its way. The page lists each letter's courier state and the player's letters (on its way, arrived, read).
+
+**Save rollback.** Receipts and the player's letters record their load like runs and entries, so an earlier save hides
+them; a hidden `delivered` receipt makes the letter deliverable again in that save.
+
+Not ported: the courier's fee and actor (chevo's courier walks up and takes gold), a note item in the inventory, the
+`discussed` receipt and `<letter_correspondence>`, Send Letter on request, the daily letter limit and letter memories.
+
 ## For P29–P32
 
 - The roster: `BglEnrollment::roster()` / `BglRoster::overview()`; enrolled NPCs only with `$withRemoved = false`.
 - Positions: `core_bgl_position`, newest by `id`; `BglTracker::read()` is the one game read to reuse (a refresh button can
   call it for one NPC).
-- Letters (P30): `core_bgl_entry` rows of `kind` 'letter', `recipient` 'player', newest by `gamets`; read them with
-  `BglLife::entries()` and a load, so only the loaded save's letters count. They have no delivery state: P30 adds its own
-  table keyed by the entry `id` (as chevo's courier receipt) and changes the `<background_life>` wording once one is
-  delivered.
+- Letters: `core_bgl_entry` rows of `kind` 'letter', `recipient` 'player', newest by `gamets`; read them with
+  `BglLife::entries()` and a load, so only the loaded save's letters count. Their courier state is
+  `BglLife::deliveryStates()`; the player's letters are `BglLife::playerLetters()`.
 - No package, AI procedure or arrival detection yet; no map projection (`core_location` `map_x`/`map_y` can resolve the
   sample's location later); no per-NPC schedule, control or relation modes; no game-facing `bgl/*` route.
 
 ## Not proven
 
 - Nothing here has run against a live database or in game, and no model answer of `bgl-life` has been seen.
+- The courier's message box: that it shows a 900-byte page in full, and that a box closed by a load screen answers.
 - The engine reads behind `actors.positions` are the flat lane's existing reads; that an unloaded persistent NPC's cell and
   coordinates follow its off-screen movement is untested.

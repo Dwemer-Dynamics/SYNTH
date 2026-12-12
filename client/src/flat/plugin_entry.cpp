@@ -25,6 +25,7 @@
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
+#include "features/bgl/BglLetterInbox.h"
 #include "features/plugins/ModEvents.h"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
@@ -797,15 +798,36 @@ void pump_runtime_impl() {
         }
         // session.save_rollback: after loading an older save, ask Keep or Delete about the later history once the player is
         // out of combat and every menu (SYNTH's own windows included). The answer arrives through the game's message box.
+        bool rollback_asked = false;
         try {
             if (auto playthrough = synth::adapters::commonlib::playthrough_id(); !playthrough.empty()) {
                 const auto clear = !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
                 session->pump_save_rollback(std::move(playthrough), runtime->generation().value(), clear,
-                    [](const synth::RollbackPrompt::Offer& offer) {
+                    [&rollback_asked](const synth::RollbackPrompt::Offer& offer) {
+                        rollback_asked = true;
                         const auto shown = synth::adapters::commonlib::show_message_box("SYNTH", synth::RollbackPrompt::message(offer),
                             {"Keep", "Delete", "Later"}, [offer](std::uint8_t button) { synth::RollbackPrompt::get().answered(offer, button); });
                         REX::INFO("SYNTH save rollback: {} events after the loaded save {}", offer.events, shown ? "asked" : "not asked (no message box)");
                     });
+            }
+        } catch (...) {}
+        // Background Life courier (bgl.letter.deliver): a letter the server handed over is announced in the game's message box
+        // once the player has been out of combat and every menu for a few seconds; Read opens it page by page. Never in the
+        // same frame as the rollback question.
+        try {
+            std::string playthrough;
+            try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
+            auto& letters = synth::BglLetterInbox::get();
+            const auto generation = playthrough.empty() ? 0 : runtime->generation().value();
+            letters.bind(playthrough, generation);
+            const auto clear = !rollback_asked && !menu_mode && !player_in_combat && !synth::ui::MenuFramework::input_captured();
+            if (const auto box = letters.poll(generation, clear, synth::BglLetterInbox::Clock::now())) {
+                const auto shown = synth::adapters::commonlib::show_message_box(box->header, box->body, box->buttons,
+                    [box = *box](std::uint8_t button) { synth::BglLetterInbox::get().answered(box, button); });
+                // Without a message box the letter waits for a later offer (or the page ends).
+                if (!shown) letters.answered(*box, 0xFF);
+                REX::INFO("SYNTH Background Life letter {}: {} {}", box->letterId, box->courier ? "courier" : "page",
+                          shown ? "shown" : "not shown (no message box)");
             }
         } catch (...) {}
         if (const auto clock = synth::adapters::commonlib::FlatNpcAction::game_clock(); clock && !synth::adapters::commonlib::menu_mode_active())

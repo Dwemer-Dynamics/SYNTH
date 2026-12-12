@@ -118,7 +118,8 @@ final class BglRoster
      * The roster as the page shows it: each NPC with its newest position and where it is now. An NPC seen loaded (near
      * the player) is where it was seen; otherwise a daily routine entry of NpcTaskManager that is running at the game's
      * current minute and names a place wins over the last sample, since the game moves unloaded NPCs rarely. An enrolled
-     * NPC also lists its newest inner-life entries (BglInnerLife) as the playthrough's newest load sees them.
+     * NPC also lists its newest inner-life entries (BglInnerLife) and the player's letters to it (BglLetters) as the
+     * playthrough's newest load sees them.
      *
      * @return array{playthrough_id: string, gamets: ?int, enrolled: int, max: int, npcs: list<array<string, mixed>>}
      */
@@ -152,11 +153,13 @@ final class BglRoster
                 'track_misses' => (int) $row['track_misses'],
                 'seen' => $seen,
                 'routine' => $routine,
-                'life' => $load === null || $row['state'] !== 'enrolled' ? [] : array_map(static fn (array $entry): array => [
-                    'kind' => $entry['kind'], 'title' => $entry['title'], 'date' => $journal->dateTimeOf($entry['gamets']),
-                    'place' => $entry['location_name'], 'text' => mb_substr($entry['body'], 0, self::LIFE_TEXT, 'UTF-8'),
-                ], BglLife::entries(null, $playthroughId, (string) $row['npc_form_id'], $load, ['thought', 'diary', 'letter'],
-                    self::LIFE_LISTED)),
+                'life' => $load === null || $row['state'] !== 'enrolled' ? [] : self::life($playthroughId, (string) $row['npc_form_id'],
+                    $load, $journal),
+                'player_letters' => $load === null || $row['state'] !== 'enrolled' ? [] : array_map(static fn (array $letter): array => [
+                    'id' => $letter['id'], 'date' => $journal->dateTimeOf($letter['gamets']),
+                    'state' => $letter['read'] ? 'read' : ($load['gamets'] >= $letter['arrives_gamets'] ? 'arrived' : 'travelling'),
+                    'text' => mb_substr($letter['body'], 0, self::LIFE_TEXT, 'UTF-8'),
+                ], BglLife::playerLetters(null, $playthroughId, (string) $row['npc_form_id'], $load, self::LIFE_LISTED)),
                 'where' => match (true) {
                     $seen !== null && $seen['loaded'] => 'seen',
                     $routine !== null => 'routine',
@@ -168,6 +171,25 @@ final class BglRoster
 
         return ['playthrough_id' => $playthroughId, 'gamets' => $gamets,
             'enrolled' => BglEnrollment::enrolledCount(null, $playthroughId), 'max' => self::rosterMax(), 'npcs' => $npcs];
+    }
+
+    /**
+     * The NPC's newest inner-life entries for the page; a letter also has its courier state (`read`, `delivered` or
+     * `stored`).
+     *
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array<string, mixed>>
+     */
+    private static function life(string $playthroughId, string $npcFormId, array $load, AdventureJournal $journal): array
+    {
+        $entries = BglLife::entries(null, $playthroughId, $npcFormId, $load, ['thought', 'diary', 'letter'], self::LIFE_LISTED);
+        $letters = array_column(array_filter($entries, static fn (array $entry): bool => $entry['kind'] === 'letter'), 'id');
+        $states = BglLife::deliveryStates(null, $playthroughId, $load, $letters);
+
+        return array_map(static fn (array $entry): array => [
+            'kind' => $entry['kind'], 'title' => $entry['title'], 'date' => $journal->dateTimeOf($entry['gamets']),
+            'place' => $entry['location_name'], 'text' => mb_substr($entry['body'], 0, self::LIFE_TEXT, 'UTF-8'),
+        ] + ($entry['kind'] === 'letter' ? ['delivery' => $states[$entry['id']] ?? 'stored'] : []), $entries);
     }
 
     /** The NPC's routine entry with a place that runs at this minute of the game day, or null. */

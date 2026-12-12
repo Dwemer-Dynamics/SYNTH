@@ -63,7 +63,7 @@ reader and the flag; see [LOCATION-CATALOG.md](LOCATION-CATALOG.md).
 | Private narrator (welcomes, books, idle, inline, pairing) | Private narrator and talking objects | partial | P24 |
 | Co-save (orders, quest progress, relationship checkpoints) | Playthrough and save context only | partial | P16 |
 | Rollback Keep or Delete prompt | — | missing | P50 |
-| Background Life game calls and map capture | `actors.positions` (flat): where roster NPCs are, loaded or not; no package watcher, letters, drive, merchants or map capture | partial | P28; P29–P32 |
+| Background Life game calls and map capture | `actors.positions` (flat): where roster NPCs are, loaded or not; `bgl.letter.deliver` (flat): the courier shows NPC letters in the game's message box; no package watcher, drive, merchants or map capture | partial | P28, P30; P31–P32 |
 | Mod API (context events, action registry) | Native ABI and Papyrus calls; no event injection | partial | P51 |
 
 Protocol messages CHIM_4 uses that SYNTH lacks: interact, director, hypnosis, edit, quest progress, watch and decide,

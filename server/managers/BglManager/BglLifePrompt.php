@@ -2,7 +2,8 @@
 
 /**
  * Writes <background_life> for the responding NPC's prompt: what it thought, wrote in its diary and wrote to the player on
- * its own lately (BglInnerLife), so it can bring that up when the player meets it again. Only entries of the request's
+ * its own lately (BglInnerLife), whether the courier brought that letter and the player read it, and the player's newest
+ * letter to it (BglLetters), so it can bring that up when the player meets it again. Only entries of the request's
  * loaded save ancestry are read, so an earlier save hides later ones. Only a placed NPC that is the request's captured
  * target gets it, never the narrator, and only while Background Life is on. Any failure writes nothing and the turn goes
  * on without the section.
@@ -25,6 +26,7 @@ final class BglLifePrompt
     private const THOUGHTS_SHOWN = 3;
     private const MAX_THOUGHT = 400;
     private const MAX_DIARY = 800;
+    private const MAX_LETTER = 600;
     private const MAX_BYTES = 2400;
 
     public static function forCurrentRequest(): string
@@ -46,8 +48,12 @@ final class BglLifePrompt
             $player = \Synth\Bootstrap::config('SYNTH_PLAYER_IDENTITY');
             $playerName = trim(strval(is_array($player) ? ($player['display_name'] ?? '') : '')) ?: 'the player';
 
-            return self::section(BglLife::entries(\Synth\Bootstrap::db() ?? null, $owner['playthrough'], $owner['form_id'], $load,
-                ['thought', 'diary', 'letter'], 12), $owner['gamets'], $playerName);
+            $db = \Synth\Bootstrap::db() ?? null;
+            $entries = BglLife::entries($db, $owner['playthrough'], $owner['form_id'], $load, ['thought', 'diary', 'letter'], 12);
+            $letters = array_column(array_filter($entries, static fn (array $entry): bool => $entry['kind'] === 'letter'), 'id');
+
+            return self::section($entries, BglLife::deliveryStates($db, $owner['playthrough'], $load, $letters),
+                BglLife::playerLetters($db, $owner['playthrough'], $owner['form_id'], $load, 1), $owner['gamets'], $playerName);
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'BglLifePrompt', 'The Background Life section was left out (' . $exception::class . ').');
 
@@ -55,8 +61,12 @@ final class BglLifePrompt
         }
     }
 
-    /** @param list<array{kind: string, title: ?string, body: string, location_name: string, gamets: int}> $entries newest first */
-    private static function section(array $entries, int $now, string $playerName): string
+    /**
+     * @param list<array{id: int, kind: string, title: ?string, body: string, location_name: string, gamets: int}> $entries newest first
+     * @param array<int, string> $delivery the courier state of the NPC's letters (BglLife::deliveryStates)
+     * @param list<array{body: string, gamets: int, arrives_gamets: int, read: bool}> $sent the player's newest letter to the NPC
+     */
+    private static function section(array $entries, array $delivery, array $sent, int $now, string $playerName): string
     {
         $journal = new AdventureJournal();
         $recent = static fn (array $entry, int $days): bool => $now <= 0
@@ -72,10 +82,11 @@ final class BglLifePrompt
             } elseif ($entry['kind'] === 'diary' && $diary === null && $recent($entry, self::RECENT_DAYS)) {
                 $diary = '(' . $when($entry) . ') ' . self::escape(mb_substr($entry['body'], 0, self::MAX_DIARY, 'UTF-8'));
             } elseif ($entry['kind'] === 'letter' && $letter === null && $recent($entry, self::LETTER_DAYS)) {
-                $letter = '"' . self::escape((string) $entry['title']) . '" (' . $when($entry) . ')';
+                $letter = ['"' . self::escape((string) $entry['title']) . '" (' . $when($entry) . ')', $delivery[$entry['id']] ?? null];
             }
         }
-        if ($thoughts === [] && $diary === null && $letter === null) {
+        $received = $sent !== [] && $recent($sent[0], self::LETTER_DAYS) ? $sent[0] : null;
+        if ($thoughts === [] && $diary === null && $letter === null && $received === null) {
             return '';
         }
         $player = self::escape($playerName);
@@ -88,7 +99,17 @@ final class BglLifePrompt
             $body .= "\nYour latest diary entry {$diary}";
         }
         if ($letter !== null) {
-            $body .= "\nYou wrote {$player} a letter, {$letter}. It has not reached them; do not assume they read it.";
+            $body .= "\nYou wrote {$player} a letter, {$letter[0]}. " . match ($letter[1]) {
+                'read' => 'A courier brought it to them and they have read it.',
+                'delivered' => 'A courier brought it to them; they may not have read it yet.',
+                default => 'It has not reached them; do not assume they read it.',
+            };
+        }
+        if ($received !== null) {
+            $body .= "\n" . ($received['read']
+                ? "{$player} wrote you a letter (" . ($journal->dateTimeOf($received['gamets']) ?? 'recently') . '), which you have read: "'
+                    . self::escape(mb_substr($received['body'], 0, self::MAX_LETTER, 'UTF-8')) . '"'
+                : "{$player} has sent you a letter that you have not read yet; you do not know what it says.");
         }
 
         return "\n\n<background_life>\n" . mb_strcut($body, 0, self::MAX_BYTES, 'UTF-8') . "\n</background_life>";

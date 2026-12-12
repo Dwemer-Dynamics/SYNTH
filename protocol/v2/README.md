@@ -203,13 +203,15 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
-  `actor.perception`, `actors.positions`. A client
+  `actor.perception`, `actors.positions`, `bgl.letter.deliver`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
   takes `form_id` (`0x` and eight uppercase hex digits), `origin_plugin` and `playthrough_id`, and optional `request_id`;
   `actor.perception` takes the same keys as `actor.inventory`; `actors.positions` takes `actors` (1 to 20 objects of `form_id`
-  and `origin_plugin`), `playthrough_id` and optional `request_id`; the others take none.
+  and `origin_plugin`), `playthrough_id` and optional `request_id`; `bgl.letter.deliver` takes `playthrough_id`, `letter_id`
+  (a positive integer) and `mode`: `deliver` also takes `from_name` (1 to 128 characters), `title` (1 to 120) and `body` (1 to
+  4000), `status` none of them; the others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
@@ -248,6 +250,13 @@ Results (`$defs/result`, each a closed object):
   form id, plugin and name (1 to 80 characters). An unloaded persistent NPC keeps the cell and coordinates the game last
   gave it. A runtime-created cell, worldspace or location is left out. A `playthrough_id` that is not the running
   playthrough is `failed`.
+- `bgl.letter.deliver` (flat only; VR never lists it; Background Life courier, 2026-12-11): `playthrough_id`, `letter_id` and
+  `state`. `deliver` keeps a letter an NPC wrote to the player until the player has been out of combat and every menu for a
+  few seconds; the game's message box then says a courier brings it, and Read opens it. A letter the game already holds is
+  never kept or shown twice: `deliver` and `status` answer its `state`, `queued` until the courier's box was shown,
+  `delivered` after it, `read` once the player opened it. `status` answers `unknown` for a letter the game does not hold. A
+  load, new game or main menu forgets every letter. No save loaded or another playthrough is `failed`; 16 unread letters
+  held is `busy`.
 
 Every result fits one 16384-byte frame: the client drops list entries from the end until it fits and then sets `truncated`.
 The VR client keeps its native 32-item inventory limit. Reads of game state run on the game thread and wait at most the

@@ -46,6 +46,7 @@ later), so the contracts survive that change unchanged.
 | `biography-autofill` | `BiographyAutofill/BiographyAutofillWorker` | native: a first biography for blank, unlocked NPCs that answered `BIOGRAPHY_AUTOFILL_MIN_LINES` lines (`CharacterManager/BiographyGenerator`, one LLM call per NPC); off unless `BIOGRAPHY_AUTOFILL_ENABLED` |
 | `bgl-track` | `BglTrack/BglTrackWorker` | native: Background Life automatic enrolment and `actors.positions` reads of roster NPCs (`managers/BglManager`), no LLM; off unless `BGL_ENABLED` |
 | `bgl-life` | `BglLife/BglLifeWorker` | native: Background Life inner life, a thought, diary entry or companion letter per roster NPC and game-time slot (`managers/BglManager/BglInnerLife`, one LLM call per NPC); off unless `BGL_LIFE_ENABLED`, capped by `BGL_LIFE_NPCS_PER_RUN` and `BGL_LIFE_CALLS_PER_HOUR` |
+| `bgl-letters` | `BglLetters/BglLettersWorker` | native: Background Life courier, hands roster NPCs' letters to the player with `bgl.letter.deliver` and stores the `delivered`/`read` receipts (`managers/BglManager/BglLetters`), no LLM; off unless `BGL_ENABLED` and `BGL_LIFE_LETTERS`, at most 5 calls a run |
 | `player2health` | `Player2/Player2HealthWorker` | manager task `player2health`, via `workers/Legacy/task_dispatch.php` |
 | `extension-events` | `ExtensionEvents/ExtensionEventsWorker` | native: drains `ExtensionManager`'s `FileEventQueue` (no database) |
 | `tts` | `Speech/SpeechWorker` | `workers/Speech/tts_dispatch.php --loop --max-seconds=N` (one dispatch window per run) |
@@ -86,7 +87,7 @@ The supervisor runs one **lane** per process (`WorkerRegistry::LANES`), so slow 
 
 | Lane | Workers | Cadence (`WorkerRegistry::FIXED_SECONDS`) |
 | --- | --- | --- |
-| `general` | `wait-diary`, `memory-context`, `memory-sources`, `memory-embedding`, `middleterm`, `relationship`, `dynamicprofile`, `biography-autofill`, `bgl-track`, `bgl-life`, `player2health`, `extension-events` | 5 seconds after each run, what the manager's tick was; `memory-sources`, `memory-embedding`, `biography-autofill`, `bgl-track` and `bgl-life` have no fixed cadence (idle back-off, woken by earlier workers' progress or a wake signal) |
+| `general` | `wait-diary`, `memory-context`, `memory-sources`, `memory-embedding`, `middleterm`, `relationship`, `dynamicprofile`, `biography-autofill`, `bgl-track`, `bgl-life`, `bgl-letters`, `player2health`, `extension-events` | 5 seconds after each run, what the manager's tick was; `memory-sources`, `memory-embedding`, `biography-autofill`, `bgl-track`, `bgl-life` and `bgl-letters` have no fixed cadence (idle back-off, woken by earlier workers' progress or a wake signal) |
 | `speech` | `tts` | 1 second after each run (10-second dispatch window, the dispatcher polls every 0.5 s inside it) |
 
 `profile` is in no lane: `synthSpawnProfileAutofillWorker` starts `php bin/worker.php profile --job=<file>` detached for each
