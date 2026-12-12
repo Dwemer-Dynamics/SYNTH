@@ -16,6 +16,7 @@ namespace Synth\Managers\BglManager;
 
 use Closure;
 use RuntimeException;
+use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\NpcTask;
@@ -159,10 +160,16 @@ final class BglInnerLife
         $reply = $mail !== [] && self::lettersEnabled();
         $letter = $reply || ($diaryDue && $letterGap && $npc['reason'] === 'companion' && self::lettersEnabled());
         $place = self::place($playthroughId, $formId, $npc, $now);
-        $messages = self::messages($playthroughId, $load, $npc, $place, $recent, $diaryDue, $letter, array_reverse($mail), $reply);
+        // A driven NPC (BglDrive) is where its own trip of the last period took it, and may also answer one action; it rides this
+        // call.
+        $place = BglDrive::tripPlace($playthroughId, $formId, $load, $place);
+        $offer = BglDrive::offer($playthroughId, $load, $npc, $place);
+        $messages = self::messages($playthroughId, $load, $npc, $place, $recent, $diaryDue, $letter, array_reverse($mail), $reply,
+            $offer);
         try {
             $answer = ($this->completion ?? self::connectorCompletion(...))($connectorId, $messages);
             $entries = self::parse($answer, $diaryDue, $letter);
+            $action = $offer === null ? null : BglDrive::parse($answer);
         } catch (RuntimeException $error) {
             $code = preg_match('/^[a-z_]{1,64}$/D', $error->getMessage()) === 1 ? $error->getMessage() : 'provider_failed';
             BglLife::recordFailure(null, $playthroughId, $formId, $load, $slot, $code === 'invalid_answer' ? 'invalid' : 'failed', $code);
@@ -172,8 +179,31 @@ final class BglInnerLife
             throw $error;
         }
 
-        return $publish(static fn (): bool => BglLife::storeRun(null, $playthroughId, $formId, $name, $load, $slot, $place['name'],
-            $entries, array_column($mail, 'id'))) ? 'stored' : 'taken';
+        $activity = null;
+        $stored = $publish(static function () use ($playthroughId, $formId, $name, $load, $slot, $place, $entries, $mail, $action,
+            $offer, &$activity): bool {
+            $runId = BglLife::storeRun(null, $playthroughId, $formId, $name, $load, $slot, $place['name'], $entries,
+                array_column($mail, 'id'));
+            if ($runId === null) {
+                return false;
+            }
+            if ($action !== null) {
+                $activity = BglDrive::settle($playthroughId, $formId, $action, $offer, $load, $place);
+                BglActivity::storeActivity(null, $runId, $playthroughId, $formId, $name, $load, $activity);
+            }
+
+            return true;
+        });
+        if ($stored && $activity !== null) {
+            try {
+                BglDrive::meet($playthroughId, $load, $formId, $name, $activity);
+            } catch (\Throwable $error) {
+                // The run and its activity are stored; a meeting that could not be written only loses a conversation.
+                \Logger::info('[bgl-life] meeting skipped (' . $error::class . ').');
+            }
+        }
+
+        return $stored ? 'stored' : 'taken';
     }
 
     /**
@@ -210,10 +240,11 @@ final class BglInnerLife
      * @param array{name: string, text: string} $place
      * @param list<array{kind: string, title: ?string, body: string, gamets: int}> $recent
      * @param list<array{body: string, gamets: int}> $mail the player's letters read in this run, oldest first
+     * @param array<string, mixed>|null $offer the action a driven NPC may answer (BglDrive::offer)
      * @return list<array{role: string, content: string}>
      */
     private static function messages(string $playthroughId, array $load, array $npc, array $place, array $recent, bool $diary,
-        bool $letter, array $mail, bool $reply): array
+        bool $letter, array $mail, bool $reply, ?array $offer = null): array
     {
         $name = (string) $npc['npc_name'];
         $player = trim((string) $load['player']) !== '' ? trim((string) $load['player']) : 'the Sole Survivor';
@@ -235,7 +266,8 @@ final class BglInnerLife
                     . 'most ' . self::MAX_LETTER_TITLE . ' characters) and body (at most ' . self::MAX_LETTER . " characters), written "
                     . "to {$player}. Leave it out otherwise.\n",
                 default => "- Do not write a letter.\n",
-            };
+            }
+            . ($offer['system'] ?? '');
         $data = "Character: {$name}\n";
         foreach (BglLife::profile(null, $playthroughId, (string) $npc['npc_form_id'], $name) as $column => $text) {
             if (isset(self::PROFILE[$column])) {
@@ -284,6 +316,7 @@ final class BglInnerLife
         if ($met !== []) {
             $data .= "People you met lately, oldest first:\n" . implode("\n", $met) . "\n";
         }
+        $data .= $offer['data'] ?? '';
         if ($mail !== []) {
             $data .= "Letters {$player} sent you, which you read now, oldest first:\n" . implode("\n", array_map(
                 static fn (array $sent): string => '- (' . ($journal->dateTimeOf($sent['gamets']) ?? '?') . '): ' . $sent['body'],

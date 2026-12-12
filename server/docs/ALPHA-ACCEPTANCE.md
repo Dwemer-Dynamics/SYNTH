@@ -80,6 +80,20 @@ See `managers/BglManager/README.md`, "Encounters" and "Conversations between NPC
   mention it in `<background_life>`; the page shows the lines.
 - [ ] Save rollback: a meeting stored after the loaded save is gone from the prompt and the page.
 
+## Background Life drive mode and caps economy
+
+See `managers/BglManager/README.md`, "Drive mode" and "Caps economy and merchants".
+
+- [ ] Automated: `SchemaMigrationOwnerTest` passes with `Version20261218100000`; `schema-check.php` finds no drift.
+- [ ] Off by default: with `BGL_DRIVE` off no run is offered an action; with `BGL_ECONOMY` off no shift or deal is offered.
+- [ ] Page: Days saves an NPC's drive, job and shop; a removed NPC has none.
+- [ ] A driven NPC's run stores one activity with the run; a model action outside the lists is `refused` with its code.
+- [ ] Economy: prices, the daily limit, `BGL_TRADE_MAX_CAPS` and `BGL_CAPS_MAX` hold; a deal with a merchant moves its caps the
+  other way; the player's caps and every real inventory are unchanged in game.
+- [ ] A visit or a merchant deal stores a meeting, and with conversations on the two hold a trade talk.
+- [ ] Dialogue: `<background_life>` lists the NPC's activity and purse; a merchant may offer Barter and the player's box decides.
+- [ ] Save rollback: activity stored after the loaded save is gone from the purse, the prompt and the page.
+
 ## Schema migration owner
 
 See [SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md).

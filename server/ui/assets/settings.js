@@ -62,7 +62,9 @@ SynthUi.page('settings', ctx => {
                 ['BGL_TRACK_MINUTES', {min: 1, max: 60}], 'BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
                 ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10}],
                 ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120}], 'BGL_LIFE_CONNECTOR', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}],
-                'BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}]]],
+                'BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
+                ['BGL_CAPS_MAX', {min: 100, max: 20000}], ['BGL_TRADES_PER_DAY', {min: 1, max: 10}],
+                ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}]]],
         ],
     };
     const BUCKETS = {enabled_sections: 'Top-level sections', enabled_character_subsections: 'Character', enabled_appearance_subsections:

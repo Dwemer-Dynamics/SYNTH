@@ -55,9 +55,10 @@ final class BglLife
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      * @param list<array{kind: string, title: ?string, recipient: ?string, body: string}> $entries
      * @param list<int> $readLetterIds the player's letters this run read
+     * @return int|null the new run's id, or null when a run of that slot was stored already
      */
     public static function storeRun(?object $db, string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries, array $readLetterIds = []): bool
+        string $locationName, array $entries, array $readLetterIds = []): ?int
     {
         return BglLifeDao::current($db)->storeRun($playthroughId, $npcFormId, $npcName, $load, $slot, $locationName, $entries,
             $readLetterIds);

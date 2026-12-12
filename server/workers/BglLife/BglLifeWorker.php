@@ -3,7 +3,8 @@
 /**
  * Gives Background Life roster NPCs an inner life while the player is elsewhere (chevo's bgl-life worker,
  * managers/BglManager/BglInnerLife): a thought each game-time slot, the day's diary entry, and a companion's letter to the
- * player. With BGL_CONVERSATIONS on, it also writes what two roster NPCs that met said (BglConversation), one model call each,
+ * player; a driven NPC's run may also answer one action (BglDrive: work, trade, trip, visit), checked and stored with it, no
+ * extra call. With BGL_CONVERSATIONS on, it also writes what two roster NPCs that met said (BglConversation), one model call each,
  * once no NPC's inner life is due. It runs only while BGL_ENABLED and BGL_LIFE_ENABLED are on and a connector is set.
  *
  * A unit is one NPC: one model call, with no transaction open while the model is asked, then one short transaction that
@@ -46,7 +47,7 @@ final class BglLifeWorker extends RuntimeWorker
 
     public function description(): string
     {
-        return 'Background Life: thoughts, diary entries and letters of roster NPCs while the player is elsewhere, and conversations between NPCs that met (LLM, capped per run and per hour).';
+        return 'Background Life: thoughts, diary entries, letters and drive-mode actions of roster NPCs while the player is elsewhere, and conversations between NPCs that met (LLM, capped per run and per hour).';
     }
 
     protected function countPending(object $db): int

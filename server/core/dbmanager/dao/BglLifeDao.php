@@ -148,7 +148,7 @@ final class BglLifeDao
 
     /**
      * Stores one run and what it wrote, unless a `done` run of the same NPC and slot is already visible from that load.
-     * Returns whether it was stored. The player's letters $readLetterIds to this NPC are marked read by the run. Call inside the
+     * Returns the new run's id, or null when it was not stored. The player's letters $readLetterIds to this NPC are marked read by the run. Call inside the
      * caller's transaction (the shared session refuses DBAL ones): its advisory lock keeps two writers of one NPC apart.
      *
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
@@ -156,7 +156,7 @@ final class BglLifeDao
      * @param list<int> $readLetterIds
      */
     public function storeRun(string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries, array $readLetterIds = []): bool
+        string $locationName, array $entries, array $readLetterIds = []): ?int
     {
         $connection = $this->connection();
         $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-life:' || ? || ':' || ?, 0))",
@@ -169,28 +169,30 @@ final class BglLifeDao
             $parameters, $types
         );
         if ($taken !== false) {
-            return false;
+            return null;
         }
-        $connection->executeStatement(
+        $runId = $connection->fetchOne(
             "WITH run AS (
                 INSERT INTO public.core_bgl_run (playthrough_id, npc_form_id, slot, gamets, session_id, generation, context_sequence, status)
                 VALUES (:playthrough, :npc, :slot, :gamets, :lsession, :lgeneration, :lsequence, 'done') RETURNING id
              ), letters AS (
                 UPDATE public.core_bgl_player_letter l SET read_run_id = run.id FROM run
                  WHERE l.id = ANY(CAST(:read AS bigint[])) AND l.playthrough_id = :playthrough AND l.npc_form_id = :npc
-             ) INSERT INTO public.core_bgl_entry (run_id, playthrough_id, npc_form_id, npc_name, kind, title, recipient, body,
+             ), entries AS (
+                INSERT INTO public.core_bgl_entry (run_id, playthrough_id, npc_form_id, npc_name, kind, title, recipient, body,
                     location_name, gamets, session_id, generation, context_sequence)
-               SELECT run.id, CAST(:playthrough AS text), CAST(:npc AS text), CAST(:name AS text), x.kind, x.title, x.recipient,
+                SELECT run.id, CAST(:playthrough AS text), CAST(:npc AS text), CAST(:name AS text), x.kind, x.title, x.recipient,
                     x.body, CAST(:location AS text), CAST(:gamets AS bigint), CAST(:lsession AS text), CAST(:lgeneration AS bigint),
                     CAST(:lsequence AS bigint)
-                 FROM run CROSS JOIN jsonb_to_recordset(CAST(:entries AS jsonb)) AS x(kind text, title text, recipient text, body text)",
+                  FROM run CROSS JOIN jsonb_to_recordset(CAST(:entries AS jsonb)) AS x(kind text, title text, recipient text, body text)
+             ) SELECT id FROM run",
             $parameters + ['gamets' => $load['gamets'], 'name' => $npcName, 'location' => $locationName,
                 'entries' => json_encode($entries, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                 'read' => '{' . implode(',', array_map('intval', $readLetterIds)) . '}'],
             $types + ['gamets' => ParameterType::INTEGER]
         );
 
-        return true;
+        return $runId === false ? null : (int) $runId;
     }
 
     /**
