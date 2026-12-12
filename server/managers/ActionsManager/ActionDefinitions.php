@@ -1066,7 +1066,7 @@ final class ActionDefinitions
                 description: 'Yield to #PLAYER_NAME# and stop fighting: lower your weapon and stop attacking. Only while you are fighting #PLAYER_NAME#.',
                 returnMessage: '#SYNTH_NAME# surrenders to #PLAYER_NAME#.',
                 scopes: ['npc'],
-                activated: true,
+                activated: false,
                 parameters: [
                     'type' => 'object',
                     'properties' => [

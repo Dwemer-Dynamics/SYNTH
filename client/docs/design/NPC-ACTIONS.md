@@ -12,7 +12,7 @@ Source: `src/client/npc_action.hpp` (engine-free checks), `src/fallout/flat/flat
 | Action | Wire name | In game | Counted as done when |
 | --- | --- | --- | --- |
 | Come Closer | `come_closer` | The calm NPC walks up to the player (`PathToReference`). | The walk ended and the NPC is within 400 units. Already within 200: done at once. |
-| Surrender | `surrender` | The fighting NPC stops combat and its Aggression becomes Unaggressive (0): it never starts a fight again but still defends itself. | The NPC is out of combat. |
+| Surrender | `surrender` | The fighting NPC stops combat and its Aggression becomes Unaggressive (0): it never starts a fight again but still defends itself. Off by default (Action Editor turns it on), because the change is permanent. | The NPC is out of combat. |
 | Return Home | `return_home` | The calm NPC walks to its editor location's marker, then its own AI takes over. | It set off. Arrival is not observed. No marker: refused. |
 | Sleep | `sleep` | The calm NPC uses the nearest free bed within 2048 units in its cell. | The NPC is lying down or sleeping. No bed: refused. |
 | Make Follower | `make_follower` | The game's own recruitment (`Followers` quest `SetCompanion`). Only NPCs with the companion script can join. | The NPC is the player's teammate. |
