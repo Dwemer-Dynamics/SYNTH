@@ -91,6 +91,17 @@ See [VANILLA-DIALOGUE-WITNESSES.md](VANILLA-DIALOGUE-WITNESSES.md). No gameplay 
 
 See [READING-EVENTS.md](READING-EVENTS.md). No gameplay or deployment proof.
 
+## NPC actions
+
+- [ ] Automated: both DLLs built; `SYNTHWait.pex` rebuilt with the NPC action functions.
+- [ ] Flat in game: Come Closer walks a calm NPC to the player; Surrender ends a raider's fight and it does not attack again;
+  Return Home sets an NPC walking to its home; Sleep puts an NPC in a nearby bed; Make Follower recruits a companion and
+  refuses a settler; Pick Up Item takes the named world item. Each sends one receipt with the observed detail.
+- [ ] Model answers: Read Aloud reads the first passage of a text the NPC saw the player read; "keep reading" continues.
+- [ ] VR: builds; the capabilities are not listed.
+
+See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
+
 ## World events
 
 - [x] Off game: closed schema and fixtures, codec against the golden bytes, bounded delivery queue, VR never advertises.

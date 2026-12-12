@@ -436,6 +436,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::ui::Chatbox::set_voice_session_available(false);
     synth::adapters::commonlib::FlatWaitPackage::retire();
     synth::adapters::commonlib::FlatAttackAction::retire();
+    synth::adapters::commonlib::FlatNpcAction::retire();
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();
     synth::adapters::commonlib::FlatSocialVisit::retire();

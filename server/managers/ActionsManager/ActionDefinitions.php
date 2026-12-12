@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The 36 built-in SYNTH actions, one declaration each, grouped by family.
+ * The 40 built-in SYNTH actions, one declaration each, grouped by family.
  *
  * This file is the single source for every built-in action: synthCanonicalActionCodes(), the prompt rows, the
  * Action Editor's base rows, the resolver and the receipts all read it through ActionRegistry. Prompt names, scopes,
@@ -24,12 +24,12 @@ final class ActionDefinitions
     /** The families in prompt order, with a label and one line on what they cover. */
     public const FAMILIES = [
         'movement' => ['label' => 'Movement', 'about' => 'Moving the NPC around the scene and setting its pace.'],
-        'orders' => ['label' => 'Companion orders', 'about' => 'Joining, leaving, waiting, sitting and relaxing.'],
+        'orders' => ['label' => 'Companion orders', 'about' => 'Joining, leaving, waiting, sitting, relaxing, sleeping and going home.'],
         'observation' => ['label' => 'Observation', 'about' => 'Reading the scene, an actor, the NPC\'s own pack or the quest log. Nothing in the game changes.'],
         'gear' => ['label' => 'Gear', 'about' => 'The NPC\'s own equipment and consumables.'],
         'transfers' => ['label' => 'Transfers and trade', 'about' => 'Items and caps moving between the NPC and someone else.'],
-        'combat' => ['label' => 'Combat', 'about' => 'Starting a fight.'],
-        'conversation' => ['label' => 'Conversation', 'about' => 'Ending the conversation.'],
+        'combat' => ['label' => 'Combat', 'about' => 'Starting a fight or giving one up.'],
+        'conversation' => ['label' => 'Conversation', 'about' => 'Ending the conversation or reading a text aloud.'],
         'cheats' => ['label' => 'Narrator and Cheat Mode', 'about' => 'Narrator-only actions that create things or change the world. The player confirms each one first.'],
     ];
 
@@ -136,8 +136,8 @@ final class ActionDefinitions
         if ($confirming !== $expected) {
             throw new LogicException('Exactly ' . implode(', ', self::PLAYER_CONFIRM_CODES) . ' need the player to confirm.');
         }
-        if (count($seen) !== 36) {
-            throw new LogicException('SYNTH declares 36 built-in actions, found ' . count($seen) . '.');
+        if (count($seen) !== 40) {
+            throw new LogicException('SYNTH declares 40 built-in actions, found ' . count($seen) . '.');
         }
     }
 
@@ -346,7 +346,7 @@ final class ActionDefinitions
     }
 
     /**
-     * Companion orders: Joining, leaving, waiting, sitting and relaxing.
+     * Companion orders: Joining, leaving, waiting, sitting, relaxing, sleeping and going home.
      *
      * @return list<ActionDeclaration>
      */
@@ -514,6 +514,54 @@ final class ActionDefinitions
                 receipt: 'action_result',
                 confirmation: ActionDeclaration::CONFIRM_NONE,
                 cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
+            new ActionDeclaration(
+                code: 'ReturnHome',
+                family: 'orders',
+                capability: 'action.return_home',
+                promptName: 'Return_Home',
+                description: 'Return to your home or usual place. Use only when your business here is finished and you mean to leave for home now.',
+                returnMessage: '#SYNTH_NAME# sets off for home.',
+                scopes: ['npc'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'Keep it blank',
+                        ],
+                    ],
+                    'required' => [],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 60,
+                dispatch: 'plugin_command',
+            ),
+            new ActionDeclaration(
+                code: 'Sleep',
+                family: 'orders',
+                capability: 'action.sleep',
+                promptName: 'Go_To_Sleep',
+                description: '#SYNTH_NAME# lies down in a free bed nearby and goes to sleep. Use only when #SYNTH_NAME# means to sleep now.',
+                returnMessage: '#SYNTH_NAME# goes to sleep.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'Keep it blank',
+                        ],
+                    ],
+                    'required' => [],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 60,
                 dispatch: 'plugin_command',
             ),
         ];
@@ -979,7 +1027,7 @@ final class ActionDefinitions
     }
 
     /**
-     * Combat: Starting a fight.
+     * Combat: Starting a fight or giving one up.
      *
      * @return list<ActionDeclaration>
      */
@@ -1010,11 +1058,35 @@ final class ActionDefinitions
                 cooldownSeconds: 0,
                 dispatch: 'plugin_command',
             ),
+            new ActionDeclaration(
+                code: 'Surrender',
+                family: 'combat',
+                capability: 'action.surrender',
+                promptName: 'Surrender',
+                description: 'Yield to #PLAYER_NAME# and stop fighting: lower your weapon and stop attacking. Only while you are fighting #PLAYER_NAME#.',
+                returnMessage: '#SYNTH_NAME# surrenders to #PLAYER_NAME#.',
+                scopes: ['npc'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'Keep it blank',
+                        ],
+                    ],
+                    'required' => [],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'plugin_command',
+            ),
         ];
     }
 
     /**
-     * Conversation: Ending the conversation.
+     * Conversation: Ending the conversation or reading a text aloud.
      *
      * @return list<ActionDeclaration>
      */
@@ -1044,6 +1116,30 @@ final class ActionDefinitions
                 confirmation: ActionDeclaration::CONFIRM_NONE,
                 cooldownSeconds: 0,
                 dispatch: 'plugin_command',
+            ),
+            new ActionDeclaration(
+                code: 'ReadBook',
+                family: 'conversation',
+                capability: 'action.read_book',
+                promptName: 'Read_Aloud',
+                description: 'Read a terminal entry, note or book aloud to #PLAYER_NAME#. Only when #PLAYER_NAME# asks you to read it, and only a text you saw #PLAYER_NAME# read. Do not quote the text yourself.',
+                returnMessage: '#SYNTH_NAME# reads #TARGET# aloud.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'The exact title of the terminal entry, note or book to read.',
+                        ],
+                    ],
+                    'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'server_action',
             ),
         ];
     }

@@ -14,6 +14,8 @@ the stored readables, and companion reading aloud. Client side: the SYNTH reposi
 - `ReadingHistory::persist()` stores the text once in `core_readable` and writes one `reading_event` row in the
   existing observation timeline, naming the `readable_id`.
 - `CompanionReading::reply()` turns a player line into the passage the addressed NPC reads aloud, or null.
+- `CompanionReading::forTitle()` starts the same reading for a title the model chose (the ReadBook action);
+  `ReadBookAction::consume()` speaks that passage in the response instead of sending the action to the game.
 
 ## What it refuses
 

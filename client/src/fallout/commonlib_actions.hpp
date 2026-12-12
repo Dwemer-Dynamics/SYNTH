@@ -7,6 +7,7 @@
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
+#include "fallout/flat/flat_npc_action.hpp"
 #include "fallout/flat/flat_gift_menu.hpp"
 #endif
 
@@ -595,6 +596,17 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::take_a_seat:
         // Capabilities stay unadvertised until an adapter applies these through owned packages and observes them.
         return {runtime::RuntimeActionStatus::unsupported_runtime, "companion orders have no native adapter in this build"};
+    case runtime::RuntimeActionName::come_closer:
+    case runtime::RuntimeActionName::surrender:
+    case runtime::RuntimeActionName::return_home:
+    case runtime::RuntimeActionName::sleep:
+    case runtime::RuntimeActionName::make_follower:
+    case runtime::RuntimeActionName::pickup_item:
+#if defined(SYNTH_WITH_F4SEVR)
+        return {runtime::RuntimeActionStatus::unsupported_runtime, "NPC actions require the flat Papyrus adapter"};
+#else
+        return FlatNpcAction::apply(*actor, request);
+#endif
     case runtime::RuntimeActionName::sheathe_weapon:
         if (actor->IsDead(false) || actor->IsDisabled()) {
             return {runtime::RuntimeActionStatus::rejected,

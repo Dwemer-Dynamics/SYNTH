@@ -48,6 +48,36 @@ final class CompanionReading
         if ($intent === null) {
             return null;
         }
+
+        return self::read($db, $event, $context, $intent, $npcName);
+    }
+
+    /**
+     * The first passage of the text titled $title, for the NPC's ReadBook action (managers/ActionsManager): the same
+     * reading as "read me <title>", started by the model's choice instead of the player's wording. Null when the NPC
+     * never saw a text with that title, or the request is not a v2 line to that NPC.
+     *
+     * @param array<string, mixed> $event The admitted v2 input event.
+     * @param \Closure(): ?array $context Loads the request's captured context.
+     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void}|null
+     */
+    public static function forTitle(object $db, array $event, \Closure $context, string $title, string $npcName): ?array
+    {
+        $title = mb_strtolower(trim(preg_replace('/\s+/u', ' ', $title) ?? ''));
+        if (($event['protocol_version'] ?? 1) !== 2 || ($event['payload']['audience_intent'] ?? null) === 'everyone'
+            || $title === '' || strlen($title) > 512 || preg_match('//u', $title) !== 1) {
+            return null;
+        }
+
+        return self::read($db, $event, $context, ['op' => 'start', 'text' => $title, 'kind' => null, 'pronoun' => false], $npcName);
+    }
+
+    /**
+     * @param array{op: string, text: string, kind: ?string, pronoun: bool} $intent
+     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void}|null
+     */
+    private static function read(object $db, array $event, \Closure $context, array $intent, string $npcName): ?array
+    {
         $payload = $context()['payload'] ?? null;
         if (!is_array($payload) || !is_array($payload['target'] ?? null) || !is_array($payload['player'] ?? null)
             || !is_string($payload['playthrough_id'] ?? null)

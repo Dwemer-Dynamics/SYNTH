@@ -29,7 +29,7 @@ what is not proven are in [docs/CONFIRMED-TRADE.md](../../docs/CONFIRMED-TRADE.m
 
 ## Action registry and resolver
 
-Every built-in action is declared once, in `ActionDefinitions` (36 `ActionDeclaration`s in eight families: movement,
+Every built-in action is declared once, in `ActionDefinitions` (40 `ActionDeclaration`s in eight families: movement,
 companion orders, observation, gear, transfers, combat, conversation, and narrator/cheat). A declaration holds the
 code, the wire name and capability, the scopes it is offered in, its activation default, its parameter schema, its
 receipt shape, whether the player must confirm it, its game-time cooldown and its dispatch. `ActionDefinitions::assertValid()`
@@ -54,6 +54,18 @@ cooldowns, follow-ups and dispatch equal to the shipped catalog (`data/core_acti
   `core_action_receipt` from the bound action result, or written by the server when it refuses an action
   (`cooldown`, `confirm_unavailable`). `ContextManager/NpcActionOutcomes` shows an actor's recent receipts of the
   request's session (10 minutes, at most 4, oldest first) as `<action_outcomes>` in its next prompt.
+
+### NPC actions the flat game applies
+
+ComeCloser, Surrender, ReturnHome, Sleep, MakeFollower and PickupItem reach a flat v2 game that lists their capability
+(`action.come_closer`, `action.surrender`, `action.return_home`, `action.sleep`, `action.make_follower`,
+`action.pickup_item`); VR lists none of them. The first five carry no target and no argument (the model's blank target
+is dropped); PickupItem carries only its exact `RefID:ItemName`. The game reports one ordinary action result. Behaviour
+and limits: the SYNTH client's `docs/design/NPC-ACTIONS.md`.
+
+ReadBook (Read_Aloud) is a `server_action`: it is offered to a v2 game that reports reads or note shares, and when the
+model chooses it the NPC reads the first passage of that title aloud in the same response
+(`ReadingManager\ReadBookAction`, reusing `CompanionReading`). Nothing is sent to the game.
 
 ### Player-confirmed actions
 

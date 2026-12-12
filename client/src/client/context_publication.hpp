@@ -13,6 +13,7 @@
 #include "client/synth_client.hpp"
 #include "trade/confirmed_trade.hpp"
 #include "client/order_action.hpp"
+#include "client/npc_action.hpp"
 #include "client/wait_action.hpp"
 #include "core/config.hpp"
 #include "context/context.hpp"
@@ -152,6 +153,7 @@ public:
             "action.sheathe_weapon", "narrator.private.v1", "narrator.object.v1"};
         append_wait_capabilities(result, variant);
         append_order_capabilities(result, variant, orders_available);
+        append_npc_action_capabilities(result, variant);
         if (variant==core::RuntimeVariant::flat) result.push_back("action.attack");
         if (variant == core::RuntimeVariant::flat && quest_events_available) result.push_back("context.quest_events");
         if (variant == core::RuntimeVariant::flat && actor_events_available) result.push_back("context.actor_events");
