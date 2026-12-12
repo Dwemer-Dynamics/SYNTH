@@ -17,6 +17,8 @@ The server's `bgl-track` worker asks for at most 20 roster NPCs at a time over t
   coordinates out of bounds. A `playthrough_id` that is not the running playthrough is `failed`.
 - **A position:** `form_id`, `origin_plugin`, `loaded` (3D in the world and enabled), `interior`, `dead`, `x`, `y`, `z`,
   and the `cell_*`, `worldspace_*` (exteriors only) and `location_*` form id, plugin and name when the game names them.
+- **The player** (`0x00000014`, `Fallout4.esm`) is answered like an NPC: the server's Background Life map (P32) asks for it
+  alone to draw where the player is. It is never stored.
 
 ## Code
 
@@ -63,6 +65,17 @@ Code: `src/features/bgl/BglLetterInbox.{h,cpp}` (engine-free: the letters, the s
 P31's drive mode, jobs, merchants and off-screen caps run on the server alone (`server/managers/BglManager/README.md`, "Drive
 mode"). The game is asked nothing new: no package moves an unloaded NPC, and no caps or items move in the game. A merchant's
 deal with the player goes through the existing Barter action and its confirmation box.
+
+## The map page (server only)
+
+P32's map (`server/managers/BglManager/README.md`, "Map") draws the server's position samples and the player's position
+from `actors.positions`. Nothing else is asked of the game.
+
+**Local map capture: not ported.** CHIM_4 saves the game's local map of a town while the player looks at it, copying the
+local map render target. The pinned flat CommonLibF4 names neither the local map camera nor which of the renderer's
+render targets is the local map, so a capture needs engine offsets that have not been checked in game; a wrong or missing
+one crashes the game. It stays out, flat and VR, until those addresses are found and verified in game (and in the VR
+address library for VR).
 
 ## VR
 

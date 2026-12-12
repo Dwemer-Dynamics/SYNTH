@@ -9,6 +9,11 @@ declare(strict_types=1);
  * - GET  edit/bgl/{pt}          the playthroughs, the loaded one, the chosen one's roster (BglRoster::overview, removed
  *        NPCs included, each enrolled NPC with its newest thoughts, diary entries, letters and meetings), the NPCs that may be
  *        enrolled by hand and the settings that shape the roster and its inner life, drive mode and economy.
+ * - GET  edit/bgl/{pt}/map      the map page (BglMap): the same playthroughs, the enrolled roster (BglRoster::overview), the
+ *        maps, the catalog's places on them and a marker per NPC and story trip.
+ * - GET  edit/bgl/{pt}/player   where the player is (BglMap::player): asked of the running flat game, else the newest
+ *        context's place. The page asks again every half minute while it is shown.
+ * - GET  edit/bgl/map-image/{id}  the user's own picture of a map (data/bgl-maps, resources/bgl-maps/README.md); 404 without one.
  * - POST edit/bgl/{pt}/enroll   body {"identity_id": N}: puts that NPC of the playthrough on the roster (also one the
  *        player removed). 409 roster_full when the roster holds BGL_ROSTER_MAX NPCs.
  * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........"}: takes the NPC off the roster; automatic enrolment never
@@ -38,6 +43,7 @@ use Synth\Managers\BglManager\BglEconomy;
 use Synth\Managers\BglManager\BglEncounters;
 use Synth\Managers\BglManager\BglInnerLife;
 use Synth\Managers\BglManager\BglLetters;
+use Synth\Managers\BglManager\BglMap;
 use Synth\Managers\BglManager\BglRoster;
 
 if (!isset($route, $method)) {
@@ -58,9 +64,13 @@ if (!isset($route, $method)) {
     $parts = array_map('rawurldecode', explode('/', (string) $route));
     $count = count($parts);
     $pt = $parts[2] ?? '';
-    $read = $count === 3;
-    $operation = $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules'], true) ? $parts[3] : null;
-    if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
+    $image = $count === 4 && $pt === 'map-image' ? $parts[3] : null;
+    $view = $image === null && $count === 4 && in_array($parts[3], ['map', 'player'], true) ? $parts[3] : null;
+    $read = $count === 3 || $view !== null || $image !== null;
+    $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules'], true)
+        ? $parts[3] : null;
+    if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1
+        || ($image !== null && preg_match(BglMap::ID, $image) !== 1)) {
         synthApiRefuse(404, 'Route not found', 'not_found');
         return;
     }
@@ -119,14 +129,39 @@ if (!isset($route, $method)) {
         }
     }
 
+    if ($image !== null) {
+        $file = BglMap::imageFile($image);
+        if ($file === null) {
+            synthApiRefuse(404, 'That map has no picture.', 'not_found');
+            return;
+        }
+        header('Content-Type: ' . $file['type']);
+        header('Content-Length: ' . filesize($file['path']));
+        if ($method === 'GET') {
+            readfile($file['path']);
+        }
+        return;
+    }
+
     try {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
         $playthroughs = AiQuest::playthroughs();
         $known = array_column($playthroughs, 'playthrough_id');
+        if ($view === 'player') {
+            synthApiSend(200, ['ok' => true, 'player' => in_array($pt, $known, true) ? BglMap::player($pt) : null]);
+            return;
+        }
         if ($read) {
             $loaded = AiQuest::loadedPlaythroughId();
             $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
+            if ($view === 'map') {
+                $roster = $chosen === null ? null : BglRoster::overview($chosen, false);
+                synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
+                    'playthrough_id' => $chosen, 'enabled' => BglRoster::enabled()]
+                    + ($roster === null ? [] : ['roster' => $roster] + BglMap::view($chosen, $roster)));
+                return;
+            }
             $settings = ['enabled' => BglRoster::enabled(), 'auto_enroll' => BglRoster::autoEnrollEnabled(),
                 'min_lines' => BglRoster::minLines(), 'track_minutes' => intdiv(BglRoster::trackSeconds(), 60),
                 'life' => BglInnerLife::enabled(), 'letters' => BglInnerLife::lettersEnabled(), 'life_hours' => BglInnerLife::periodHours(),

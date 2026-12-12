@@ -1,0 +1,333 @@
+/**
+ * Background Life Map (templates/roleplay-bgl-map.twig), over /api/v1/edit/bgl/{pt}:
+ *   GET .../bgl/{pt}/map      the playthroughs, the enrolled roster (overview), the maps, their places and the markers;
+ *   GET .../bgl/{pt}/player   where the player is, asked again every 30 seconds while the page is shown;
+ *   GET .../bgl/map-image/{id} the user's picture of a map, when the map lists one.
+ * Game units are x east, y north; the SVG flips y. Wheel or the pinch zooms, dragging pans, Fit shows the whole map. The
+ * playthrough, the map and the chosen NPC live in the address (?playthrough=, ?map=, ?npc=).
+ */
+SynthUi.page('bglmap', ctx => {
+    'use strict';
+    const {root, h, api, status, signal, url} = ctx;
+    const $ = selector => root.querySelector(selector);
+    const line = $('[data-status]');
+    const svg = $('[data-svg]');
+    const ptSelect = $('[data-playthrough]');
+    const params = new URLSearchParams(window.location.search);
+    const NS = 'http://www.w3.org/2000/svg';
+    const CELL = 4096;
+    const PLAYER_SECONDS = 30;
+    const state = {pt: '', map: params.get('map') || '', npc: params.get('npc') || '', body: null, player: null, view: null};
+
+    // An SVG element; attribute values enter as strings only.
+    const s = (tag, attrs = {}, ...children) => {
+        const node = document.createElementNS(NS, tag);
+        Object.entries(attrs).forEach(([key, value]) => {
+            if (value !== null && value !== undefined && value !== false) node.setAttribute(key, String(value));
+        });
+        children.flat().forEach(child => child && node.append(child instanceof Node ? child : document.createTextNode(String(child))));
+        return node;
+    };
+    const remember = () => {
+        const next = new URLSearchParams(window.location.search);
+        for (const [key, value] of [['playthrough', state.pt], ['map', state.map], ['npc', state.npc]]) {
+            if (value) next.set(key, value); else next.delete(key);
+        }
+        window.history.replaceState(null, '', window.location.pathname + '?' + next.toString());
+    };
+
+    const REASONS = {companion: 'Companion', met: 'Talked with you', manual: 'Added by you'};
+    const ACTIONS = {work: 'Worked', sell: 'Sold', buy: 'Bought', travel: 'Went somewhere', socialize: 'Visited', rest: 'Rested'};
+    const LIFE_KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter to you'};
+    const DELIVERY = {stored: 'not delivered yet', delivered: 'delivered', read: 'read'};
+    const SENT = {travelling: 'on its way', arrived: 'arrived, not read yet', read: 'read'};
+    const formName = form => form ? (form.name || form.form_id) : '';
+    const mapName = id => (state.body.maps.find(map => map.id === id) || {}).name || id;
+
+    // Where the NPC is, as the server worked it out (the roster page's wording).
+    const whereText = npc => {
+        const seen = npc.seen;
+        const place = seen ? (formName(seen.location) || formName(seen.cell) || formName(seen.worldspace) || 'an unnamed place') : '';
+        if (npc.where === 'seen') return 'Near you · ' + place + (seen.dead ? ' · dead' : '');
+        if (npc.where === 'routine') return npc.routine.place.name + ' (' + (npc.routine.activity === 'sleep' ? 'sleeping' : 'working')
+            + ' by routine)';
+        if (npc.where === 'last_seen') return 'Last seen at ' + place + (seen.interior ? ' · indoors' : '') + (seen.dead ? ' · dead' : '');
+        return 'Not read yet';
+    };
+    const onMapText = marker => {
+        if (!marker.position) return 'not on a map';
+        const where = marker.position.map === state.map ? '' : ' · ' + mapName(marker.position.map);
+        return (marker.position.precision === 'exact' ? 'exact' : 'at its place') + where;
+    };
+
+    // The side panel: the chosen NPC's overview from the roster.
+    const entryList = items => items.length ? h('ul', {}, ...items) : h('p', {class: 'synth-muted', text: 'Nothing yet.'});
+    const item = (title, meta, text) => h('li', {}, h('strong', {text: title}),
+        meta && h('span', {class: 'synth-muted', text: ' ' + meta}), text && h('p', {text}));
+    const renderDetail = () => {
+        const detail = $('[data-detail]');
+        const npc = state.body.roster.npcs.find(row => row.form_id === state.npc);
+        const marker = state.body.markers.find(row => row.form_id === state.npc);
+        if (!npc || !marker) {
+            detail.replaceChildren(h('p', {class: 'synth-muted', text: 'Choose an NPC on the map or in the list.'}));
+            return;
+        }
+        const rules = npc.rules.drive === 'none' ? 'Observed only'
+            : 'Drive: ' + npc.rules.drive + (npc.rules.job !== 'none' ? ' · job: ' + npc.rules.job : '');
+        const purse = npc.purse ? npc.purse.caps + ' caps' + Object.entries(npc.purse.goods).map(([goods, count]) => ', ' + count + ' ' + goods).join('') : '';
+        const trip = npc.trip ? 'Went to ' + npc.trip.place + (npc.trip.with ? ' (to see ' + npc.trip.with + ')' : '') + (npc.trip.date ? ', ' + npc.trip.date : '')
+            + (marker.trip && !marker.trip.position ? ' · not on a map' : '') : '';
+        detail.replaceChildren(
+            h('h2', {text: npc.name}),
+            h('p', {text: (REASONS[npc.reason] || npc.reason) + ' · ' + whereText(npc)}),
+            h('p', {class: 'synth-muted', text: 'Marker: ' + onMapText(marker) + (npc.seen ? ' · read ' + new Date(npc.seen.at).toLocaleString() : '')
+                + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
+            h('h3', {text: 'Days'}),
+            h('p', {text: rules + (npc.rules.merchant !== 'none' ? ' · keeps a ' + npc.rules.merchant + ' shop' : '')}),
+            purse && h('p', {text: 'Purse: ' + purse}),
+            trip && h('p', {text: trip}),
+            entryList((npc.activity || []).map(row => item(ACTIONS[row.action] || row.action, [row.date, row.place].filter(Boolean).join(' · '), row.text))),
+            h('h3', {text: 'Inner life'}),
+            entryList((npc.life || []).map(entry => item(LIFE_KINDS[entry.kind] + (entry.title ? ': ' + entry.title : '')
+                + (entry.delivery ? ' (' + DELIVERY[entry.delivery] + ')' : ''), [entry.date, entry.place].filter(Boolean).join(' · '), entry.text))),
+            h('h3', {text: 'Letters from you'}),
+            entryList((npc.player_letters || []).map(letter => item('Your letter (' + SENT[letter.state] + ')', letter.date || '', letter.text))),
+            h('h3', {text: 'Meetings'}),
+            entryList((npc.encounters || []).map(met => item(met.with === null ? 'Ran into you' : (met.summary ? 'Talked with ' : 'Met ') + met.with,
+                [met.date, met.place].filter(Boolean).join(' · '), met.summary))),
+        );
+    };
+
+    const renderList = () => {
+        $('[data-list]').replaceChildren(...state.body.markers.map(marker => {
+            const button = h('button', {type: 'button', 'aria-pressed': String(marker.form_id === state.npc)},
+                h('span', {text: marker.name}), h('span', {class: 'synth-muted', text: onMapText(marker)}));
+            button.addEventListener('click', () => choose(marker.form_id, true));
+            return h('li', {}, button);
+        }));
+    };
+
+    // The chosen NPC: its panel, its marker highlighted, and its map shown (centred on it) when asked.
+    const choose = (formId, focus) => {
+        state.npc = formId;
+        const marker = state.body.markers.find(row => row.form_id === formId);
+        if (focus && marker && marker.position) {
+            if (marker.position.map !== state.map) {
+                state.map = marker.position.map;
+                state.view = null;
+            }
+            draw();
+            centre(marker.position.x, marker.position.y);
+        } else {
+            draw();
+        }
+        renderList();
+        renderDetail();
+        remember();
+    };
+
+    // The view box in SVG units (x, -y). Fit: the user's picture, else the map's bounds widened to every marker on it.
+    const fitView = map => {
+        const box = map.image ? {x0: map.image.nw[0], y0: map.image.se[1], x1: map.image.se[0], y1: map.image.nw[1]} : {...map.bounds};
+        if (!map.image) {
+            for (const [x, y] of points(map.id)) {
+                box.x0 = Math.min(box.x0, x - CELL); box.x1 = Math.max(box.x1, x + CELL);
+                box.y0 = Math.min(box.y0, y - CELL); box.y1 = Math.max(box.y1, y + CELL);
+            }
+        }
+        return {x: box.x0, y: -box.y1, w: box.x1 - box.x0, h: box.y1 - box.y0};
+    };
+    const points = mapId => {
+        const list = [];
+        for (const marker of state.body.markers) {
+            if (marker.position && marker.position.map === mapId) list.push([marker.position.x, marker.position.y]);
+            if (marker.trip && marker.trip.position && marker.trip.position.map === mapId) list.push([marker.trip.position.x, marker.trip.position.y]);
+        }
+        const player = state.player && state.player.position;
+        if (player && player.map === mapId) list.push([player.x, player.y]);
+        return list;
+    };
+    const applyView = () => {
+        const v = state.view;
+        svg.setAttribute('viewBox', [v.x, v.y, v.w, v.h].join(' '));
+        draw();
+    };
+    const centre = (x, y) => {
+        const v = state.view;
+        state.view = {...v, x: x - v.w / 2, y: -y - v.h / 2};
+        applyView();
+    };
+
+    // Draws the chosen map: picture or cell grid, places, trips, NPCs and the player. Sizes follow the zoom.
+    const draw = () => {
+        const map = state.body.maps.find(row => row.id === state.map);
+        if (!map) return;
+        state.view ??= fitView(map);
+        const v = state.view;
+        svg.setAttribute('viewBox', [v.x, v.y, v.w, v.h].join(' '));
+        svg.setAttribute('aria-label', 'Map of ' + map.name);
+        const unit = v.w / Math.max(svg.clientWidth || 800, 1);
+        const layers = [];
+        if (map.image) {
+            layers.push(s('image', {href: url.root('/edit/bgl/map-image/' + encodeURIComponent(map.id)), x: map.image.nw[0], y: -map.image.nw[1],
+                width: map.image.se[0] - map.image.nw[0], height: map.image.nw[1] - map.image.se[1], preserveAspectRatio: 'none'}));
+        } else {
+            const step = CELL * Math.max(1, 2 ** Math.round(Math.log2(Math.max(1, v.w / CELL / 24))));
+            const grid = s('g', {class: 'bglmap-grid', 'stroke-width': unit});
+            for (let x = Math.floor(v.x / step) * step; x <= v.x + v.w; x += step) grid.append(s('line', {x1: x, y1: v.y, x2: x, y2: v.y + v.h}));
+            for (let y = Math.floor(v.y / step) * step; y <= v.y + v.h; y += step) grid.append(s('line', {x1: v.x, y1: y, x2: v.x + v.w, y2: y}));
+            layers.push(grid);
+        }
+        const names = $('[data-names]').checked;
+        const font = 11 * unit;
+        const places = s('g', {});
+        for (const place of state.body.places) {
+            if (place.map !== map.id) continue;
+            places.append(s('circle', {class: 'bglmap-place' + (place.discovered ? ' is-discovered' : ''), cx: place.x, cy: -place.y, r: 2.5 * unit},
+                s('title', {}, place.name + (place.discovered ? '' : ' (not discovered)'))));
+            if (names && place.discovered) {
+                places.append(s('text', {class: 'bglmap-label', x: place.x + 4 * unit, y: -place.y + 4 * unit, 'font-size': font, 'stroke-width': 3 * unit}, place.name));
+            }
+        }
+        layers.push(places);
+        const trips = s('g', {});
+        const npcs = s('g', {});
+        for (const marker of state.body.markers) {
+            const here = marker.position && marker.position.map === map.id ? marker.position : null;
+            const trip = marker.trip && marker.trip.position && marker.trip.position.map === map.id ? marker.trip.position : null;
+            const open = () => choose(marker.form_id, false);
+            if (trip) {
+                if (here) trips.append(s('line', {class: 'bglmap-trip-line', x1: here.x, y1: -here.y, x2: trip.x, y2: -trip.y,
+                    'stroke-width': 1.5 * unit, 'stroke-dasharray': [5 * unit, 4 * unit].join(' ')}));
+                const size = 5 * unit;
+                const diamond = s('rect', {class: 'bglmap-trip', x: trip.x - size, y: -trip.y - size, width: 2 * size, height: 2 * size,
+                    transform: 'rotate(45 ' + trip.x + ' ' + -trip.y + ')'},
+                    s('title', {}, marker.name + ' went to ' + marker.trip.place + ' (story only; the game keeps them where they are)'));
+                diamond.addEventListener('click', open);
+                trips.append(diamond);
+            }
+            if (here) {
+                const dot = s('circle', {class: 'bglmap-npc' + (here.precision === 'exact' ? '' : ' is-place') + (marker.dead ? ' is-dead' : '')
+                    + (marker.form_id === state.npc ? ' is-chosen' : ''), cx: here.x, cy: -here.y, r: 6 * unit, 'stroke-width': 2 * unit},
+                    s('title', {}, marker.name + (here.place ? ' · ' + here.place : '')));
+                dot.addEventListener('click', open);
+                npcs.append(dot, s('text', {class: 'bglmap-npc-name', x: here.x + 8 * unit, y: -here.y - 6 * unit, 'font-size': 12 * unit,
+                    'stroke-width': 3 * unit}, marker.name));
+            }
+        }
+        layers.push(trips, npcs);
+        const player = state.player && state.player.position;
+        if (player && player.map === map.id) {
+            const size = 8 * unit;
+            layers.push(s('polygon', {class: 'bglmap-player' + (player.precision === 'exact' ? '' : ' is-place'), 'stroke-width': 2 * unit,
+                points: [[player.x, -player.y - size], [player.x + size, -player.y + size], [player.x - size, -player.y + size]].map(p => p.join(',')).join(' ')},
+                s('title', {}, 'You' + (state.player.place ? ' · ' + state.player.place : '') + (state.player.live ? '' : ' (last known place)'))));
+        }
+        svg.replaceChildren(...layers);
+        $('[data-attribution]').textContent = map.image ? '· your own map picture' : (map.places ? '' : '· no places yet: the game has not sent its location catalog');
+        for (const button of $('[data-maps]').children) button.setAttribute('aria-pressed', String(button.dataset.map === map.id));
+    };
+
+    // Zoom about the pointer and drag to pan.
+    const toMap = event => {
+        const box = svg.getBoundingClientRect();
+        const v = state.view;
+        return [v.x + (event.clientX - box.left) / box.width * v.w, v.y + (event.clientY - box.top) / box.height * v.h];
+    };
+    svg.addEventListener('wheel', event => {
+        if (!state.view) return;
+        event.preventDefault();
+        const [mx, my] = toMap(event);
+        const factor = event.deltaY > 0 ? 1.25 : 0.8;
+        const v = state.view;
+        const w = Math.min(Math.max(v.w * factor, CELL * 2), CELL * 512);
+        const k = w / v.w;
+        state.view = {x: mx - (mx - v.x) * k, y: my - (my - v.y) * k, w, h: v.h * k};
+        applyView();
+    }, {passive: false, signal});
+    let drag = null;
+    svg.addEventListener('pointerdown', event => {
+        if (!state.view || event.target.closest('.bglmap-npc, .bglmap-trip')) return;
+        drag = {x: event.clientX, y: event.clientY, view: state.view};
+        svg.setPointerCapture(event.pointerId);
+        svg.classList.add('is-dragging');
+    }, {signal});
+    svg.addEventListener('pointermove', event => {
+        if (!drag) return;
+        const box = svg.getBoundingClientRect();
+        const v = drag.view;
+        state.view = {...v, x: v.x - (event.clientX - drag.x) / box.width * v.w, y: v.y - (event.clientY - drag.y) / box.height * v.h};
+        svg.setAttribute('viewBox', [state.view.x, state.view.y, state.view.w, state.view.h].join(' '));
+    }, {signal});
+    const endDrag = () => {
+        if (!drag) return;
+        drag = null;
+        svg.classList.remove('is-dragging');
+        draw();
+    };
+    svg.addEventListener('pointerup', endDrag, {signal});
+    svg.addEventListener('pointercancel', endDrag, {signal});
+    $('[data-fit]').addEventListener('click', () => { state.view = null; draw(); }, {signal});
+    $('[data-names]').addEventListener('change', draw, {signal});
+    ptSelect.addEventListener('change', () => {
+        window.location.assign(url.ui('/', {section: 'roleplay', tab: 'bglmap', playthrough: ptSelect.value}));
+    }, {signal});
+
+    const playerText = () => {
+        const player = state.player;
+        if (!player) return 'You: not placed yet';
+        const where = player.place ? player.place : 'an unnamed place';
+        const map = player.position ? (player.position.map === state.map ? '' : ' (' + mapName(player.position.map) + ')') : ' (not on a map)';
+        return (player.live ? 'You are at ' : 'Your last known place: ') + where + (player.interior ? ', indoors' : '') + map;
+    };
+    const loadPlayer = async () => {
+        if (!state.pt || document.hidden) return;
+        try {
+            const body = await api.json(url.root('/edit/bgl/' + encodeURIComponent(state.pt) + '/player'), {signal});
+            state.player = body.player;
+            $('[data-player]').textContent = playerText();
+            draw();
+        } catch (error) {
+            if (error?.name !== 'AbortError') $('[data-player]').textContent = 'Your position could not be read.';
+        }
+    };
+
+    const load = async () => {
+        const body = await api.json(url.root('/edit/bgl/' + encodeURIComponent(params.get('playthrough') || 'current') + '/map'), {signal});
+        if (!body.playthrough_id) {
+            status(line, 'No playthrough has NPCs yet. The map fills once the game has sent the NPCs of a playthrough.');
+            return;
+        }
+        state.pt = body.playthrough_id;
+        state.body = body;
+        ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
+            text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · loaded' : '')})));
+        ptSelect.value = state.pt;
+        if (!body.maps.some(map => map.id === state.map)) {
+            // The map with the most roster NPCs, else the first.
+            const counts = {};
+            body.markers.forEach(marker => { if (marker.position) counts[marker.position.map] = (counts[marker.position.map] || 0) + 1; });
+            state.map = (body.maps.slice().sort((a, b) => (counts[b.id] || 0) - (counts[a.id] || 0))[0] || {}).id || '';
+        }
+        $('[data-maps]').replaceChildren(...body.maps.map(map => {
+            const button = h('button', {type: 'button', 'data-map': map.id, 'aria-pressed': 'false', text: map.name});
+            button.addEventListener('click', () => { state.map = map.id; state.view = null; draw(); renderList(); remember(); });
+            return button;
+        }));
+        if (!body.markers.some(marker => marker.form_id === state.npc)) state.npc = '';
+        $('[data-body]').hidden = false;
+        status(line, (body.enabled ? '' : 'Background Life is off: the map shows the last positions read. ')
+            + (body.markers.length ? '' : 'No NPC is on the roster yet (Playthrough › Background Life).'));
+        draw();
+        renderList();
+        renderDetail();
+        remember();
+        await loadPlayer();
+    };
+
+    load().catch(error => {
+        if (error?.name !== 'AbortError') status(line, error.message || 'The map could not be read.', 'error');
+    });
+    const timer = window.setInterval(loadPlayer, PLAYER_SECONDS * 1000);
+    return () => window.clearInterval(timer);
+});

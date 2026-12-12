@@ -3,7 +3,7 @@
 Background Life (BGL) lets chosen NPCs live their own day while the player is elsewhere (CHIM 4 parity: chevo's
 `managers/BglManager`, phases 1 and 2). P28 is the roster, enrolment and position tracking; P29 the inner life
 (thoughts, diary entries and letters), P30 the courier, the player's own letters, encounters and conversations between
-NPCs, P31 drive mode, the caps economy and merchants. The map page (P32) builds on it. Client side: the
+NPCs, P31 drive mode, the caps economy and merchants, P32 the map page. Client side: the
 SYNTH repository's `client/docs/design/BACKGROUND-LIFE.md`.
 
 Code:
@@ -22,6 +22,8 @@ Code:
   (jobs, goods, merchants, purses and deals), both run inside `bgl-life`'s inner-life run, no extra model call.
 - `api/v1/editing/bgl-roster.php` (`edit/bgl/{pt}`) and the page `ui/templates/roleplay-bgl.twig` with
   `ui/assets/bgl-roster.js` (Playthrough › World & Quests › Background Life).
+- `BglMap.php`, `resources/bgl-maps/*.json` and the page `ui/templates/roleplay-bgl-map.twig` with `ui/assets/bgl-map.js`
+  and `bgl-map.css` (Playthrough › World & Quests › Background Life Map, P32).
 - `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php`, `BglEncounter.php`, `BglActivity.php` and their
   DAOs in `core/dbmanager/dao`.
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
@@ -319,6 +321,53 @@ Not ported from chevo: `real` mode and `bgl.transfer` (moving gold and items in 
 roster NPCs the player gives a shop), chained decisions, needs (the 8/8/8 day and sleep), `bgl.drive` packages, arrival
 detection, return home, find by game search, standing orders and the anomaly suspension.
 
+## Map
+
+CHIM 4 parity: chevo's Background Life map (`BglMapRegistry`, `maps`, `map`, `positions`), for Fallout 4. The page
+(`?section=roleplay&tab=bglmap`) reads `GET edit/bgl/{pt}/map` once and `GET edit/bgl/{pt}/player` every 30 seconds while it
+is shown. Read-only; it never changes the roster.
+
+**Maps.** The Commonwealth, Far Harbor and Nuka-World, one text manifest each in `resources/bgl-maps/` (see its README).
+Each is matched to a map worldspace of the location catalog (`core_worldspace` with `core_location` places) on its plugin
+and editor id, else to the plugin's map with the most places. The view is the catalog's places plus two cells, else the
+manifest's cells. A map is drawn from the catalog: every placed location (at most 1500 in all) is a dot, the ones this
+playthrough discovered are named, over a cell grid. Wheel zooms, dragging pans, Fit shows the whole map.
+
+**No map picture ships.** The game's map art belongs to the game's publisher and may not be redistributed, and no openly licensed Fallout 4
+map with a clear licence was found. A user may put their own picture in `data/bgl-maps/` (ignored by Git) with the game
+coordinates of its corners; the page lays it under the markers and serves it only to the dashboard
+(`GET edit/bgl/map-image/{id}`). chevo's terrain tiles, which its plugin builds from the game's terrain LOD, are not ported.
+
+**Markers.** One per enrolled NPC, from the roster overview (`BglMap::view()`):
+
+| Where | Marker |
+| --- | --- |
+| `routine` | The routine entry's place: the catalog point of its location, else of a catalog location of that name (a ring). |
+| `seen`, `last_seen` | The newest sample: outdoors its own coordinates on the map of its worldspace (filled; the catalog's map link, else the one map of that plugin); indoors, or on no map, the catalog point of its location (a ring). |
+| `unknown` | None. |
+
+A dead NPC is red. P31's `trip` (the newest travel or visit of 3 game days) is a blue diamond joined to the NPC by a dashed
+line: at the visited roster NPC's marker, else at a catalog location named like the place. It is the NPC's story only; the
+game keeps the body where it is. A marker on another map says so in the list; choosing it switches maps.
+
+**The player.** `BglMap::player()` asks a running flat game bound to the channel for this playthrough for the player's
+position (`BglTracker::player()`: one `actors.positions` call naming only `0x00000014`, 800 ms, never stored) and draws a
+yellow triangle at its coordinates. Without an answer (VR, an older client, a paused or busy game, no game) the newest
+context's location is placed from the catalog as the last known place (a hollow triangle).
+
+**Side panel.** The roster with each NPC's marker state, and the chosen NPC's overview: reason and where, marker precision
+and last read, drive, job and shop, purse, trip and activity (P31), inner-life entries (P29), the player's letters and its
+meetings (P30). Writing letters and changing rules stay on the roster page.
+
+Not ported: terrain tiles (`bgl-map-import`, `map-tile(s)`), hold regions, automatic maps of mod worldspaces, chevo's
+local map captures (below), `position-refresh` and the `positions` history trail.
+
+**Local map capture.** Not ported. CHIM 4 copies the local map render target while the player opens the local map in a
+town. The pinned flat CommonLibF4 names no local map camera and no local map render target (only an unnamed array of 101
+render targets and the Pip-Boy's `localMapExtents` data object), so a capture needs engine offsets nobody has checked in
+game, and a wrong or missing one crashes the game. VR is in the same position. It stays off until those addresses are
+found and verified in game for flat, and in the VR address library for VR.
+
 ## For P29–P32
 
 - The roster: `BglEnrollment::roster()` / `BglRoster::overview()`; enrolled NPCs only with `$withRemoved = false`.
@@ -332,11 +381,15 @@ detection, return home, find by game search, standing orders and the anomaly sus
 - Drive mode and economy (P31): `BglActivity::rules()` per NPC; the overview's `rules`, `activity`, `purse` and `trip` (the
   newest travel or visit of 3 game days: the place its story says it went, for a map marker next to its position).
   `core_bgl_activity` rows with a `place_name` are the NPC's own moves; read them with a load.
-- No package, AI procedure or arrival detection yet; no map projection (`core_location` `map_x`/`map_y` can resolve the
-  sample's location later); no per-NPC schedule or relation modes; no game-facing `bgl/*` route.
+- No package, AI procedure or arrival detection yet; no per-NPC schedule or relation modes; no game-facing `bgl/*` route.
+- The map (P32): `BglMap::view()` and `BglMap::player()`; catalog points through `Location::mapPointOfRef()` and
+  `Location::mapPointsByName()`.
 
 ## Not proven
 
+- The map: that the shipped manifests' editor ids match the catalog's (the plugin fallback covers a mismatch), that a
+  `place` marker of an interior lands on its location's map point, and that the flat game answers `actors.positions` for the
+  player (its `origin_plugin` must be `Fallout4.esm`) are untested; the page has not been opened against a database.
 - Nothing here has run against a live database or in game, and no model answer of `bgl-life` has been seen.
 - The courier's message box: that it shows a 900-byte page in full, and that a box closed by a load screen answers.
 - That unloaded NPCs' samples move enough off screen for two of them ever to share a place; no conversation answer has

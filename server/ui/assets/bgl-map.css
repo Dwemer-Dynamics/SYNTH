@@ -1,0 +1,49 @@
+/*
+  The Background Life map (templates/roleplay-bgl-map.twig): the map frame and the roster side panel. Every rule is scoped
+  to .bglmap-page.
+*/
+
+.bglmap-page .bglmap-switch { display: flex; gap: var(--synth-space-2); }
+.bglmap-page .bglmap-switch button[aria-pressed="true"] { background: var(--synth-accent-selected); border-color: var(--synth-accent-border); }
+.bglmap-page .bglmap-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--synth-space-4); align-items: start; }
+.bglmap-page .bglmap-frame { min-width: 0; }
+.bglmap-page .bglmap-svg { display: block; width: 100%; height: min(72vh, 820px); background: var(--synth-surface-3);
+    border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md); cursor: grab; touch-action: none; user-select: none; }
+.bglmap-page .bglmap-svg.is-dragging { cursor: grabbing; }
+.bglmap-page .bglmap-grid { stroke: var(--synth-border-soft); }
+.bglmap-page .bglmap-place { fill: var(--synth-text-muted); opacity: .45; }
+.bglmap-page .bglmap-place.is-discovered { fill: var(--synth-text); opacity: .8; }
+.bglmap-page .bglmap-label { fill: var(--synth-text-muted); paint-order: stroke; stroke: var(--synth-surface-3); }
+.bglmap-page .bglmap-npc { fill: var(--synth-accent); stroke: var(--synth-accent-on); cursor: pointer; }
+.bglmap-page .bglmap-npc.is-place { fill: none; stroke: var(--synth-accent); }
+.bglmap-page .bglmap-npc.is-dead { fill: var(--synth-danger); }
+.bglmap-page .bglmap-npc.is-chosen { stroke: var(--synth-text); }
+.bglmap-page .bglmap-npc-name { fill: var(--synth-accent-bright); paint-order: stroke; stroke: var(--synth-surface-3); pointer-events: none; }
+.bglmap-page .bglmap-trip { fill: var(--synth-info); cursor: pointer; }
+.bglmap-page .bglmap-trip-line { stroke: var(--synth-info); fill: none; }
+.bglmap-page .bglmap-player { fill: var(--synth-warning); stroke: var(--synth-accent-on); }
+.bglmap-page .bglmap-player.is-place { fill: none; stroke: var(--synth-warning); }
+.bglmap-page .bglmap-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2); margin: var(--synth-space-2) 0 0; font-size: .8rem; }
+.bglmap-page .bglmap-key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.bglmap-page .bglmap-key.is-npc { background: var(--synth-accent); }
+.bglmap-page .bglmap-key.is-trip { background: var(--synth-info); transform: rotate(45deg); border-radius: 0; }
+.bglmap-page .bglmap-key.is-player { background: var(--synth-warning); }
+
+.bglmap-page .bglmap-panel { max-height: min(76vh, 860px); overflow-y: auto; border: 1px solid var(--synth-border); border-radius: var(--synth-radius-md);
+    background: var(--synth-surface-1); }
+.bglmap-page .bglmap-list { list-style: none; margin: 0; padding: var(--synth-space-2); border-bottom: 1px solid var(--synth-border-soft); }
+.bglmap-page .bglmap-list button { display: flex; justify-content: space-between; gap: var(--synth-space-2); width: 100%; text-align: left;
+    background: none; border: 0; padding: var(--synth-space-1) var(--synth-space-2); color: var(--synth-text); }
+.bglmap-page .bglmap-list button[aria-pressed="true"] { background: var(--synth-accent-soft); }
+.bglmap-page .bglmap-list .synth-muted { font-size: .8rem; }
+.bglmap-page .bglmap-detail { padding: var(--synth-space-3); font-size: .875rem; }
+.bglmap-page .bglmap-detail h2 { margin: 0 0 var(--synth-space-2); font-size: 1.05rem; }
+.bglmap-page .bglmap-detail h3 { margin: var(--synth-space-3) 0 var(--synth-space-1); font-size: .9rem; color: var(--synth-text-muted); }
+.bglmap-page .bglmap-detail ul { margin: 0; padding-left: 1.1rem; }
+.bglmap-page .bglmap-detail p { margin: 0 0 var(--synth-space-1); }
+
+@media (max-width: 900px) {
+    .bglmap-page .bglmap-body { grid-template-columns: minmax(0, 1fr); }
+    .bglmap-page .bglmap-svg { height: 60vh; }
+    .bglmap-page .bglmap-panel { max-height: none; }
+}

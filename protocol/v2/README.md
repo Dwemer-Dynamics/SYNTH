@@ -249,7 +249,8 @@ Results (`$defs/result`, each a closed object):
   units, within one million) and, when the game names them, the `cell_*`, `worldspace_*` (exteriors only) and `location_*`
   form id, plugin and name (1 to 80 characters). An unloaded persistent NPC keeps the cell and coordinates the game last
   gave it. A runtime-created cell, worldspace or location is left out. A `playthrough_id` that is not the running
-  playthrough is `failed`.
+  playthrough is `failed`. The player (`0x00000014`, `Fallout4.esm`) is answered like an NPC (Background Life map,
+  2026-12-11); an older client lists it as missing.
 - `bgl.letter.deliver` (flat only; VR never lists it; Background Life courier, 2026-12-11): `playthrough_id`, `letter_id` and
   `state`. `deliver` keeps a letter an NPC wrote to the player until the player has been out of combat and every menu for a
   few seconds; the game's message box then says a courier brings it, and Read opens it. A letter the game already holds is

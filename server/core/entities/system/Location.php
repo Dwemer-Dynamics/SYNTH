@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\LocationDao;
+use Synth\Core\DbManager\Dao\WorldspaceDao;
 use Synth\Core\Entities\Base\AbstractLocation;
 
 /** One row of core_location. */
@@ -17,6 +19,36 @@ final class Location extends AbstractLocation
     public static function fromMapped(AbstractLocation $mapped): self
     {
         return self::copyOf($mapped);
+    }
+
+    /** The map worldspaces that place catalog locations, with their extent (LocationDao::mapWorldspaces). */
+    public static function mapWorldspaces(?object $db): array
+    {
+        return LocationDao::current($db)->mapWorldspaces();
+    }
+
+    /** @param list<int> $mapIds @return list<array<string, mixed>> */
+    public static function mapPlaces(?object $db, array $mapIds, string $playthroughId, int $limit): array
+    {
+        return LocationDao::current($db)->mapPlaces($mapIds, $playthroughId, $limit);
+    }
+
+    /** @return array{map_worldspace_id: int, x: float, y: float, name: string}|null */
+    public static function mapPointOfRef(?object $db, string $plugin, int $baseid): ?array
+    {
+        return LocationDao::current($db)->mapPointOfRef($plugin, $baseid);
+    }
+
+    /** @param list<string> $names @return array<string, array{map_worldspace_id: int, x: float, y: float, name: string}> */
+    public static function mapPointsByName(?object $db, array $names): array
+    {
+        return LocationDao::current($db)->mapPointsByName($names);
+    }
+
+    /** The map worldspace of the worldspace with this plugin-local identity, or null when the catalog has never seen it. */
+    public static function mapOfWorldspace(?object $db, string $plugin, int $baseid): ?int
+    {
+        return WorldspaceDao::current($db)->mapOfRef($plugin, $baseid);
     }
 
     /** The location id. */

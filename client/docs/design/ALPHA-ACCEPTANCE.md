@@ -118,6 +118,7 @@ See [NPC-TASKS.md](NPC-TASKS.md). No gameplay or deployment proof.
 - [ ] Automated: both DLLs built; protocol fixtures and the wire goldens for `actors.positions` match.
 - [ ] Flat in game: `actors.positions` answers for a loaded and an unloaded roster NPC within its deadline; a deleted or
   foreign actor is listed in `missing`; another playthrough id is `failed`.
+- [ ] Flat in game: `actors.positions` answers for the player (`0x00000014`, `Fallout4.esm`) with its position (P32 map).
 - [ ] VR: builds; `actors.positions` is not listed in `session.info`.
 
 See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.

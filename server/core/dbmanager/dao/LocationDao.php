@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Doctrine\DBAL\ArrayParameterType;
+use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;
 use Synth\Core\Entities\Base\AbstractLocation;
 
@@ -407,6 +409,99 @@ final class LocationDao
             'children' => array_map(static fn(array $child): array => ['location_id' => (string) $child['location_id'],
                 'name' => (string) $child['name']], $children),
         ];
+    }
+
+    /**
+     * The map worldspaces that place catalog locations, with their plugin, editor id, name, place count and the extent of
+     * those places in game units (the Background Life map), most places first.
+     *
+     * @return list<array{worldspace_id: int, plugin: string, editor_id: ?string, name: ?string, places: int, min_x: float,
+     *     min_y: float, max_x: float, max_y: float}>
+     */
+    public function mapWorldspaces(): array
+    {
+        return array_map(static fn(array $row): array => ['worldspace_id' => (int) $row['worldspace_id'], 'plugin' => (string) $row['plugin'],
+            'editor_id' => $row['editor_id'] === null ? null : (string) $row['editor_id'], 'name' => $row['name'] === null ? null : (string) $row['name'],
+            'places' => (int) $row['places'], 'min_x' => (float) $row['min_x'], 'min_y' => (float) $row['min_y'],
+            'max_x' => (float) $row['max_x'], 'max_y' => (float) $row['max_y']],
+            $this->connection()->fetchAllAssociative(
+                "SELECT w.worldspace_id, w.plugin, w.editor_id, w.name, count(*) AS places, min(l.map_x) AS min_x, min(l.map_y) AS min_y,
+                        max(l.map_x) AS max_x, max(l.map_y) AS max_y
+                   FROM public.core_location l JOIN public.core_worldspace w ON w.worldspace_id = l.map_worldspace_id
+                  WHERE l.kind = 'game' AND l.map_x IS NOT NULL GROUP BY w.worldspace_id ORDER BY count(*) DESC, w.worldspace_id LIMIT 100"
+            ));
+    }
+
+    /**
+     * The placed locations of the given maps for drawing, with this playthrough's discovered flag; places that only repeat
+     * their parent's point are left out. Bounded by $limit.
+     *
+     * @param list<int> $mapIds
+     * @return list<array{location_id: int, name: string, tags: list<string>, map_worldspace_id: int, x: float, y: float, discovered: bool}>
+     */
+    public function mapPlaces(array $mapIds, string $playthroughId, int $limit): array
+    {
+        if ($mapIds === []) {
+            return [];
+        }
+
+        return array_map(static fn(array $row): array => ['location_id' => (int) $row['location_id'], 'name' => (string) $row['name'],
+            'tags' => self::jsonList($row['tags']), 'map_worldspace_id' => (int) $row['map_worldspace_id'],
+            'x' => (float) $row['map_x'], 'y' => (float) $row['map_y'], 'discovered' => self::bool($row['discovered'])],
+            $this->connection()->fetchAllAssociative(
+                "SELECT l.location_id, l.name, l.tags, l.map_worldspace_id, l.map_x, l.map_y, COALESCE(s.discovered, false) AS discovered
+                   FROM public.core_location l
+                   LEFT JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough
+                  WHERE l.kind = 'game' AND l.map_worldspace_id IN (:maps) AND l.map_x IS NOT NULL AND l.position_source <> 'parent'
+                  ORDER BY l.location_id LIMIT :limit",
+                ['playthrough' => $playthroughId, 'maps' => array_values(array_map('intval', $mapIds)), 'limit' => max(1, $limit)],
+                ['maps' => ArrayParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+            ));
+    }
+
+    /**
+     * The map point of one location by plugin-local identity (its own or its parent's), or null when the catalog does not
+     * know it or cannot place it.
+     *
+     * @return array{map_worldspace_id: int, x: float, y: float, name: string}|null
+     */
+    public function mapPointOfRef(string $plugin, int $baseid): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT name, map_worldspace_id, map_x, map_y FROM public.core_location
+              WHERE plugin = :plugin AND baseid = :baseid AND map_worldspace_id IS NOT NULL AND map_x IS NOT NULL',
+            ['plugin' => strtolower($plugin), 'baseid' => $baseid]
+        );
+
+        return $row === false ? null : ['map_worldspace_id' => (int) $row['map_worldspace_id'], 'x' => (float) $row['map_x'],
+            'y' => (float) $row['map_y'], 'name' => (string) $row['name']];
+    }
+
+    /**
+     * The map point of each name that names a placed location (case-insensitive), keyed by the lower-cased name. A name shared
+     * by several locations takes one with its own point first, then the lowest id.
+     *
+     * @param list<string> $names
+     * @return array<string, array{map_worldspace_id: int, x: float, y: float, name: string}>
+     */
+    public function mapPointsByName(array $names): array
+    {
+        $names = array_values(array_unique(array_map(static fn(string $name): string => mb_strtolower($name, 'UTF-8'), $names)));
+        if ($names === []) {
+            return [];
+        }
+        $points = [];
+        foreach ($this->connection()->fetchAllAssociative(
+            "SELECT DISTINCT ON (lower(name)) lower(name) AS key, name, map_worldspace_id, map_x, map_y FROM public.core_location
+              WHERE kind = 'game' AND lower(name) IN (:names) AND map_worldspace_id IS NOT NULL AND map_x IS NOT NULL
+              ORDER BY lower(name), position_source = 'parent', location_id",
+            ['names' => $names], ['names' => ArrayParameterType::STRING]
+        ) as $row) {
+            $points[(string) $row['key']] = ['map_worldspace_id' => (int) $row['map_worldspace_id'], 'x' => (float) $row['map_x'],
+                'y' => (float) $row['map_y'], 'name' => (string) $row['name']];
+        }
+
+        return $points;
     }
 
     /** Decodes a jsonb list column into a list of strings. @return list<string> */

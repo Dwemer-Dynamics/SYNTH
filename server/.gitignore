@@ -24,6 +24,8 @@ data/CurrentModel_*.json
 /data/pipeline_status.json
 /data/voice_sync_status.json
 /data/voices/*
+# The user's own Background Life map pictures (resources/bgl-maps/README.md).
+/data/bgl-maps/
 
 # Locally supplied assets without verified redistribution or consent records.
 /debug/data/test.wav

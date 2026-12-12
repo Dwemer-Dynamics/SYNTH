@@ -23,6 +23,9 @@ final class BglTracker
     public const KEEP_SAMPLES = 48;
     // Real seconds an NPC the game did not have waits before it is asked again (doubling, at most a day).
     public const MISS_WAIT_SECONDS = 600;
+    // The player's reference, which only the map asks for.
+    private const PLAYER_FORM_ID = '0x00000014';
+    private const PLAYER_PLUGIN = 'Fallout4.esm';
     private const NAME_LENGTH = 80;
     private const MAX_COORDINATE = 1000000.0;
     private const FORMS = ['cell', 'worldspace', 'location'];
@@ -86,6 +89,33 @@ final class BglTracker
         BglEnrollment::recordMisses(null, $playthroughId, array_keys($missing), self::MISS_WAIT_SECONDS);
 
         return count($samples);
+    }
+
+    /**
+     * Where the player is now, for the map: one actors.positions call naming only the player, never stored. Null when the
+     * game does not answer for the player (an older client lists it as missing); throws GameRpcException when the call fails
+     * and UnexpectedValueException when the answer breaks the contract.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function player(GameRpcClient $client, string $playthroughId, int $timeoutMs): ?array
+    {
+        $requestId = 'bglmap-' . bin2hex(random_bytes(8));
+        $result = $client->call(GameRpcMethods::ACTORS_POSITIONS, ['actors' => [['form_id' => self::PLAYER_FORM_ID,
+            'origin_plugin' => self::PLAYER_PLUGIN]], 'playthrough_id' => $playthroughId, 'request_id' => $requestId], $timeoutMs);
+        if (($result['playthrough_id'] ?? null) !== $playthroughId || ($result['request_id'] ?? null) !== $requestId
+            || !is_array($result['positions'] ?? null) || !array_is_list($result['positions']) || count($result['positions']) > 1) {
+            throw new \UnexpectedValueException('actors.positions answered for another request or with more than the player');
+        }
+        if ($result['positions'] === []) {
+            return null;
+        }
+        $sample = is_array($result['positions'][0]) ? self::sample($result['positions'][0]) : null;
+        if ($sample === null || $sample['form_id'] !== self::PLAYER_FORM_ID) {
+            throw new \UnexpectedValueException('actors.positions answered with a malformed player sample');
+        }
+
+        return $sample;
     }
 
     /**

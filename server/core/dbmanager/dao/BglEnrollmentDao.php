@@ -269,6 +269,21 @@ final class BglEnrollmentDao
         return is_string($value) && preg_match('/^[0-9]{1,18}$/D', $value) === 1 ? (int) $value : null;
     }
 
+    /**
+     * The `world` object of the playthrough's newest accepted context (where the player was then), or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function newestWorld(string $playthroughId): ?array
+    {
+        $value = $this->connection()->fetchOne(
+            "SELECT context_payload->'world' FROM public.core_runtime_context WHERE playthrough_id = ? ORDER BY received_at DESC LIMIT 1",
+            [$playthroughId]);
+        $world = is_string($value) ? json_decode($value, true) : null;
+
+        return is_array($world) ? $world : null;
+    }
+
     /** The identity is a placed, named Fallout 4 NPC. */
     private static function identityPlaced(): string
     {
