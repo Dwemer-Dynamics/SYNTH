@@ -57,6 +57,14 @@ Rows learned after the loaded game time are ignored, so loading an earlier save 
 
 **Setting.** `WORLDKNOWLEDGE_GAMEPLAY` (global, on): records and reads the layer; needs World Knowledge on.
 
-**Not built.** A shipped Fallout NPC article pack (chevo ships about 1,150 written offline), deaths (the client sends
-no death event), Background Life, books, followers joining or leaving, places found, the admin view and suppression,
+**NPC article pack (P25b).** The factory catalogue ships 193 `person` articles for the named NPCs in
+`data/fallout4_named_bios.csv`, authored in `tools/fallout_npc_articles.py` and merged by
+`tools/build-fallout-npc-articles.py` (then `tools/build-fallout-content-sql.py`). The topic is the NPC's name tag;
+the advanced level also lists the NPC's other name forms, close associates (other pack NPCs' name tags) or a small
+community class, and the basic level a region, community or location tag (`diamond_city`, `vault_81`, `acadia`...).
+The quest gate applies to quest topics only, so hidden identities and quest outcomes are left out of these articles.
+An installed database picks the catalogue up through the Library page's catalogue sync or
+`tools/install-fallout-content.php`.
+
+**Not built.** Deaths (the client sends no death event), Background Life, books, followers joining or leaving, places found, the admin view and suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).

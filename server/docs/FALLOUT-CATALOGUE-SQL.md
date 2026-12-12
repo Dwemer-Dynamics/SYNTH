@@ -11,7 +11,8 @@ from those reviewed sources rather than from a user's database.
 fixed source-file checksums, catalogue identity and source counts. The
 installer validates these files and the character/lore schemas before
 starting database writes. The release contains 204 character templates,
-207 stable actor mappings, 201 equipment descriptions and 125 lore articles.
+207 stable actor mappings, 201 equipment descriptions and 318 lore articles
+(125 topic articles and 193 NPC person articles).
 The SQL payload also contains the reference-only mapping schema upgrade.
 
 ## Existing data
