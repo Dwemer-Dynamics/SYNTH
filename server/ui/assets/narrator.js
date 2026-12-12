@@ -20,12 +20,13 @@ SynthUi.page('narrator', ctx => {
         ['Narrator', 'Whether the narrator speaks, under which name and voice, and with which profile’s connectors.', [
             ['enabled', 'Narrator talks'], ['roleplay_name', 'Roleplay name'], ['voiceid', 'Voice ID'], ['profile_id', 'Profile'],
             ['hide_from_context', 'Hide narrator lines from NPC context']]],
-        ['When it speaks', 'Welcome lines, random comments, boredom and quest comments. Cooldowns are in minutes.', [
+        ['When it speaks', 'Welcome lines, random comments, boredom, quest and note comments. Private narrators speak them for the narrator selected in the save. Cooldowns are in minutes.', [
             ['welcome_enabled', 'Welcome'], ['welcome_cooldown', 'Welcome cooldown', {min: 1, max: 1440}],
             ['random_enabled', 'Random narration'], ['random_chance', 'Random chance (%)', {min: 1, max: 100}], ['random_cooldown', 'Random cooldown', {min: 0, max: 10}],
             ['bored_enabled', 'Bored comments'], ['bored_chance', 'Bored chance (%)', {min: 1, max: 100}],
             ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance (%)', {min: 1, max: 100}],
-            ['quest_comment_cooldown', 'Quest comment cooldown', {min: 1, max: 60}]]],
+            ['quest_comment_cooldown', 'Quest comment cooldown', {min: 1, max: 60}],
+            ['readable_enabled', 'Note comments'], ['readable_cooldown', 'Note comment cooldown', {min: 1, max: 60}]]],
         ['Narration text', 'Inline narration and how *asterisk* text is handled.', [
             ['inline_narration_mode', 'Inline narration'], ['preserve_asterisks_in_context', 'Keep asterisk text in context'],
             ['remove_asterisks_from_player_input', 'Remove asterisk text from player input'],
@@ -236,6 +237,14 @@ SynthUi.page('narrator', ctx => {
                 h('td', {}, narrator.voice === '' ? h('span', {class: 'synth-muted', text: 'Profile default'}) : narrator.voice),
                 h('td', {}, h('div', {class: 'nr-private-actions'}, edit, retire)));
         }));
+        // Rosters are read-only here: a save's roster changes only in game, where the player approves it.
+        const rosters = library.rosters ?? [];
+        $('[data-roster-empty]').hidden = rosters.length !== 0;
+        $('[data-roster-list]').hidden = rosters.length === 0;
+        $('[data-roster-rows]').replaceChildren(...rosters.map(roster => h('tr', {},
+            h('td', {}, h('code', {text: roster.playthrough_id})), h('td', {text: roster.updated_at}),
+            h('td', {}, roster.applied.length === 0 ? h('span', {class: 'synth-muted', text: 'None'})
+                : roster.applied.map(item => item.name + ' (rev ' + item.revision_id + ')' + (item.definition_id === roster.selected ? ', selected' : '')).join('; ')))));
     };
     privateCancel.addEventListener('click', () => editPrivate(null));
     privateForm.addEventListener('submit', async event => {

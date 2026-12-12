@@ -30,7 +30,8 @@
             "select",
             "cancel",
             "transcript",
-            "bind_object"
+            "bind_object",
+            "retire"
           ]
         },
         "definition_id": {
@@ -51,7 +52,8 @@
               "action": {
                 "enum": [
                   "select",
-                  "bind_object"
+                  "bind_object",
+                  "retire"
                 ]
               }
             }
@@ -132,7 +134,8 @@
           "enum": [
             "typed",
             "voice",
-            "scene"
+            "scene",
+            "trigger"
           ]
         },
         "definition_id": {
@@ -156,6 +159,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 64
+        },
+        "trigger": {
+          "$ref": "#/$defs/trigger"
         }
       },
       "allOf": [
@@ -242,6 +248,46 @@
             "not": {
               "required": [
                 "object_name"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "trigger"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "trigger"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "text"
+                  ]
+                },
+                {
+                  "required": [
+                    "media"
+                  ]
+                },
+                {
+                  "required": [
+                    "object"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "trigger"
               ]
             }
           }
@@ -415,6 +461,20 @@
           "items": {
             "$ref": "#/$defs/object_binding"
           }
+        },
+        "triggers": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "welcome",
+              "random",
+              "bored",
+              "quest",
+              "readable"
+            ]
+          }
         }
       }
     },
@@ -498,6 +558,66 @@
           "$ref": "#/$defs/object_identity"
         }
       }
+    },
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "welcome",
+            "random",
+            "bored",
+            "quest",
+            "readable"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "readable"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "text"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "text"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

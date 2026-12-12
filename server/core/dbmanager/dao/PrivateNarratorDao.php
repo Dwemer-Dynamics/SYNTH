@@ -137,6 +137,43 @@ class PrivateNarratorDao
         });
     }
 
+    /**
+     * Retiring a narrator from the save's roster: a new state without that definition's applied revision, and no
+     * selection when it was the selected one. Its transcript entries stay; older saves still apply it.
+     */
+    public function retireFromSave(string $definitionId): int
+    {
+        return $this->locked(function ($connection, array $event, array $head) use ($definitionId): int {
+            $state = $this->state($head['state_id']);
+            if (!isset($state['applied'][$definitionId])) throw new NarratorRejected('narrator_not_applied');
+            $applied = $state['applied'];
+            unset($applied[$definitionId]);
+            $selected = $state['selected'] === $definitionId ? null : $state['selected'];
+            self::retireLane($connection, $event);
+            // Recorded as a selection change, the cause every roster edit of a save uses.
+            return $this->insertState($connection, $event, $head, $applied, $selected, $state['transcript_head'], 'select');
+        });
+    }
+
+    /**
+     * Claims one automatic line of $kind for this playthrough: refused while the last one is younger than
+     * $cooldownSeconds, and for a welcome also when this runtime session generation already had one.
+     */
+    public function claimTrigger(string $kind, int $cooldownSeconds, bool $oncePerLane): bool
+    {
+        return $this->locked(function ($connection, array $event, array $head) use ($kind, $cooldownSeconds, $oncePerLane): bool {
+            $last = $this->lockedOne($connection, 'SELECT session_id,generation,EXTRACT(EPOCH FROM (NOW()-fired_at)) AS age
+                FROM public.core_narrator_trigger WHERE playthrough_id=$1 AND kind=$2 FOR UPDATE', [$head['playthrough_id'], $kind]);
+            if ($last !== null && ((float) $last['age'] < $cooldownSeconds || ($oncePerLane
+                && $last['session_id'] === $event['session_id'] && intval($last['generation']) === $event['generation']))) return false;
+            $claimed = @pg_query_params($connection, 'INSERT INTO public.core_narrator_trigger(playthrough_id,kind,session_id,generation,fired_at)
+                VALUES($1,$2,$3,$4,NOW()) ON CONFLICT (playthrough_id,kind) DO UPDATE SET session_id=EXCLUDED.session_id,
+                generation=EXCLUDED.generation,fired_at=EXCLUDED.fired_at', [$head['playthrough_id'], $kind, $event['session_id'], $event['generation']]);
+            if (!$claimed) throw new \RuntimeException('Unable to claim private narrator trigger');
+            return true;
+        });
+    }
+
     // Cancel Reply: every unfinished reply of this lane, and its in-flight request, is retired. State is unchanged.
     public function cancelLane(): ?int
     {

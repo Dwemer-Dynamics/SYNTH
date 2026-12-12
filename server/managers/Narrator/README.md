@@ -8,6 +8,7 @@ Private narrator domain (`Synth\Managers\Narrator\*`).
 | `PrivateNarratorProtocol` | The capability gate, the trust-boundary shape of the three narrator events and the lane-state capture on a context claim. `lib/synth_private_narrator.php` keeps the legacy function names as thin hooks over it. |
 | `NarratorSettings` | The Narrator page's settings (scope `narrator` of `core_config_setting`): the classic page's defaults, ranges and checks, all checked before any write, with the narration switches mirrored into the general scope (`GET`/`PATCH /api/v1/narrator/settings`). |
 | `PrivateNarratorLibrary` | The Narrator page's private narrator library (R13c): list, save (a new immutable revision, or a new narrator up to 16) and retire, each retiring the replies still waiting on the older revision (`GET`/`POST /api/v1/narrator/private`, `POST .../{id}/retire`). |
+| `PrivateNarratorTriggers` | Automatic private narrator lines (`narrator.triggers.v1`): which kinds the Narration page switches on, the admission check (switch, chance, cooldown claimed in `core_narrator_trigger`) and the label, request and quoted facts of an admitted cue. |
 | `NarratorObjectIdentity` | Validates talking-object identities and the `narrator.object.v1` grant; see [docs/TALKING-OBJECTS.md](../../docs/TALKING-OBJECTS.md). |
 
 The contract (`NarratorOutput`, `NarratorRejected`) stays in `core/contracts/narrator.php`; contracts do not move into a

@@ -266,6 +266,8 @@ the mirrored protocol verifier only.
 - [ ] Reviewed installation upgrade and paired client negotiation (no deployment is part of this change).
 - [ ] Flat and VR game acceptance independently: saved revisions/selection/transcript, cancellation and next-NPC privacy.
 - [ ] Live configured model, speech recognition and voice-provider acceptance. Disposable tone fixtures prove no voice quality.
+- [ ] Automatic lines (`narrator.triggers.v1`) and roster retire (`narrator.roster.v1`) against a migrated database:
+  `core_narrator_trigger` cooldown rows, skipped cues record nothing, and the Narration page's Playthrough rosters.
 - [ ] Talking objects ([design](TALKING-OBJECTS.md)): terminal, radio and held-item binding, `0xFF` reference persistence, inventory-item identity probe and flat/VR targeting, after storage lands. Blocked on the schema redesign narrator step.
 
 ## Optional companion combat comments

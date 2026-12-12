@@ -377,7 +377,7 @@ repository's `docs/design/FEATURE-PARITY-MATRIX.md`.
 | Interact | — | missing | P19 |
 | NPC perception scan | `ContextManager/NpcPerception` and `<in_sight>` from the game's `actor.perception` read (flat); no view picture, object notes or noticed sightings | partial | P21 |
 | Vision looks and policy | Place and NPC looks in `core_vision_look`: a Describe capture keeps its place's look, Describe appearance keeps an NPC's, authored text and lock win; prompts show the place's and the speaker's look with the equipment seen. No background policy | partial | P26 |
-| Narrator triggers and pairing | Private narrator and talking objects | partial | P24 |
+| Narrator triggers and pairing | Private narrator: automatic welcome, random, bored, quest and note lines, per-save roster and retire; talking objects | partial (no web pairing) | P24 |
 | GameRpc, NpcRegistration, ReferenceResolver | Built; only tests call them | partial | P02, P04 |
 | Save timelines, playthrough copies, rollback prompt | Snapshot restore and delete paused | partial | P44, P50 |
 | Database backups, restore, reset | Automatic backup only | partial | P44 |

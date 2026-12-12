@@ -8,6 +8,7 @@ Open SYNTH chat and type `/narrator` for help:
 
 - `/narrator list` lists available definitions.
 - `/narrator select <number or name>` applies the library's current revision and selects it.
+- `/narrator retire <number or name>` removes a narrator from this save's roster.
 - `/narrator talk` directs typed chat and push-to-talk to the selected private narrator.
 - `/narrator npcs` returns to ordinary NPC input.
 - `/narrator scene` requests private commentary on the captured scene.
@@ -17,13 +18,35 @@ Open SYNTH chat and type `/narrator` for help:
 An acknowledged context checkpoint captures the applied revisions, selection and transcript branch. The next
 game save stores that existing checkpoint. A save made before the latest acknowledgment keeps its older state.
 Loading restores the saved state; newer library edits remain available to apply explicitly. A save without private
-narrator state starts empty. A save can apply up to 16 definitions; earlier applied revisions are never discarded.
+narrator state starts empty. A save can apply up to 16 definitions; only `/narrator retire` removes one.
 
 Player input is recorded before the model request. A narrator reply enters the transcript only after the client
 reports completed audio for the exact session, turn, definition revision and parent state. Cancellation, editing,
 selection changes and session replacement invalidate pending output. Text-only presentation is not proof of audio.
 Provider settings and profile contents are read live. Voice input uses the definition, private history and authored
 player background; typed turns may add copied scene facts. Private content stays outside NPC history and journals.
+
+## Automatic lines
+
+The selected private narrator can also speak on its own. The **When it speaks** card on the Narration page switches
+each kind on; all are off by default:
+
+| Kind | When the game offers it | Server check |
+| --- | --- | --- |
+| Welcome | The first quiet moment within two minutes of loading a save | Once per loaded game, welcome cooldown |
+| Quest | A quest journal change that no nearby NPC reacted to | Quest comment chance and cooldown; names come from the playthrough's quest memory |
+| Note | The first quiet moment within a minute of reading a note (flat) | Note comment cooldown; the note's text is quoted data |
+| Bored, random | A quiet spell of `bored_event_seconds` (60 s by default) with no speech, request or combat; the two alternate when both are on | Bored chance (60 s floor) or random chance and cooldown |
+
+A line goes only to the narrator the save selected, never while a narrator reply is playing or the player is talking
+to an object. A refused cue records nothing and shows nothing. An admitted cue records a short label such as
+"(The game was loaded.)" as the player's side of the transcript, like scene commentary.
+
+## Roster
+
+The narrators a save applied are its roster. `/narrator retire <number or name>` removes one from this save: the
+selection clears when it was the selected one, its transcript stays, and the library and older saves keep it. The
+next save stores the smaller roster.
 
 This capability is separate from the legacy **Narrator** chat mode. Older servers keep that mode and refuse the
 private controls. Flat gameplay, VR headset presentation and actual microphone/provider quality require separate

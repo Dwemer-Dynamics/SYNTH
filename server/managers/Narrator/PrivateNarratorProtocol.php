@@ -12,12 +12,29 @@ namespace Synth\Managers\Narrator;
 final class PrivateNarratorProtocol
 {
     public const CAPABILITY = 'narrator.private.v1';
+    // Automatic narrator lines (welcome, random, bored, quest, readable) and retiring a narrator from the save's roster.
+    public const TRIGGER_CAPABILITY = 'narrator.triggers.v1';
+    public const ROSTER_CAPABILITY = 'narrator.roster.v1';
+    public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable'];
 
     public static function supported(array $event): bool
     {
         return ($event['protocol_version'] ?? 1) === 2
             && count(array_diff([self::CAPABILITY, 'context.saved_anchor', 'dialogue.turn_ownership'],
                 $event['capabilities'] ?? [])) === 0;
+    }
+
+    // The extra grant a trigger turn or a roster retire needs; null when the event needs none or negotiated it.
+    public static function grantMissing(array $event): ?string
+    {
+        $type = $event['type'] ?? '';
+        $payload = is_array($event['payload'] ?? null) ? $event['payload'] : [];
+        $needed = match (true) {
+            $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger' => self::TRIGGER_CAPABILITY,
+            $type === 'narrator_command' && ($payload['action'] ?? null) === 'retire' => self::ROSTER_CAPABILITY,
+            default => null,
+        };
+        return $needed === null || in_array($needed, $event['capabilities'] ?? [], true) ? null : $needed;
     }
 
     public static function validDefinitionId($value): bool
@@ -36,19 +53,21 @@ final class PrivateNarratorProtocol
         $invalid = static fn(string $issue) => synth_protocol_fail('invalid_payload', 422, [['field' => 'payload', 'issue' => $issue]]);
         if ($type === 'narrator_command') {
             $action = $payload['action'] ?? null;
-            $needsDefinition = $action === 'select' || $action === 'bind_object';
+            $needsDefinition = $action === 'select' || $action === 'bind_object' || $action === 'retire';
             synth_protocol_expect_exact_keys($payload, $needsDefinition ? ['action', 'definition_id', ...($action === 'bind_object' ? ['object'] : [])] : ['action'],
                 $action === 'transcript' ? ['cursor', 'definition_id'] : [], 'payload');
-            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object'], true)
+            if (!in_array($action, ['state', 'select', 'cancel', 'transcript', 'bind_object', 'retire'], true)
                 || (($needsDefinition || array_key_exists('definition_id', $payload)) && !self::validDefinitionId($payload['definition_id']))) $invalid('narrator_command_invalid');
             if ($action === 'bind_object') $payload['object'] = NarratorObjectIdentity::validate($payload['object']);
             if (array_key_exists('cursor', $payload) && (!is_string($payload['cursor']) || preg_match('/^[0-9a-f]{64}$/D', $payload['cursor']) !== 1))
                 $invalid('narrator_cursor_invalid');
         } elseif ($type === 'narrator_turn') {
             $kind = $payload['kind'] ?? null;
-            $extra = ['typed' => ['text'], 'voice' => ['media'], 'scene' => []][$kind] ?? null;
+            $extra = ['typed' => ['text'], 'voice' => ['media'], 'scene' => [], 'trigger' => ['trigger']][$kind] ?? null;
             if ($extra === null) $invalid('narrator_turn_invalid');
-            synth_protocol_expect_exact_keys($payload, ['kind', 'definition_id', 'state_id', ...$extra], ['object', 'object_name'], 'payload');
+            synth_protocol_expect_exact_keys($payload, ['kind', 'definition_id', 'state_id', ...$extra],
+                $kind === 'trigger' ? [] : ['object', 'object_name'], 'payload');
+            if ($kind === 'trigger') $payload['trigger'] = self::validateTrigger($payload['trigger']);
             if (array_key_exists('object', $payload)) {
                 // Object turns are typed or push-to-talk only; scene commentary belongs to the selected narrator.
                 if ($kind === 'scene') $invalid('narrator_object_invalid');
@@ -74,6 +93,23 @@ final class PrivateNarratorProtocol
                 || !in_array($payload['outcome'], ['audio_completed', 'interrupted', 'failed'], true)) $invalid('narrator_receipt_invalid');
         }
         return $payload;
+    }
+
+    // One automatic cue: its kind, and for a readable the note's own title and text, kept as quoted data only.
+    private static function validateTrigger(mixed $trigger): array
+    {
+        $invalid = static fn() => synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.trigger', 'issue' => 'narrator_trigger_invalid']]);
+        if (!is_array($trigger) || array_is_list($trigger)) $invalid();
+        $readable = ($trigger['kind'] ?? null) === 'readable';
+        synth_protocol_expect_exact_keys($trigger, $readable ? ['kind', 'text'] : ['kind'], $readable ? ['title'] : [], 'payload.trigger');
+        if (!in_array($trigger['kind'], self::TRIGGER_KINDS, true)) $invalid();
+        foreach (['title' => 128, 'text' => 2000] as $field => $limit) {
+            if (!array_key_exists($field, $trigger)) continue;
+            $value = $trigger[$field];
+            if (!is_string($value) || trim($value) === '' || mb_strlen($value) > $limit || str_contains($value, "\0")
+                || preg_match('//u', $value) !== 1) $invalid();
+        }
+        return $trigger;
     }
 
     // An install whose migration has not run yet keeps publishing contexts and never grants the capability.
