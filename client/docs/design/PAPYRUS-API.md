@@ -2,7 +2,7 @@
 
 The separate flat-only persistent wait controller is documented in
 [WAIT-ALIAS-CHAT.md](WAIT-ALIAS-CHAT.md). It uses original executable `SYNTHWait.psc`/PEX,
-not additions to the six-function native-only dialogue bridge described here. Build it explicitly
+not additions to the seven-function native-only bridge described here. Build it explicitly
 with `plugin/build_wait_script.py` before flat packaging; game imports are never distributed.
 
 This is not yet script-runtime-ready. The DLL bindings and original
@@ -32,7 +32,7 @@ source/flags hashes and PEX hash, without machine-local paths.
 
 Two isolated compiles must produce identical canonical output. The inspector checks
 the entire native-only binary: Fallout 4 3.9/game ID 2, exact script/parent, Hidden
-flag, six matching Global Native signatures, one empty state, no properties,
+flag, seven matching Global Native signatures, one empty state, no properties,
 variables, structs, executable instructions or trailing bytes. Only compilation
 time, source path and compiler user/machine metadata are normalized; object data
 is not rewritten. Fatal compiler text or missing/malformed output fails even when
@@ -68,7 +68,8 @@ does not follow from that shared file format. No game or Creation Kit launch is 
 for these build/package/deploy steps.
 
 The bridge itself defines no ESP forms, quests, aliases, polling loops or file
-transport. It exposes six global functions through the existing native queue:
+transport. It exposes seven global functions. The first six use the existing native queue;
+`SendContextEvent` uses the mod event queue of [MOD-API.md](MOD-API.md):
 
 | Function | Arguments | Result |
 | --- | --- | --- |
@@ -78,6 +79,7 @@ transport. It exposes six global functions through the existing native queue:
 | `React` | Int actor FormID, String direction | Int admission status. |
 | `Ask` | Int actor FormID, String question | Int admission status. |
 | `OpenPrompt` | Int actor FormID | Int admission status; flat presenter only, VR execution rejected. |
+| `SendContextEvent` | String source, String name, String text | Int admission status: 0 queued, 1 invalid, 2 unavailable, 4 busy. Flat world events only. |
 
 Statuses match the native API: 0 queued, 1 invalid, 2 unavailable, 3 stale epoch,
 4 busy queue. Queued does not mean executed, heard or persisted. Do not retry an
@@ -101,7 +103,7 @@ epoch in Papyrus Int; an epoch transition during submission can still reject it.
 
 Native bindings register through each runtime's pinned F4SE Papyrus interface.
 Registration failure is optional and does not disable existing native dialogue.
-The callback logs whether all six methods bound; a DLL build does not prove that
+The callback logs whether all seven methods bound; a DLL build does not prove that
 this callback actually ran in Fallout.
 
 ## Completion gate

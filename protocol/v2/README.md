@@ -1,5 +1,24 @@
 # SYNTH protocol v2
 
+## In-game chat panel (2026-12-11)
+
+Three small HTTP routes beside the event stream, used by the flat client's chat panel (P48). Bodies are JSON objects named
+by `type`; `schemas/chat-panel.schema.json` covers requests and answers, and `fixtures/chat/` holds examples. Every route
+needs the active load of the named playthrough (`409 session_not_active` otherwise); `400 invalid_request` for a bad body.
+
+- `POST /api/v1/context/history`, `history.read` (`limit` 1 to 100): the lines the session's current target may read,
+  oldest first. Each line has `id` (its history event), `role`, `speaker` (display name or null), `text` (up to 500
+  characters) and `deletable`; the answer carries the target's latest `mood` in this load, or null.
+- `POST /api/v1/context/history-delete`, `history.delete` with 1 to 50 distinct `event_ids`: deletes the lines that the
+  target can see, that were recorded in the active load and that no other row references, with their event log rows, in
+  one transaction. The rest are `kept` with a reason (`not_visible`, `earlier_load`, `referenced`) or `absent`. History
+  of an earlier load belongs to that save and only `save_rollback` deletes it.
+- `POST /api/v1/dialogue/scene-note`, `scene.note.read`, `scene.note.save` (`text`, 1 to 500 characters) or
+  `scene.note.clear`: one player-written note that every NPC prompt shows in `<scene_notes>` for an hour or until cleared.
+  The answer is `{"type":"scene.note","text","expires_in"}`.
+
+Continue Speaking adds nothing to the wire: the client sends the existing `external_reaction` trigger to the addressed NPC.
+
 ## Readable paper notes (2026-12-10)
 
 `note.read.v1` and optional `note.share.v1` are flat-only. Both need
@@ -71,6 +90,10 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
 - `container_exchange`: `actor` (the partner), `given` and `taken` (0 to 8 stacks of a form plus `count`, at least one
   stack in all) and `truncated`.
 - `downed`: `actor`.
+- `mod_event` (2026-12-11): a line another mod reported through SYNTH's public mod API. `source` (the reporting mod) and
+  `name` (its event) are each a lowercase letter then up to 31 lowercase letters, digits or underscores; `text` is 1 to 400
+  characters without control characters and not only spaces. The prompt shows `text` as reported. Only these three
+  fields may carry it, and no other kind may carry them.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per
@@ -1069,3 +1092,23 @@ the instruction to the director only after a first `applied` / `command_run` rec
 contradicts `status` is ignored and the status decides. The server stores one receipt per action
 (`core_action_receipt`) and shows the actor's recent ones in its next prompt as `<action_outcomes>`. The client's
 `detail` text is never stored or shown.
+
+## Plugin actions (2026-12-11)
+
+Capability `action.plugin`, v2 on flat and VR. Other F4SE plugins register actions with the game client through its
+public mod API (`client/docs/design/MOD-API.md`). A client lists the capability only when at least one action was
+registered before its session started, and sends the declarations in its init as `payload.plugin_actions`
+(`plugin-actions.schema.json`): 1 to 16 of `{id, description, argument?}`. `id` is `<mod>.<action>` (a mod id of 1 to 24
+and an action of 1 to 32 characters, each a lowercase letter then lowercase letters, digits or underscores), unique in the
+list; `description` is 1 to 300 characters and `argument`, when present, 1 to 200 characters describing the action's one
+optional text argument. Neither may hold control characters or be only spaces. An init carrying `plugin_actions` without
+the capability is refused. Only an init status with `plugin_actions: true` grants it; an older server never sends the key.
+
+The server offers each declaration to the model as the function `<mod>__<action>`, beside the built-in actions and after
+every catalog filter, so no Action Editor row renames or widens it. The model's choice is one `action` line whose action is
+`plugin-action.schema.json`: name `plugin_action`, capability `action.plugin`, the speaking NPC as `actor`, no `target`,
+`arguments` exactly `plugin_action` (the declared id) and optional `argument` (1 to 255 characters, only when the action
+declares one), `deadline_ms` 30000. A rechat or narrator turn never sends one. The client refuses a plugin action whose id
+no loaded plugin registered, hands the rest to the registering plugin and reports its answer as an ordinary
+`synth.action.result.v1`; no answer before the deadline is `timed_out`. Plugin actions have no receipt, cooldown or
+catalog row.

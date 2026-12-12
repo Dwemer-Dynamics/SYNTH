@@ -351,6 +351,8 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                     $pronunciationScope['race']
                 );
                 $pendingNpcTtsMood = $mood;
+                // In-game chat panel (P48): the addressed NPC's mood display reads this.
+                \Synth\Managers\CharacterManager\NpcMood::record((string)\Synth\Bootstrap::config('SYNTH_NAME'), (string)$mood);
                 $ttsCacheText = $pendingNpcTtsText !== $responseForTTS ? $pendingNpcTtsText : $responseForSubtitles;
                 ensureNpcTtsVoiceResolvedForCurrentSpeaker();
                 require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_tts_plan.php';

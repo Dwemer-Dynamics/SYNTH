@@ -34,7 +34,8 @@
       "required": ["event_id", "kind", "age_ms"],
       "properties": {
         "event_id": {"type": "string", "pattern": "^world:[1-9][0-9]{0,15}$"},
-        "kind": {"enum": ["crime_witnessed", "fast_travel", "furniture_used", "item_picked_up", "container_exchange", "downed"]},
+        "kind": {"enum": ["crime_witnessed", "fast_travel", "furniture_used", "item_picked_up", "container_exchange", "downed",
+          "mod_event"]},
         "age_ms": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
         "actor": {"$ref": "#/$defs/named_form"},
         "object": {"$ref": "#/$defs/named_form"},
@@ -45,7 +46,10 @@
         "crime": {"enum": ["murder", "assault", "theft", "pickpocket"]},
         "witnesses": {"type": "array", "minItems": 1, "maxItems": 4, "items": {"$ref": "#/$defs/named_form"}},
         "game_hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 8760},
-        "destination": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001F\\u007F]+$"}
+        "destination": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[^\\u0000-\\u001F\\u007F]+$"},
+        "source": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
+        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
+        "text": {"type": "string", "minLength": 1, "maxLength": 400, "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\u0000-\\u001F\\u007F ][^\\u0000-\\u001F\\u007F]*$"}
       },
       "allOf": [
         {
@@ -97,6 +101,17 @@
             "required": ["actor"],
             "properties": {"object": false, "count": false, "given": false, "taken": false, "truncated": false, "crime": false,
               "witnesses": false, "game_hours": false, "destination": false}
+          }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "mod_event"}}},
+          "then": {
+            "required": ["source", "name", "text"],
+            "properties": {"actor": false, "object": false, "count": false, "given": false, "taken": false, "truncated": false,
+              "crime": false, "witnesses": false, "game_hours": false, "destination": false}
+          },
+          "else": {
+            "properties": {"source": false, "name": false, "text": false}
           }
         }
       ]

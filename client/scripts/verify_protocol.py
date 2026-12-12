@@ -172,7 +172,14 @@ def validate(value: Any, schema: dict[str, Any], schema_path: Path, at: str = "$
             raise ValidationError(f"{at}: above maximum")
 
 
+# The in-game chat panel's HTTP bodies (P48) name themselves by `type`, not by `schema`.
+CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
+                    "scene.note.clear", "scene.note"}
+
+
 def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
+        return PROTOCOL / "v2/schemas/chat-panel.schema.json"
     if value.get("schema") == "synth.notify.hint.v1":
         return PROTOCOL / "v2/schemas/notify-hint.schema.json"
     if value.get("schema") == "synth.rpc.v1":
@@ -207,6 +214,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.message.replay.v1":
         for message in value.get("messages", []):
             validate_payloads(message["payload"], path)
+        return
+    # The chat panel's bodies have no payload envelope: the schema alone covers them.
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
         return
     if value.get("schema") in {
         "synth.media.v1",
@@ -302,6 +312,17 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
         payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
                           "properties": {"action": {"$ref": "confirm-action.schema.json"}}}
+    # An action another mod registered (action.plugin) is checked whole against its own schema by response-line.schema.json.
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "action" \
+            and value.get("payload", {}).get("action", {}).get("name") == "plugin_action":
+        catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
+        payload_schema = {"type": "object", "additionalProperties": False, "required": ["action"],
+                          "properties": {"action": {"$ref": "plugin-action.schema.json"}}}
+    # A v2 init may declare the plugin actions other mods registered; the capability rule is checked below.
+    if value.get("schema") == "synth.event.v2" and payload_type == "init":
+        payload_schema = dict(payload_schema)
+        payload_schema["properties"] = dict(payload_schema["properties"])
+        payload_schema["properties"]["plugin_actions"] = {"$ref": "../../v2/schemas/plugin-actions.schema.json"}
     if value.get("schema") == "synth.response.line.v2" and payload_type == "social_task":
         catalog_path = PROTOCOL / "v2/schemas/response-line.schema.json"
         payload_schema = {"type": "object", "additionalProperties": False, "required": ["task"],
@@ -446,6 +467,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         ids = [event["event_id"] for event in payload["world_events"]]
         if len(set(ids)) != len(ids) or any(int(event_id[6:]) > 9007199254740991 for event_id in ids):
             raise ValidationError(f"{path}: world event IDs must be unique wire-safe integers")
+    if payload_type == "init" and "plugin_actions" in payload:
+        ids = [declaration["id"] for declaration in payload["plugin_actions"]]
+        if "action.plugin" not in value.get("capabilities", []) or len(set(ids)) != len(ids):
+            raise ValidationError(f"{path}: plugin actions require action.plugin and unique ids")
     if payload_type == "context" and "loaded_context" in payload:
         if "context.saved_anchor" not in value.get("capabilities", []) or payload["loaded_context"]["playthrough_id"] != payload["playthrough_id"]:
             raise ValidationError(f"{path}: unnegotiated or cross-playthrough loaded context")
@@ -453,11 +478,11 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
 
 def verify_fixtures(version: Path = V1) -> int:
     checked = 0
-    # fixtures/notify holds wake-up hint frames, which are not events and so stay out of the event fixture directories
-    # that the server's ingress tests replay.
-    extra = version / "fixtures/notify"
-    valid_dirs = [version / "fixtures/valid"] + ([extra / "valid"] if extra.is_dir() else [])
-    invalid_dirs = [version / "fixtures/invalid"] + ([extra / "invalid"] if extra.is_dir() else [])
+    # fixtures/notify holds wake-up hint frames and fixtures/chat the chat panel's HTTP bodies; neither is an event, so both
+    # stay out of the event fixture directories that the server's ingress tests replay.
+    extras = [version / "fixtures" / name for name in ("notify", "chat") if (version / "fixtures" / name).is_dir()]
+    valid_dirs = [version / "fixtures/valid"] + [extra / "valid" for extra in extras]
+    invalid_dirs = [version / "fixtures/invalid"] + [extra / "invalid" for extra in extras]
     for path in sorted(item for directory in valid_dirs for item in directory.iterdir()):
         lines = path.read_text(encoding="utf-8").splitlines() if path.suffix == ".ndjson" else [path.read_text(encoding="utf-8")]
         values = []

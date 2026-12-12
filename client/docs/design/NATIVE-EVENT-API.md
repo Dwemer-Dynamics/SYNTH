@@ -1,5 +1,8 @@
 # Native event API, version 1
 
+Version 2 of the same export adds mod context events and plugin actions; see [MOD-API.md](MOD-API.md).
+Everything below is the version 1 table, which `SYNTH_GetExternalAPI(1)` still returns unchanged.
+
 SYNTH.dll and SYNTHVR.dll export `SYNTH_GetExternalAPI`. Native x64 mods can use
 `src/integration/synth_external_api.h` without linking CommonLib or sharing game
 pointers. This is the native-plugin integration lane. Papyrus bindings and original
@@ -20,7 +23,8 @@ VR has no supported prompt presenter yet.
 ## Calling contract
 
 - Obtain the export from the already-loaded DLL using GetModuleHandle/GetProcAddress.
-  Do not load the game plugin yourself. Pass API version 1; other versions return null.
+  Do not load the game plugin yourself. Pass `SYNTH_EXTERNAL_API_VERSION_1` (1) for this table;
+  2 returns the version 2 table and other versions return null.
 - Initialize the complete request to zero, set `size=sizeof(SynthExternalRequestV1)`,
   select one allowed kind and supply the intended loaded actor's current full FormID.
   Player and zero IDs are rejected. `reserved` must remain zero.
@@ -93,7 +97,7 @@ bool RequestComment(uint32_t targetFormId) {
     if (!module) return false;
     auto getAPI = reinterpret_cast<SynthGetExternalAPIFn>(
         GetProcAddress(module, "SYNTH_GetExternalAPI"));
-    const auto* api = getAPI ? getAPI(SYNTH_EXTERNAL_API_VERSION) : nullptr;
+    const auto* api = getAPI ? getAPI(SYNTH_EXTERNAL_API_VERSION_1) : nullptr;
     if (!api || api->size != sizeof(SynthExternalAPIV1)) return false;
     SynthExternalRequestV1 request{};
     request.size = sizeof(request);

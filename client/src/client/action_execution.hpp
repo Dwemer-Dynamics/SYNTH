@@ -214,6 +214,38 @@ private:
 
     using RuntimeActionCompletion = runtime::ActionCompletion;
 
+    // Runs an action another plugin registered. Nothing runs unless this session negotiated action.plugin and a loaded
+    // plugin registered the id; the plugin's own answer, or the deadline, is the result. Empty when the turn was
+    // cancelled: nothing is sent then.
+    [[nodiscard]] std::optional<PluginActions::Result> run_plugin_action(const protocol_native::Action& action,
+        core::RuntimeGeneration generation, const core::CancellationToken& cancellation, tasks::TaskLanes::Deadline deadline) {
+        if (!client_.plugin_actions_ready())
+            return PluginActions::Result{"rejected", "server has not acknowledged plugin actions; no action was executed"};
+        std::uint32_t form_id{};
+        const auto& text = action.actor.form_id;
+        const auto parsed = text.size() == 10 && text.starts_with("0x")
+            ? std::from_chars(text.data() + 2, text.data() + text.size(), form_id, 16) : std::from_chars_result{nullptr, std::errc::invalid_argument};
+        if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || form_id == 0)
+            return PluginActions::Result{"rejected", "action actor has an invalid canonical form ID"};
+        const auto* argument = action.arguments.find("argument");
+        std::string refusal;
+        const auto request = PluginActions::get().open(action.arguments.find("plugin_action")->as_string(),
+            argument ? std::string_view{argument->as_string()} : std::string_view{}, form_id, refusal);
+        if (!request) return PluginActions::Result{"rejected", std::move(refusal)};
+        const auto dispatch = dispatcher_.try_enqueue(generation, [request = *request](runtime::IFalloutRuntime&) {
+            PluginActions::get().dispatch(request);
+        });
+        if (dispatch != runtime::DispatchResult::accepted) {
+            PluginActions::get().close(*request);
+            return dispatch == runtime::DispatchResult::saturated
+                ? PluginActions::Result{"failed", "game-thread action queue is full"}
+                : PluginActions::Result{"cancelled", "runtime generation changed or the dispatcher stopped before action dispatch"};
+        }
+        return PluginActions::get().wait(*request, deadline, [&] {
+            return cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire);
+        });
+    }
+
     void execute_action(PendingAction pending) {
         if (protocol_native::is_player_confirm_action(pending.action.name)) {
             execute_confirm(std::move(pending));
@@ -303,6 +335,12 @@ private:
                             detail = "SYNTH conversation ended and reactivation cooldown applied";
                         }
                     }
+                } else if (action.name == "plugin_action" && action.capability == "action.plugin") {
+                    // Another plugin's action: the registry hands it to that plugin on the game thread and waits for its answer.
+                    auto outcome = run_plugin_action(action, snapshot->generation(), cancellation, deadline);
+                    if (!outcome) return;
+                    status = std::move(outcome->status);
+                    detail = std::move(outcome->detail);
                 } else if ((action.name == "sheathe_weapon" || action.name == "equip_item" || action.name == "unequip_item" || action.name == "consume" || action.name == "give_item_to" || action.name == "give_caps_to" || action.name == "take_caps_from_player" || action.name == "take_item_from_player" || action.name == "open_inventory" || action.name == "wait_here" || action.name == "release_wait" || action.name == "attack" || is_order_action(action.name) || is_npc_action(action.name)) &&
                     action.capability == "action." + action.name) {
                     std::uint32_t form_id{};

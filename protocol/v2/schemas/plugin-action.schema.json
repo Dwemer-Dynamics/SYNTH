@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/plugin-action.schema.json",
+  "title": "SYNTH v2 plugin action: an NPC runs an action another mod registered (action.plugin)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "action_id", "idempotency_key", "name", "capability", "actor", "arguments", "deadline_ms"],
+  "properties": {
+    "schema": {"const": "synth.action.v1"},
+    "action_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "idempotency_key": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "name": {"const": "plugin_action"},
+    "capability": {"const": "action.plugin"},
+    "actor": {"$ref": "../../v1/schemas/identity.schema.json"},
+    "arguments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plugin_action"],
+      "properties": {
+        "plugin_action": {"$ref": "plugin-actions.schema.json#/$defs/id"},
+        "argument": {"allOf": [{"$ref": "plugin-actions.schema.json#/$defs/text"}, {"minLength": 1, "maxLength": 255}]}
+      }
+    },
+    "deadline_ms": {"const": 30000}
+  }
+}

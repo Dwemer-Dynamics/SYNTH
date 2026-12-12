@@ -106,6 +106,11 @@ struct WorldState {
     std::optional<core::LocationIdentity> location_ref;
     std::optional<core::LocationAncestry> location_ancestry;
 };
+// One action another plugin registered through the public mod API, as the init's plugin_actions lists it.
+struct PluginActionDeclaration {
+    std::string id, description;
+    std::optional<std::string> argument;
+};
 struct LoadedPlugin {
     std::string plugin_name, form_id_prefix;
     bool is_light{};
@@ -238,7 +243,7 @@ struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; };
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -687,7 +692,7 @@ inline Line decode_line(std::string_view wire) {
         const auto& arguments=required(a,"arguments");
         if (!arguments.is_object()) throw std::invalid_argument{"action arguments are not an object"};
         closed_object(arguments, {"target_name", "item", "amount", "location", "message", "instruction", "speed",
-                                  "item_form_id", "item_origin_plugin", "count", "price"});
+                                  "item_form_id", "item_origin_plugin", "count", "price", "plugin_action", "argument"});
         Action decoded{text(a,"action_id"),text(a,"idempotency_key"),text(a,"name"),
                        text(a,"capability"),identity(required(a,"actor")),std::move(target),
                        arguments,integer(a,"deadline_ms"),a.find("reply_line_id")?text(a,"reply_line_id"):std::string{}};
@@ -708,6 +713,17 @@ inline Line decode_line(std::string_view wire) {
             decoded.confirmation = std::move(box);
         } else if (confirmation) {
             throw std::invalid_argument{"confirmation on an action that is not player-confirmed"};
+        }
+        // A plugin action (action.plugin) names only the registered id and its one text argument; no other action may.
+        const bool plugin = decoded.name == "plugin_action";
+        if (plugin != (arguments.find("plugin_action") != nullptr) || (!plugin && arguments.find("argument")))
+            throw std::invalid_argument{"plugin action arguments on another action"};
+        if (plugin) {
+            closed_object(arguments, {"plugin_action", "argument"});
+            if (line.protocol_version != 2 || decoded.capability != "action.plugin" || decoded.target ||
+                decoded.deadline_ms != 30000 || !decoded.reply_line_id.empty() || !arguments.find("plugin_action")->is_string() ||
+                (arguments.find("argument") && !arguments.find("argument")->is_string()))
+                throw std::invalid_argument{"invalid plugin action"};
         }
         line.payload=std::move(decoded);
     }
@@ -730,7 +746,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "plugin_actions"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -777,6 +793,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
         if (payload.find("readable_notes"))
             std::get<Status>(line.payload).readable_notes = boolean(payload, "readable_notes");
+        if (payload.find("plugin_actions"))
+            std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");
         if (payload.find("message_outbox"))
             std::get<Status>(line.payload).message_outbox = boolean(payload, "message_outbox");
         if (const auto* sync = payload.find("location_sync")) {
@@ -1688,13 +1706,27 @@ inline std::string encode_note_share(const EventContext& context, std::string_vi
     return encode_event(context, "note_share", json::Value{object({{"mode", std::string{mode}}})});
 }
 inline std::string encode_init(const EventContext& context, std::string locale, bool hmd_pose_fresh=false,
-                               const std::vector<LoadedPlugin>& loaded_plugins = {}) {
+                               const std::vector<LoadedPlugin>& loaded_plugins = {},
+                               const std::vector<PluginActionDeclaration>& plugin_actions = {}) {
     auto payload=object({{"locale",std::move(locale)}});
     if(context.runtime_variant=="vr") payload.emplace_back("hmd_pose_fresh",hmd_pose_fresh);
     if(!loaded_plugins.empty()) {
         json::Value::Array plugins;
         for(const auto& plugin:loaded_plugins) plugins.emplace_back(loaded_plugin_value(plugin));
         payload.emplace_back("plugins",std::move(plugins));
+    }
+    // Registered plugin actions travel only on a v2 init that lists action.plugin; the registry checked their text.
+    if(!plugin_actions.empty()) {
+        if(context.protocol_version!=2 || plugin_actions.size()>16 ||
+           std::ranges::find(context.capabilities,"action.plugin")==context.capabilities.end())
+            throw std::invalid_argument{"invalid or unnegotiated plugin actions"};
+        json::Value::Array declarations;
+        for(const auto& declaration:plugin_actions) {
+            auto fields=object({{"id",declaration.id},{"description",declaration.description}});
+            if(declaration.argument) fields.emplace_back("argument",*declaration.argument);
+            declarations.emplace_back(json::Value{std::move(fields)});
+        }
+        payload.emplace_back("plugin_actions",std::move(declarations));
     }
     return encode_event(context,"init",json::Value{std::move(payload)});
 }
@@ -2054,6 +2086,12 @@ inline json::Value world_events_value(const std::vector<NativeWorldEvent>& value
         if (event.kind == core::WorldEventKind::fast_travel) {
             fields.emplace_back("game_hours", event.game_hours);
             if (!event.destination.empty()) fields.emplace_back("destination", event.destination);
+        }
+        if (event.kind == core::WorldEventKind::mod_event) {
+            if (!json::detail::valid_utf8(event.text)) throw std::invalid_argument{"invalid world event"};
+            fields.emplace_back("source", event.source);
+            fields.emplace_back("name", event.name);
+            fields.emplace_back("text", event.text);
         }
         fields.emplace_back("age_ms", value.age_ms);
         events.emplace_back(json::Value{std::move(fields)});

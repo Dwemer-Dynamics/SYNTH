@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/plugin-actions.schema.json",
+  "title": "SYNTH v2 init plugin_actions: actions other mods registered with the client through the public mod API",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 16,
+  "items": {"$ref": "#/$defs/declaration"},
+  "$defs": {
+    "id": {"type": "string", "maxLength": 57, "pattern": "^[a-z][a-z0-9_]{0,23}\\.[a-z][a-z0-9_]{0,31}$"},
+    "text": {"type": "string", "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\u0000-\\u001F\\u007F ][^\\u0000-\\u001F\\u007F]*$"},
+    "declaration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "description"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "description": {"allOf": [{"$ref": "#/$defs/text"}, {"minLength": 1, "maxLength": 300}]},
+        "argument": {"allOf": [{"$ref": "#/$defs/text"}, {"minLength": 1, "maxLength": 200}]}
+      }
+    }
+  }
+}

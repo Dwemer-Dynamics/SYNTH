@@ -661,7 +661,14 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
     }
 
     if ($type === 'init') {
-        synth_protocol_expect_exact_keys($payload, ['locale'], ['hmd_pose_fresh', 'plugins'], 'payload');
+        synth_protocol_expect_exact_keys($payload, ['locale'], ['hmd_pose_fresh', 'plugins', 'plugin_actions'], 'payload');
+        if (array_key_exists('plugin_actions', $payload)) {
+            try {
+                $payload['plugin_actions'] = \Synth\Managers\ActionsManager\PluginActions::validate($payload['plugin_actions']);
+            } catch (DomainException) {
+                synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.plugin_actions', 'issue' => 'invalid']]);
+            }
+        }
         $locale = $payload['locale'] ?? null;
         if (!is_string($locale) || strlen($locale) > 35
             || preg_match('/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/D', $locale) !== 1
@@ -1288,6 +1295,9 @@ function synth_protocol_validate_event(array $event): array
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('context.world_events',$event['capabilities'],true)))
         synth_protocol_fail('invalid_world_events',422,[['field'=>'capabilities','issue'=>'flat_world_events_required']]);
+    if ($event['type']==='init' && array_key_exists('plugin_actions',$event['payload'])
+        && !\Synth\Managers\ActionsManager\PluginActions::isAllowedOn($event))
+        synth_protocol_fail('invalid_plugin_actions',422,[['field'=>'capabilities','issue'=>'plugin_actions_capability_required']]);
     if ($event['type']==='context' && array_key_exists('player_event',$event['payload'])
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('context.player_events',$event['capabilities'],true)))

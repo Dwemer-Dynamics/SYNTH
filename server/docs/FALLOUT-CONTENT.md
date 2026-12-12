@@ -1,6 +1,6 @@
 # Fallout 4 character and object content
 
-The current catalog contains **204 templates**, 125 world articles and 83 object
+The current catalog contains **204 templates**, 318 world articles and 83 object
 descriptions. The listed character backlog has been researched and authored:
 19 base-game, 24 Far Harbor, 20 Nuka-World, and 13 Automatron/Vault 88 actor rows
 (the two unnamed candidates are separate actors). Shades, Turing, Ahab and Grun
@@ -90,7 +90,9 @@ the existing factory world catalog and records content version 20261008003 in on
 PostgreSQL transaction. A content or version-recording failure rolls back the whole
 CLI import. Standalone import helpers retain their own transaction by default;
 caller-owned mode requires an active transaction and never commits its owner.
-Take a verified backup before a live installation. Re-running is safe. Dashboard
+Take a verified backup before a live installation. Re-running is safe.
+A fresh database gets the same install (without `--fill-empty-profiles`) from
+`tools/bootstrap-database.php`, because the baseline's frozen seeds hold an older catalogue. Dashboard
 uploads write custom overrides and are distinct from the factory installer.
 The shipped lore CSV matches its header-based uploader. The named biography CSV,
 `data/fallout4_named_bios.csv`, matches the biography uploader's fifteen positional

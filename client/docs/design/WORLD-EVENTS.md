@@ -17,6 +17,7 @@ schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORL
 | `downed` | sent | exact bleedout slot (trigger only, below); the player or a teammate in bleedout or essential-down |
 | `crime_witnessed` | off by default (`[RpgEvents] CrimeEvents=false`) | exact crime misc-stat slots (trigger only, below) |
 | `fast_travel` | not sent | no verified source (below); the server already accepts and renders it |
+| `mod_event` | sent | another mod's context event through the public mod API ([MOD-API.md](MOD-API.md)); queued by `src/features/plugins/ModEvents`, added after the game's own events within the batch limit |
 
 `current_package.procedure` is not added: see "Package procedure" below.
 

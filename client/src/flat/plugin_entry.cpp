@@ -25,6 +25,7 @@
 #include "fallout/commonlib_capture.hpp"
 #include "fallout/commonlib_runtime_actors.hpp"
 #include "fallout/commonlib_external_requests.hpp"
+#include "features/plugins/ModEvents.h"
 #include "fallout/commonlib_papyrus_api.hpp"
 #include "fallout/commonlib_save_context.hpp"
 #include "fallout/commonlib_message_box.hpp"
@@ -443,6 +444,9 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatSocialVisit::retire();
     synth::ui::Chatbox::close();
     synth::ui::ControlMenu::invalidate();
+    // In-game chat panel (P48): nothing of the retired session stays on the panel or the status HUD.
+    synth::ChatPanel::get().bind(0);
+    synth::ChatPanel::get().publishStatus({});
     (void)synth::ui::Chatbox::take_voice_action();
     control_target.reset();
     deferred_control_action.reset();
@@ -802,6 +806,10 @@ void pump_runtime_impl() {
                     });
             }
         } catch (...) {}
+        // In-game chat panel (P48): the status HUD line, then the chatbox's History, Delete, scene note and Continue orders.
+        synth::ChatPanel::get().publishStatus(session->chat_status());
+        session->pump_chat_panel(synth::adapters::commonlib::playthrough_id(), runtime->generation().value(),
+                                 [&] { return runtime->capture_snapshot(now); });
         if (session->social_task_capture_due(now)) {
             const auto* owner=session.get();
             const auto generation=runtime->generation();
@@ -1041,11 +1049,18 @@ void pump_runtime_impl() {
         }
         if (!session->world_events_ready()) {
             synth::adapters::FlatWorldEvents::reset();
+            synth::ModEvents::get().open(0);
         } else {
             const bool crimes=session->configuration().behavior.crime_events;
             if (crimes) synth::adapters::FlatWorldEvents::install_crimes();
             // Observers only copy form IDs; names, teammates and witnesses are read here on the game thread.
             auto polled=synth::adapters::FlatWorldEvents::poll(now,crimes);
+            // Other mods' context events ride in the same batch, after the game's own, within the batch limit.
+            auto& mod_events=synth::ModEvents::get();
+            mod_events.open(runtime->generation().value());
+            if (session->world_event_capture_ready() && polled.events.size()<synth::core::world_event_capacity)
+                for (auto& event:mod_events.take(synth::core::world_event_capacity-polled.events.size(),now))
+                    polled.events.push_back(std::move(event));
             if (!polled.events.empty() && session->world_event_capture_ready()) {
                 const auto owner_session=session.get();const auto generation=runtime->generation();
                 auto scene=runtime->capture_snapshot(now,synth::runtime::RuntimeCapturePurpose::actor_events);
@@ -1403,6 +1418,15 @@ void pump_runtime_impl() {
         }
         // Explicit player cancel of the live conversation. Unlike Halt it leaves the session running.
         if (session && hotkey_pressed(hotkeys.cancel_conversation)) session->cancel_conversation();
+        // In-game chat panel (P48): ask the pointed NPC to keep talking; hide or show the status HUD.
+        if (session && hotkey_pressed(hotkeys.continue_speaking) && !menu_mode) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            auto snapshot = runtime->capture_snapshot(now);
+            if (session.get() != owner || runtime->generation() != generation) return;
+            if (const auto refusal = session->continue_speaking(std::move(snapshot)); !refusal.empty()) present_notification("SYNTH: " + refusal);
+        }
+        if (hotkey_pressed(hotkeys.chat_status)) synth::ui::MenuFramework::toggle_status_hud();
         if (session && hotkey_pressed(hotkeys.hard_halt)) {
             cancel_control_wait();
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();

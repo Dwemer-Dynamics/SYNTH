@@ -1,6 +1,7 @@
 # Fallout 4 World Knowledge Attribution
 
-The 125-topic catalog in `fallout_worldknowledge_parity_v1.csv` combines 15
+The catalog in `fallout_worldknowledge_parity_v1.csv` holds 125 topic articles and
+193 NPC person articles (see the last section). The 125 topic articles combine 15
 corrected starter summaries with 40 source-bound Commonwealth summaries and 50 additional public regional/occupation summaries.
 The everyday lore pass adds 20 sourced topics and revises the existing farming
 summary; the other 104 existing articles retain their authored text.
@@ -65,3 +66,16 @@ in source review notes and does not grant prewar access. Brand recognition does
 not manufacture inventory, and basic knowledge does not grant specialist facts.
 The source records retain uncertainty, attribution and null unverified revision
 IDs. No proprietary audio/assets or verbatim dialogue are distributed.
+
+## Named NPC person articles
+
+The 11 December 2026 pass adds 193 `person` articles for the named characters in
+`fallout4_named_bios.csv`. They adapt that character pack, which credits the Fallout
+Wiki contributors under CC BY-SA 3.0 (see `fallout4_content_attribution.md` and
+`fallout4_content_sources.json`), together with established base-game and DLC lore.
+These concise adaptations join the catalog under CC BY-SA 4.0. Each topic's source
+record names its character pack row and source page; no page was retrieved again, so
+`retrieved_at` and revision IDs are null. Hidden identities, quest twists and
+outcomes are omitted, and facts carried only by the character pack are listed as
+`uncertainties`. Deacon's disguise roles, two unnamed Vault 88 applicants and two
+feral ghouls have no article. No verbatim game dialogue or game assets are included.

@@ -13,7 +13,9 @@
 namespace synth::core {
 
 // One thing that happened around the player, from the closed context.world_events list. Copied scalars and names only.
-enum class WorldEventKind : std::uint8_t { crime_witnessed, fast_travel, furniture_used, item_picked_up, container_exchange, downed };
+enum class WorldEventKind : std::uint8_t {
+    crime_witnessed, fast_travel, furniture_used, item_picked_up, container_exchange, downed, mod_event
+};
 enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
 
 [[nodiscard]] constexpr std::string_view world_event_kind_name(WorldEventKind kind) noexcept {
@@ -24,6 +26,7 @@ enum class WorldCrimeKind : std::uint8_t { murder, assault, theft, pickpocket };
         case WorldEventKind::item_picked_up: return "item_picked_up";
         case WorldEventKind::container_exchange: return "container_exchange";
         case WorldEventKind::downed: return "downed";
+        case WorldEventKind::mod_event: return "mod_event";
     }
     return {};
 }
@@ -42,6 +45,29 @@ inline constexpr std::size_t world_event_capacity = 8;     // events per context
 inline constexpr std::size_t world_stack_capacity = 8;     // given or taken stacks per exchange
 inline constexpr std::size_t world_witness_capacity = 4;
 inline constexpr std::uint32_t world_count_limit = 65535;
+inline constexpr std::size_t mod_event_id_limit = 32;      // bytes of a mod_event source or name
+inline constexpr std::size_t mod_event_text_limit = 400;   // bytes of a mod_event text
+
+// A mod_event source or name: a lowercase ASCII letter, then lowercase letters, digits or underscores.
+[[nodiscard]] constexpr bool valid_mod_event_id(std::string_view id) noexcept {
+    if (id.empty() || id.size() > mod_event_id_limit || id.front() < 'a' || id.front() > 'z') return false;
+    for (const char c : id)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) return false;
+    return true;
+}
+
+// The prompt line another mod supplies: bounded UTF-8 with no control characters and not only spaces. The caller
+// checks UTF-8 validity; this checks the rest so core stays free of the JSON library.
+[[nodiscard]] constexpr bool valid_mod_event_text_bytes(std::string_view text) noexcept {
+    if (text.empty() || text.size() > mod_event_text_limit) return false;
+    bool visible = false;
+    for (const char c : text) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 0x20 || byte == 0x7F) return false;
+        if (byte != ' ') visible = true;
+    }
+    return visible;
+}
 
 // A named game form as the wire carries it: never 0 or 0xFFFFFFFF, a plain plugin file name, a bounded clean name.
 struct WorldForm final {
@@ -75,6 +101,7 @@ struct WorldEvent final {
     std::vector<WorldForm> witnesses;
     double game_hours{};              // fast_travel
     std::string destination;          // fast_travel, optional
+    std::string source, name, text;   // mod_event: the reporting mod, its event name and the prompt line
     SnapshotClock::time_point observed_at{};
 
     [[nodiscard]] bool valid() const {
@@ -90,6 +117,8 @@ struct WorldEvent final {
         for (const auto& witness : witnesses) if (!witness.valid()) return false;
         const bool no_items = given.empty() && taken.empty() && !truncated;
         const bool no_travel = game_hours == 0 && destination.empty();
+        const bool no_mod = source.empty() && name.empty() && text.empty();
+        if (kind != WorldEventKind::mod_event && !no_mod) return false;
         switch (kind) {
             case WorldEventKind::crime_witnessed:
                 return crime && !witnesses.empty() && !actor && !object && count == 0 && no_items && no_travel;
@@ -104,6 +133,9 @@ struct WorldEvent final {
                 return actor && !object && count == 0 && (!given.empty() || !taken.empty()) && !crime && witnesses.empty() && no_travel;
             case WorldEventKind::downed:
                 return actor && !object && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
+            case WorldEventKind::mod_event:
+                return valid_mod_event_id(source) && valid_mod_event_id(name) && valid_mod_event_text_bytes(text) && !actor &&
+                    !object && count == 0 && no_items && !crime && witnesses.empty() && no_travel;
         }
         return false;
     }

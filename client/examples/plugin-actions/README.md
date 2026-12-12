@@ -30,6 +30,9 @@ leaves, a menu opens, the save changes or another conversation owns the pipeline
 no completion callback. Do not retry an accepted request automatically, or the line may be
 spoken twice.
 
+Version 2 of the native table adds context events and plugin actions; see
+[docs/design/MOD-API.md](../../docs/design/MOD-API.md).
+
 The full calling contract, including the epoch rule, the 1000-byte text limit and the
 actor gates, is in [docs/design/NATIVE-EVENT-API.md](../../docs/design/NATIVE-EVENT-API.md) and
 [docs/design/PAPYRUS-API.md](../../docs/design/PAPYRUS-API.md).

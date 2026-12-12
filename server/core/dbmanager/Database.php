@@ -36,6 +36,7 @@ use Synth\Core\DbManager\Dao\ContextEventDao;
 use Synth\Core\DbManager\Dao\DialogueOriginPolicyDao;
 use Synth\Core\DbManager\Dao\DatabaseAdminDao;
 use Synth\Core\DbManager\Dao\HistoryRollbackDao;
+use Synth\Core\DbManager\Dao\ChatPanelDao;
 use Synth\Core\DbManager\Dao\DialogueRouteDao;
 use Synth\Core\DbManager\Dao\DialogueUtteranceDao;
 use Synth\Core\DbManager\Dao\DiaryControlRevisionDao;
@@ -209,6 +210,7 @@ final class Database
         VisionLookDao::class,
         DatabaseAdminDao::class,
         HistoryRollbackDao::class,
+        ChatPanelDao::class,
         MemorySummaryDao::class,
         MemorySummaryRevisionDao::class,
         MiddletermControlRevisionDao::class,
