@@ -123,3 +123,15 @@ with no model call when it applies. Moved unchanged from `main_synth_pipeline.ph
 - `TurnRpgCommentWindow::admit()`: an RPG or event comment outside its window ends the turn. One 60-second window per
   native save/player owner (30 seconds for a companion combat remark, global for legacy requests); a v2 reaction with
   offered speakers goes to `ContextManager\EventCommentSpeaker` instead. Formerly `Native/rpg_comment.php`.
+
+## Plugin actions
+
+`PluginActions` handles actions other Fallout 4 mods registered with the game client through its public mod API
+(capability `action.plugin`; contract in `protocol/v2/README.md`, "Plugin actions"). The client lists them in its init
+(`payload.plugin_actions`); `ListenerManager/Native/synth_ingress.php` checks that list with `validate()` and refuses it
+without the capability, and `MessageHandler/Native/response.php` grants `plugin_actions: true`. Each turn
+`Native/functions.php` reads the session's declarations from its current generation's init
+(`ProtocolEventDao::initPluginActions`) and appends one function `<mod>__<action>` per declaration after every built-in
+filter. `synth_protocol_plugin_action_from_legacy_line()` turns the model's choice into the `plugin_action` wire action
+(speaking NPC, declared id, optional argument from the legacy target slot) and records its intent like any action. The
+result is an ordinary `synth.action.result.v1`; plugin actions have no declaration, receipt, cooldown or catalog row.

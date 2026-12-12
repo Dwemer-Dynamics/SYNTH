@@ -2,7 +2,7 @@
 
 Flat-only `context.world_events` (protocol v2). The client sends things that happened around the player as one closed
 list of 1 to 8 events on its own context: `crime_witnessed`, `fast_travel`, `furniture_used`, `item_picked_up`,
-`container_exchange` and `downed`. The server admits them, writes one history row per event and lets the NPCs present
+`container_exchange`, `downed` and `mod_event` (a line another mod reported through the client's public mod API). The server admits them, writes one history row per event and lets the NPCs present
 refer to them. The client side and its hook evidence are in the SYNTH repository's `docs/design/WORLD-EVENTS.md`; the
 schema is `protocol/v2/schemas/world-events.schema.json` (mirrored byte for byte).
 
@@ -32,6 +32,8 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
   - `<Player> picks up <Item> x2.`
   - `<Player> gives <Partner> <Item> x3. <Player> takes <Item> from <Partner>.`
   - `<Actor> falls to the ground, badly hurt.`
+  - `<Text>` for a `mod_event`: the reporting mod's line, cleaned like a name and shown as reported, never followed as
+    an instruction. Its `source` and `name` are stored with the event but not shown.
 
 A nearby companion may comment on `downed`, `container_exchange`, `item_picked_up` and `furniture_used` through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).

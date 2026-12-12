@@ -1460,6 +1460,18 @@ foreach (\Synth\Bootstrap::config("FUNCTIONS") as $n => $v) {
 
 synthTraceFunctionsIncludePhase(__LINE__, 'enabled_function_filter_done', $startTime);
 
+// Actions other mods registered with the game client (ActionsManager\PluginActions) are offered after every built-in
+// filter, so no catalog row, Action Editor edit or canonical list can rename or widen them.
+foreach (\Synth\Managers\ActionsManager\PluginActions::forEvent(\Synth\Bootstrap::db() ?? null,
+    \Synth\Bootstrap::requestEvent()['json'] ?? []) as $synthPluginAction) {
+    $synthPluginEntry = \Synth\Managers\ActionsManager\PluginActions::functionEntry($synthPluginAction);
+    \Synth\Bootstrap::append('FUNCTIONS', $synthPluginEntry);
+    \Synth\Bootstrap::append('ENABLED_FUNCTIONS', $synthPluginEntry['name']);
+    \Synth\Bootstrap::setAt('F_NAMES', $synthPluginEntry['name'], $synthPluginEntry['name']);
+    \Synth\Bootstrap::setAt('F_DESCRIPTIONS', $synthPluginEntry['name'], $synthPluginEntry['description']);
+}
+unset($synthPluginAction, $synthPluginEntry);
+
 synthTraceFunctionsIncludePhase(__LINE__, 'bug_func_write_start', $startTime);
 Logger::debug(json_encode([
     "function_count" => count(\Synth\Bootstrap::config("FUNCTIONS")),

@@ -3,8 +3,13 @@
 #include <stdint.h>
 
 /* Native x64 ABI. Obtain SYNTH_GetExternalAPI from the already-loaded SYNTH.dll
- * or SYNTHVR.dll. No game pointers, callbacks, URLs or arbitrary actions cross it. */
-#define SYNTH_EXTERNAL_API_VERSION 1u
+ * or SYNTHVR.dll. No game pointers, URLs or engine commands cross it.
+ * Version 1 returns SynthExternalAPIV1. Version 2 returns SynthExternalAPIV2, whose
+ * first fields are the version 1 table; it adds mod context events and plugin actions.
+ * Spec: docs/design/NATIVE-EVENT-API.md. */
+#define SYNTH_EXTERNAL_API_VERSION_1 1u
+#define SYNTH_EXTERNAL_API_VERSION_2 2u
+#define SYNTH_EXTERNAL_API_VERSION SYNTH_EXTERNAL_API_VERSION_2
 #define SYNTH_EXTERNAL_SPEAK_EXACT 1u
 #define SYNTH_EXTERNAL_COMMENT 2u
 #define SYNTH_EXTERNAL_REACT 3u
@@ -15,6 +20,10 @@
 #define SYNTH_EXTERNAL_UNAVAILABLE 2u
 #define SYNTH_EXTERNAL_STALE 3u
 #define SYNTH_EXTERNAL_BUSY 4u
+/* complete_action outcomes. */
+#define SYNTH_PLUGIN_ACTION_SUCCEEDED 0u
+#define SYNTH_PLUGIN_ACTION_FAILED 1u
+#define SYNTH_PLUGIN_ACTION_REJECTED 2u
 
 typedef struct SynthExternalRequestV1 {
     uint32_t size;
@@ -32,5 +41,58 @@ typedef struct SynthExternalAPIV1 {
     uint32_t (*submit)(const SynthExternalRequestV1* request);
 } SynthExternalAPIV1;
 
+/* One line NPCs may see in their prompts. source is your mod id and name your event: each a
+ * lowercase ASCII letter, then at most 31 lowercase letters, digits or underscores. text is
+ * 1 to 400 bytes of UTF-8 without control characters. SYNTH copies all three before returning. */
+typedef struct SynthContextEventV2 {
+    uint32_t size; /* sizeof(SynthContextEventV2) */
+    uint32_t reserved; /* zero */
+    const char* source;
+    const char* name;
+    const char* text;
+} SynthContextEventV2;
+
+/* One call of a registered action, on the game thread. Every pointer is valid only during the call. */
+typedef struct SynthPluginActionCallV2 {
+    uint32_t size; /* sizeof(SynthPluginActionCallV2) */
+    uint32_t actor_form_id; /* the NPC the model chose; never the player */
+    const char* request_id; /* pass to complete_action, once */
+    const char* action_id; /* the id you registered */
+    const char* argument; /* "" when the action declares none or the model left it empty */
+} SynthPluginActionCallV2;
+
+typedef void (*SynthPluginActionCallbackV2)(const SynthPluginActionCallV2* call, void* context);
+
+/* An action the model may choose for an NPC. id is "<mod>.<action>": a mod id of 1 to 24 and an
+ * action of 1 to 32 characters, each a lowercase ASCII letter then lowercase letters, digits or
+ * underscores. description (1 to 300 bytes) tells the model when to choose it. argument is NULL
+ * for no argument, or 1 to 200 bytes describing the one optional text argument. SYNTH copies the
+ * text; callback and context must stay valid while the game runs. */
+typedef struct SynthPluginActionV2 {
+    uint32_t size; /* sizeof(SynthPluginActionV2) */
+    uint32_t reserved; /* zero */
+    const char* id;
+    const char* description;
+    const char* argument;
+    SynthPluginActionCallbackV2 callback;
+    void* context;
+} SynthPluginActionV2;
+
+typedef struct SynthExternalAPIV2 {
+    uint32_t size;
+    uint32_t version;
+    uint64_t (*get_epoch)(void);
+    uint32_t (*submit)(const SynthExternalRequestV1* request);
+    /* Any thread. Accepted means queued for the next world event batch, not delivered. */
+    uint32_t (*send_context_event)(const SynthContextEventV2* event);
+    /* Any thread, before a save loads: a session offers the actions registered when it starts.
+     * At most 16 actions, each id once. Invalid for a bad or repeated id, busy when full. */
+    uint32_t (*register_action)(const SynthPluginActionV2* action);
+    /* Any thread, once per call: outcome is a SYNTH_PLUGIN_ACTION_* value and detail NULL or at
+     * most 200 bytes of UTF-8 the NPC is told. Invalid for an unknown, finished or expired request. */
+    uint32_t (*complete_action)(const char* request_id, uint32_t outcome, const char* detail);
+} SynthExternalAPIV2;
+
+/* For version 2, cast the result to const SynthExternalAPIV2* after checking size. */
 typedef const SynthExternalAPIV1* (*SynthGetExternalAPIFn)(uint32_t version);
 #endif

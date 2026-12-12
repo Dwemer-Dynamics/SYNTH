@@ -136,7 +136,8 @@ public:
                                                              bool runtime_actors = false,
                                                              bool player_confirm_available = false,
                                                              bool world_events_available = false,
-                                                             bool readable_notes = false) {
+                                                             bool readable_notes = false,
+                                                             bool plugin_actions = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -224,6 +225,8 @@ public:
         if (message_queue) result.push_back("message.outbox");
         // 0xFF actors named by a co-saved SYNTH id (flat and VR); granted only together with dialogue.turn_ownership.
         if (runtime_actors) result.push_back("identity.runtime_actors");
+        // Actions other plugins registered through the public mod API (flat and VR); their declarations ride in the init.
+        if (plugin_actions) result.push_back("action.plugin");
         if (variant == core::RuntimeVariant::vr) {
             result.push_back("runtime.hmd_pose");
             result.push_back("runtime.controller_pose");

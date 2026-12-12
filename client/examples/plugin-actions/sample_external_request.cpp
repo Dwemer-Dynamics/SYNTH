@@ -22,7 +22,7 @@ const SynthExternalAPIV1* FindSynth() {
     if (!getApi) {
         return nullptr;
     }
-    const auto* api = getApi(SYNTH_EXTERNAL_API_VERSION);
+    const auto* api = getApi(SYNTH_EXTERNAL_API_VERSION_1);
     if (!api || api->size != sizeof(SynthExternalAPIV1)) {
         return nullptr;
     }

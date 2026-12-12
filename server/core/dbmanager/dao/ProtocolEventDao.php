@@ -191,6 +191,18 @@ class ProtocolEventDao
         }
     }
 
+    /** The plugin_actions list (JSON text) of this generation's init, or null when it listed none (PluginActions). */
+    public function initPluginActions(string $sessionId, int $generation): ?string
+    {
+        $value = $this->connection()->fetchOne(
+            "SELECT canonical_event->'payload'->'plugin_actions' FROM public.core_protocol_event
+             WHERE session_id = ? AND generation = ? AND event_type = 'init' ORDER BY id LIMIT 1",
+            [$sessionId, $generation]
+        );
+
+        return is_string($value) ? $value : null;
+    }
+
     /** The request id of the first quest_updated trigger recorded for this context sequence, or null. */
     public function firstQuestUpdateRequestId(string $sessionId, int $generation, string $contextSequence): ?string
     {

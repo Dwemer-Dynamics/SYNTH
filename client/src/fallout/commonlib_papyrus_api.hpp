@@ -1,6 +1,8 @@
 #pragma once
 #include "integration/native_api.hpp"
 #include "integration/papyrus_requests.hpp"
+#include "features/plugins/ModEvents.h"
+#include <string>
 #if !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
@@ -32,6 +34,15 @@ inline std::int32_t papyrus_ask(std::monostate, std::int32_t actor, std::string_
 inline std::int32_t papyrus_open_prompt(std::monostate, std::int32_t actor) {
     return integration::submit_papyrus_request(integration::external_requests, SYNTH_EXTERNAL_OPEN_PROMPT, actor, {});
 }
+// Papyrus can hand back an interned string in another case, so mod and event ids are lowercased before the check.
+inline std::int32_t papyrus_send_context_event(std::monostate, std::string_view source, std::string_view name, std::string_view text) {
+    const auto lower = [](std::string_view value) {
+        std::string result{value};
+        for (auto& c : result) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        return result;
+    };
+    return static_cast<std::int32_t>(ModEvents::get().submit(lower(source), lower(name), text));
+}
 
 // F4SE owns VM registration; subsequent callbacks only enqueue copied requests for the ordinary safe pump.
 inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
@@ -47,6 +58,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= bind("React", papyrus_react);
     bound &= bind("Ask", papyrus_ask);
     bound &= bind("OpenPrompt", papyrus_open_prompt);
+    bound &= bind("SendContextEvent", papyrus_send_context_event);
 #if !defined(SYNTH_WITH_F4SEVR)
     bound &= FlatWaitPackage::bind(*vm);
     bound &= FlatAttackAction::bind(*vm);

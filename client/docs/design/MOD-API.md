@@ -1,0 +1,119 @@
+# Mod API, version 2
+
+Other Fallout 4 mods can feed SYNTH and extend it, the way CHIM 4's `CHIM_API` lets Skyrim plugins
+do. Version 2 adds two things to the [native event API](NATIVE-EVENT-API.md) (version 1, unchanged):
+
+- **Context events.** A mod reports a line NPCs may see in their prompts ("Raiders are attacking
+  Sanctuary Hills."). Native plugins and Papyrus scripts can both send one.
+- **Plugin actions.** A native F4SE plugin registers an action. SYNTH offers it to the model beside
+  the built-in actions, and when an NPC chooses it, SYNTH calls the plugin back. Papyrus cannot
+  register actions yet.
+
+| Surface | Where |
+| --- | --- |
+| C/C++ header | [src/integration/synth_external_api.h](../../src/integration/synth_external_api.h): copy it into your plugin |
+| Export | `SYNTH_GetExternalAPI(2)` on the loaded `SYNTH.dll` or `SYNTHVR.dll`, cast to `const SynthExternalAPIV2*` |
+| Papyrus | `SYNTHNative.SendContextEvent` in [papyrus/Source/SYNTHNative.psc](../../papyrus/Source/SYNTHNative.psc) (flat package) |
+| Wire | `mod_event` world event and `action.plugin` ([protocol/v2/README.md](../../../protocol/v2/README.md)) |
+
+## Versions
+
+`SYNTH_EXTERNAL_API_VERSION` is now 2. Ask for the table you were built against:
+
+- `SYNTH_GetExternalAPI(1)` returns the version 1 table, byte for byte as before. Plugins built for
+  version 1 keep working without a rebuild.
+- `SYNTH_GetExternalAPI(2)` returns `SynthExternalAPIV2`. Its first four fields are the version 1
+  table. Check `size == sizeof(SynthExternalAPIV2)` (48 bytes on x64) and `version == 2`.
+- Any other version returns null. Fields are only ever appended.
+
+Status codes are the version 1 codes: 0 accepted, 1 invalid, 2 unavailable, 4 busy (3, stale, is
+only for version 1 requests).
+
+## Context events
+
+```c
+SynthContextEventV2 event = {sizeof(event), 0, "settlement_raids", "raid_started",
+                             "Raiders are attacking Sanctuary Hills."};
+uint32_t status = api->send_context_event(&event);
+```
+
+```papyrus
+Int status = SYNTHNative.SendContextEvent("settlement_raids", "raid_started", "Raiders are attacking Sanctuary Hills.")
+```
+
+- `source` is your mod id and `name` your event. Each is a lowercase ASCII letter, then at most 31
+  lowercase letters, digits or underscores. Papyrus may change the case of a string, so SYNTH
+  lowercases both before checking them.
+- `text` is the line the prompt shows: 1 to 400 bytes of UTF-8, no control characters, not only
+  spaces. Write it as a plain statement of what happened. The server shows it quoted as reported
+  and never follows it as an instruction.
+- Any thread. SYNTH copies the three strings before returning. A held queue answers busy; it never
+  waits.
+- Accepted means queued, not delivered. The queue holds 16 events for at most 30 seconds. The next
+  game pump adds them to the world event batch, after the game's own events and within its limit
+  of 8 per batch. They then share the world events' retry, storage and prompt path
+  ([WORLD-EVENTS.md](WORLD-EVENTS.md)): one history row per event, seen by the player, the audience
+  and everyone nearby.
+- Unavailable: no game loaded, the server did not grant `context.world_events`, or VR. World events
+  are flat only, so the VR lane answers unavailable. A load, a new game or the main menu empties the
+  queue.
+- No completion callback. Do not resend an accepted event, or NPCs see it twice.
+
+## Plugin actions
+
+```c
+static void OnPostGuard(const SynthPluginActionCallV2* call, void* context) {
+    // Game thread. call->actor_form_id is the NPC; call->argument is "" or the model's text.
+    bool posted = PostGuard(call->actor_form_id, call->argument);
+    api->complete_action(call->request_id, posted ? SYNTH_PLUGIN_ACTION_SUCCEEDED : SYNTH_PLUGIN_ACTION_FAILED,
+                         posted ? "Took up a guard post." : "No gate by that name.");
+}
+
+SynthPluginActionV2 action = {sizeof(action), 0, "settlement_raids.post_guard",
+    "Post yourself as a guard at one of the settlement gates when the player asks you to.",
+    "The gate to guard: north or south.", OnPostGuard, NULL};
+uint32_t status = api->register_action(&action);
+```
+
+### Registering
+
+- Register during F4SE load (`kPostLoad`, `kPostPostLoad` or `kGameDataReady`), before a save
+  loads. A session lists the actions registered when it starts; one registered later is offered
+  from the next load on. Registrations last for the whole process and cannot be removed.
+- `id` is `<mod>.<action>`: a mod id of 1 to 24 and an action of 1 to 32 characters, each a
+  lowercase ASCII letter, then lowercase letters, digits or underscores. Each id registers once.
+- `description` (1 to 300 bytes) tells the model when to choose the action. `argument` is null for
+  an action without input, or 1 to 200 bytes describing its one optional text argument.
+- At most 16 actions in all. Register answers invalid for a bad or repeated id and busy when full.
+  SYNTH copies the text; `callback` and `context` must stay valid while the game runs.
+
+### What the model sees
+
+The session lists `action.plugin` and sends the declarations in its init. A server that grants it
+(`plugin_actions: true`) offers each one in dialogue turns as the function `<mod>__<action>` with
+your description, and the argument as an optional string parameter. Rechat and narrator turns never
+send one. The
+model's choice becomes one `plugin_action` wire action: the speaking NPC, your id and the trimmed
+argument (at most 255 characters). Nothing else crosses the wire.
+
+### Being called
+
+- The callback runs on the game thread, once per chosen action, when SYNTH's action queue reaches
+  it. The call's pointers are valid only during the call.
+- SYNTH does not check the actor further. Look the form up yourself and refuse what your action
+  cannot do.
+- Answer once with `complete_action(request_id, outcome, detail)`, from any thread, inside the
+  callback or later. Outcomes: `SYNTH_PLUGIN_ACTION_SUCCEEDED`, `_FAILED` or `_REJECTED`. `detail`
+  is null or at most 200 bytes of UTF-8 without control characters; the NPC is told it as the
+  action's result. A second answer, an unknown request or an expired one is invalid.
+- No answer before the action's deadline (at most 30 seconds) becomes `timed_out`. A load, halt or cancelled turn
+  drops the request with no result. At most 16 requests wait at once.
+- The result reaches the server as an ordinary `synth.action.result.v1` and the follow-up turn.
+  Plugin actions get no Action Catalog row, Action Editor edit or cooldown.
+
+## Not yet
+
+- Papyrus action registration (it would need a script event and an owning form).
+- Actors or roles on a context event. Name them in `text`.
+- In-game evidence. The DLL builds, the protocol fixtures and the server code are checked off
+  game; neither path has run in Fallout 4 or Fallout 4 VR.

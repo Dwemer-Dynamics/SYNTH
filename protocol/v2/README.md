@@ -71,6 +71,10 @@ or `0xFFFFFFFF`, a plain plugin file name, a name of 1 to 128 characters without
 - `container_exchange`: `actor` (the partner), `given` and `taken` (0 to 8 stacks of a form plus `count`, at least one
   stack in all) and `truncated`.
 - `downed`: `actor`.
+- `mod_event` (2026-12-11): a line another mod reported through SYNTH's public mod API. `source` (the reporting mod) and
+  `name` (its event) are each a lowercase letter then up to 31 lowercase letters, digits or underscores; `text` is 1 to 400
+  characters without control characters and not only spaces. The prompt shows `text` as reported. Only these three
+  fields may carry it, and no other kind may carry them.
 
 Any other field on a kind is refused. The server stores each event once in the observation timeline (a retry of the same
 `event_id` with the same content is a no-op; different content conflicts) and the prompt history shows one sentence per
@@ -1040,3 +1044,23 @@ the instruction to the director only after a first `applied` / `command_run` rec
 contradicts `status` is ignored and the status decides. The server stores one receipt per action
 (`core_action_receipt`) and shows the actor's recent ones in its next prompt as `<action_outcomes>`. The client's
 `detail` text is never stored or shown.
+
+## Plugin actions (2026-12-11)
+
+Capability `action.plugin`, v2 on flat and VR. Other F4SE plugins register actions with the game client through its
+public mod API (`client/docs/design/MOD-API.md`). A client lists the capability only when at least one action was
+registered before its session started, and sends the declarations in its init as `payload.plugin_actions`
+(`plugin-actions.schema.json`): 1 to 16 of `{id, description, argument?}`. `id` is `<mod>.<action>` (a mod id of 1 to 24
+and an action of 1 to 32 characters, each a lowercase letter then lowercase letters, digits or underscores), unique in the
+list; `description` is 1 to 300 characters and `argument`, when present, 1 to 200 characters describing the action's one
+optional text argument. Neither may hold control characters or be only spaces. An init carrying `plugin_actions` without
+the capability is refused. Only an init status with `plugin_actions: true` grants it; an older server never sends the key.
+
+The server offers each declaration to the model as the function `<mod>__<action>`, beside the built-in actions and after
+every catalog filter, so no Action Editor row renames or widens it. The model's choice is one `action` line whose action is
+`plugin-action.schema.json`: name `plugin_action`, capability `action.plugin`, the speaking NPC as `actor`, no `target`,
+`arguments` exactly `plugin_action` (the declared id) and optional `argument` (1 to 255 characters, only when the action
+declares one), `deadline_ms` 30000. A rechat or narrator turn never sends one. The client refuses a plugin action whose id
+no loaded plugin registered, hands the rest to the registering plugin and reports its answer as an ordinary
+`synth.action.result.v1`; no answer before the deadline is `timed_out`. Plugin actions have no receipt, cooldown or
+catalog row.

@@ -184,6 +184,9 @@
     },
     "readable_notes": {
       "type": "boolean"
+    },
+    "plugin_actions": {
+      "type": "boolean"
     }
   }
 }

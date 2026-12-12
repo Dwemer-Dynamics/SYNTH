@@ -155,7 +155,7 @@ def main() -> None:
             raise ValueError('normalization must not replace the compiler output')
         args.normalize_output.parent.mkdir(parents=True, exist_ok=True)
         args.normalize_output.write_bytes(canonical)
-    print('Native PEX contract passed: Fallout 4 3.9; six global natives; no executable instructions. Gameplay unverified.')
+    print('Native PEX contract passed: Fallout 4 3.9; seven global natives; no executable instructions. Gameplay unverified.')
 
 
 if __name__ == '__main__':
