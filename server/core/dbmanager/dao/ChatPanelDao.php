@@ -79,8 +79,7 @@ final class ChatPanelDao
     public function deleteEvents(string $sessionId, int $generation, string $playthroughId, array $ids): array
     {
         $connection = $this->connection();
-        $connection->beginTransaction();
-        try {
+        $sorted = $this->inTransaction(function () use ($connection, $sessionId, $generation, $playthroughId, $ids): array {
             $connection->executeStatement("SET LOCAL lock_timeout = '5s'");
             $sorted = $this->classify($sessionId, $generation, $playthroughId, $ids, true);
             if ($sorted['deletable'] !== []) {
@@ -97,11 +96,9 @@ final class ChatPanelDao
                     );
                 }
             }
-            $connection->commit();
-        } catch (\Throwable $error) {
-            if ($connection->isTransactionActive()) $connection->rollBack();
-            throw $error;
-        }
+
+            return $sorted;
+        });
 
         return ['deleted' => $sorted['deletable'], 'kept' => $sorted['kept'], 'absent' => $sorted['absent']];
     }
@@ -146,8 +143,7 @@ final class ChatPanelDao
     public function replacePlayerNote(?string $text, int $now, int $ttl): void
     {
         $connection = $this->connection();
-        $connection->beginTransaction();
-        try {
+        $this->inTransaction(static function () use ($connection, $text, $now, $ttl): void {
             $connection->executeStatement('DELETE FROM public.core_director_note WHERE type = ?', [self::PLAYER_NOTE_TYPE]);
             if ($text !== null) {
                 $connection->executeStatement(
@@ -155,11 +151,7 @@ final class ChatPanelDao
                     [$now, $ttl, self::PLAYER_NOTE_TYPE, $text]
                 );
             }
-            $connection->commit();
-        } catch (\Throwable $error) {
-            if ($connection->isTransactionActive()) $connection->rollBack();
-            throw $error;
-        }
+        });
     }
 
     // True when another row references h (or the event log row only h points at), so deleting h would break that row.

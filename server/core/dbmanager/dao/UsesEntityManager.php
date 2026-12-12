@@ -97,6 +97,20 @@ trait UsesEntityManager
         return true;
     }
 
+    /**
+     * Runs $work in one transaction. On the shared session (whose driver refuses BEGIN) that is the legacy owner's
+     * withManagementTransaction(), which needs an idle session and commits unless $work throws; another connection, such as a
+     * test's, uses its own transactional().
+     */
+    private function inTransaction(\Closure $work): mixed
+    {
+        $driver = $this->connection()->getDriver();
+
+        return $driver instanceof \Synth\Core\Doctrine\SharedSessionDriver
+            ? $driver->session()->withManagementTransaction(static fn (): mixed => $work())
+            : $this->connection()->transactional(static fn (): mixed => $work());
+    }
+
     /** The connection every statement of this DAO runs on (the legacy session: transactions belong to its owner). */
     private function connection(): Connection
     {

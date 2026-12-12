@@ -30,7 +30,7 @@ final class BglPositionDao
             }
         }
         $connection = $this->connection();
-        $connection->transactional(static function () use ($connection, $columns, $values, $playthroughId, $npcFormId, $keep): void {
+        $this->inTransaction(static function () use ($connection, $columns, $values, $playthroughId, $npcFormId, $keep): void {
             $connection->executeStatement(
                 'INSERT INTO public.core_bgl_position (' . implode(', ', $columns) . ') VALUES ('
                     . implode(', ', array_fill(0, count($columns), '?')) . ')',

@@ -59,7 +59,7 @@ final class AiQuestDao
     {
         $connection = $this->connection();
 
-        return $connection->transactional(function () use ($connection, $playthroughId, $questId, $expectedRevision, $definition, $characterIds): array {
+        return $this->inTransaction(function () use ($connection, $playthroughId, $questId, $expectedRevision, $definition, $characterIds): array {
             $this->lockPlaythrough($playthroughId);
             if ($questId === null) {
                 $count = (int) $connection->fetchOne('SELECT count(*) FROM public.core_ai_quest WHERE playthrough_id = ?', [$playthroughId]);
@@ -113,7 +113,7 @@ final class AiQuestDao
     {
         $connection = $this->connection();
 
-        return $connection->transactional(function () use ($connection, $playthroughId, $questId, $revision): array {
+        return $this->inTransaction(function () use ($connection, $playthroughId, $questId, $revision): array {
             $this->lockPlaythrough($playthroughId);
             $exists = $connection->fetchOne(
                 'SELECT 1 FROM public.core_ai_quest q JOIN public.core_ai_quest_definition d ON d.quest_id = q.quest_id
