@@ -2368,15 +2368,17 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
     return encode_event(context,"trigger",json::Value{std::move(payload)});
 }
 
+// `requested` (v2 only) answers the NPC editor's "Update now"; the server keeps just the actors it asked for.
 inline std::string encode_profile_refresh(const EventContext& context,
                                           const std::vector<Identity>& actors,
-                                          bool include_narrator) {
+                                          bool include_narrator, bool requested = false) {
+    if (requested && context.protocol_version != 2) throw std::invalid_argument{"requested profile refresh requires protocol v2"};
     json::Value::Array actor_values;
     actor_values.reserve(actors.size());
     for (const auto& actor : actors) actor_values.emplace_back(identity_value(actor));
-    return encode_event(context, "profile_refresh", json::Value{object({
-        {"actors", std::move(actor_values)}, {"include_narrator", include_narrator}
-    })});
+    auto payload = object({{"actors", std::move(actor_values)}, {"include_narrator", include_narrator}});
+    if (requested) payload.emplace_back("requested", true);
+    return encode_event(context, "profile_refresh", json::Value{std::move(payload)});
 }
 enum class DiaryRole { npc, narrator, player };
 enum class DiaryReason { manual, sleep, wait };

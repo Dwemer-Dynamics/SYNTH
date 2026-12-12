@@ -189,6 +189,19 @@ unknown, malformed or oversized frame is ignored. The channel is one-way (server
 The client reconnects with a growing delay and never depends on the channel: a missed hint costs at most the normal
 poll interval.
 
+## NPC profile "Update now" (2026-12-11)
+
+The NPC editor's **Update now** stores a request on the server and sends the wake topic
+`{"type":"wake","topic":"profile.refresh_requested"}` (`notify-hint.schema.json`). The hint names no NPC. On it the
+client sends one ordinary `profile_refresh` at once, without waiting for its next timed refresh, with the audible
+nearby actors it would send for a manual nearby refresh, `include_narrator: false` and the extra v2 payload member
+`"requested": true` (a JSON boolean; absent means false; v1 never carries it). The server keeps only the actors with a
+waiting request from the last ten minutes, marks those requests sent and generates their dynamic profiles as for any
+other refresh. When none of the actors has a waiting request, the answer is the usual
+`profile_refresh_no_linked_profiles` acknowledgement and nothing is generated. An NPC that is not near the player
+keeps its request until it expires; any later refresh that includes the NPC also answers it. A client without the
+wake-up channel never sends `requested`, and an older client ignores the unknown topic.
+
 ## Game RPC over the wake-up channel (2026-11-20)
 
 `rpc.game` is an optional v2 capability that lets the server make a bounded, allowlisted call to the running game over the

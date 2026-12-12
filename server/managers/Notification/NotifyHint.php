@@ -9,8 +9,9 @@ final class NotifyHint
 {
     public const SCHEMA = 'synth.notify.hint.v1';
     // speech: stored speech changed; location_catalog.sync_requested: the location catalog wants a fresh export from the game;
-    // narrator.offer: the Narration page queued a private narrator update for the player to accept or decline.
-    public const TOPICS = ['speech', 'location_catalog.sync_requested', 'narrator.offer'];
+    // narrator.offer: the Narration page queued a private narrator update for the player to accept or decline;
+    // profile.refresh_requested: the NPC editor asked for a dynamic profile update now (CharacterManager/ProfileRefresh).
+    public const TOPICS = ['speech', 'location_catalog.sync_requested', 'narrator.offer', 'profile.refresh_requested'];
 
     public static function welcome(): string
     {

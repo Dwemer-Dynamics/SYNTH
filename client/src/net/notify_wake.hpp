@@ -57,6 +57,11 @@ public:
     [[nodiscard]] std::uint64_t narrator_refresh_requests() const noexcept {
         return narrator_refresh_requests_.load(std::memory_order_acquire);
     }
+    // The NPC editor asked for an NPC profile update now (wake topic profile.refresh_requested); counted like location syncs.
+    void request_profile_refresh() noexcept { profile_refresh_requests_.fetch_add(1, std::memory_order_acq_rel); }
+    [[nodiscard]] std::uint64_t profile_refresh_requests() const noexcept {
+        return profile_refresh_requests_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] std::uint64_t location_sync_requests() const noexcept {
         return location_sync_requests_.load(std::memory_order_acquire);
     }
@@ -83,11 +88,13 @@ private:
     std::atomic_bool connected_{};
     std::atomic<std::uint64_t> location_sync_requests_{};
     std::atomic<std::uint64_t> narrator_refresh_requests_{};
+    std::atomic<std::uint64_t> profile_refresh_requests_{};
 };
 
 enum class HintKind : unsigned char { welcome, wake, message_available };
-// What a wake hint is about: stored speech changed, or the server wants the location catalog exported again.
-enum class WakeTopic : unsigned char { speech, location_catalog_sync, narrator_offer };
+// What a wake hint is about: stored speech changed, the server wants the location catalog exported again, the Narration
+// page queued a narrator update, or the NPC editor asked for a profile update now.
+enum class WakeTopic : unsigned char { speech, location_catalog_sync, narrator_offer, profile_refresh };
 
 struct Hint final {
     HintKind kind{HintKind::welcome};
@@ -119,6 +126,7 @@ struct Hint final {
             if (topic->as_string() == "speech") return Hint{HintKind::wake, 0, WakeTopic::speech};
             if (topic->as_string() == "location_catalog.sync_requested") return Hint{HintKind::wake, 0, WakeTopic::location_catalog_sync};
             if (topic->as_string() == "narrator.offer") return Hint{HintKind::wake, 0, WakeTopic::narrator_offer};
+            if (topic->as_string() == "profile.refresh_requested") return Hint{HintKind::wake, 0, WakeTopic::profile_refresh};
             return std::nullopt;
         }
         if (type->as_string() == "message_available") {
@@ -340,6 +348,9 @@ private:
                     } else if (welcomed && *hint == HintKind::wake && parsed->topic == WakeTopic::narrator_offer) {
                         // Not a speech change either: the session reads the narrator state in its next quiet moment.
                         signal_.request_narrator_refresh();
+                    } else if (welcomed && *hint == HintKind::wake && parsed->topic == WakeTopic::profile_refresh) {
+                        // Nor this: the game thread sends one requested profile refresh on its next frame.
+                        signal_.request_profile_refresh();
                     } else if (welcomed) {
                         signal_.notify();
                     }

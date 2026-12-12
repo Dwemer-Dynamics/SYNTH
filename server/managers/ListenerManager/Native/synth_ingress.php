@@ -974,9 +974,11 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
             $seen[$key]=true;$payload['actors'][$index]=$actor;
         }
     } elseif ($type === 'profile_refresh') {
-        synth_protocol_expect_exact_keys($payload, ['actors', 'include_narrator'], [], 'payload');
+        // v2 `requested`: the refresh answers an "Update now" from the NPC editor (profile.refresh_requested).
+        synth_protocol_expect_exact_keys($payload, ['actors', 'include_narrator'], $version === 2 ? ['requested'] : [], 'payload');
         if (!is_array($payload['actors'] ?? null) || !array_is_list($payload['actors']) ||
-            count($payload['actors']) > 16 || !is_bool($payload['include_narrator'] ?? null)) {
+            count($payload['actors']) > 16 || !is_bool($payload['include_narrator'] ?? null)
+            || (array_key_exists('requested', $payload) && !is_bool($payload['requested']))) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload', 'issue' => 'invalid']]);
         }
         $seen = [];

@@ -267,7 +267,8 @@ public:
     }
 
     // Game thread: copy up to 16 audible identities and the selected target; the worker publishes
-    // that exact snapshot under the context transaction before requesting the refresh.
+    // that exact snapshot under the context transaction before requesting the refresh. Scope "requested" answers
+    // the NPC editor's Update now: the audible actors without the narrator, and the server keeps the ones it asked for.
     [[nodiscard]] bool refresh_dynamic_profiles(Snapshot snapshot, std::string_view scope, std::uint32_t target_form_id) {
         if (!snapshot || !client_.ready() || terminal_.load(std::memory_order_acquire) ||
             runtime_paused_.load(std::memory_order_acquire)) {
@@ -286,13 +287,14 @@ public:
         }
         const auto include_narrator = scope == "narrator" ||
             (scope == "automatic" && configuration_.behavior.dynamic_profile_include_narrator);
+        const auto requested = scope == "requested";
         if (actors.empty() && !include_narrator) return false;
         const auto target = select_target_(*snapshot);
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto accepted = network_.try_submit(
             "network", tasks::TaskClass::background, deadline, session_,
-            [this, actors = std::move(actors), include_narrator, snapshot = std::move(snapshot), target](
+            [this, actors = std::move(actors), include_narrator, requested, snapshot = std::move(snapshot), target](
                 const core::CancellationToken& cancellation) {
                 if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                 try {
@@ -303,7 +305,7 @@ public:
                         notify_("SYNTH profile context failed: " + context_outcome.detail);
                         return;
                     }
-                    const auto outcome = client_.refresh_dynamic_profiles(actors, include_narrator, context_outcome.context_binding);
+                    const auto outcome = client_.refresh_dynamic_profiles(actors, include_narrator, context_outcome.context_binding, requested);
                     if (outcome.status != RequestStatus::complete) {
                         notify_("SYNTH dynamic profile refresh failed: " + outcome.detail);
                     }

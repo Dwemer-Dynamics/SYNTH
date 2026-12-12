@@ -98,6 +98,8 @@ use Synth\Core\DbManager\Dao\NpcBiographyTemplateCustomDao;
 use Synth\Core\DbManager\Dao\NpcBiographyTemplateDao;
 use Synth\Core\DbManager\Dao\NpcDao;
 use Synth\Core\DbManager\Dao\NpcHistoryDao;
+use Synth\Core\DbManager\Dao\NpcProfileRefreshRequestDao;
+use Synth\Core\DbManager\Dao\NpcProfileRevisionDao;
 use Synth\Core\DbManager\Dao\NpcProfileRuleDao;
 use Synth\Core\DbManager\Dao\NpcRuntimeActorDao;
 use Synth\Core\DbManager\Dao\PlaythroughProfileDao;
@@ -187,6 +189,8 @@ final class Database
         NpcBiographyGenerationDao::class,
         ReadableDao::class,
         NpcProfileRuleDao::class,
+        NpcProfileRevisionDao::class,
+        NpcProfileRefreshRequestDao::class,
         MessageQueueDao::class,
         HistoryEventDao::class,
         ProtocolEventDao::class,

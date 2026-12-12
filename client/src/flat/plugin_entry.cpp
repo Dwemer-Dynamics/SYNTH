@@ -1315,13 +1315,15 @@ void pump_runtime_impl() {
             }
             session->set_composing(synth::ui::Chatbox::is_open());
         }
-        if (!session->runtime_paused() && now >= next_profile_refresh) {
+        // The NPC editor's Update now (wake hint) refreshes at once and leaves the timed refresh where it was.
+        const auto profile_requested = !session->runtime_paused() && session->take_profile_refresh_request();
+        if (!session->runtime_paused() && (profile_requested || now >= next_profile_refresh)) {
             const auto* owner = session.get();
             const auto generation = runtime->generation();
             auto snapshot = runtime->capture_snapshot(now);
             if (session.get() != owner || runtime->generation() != generation) return;
-            (void)session->refresh_dynamic_profiles(std::move(snapshot));
-            next_profile_refresh = now +
+            (void)session->refresh_dynamic_profiles(std::move(snapshot), profile_requested ? "requested" : "automatic");
+            if (!profile_requested) next_profile_refresh = now +
                 std::chrono::minutes{configuration.behavior.dynamic_profile_minutes};
         }
         if (!regular_dialogue_blocked && session->diary_checkpoint_needed()) {

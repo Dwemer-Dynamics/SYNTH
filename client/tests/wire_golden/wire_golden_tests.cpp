@@ -850,7 +850,9 @@ const std::map<std::string, Encoder>& encoders() {
         {"trigger", encode_trigger},
         {"profile_refresh", [](const json::Value& f, const pn::EventContext& c) {
              const auto& p = req(f, "payload");
-             return pn::encode_profile_refresh(c, identities(req(p, "actors")), boolean(p, "include_narrator"));
+             const auto* requested = opt(p, "requested");
+             return pn::encode_profile_refresh(c, identities(req(p, "actors")), boolean(p, "include_narrator"),
+                                               requested && requested->as_bool());
          }},
         {"diary_request", encode_diary},
         {"cancel", encode_cancel},

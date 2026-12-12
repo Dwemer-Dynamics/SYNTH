@@ -21,6 +21,17 @@ declare(strict_types=1);
  *                                        says whether one saved connector is configured, incomplete or disabled.
  * - PUT    /edit/profile/{id}/default    makes the profile the default NPC or Narrator profile, from
  *                                        {"role": "npc"|"narrator"} (ProfileDefaults); returns the profile.
+ * - GET    /edit/npc/{id}/profile-revisions
+ *                                        the NPC's recorded profile changes, newest first (at most 30), the witness
+ *                                        `revision`, the current profile, `locked` and the Update now state (`refresh`).
+ * - POST   /edit/npc/{id}/profile-revisions
+ *                                        {"revision_id", "expected_revision"}: puts back the profile from before that
+ *                                        change (409 profile_locked or stale_revision; 404 revision_not_found).
+ * - POST   /edit/npc/{id}/profile-refresh {}: asks the game to update the NPC's dynamic profile now (202; `woken` says
+ *                                        whether the wake-up channel took the hint; 409 no_actor).
+ *
+ * A PATCH of an NPC records the change of its authored profile text in core_npc_profile_revision in the same transaction
+ * (NpcProfileRevision).
  *
  * Deleting the default NPC or Narrator profile answers 409 default_profile. JSON columns return secret-named keys as ""
  * and keep the stored secret when a write leaves the key out or sends "" (EntityEditor).
@@ -49,6 +60,9 @@ use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\DbManager\Editor\EntityCatalog;
 use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\DbManager\Editor\ProfileDefaults;
+use Synth\Core\Entities\System\NpcProfileRefreshRequest;
+use Synth\Core\Entities\System\NpcProfileRevision;
+use Synth\Managers\CharacterManager\ProfileRefresh;
 use Synth\Managers\ConfigManager\ConfigManager;
 
 if (!function_exists('synthEditServeEntity')) {
@@ -193,6 +207,82 @@ function synthEditServeEntity(array $parts, string $method): void
             return;
         }
 
+        // NPC profile history and Update now (P13b): GET profile-revisions lists the recorded changes and the Update now
+        // state, POST profile-revisions puts back the profile from before one change, POST profile-refresh asks the game
+        // to update the dynamic profile now. They take the same write gate as every other edit API write.
+        if ($entityName === 'npc' && count($key) === 2 && in_array($key[1], ['profile-revisions', 'profile-refresh'], true)) {
+            $revisions = $key[1] === 'profile-revisions';
+            if (!$answerMethods($revisions ? ['GET', 'HEAD', 'POST'] : ['POST'])) {
+                return;
+            }
+            if (preg_match('/^[1-9][0-9]{0,9}$/D', $key[0]) !== 1 || (int) $key[0] > 2147483647) {
+                throw EditError::invalid('An NPC is named by its numeric id.', 'invalid_key');
+            }
+            if ($_GET !== []) {
+                throw EditError::invalid('This route accepts no query parameters.', 'unknown_parameter');
+            }
+            $values = [];
+            if ($method === 'POST') {
+                if (PHP_SAPI !== 'cli' && (
+                    !\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+                    || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null
+                    || ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
+                )) {
+                    synthApiRefuse(403, 'Request not allowed', 'forbidden');
+                    return;
+                }
+                $values = synthEditReadBody();
+                if ($values === null) {
+                    return;
+                }
+            }
+            synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+            $npcId = (int) $key[0];
+            header('Cache-Control: no-store');
+            if ($method !== 'POST') {
+                $history = NpcProfileRevision::history($npcId);
+                if ($history === null) {
+                    throw EditError::notFound('No record has this key.', 'record_not_found');
+                }
+                $refresh = NpcProfileRefreshRequest::forNpc($npcId);
+                $iso = static fn (?\DateTimeInterface $at): ?string => $at?->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+                synthApiSend(200, ['ok' => true] + $history + ['refresh' => $refresh === null ? null
+                    : ['requested_at' => $iso($refresh['requested_at']), 'sent_at' => $iso($refresh['sent_at'])]]);
+                return;
+            }
+            if (!$revisions) {
+                if ($values !== []) {
+                    throw EditError::invalid('Update now takes an empty JSON object.', 'unknown_column');
+                }
+                try {
+                    $woken = ProfileRefresh::request($npcId);
+                } catch (\DomainException $refused) {
+                    throw $refused->getMessage() === 'no_actor'
+                        ? EditError::conflict('The game has not registered this NPC yet.', 'no_actor')
+                        : EditError::notFound('No record has this key.', 'record_not_found');
+                }
+                synthApiSend(202, ['ok' => true, 'npc_id' => $npcId, 'woken' => $woken]);
+                return;
+            }
+            $names = array_keys($values);
+            sort($names);
+            if ($names !== ['expected_revision', 'revision_id'] || !is_int($values['revision_id']) || $values['revision_id'] < 1
+                || !is_int($values['expected_revision']) || $values['expected_revision'] < 0) {
+                throw EditError::invalid('A revert is {"revision_id": <id>, "expected_revision": <revision>}.', 'bad_body');
+            }
+            $reverted = NpcProfileRevision::revert($npcId, $values['revision_id'], $values['expected_revision']);
+            match ($reverted['outcome']) {
+                'not_found' => throw EditError::notFound('No record has this key.', 'record_not_found'),
+                'no_revision' => throw EditError::notFound('This NPC has no such recorded change.', 'revision_not_found'),
+                'locked' => throw EditError::conflict('Unlock the NPC profile before reverting it.', 'profile_locked'),
+                'stale' => throw EditError::conflict('The profile changed since the list was read. Read it again.', 'stale_revision'),
+                default => null,
+            };
+            synthApiSend(200, ['ok' => true, 'changed' => $reverted['outcome'] === 'reverted', 'revision' => $reverted['revision']]);
+            return;
+        }
+
         if (!$answerMethods($key === [] ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD', 'PATCH', 'DELETE'])) {
             return;
         }
@@ -253,7 +343,11 @@ function synthEditServeEntity(array $parts, string $method): void
         if ($query !== []) {
             throw EditError::invalid('A single record accepts no query parameters.', 'unknown_parameter');
         }
-        if ($method === 'PATCH') {
+        if ($method === 'PATCH' && $entityName === 'npc' && preg_match('/^[1-9][0-9]{0,9}$/D', $key[0] ?? '') === 1 && (int) $key[0] <= 2147483647) {
+            // An NPC edit records what it changed in the NPC's profile history, in the same transaction.
+            synthApiSend(200, ['ok' => true, 'item' => NpcProfileRevision::recordedEdit((int) $key[0],
+                static fn (): array => $editor->update($entityName, $key, $values))]);
+        } elseif ($method === 'PATCH') {
             synthApiSend(200, ['ok' => true, 'item' => $editor->update($entityName, $key, $values)]);
         } elseif ($method === 'DELETE') {
             $editor->delete($entityName, $key);

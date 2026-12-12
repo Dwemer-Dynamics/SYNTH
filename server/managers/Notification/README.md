@@ -9,7 +9,10 @@ nothing more.
 - **Carries:** `{"schema":"synth.notify.hint.v1","type":"welcome"}` once per connection,
   `{"type":"wake","topic":"speech"}` when stored speech state changed,
   `{"type":"wake","topic":"location_catalog.sync_requested"}` when the location catalog wants a fresh export
-  (`managers/LocationManager/LocationStore.php`, at most once every ten minutes), and
+  (`managers/LocationManager/LocationStore.php`, at most once every ten minutes),
+  `{"type":"wake","topic":"narrator.offer"}` when the Narration page queued a narrator update,
+  `{"type":"wake","topic":"profile.refresh_requested"}` when the NPC editor's **Update now** stored a profile request
+  (`managers/CharacterManager/ProfileRefresh.php`; the game answers with a `requested` profile refresh), and
   `{"type":"message_available","message_id":N}` when a queued message was completed (the client then fetches
   `GET /api/v1/messages/N`; see `managers/MessageHandler`). Schema: `protocol/v2/schemas/notify-hint.schema.json`.
   No message text, no secrets: a message is named by its id only.

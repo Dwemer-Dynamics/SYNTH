@@ -18,6 +18,9 @@
  * keeps it). AI Generate previews the events it would use and rewrites the profile (POST /npcs/{id}/ai-profile[/preview]);
  * Evolution report on History asks the Memory summary connector (POST /npcs/{id}/evolution-report). Model calls run only
  * when pressed.
+ * P13b: Update now (General, beside the dynamic profile) asks the game to refresh this NPC's dynamic profile at once
+ * (POST /edit/npc/{id}/profile-refresh); History lists each recorded change of the profile text with Revert
+ * (GET and POST /edit/npc/{id}/profile-revisions).
  */
 SynthUi.page('npcs', ctx => {
     'use strict';
@@ -260,20 +263,55 @@ SynthUi.page('npcs', ctx => {
         const thoughts = tristate('private_thoughts', 'Private thoughts', [['', 'Inherit'], ['on', 'On'], ['off', 'Off']]);
         const dynamic = tristate('dynamic_profile', 'Dynamic profile', [['', 'Inherit'], ['1', 'Yes'], ['0', 'No']]);
         const fieldBoxes = DYNAMIC_FIELDS.map(name => h('input', {type: 'checkbox', name: 'dynamic_field', value: name}));
-        const notes = {thoughts: h('small', {class: 'synth-muted'}), dynamic: h('small', {class: 'synth-muted'}), fields: h('small', {class: 'synth-muted'})};
+        const notes = {thoughts: h('small', {class: 'synth-muted'}), dynamic: h('small', {class: 'synth-muted'}), fields: h('small', {class: 'synth-muted'}),
+            refresh: h('small', {class: 'synth-muted', role: 'status'})};
+        const refresh = h('button', {type: 'button', class: 'btn-sm', text: 'Update now', disabled: true});
+        refresh.addEventListener('click', requestRefresh);
         const node = h('fieldset', {class: 'npcs-overrides is-wide'}, h('legend', {text: 'Memory and behaviour'}),
             h('label', {class: 'npcs-field'}, h('span', {text: '💭 Private thoughts'}), thoughts, notes.thoughts),
             h('label', {class: 'npcs-field'}, h('span', {text: '♻️ Dynamic profile'}), dynamic, notes.dynamic),
             h('fieldset', {class: 'npcs-field npcs-dynamic-fields'}, h('legend', {text: 'Dynamic profile fields'}),
-                h('div', {class: 'npcs-checks'}, fieldBoxes.map(box => h('label', {class: 'npcs-check'}, box, h('span', {text: box.value})))), notes.fields));
-        return {node, thoughts, dynamic, fieldBoxes, notes};
+                h('div', {class: 'npcs-checks'}, fieldBoxes.map(box => h('label', {class: 'npcs-check'}, box, h('span', {text: box.value})))), notes.fields),
+            h('div', {class: 'npcs-field npcs-refresh'}, h('span', {text: 'Update the dynamic profile'}), h('div', {class: 'npcs-refresh-row'}, refresh, notes.refresh)));
+        return {node, thoughts, dynamic, fieldBoxes, notes, refresh};
     };
 
+    // Update now (P13b): POST /edit/npc/{id}/profile-refresh wakes the game, which refreshes this NPC's dynamic profile
+    // at once while the NPC is near the player. The button follows the saved record and the settings read.
+    const explainRefresh = () => {
+        const {overrides, record, settings, id} = editor;
+        const reason = id === null ? 'Save the NPC first.'
+            : !record.actor_identity_id ? 'Available once the game has registered this NPC.'
+                : settings && !settings.dynamic_profile.value ? 'The dynamic profile is off for this NPC.' : '';
+        overrides.refresh.disabled = reason !== '';
+        overrides.notes.refresh.textContent = reason || 'Asks the game to update this NPC now instead of at its next timed refresh. The NPC must be near the player.';
+    };
+
+    async function requestRefresh() {
+        if (!editor || editor.id === null) return;
+        const current = editor;
+        current.overrides.refresh.disabled = true;
+        current.overrides.notes.refresh.textContent = 'Sending…';
+        try {
+            const answer = await api.json(url.edit('/npc/' + current.id + '/profile-refresh'), {method: 'POST', body: {}, purpose: api.EDIT, signal});
+            if (editor !== current) return;
+            current.overrides.notes.refresh.textContent = answer.woken
+                ? 'Sent to the game. The profile updates in a few seconds while the NPC is near the player.'
+                : 'Queued. The game\'s wake-up channel is not running, so the NPC updates at its next timed refresh (within 10 minutes).';
+        } catch (error) {
+            if (error?.name === 'AbortError' || editor !== current) return;
+            current.overrides.notes.refresh.textContent = failure(error, 'The update could not be requested.');
+        } finally {
+            if (editor === current) current.overrides.refresh.disabled = false;
+        }
+    }
+
     const explainOverrides = () => {
+        explainRefresh();
         const {overrides, settings} = editor;
         if (!settings) {
             const text = editor.id === null ? 'Saved with the NPC. Inherit follows its profile, then Global Settings.' : 'What Inherit means could not be read.';
-            Object.values(overrides.notes).forEach(note => { note.textContent = text; });
+            [overrides.notes.thoughts, overrides.notes.dynamic, overrides.notes.fields].forEach(note => { note.textContent = text; });
             return;
         }
         const pt = settings.private_thoughts;
@@ -369,6 +407,7 @@ SynthUi.page('npcs', ctx => {
         panels.relationships.append(h('div', {class: 'npcs-authored is-wide', 'data-authored': ''}));
         panels.life.append(h('div', {class: 'synth-callout is-wide'},
             h('p', {text: 'Background Life (enrollment, auto actions, letters, home and requests) is not in SYNTH yet. It arrives with the Background Life work; nothing here changes it.'})));
+        panels.history.append(h('div', {class: 'is-wide', 'data-revisions': ''}));
         panels.history.append(h('div', {class: 'is-wide npcs-history-tools'}, h('button', {type: 'button', 'data-editor-report': '', text: 'Evolution report'}),
             h('small', {class: 'synth-muted', text: 'Asks the Memory summary connector how this NPC changed across its snapshots.'})),
         h('div', {class: 'is-wide', 'data-history': ''}));
@@ -752,6 +791,7 @@ SynthUi.page('npcs', ctx => {
             return;
         }
         editor.historyLoaded = true;
+        loadRevisions();
         const box = editor.panels.history.querySelector('[data-history]');
         const id = editor.id;
         box.replaceChildren(h('p', {class: 'synth-muted', text: 'Loading history…'}));
@@ -771,6 +811,68 @@ SynthUi.page('npcs', ctx => {
             if (error?.name === 'AbortError' || !editor || editor.id !== id) return;
             editor.historyLoaded = false;
             box.replaceChildren(h('p', {class: 'synth-callout', role: 'alert', text: 'History could not be read: ' + failure(error, 'unknown error.')}));
+        }
+    };
+
+    // ---- Profile changes and Revert (P13b) ----
+
+    // GET /edit/npc/{id}/profile-revisions: each recorded change of the profile text, newest first. Revert puts back the
+    // profile from before one change (POST, with the list's witness); a refused one (locked, changed since) says why.
+    const SOURCE_LABELS = {web: 'NPC editor', revert: 'Revert', game: 'Game', server: 'Server (AI Generate, template, import)'};
+    const revisionsPath = id => url.edit('/npc/' + id + '/profile-revisions');
+
+    const loadRevisions = async () => {
+        if (!editor || editor.id === null) return;
+        const current = editor;
+        const box = current.panels.history.querySelector('[data-revisions]');
+        const head = h('h3', {class: 'npcs-subhead', text: 'Profile changes'});
+        box.replaceChildren(head, h('p', {class: 'synth-muted', text: 'Loading…'}));
+        let data;
+        try {
+            data = await api.json(revisionsPath(current.id), {signal});
+        } catch (error) {
+            if (error?.name === 'AbortError' || editor !== current) return;
+            box.replaceChildren(head, h('p', {class: 'synth-callout', role: 'alert', text: 'Profile changes could not be read: ' + failure(error, 'unknown error.')}));
+            return;
+        }
+        if (editor !== current) return;
+        const versions = Array.isArray(data.versions) ? data.versions : [];
+        const value = text => text === null || text === undefined || text === '' ? '(empty)' : String(text);
+        box.replaceChildren(head,
+            h('p', {class: 'synth-muted', text: versions.length
+                ? 'Each change of the profile text, newest first (the last ' + data.retention + '). Revert puts back the profile from before that change; the revert is kept here too.'
+                : 'No changes recorded yet. Saving the profile text here, AI Generate, imports and the game add them.'}),
+            ...versions.map(version => {
+                const revert = h('button', {type: 'button', class: 'btn-sm', text: 'Revert to before this change', disabled: data.locked});
+                revert.addEventListener('click', () => revertTo(current, version, data.revision, revert));
+                return h('details', {class: 'npcs-history'},
+                    h('summary', {}, h('strong', {text: when(version.created_at)}),
+                        h('span', {class: 'synth-muted', text: ' · ' + (SOURCE_LABELS[version.source] || version.source) + ' · ' + version.changed_fields.join(', ')})),
+                    h('dl', {class: 'npcs-info'}, version.changed_fields.map(name => [h('dt', {text: name}),
+                        h('dd', {text: 'Before: ' + value(version.before[name])}), h('dd', {text: 'After: ' + value(version.after[name])})])),
+                    data.locked ? h('small', {class: 'synth-muted', text: 'Unlock the NPC on General and save to revert.'}) : revert);
+            }));
+    };
+
+    const revertTo = async (current, version, witness, button) => {
+        if (editor !== current || current.busy) return;
+        if (dirty() && !window.confirm('Reverting reloads the NPC and discards the unsaved changes. Continue?')) return;
+        if (!window.confirm('Put back the profile text from before this change? The current text stays in the history.')) return;
+        button.disabled = true;
+        try {
+            const answer = await api.json(revisionsPath(current.id), {method: 'POST', body: {revision_id: version.revision_id, expected_revision: witness}, purpose: api.EDIT, signal});
+            if (editor !== current) return;
+            toast(answer.changed ? 'Profile reverted.' : 'The profile already matches that version.');
+            const id = current.id;
+            editor = null;
+            dialog.close();
+            await loadList();
+            openEditor(id);
+        } catch (error) {
+            if (error?.name === 'AbortError' || editor !== current) return;
+            button.disabled = false;
+            status(editorLine, failure(error, 'The profile could not be reverted.'), 'error');
+            if (error?.status === 409) loadRevisions();
         }
     };
 
@@ -1012,6 +1114,8 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current) return;
             if (current.id === null) { editor = null; openEditor(saved.id); return; }
             editor.record = saved;
+            // The save may have added a profile change: History reads it again when it is opened next.
+            editor.historyLoaded = false;
             fillForm();
             fillInfo();
             const settings = await api.json(url.edit('/npc/' + editor.id + '/settings'), {signal}).catch(() => null);

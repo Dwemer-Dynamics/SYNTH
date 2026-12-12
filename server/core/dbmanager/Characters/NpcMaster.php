@@ -164,11 +164,13 @@ class NpcMaster
     }
 
     // ID-based profile edits share the native request lock and re-read ownership; caller snapshots are not authority.
+    // Outside a native request an idle session gets its own transaction, so the profile history row lands with the edit.
     private function withProfileRowWrite(int $id, callable $write)
     {
         $native=synth_npc_native_request();
-        $operation=function() use($id,$write,$native) {
-            $row=$this->rows->rowForWrite($this->table, $id, $native);
+        $owned=!$native && $this->db->isTransactionIdle();
+        $operation=function() use($id,$write,$native,$owned) {
+            $row=$this->rows->rowForWrite($this->table, $id, $native || $owned);
             if (!$row) {
                 $this->lastError='NPC profile no longer exists.';
                 return false;
@@ -184,7 +186,23 @@ class NpcMaster
             }
             return $write($row);
         };
-        return $native ? $this->rows->withNativeRequestLock($operation,2000) : $operation();
+        if ($native) return $this->rows->withNativeRequestLock($operation,2000);
+        if (!$owned) return $operation();
+        // A refused write (false) rolls the transaction back and still answers false, as it did without one.
+        $refused=false;
+        try {
+            return $this->db->withManagementTransaction(function() use($operation,&$refused) {
+                $result=$operation();
+                if ($result===false) {
+                    $refused=true;
+                    throw new \RuntimeException('NPC profile write refused.');
+                }
+                return $result;
+            });
+        } catch (\RuntimeException $error) {
+            if ($refused) return false;
+            throw $error;
+        }
     }
 
     // The optional historical snapshot argument remains callable but never selects fields or ownership.
@@ -257,6 +275,15 @@ class NpcMaster
         $updated = (new \Synth\Core\DbManager\Dao\NpcMasterRowsDao(\Synth\Bootstrap::db()))->updateById($this->table, $filtered, $id);
         if ($updated === false) {
             $this->lastError = trim((string)$this->rows->lastError());
+            return $updated;
+        }
+        // Profile history: the row as stored now against the locked row read before the write.
+        if (array_intersect_key($filtered, array_flip(\Synth\Core\Entities\System\NpcProfileRevision::FIELDS))) {
+            $stored = $this->rows->byId($this->table, $id);
+            if (is_array($stored)) {
+                \Synth\Core\DbManager\Dao\NpcProfileRevisionDao::current($this->db)
+                    ->recordChange($id, synth_npc_native_request() ? 'game' : 'server', $existing, $stored);
+            }
         }
         return $updated;
 
