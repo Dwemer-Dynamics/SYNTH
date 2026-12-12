@@ -62,7 +62,7 @@ final class BglEnrollmentDao
     {
         $connection = $this->connection();
 
-        return (bool) $connection->transactional(function () use ($connection, $playthroughId, $npcFormId, $npcPlugin,
+        return (bool) $this->inTransaction(function () use ($connection, $playthroughId, $npcFormId, $npcPlugin,
             $npcName, $reason, $gamets, $max, $manual): bool {
             $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-roster:' || ?, 0))", [$playthroughId]);
             $state = $connection->fetchOne(

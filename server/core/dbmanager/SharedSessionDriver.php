@@ -21,6 +21,12 @@ final class SharedSessionDriver extends AbstractPostgreSQLDriver
     /** @param object $db the legacy sql wrapper: execQuery() and getCatalogueSqlConnection() */
     public function __construct(private readonly object $db) {}
 
+    /** The legacy sql wrapper this driver runs on; its withManagementTransaction() owns any transaction here. */
+    public function session(): object
+    {
+        return $this->db;
+    }
+
     public function connect(array $params): DriverConnection
     {
         return new SharedSessionConnection($this->db);
