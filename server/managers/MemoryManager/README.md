@@ -17,7 +17,8 @@ stored row is unchanged.
 
 The worker side is split as chevo splits it, one registered worker per step (see [`workers/README.md`](../../workers/README.md)):
 `wait-diary` writes queued diaries, `memory-context` writes summaries, `memory-sources` copies published diaries into
-`core_memory` (`source_type='diary'`, marked `Native-diary,<id>` in `tags`), `memory-embedding` adds MiniMe vectors to
+`core_memory` (`source_type='diary'`, marked `Native-diary,<id>` in `tags`; Background Life diary entries likewise as
+`Bgl-diary,<id>`, see `managers/BglManager/README.md`), `memory-embedding` adds MiniMe vectors to
 summaries and diaries published without one, and `middleterm` writes the per-NPC digests. The memory and diary jobs no
 longer call MiniMe themselves. The job, dispatch and diary functions stay in [`workers/Memory/Native/`](../../workers/Memory/Native/)
 and keep their `core_worker_job` leases, fencing tokens and save-visibility checks; the worker classes only bound and count.

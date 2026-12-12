@@ -7,7 +7,8 @@ declare(strict_types=1);
  * The playthrough id is percent-encoded in the path; "current" asks for the loaded (else newest) playthrough with actors.
  *
  * - GET  edit/bgl/{pt}          the playthroughs, the loaded one, the chosen one's roster (BglRoster::overview, removed
- *        NPCs included), the NPCs that may be enrolled by hand and the settings that shape the roster.
+ *        NPCs included, each enrolled NPC with its newest thoughts, diary entries and letters), the NPCs that may be
+ *        enrolled by hand and the settings that shape the roster and its inner life.
  * - POST edit/bgl/{pt}/enroll   body {"identity_id": N}: puts that NPC of the playthrough on the roster (also one the
  *        player removed). 409 roster_full when the roster holds BGL_ROSTER_MAX NPCs.
  * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........"}: takes the NPC off the roster; automatic enrolment never
@@ -26,6 +27,7 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Managers\BglManager\BglInnerLife;
 use Synth\Managers\BglManager\BglRoster;
 
 if (!isset($route, $method)) {
@@ -107,7 +109,8 @@ if (!isset($route, $method)) {
             $loaded = AiQuest::loadedPlaythroughId();
             $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
             $settings = ['enabled' => BglRoster::enabled(), 'auto_enroll' => BglRoster::autoEnrollEnabled(),
-                'min_lines' => BglRoster::minLines(), 'track_minutes' => intdiv(BglRoster::trackSeconds(), 60)];
+                'min_lines' => BglRoster::minLines(), 'track_minutes' => intdiv(BglRoster::trackSeconds(), 60),
+                'life' => BglInnerLife::enabled(), 'letters' => BglInnerLife::lettersEnabled(), 'life_hours' => BglInnerLife::periodHours()];
             synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
                 'playthrough_id' => $chosen, 'settings' => $settings] + ($chosen === null ? [] : [
                     'roster' => BglRoster::overview($chosen, true),
