@@ -112,6 +112,7 @@ $navigation['roleplay'] = [
     ]],
     ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
         ['key' => 'quests', 'icon' => '🎯', 'label' => 'Active Quests', 'href' => '/configuration?tab=player#player-quests'],
+        ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quest Manager', 'href' => '/?section=roleplay&tab=questgen', 'route' => true],
     ]],
 ];
 
@@ -151,7 +152,7 @@ $navigation['synth'] = [
     // The playthrough's own pages: the player, then every Roleplay tab. SYNTH Diaries keeps marking the Diaries menu.
     ['key' => 'playthrough', 'menu' => 'playthrough', 'label' => 'Playthrough', 'items' => array_merge(
         $pick('settings', ['player']),
-        $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory', 'diaries', 'pipvision', 'quests'])
+        $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory', 'diaries', 'pipvision', 'quests', 'questgen'])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => array_merge(
         $pick('settings', ['npc', 'narrator', 'profiles']),

@@ -28,7 +28,7 @@ final class ActionRegistryTest extends TestCase
     {
         ActionDefinitions::assertValid();
         $codes = ActionRegistry::codes();
-        self::assertCount(40, $codes);
+        self::assertCount(45, $codes);
         self::assertSame($codes, array_values(array_unique($codes)));
         $wire = array_map(static fn (ActionDeclaration $declaration): string => $declaration->wireName(), ActionRegistry::declarations());
         self::assertSame($wire, array_values(array_unique($wire)));
@@ -117,7 +117,7 @@ final class ActionRegistryTest extends TestCase
             self::assertSame($base['action_name'], $kept['action_name']);
         }
         $rows = ActionRegistry::rows(['GiveCapsTo' => $custom]);
-        self::assertCount(40, $rows);
+        self::assertCount(45, $rows);
         self::assertSame('Hand_Over_Caps', $rows['GiveCapsTo']['action_name']);
         self::assertSame(ActionRegistry::find('Follow')->row(), $rows['Follow']);
     }

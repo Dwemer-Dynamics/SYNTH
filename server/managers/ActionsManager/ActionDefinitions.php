@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The 40 built-in SYNTH actions, one declaration each, grouped by family.
+ * The 45 built-in SYNTH actions, one declaration each, grouped by family.
  *
  * This file is the single source for every built-in action: synthCanonicalActionCodes(), the prompt rows, the
  * Action Editor's base rows, the resolver and the receipts all read it through ActionRegistry. Prompt names, scopes,
@@ -30,6 +30,7 @@ final class ActionDefinitions
         'transfers' => ['label' => 'Transfers and trade', 'about' => 'Items and caps moving between the NPC and someone else.'],
         'combat' => ['label' => 'Combat', 'about' => 'Starting a fight or giving one up.'],
         'conversation' => ['label' => 'Conversation', 'about' => 'Ending the conversation or reading a text aloud.'],
+        'tasks' => ['label' => 'Tasks and routine', 'about' => 'Taking on and closing tasks, remembering places, going back to one and keeping a daily routine.'],
         'cheats' => ['label' => 'Narrator and Cheat Mode', 'about' => 'Narrator-only actions that create things or change the world. The player confirms each one first.'],
     ];
 
@@ -55,6 +56,7 @@ final class ActionDefinitions
                 self::transfers(),
                 self::combat(),
                 self::conversation(),
+                self::tasks(),
                 self::cheats()
             );
         }
@@ -136,8 +138,8 @@ final class ActionDefinitions
         if ($confirming !== $expected) {
             throw new LogicException('Exactly ' . implode(', ', self::PLAYER_CONFIRM_CODES) . ' need the player to confirm.');
         }
-        if (count($seen) !== 40) {
-            throw new LogicException('SYNTH declares 40 built-in actions, found ' . count($seen) . '.');
+        if (count($seen) !== 45) {
+            throw new LogicException('SYNTH declares 45 built-in actions, found ' . count($seen) . '.');
         }
     }
 
@@ -1135,6 +1137,166 @@ final class ActionDefinitions
                         ],
                     ],
                     'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'server_action',
+            ),
+        ];
+    }
+
+    /**
+     * Tasks and routine: Taking on and closing tasks, remembering places, going back to one and keeping a daily routine.
+     *
+     * Everything but Go_To_Place is the server's own (managers/NpcTaskManager): nothing reaches the game.
+     *
+     * @return list<ActionDeclaration>
+     */
+    private static function tasks(): array
+    {
+        return [
+            new ActionDeclaration(
+                code: 'CreateTask',
+                family: 'tasks',
+                capability: 'action.create_task',
+                promptName: 'Create_Task',
+                description: 'Take on one task you just agreed to do later, such as meeting #PLAYER_NAME# somewhere, fetching or delivering something, or waiting until a time. Write the task itself as one short sentence. Only for a real promise, never for something you do right now.',
+                returnMessage: '#SYNTH_NAME# takes on a task.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'The task in one short sentence (3 to 200 characters), such as "Meet the player at the Dugout Inn tonight".',
+                        ],
+                        'kind' => [
+                            'type' => 'string',
+                            'enum' => ['go', 'meet', 'fetch', 'deliver', 'wait', 'other'],
+                            'description' => 'What kind of task it is.',
+                        ],
+                        'hours' => [
+                            'type' => 'integer',
+                            'description' => 'Game hours until it is due, 1 to 168. Leave out for no deadline.',
+                        ],
+                    ],
+                    'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'server_action',
+            ),
+            new ActionDeclaration(
+                code: 'ResolveTask',
+                family: 'tasks',
+                capability: 'action.resolve_task',
+                promptName: 'Resolve_Task',
+                description: 'Close one of your own open tasks listed in <npc_tasks>: done when it has really been carried out, failed when it can no longer be, dropped when you give it up.',
+                returnMessage: '#SYNTH_NAME# closes a task.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'The task\'s number in <npc_tasks>.',
+                        ],
+                        'outcome' => [
+                            'type' => 'string',
+                            'enum' => ['done', 'failed', 'dropped'],
+                            'description' => 'How the task ended.',
+                        ],
+                    ],
+                    'required' => ['target', 'outcome'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'server_action',
+            ),
+            new ActionDeclaration(
+                code: 'RememberPlace',
+                family: 'tasks',
+                capability: 'action.remember_place',
+                promptName: 'Remember_Place',
+                description: 'Remember the place you are in now under a short name of your own, so you can go back to it or keep a routine there. Only when #PLAYER_NAME# asks you to remember it or it matters to you.',
+                returnMessage: '#SYNTH_NAME# remembers this place as #TARGET#.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'Your name for this place, 1 to 60 characters, such as "home" or "the bar".',
+                        ],
+                    ],
+                    'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 0,
+                dispatch: 'server_action',
+            ),
+            new ActionDeclaration(
+                code: 'GoToPlace',
+                family: 'tasks',
+                capability: 'action.go_to_place',
+                promptName: 'Go_To_Place',
+                description: 'Walk to one of the places you remember (listed in <npc_tasks>). Use only when you mean to leave for it now.',
+                returnMessage: '#SYNTH_NAME# sets off for #TARGET#.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'The exact name of a place you remember.',
+                        ],
+                    ],
+                    'required' => ['target'],
+                ],
+                receipt: 'action_result',
+                confirmation: ActionDeclaration::CONFIRM_NONE,
+                cooldownSeconds: 60,
+                dispatch: 'plugin_command',
+            ),
+            new ActionDeclaration(
+                code: 'SetSchedule',
+                family: 'tasks',
+                capability: 'action.set_schedule',
+                promptName: 'Set_Schedule',
+                description: 'Set your daily routine when #PLAYER_NAME# asks you to keep one: sleep or work every day between two game hours, at a place you remember (sleep may leave it out to use the nearest bed). Clear removes your whole routine.',
+                returnMessage: '#SYNTH_NAME# changes the daily routine.',
+                scopes: ['npc', 'follower'],
+                activated: true,
+                parameters: [
+                    'type' => 'object',
+                    'properties' => [
+                        'activity' => [
+                            'type' => 'string',
+                            'enum' => ['sleep', 'work', 'clear'],
+                            'description' => 'What the routine entry is for.',
+                        ],
+                        'target' => [
+                            'type' => 'string',
+                            'description' => 'The exact name of a place you remember. Needed for work.',
+                        ],
+                        'from_hour' => [
+                            'type' => 'integer',
+                            'description' => 'Game hour it starts, 0 to 23.',
+                        ],
+                        'to_hour' => [
+                            'type' => 'integer',
+                            'description' => 'Game hour it ends, 0 to 23.',
+                        ],
+                    ],
+                    'required' => ['activity'],
                 ],
                 receipt: 'action_result',
                 confirmation: ActionDeclaration::CONFIRM_NONE,

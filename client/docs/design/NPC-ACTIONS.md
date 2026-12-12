@@ -17,6 +17,7 @@ Source: `src/client/npc_action.hpp` (engine-free checks), `src/fallout/flat/flat
 | Sleep | `sleep` | The calm NPC uses the nearest free bed within 2048 units in its cell. | The NPC is lying down or sleeping. No bed: refused. |
 | Make Follower | `make_follower` | The game's own recruitment (`Followers` quest `SetCompanion`). Only NPCs with the companion script can join. | The NPC is the player's teammate. |
 | Pick Up Item | `pickup_item` | The NPC walks to the exact observed world item (`RefID:Name`) and takes it. | The item left the world for the NPC's inventory. |
+| Go To Place | `go_to_place` | The calm NPC walks to a place it remembers (see [NPC-TASKS.md](NPC-TASKS.md)). | It set off, or it is already within 1024 units. |
 
 Common rules: the NPC is the addressed, live, non-player actor of the captured scene; an action carries no target and no
 argument (Pick Up Item only its `item`); a calm action refuses an NPC in combat or hostile, Surrender refuses one that is

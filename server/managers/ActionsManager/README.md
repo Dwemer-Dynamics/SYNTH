@@ -29,8 +29,8 @@ what is not proven are in [docs/CONFIRMED-TRADE.md](../../docs/CONFIRMED-TRADE.m
 
 ## Action registry and resolver
 
-Every built-in action is declared once, in `ActionDefinitions` (40 `ActionDeclaration`s in eight families: movement,
-companion orders, observation, gear, transfers, combat, conversation, and narrator/cheat). A declaration holds the
+Every built-in action is declared once, in `ActionDefinitions` (45 `ActionDeclaration`s in nine families: movement,
+companion orders, observation, gear, transfers, combat, conversation, tasks and routine, and narrator/cheat). A declaration holds the
 code, the wire name and capability, the scopes it is offered in, its activation default, its parameter schema, its
 receipt shape, whether the player must confirm it, its game-time cooldown and its dispatch. `ActionDefinitions::assertValid()`
 checks all of them; `tests/ActionsManager/ActionRegistryTest.php` runs it and keeps names, offers, activation,
@@ -66,6 +66,16 @@ and limits: the SYNTH client's `docs/design/NPC-ACTIONS.md`.
 ReadBook (Read_Aloud) is a `server_action`: it is offered to a v2 game that reports reads or note shares, and when the
 model chooses it the NPC reads the first passage of that title aloud in the same response
 (`ReadingManager\ReadBookAction`, reusing `CompanionReading`). Nothing is sent to the game.
+
+### Tasks, places and routine
+
+CreateTask, ResolveTask, RememberPlace and SetSchedule are `server_action`s of `NpcTaskManager\NpcTaskActions`:
+offered on a v2 turn of a placed NPC (CreateTask while it carries fewer than 5 open tasks, ResolveTask while it has
+one, RememberPlace when the scene has a game location, SetSchedule to a flat game listing `npc.schedules`), carried out
+by the server and never sent to the game. Each leaves one receipt (`applied`, or `refused` / `command_refused`).
+GoToPlace (`action.go_to_place`, flat only) is offered while the NPC remembers a place; the server replaces the model's
+place name with that place's `location`, `location_form_id` and `location_origin_plugin`, and drops the action when the
+NPC has no place by that name. Behaviour and limits: [NpcTaskManager](../NpcTaskManager/README.md).
 
 ### Player-confirmed actions
 

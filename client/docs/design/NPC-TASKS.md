@@ -1,0 +1,62 @@
+# NPC tasks, places and daily routines
+
+An NPC can take on a task in conversation, remember places, walk back to one and keep a daily routine. The server owns
+all of it (`server/managers/NpcTaskManager`); the flat game only walks the NPC somewhere or puts it to bed.
+
+Source: `src/client/npc_action.hpp` (Go To Place checks), `src/client/npc_schedule.hpp` (routine book and executor),
+`src/fallout/flat/flat_npc_action.hpp` (adapter, game clock), `src/client/context_publication.hpp` (capability and the
+list from each accepted context).
+
+## What the player sees
+
+| In conversation | What happens |
+| --- | --- |
+| "Meet me at the Dugout Inn tonight." "I'll be there." | The NPC takes on a task (Create_Task). It sees its open tasks in every later prompt, with the game hours left. |
+| "Did you find the part?" "Yes, here it is." | The NPC closes the task as done, failed or given up (Resolve_Task). A task past its deadline closes as ran out of time. |
+| "Remember this place as home." | The NPC remembers the current game location under that name (Remember_Place). |
+| "Go back home." | The NPC walks to that location's marker (Go_To_Place, flat). |
+| "Sleep at home from 22 to 6." / "Work at the bar from 8 to 18." | The NPC keeps that routine every game day (Set_Schedule). |
+
+Each server action leaves one receipt that the NPC sees in its next prompt. Nothing here changes the save: tasks, places
+and routines are the playthrough's rows on the server, and stopping SYNTH stops the routines.
+
+## Go To Place
+
+`action.go_to_place` (flat only) carries exactly `location` (the NPC's name for the place), `location_form_id` (the
+place's BGSLocation) and `location_origin_plugin`. The adapter refuses a form the named plugin does not define or a
+location without a world marker. An NPC within 1024 units of the marker is already there; otherwise it walks there
+through the same owned `SYNTHWait.ReturnHomeByFormIds` call as Return Home, and success is setting off. The calm, wait
+and one-at-a-time rules of [NPC-ACTIONS.md](NPC-ACTIONS.md) apply.
+
+## Daily routines
+
+The flat client lists `npc.schedules`. Every `context_accepted` status then carries `npc_schedules`, the playthrough's
+whole list (at most 32): per NPC one sleep and one work entry, a window of game minutes (it may cross midnight) and, for
+work and optionally for sleep, a place. `NpcScheduleBook` keeps the newest list for the generation it arrived in; a load
+drops it until the next context of the new generation.
+
+On the game thread, at most once a second and never in a menu, the book reads the game clock (`GameHour` and midnights
+passed) and acts on one running entry:
+
+- **Work:** Go To Place to the entry's place, again every 90 seconds while the window runs, so an NPC that wandered off
+  is sent back. An NPC already there is left alone.
+- **Sleep:** the nearest free bed (the Sleep action). With a place, sleep waits until the NPC is within 2048 units of it
+  and sends it there first. Once the NPC is asleep the night is done.
+
+Requests carry action ids starting `schedule:` and a 20 second deadline. A companion travelling with the player keeps no
+routine. An NPC that is not loaded, in combat, in a scene or held in Wait is skipped and tried again later. Nothing is
+reported to the server. At the end of a window the NPC's own AI takes over again.
+
+## Runtimes
+
+Flat only. VR lists neither `action.go_to_place` nor `npc.schedules`; the VR adapter answers `unsupported_runtime` if
+Go To Place arrives, and the server refuses a VR event that lists `npc.schedules`. No new Papyrus function or `SYNTH.esp`
+record: Go To Place reuses Return Home's walk.
+
+## Not proven
+
+- Nothing here has run in game or against a live server.
+- A routine reaches the game with its next context publication, not at once.
+- The walk is `PathToReference`; after arrival the NPC's own packages may move it again. Work brings it back every 90
+  seconds; there is no owned sandbox package yet.
+- Sleeping in a bed relies on the same unverified bed marker bit as [NPC-ACTIONS.md](NPC-ACTIONS.md).

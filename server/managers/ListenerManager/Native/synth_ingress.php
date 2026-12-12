@@ -1181,6 +1181,9 @@ function synth_protocol_validate_event(array $event): array
     if ((isset($seen['note.read.v1']) || isset($seen['note.share.v1']) || str_starts_with($event['type'],'note_'))
         && !\Synth\Managers\ReadingManager\ReadableNotes::supported($event,isset($seen['note.share.v1']) || $event['type']==='note_share'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_note_capability_required']]);
+    // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.
+    if (isset($seen[\Synth\Managers\NpcTaskManager\NpcSchedules::CAPABILITY]) && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_schedules_capability_required']]);
     if (str_starts_with($event['type'],'narrator_') && !synth_private_narrator_supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'private_narrator_capability_required']]);
     if (\Synth\Managers\Narrator\NarratorObjectIdentity::grantMissing($event))
