@@ -1,0 +1,27 @@
+{#
+  Playthrough > Background Life (/ui/?section=roleplay&tab=bgl), the first slice of chevo's Background Life page: the
+  roster of one playthrough, where each NPC is now, and the player's own enrolment and removal. Reads and writes go
+  through /api/v1/edit/bgl/{pt} (managers/BglManager). ui/assets/bgl-roster.js fills it. The map comes later.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'bgl', class: 'control-view bgl-page', title: 'Background Life', note: 'NPCs that live their own day while you are elsewhere, and where the game last saw them.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<form class="control-filters" data-pick aria-label="Choose the playthrough and add an NPC">
+    <label>Playthrough<select name="playthrough" data-playthrough></select></label>
+    <label>Add an NPC<select name="npc" data-npc></select></label>
+    <button type="submit" data-enroll>Add to roster</button>
+    <span class="synth-muted" data-switches></span>
+</form>
+<p class="synth-status" data-status role="status">Loading the roster…</p>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Background Life roster" data-region hidden>
+    <table class="synth-table control-table">
+        <caption data-caption>Roster</caption>
+        <thead><tr><th scope="col">NPC</th><th scope="col">Joined</th><th scope="col">Where</th><th scope="col">Last read</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/bgl-roster.js" defer></script>{% endblock %}

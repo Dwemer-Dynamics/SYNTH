@@ -213,6 +213,22 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "actors.positions"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/actors.positions"
+              }
+            }
+          }
         }
       ]
     },
@@ -267,6 +283,9 @@
             },
             {
               "$ref": "#/$defs/result/actor_perception"
+            },
+            {
+              "$ref": "#/$defs/result/actor_positions"
             }
           ]
         },
@@ -322,7 +341,8 @@
         "game.state",
         "quests.active",
         "actor.inventory",
-        "actor.perception"
+        "actor.perception",
+        "actors.positions"
       ]
     },
     "form_id": {
@@ -471,6 +491,43 @@
           },
           "origin_plugin": {
             "$ref": "#/$defs/origin_plugin"
+          },
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          }
+        }
+      },
+      "actors.positions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actors",
+          "playthrough_id"
+        ],
+        "properties": {
+          "actors": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "form_id",
+                "origin_plugin"
+              ],
+              "properties": {
+                "form_id": {
+                  "$ref": "#/$defs/form_id"
+                },
+                "origin_plugin": {
+                  "$ref": "#/$defs/origin_plugin"
+                }
+              }
+            }
           },
           "playthrough_id": {
             "$ref": "#/$defs/scoped_id"
@@ -837,6 +894,44 @@
             "$ref": "#/$defs/scoped_id"
           }
         }
+      },
+      "actor_positions": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "positions",
+          "missing",
+          "truncated"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "positions": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/$defs/position_sample"
+            }
+          },
+          "missing": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 19
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "perception_tag": {
@@ -939,6 +1034,212 @@
             "required": [
               "form_id"
             ]
+          }
+        }
+      ]
+    },
+    "position_sample": {
+      "title": "where one asked-for NPC is; an unloaded persistent NPC keeps the cell and position the game last gave it",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "form_id",
+        "origin_plugin",
+        "loaded",
+        "interior",
+        "dead",
+        "x",
+        "y",
+        "z"
+      ],
+      "properties": {
+        "form_id": {
+          "$ref": "#/$defs/form_id"
+        },
+        "origin_plugin": {
+          "$ref": "#/$defs/origin_plugin"
+        },
+        "loaded": {
+          "type": "boolean"
+        },
+        "interior": {
+          "type": "boolean"
+        },
+        "dead": {
+          "type": "boolean"
+        },
+        "x": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+        },
+        "y": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+        },
+        "z": {
+          "type": "number",
+          "minimum": -1000000,
+          "maximum": 1000000
+        },
+        "cell_form_id": {
+          "$ref": "#/$defs/form_id"
+        },
+        "cell_plugin": {
+          "$ref": "#/$defs/origin_plugin"
+        },
+        "cell_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "worldspace_form_id": {
+          "$ref": "#/$defs/form_id"
+        },
+        "worldspace_plugin": {
+          "$ref": "#/$defs/origin_plugin"
+        },
+        "worldspace_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "location_form_id": {
+          "$ref": "#/$defs/form_id"
+        },
+        "location_plugin": {
+          "$ref": "#/$defs/origin_plugin"
+        },
+        "location_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "cell_form_id"
+            ]
+          },
+          "then": {
+            "required": [
+              "cell_plugin"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "cell_plugin"
+            ]
+          },
+          "then": {
+            "required": [
+              "cell_form_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "cell_name"
+            ]
+          },
+          "then": {
+            "required": [
+              "cell_form_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "worldspace_form_id"
+            ]
+          },
+          "then": {
+            "required": [
+              "worldspace_plugin"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "worldspace_plugin"
+            ]
+          },
+          "then": {
+            "required": [
+              "worldspace_form_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "worldspace_name"
+            ]
+          },
+          "then": {
+            "required": [
+              "worldspace_form_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "location_form_id"
+            ]
+          },
+          "then": {
+            "required": [
+              "location_plugin"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "location_plugin"
+            ]
+          },
+          "then": {
+            "required": [
+              "location_form_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "location_name"
+            ]
+          },
+          "then": {
+            "required": [
+              "location_form_id"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "interior": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "worldspace_form_id"
+              ]
+            }
           }
         }
       ]

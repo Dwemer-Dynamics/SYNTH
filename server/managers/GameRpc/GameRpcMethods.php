@@ -19,8 +19,11 @@ final class GameRpcMethods
     public const QUESTS_ACTIVE = 'quests.active';
     public const ACTOR_INVENTORY = 'actor.inventory';
     public const ACTOR_PERCEPTION = 'actor.perception';
+    public const ACTORS_POSITIONS = 'actors.positions';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
-        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION];
+        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS];
+    /** Most NPCs one actors.positions call may name. */
+    public const MAX_POSITION_ACTORS = 20;
     /** The `error` codes a game may answer with; no free text crosses the wire. */
     public const ERRORS = ['method_unavailable', 'invalid_params', 'busy', 'failed'];
     public const MIN_TIMEOUT_MS = 100;
@@ -45,12 +48,29 @@ final class GameRpcMethods
         }
         if ($method === self::ACTOR_INVENTORY || $method === self::ACTOR_PERCEPTION) {
             $clean = self::cleanScoped($params, ['form_id', 'origin_plugin', 'playthrough_id'], ['request_id']);
-            if ($clean === null || preg_match('/^0x[0-9A-F]{8}$/D', $clean['form_id']) !== 1
-                || strlen($clean['origin_plugin']) > 255 || preg_match('#^[^/\\\\]+\.(esm|esp|esl)$#D', $clean['origin_plugin']) !== 1) {
+            if ($clean === null || !self::validActor($clean['form_id'], $clean['origin_plugin'])) {
                 return null;
             }
 
             return $clean;
+        }
+        if ($method === self::ACTORS_POSITIONS) {
+            $actors = $params['actors'] ?? null;
+            unset($params['actors']);
+            $clean = self::cleanScoped($params, ['playthrough_id'], ['request_id']);
+            if ($clean === null || !is_array($actors) || !array_is_list($actors) || $actors === []
+                || count($actors) > self::MAX_POSITION_ACTORS) {
+                return null;
+            }
+            foreach ($actors as $actor) {
+                if (!is_array($actor) || count($actor) !== 2 || !is_string($actor['form_id'] ?? null)
+                    || !is_string($actor['origin_plugin'] ?? null) || !self::validActor($actor['form_id'], $actor['origin_plugin'])) {
+                    return null;
+                }
+            }
+
+            return ['actors' => array_map(static fn (array $actor): array => ['form_id' => $actor['form_id'],
+                'origin_plugin' => $actor['origin_plugin']], $actors)] + $clean;
         }
         if ($method === self::NEARBY_ITEMS) {
             $clean = [];
@@ -68,6 +88,13 @@ final class GameRpcMethods
         }
 
         return self::isAllowed($method) && $params === [] ? [] : null;
+    }
+
+    /** A runtime form id (`0x` and eight uppercase hex digits) with the plugin file that defines it. */
+    private static function validActor(string $formId, string $plugin): bool
+    {
+        return preg_match('/^0x[0-9A-F]{8}$/D', $formId) === 1 && strlen($plugin) <= 255
+            && preg_match('#^[^/\\\\]+\.(esm|esp|esl)$#D', $plugin) === 1;
     }
 
     /**

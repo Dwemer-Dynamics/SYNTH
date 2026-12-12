@@ -199,6 +199,8 @@ $sectionPages = [
         'diarycalendar' => ['template' => 'roleplay-diary-calendar.twig', 'menu' => 'diaries', 'tab' => 'diarycalendar', 'no_store' => true],
         // P23: the AI Quest Manager, over /api/v1/edit/quests (managers/QuestManager/AuthoredQuests).
         'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
+        // P28: Background Life's roster, over /api/v1/edit/bgl (managers/BglManager).
+        'bgl' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'bgl', 'no_store' => true],
     ],
     'control' => [
         'health' => ['template' => 'control-health.twig', 'menu' => 'control', 'tab' => 'health', 'no_store' => true, 'loader' => 'serverBuild'],
