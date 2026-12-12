@@ -5,6 +5,7 @@
 #include "../core/cancellation.hpp"
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
+#include "../features/bgl/BglPositions.h"
 #include "../features/vision/NpcPerception.h"
 #include "../radio/diagnostic.hpp"
 
@@ -416,6 +417,12 @@ public:
     // Game thread: what one loaded NPC has in front of its eyes (game RPC actor.perception). Only the flat adapter has a
     // reader; every other adapter returns nothing and the method is never advertised there.
     [[nodiscard]] virtual std::optional<NpcPerception::Scan> scan_perception(std::uint32_t) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+    // Game thread: where the asked-for Background Life NPCs are (game RPC actors.positions). Only the flat adapter has a
+    // reader; every other adapter returns nothing and the method is never advertised there.
+    [[nodiscard]] virtual std::optional<BglPositions::Read> read_actor_positions(std::span<const BglPositions::Target>) {
         assert_game_thread();
         return std::nullopt;
     }

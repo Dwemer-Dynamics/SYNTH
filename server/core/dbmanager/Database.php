@@ -113,6 +113,8 @@ use Synth\Core\DbManager\Dao\WorldKnowledgeGameplayDao;
 use Synth\Core\DbManager\Dao\NpcPlaceDao;
 use Synth\Core\DbManager\Dao\NpcScheduleDao;
 use Synth\Core\DbManager\Dao\NpcTaskDao;
+use Synth\Core\DbManager\Dao\BglEnrollmentDao;
+use Synth\Core\DbManager\Dao\BglPositionDao;
 use Synth\Core\DbManager\Dao\RechatChainDao;
 use Synth\Core\DbManager\Dao\RechatContinuationDao;
 use Synth\Core\DbManager\Dao\RechatSelectionDao;
@@ -250,6 +252,8 @@ final class Database
         NpcPlaceDao::class,
         NpcScheduleDao::class,
         NpcTaskDao::class,
+        BglEnrollmentDao::class,
+        BglPositionDao::class,
         ResponseLogDao::class,
         SpeechDao::class,
         RelationshipActorControlEventDao::class,

@@ -1,0 +1,47 @@
+# Structure of Version20261214100000 (Background Life roster and position tracking). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_bgl_enrollment|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_enrollment|gamets|bigint|int8|NO|0|
+column|public|core_bgl_enrollment|id|bigint|int8|NO|nextval('core_bgl_enrollment_id_seq'::regclass)|
+column|public|core_bgl_enrollment|next_track_at|timestamp with time zone|timestamptz|YES||
+column|public|core_bgl_enrollment|npc_form_id|text|text|NO||
+column|public|core_bgl_enrollment|npc_name|text|text|NO||
+column|public|core_bgl_enrollment|npc_plugin|text|text|NO||
+column|public|core_bgl_enrollment|playthrough_id|text|text|NO||
+column|public|core_bgl_enrollment|reason|text|text|NO||
+column|public|core_bgl_enrollment|state|text|text|NO|'enrolled'::text|
+column|public|core_bgl_enrollment|track_misses|integer|int4|NO|0|
+column|public|core_bgl_enrollment|updated_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_position|cell_form_id|text|text|YES||
+column|public|core_bgl_position|cell_name|text|text|YES||
+column|public|core_bgl_position|cell_plugin|text|text|YES||
+column|public|core_bgl_position|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_bgl_position|dead|boolean|bool|NO||
+column|public|core_bgl_position|gamets|bigint|int8|NO|0|
+column|public|core_bgl_position|id|bigint|int8|NO|nextval('core_bgl_position_id_seq'::regclass)|
+column|public|core_bgl_position|interior|boolean|bool|NO||
+column|public|core_bgl_position|loaded|boolean|bool|NO||
+column|public|core_bgl_position|location_form_id|text|text|YES||
+column|public|core_bgl_position|location_name|text|text|YES||
+column|public|core_bgl_position|location_plugin|text|text|YES||
+column|public|core_bgl_position|npc_form_id|text|text|NO||
+column|public|core_bgl_position|playthrough_id|text|text|NO||
+column|public|core_bgl_position|worldspace_form_id|text|text|YES||
+column|public|core_bgl_position|worldspace_name|text|text|YES||
+column|public|core_bgl_position|worldspace_plugin|text|text|YES||
+column|public|core_bgl_position|x|double precision|float8|NO||
+column|public|core_bgl_position|y|double precision|float8|NO||
+column|public|core_bgl_position|z|double precision|float8|NO||
+constraint|public|core_bgl_enrollment|core_bgl_enrollment_misses_check|c|t|CHECK ((track_misses >= 0))
+constraint|public|core_bgl_enrollment|core_bgl_enrollment_npc_check|c|t|CHECK (((npc_form_id ~ '^0x[0-9A-F]{8}$'::text) AND (length(npc_plugin) >= 5) AND (length(npc_plugin) <= 255) AND (length(npc_name) >= 1) AND (length(npc_name) <= 128)))
+constraint|public|core_bgl_enrollment|core_bgl_enrollment_pkey|p|t|PRIMARY KEY (id)
+constraint|public|core_bgl_enrollment|core_bgl_enrollment_reason_check|c|t|CHECK ((reason = ANY (ARRAY['companion'::text, 'met'::text, 'manual'::text])))
+constraint|public|core_bgl_enrollment|core_bgl_enrollment_state_check|c|t|CHECK ((state = ANY (ARRAY['enrolled'::text, 'removed'::text])))
+constraint|public|core_bgl_position|core_bgl_position_forms_check|c|t|CHECK ((((cell_form_id IS NULL) = (cell_plugin IS NULL)) AND ((worldspace_form_id IS NULL) = (worldspace_plugin IS NULL)) AND ((location_form_id IS NULL) = (location_plugin IS NULL)) AND ((NOT interior) OR (worldspace_form_id IS NULL))))
+constraint|public|core_bgl_position|core_bgl_position_npc_check|c|t|CHECK ((npc_form_id ~ '^0x[0-9A-F]{8}$'::text))
+constraint|public|core_bgl_position|core_bgl_position_pkey|p|t|PRIMARY KEY (id)
+index|public|core_bgl_enrollment|core_bgl_enrollment_npc_idx|CREATE UNIQUE INDEX core_bgl_enrollment_npc_idx ON public.core_bgl_enrollment USING btree (playthrough_id, npc_form_id)
+index|public|core_bgl_enrollment|core_bgl_enrollment_pkey|CREATE UNIQUE INDEX core_bgl_enrollment_pkey ON public.core_bgl_enrollment USING btree (id)
+index|public|core_bgl_position|core_bgl_position_npc_idx|CREATE INDEX core_bgl_position_npc_idx ON public.core_bgl_position USING btree (playthrough_id, npc_form_id, id)
+index|public|core_bgl_position|core_bgl_position_pkey|CREATE UNIQUE INDEX core_bgl_position_pkey ON public.core_bgl_position USING btree (id)
+table|public|core_bgl_enrollment|BASE TABLE
+table|public|core_bgl_position|BASE TABLE

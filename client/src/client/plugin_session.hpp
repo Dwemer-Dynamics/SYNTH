@@ -255,11 +255,21 @@ public:
                        cancellation_.token().is_cancelled();
             },
             variant);
+        // Background Life positions (actors.positions) need the flat reader; VR never offers the method.
+        transport::PositionsReader positions;
+        if (variant == core::RuntimeVariant::flat) {
+            positions = transport::dispatched_positions_reader(
+                dispatcher_, [this] { return cancellation_.token().generation(); },
+                [this] {
+                    return rpc_reads_stopping_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
+                           cancellation_.token().is_cancelled();
+                });
+        }
         notify_channel_.set_rpc(transport::RpcBinding{client_.runtime_session_id(), token,
             transport::game_rpc_methods({client_.client_version(), client_.runtime_variant(), client_.runtime_version()},
                                         {client_.runtime_session_id(), std::move(reader), &game_state_,
                                          [this] { return client_.quest_tracking_ready(); },
-                                         variant == core::RuntimeVariant::flat})
+                                         variant == core::RuntimeVariant::flat, std::move(positions)})
                 .handler()});
     }
 
