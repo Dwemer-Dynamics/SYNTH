@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/snapshot.hpp"
+#include "features/bgl/BglLetterInbox.h"
 #include "features/bgl/BglPositions.h"
 #include "features/vision/NpcPerception.h"
 #include "protocol/json.hpp"
@@ -492,6 +493,7 @@ struct GameRpcReads final {
     std::function<bool()> quest_tracking;    // Whether quest tracking is negotiated, for the `tracked` member.
     bool perception{};                       // Whether actor.perception is offered (flat only; VR has no scan).
     PositionsReader positions;               // Empty: actors.positions is not offered (flat only; VR has no reader).
+    bool letters{};                          // Whether bgl.letter.deliver is offered (flat only; VR has no message box yet).
 };
 
 namespace game_rpc_detail {
@@ -504,6 +506,15 @@ namespace game_rpc_detail {
     const auto* value = params.find("request_id");
     if (value == nullptr) return std::nullopt;
     return value->as_string();
+}
+
+// A bgl.letter.deliver text: a non-blank string of at most `max` UTF-8 characters and `max_bytes` bytes.
+[[nodiscard]] inline bool valid_letter_text(const json::Value* value, std::size_t max, std::size_t max_bytes) {
+    if (value == nullptr || !value->is_string()) return false;
+    const auto& text = value->as_string();
+    if (text.size() > max_bytes || text.find_first_not_of(" \t\r\n") == std::string::npos) return false;
+    const auto characters = std::ranges::count_if(text, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; });
+    return static_cast<std::size_t>(characters) <= max;
 }
 
 }  // namespace game_rpc_detail
@@ -618,6 +629,43 @@ namespace game_rpc_detail {
             if (read.status != GameReadStatus::ok) return read_failure(read.status);
             if (read.read->playthroughId != playthrough->as_string()) return RpcResult::failure("failed");
             return RpcResult::success(actor_positions_result(*read.read, request_id(params)));
+        });
+    }
+    if (reads.letters) {
+        // Background Life courier: keeps the letter for the game thread's message box, or answers the state of a known one.
+        table.add("bgl.letter.deliver", [](const json::Value& params) {
+            using Inbox = BglLetterInbox;
+            const auto* playthrough = params.find("playthrough_id");
+            const auto* id = params.find("letter_id");
+            const auto* mode = params.find("mode");
+            const auto* letter_id = id == nullptr ? nullptr : std::get_if<std::uint64_t>(&id->storage());
+            if (!playthrough || !valid_scoped_id(*playthrough) || !letter_id || *letter_id == 0 || !mode || !mode->is_string())
+                return RpcResult::failure("invalid_params");
+            const auto deliver = mode->as_string() == "deliver";
+            if (!deliver && mode->as_string() != "status") return RpcResult::failure("invalid_params");
+            Inbox::Answer answer{};
+            if (deliver) {
+                if (!only_keys(params, {"playthrough_id", "letter_id", "mode", "from_name", "title", "body"}) || params.as_object().size() != 6)
+                    return RpcResult::failure("invalid_params");
+                const auto* from = params.find("from_name");
+                const auto* title = params.find("title");
+                const auto* body = params.find("body");
+                if (!valid_letter_text(from, Inbox::MAX_FROM, Inbox::MAX_FROM * 4) || !valid_letter_text(title, Inbox::MAX_TITLE, Inbox::MAX_TITLE * 4) ||
+                    !valid_letter_text(body, Inbox::MAX_BODY, Inbox::MAX_BODY_BYTES))
+                    return RpcResult::failure("invalid_params");
+                answer = Inbox::get().deliver(playthrough->as_string(), *letter_id, from->as_string(), title->as_string(), body->as_string());
+            } else {
+                if (!only_keys(params, {"playthrough_id", "letter_id", "mode"})) return RpcResult::failure("invalid_params");
+                answer = Inbox::get().status(playthrough->as_string(), *letter_id);
+            }
+            if (answer == Inbox::Answer::not_ready) return RpcResult::failure("failed");
+            if (answer == Inbox::Answer::full) return RpcResult::failure("busy");
+            const auto state = answer == Inbox::Answer::queued    ? "queued"
+                               : answer == Inbox::Answer::delivered ? "delivered"
+                               : answer == Inbox::Answer::read      ? "read"
+                                                                     : "unknown";
+            return RpcResult::success(json::Value{json::Value::Object{
+                {"playthrough_id", playthrough->as_string()}, {"letter_id", *letter_id}, {"state", std::string{state}}}});
         });
     }
     add_session_rpc_methods(table, std::move(facts));

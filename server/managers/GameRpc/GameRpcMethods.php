@@ -20,10 +20,16 @@ final class GameRpcMethods
     public const ACTOR_INVENTORY = 'actor.inventory';
     public const ACTOR_PERCEPTION = 'actor.perception';
     public const ACTORS_POSITIONS = 'actors.positions';
+    public const BGL_LETTER_DELIVER = 'bgl.letter.deliver';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
-        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS];
+        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER];
     /** Most NPCs one actors.positions call may name. */
     public const MAX_POSITION_ACTORS = 20;
+    /** Longest texts of a bgl.letter.deliver call, in characters; the body also stays within MAX_LETTER_BYTES. */
+    public const MAX_LETTER_FROM = 128;
+    public const MAX_LETTER_TITLE = 120;
+    public const MAX_LETTER_BODY = 4000;
+    public const MAX_LETTER_BYTES = 8000;
     /** The `error` codes a game may answer with; no free text crosses the wire. */
     public const ERRORS = ['method_unavailable', 'invalid_params', 'busy', 'failed'];
     public const MIN_TIMEOUT_MS = 100;
@@ -72,6 +78,9 @@ final class GameRpcMethods
             return ['actors' => array_map(static fn (array $actor): array => ['form_id' => $actor['form_id'],
                 'origin_plugin' => $actor['origin_plugin']], $actors)] + $clean;
         }
+        if ($method === self::BGL_LETTER_DELIVER) {
+            return self::cleanLetter($params);
+        }
         if ($method === self::NEARBY_ITEMS) {
             $clean = [];
             foreach ($params as $key => $value) {
@@ -88,6 +97,43 @@ final class GameRpcMethods
         }
 
         return self::isAllowed($method) && $params === [] ? [] : null;
+    }
+
+    /**
+     * bgl.letter.deliver: the playthrough, a positive letter id and the mode; `deliver` also carries the sender's name, the
+     * title and the body, `status` none of them. Texts are non-empty UTF-8 within their bounds.
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanLetter(array $params): ?array
+    {
+        $mode = $params['mode'] ?? null;
+        $texts = ['from_name' => self::MAX_LETTER_FROM, 'title' => self::MAX_LETTER_TITLE, 'body' => self::MAX_LETTER_BODY];
+        $keys = array_merge(['playthrough_id', 'letter_id', 'mode'], $mode === 'deliver' ? array_keys($texts) : []);
+        if (($mode !== 'deliver' && $mode !== 'status') || array_diff(array_keys($params), $keys) !== []
+            || array_diff($keys, array_keys($params)) !== []) {
+            return null;
+        }
+        $playthrough = $params['playthrough_id'];
+        $id = $params['letter_id'];
+        if (!is_string($playthrough) || $playthrough === '' || strlen($playthrough) > 128 || !is_int($id) || $id < 1) {
+            return null;
+        }
+        $clean = ['playthrough_id' => $playthrough, 'letter_id' => $id, 'mode' => $mode];
+        if ($mode === 'status') {
+            return $clean;
+        }
+        foreach ($texts as $key => $max) {
+            $text = $params[$key];
+            if (!is_string($text) || trim($text) === '' || !mb_check_encoding($text, 'UTF-8') || mb_strlen($text, 'UTF-8') > $max
+                || ($key === 'body' && strlen($text) > self::MAX_LETTER_BYTES)) {
+                return null;
+            }
+            $clean[$key] = $text;
+        }
+
+        return $clean;
     }
 
     /** A runtime form id (`0x` and eight uppercase hex digits) with the plugin file that defines it. */

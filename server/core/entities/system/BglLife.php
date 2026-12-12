@@ -1,7 +1,8 @@
 <?php
 
-// The inner life of Background Life NPCs as managers read and write it (core_bgl_run, core_bgl_entry). $db is the caller's
-// legacy session when it has one; workers and the web API pass null.
+// The inner life of Background Life NPCs as managers read and write it (core_bgl_run, core_bgl_entry), with the courier
+// receipts of their letters and the player's letters to them. $db is the caller's legacy session when it has one; workers
+// and the web API pass null.
 
 declare(strict_types=1);
 
@@ -9,7 +10,7 @@ namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\BglLifeDao;
 
-/** Runs of the bgl-life worker and the thoughts, diary entries and letters they wrote, as the loaded save sees them. */
+/** Runs of the bgl-life worker, what they wrote and the letters to and from the player, as the loaded save sees them. */
 final class BglLife
 {
     public const MEMORY_COPY_TAG = BglLifeDao::MEMORY_COPY_TAG;
@@ -53,11 +54,13 @@ final class BglLife
     /**
      * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
      * @param list<array{kind: string, title: ?string, recipient: ?string, body: string}> $entries
+     * @param list<int> $readLetterIds the player's letters this run read
      */
     public static function storeRun(?object $db, string $playthroughId, string $npcFormId, string $npcName, array $load, int $slot,
-        string $locationName, array $entries): bool
+        string $locationName, array $entries, array $readLetterIds = []): bool
     {
-        return BglLifeDao::current($db)->storeRun($playthroughId, $npcFormId, $npcName, $load, $slot, $locationName, $entries);
+        return BglLifeDao::current($db)->storeRun($playthroughId, $npcFormId, $npcName, $load, $slot, $locationName, $entries,
+            $readLetterIds);
     }
 
     /** @param array{session_id: string, generation: int, sequence: int, gamets: int} $load */
@@ -65,6 +68,48 @@ final class BglLife
         string $error): void
     {
         BglLifeDao::current($db)->recordFailure($playthroughId, $npcFormId, $load, $slot, $status, $error);
+    }
+
+    /**
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{id: int, npc_form_id: string, npc_name: string, title: string, body: string, gamets: int, delivered: bool}>
+     */
+    public static function lettersToDeliver(?object $db, string $playthroughId, array $load, int $now, int $travel, int $maxAge,
+        int $limit): array
+    {
+        return BglLifeDao::current($db)->lettersToDeliver($playthroughId, $load, $now, $travel, $maxAge, $limit);
+    }
+
+    /** @param array{session_id: string, generation: int, sequence: int, gamets: int} $load */
+    public static function recordDelivery(?object $db, string $playthroughId, int $entryId, string $state, array $load): void
+    {
+        BglLifeDao::current($db)->recordDelivery($playthroughId, $entryId, $state, $load);
+    }
+
+    /**
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @param list<int> $entryIds
+     * @return array<int, string> `read` or `delivered` per letter id
+     */
+    public static function deliveryStates(?object $db, string $playthroughId, array $load, array $entryIds): array
+    {
+        return BglLifeDao::current($db)->deliveryStates($playthroughId, $load, $entryIds);
+    }
+
+    /** @param array{session_id: string, generation: int, sequence: int, gamets: int} $load */
+    public static function writePlayerLetter(?object $db, string $playthroughId, string $npcFormId, string $npcName, string $body,
+        array $load, int $arrives): ?int
+    {
+        return BglLifeDao::current($db)->writePlayerLetter($playthroughId, $npcFormId, $npcName, $body, $load, $arrives);
+    }
+
+    /**
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return list<array{id: int, body: string, gamets: int, arrives_gamets: int, read: bool}>
+     */
+    public static function playerLetters(?object $db, string $playthroughId, string $npcFormId, array $load, int $limit): array
+    {
+        return BglLifeDao::current($db)->playerLetters($playthroughId, $npcFormId, $load, $limit);
     }
 
     public static function countUncopiedDiaries(?object $db): int

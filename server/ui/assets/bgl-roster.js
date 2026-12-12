@@ -3,7 +3,8 @@
  *   GET  .../bgl/{pt}          the playthroughs, the chosen one's roster (removed NPCs too, each enrolled NPC with its
  *                              newest thoughts, diary entries and letters), the NPCs that may be added and the settings;
  *   POST .../bgl/{pt}/enroll   {identity_id}: adds that NPC (also one removed before);
- *   POST .../bgl/{pt}/remove   {form_id}: takes it off; automatic enrolment never adds it back.
+ *   POST .../bgl/{pt}/remove   {form_id}: takes it off; automatic enrolment never adds it back;
+ *   POST .../bgl/{pt}/letter   {form_id, body}: the player's letter to an enrolled NPC.
  * The playthrough lives in the address (?playthrough=).
  */
 SynthUi.page('bgl', ctx => {
@@ -32,16 +33,44 @@ SynthUi.page('bgl', ctx => {
         return 'Not read yet';
     };
 
-    // The NPC's newest thoughts, diary entries and letters, collapsed under the newest one.
+    // The NPC's newest thoughts, diary entries and letters, then the player's letters to it, collapsed under the newest entry.
     const LIFE_KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter to you'};
+    const DELIVERY = {stored: 'not delivered yet', delivered: 'delivered', read: 'read'};
+    const SENT = {travelling: 'on its way', arrived: 'arrived, not read yet', read: 'read'};
     const lifeCell = npc => {
-        if (!npc.life || npc.life.length === 0) return h('td', {text: '—'});
-        const items = npc.life.map(entry => h('li', {},
-            h('strong', {text: LIFE_KINDS[entry.kind] + (entry.title ? ': ' + entry.title : '')}),
+        const life = (npc.life || []).map(entry => h('li', {},
+            h('strong', {text: LIFE_KINDS[entry.kind] + (entry.title ? ': ' + entry.title : '')
+                + (entry.delivery ? ' (' + DELIVERY[entry.delivery] + ')' : '')}),
             h('span', {class: 'synth-muted', text: ' ' + [entry.date, entry.place].filter(Boolean).join(' · ')}),
             h('p', {text: entry.text})));
-        return h('td', {}, h('details', {}, h('summary', {text: LIFE_KINDS[npc.life[0].kind] + ' · ' + (npc.life[0].date || '')}),
-            h('ul', {}, ...items)));
+        const sent = (npc.player_letters || []).map(letter => h('li', {},
+            h('strong', {text: 'Your letter (' + SENT[letter.state] + ')'}),
+            h('span', {class: 'synth-muted', text: ' ' + (letter.date || '')}),
+            h('p', {text: letter.text})));
+        if (life.length + sent.length === 0) return h('td', {text: '—'});
+        const first = npc.life && npc.life.length ? LIFE_KINDS[npc.life[0].kind] + ' · ' + (npc.life[0].date || '') : 'Your letters';
+        return h('td', {}, h('details', {}, h('summary', {text: first}), h('ul', {}, ...life, ...sent)));
+    };
+
+    // Write a letter: a short form under the NPC's actions. The courier takes it to the NPC, who reads it on its next run.
+    const letterForm = (npc, settings) => {
+        const text = h('textarea', {rows: '4', maxlength: String(settings.letter_max), 'aria-label': 'Letter to ' + npc.name});
+        const send = h('button', {type: 'submit', text: 'Send'});
+        const form = h('form', {}, text, send);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!text.value.trim()) return;
+            send.disabled = true;
+            try {
+                await api.json(base() + '/letter', {method: 'POST', body: {form_id: npc.form_id, body: text.value}, purpose: api.EDIT, signal});
+                toast('Your letter to ' + npc.name + ' is on its way (' + settings.letter_hours + ' game hours).');
+                await load();
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(line, error.message || 'The letter was not sent.', 'error');
+                send.disabled = false;
+            }
+        });
+        return h('details', {}, h('summary', {text: 'Write a letter'}), form);
     };
 
     const render = body => {
@@ -73,7 +102,7 @@ SynthUi.page('bgl', ctx => {
                 h('td', {text: whereText(npc) + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
                 h('td', {text: npc.seen ? new Date(npc.seen.at).toLocaleString() : '—'}),
                 lifeCell(npc),
-                h('td', {}, button));
+                h('td', {}, button, !removed && letterForm(npc, body.settings)));
         }));
         $('[data-caption]').textContent = 'Roster: ' + roster.enrolled + ' of ' + roster.max + ' NPCs';
         $('[data-region]').hidden = roster.npcs.length === 0;
@@ -85,7 +114,7 @@ SynthUi.page('bgl', ctx => {
             ? 'On · automatic roster ' + (settings.auto_enroll ? 'on (companions, and NPCs after ' + settings.min_lines + ' replies)' : 'off')
                 + ' · positions every ' + settings.track_minutes + ' min while a flat game is running'
                 + ' · inner life ' + (settings.life ? 'on (a thought every ' + settings.life_hours + ' game hours'
-                    + (settings.letters ? ', companion letters' : '') + ')' : 'off')
+                    + (settings.letters ? ', companion letters by courier after ' + settings.letter_hours + ' game hours' : '') + ')' : 'off')
             : 'Background Life is off: the roster is kept, nothing is added or read (Settings › World rules › Background Life).';
         status(line, roster.npcs.length ? '' : 'No NPC is on the roster yet. Add one above'
             + (settings.auto_enroll ? ', or play on: companions and NPCs you talk with join on their own.' : '.'));

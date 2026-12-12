@@ -229,6 +229,22 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "bgl.letter.deliver"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/bgl.letter.deliver"
+              }
+            }
+          }
         }
       ]
     },
@@ -286,6 +302,9 @@
             },
             {
               "$ref": "#/$defs/result/actor_positions"
+            },
+            {
+              "$ref": "#/$defs/result/letter_delivery"
             }
           ]
         },
@@ -342,7 +361,8 @@
         "quests.active",
         "actor.inventory",
         "actor.perception",
-        "actors.positions"
+        "actors.positions",
+        "bgl.letter.deliver"
       ]
     },
     "form_id": {
@@ -534,6 +554,82 @@
           },
           "request_id": {
             "$ref": "#/$defs/scoped_id"
+          }
+        }
+      },
+      "bgl.letter.deliver": {
+        "title": "Background Life courier: `deliver` hands a letter an NPC wrote to the player to the game (the texts are required), `status` asks its state (no texts). A known letter is never shown twice.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "letter_id",
+          "mode"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "letter_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "mode": {
+            "enum": [
+              "deliver",
+              "status"
+            ]
+          },
+          "from_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "if": {
+          "properties": {
+            "mode": {
+              "const": "deliver"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "from_name",
+            "title",
+            "body"
+          ]
+        },
+        "else": {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "from_name"
+                ]
+              },
+              {
+                "required": [
+                  "title"
+                ]
+              },
+              {
+                "required": [
+                  "body"
+                ]
+              }
+            ]
           }
         }
       }
@@ -930,6 +1026,34 @@
           },
           "truncated": {
             "type": "boolean"
+          }
+        }
+      },
+      "letter_delivery": {
+        "title": "bgl.letter.deliver: `queued` until the courier's message box was shown, `delivered` after it, `read` once the player opened the letter; `unknown` (status only) when this load does not hold it",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "letter_id",
+          "state"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "letter_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "state": {
+            "enum": [
+              "queued",
+              "delivered",
+              "read",
+              "unknown"
+            ]
           }
         }
       }
