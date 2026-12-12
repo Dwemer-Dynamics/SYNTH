@@ -173,6 +173,11 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
   menus or a live narrator reply; every switch off sends no line.
 - [ ] Flat: a quest journal change with no nearby NPC gets one narrator quest comment naming the quest; an NPC reaction
   outranks it. Reading a note with Note comments on gets one comment on that note.
+- [ ] Flat, Spawn Caps / Spawn Item / Teleport Actor switched on for the narrator: asking the selected private narrator
+  for caps, an item or a trip shows one Yes/Cancel box after its reply; Yes applies it once, Cancel nothing. Fast travel
+  refuses an undiscovered marker, combat and any NPC; VR offers nothing.
+- [ ] Flat and VR: with a private narrator selected, inline narration uses its voice, and ambient bored exchanges never
+  speak as the old Narrator.
 - [ ] Flat and VR: `/narrator retire <name>` removes the narrator from this save only; the next save keeps the smaller
   roster, an older save still has it, and the Narration page's Playthrough rosters show the change.
 

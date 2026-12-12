@@ -343,7 +343,7 @@ final class Bootstrap
                 static fn(array $row): array => $legacy(fn() => $connectors->dialogueProviderConfig($row)))]),
             new TtsWrapper(new NarratorSpeechDriver($this->db, $this->root, $this->speechConfig(), $legacy)),
             $output, fn(array $media): string => $legacy(fn() => $this->transcribe($media)),
-            fn(): array => synth_protocol_original_context($this->db, $event) ?? []);
+            fn(): array => synth_protocol_original_context($this->db, $event) ?? [], $legacy);
     }
 
     // The configured STT connector reads its legacy settings; they are installed for this one call and restored.

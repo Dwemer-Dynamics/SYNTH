@@ -112,6 +112,17 @@ class ActionIntentDao
     }
 
     /** The context sequence and protocol version of the event that issued this action ('context_sequence', 'protocol_version'); null when none or the statement fails (the caller then reports action_context_mismatch). @return array<string, mixed>|null */
+    /** True when a private narrator turn (narrator_turn) issued this action; its confirm result needs no follow-up line. */
+    public function issuedByPrivateNarrator(string $actionId, string $sessionId, int $generation): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_action_intent i
+               JOIN public.core_request_execution e ON e.session_id = i.session_id AND e.request_id = i.request_id
+              WHERE i.action_id = ? AND i.session_id = ? AND i.generation = ? AND e.event_type = 'narrator_turn'",
+            [$actionId, $sessionId, $generation]
+        ) !== false;
+    }
+
     public function issuingEvent(string $actionId, string $sessionId, int $generation): ?array
     {
         try {

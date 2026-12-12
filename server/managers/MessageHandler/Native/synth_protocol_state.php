@@ -1654,6 +1654,9 @@ function synth_protocol_bind_action_result($db, array $wireEvent, array &$gameRe
     if (!$row) {
         throw new RuntimeException('unknown_action_result');
     }
+    // A private narrator's action keeps its receipt but ends without a follow-up line (TurnEvents reads the flag).
+    \Synth\Bootstrap::set('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT', \Synth\Core\DbManager\Dao\ActionIntentDao::current($db)
+        ->issuedByPrivateNarrator(strval($wireEvent['payload']['result']['action_id']), synth_protocol_session_id($wireEvent), intval($wireEvent['generation'])));
     if ($boundContext !== null) {
         $actors = array_merge([$boundContext['player'], $boundContext['target']], $boundContext['payload']['audience'] ?? []);
         foreach (['actor', 'target'] as $role) {

@@ -26,6 +26,11 @@ final class TurnEvents
 
         $MUST_END=false;
 
+        // A private narrator's confirmed action: its receipt is recorded at admission and no model line follows.
+        if (($gameRequest[0] ?? '') === 'funcret' && \Synth\Bootstrap::config('SYNTH_PRIVATE_NARRATOR_ACTION_RESULT') === true) {
+            return true;
+        }
+
         if (!isset($gameRequest[3])) {
             $gameRequest[3] = '';
         }

@@ -549,18 +549,26 @@ struct EquipmentInventory final {
             }
             if (!marker || marker->IsDeleted() || marker == actor)
                 return {Status::rejected, "the destination has no reference the game can move to"};
-            char command[64]{};
-            if (actor == RE::PlayerCharacter::GetSingleton())
-                std::snprintf(command, sizeof(command), "player.moveto %08X", marker->GetFormID());
-            else
-                std::snprintf(command, sizeof(command), "%08X.moveto %08X", actor->GetFormID(), marker->GetFormID());
+            // Fast travel, as the Pip-Boy map would: the player only, outside combat, to a map marker the player has
+            // discovered. Nothing else is moved, so a refused trip leaves the game exactly as it was.
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (actor != player) return {Status::rejected, "only the player can fast travel"};
+            if (player->IsInCombat()) return {Status::rejected, "fast travel is not possible in combat"};
+            const auto* extra = marker->extraList ? marker->extraList->GetByType<RE::ExtraMapMarker>() : nullptr;
+            const auto* data = extra ? extra->mapMarkerData : nullptr;
+            // MapMarkerData keeps its flags private at +0x10 (CommonLibF4 asserts the 0x18-byte layout); bit 1 is
+            // "can travel to", which the game sets when the marker is discovered.
+            constexpr std::uint8_t can_travel_to = 0x02;
+            if (!data || (reinterpret_cast<const std::uint8_t*>(data)[0x10] & can_travel_to) == 0)
+                return {Status::rejected, "the destination is not a discovered map marker"};
             try {
-                RE::Console::ExecuteCommand(command);
+                // Address Library ID 2232918 resolves on flat 1.11.240 (RVA 0xD58CF0).
+                player->QueueFastTravel(marker->GetHandle(), true);
             } catch (...) {
-                return {Status::failed, "the move command could not be confirmed"};
+                return {Status::failed, "fast travel could not be queued"};
             }
-            // The move finishes on a later frame (it may load a cell); issuing the game's own MoveTo is the command run.
-            return {Status::succeeded, "the game's move command was issued"};
+            // The trip runs on a later frame (loading screen); queuing the game's own fast travel is the command run.
+            return {Status::succeeded, "fast travel to the discovered marker was queued"};
         }
         const bool caps = request.name == runtime::RuntimeActionName::spawn_caps;
         auto* object = RE::TESForm::GetFormByID<RE::TESBoundObject>(caps ? 0x0000000FU : request.form);

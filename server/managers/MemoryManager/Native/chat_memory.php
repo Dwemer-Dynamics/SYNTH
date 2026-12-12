@@ -260,8 +260,8 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                         Logger::info("[INLINE_NARRATION] Processing narration: " . $narrationText);
 
                         try {
-                            // Switch to Narrator voice
-                            loadNarratorVoiceSettings();
+                            // Switch to Narrator voice: the selected private narrator's when the save has one.
+                            if (!\Synth\Managers\Narrator\PrivateNarratorLane::loadInlineVoice()) loadNarratorVoiceSettings();
                             \Synth\Bootstrap::set('SYNTH_NAME', "The Narrator");
                             \Synth\Bootstrap::set('SYNTH_SPEECH_ROLE', 'narrator');
 

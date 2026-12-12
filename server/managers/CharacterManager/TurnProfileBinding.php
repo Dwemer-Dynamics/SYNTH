@@ -136,8 +136,9 @@ final class TurnProfileBinding
         }
 
 
-        // Bored
-        if (($gameRequest[0] ?? '') === 'bored' && empty(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE'))) {
+        // Bored. A selected private narrator speaks its own bored lines (narrator.triggers.v1); the old Narrator stays out.
+        if (($gameRequest[0] ?? '') === 'bored' && empty(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE'))
+            && \Synth\Managers\Narrator\PrivateNarratorLane::selected() === null) {
             $narratorSettings = new \Synth\Core\DbManager\Settings\Narrator();
             if ($narratorSettings->getBool('bored_enabled', false)) {
                 $boredChance = max(1, min(100, $narratorSettings->getInt('bored_chance', 25)));
