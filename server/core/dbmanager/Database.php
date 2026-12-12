@@ -24,6 +24,7 @@ use Synth\Core\DbManager\Dao\ActionResultDao;
 use Synth\Core\DbManager\Dao\ActorActivationDao;
 use Synth\Core\DbManager\Dao\ActorEventBatchDao;
 use Synth\Core\DbManager\Dao\ActorIdentityDao;
+use Synth\Core\DbManager\Dao\AiQuestDao;
 use Synth\Core\DbManager\Dao\AuditRequestDao;
 use Synth\Core\DbManager\Dao\ReadableDao;
 use Synth\Core\DbManager\Dao\CatalogVersionDao;
@@ -239,6 +240,7 @@ final class Database
         QuestDao::class,
         QuestMilestoneDao::class,
         QuestShadowDecisionDao::class,
+        AiQuestDao::class,
         WorldKnowledgeGameplayDao::class,
         ResponseLogDao::class,
         SpeechDao::class,

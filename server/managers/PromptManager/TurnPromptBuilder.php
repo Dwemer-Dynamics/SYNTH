@@ -155,6 +155,8 @@ final class TurnPromptBuilder
         $nearbySections .= \Synth\Managers\ContextManager\NpcPerception::forCurrentRequest($targetIdentity);
         // The quest steps the playthrough reached, for the narrator only (NPCs never read the player's journal).
         $nearbySections .= \Synth\Managers\QuestManager\QuestMilestones::narratorSection($playerIdentity);
+        // Authored AI quests: the narrator sees each active quest's objective, an NPC the quests it knows (QuestManager).
+        $nearbySections .= \Synth\Managers\QuestManager\AuthoredQuests::promptSection($playerIdentity, $targetIdentity);
         // Whom this NPC knows and the news that reached it in this playthrough (gameplay World Knowledge, NPCs only).
         $nearbySections .= \Synth\Managers\WorldKnowledgeManager\GameplayKnowledge::forLegacyTurn(
             is_array($audienceSnapshot) ? $audienceSnapshot : [], (string) ($turn->gameRequest[3] ?? ''));
