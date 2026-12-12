@@ -1,7 +1,7 @@
 /**
  * Background Life (templates/roleplay-bgl.twig), over /api/v1/edit/bgl/{pt}:
- *   GET  .../bgl/{pt}          the playthroughs, the chosen one's roster (removed NPCs too), the NPCs that may be added and
- *                              the settings;
+ *   GET  .../bgl/{pt}          the playthroughs, the chosen one's roster (removed NPCs too, each enrolled NPC with its
+ *                              newest thoughts, diary entries and letters), the NPCs that may be added and the settings;
  *   POST .../bgl/{pt}/enroll   {identity_id}: adds that NPC (also one removed before);
  *   POST .../bgl/{pt}/remove   {form_id}: takes it off; automatic enrolment never adds it back.
  * The playthrough lives in the address (?playthrough=).
@@ -32,6 +32,18 @@ SynthUi.page('bgl', ctx => {
         return 'Not read yet';
     };
 
+    // The NPC's newest thoughts, diary entries and letters, collapsed under the newest one.
+    const LIFE_KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter to you'};
+    const lifeCell = npc => {
+        if (!npc.life || npc.life.length === 0) return h('td', {text: '—'});
+        const items = npc.life.map(entry => h('li', {},
+            h('strong', {text: LIFE_KINDS[entry.kind] + (entry.title ? ': ' + entry.title : '')}),
+            h('span', {class: 'synth-muted', text: ' ' + [entry.date, entry.place].filter(Boolean).join(' · ')}),
+            h('p', {text: entry.text})));
+        return h('td', {}, h('details', {}, h('summary', {text: LIFE_KINDS[npc.life[0].kind] + ' · ' + (npc.life[0].date || '')}),
+            h('ul', {}, ...items)));
+    };
+
     const render = body => {
         const roster = body.roster;
         rows.replaceChildren(...roster.npcs.map(npc => {
@@ -60,6 +72,7 @@ SynthUi.page('bgl', ctx => {
                 h('td', {text: REASONS[npc.reason] || npc.reason}),
                 h('td', {text: whereText(npc) + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
                 h('td', {text: npc.seen ? new Date(npc.seen.at).toLocaleString() : '—'}),
+                lifeCell(npc),
                 h('td', {}, button));
         }));
         $('[data-caption]').textContent = 'Roster: ' + roster.enrolled + ' of ' + roster.max + ' NPCs';
@@ -71,6 +84,8 @@ SynthUi.page('bgl', ctx => {
         $('[data-switches]').textContent = settings.enabled
             ? 'On · automatic roster ' + (settings.auto_enroll ? 'on (companions, and NPCs after ' + settings.min_lines + ' replies)' : 'off')
                 + ' · positions every ' + settings.track_minutes + ' min while a flat game is running'
+                + ' · inner life ' + (settings.life ? 'on (a thought every ' + settings.life_hours + ' game hours'
+                    + (settings.letters ? ', companion letters' : '') + ')' : 'off')
             : 'Background Life is off: the roster is kept, nothing is added or read (Settings › World rules › Background Life).';
         status(line, roster.npcs.length ? '' : 'No NPC is on the roster yet. Add one above'
             + (settings.auto_enroll ? ', or play on: companions and NPCs you talk with join on their own.' : '.'));

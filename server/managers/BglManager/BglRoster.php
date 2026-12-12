@@ -10,8 +10,10 @@ declare(strict_types=1);
 namespace Synth\Managers\BglManager;
 
 use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\NpcSchedule;
 use Synth\Managers\ConfigManager\ConfigManager;
+use Synth\Managers\ContextManager\AdventureJournal;
 use Synth\Managers\NpcTaskManager\NpcTaskActions;
 
 /** Roster rules, the settings that bound them, and the roster as the page shows it. */
@@ -22,6 +24,9 @@ final class BglRoster
     // How many of the session's newest contexts are searched for companions.
     public const COMPANION_CONTEXTS = 10;
     public const MAX_LISTED = 200;
+    // Inner-life entries the page shows per enrolled NPC, newest first, each cut to this many characters.
+    public const LIFE_LISTED = 5;
+    public const LIFE_TEXT = 600;
 
     /** Whether Background Life runs at all (BGL_ENABLED, off by default): automatic enrolment and position tracking. */
     public static function enabled(): bool
@@ -112,7 +117,8 @@ final class BglRoster
     /**
      * The roster as the page shows it: each NPC with its newest position and where it is now. An NPC seen loaded (near
      * the player) is where it was seen; otherwise a daily routine entry of NpcTaskManager that is running at the game's
-     * current minute and names a place wins over the last sample, since the game moves unloaded NPCs rarely.
+     * current minute and names a place wins over the last sample, since the game moves unloaded NPCs rarely. An enrolled
+     * NPC also lists its newest inner-life entries (BglInnerLife) as the playthrough's newest load sees them.
      *
      * @return array{playthrough_id: string, gamets: ?int, enrolled: int, max: int, npcs: list<array<string, mixed>>}
      */
@@ -121,6 +127,8 @@ final class BglRoster
         $gamets = BglEnrollment::newestGamets(null, null, $playthroughId);
         $day = (int) round(NpcTaskActions::GAMETS_PER_HOUR * 24);
         $minute = $gamets === null ? null : intdiv(($gamets % $day) * 1440, $day);
+        $load = BglLife::load(null, null, $playthroughId);
+        $journal = new AdventureJournal();
         $npcs = [];
         foreach (BglEnrollment::roster(null, $playthroughId, $withRemoved, self::MAX_LISTED) as $row) {
             $seen = $row['seen_at'] === null ? null : [
@@ -144,6 +152,11 @@ final class BglRoster
                 'track_misses' => (int) $row['track_misses'],
                 'seen' => $seen,
                 'routine' => $routine,
+                'life' => $load === null || $row['state'] !== 'enrolled' ? [] : array_map(static fn (array $entry): array => [
+                    'kind' => $entry['kind'], 'title' => $entry['title'], 'date' => $journal->dateTimeOf($entry['gamets']),
+                    'place' => $entry['location_name'], 'text' => mb_substr($entry['body'], 0, self::LIFE_TEXT, 'UTF-8'),
+                ], BglLife::entries(null, $playthroughId, (string) $row['npc_form_id'], $load, ['thought', 'diary', 'letter'],
+                    self::LIFE_LISTED)),
                 'where' => match (true) {
                     $seen !== null && $seen['loaded'] => 'seen',
                     $routine !== null => 'routine',
@@ -158,7 +171,7 @@ final class BglRoster
     }
 
     /** The NPC's routine entry with a place that runs at this minute of the game day, or null. */
-    private static function runningRoutine(string $playthroughId, string $npcFormId, int $minute): ?array
+    public static function runningRoutine(string $playthroughId, string $npcFormId, int $minute): ?array
     {
         foreach (NpcSchedule::forNpc(null, $playthroughId, $npcFormId) as $entry) {
             $start = $entry['start_minute'];
@@ -185,7 +198,8 @@ final class BglRoster
         return $value === true || $value === 't' || $value === 1 || $value === '1';
     }
 
-    private static function setting(string $key): mixed
+    /** One effective global setting, or null when settings cannot be read. */
+    public static function setting(string $key): mixed
     {
         try {
             return ConfigManager::shared()->effective($key);
@@ -194,7 +208,8 @@ final class BglRoster
         }
     }
 
-    private static function bounded(string $key, int $default, int $min, int $max): int
+    /** An integer setting kept within $min..$max; $default when it is not a number. */
+    public static function bounded(string $key, int $default, int $min, int $max): int
     {
         $value = self::setting($key);
 
