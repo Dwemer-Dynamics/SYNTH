@@ -1,0 +1,34 @@
+{#
+  Playthrough > Background Life Map (/ui/?section=roleplay&tab=bglmap), chevo's Background Life map: the Commonwealth, Far
+  Harbor and Nuka-World with the catalog's places, a marker per roster NPC (where the game last saw it, or its routine's
+  place), its story trip and the player, and a side panel with the chosen NPC's overview. Reads go through
+  /api/v1/edit/bgl/{pt}/map and /player (managers/BglManager/BglMap.php). ui/assets/bgl-map.js draws it.
+#}
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'bglmap', class: 'control-view bglmap-page', title: 'Background Life Map', note: 'Where your roster NPCs are, where their stories took them, and where you are.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/bgl-map.css">{% endblock %}
+{% block page_body %}
+{% import 'components/ui.twig' as ui %}
+<form class="control-filters" data-pick aria-label="Choose the playthrough and the map">
+    <label>Playthrough<select name="playthrough" data-playthrough></select></label>
+    <div class="bglmap-switch" role="group" aria-label="Map" data-maps></div>
+    <label class="control-inline"><input type="checkbox" data-names checked> Place names</label>
+    <button type="button" data-fit>Fit</button>
+    <span class="synth-muted" data-player role="status"></span>
+</form>
+<p class="synth-status" data-status role="status">Loading the map…</p>
+<div class="bglmap-body" data-body hidden>
+    <div class="bglmap-frame">
+        <svg class="bglmap-svg" data-svg role="img" aria-label="Map"></svg>
+        <p class="bglmap-legend synth-muted"><span class="bglmap-key is-npc"></span> NPC (filled: exact, ring: its place)
+            <span class="bglmap-key is-trip"></span> story trip <span class="bglmap-key is-player"></span> you
+            <span data-attribution></span></p>
+    </div>
+    <aside class="bglmap-panel" aria-label="Roster NPCs">
+        <ul class="bglmap-list" data-list></ul>
+        <section class="bglmap-detail" data-detail aria-live="polite"></section>
+    </aside>
+</div>
+{{ ui.toast() }}
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/bgl-map.js" defer></script>{% endblock %}

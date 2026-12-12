@@ -14,8 +14,6 @@ namespace synth {
     namespace {
         namespace commonlib = adapters::commonlib;
 
-        constexpr std::uint32_t PLAYER_FORM_ID = 0x14;
-
         bool samePlugin(std::string_view argLeft, std::string_view argRight) {
             const auto fold = [](unsigned char argChar) { return argChar >= 'A' && argChar <= 'Z' ? argChar + ('a' - 'A') : argChar; };
             return std::ranges::equal(argLeft, argRight, [&](unsigned char argA, unsigned char argB) { return fold(argA) == fold(argB); });
@@ -40,7 +38,8 @@ namespace synth {
         }
         for (std::size_t index = 0; index < argTargets.size() && index < BglPositions::MAX_ACTORS; ++index) {
             const auto& target = argTargets[index];
-            auto* actor = target.formId == PLAYER_FORM_ID ? nullptr : RE::TESForm::GetFormByID<RE::Actor>(target.formId);
+            // The player (0x00000014) is answered like any NPC: the server's map asks where the player is.
+            auto* actor = RE::TESForm::GetFormByID<RE::Actor>(target.formId);
             if (actor == nullptr || actor->IsDeleted() || !samePlugin(commonlib::origin_plugin(*actor), target.originPlugin)) {
                 result.missing.push_back(index);
                 continue;

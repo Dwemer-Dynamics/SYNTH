@@ -1,0 +1,7 @@
+{
+  "id": "nuka-world",
+  "name": "Nuka-World",
+  "order": 30,
+  "worldspace": {"plugin": "DLCNukaWorld.esm", "editor_id": "NukaWorld"},
+  "cells": {"x0": -48, "y0": -48, "x1": 47, "y1": 47}
+}

@@ -83,6 +83,12 @@ final class BglEnrollment
         return BglEnrollmentDao::current($db)->newestGamets($sessionId, $playthroughId);
     }
 
+    /** The `world` object of the playthrough's newest context (where the player was then), or null. */
+    public static function newestWorld(?object $db, string $playthroughId): ?array
+    {
+        return BglEnrollmentDao::current($db)->newestWorld($playthroughId);
+    }
+
     /** The playthrough a runtime session belongs to, or null. */
     public static function playthroughOfSession(?object $db, string $sessionId): ?string
     {

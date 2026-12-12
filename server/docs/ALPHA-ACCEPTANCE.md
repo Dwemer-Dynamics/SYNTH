@@ -94,6 +94,19 @@ See `managers/BglManager/README.md`, "Drive mode" and "Caps economy and merchant
 - [ ] Dialogue: `<background_life>` lists the NPC's activity and purse; a merchant may offer Barter and the player's box decides.
 - [ ] Save rollback: activity stored after the loaded save is gone from the purse, the prompt and the page.
 
+## Background Life map
+
+See `managers/BglManager/README.md`, "Map".
+
+- [x] `php -l` on the changed PHP files; `node --check ui/assets/bgl-map.js`.
+- [ ] Page: the switcher offers the Commonwealth, Far Harbor and Nuka-World, each matched to its catalog map; places draw,
+  discovered ones named; zoom, pan and Fit work at desktop and narrow widths.
+- [ ] Markers: an outdoor roster NPC sits at its sample's coordinates, an indoor one or one at its routine place on its
+  location's point; a trip is a diamond joined to its NPC; choosing an NPC fills the side panel.
+- [ ] Flat in game: the player's triangle follows the player within 30 seconds; VR and an older client show the last
+  known place instead.
+- [ ] A user picture in `data/bgl-maps/` with its corners lines up with the markers; without one nothing is requested.
+
 ## Schema migration owner
 
 See [SCHEMA-MIGRATIONS.md](SCHEMA-MIGRATIONS.md).

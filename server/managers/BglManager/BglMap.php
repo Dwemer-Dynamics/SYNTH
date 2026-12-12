@@ -1,0 +1,385 @@
+<?php
+
+// BglMap: the Background Life map (CHIM 4 parity: chevo's BglMapRegistry, the map and positions routes, for Fallout 4). It
+// lists the maps the page can switch between (the Commonwealth, Far Harbor and Nuka-World), places the catalog's locations
+// on them, and works out one marker per roster NPC (its position, or its running routine's place) and one per story trip, and
+// where the player is. Coordinates stay game units (x east, y north); the page projects them.
+//
+// No map picture ships with SYNTH: the game's own map art belongs to the game's publisher and may not be redistributed. A map is drawn from the
+// location catalog under a cell grid, or over a picture the user supplies (resources/bgl-maps/README.md). Read-only.
+
+declare(strict_types=1);
+
+namespace Synth\Managers\BglManager;
+
+use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Core\Entities\System\Location;
+use Synth\Managers\GameRpc\NotifyGameRpcClient;
+use Synth\Managers\GameRpc\RpcBridge;
+use Synth\Managers\GameRpc\RpcLoopback;
+use Synth\Managers\LocationManager\LocationVicinity;
+
+/** The maps, places and markers of the Background Life map page. */
+final class BglMap
+{
+    // A map id: lower-case letters, digits and dashes.
+    public const ID = '/\A[a-z0-9][a-z0-9-]{0,63}\z/';
+    public const IMAGE_TYPES = ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'];
+    public const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+    // How long the page's player read waits for the game.
+    public const PLAYER_TIMEOUT_MS = 800;
+    private const MAX_MANIFEST_BYTES = 4096;
+    private const MAX_PLACES = 1500;
+    private const CELL = 4096.0;
+    // Cells drawn around the catalog's places.
+    private const MARGIN_CELLS = 2;
+    private const MAX_COORDINATE = 1000000.0;
+
+    /** The folder of the map manifests shipped with the server. */
+    public static function shippedDirectory(): string
+    {
+        return dirname(__DIR__, 2) . '/resources/bgl-maps';
+    }
+
+    /** The folder of the user's map pictures and their manifests; Git and updates leave it alone. */
+    public static function userDirectory(): string
+    {
+        return dirname(__DIR__, 2) . '/data/bgl-maps';
+    }
+
+    /**
+     * Everything the map page draws for one playthrough: the maps, the catalog's places on them (with the playthrough's
+     * discovered flag) and a marker per enrolled NPC of the overview (BglRoster::overview).
+     *
+     * @param array{npcs: list<array<string, mixed>>} $overview
+     * @return array{maps: list<array<string, mixed>>, places: list<array<string, mixed>>, markers: list<array<string, mixed>>}
+     */
+    public static function view(string $playthroughId, array $overview): array
+    {
+        $maps = self::maps();
+        $byWorldspace = [];
+        foreach ($maps as $map) {
+            if ($map['worldspace_id'] !== null) {
+                $byWorldspace[$map['worldspace_id']] = $map['id'];
+            }
+        }
+        $places = [];
+        foreach (Location::mapPlaces(null, array_keys($byWorldspace), $playthroughId, self::MAX_PLACES) as $place) {
+            $places[] = ['map' => $byWorldspace[$place['map_worldspace_id']], 'name' => $place['name'], 'x' => $place['x'],
+                'y' => $place['y'], 'tags' => $place['tags'], 'discovered' => $place['discovered']];
+        }
+
+        $enrolled = array_values(array_filter($overview['npcs'], static fn (array $npc): bool => $npc['state'] === 'enrolled'));
+        $points = [];
+        foreach ($enrolled as $npc) {
+            $points[$npc['form_id']] = self::npcPoint($npc, $maps, $byWorldspace);
+        }
+        // A trip goes to a roster NPC (a visit, placed at that NPC's marker) or to a named place the catalog knows.
+        $byName = [];
+        foreach ($enrolled as $npc) {
+            $byName[mb_strtolower($npc['name'], 'UTF-8')] ??= $points[$npc['form_id']];
+        }
+        $named = Location::mapPointsByName(null, array_values(array_filter(array_map(static fn (array $npc): ?string
+            => $npc['trip']['place'] ?? null, $enrolled))));
+        $markers = [];
+        foreach ($enrolled as $npc) {
+            $trip = $npc['trip'];
+            $tripPoint = null;
+            if ($trip !== null) {
+                $tripPoint = ($trip['with'] === null ? null : ($byName[mb_strtolower($trip['with'], 'UTF-8')] ?? null))
+                    ?? self::catalogPoint($named[mb_strtolower($trip['place'], 'UTF-8')] ?? null, $byWorldspace, 'place');
+            }
+            $markers[] = ['form_id' => $npc['form_id'], 'name' => $npc['name'], 'where' => $npc['where'],
+                'dead' => $npc['seen']['dead'] ?? false, 'position' => $points[$npc['form_id']],
+                'trip' => $trip === null ? null : ['place' => $trip['place'], 'with' => $trip['with'], 'date' => $trip['date'],
+                    'position' => $tripPoint === null ? null : ['map' => $tripPoint['map'], 'x' => $tripPoint['x'], 'y' => $tripPoint['y']]]];
+        }
+
+        return ['maps' => $maps, 'places' => $places, 'markers' => $markers];
+    }
+
+    /**
+     * Where the player is: asked of the running flat game when one is bound to the channel for this playthrough (`live`),
+     * else the place of the playthrough's newest context. Null when neither places the player on a map.
+     *
+     * @return array{live: bool, place: ?string, interior: bool, position: ?array{map: string, x: float, y: float, precision: string}}|null
+     */
+    public static function player(string $playthroughId): ?array
+    {
+        $maps = self::maps();
+        $byWorldspace = [];
+        foreach ($maps as $map) {
+            if ($map['worldspace_id'] !== null) {
+                $byWorldspace[$map['worldspace_id']] = $map['id'];
+            }
+        }
+        foreach (array_slice(RpcLoopback::boundSessions(), 0, RpcBridge::MAX_SESSIONS) as $sessionId) {
+            if (BglEnrollment::playthroughOfSession(null, $sessionId) !== $playthroughId) {
+                continue;
+            }
+            try {
+                $client = new NotifyGameRpcClient($sessionId);
+                $sample = BglTracker::supported($client) ? BglTracker::player($client, $playthroughId, self::PLAYER_TIMEOUT_MS) : null;
+            } catch (\Throwable) {
+                $sample = null; // A busy or older game leaves the player at the newest context's place.
+            }
+            if ($sample !== null) {
+                $name = $sample['location']['name'] ?? $sample['cell']['name'] ?? $sample['worldspace']['name'] ?? null;
+
+                return ['live' => true, 'place' => $name, 'interior' => $sample['interior'],
+                    'position' => self::samplePoint($sample, $maps, $byWorldspace)];
+            }
+            break;
+        }
+        $world = BglEnrollment::newestWorld(null, $playthroughId);
+        if ($world === null) {
+            return null;
+        }
+        $ref = LocationVicinity::localRef($world['location_ref'] ?? null);
+        $point = $ref === null ? null : self::catalogPoint(Location::mapPointOfRef(null, $ref[0], $ref[1]), $byWorldspace, 'place');
+
+        return ['live' => false, 'place' => is_string($world['location'] ?? null) ? $world['location'] : null,
+            'interior' => ($world['interior'] ?? false) === true, 'position' => $point];
+    }
+
+    /**
+     * The maps the page offers, in order: the shipped manifests, each matched to the location catalog's map worldspace (its
+     * plugin and editor id, else the plugin's map with the most places), with the view bounds in game units (the catalog's
+     * places with a margin, else the manifest's cells) and the user's picture when one is set (user manifest `image`). A user
+     * manifest with `"enabled": false` hides the map.
+     *
+     * @return list<array{id: string, name: string, plugin: string, worldspace_id: ?int, places: int,
+     *     bounds: array{x0: float, y0: float, x1: float, y1: float}, image: ?array{nw: array{0: float, 1: float}, se: array{0: float, 1: float}}}>
+     */
+    public static function maps(): array
+    {
+        $catalog = Location::mapWorldspaces(null);
+        $maps = [];
+        foreach (self::manifests(self::shippedDirectory()) as $id => $manifest) {
+            $user = self::manifests(self::userDirectory())[$id] ?? [];
+            if (($user['enabled'] ?? true) === false) {
+                continue;
+            }
+            $plugin = strtolower($manifest['worldspace']['plugin']);
+            $rows = array_values(array_filter($catalog, static fn (array $row): bool => $row['plugin'] === $plugin));
+            $exact = array_values(array_filter($rows, static fn (array $row): bool
+                => strcasecmp((string) $row['editor_id'], $manifest['worldspace']['editor_id']) === 0));
+            $row = $exact[0] ?? $rows[0] ?? null;
+            $cells = $manifest['cells'];
+            $margin = self::MARGIN_CELLS * self::CELL;
+            $bounds = $row === null
+                ? ['x0' => $cells['x0'] * self::CELL, 'y0' => $cells['y0'] * self::CELL, 'x1' => ($cells['x1'] + 1) * self::CELL,
+                    'y1' => ($cells['y1'] + 1) * self::CELL]
+                : ['x0' => $row['min_x'] - $margin, 'y0' => $row['min_y'] - $margin, 'x1' => $row['max_x'] + $margin,
+                    'y1' => $row['max_y'] + $margin];
+            $maps[] = ['id' => $id, 'name' => $manifest['name'], 'order' => $manifest['order'], 'plugin' => $plugin,
+                'worldspace_id' => $row['worldspace_id'] ?? null, 'places' => $row['places'] ?? 0, 'bounds' => $bounds,
+                'image' => self::image($id, $user)];
+        }
+        usort($maps, static fn (array $left, array $right): int => [$left['order'], $left['id']] <=> [$right['order'], $right['id']]);
+
+        return array_map(static function (array $map): array {
+            unset($map['order']);
+
+            return $map;
+        }, $maps);
+    }
+
+    /**
+     * The user's picture of a map as a readable file and its media type, or null (no picture, or one that breaks the rules).
+     *
+     * @return array{path: string, type: string}|null
+     */
+    public static function imageFile(string $mapId): ?array
+    {
+        if (preg_match(self::ID, $mapId) !== 1) {
+            return null;
+        }
+        $file = self::manifests(self::userDirectory())[$mapId]['image']['file'] ?? null;
+        if (!is_string($file)) {
+            return null;
+        }
+        $directory = realpath(self::userDirectory());
+        $path = realpath(self::userDirectory() . '/' . $file);
+        $size = $path === false ? false : @filesize($path);
+        if ($directory === false || $path === false || dirname($path) !== $directory || !is_file($path) || $size === false
+            || $size < 1 || $size > self::MAX_IMAGE_BYTES) {
+            return null;
+        }
+
+        return ['path' => $path, 'type' => self::IMAGE_TYPES[strtolower(pathinfo($path, PATHINFO_EXTENSION))]];
+    }
+
+    /**
+     * The manifests of one folder, keyed by map id; a file that is malformed, too large or out of range is skipped. Shipped
+     * manifests need `name`, `worldspace.plugin`, `worldspace.editor_id` and `cells`; a user manifest only carries `enabled` and
+     * `image`.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function manifests(string $directory): array
+    {
+        static $read = [];
+        if (isset($read[$directory])) {
+            return $read[$directory];
+        }
+        $shipped = $directory === self::shippedDirectory();
+        $manifests = [];
+        foreach (array_slice(glob($directory . '/*.json') ?: [], 0, 16) as $path) {
+            $id = basename($path, '.json');
+            $size = @filesize($path);
+            if (preg_match(self::ID, $id) !== 1 || $size === false || $size > self::MAX_MANIFEST_BYTES) {
+                continue;
+            }
+            try {
+                $manifest = json_decode((string) file_get_contents($path), true, 8, JSON_THROW_ON_ERROR);
+            } catch (\JsonException) {
+                continue;
+            }
+            if (!is_array($manifest) || ($manifest['id'] ?? $id) !== $id) {
+                continue;
+            }
+            $clean = $shipped ? self::shippedManifest($manifest) : self::userManifest($manifest);
+            if ($clean !== null) {
+                $manifests[$id] = $clean;
+            }
+        }
+
+        return $read[$directory] = $manifests;
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function shippedManifest(array $manifest): ?array
+    {
+        $cells = $manifest['cells'] ?? null;
+        $worldspace = $manifest['worldspace'] ?? null;
+        if (!is_string($manifest['name'] ?? null) || !is_array($worldspace) || !is_string($worldspace['plugin'] ?? null)
+            || !is_string($worldspace['editor_id'] ?? null) || !is_array($cells)) {
+            return null;
+        }
+        foreach (['x0', 'y0', 'x1', 'y1'] as $key) {
+            if (!is_int($cells[$key] ?? null) || abs($cells[$key]) > 1024) {
+                return null;
+            }
+        }
+
+        return ['name' => mb_substr($manifest['name'], 0, 80, 'UTF-8'), 'order' => is_int($manifest['order'] ?? null) ? $manifest['order'] : 100,
+            'worldspace' => ['plugin' => $worldspace['plugin'], 'editor_id' => $worldspace['editor_id']],
+            'cells' => ['x0' => $cells['x0'], 'y0' => $cells['y0'], 'x1' => $cells['x1'], 'y1' => $cells['y1']]];
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function userManifest(array $manifest): ?array
+    {
+        $clean = [];
+        if (isset($manifest['enabled'])) {
+            if (!is_bool($manifest['enabled'])) {
+                return null;
+            }
+            $clean['enabled'] = $manifest['enabled'];
+        }
+        $image = $manifest['image'] ?? null;
+        if ($image !== null) {
+            $file = is_array($image) ? ($image['file'] ?? null) : null;
+            $corners = is_array($image) ? [self::corner($image['nw'] ?? null), self::corner($image['se'] ?? null)] : [null, null];
+            if (!is_string($file) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/', $file) !== 1
+                || !isset(self::IMAGE_TYPES[strtolower(pathinfo($file, PATHINFO_EXTENSION))]) || in_array(null, $corners, true)
+                || $corners[0][0] >= $corners[1][0] || $corners[0][1] <= $corners[1][1]) {
+                return null;
+            }
+            $clean['image'] = ['file' => $file, 'nw' => $corners[0], 'se' => $corners[1]];
+        }
+
+        return $clean;
+    }
+
+    /** A picture corner [x, y] in game units, or null. @return array{0: float, 1: float}|null */
+    private static function corner(mixed $value): ?array
+    {
+        if (!is_array($value) || !array_is_list($value) || count($value) !== 2) {
+            return null;
+        }
+        foreach ($value as $axis) {
+            if ((!is_int($axis) && !is_float($axis)) || abs((float) $axis) > self::MAX_COORDINATE) {
+                return null;
+            }
+        }
+
+        return [(float) $value[0], (float) $value[1]];
+    }
+
+    /** The user's picture corners of a map when its file is there, or null. */
+    private static function image(string $id, array $user): ?array
+    {
+        return isset($user['image']) && self::imageFile($id) !== null ? ['nw' => $user['image']['nw'], 'se' => $user['image']['se']] : null;
+    }
+
+    /**
+     * An NPC's marker point: its newest sample when it was seen near the player or nothing else is known, else the place of the
+     * routine entry running now. Null when neither is on a map.
+     *
+     * @param list<array<string, mixed>> $maps
+     * @param array<int, string> $byWorldspace
+     * @return array{map: string, x: float, y: float, precision: string, place: ?string}|null
+     */
+    private static function npcPoint(array $npc, array $maps, array $byWorldspace): ?array
+    {
+        if ($npc['where'] === 'routine') {
+            $place = $npc['routine']['place'];
+            $ref = LocationVicinity::localRef(['form_id' => $place['location_form_id'] ?? null, 'origin_plugin' => $place['location_plugin'] ?? null]);
+            $point = $ref === null ? null : self::catalogPoint(Location::mapPointOfRef(null, $ref[0], $ref[1]), $byWorldspace, 'place');
+            $point ??= self::catalogPoint(Location::mapPointsByName(null, [$place['name']])[mb_strtolower($place['name'], 'UTF-8')] ?? null,
+                $byWorldspace, 'place');
+            if ($point !== null) {
+                return $point + ['place' => $place['name']];
+            }
+        }
+        if ($npc['seen'] === null) {
+            return null;
+        }
+        $point = self::samplePoint($npc['seen'], $maps, $byWorldspace);
+        $seen = $npc['seen'];
+
+        return $point === null ? null : $point + ['place' => $seen['location']['name'] ?? $seen['cell']['name'] ?? $seen['worldspace']['name'] ?? null];
+    }
+
+    /**
+     * A position sample's map point: its own coordinates outdoors (`exact`), the catalog point of its location indoors or when
+     * its worldspace is on no map (`place`). The worldspace's map comes from the catalog, else from a map of the same plugin.
+     *
+     * @param list<array<string, mixed>> $maps
+     * @param array<int, string> $byWorldspace
+     * @return array{map: string, x: float, y: float, precision: string}|null
+     */
+    private static function samplePoint(array $sample, array $maps, array $byWorldspace): ?array
+    {
+        $worldspace = $sample['interior'] ? null : ($sample['worldspace'] ?? null);
+        $ref = $worldspace === null ? null : LocationVicinity::localRef(['form_id' => $worldspace['form_id'], 'origin_plugin' => $worldspace['plugin']]);
+        if ($ref !== null) {
+            $mapWorldspace = Location::mapOfWorldspace(null, $ref[0], $ref[1]);
+            $same = array_values(array_filter($maps, static fn (array $map): bool => $map['plugin'] === $ref[0]));
+            $map = $mapWorldspace === null ? (count($same) === 1 ? $same[0]['id'] : null) : ($byWorldspace[$mapWorldspace] ?? null);
+            if ($map !== null) {
+                return ['map' => $map, 'x' => (float) $sample['x'], 'y' => (float) $sample['y'], 'precision' => 'exact'];
+            }
+        }
+        $location = $sample['location'] ?? null;
+        $ref = $location === null ? null : LocationVicinity::localRef(['form_id' => $location['form_id'], 'origin_plugin' => $location['plugin']]);
+
+        return $ref === null ? null : self::catalogPoint(Location::mapPointOfRef(null, $ref[0], $ref[1]), $byWorldspace, 'place');
+    }
+
+    /**
+     * A catalog point as a marker point when its map is one of the page's maps.
+     *
+     * @param array{map_worldspace_id: int, x: float, y: float}|null $point
+     * @param array<int, string> $byWorldspace
+     * @return array{map: string, x: float, y: float, precision: string}|null
+     */
+    private static function catalogPoint(?array $point, array $byWorldspace, string $precision): ?array
+    {
+        $map = $point === null ? null : ($byWorldspace[$point['map_worldspace_id']] ?? null);
+
+        return $map === null ? null : ['map' => $map, 'x' => $point['x'], 'y' => $point['y'], 'precision' => $precision];
+    }
+}
