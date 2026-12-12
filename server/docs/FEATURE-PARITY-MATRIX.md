@@ -50,7 +50,7 @@ Cross-cutting view. S = Synthserver, C = SYNTH client, UI = Synthserver web UI.
 | Control Panel, logs, connectors, TTS Studio, settings | partial | — | partial; legacy `ui/*.php` | P33–P36, P43 |
 | Database, timelines, rollback prompt | partial | missing prompt | partial | P44, P50 |
 | Message queue | speech only | speech only | — | P45 |
-| In-game chat and menus | — | flat ImGui chatbox and Control menu; nothing in VR | — | P48 |
+| In-game chat and menus | — | flat ImGui chatbox (Message, History with Delete, Scene note, NPC mood, Continue), status HUD and Control menu; VR: Continue Speaking and the status line as HUD messages | history read/delete and scene note routes | P48 |
 | Speech polish, gestures | missing gestures | default mic only; jaw from envelope | — | P49 |
 | Mod API | — | native ABI and Papyrus; no event injection | — | P51 |
 | MCP adapter, distro assistant | missing | — | MCP adapter partial (no journal tool); no distro assistant | P46, P47 (D5) |

@@ -68,6 +68,7 @@
 #include "ui/trade_prompt.hpp"
 #include "ui/confirm_prompt.hpp"
 #include "ui/settings_catalog.hpp"
+#include "features/chat/ChatPanel.h"
 
 #if defined(SYNTH_WITH_F4SE) && defined(__has_include)
 #  if __has_include("F4SEMenuFramework.h")
@@ -819,6 +820,13 @@ inline bool chatbox_focus_pending = false;
 inline const char* chatbox_status = nullptr;
 inline std::optional<ChatboxBridge::Draft> chatbox_draft;
 
+// In-game chat panel (P48), render thread only. The chatbox's History and Scene note tabs draw ChatPanel's copied view and
+// queue the player's orders; the game thread and its network workers do the rest. One history read is asked per opened
+// draft, which also brings the addressed NPC's mood for the Message tab.
+inline std::uint64_t chat_panel_read_revision = 0;  // the draft revision whose history read was queued
+inline std::uint64_t chat_delete_armed = 0;         // the line whose Delete was pressed once; a second press confirms
+inline std::array<char, ChatPanel::NOTE_LIMIT * 4 + 1> chat_note_buffer{};
+
 // No bridge lock is held while the framework's visibility flag is changed.
 inline bool open_chatbox(std::optional<integration::PromptTarget> target = {},std::vector<integration::PromptTarget> targets = {}) {
     auto* window = chatbox_window.load(std::memory_order_acquire);
@@ -833,6 +841,71 @@ inline void clear_chatbox_draft() noexcept {
     chatbox_buffer[0] = '\0';
     chatbox_focus_pending = false;
     chatbox_status = nullptr;
+    chat_delete_armed = 0;
+}
+
+// Render thread: one history read per opened draft.
+inline void request_chat_panel_read() {
+    if (chat_panel_read_revision != chatbox_draft->revision && ChatPanel::get().request(ChatPanel::Order::refresh))
+        chat_panel_read_revision = chatbox_draft->revision;
+}
+
+// The History tab: the conversation with the server's current target, oldest first, Delete on the lines the server allows.
+inline void draw_chat_history(const ChatPanel::View& view, float height) {
+    auto& panel = ChatPanel::get();
+    if (!view.history_loaded) {
+        ImGuiMCP::TextDisabled("%s", view.pending ? "Loading the conversation..." : "The conversation could not be loaded.");
+    } else if (view.history.target.empty()) {
+        ImGuiMCP::TextDisabled("Talk to an NPC first; the conversation shows here.");
+    } else {
+        if (view.history.mood.empty() || view.history.mood == "default")
+            ImGuiMCP::TextWrapped("Conversation with %s", view.history.target.c_str());
+        else
+            ImGuiMCP::TextWrapped("Conversation with %s (mood: %s)", view.history.target.c_str(), view.history.mood.c_str());
+        if (ImGuiMCP::BeginChild("SYNTH.Chat.History", ImGuiMCP::ImVec2{0.0f, height}, ImGuiMCP::ImGuiChildFlags_Border)) {
+            if (view.history.lines.empty()) ImGuiMCP::TextDisabled("Nothing has been said yet.");
+            for (const auto& line : view.history.lines) {
+                ImGuiMCP::PushID(static_cast<int>(line.id % 2147483647ULL));
+                if (line.deletable) {
+                    const auto armed = chat_delete_armed == line.id;
+                    if (ImGuiMCP::SmallButton(armed ? "Confirm" : "Delete")) {
+                        if (!armed) chat_delete_armed = line.id;
+                        else if (panel.request(ChatPanel::Order::delete_line, line.id)) chat_delete_armed = 0;
+                    }
+                    if (ImGuiMCP::IsItemHovered())
+                        ImGuiMCP::SetTooltip(armed ? "Press again to delete this line for good." : "Delete this line from the history.");
+                    ImGuiMCP::SameLine();
+                }
+                const auto& speaker = line.speaker.empty() ? std::string{line.role == "player" ? "You" : "Someone"} : line.speaker;
+                ImGuiMCP::TextWrapped("%s: %s", speaker.c_str(), line.text.c_str());
+                ImGuiMCP::PopID();
+            }
+        }
+        ImGuiMCP::EndChild();
+        ImGuiMCP::TextDisabled("Only lines said since this save was loaded can be deleted.");
+    }
+    if (ImGuiMCP::Button("Refresh##SYNTH.Chat.History") && !panel.request(ChatPanel::Order::refresh))
+        chatbox_status = "SYNTH is still working on the last request.";
+}
+
+// The Scene note tab: one short note every NPC prompt shows for the current scene, until cleared or an hour passes.
+inline void draw_scene_note(const ChatPanel::View& view) {
+    auto& panel = ChatPanel::get();
+    ImGuiMCP::TextWrapped("A scene note tells every NPC what is going on right now, for example \"It is pouring with rain.\"");
+    if (!view.note) ImGuiMCP::TextDisabled("%s", view.pending ? "Loading the scene note..." : "The scene note could not be loaded.");
+    else if (view.note->text.empty()) ImGuiMCP::TextDisabled("No scene note is set.");
+    else ImGuiMCP::TextWrapped("Current note (%u min left): %s", (view.note->expiresIn + 59) / 60, view.note->text.c_str());
+    ImGuiMCP::SetNextItemWidth(-1.0f);
+    ImGuiMCP::InputTextWithHint("##SYNTH.Chat.Note", "Write a new scene note", chat_note_buffer.data(), chat_note_buffer.size());
+    if (ImGuiMCP::Button("Save note##SYNTH.Chat.Note")) {
+        const std::string text{chat_note_buffer.data()};
+        if (text.find_first_not_of(" \t") == std::string::npos) chatbox_status = "Type a note first.";
+        else if (!panel.request(ChatPanel::Order::save_note, 0, 0, text)) chatbox_status = "SYNTH is still working on the last request.";
+        else chat_note_buffer[0] = '\0';
+    }
+    ImGuiMCP::SameLine();
+    if (ImGuiMCP::Button("Clear note##SYNTH.Chat.Note") && !panel.request(ChatPanel::Order::clear_note))
+        chatbox_status = "SYNTH is still working on the last request.";
 }
 
 // Render thread. Reads the published configuration snapshot and its own buffer
@@ -915,48 +988,83 @@ inline void __stdcall render_chatbox() {
                 }
             }
         }
+        // The addressed NPC's mood (P48), once the server's history read names the same NPC.
+        request_chat_panel_read();
+        const auto panel_view = ChatPanel::get().view();
+        if (chatbox_draft->target && panel_view.history.target == chatbox_draft->target->display_name &&
+            !panel_view.history.mood.empty() && panel_view.history.mood != "default") {
+            ImGuiMCP::TextDisabled("%s seems %s.", panel_view.history.target.c_str(), panel_view.history.mood.c_str());
+        }
+        if (!panel_view.message.empty()) ImGuiMCP::TextWrapped("%s", panel_view.message.c_str());
         if (!published_configuration.load()) {
             ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.78f, 0.25f, 1.0f},
                                   "SYNTH has not loaded a session yet, so there may be nobody to "
                                   "receive this message.");
         }
 
-        if (chatbox_focus_pending) {
-            ImGuiMCP::SetKeyboardFocusHere();
-            chatbox_focus_pending = false;
+        // Tabs (P48): Message is the original chatbox; History and Scene note belong to the in-game chat panel.
+        auto tab = 0;
+        if (ImGuiMCP::BeginTabBar("##SYNTH.Chatbox.Tabs")) {
+            if (ImGuiMCP::BeginTabItem("Message##SYNTH.Chatbox.Tab")) ImGuiMCP::EndTabItem();
+            if (ImGuiMCP::BeginTabItem("History##SYNTH.Chatbox.Tab")) { tab = 1; ImGuiMCP::EndTabItem(); }
+            if (ImGuiMCP::BeginTabItem("Scene note##SYNTH.Chatbox.Tab")) { tab = 2; ImGuiMCP::EndTabItem(); }
+            ImGuiMCP::EndTabBar();
         }
-        ImGuiMCP::ImVec2 area{};
-        ImGuiMCP::GetContentRegionAvail(&area);
-        // Reserve scaled buttons and two wrapped status lines below the editor.
-        const auto footer = ImGuiMCP::GetFrameHeightWithSpacing() +
-                            ImGuiMCP::GetTextLineHeightWithSpacing() * 2.0f;
-        const auto input_height = std::max(area.y - footer, ImGuiMCP::GetFrameHeightWithSpacing() * 3.0f);
-        submit_requested = ImGuiMCP::InputTextMultiline(
-            "##SYNTH.Chatbox.Text", chatbox_buffer.data(), chatbox_buffer.size(),
-            ImGuiMCP::ImVec2{-1.0f, input_height},
-            ImGuiMCP::ImGuiInputTextFlags_EnterReturnsTrue |
-                ImGuiMCP::ImGuiInputTextFlags_CtrlEnterForNewLine,
-            nullptr, nullptr);
+        if (tab == 1) {
+            ImGuiMCP::ImVec2 area{};
+            ImGuiMCP::GetContentRegionAvail(&area);
+            draw_chat_history(panel_view, std::max(area.y - ImGuiMCP::GetFrameHeightWithSpacing() * 2.0f -
+                                                    ImGuiMCP::GetTextLineHeightWithSpacing() * 4.0f,
+                                                    ImGuiMCP::GetFrameHeightWithSpacing() * 3.0f));
+        } else if (tab == 2) {
+            draw_scene_note(panel_view);
+        } else {
+            if (chatbox_focus_pending) {
+                ImGuiMCP::SetKeyboardFocusHere();
+                chatbox_focus_pending = false;
+            }
+            ImGuiMCP::ImVec2 area{};
+            ImGuiMCP::GetContentRegionAvail(&area);
+            // Reserve scaled buttons and two wrapped status lines below the editor.
+            const auto footer = ImGuiMCP::GetFrameHeightWithSpacing() +
+                                ImGuiMCP::GetTextLineHeightWithSpacing() * 2.0f;
+            const auto input_height = std::max(area.y - footer, ImGuiMCP::GetFrameHeightWithSpacing() * 3.0f);
+            submit_requested = ImGuiMCP::InputTextMultiline(
+                "##SYNTH.Chatbox.Text", chatbox_buffer.data(), chatbox_buffer.size(),
+                ImGuiMCP::ImVec2{-1.0f, input_height},
+                ImGuiMCP::ImGuiInputTextFlags_EnterReturnsTrue |
+                    ImGuiMCP::ImGuiInputTextFlags_CtrlEnterForNewLine,
+                nullptr, nullptr);
 
-        const auto length = std::strlen(chatbox_buffer.data());
-
-        // Evaluated into one request: Enter and the button can never queue the
-        // same draft twice in a frame.
-        if (ImGuiMCP::Button("Send##SYNTH.Chatbox.Send")) submit_requested = true;
-        ImGuiMCP::SameLine();
-        if (ImGuiMCP::Button("Cancel##SYNTH.Chatbox.Cancel")) keep_open = false;
-        ImGuiMCP::SameLine();
-        // Stop only asks the game thread to end the reply that is playing. It
-        // leaves the window open and the typed draft untouched, so it is not a
-        // second Cancel, and it is refused outright once the draft's session is
-        // gone rather than being queued for the next one.
-        if (ImGuiMCP::Button("Stop##SYNTH.Chatbox.Stop")) {
-            chatbox_status = chatbox.request_stop(chatbox_draft->revision)
-                                 ? "Stopping the current reply."
-                                 : "This prompt expired, so there is nothing to stop.";
-        }
-        if (ImGuiMCP::IsItemHovered()) {
-            ImGuiMCP::SetTooltip("Stop the reply SYNTH is speaking. Keeps this window open.");
+            // Evaluated into one request: Enter and the button can never queue the
+            // same draft twice in a frame.
+            if (ImGuiMCP::Button("Send##SYNTH.Chatbox.Send")) submit_requested = true;
+            ImGuiMCP::SameLine();
+            if (ImGuiMCP::Button("Cancel##SYNTH.Chatbox.Cancel")) keep_open = false;
+            ImGuiMCP::SameLine();
+            // Stop only asks the game thread to end the reply that is playing. It
+            // leaves the window open and the typed draft untouched, so it is not a
+            // second Cancel, and it is refused outright once the draft's session is
+            // gone rather than being queued for the next one.
+            if (ImGuiMCP::Button("Stop##SYNTH.Chatbox.Stop")) {
+                chatbox_status = chatbox.request_stop(chatbox_draft->revision)
+                                     ? "Stopping the current reply."
+                                     : "This prompt expired, so there is nothing to stop.";
+            }
+            if (ImGuiMCP::IsItemHovered()) {
+                ImGuiMCP::SetTooltip("Stop the reply SYNTH is speaking. Keeps this window open.");
+            }
+            // Continue Speaking (P48): the reply can start only once this window is down, so it closes like Send.
+            if (chatbox_draft->target) {
+                ImGuiMCP::SameLine();
+                if (ImGuiMCP::Button("Continue##SYNTH.Chatbox.Continue")) {
+                    if (ChatPanel::get().request(ChatPanel::Order::continue_speaking, 0, chatbox_draft->target->form_id)) keep_open = false;
+                    else chatbox_status = "SYNTH is still working on the last request.";
+                }
+                if (ImGuiMCP::IsItemHovered()) {
+                    ImGuiMCP::SetTooltip("Ask %s to keep talking. Closes this window.", chatbox_draft->target->display_name.c_str());
+                }
+            }
         }
 
         // Closing wins over Send/Enter in the same frame and only applies while focused.
@@ -966,7 +1074,7 @@ inline void __stdcall render_chatbox() {
         }
 
         if (submit_requested && keep_open) {
-            switch (chatbox.submit(std::string{chatbox_buffer.data(), length}, chatbox_draft->revision)) {
+            switch (chatbox.submit(std::string{chatbox_buffer.data()}, chatbox_draft->revision)) {
             case ChatboxSubmit::accepted:
                 chatbox_buffer[0] = '\0';
                 chatbox_status = nullptr;
@@ -1011,8 +1119,38 @@ inline void __stdcall render_chatbox() {
 // that frame iterates it. Hotkey registry work is intentionally absent here;
 // it happens only from an explicit Hotkeys-page edit. The permanent, guarded
 // listener also avoids unregistering from inside the framework traversal.
+// Status HUD (P48): one passive line in the top-left corner while a game is loaded, drawn from the status the game thread
+// publishes each frame. It takes no input and no focus. The Status HUD hotkey hides and shows it.
+inline std::atomic<bool> status_hud_visible{true};
+inline bool status_hud_requested = false;  // render thread only
+
+inline void __stdcall render_status_hud() {
+    if (!status_hud_visible.load(std::memory_order_relaxed)) return;
+    const auto status = ChatPanel::get().status();
+    if (!status.session) return;
+    const auto* viewport = ImGuiMCP::GetMainViewport();
+    if (!viewport) return;
+    ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + 16.0f, viewport->WorkPos.y + 16.0f}, ImGuiMCP::ImGuiCond_Always,
+                               ImGuiMCP::ImVec2{0.0f, 0.0f});
+    ImGuiMCP::SetNextWindowBgAlpha(0.45f);
+    if (ImGuiMCP::Begin("##SYNTH.StatusHud", nullptr,
+                        ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
+                            ImGuiMCP::ImGuiWindowFlags_AlwaysAutoResize | ImGuiMCP::ImGuiWindowFlags_NoSavedSettings |
+                            ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing | ImGuiMCP::ImGuiWindowFlags_NoNav)) {
+        const auto line = ChatPanel::statusLine(status);
+        if (status.connected) ImGuiMCP::TextUnformatted(line.c_str());
+        else ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.45f, 0.35f, 1.0f}, "%s", line.c_str());
+    }
+    ImGuiMCP::End();
+}
+
 inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type type) {
     if (type != F4SEMenuFramework::Events::kBeforeRender) return;
+    if (!status_hud_requested) {
+        // One attempt, on the thread that owns the framework's registries, like the windows below.
+        status_hud_requested = true;
+        (void)F4SEMenuFramework::AddHudElement(render_status_hud);  // lives as long as the process
+    }
     // Republish what the gameplay thread would otherwise have asked the
     // framework for. This is the only thread allowed to ask.
     framework_input_captured.store(F4SEMenuFramework::IsAnyBlockingWindowOpened(),
@@ -1179,6 +1317,13 @@ public:
 // installed, or when SYNTH was built without its consumer header.
 class MenuFramework final {
 public:
+    // Game thread: the Status HUD hotkey (P48) hides or shows the status line. Not saved: the next game launch shows it.
+    static void toggle_status_hud() noexcept {
+#if SYNTH_HAS_MENU_FRAMEWORK
+        detail::status_hud_visible.store(!detail::status_hud_visible.load(std::memory_order_relaxed), std::memory_order_relaxed);
+#endif
+    }
+
     // `IsInstalled` is a plain `GetModuleHandleW` probe: it resolves no framework
     // export and reads no renderer-owned state, so it is the one framework entry
     // point with no owning thread. It is still not for the per-frame pump - the

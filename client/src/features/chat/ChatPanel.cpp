@@ -1,0 +1,228 @@
+// The in-game chat panel's shared state and its three HTTP bodies. See ChatPanel.h.
+
+#include "features/chat/ChatPanel.h"
+
+#include "protocol/json.hpp"
+
+#include <algorithm>
+#include <stdexcept>
+#include <utility>
+#include <variant>
+
+namespace synth {
+
+    namespace {
+
+        // The same id rule the server checks (playthrough and session ids).
+        bool validId(std::string_view argValue) {
+            if (argValue.empty() || argValue.size() > 128) return false;
+            for (std::size_t index = 0; index < argValue.size(); ++index) {
+                const auto c = static_cast<unsigned char>(argValue[index]);
+                const bool alnum = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+                if (!alnum && (index == 0 || (c != '.' && c != '_' && c != ':' && c != '-'))) return false;
+            }
+            return true;
+        }
+
+        json::Value::Object ids(std::string_view argType, std::string_view argPlaythroughId, std::string_view argSessionId) {
+            if (!validId(argPlaythroughId) || !validId(argSessionId)) throw std::invalid_argument{"chat panel ids are not valid"};
+            return {{"type", std::string{argType}}, {"playthrough_id", std::string{argPlaythroughId}},
+                    {"session_id", std::string{argSessionId}}};
+        }
+
+        // A positive safe integer, or 0.
+        std::uint64_t positive(const json::Value* argValue) {
+            if (!argValue) return 0;
+            std::uint64_t number = 0;
+            if (const auto* unsignedValue = std::get_if<std::uint64_t>(&argValue->storage())) number = *unsignedValue;
+            else if (const auto* signedValue = std::get_if<std::int64_t>(&argValue->storage()); signedValue && *signedValue > 0)
+                number = static_cast<std::uint64_t>(*signedValue);
+            return number <= 9007199254740991ULL ? number : 0;
+        }
+
+        // A string member, "" when absent or null; nullopt when it has another type or is too long.
+        std::optional<std::string> text(const json::Value& argObject, std::string_view argKey, std::size_t argLimit) {
+            const auto* found = argObject.find(argKey);
+            if (!found || found->is_null()) return std::string{};
+            if (!found->is_string() || found->as_string().size() > argLimit) return std::nullopt;
+            return found->as_string();
+        }
+
+        // The parsed answer when it is an ok object of argType.
+        std::optional<json::Value> answer(std::string_view argBody, std::string_view argType) {
+            if (argBody.empty() || argBody.size() > 256U * 1024U) return std::nullopt;
+            auto value = json::parse(argBody);
+            const auto* ok = value.find("ok");
+            const auto* type = value.find("type");
+            if (!ok || !ok->is_bool() || !ok->as_bool() || !type || !type->is_string() || type->as_string() != argType)
+                return std::nullopt;
+            return value;
+        }
+
+    }
+
+    ChatPanel& ChatPanel::get() {
+        static ChatPanel instance;
+        return instance;
+    }
+
+    void ChatPanel::bind(std::uint64_t argGeneration) {
+        std::scoped_lock lock{mutex};
+        if (generation == argGeneration) return;
+        generation = argGeneration;
+        waiting.reset();
+        current = View{};
+    }
+
+    bool ChatPanel::request(Order argOrder, std::uint64_t argEventId, std::uint32_t argFormId, std::string argText) {
+        std::scoped_lock lock{mutex};
+        if (generation == 0 || waiting) return false;
+        if (argOrder == Order::save_note && (argText.empty() || argText.size() > NOTE_LIMIT * 4)) return false;
+        if (argOrder == Order::delete_line && argEventId == 0) return false;
+        waiting = Request{generation, argOrder, argEventId, argFormId, std::move(argText)};
+        current.pending = true;
+        current.message.clear();
+        return true;
+    }
+
+    std::optional<ChatPanel::Request> ChatPanel::take(std::uint64_t argGeneration) {
+        std::scoped_lock lock{mutex};
+        if (!waiting) return std::nullopt;
+        auto taken = std::move(waiting);
+        waiting.reset();
+        if (taken->generation != argGeneration || generation != argGeneration) {
+            current.pending = false;
+            return std::nullopt;
+        }
+        return taken;
+    }
+
+    void ChatPanel::publishHistory(std::uint64_t argGeneration, History argHistory) {
+        std::scoped_lock lock{mutex};
+        if (argGeneration != generation) return;
+        current.history_loaded = true;
+        current.history = std::move(argHistory);
+        current.pending = false;
+    }
+
+    void ChatPanel::publishNote(std::uint64_t argGeneration, Note argNote) {
+        std::scoped_lock lock{mutex};
+        if (argGeneration != generation) return;
+        current.note = std::move(argNote);
+        current.pending = false;
+    }
+
+    void ChatPanel::publishMessage(std::uint64_t argGeneration, std::string argMessage) {
+        std::scoped_lock lock{mutex};
+        if (argGeneration != generation) return;
+        current.message = std::move(argMessage);
+        current.pending = false;
+    }
+
+    ChatPanel::View ChatPanel::view() const {
+        std::scoped_lock lock{mutex};
+        return current;
+    }
+
+    void ChatPanel::publishStatus(Status argStatus) {
+        std::scoped_lock lock{mutex};
+        hud = std::move(argStatus);
+    }
+
+    ChatPanel::Status ChatPanel::status() const {
+        std::scoped_lock lock{mutex};
+        return hud;
+    }
+
+    std::string ChatPanel::statusLine(const Status& argStatus) {
+        if (!argStatus.session) return "SYNTH: no game loaded";
+        std::string line = argStatus.connected ? "SYNTH: connected" : "SYNTH: not connected";
+        if (!argStatus.speaker.empty()) line += " | " + argStatus.speaker + " is speaking";
+        if (argStatus.pending != 0) line += " | " + std::to_string(argStatus.pending) + (argStatus.pending == 1 ? " reply" : " replies") + " pending";
+        if (argStatus.queued != 0) line += " | " + std::to_string(argStatus.queued) + " queued";
+        return line;
+    }
+
+    std::string ChatPanel::encodeHistoryRead(std::string_view argPlaythroughId, std::string_view argSessionId) {
+        auto body = ids("history.read", argPlaythroughId, argSessionId);
+        body.emplace_back("limit", json::Value{static_cast<std::uint64_t>(HISTORY_LIMIT)});
+        return json::write(json::Value{std::move(body)});
+    }
+
+    std::string ChatPanel::encodeHistoryDelete(std::string_view argPlaythroughId, std::string_view argSessionId, std::uint64_t argEventId) {
+        if (argEventId == 0 || argEventId > 9007199254740991ULL) throw std::invalid_argument{"history event id is not valid"};
+        auto body = ids("history.delete", argPlaythroughId, argSessionId);
+        body.emplace_back("event_ids", json::Value{json::Value::Array{json::Value{argEventId}}});
+        return json::write(json::Value{std::move(body)});
+    }
+
+    std::string ChatPanel::encodeNote(std::string_view argType, std::string_view argPlaythroughId, std::string_view argSessionId,
+                                      std::string_view argText) {
+        const bool save = argType == "scene.note.save";
+        if (!save && argType != "scene.note.read" && argType != "scene.note.clear") throw std::invalid_argument{"scene note type"};
+        if (save == argText.empty()) throw std::invalid_argument{"scene note text"};
+        auto body = ids(argType, argPlaythroughId, argSessionId);
+        if (save) body.emplace_back("text", json::Value{std::string{argText}});
+        return json::write(json::Value{std::move(body)});
+    }
+
+    std::optional<ChatPanel::History> ChatPanel::decodeHistory(std::string_view argBody, std::string_view argSessionId) {
+        try {
+            const auto value = answer(argBody, "history.result");
+            if (!value) return std::nullopt;
+            const auto* session = value->find("session_id");
+            const auto* messages = value->find("messages");
+            const auto target = text(*value, "target", 256);
+            const auto mood = text(*value, "mood", 32);
+            if (!session || !session->is_string() || session->as_string() != argSessionId || !messages || !messages->is_array() ||
+                messages->as_array().size() > HISTORY_LIMIT || !target || !mood)
+                return std::nullopt;
+            History history{*target, *mood, {}};
+            for (const auto& item : messages->as_array()) {
+                const auto* role = item.find("role");
+                const auto* deletable = item.find("deletable");
+                const auto speaker = text(item, "speaker", 256);
+                const auto line = text(item, "text", 2048);
+                const auto id = positive(item.find("id"));
+                if (id == 0 || !role || !role->is_string() || !deletable || !deletable->is_bool() || !speaker || !line) return std::nullopt;
+                history.lines.push_back(Line{id, role->as_string(), *speaker, *line, deletable->as_bool()});
+            }
+            return history;
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+    std::optional<std::string> ChatPanel::decodeDeleted(std::string_view argBody, std::uint64_t argEventId) {
+        try {
+            const auto value = answer(argBody, "history.deleted");
+            if (!value) return std::nullopt;
+            const auto* deleted = value->find("deleted");
+            const auto* kept = value->find("kept");
+            if (!deleted || !deleted->is_array() || !kept || !kept->is_array()) return std::nullopt;
+            for (const auto& id : deleted->as_array())
+                if (positive(&id) == argEventId) return std::string{};
+            for (const auto& item : kept->as_array()) {
+                const auto reason = text(item, "reason", 32);
+                if (positive(item.find("id")) == argEventId && reason && !reason->empty()) return *reason;
+            }
+            return std::string{"absent"};
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+    std::optional<ChatPanel::Note> ChatPanel::decodeNote(std::string_view argBody) {
+        try {
+            const auto value = answer(argBody, "scene.note");
+            if (!value) return std::nullopt;
+            const auto note = text(*value, "text", NOTE_LIMIT * 4);
+            const auto* expires = value->find("expires_in");
+            if (!note || !expires || !expires->is_number()) return std::nullopt;
+            return Note{*note, static_cast<std::uint32_t>(std::min<std::uint64_t>(positive(expires), 3600))};
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
+    }
+
+}

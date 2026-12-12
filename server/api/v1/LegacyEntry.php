@@ -65,13 +65,13 @@ final class LegacyEntry
     }
 
     /**
-     * Reads a small JSON object body for the read-only routes that answer from the database, bounded by $maxBytes, and
-     * checks its wire `type`. The legacy session is bootstrapped without schema updates, and it is returned for the caller.
+     * Reads a small JSON object body for the routes that answer from the database, bounded by $maxBytes, and checks its
+     * wire `type` (one of $type when a list is given). The legacy session is bootstrapped without schema updates, and it is returned for the caller.
      *
      * @throws \InvalidArgumentException When the body is missing, too large, not an object or of another type.
      * @return array{0: array<string, mixed>, 1: object} the decoded body and the legacy sql session
      */
-    public static function readSmallRequest(string $type, int $maxBytes = 1024): array
+    public static function readSmallRequest(string|array $type, int $maxBytes = 1024): array
     {
         \Synth\Lib\RequestBody::limit($maxBytes);
         $body = \Synth\Lib\RequestBody::read();
@@ -79,7 +79,7 @@ final class LegacyEntry
             throw new \InvalidArgumentException('body');
         }
         $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
-        if (!is_array($input) || ($input['type'] ?? null) !== $type) {
+        if (!is_array($input) || !in_array($input['type'] ?? null, (array) $type, true)) {
             throw new \InvalidArgumentException('type');
         }
         require_once self::script('lib/runtime_bootstrap.php');
