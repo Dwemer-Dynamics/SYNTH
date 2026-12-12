@@ -1,7 +1,7 @@
 {#
   Playthrough > Background Life (/ui/?section=roleplay&tab=bgl), the first slice of chevo's Background Life page: the
-  roster of one playthrough, where each NPC is now, its newest thoughts, diary entries and letters, and the player's own
-  enrolment and removal. Reads and writes go
+  roster of one playthrough, where each NPC is now, its newest thoughts, diary entries and letters, what it does with its
+  days (drive mode, job, shop and purse), and the player's own enrolment and removal. Reads and writes go
   through /api/v1/edit/bgl/{pt} (managers/BglManager). ui/assets/bgl-roster.js fills it. The map comes later.
 #}
 {% extends 'layouts/page.twig' %}
@@ -19,7 +19,7 @@
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Background Life roster" data-region hidden>
     <table class="synth-table control-table">
         <caption data-caption>Roster</caption>
-        <thead><tr><th scope="col">NPC</th><th scope="col">Joined</th><th scope="col">Where</th><th scope="col">Last read</th><th scope="col">Inner life</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+        <thead><tr><th scope="col">NPC</th><th scope="col">Joined</th><th scope="col">Where</th><th scope="col">Last read</th><th scope="col">Inner life</th><th scope="col">Days</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>

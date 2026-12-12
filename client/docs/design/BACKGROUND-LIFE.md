@@ -58,6 +58,12 @@ Code: `src/features/bgl/BglLetterInbox.{h,cpp}` (engine-free: the letters, the s
 `src/net/game_rpc_reads.hpp` (the method, answered on the channel thread without the game thread), and
 `src/flat/plugin_entry.cpp` (binds the playthrough and generation every frame and shows the boxes).
 
+## Drive mode and the caps economy (server only)
+
+P31's drive mode, jobs, merchants and off-screen caps run on the server alone (`server/managers/BglManager/README.md`, "Drive
+mode"). The game is asked nothing new: no package moves an unloaded NPC, and no caps or items move in the game. A merchant's
+deal with the player goes through the existing Barter action and its confirmation box.
+
 ## VR
 
 VR never registers or lists `actors.positions` or `bgl.letter.deliver`. The reads involved have not been checked against the VR address library,

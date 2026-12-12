@@ -1,0 +1,375 @@
+<?php
+
+/**
+ * Drive mode of Background Life (CHIM 4 parity: chevo's bgl.control = drive and BglDrive, for Fallout 4): the player gives a
+ * roster NPC a drive on the Background Life page, what it does with its days (work, trade, socialize, travel or rest; `none`
+ * keeps it observed only). While BGL_DRIVE is on, each inner-life run of a driven NPC may also answer one action: a work
+ * shift, a sale or purchase (BglEconomy, with BGL_ECONOMY), a trip, a visit to another roster NPC, or a rest. The action rides
+ * the run's one model call; the server checks it and stores it as core_bgl_activity with the run, done or refused.
+ *
+ * Fallout 4 does not move unloaded NPCs on a server's word, so a trip is the NPC's own story: it is told in its prompts and on
+ * the page, and the game's position reads still say where its body is. A visit, and a deal with an enrolled merchant, becomes
+ * a meeting of the two (core_bgl_encounter) that BglConversation may write. The NPC's P17 routine steers its days: a work
+ * shift happens only inside its work window. Nothing here changes the game or the save. Rules: README.md.
+ */
+declare(strict_types=1);
+
+namespace Synth\Managers\BglManager;
+
+use Synth\Core\Entities\System\BglActivity;
+use Synth\Core\Entities\System\BglEncounter;
+use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Core\Entities\System\NpcPlace;
+use Synth\Managers\ContextManager\AdventureJournal;
+use Synth\Managers\WorldKnowledgeManager\GameplayLearning;
+
+final class BglDrive
+{
+    public const DRIVES = ['none', 'work', 'trade', 'socialize', 'travel', 'rest'];
+    public const ACTIONS = ['work', 'sell', 'buy', 'travel', 'socialize', 'rest'];
+    public const DRIVE_TEXT = ['work' => 'working at their job', 'trade' => 'trading: buying, selling and making a profit',
+        'socialize' => 'seeing the people they know', 'travel' => 'travelling the Commonwealth', 'rest' => 'resting and keeping to themselves'];
+    public const MAX_REASON = 200;
+    // Game hours before a visit or deal between the same two is a new meeting.
+    public const MEETING_GAP_HOURS = 4;
+    // What one run is told about: places it could go, people it could visit, and its own activity of the last game days.
+    private const PLACES_LISTED = 12;
+    private const PEOPLE_LISTED = 10;
+    private const OWN_PLACES = 8;
+    private const ACTIVITY_SHOWN = 4;
+    private const ACTIVITY_DAYS = 3;
+
+    /** Whether driven NPCs act: BGL_DRIVE (off by default) with the inner life on. */
+    public static function enabled(): bool
+    {
+        return BglInnerLife::enabled() && BglRoster::setting('BGL_DRIVE') === true;
+    }
+
+    /** The lists a rule takes its words from. @return array{drive: list<string>, job: list<string>, merchant: list<string>} */
+    public static function choices(): array
+    {
+        return ['drive' => self::DRIVES, 'job' => ['none', ...array_keys(BglEconomy::JOBS)],
+            'merchant' => ['none', ...array_keys(BglEconomy::MERCHANTS)]];
+    }
+
+    /**
+     * The player's rules for one roster NPC: `set`, `not_on_roster` or `bad_rule` (a word not on its list).
+     */
+    public static function setRule(string $playthroughId, string $npcFormId, string $drive, string $job, string $merchant): string
+    {
+        $choices = self::choices();
+        if (!in_array($drive, $choices['drive'], true) || !in_array($job, $choices['job'], true)
+            || !in_array($merchant, $choices['merchant'], true)) {
+            return 'bad_rule';
+        }
+        $enrolled = array_filter(BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED),
+            static fn (array $row): bool => $row['npc_form_id'] === $npcFormId);
+        if ($enrolled === []) {
+            return 'not_on_roster';
+        }
+        BglActivity::setRule(null, $playthroughId, $npcFormId, $drive, $job, $merchant);
+
+        return 'set';
+    }
+
+    /**
+     * What one run of a driven NPC may do and is told: its rule, the actions offered, the places, people and merchants it may
+     * name, its purse, and the prompt texts. Null when drive mode is off or the NPC has no drive.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int, player: string} $load
+     * @param array<string, mixed> $npc a row of BglLife::due()
+     * @param array{name: string, text: string} $place
+     * @return array<string, mixed>|null
+     */
+    public static function offer(string $playthroughId, array $load, array $npc, array $place): ?array
+    {
+        $formId = (string) $npc['npc_form_id'];
+        $name = (string) $npc['npc_name'];
+        $rules = BglActivity::rules(null, $playthroughId);
+        $rule = $rules[$formId] ?? ['drive' => 'none', 'job' => 'none', 'merchant' => 'none'];
+        if (!self::enabled() || $rule['drive'] === 'none') {
+            return null;
+        }
+        $people = [];
+        $places = [];
+        foreach (NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES) as $own) {
+            $places[] = $own['name'];
+        }
+        foreach (BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED) as $row) {
+            $where = trim((string) ($row['location_name'] ?? '')) ?: trim((string) ($row['cell_name'] ?? ''));
+            if ($row['npc_form_id'] === $formId || $row['dead'] === true || $row['dead'] === 't' || count($people) >= self::PEOPLE_LISTED) {
+                continue;
+            }
+            $people[] = ['form_id' => (string) $row['npc_form_id'], 'name' => (string) $row['npc_name'], 'place' => $where];
+            if ($where !== '') {
+                $places[] = $where;
+            }
+        }
+        $economy = BglEconomy::enabled();
+        $merchants = $economy ? BglEconomy::merchants($playthroughId, $rules, $load, $formId, $place['name']) : [];
+        foreach ($merchants as $merchant) {
+            if ($merchant['place'] !== '') {
+                $places[] = $merchant['place'];
+            }
+        }
+        $seen = [];
+        $places = array_slice(array_values(array_filter($places, static function (string $candidate) use (&$seen, $place): bool {
+            $key = mb_strtolower($candidate, 'UTF-8');
+            if (isset($seen[$key]) || strcasecmp($candidate, $place['name']) === 0) {
+                return false;
+            }
+
+            return $seen[$key] = true;
+        })), 0, self::PLACES_LISTED);
+        $purse = $economy ? BglEconomy::purse($playthroughId, $formId, $rule, $load) : null;
+        $actions = array_values(array_filter([
+            $economy && $rule['job'] !== 'none' ? 'work' : null,
+            $economy && $purse['goods'] !== [] ? 'sell' : null,
+            $economy && $merchants !== [] ? 'buy' : null,
+            $places !== [] ? 'travel' : null,
+            $people !== [] ? 'socialize' : null,
+            'rest',
+        ]));
+
+        $journal = new AdventureJournal();
+        $data = "What {$name} does with their days: " . self::DRIVE_TEXT[$rule['drive']] . ".\n";
+        $routine = BglEconomy::routineText($playthroughId, $formId);
+        if ($routine !== null) {
+            $data .= "{$name}'s daily routine: {$routine}.\n";
+        }
+        if ($purse !== null) {
+            $data .= 'Job: ' . ($rule['job'] === 'none' ? 'none' : $rule['job']) . '. Caps: ' . $purse['caps'] . '. Carries: '
+                . BglEconomy::packText($purse['goods']) . ".\n";
+            if ($rule['merchant'] !== 'none') {
+                $data .= "{$name} keeps a {$rule['merchant']} shop.\n";
+            }
+        }
+        if ($merchants !== []) {
+            $data .= "Merchants {$name} knows of:\n" . implode("\n", array_map(static fn (array $merchant): string => '- '
+                . $merchant['name'] . ' (' . $merchant['kind'] . ($merchant['place'] === '' ? '' : ', at ' . $merchant['place'])
+                . ($merchant['here'] ? ', here' : '') . '): sells ' . implode(', ', array_map(static fn (string $goods): string => $goods
+                    . ' ' . BglEconomy::GOODS[$goods] . ' caps each', $merchant['goods'])) . '; has ' . $merchant['caps'] . ' caps to buy with',
+                $merchants)) . "\n";
+        }
+        if ($places !== []) {
+            $data .= "Places {$name} could go: " . implode('; ', $places) . ".\n";
+        }
+        if ($people !== []) {
+            $data .= "People {$name} could visit:\n" . implode("\n", array_map(static fn (array $person): string => '- ' . $person['name']
+                . ($person['place'] === '' ? '' : ' (last at ' . $person['place'] . ')'), $people)) . "\n";
+        }
+        $done = [];
+        foreach (array_reverse(BglActivity::recent(null, $playthroughId, $formId, $load,
+            $load['gamets'] - self::ACTIVITY_DAYS * BglInnerLife::GAMETS_PER_DAY, self::ACTIVITY_SHOWN)) as $row) {
+            $done[] = '- (' . ($journal->dateTimeOf($row['gamets']) ?? '?') . ') ' . self::describe($row, $load['player']);
+        }
+        if ($done !== []) {
+            $data .= "What {$name} did lately, oldest first:\n" . implode("\n", $done) . "\n";
+        }
+
+        $goods = implode('|', array_keys(BglEconomy::GOODS));
+        $system = "- action (optional): the one thing {$name} does next, as an object with \"name\" and a short \"reason\" (at most "
+            . self::MAX_REASON . " characters). Choose what fits what {$name} does with their days; leave it out to carry on as "
+            . "before. Prices are set by the world, never by you. One of:\n"
+            . implode("\n", array_filter([
+                in_array('work', $actions, true) ? '  {"name": "work"}: a shift at their job' : null,
+                in_array('sell', $actions, true) ? "  {\"name\": \"sell\", \"goods\": \"{$goods}\", \"count\": 1 to " . BglEconomy::MAX_COUNT
+                    . ', "with": a merchant\'s name, or leave "with" out to sell at the local market}: sell what they carry' : null,
+                in_array('buy', $actions, true) ? "  {\"name\": \"buy\", \"goods\": \"{$goods}\", \"count\": 1 to " . BglEconomy::MAX_COUNT
+                    . ', "with": a merchant\'s name}: buy from a merchant who sells it' : null,
+                in_array('travel', $actions, true) ? '  {"name": "travel", "place": one of the places listed}: go there' : null,
+                in_array('socialize', $actions, true) ? '  {"name": "socialize", "with": one of the people listed}: go and see them' : null,
+                '  {"name": "rest"}: rest where they are',
+            ])) . "\n";
+
+        return ['rule' => $rule, 'actions' => $actions, 'places' => $places, 'people' => $people, 'merchants' => $merchants,
+            'data' => $data, 'system' => $system];
+    }
+
+    /**
+     * Where a driven NPC is for its run: the destination of its own trip (travel or visit) of the last inner-life period, while
+     * drive mode is on, else $place. The game's position reads go on saying where its body is.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param array{name: string, text: string} $place
+     * @return array{name: string, text: string}
+     */
+    public static function tripPlace(string $playthroughId, string $npcFormId, array $load, array $place): array
+    {
+        if (!self::enabled()) {
+            return $place;
+        }
+        $trip = BglActivity::lastTrip(null, $playthroughId, $npcFormId, $load,
+            $load['gamets'] - BglEconomy::hours(BglInnerLife::periodHours()));
+
+        return $trip === null || $trip['place_name'] === '' ? $place
+            : ['name' => $trip['place_name'], 'text' => $trip['place_name'] . ' (went there on their own)'];
+    }
+
+    /**
+     * The action of a run's answer, cut to its known keys; null when the answer has none or names no known action.
+     *
+     * @return array{name: string, goods: ?string, count: ?int, with: ?string, place: ?string, reason: ?string}|null
+     */
+    public static function parse(string $answer): ?array
+    {
+        $start = strpos($answer, '{');
+        $end = strrpos($answer, '}');
+        $data = $start === false || $end === false || $end < $start ? null : json_decode(substr($answer, $start, $end - $start + 1), true);
+        $action = is_array($data) && is_array($data['action'] ?? null) ? $data['action'] : null;
+        $name = is_string($action['name'] ?? null) ? strtolower(trim($action['name'])) : '';
+        if (!in_array($name, self::ACTIONS, true)) {
+            return null;
+        }
+        $text = static fn (mixed $value, int $max): ?string => BglInnerLife::text($value, $max);
+        $count = $action['count'] ?? null;
+
+        return ['name' => $name,
+            'goods' => is_string($action['goods'] ?? null) ? strtolower(trim($action['goods'])) : null,
+            'count' => is_int($count) || (is_string($count) && preg_match('/^[0-9]{1,3}$/D', $count) === 1) ? (int) $count : null,
+            'with' => $text($action['with'] ?? $action['from'] ?? $action['to'] ?? null, 128),
+            'place' => $text($action['place'] ?? null, 128),
+            'reason' => $text($action['reason'] ?? null, self::MAX_REASON)];
+    }
+
+    /**
+     * Checks a run's action against what the run offered and returns the activity to store, done or refused. Call inside the
+     * run's transaction, so the purse it reads is the one the write lands on.
+     *
+     * @param array{name: string, goods: ?string, count: ?int, with: ?string, place: ?string, reason: ?string} $action
+     * @param array<string, mixed> $offer as offer() made it
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @param array{name: string, text: string} $place
+     * @return array<string, mixed>
+     */
+    public static function settle(string $playthroughId, string $npcFormId, array $action, array $offer, array $load, array $place): array
+    {
+        if (!in_array($action['name'], $offer['actions'], true)) {
+            return self::activity($action, 'refused', 'not_offered', $place['name']);
+        }
+        if (in_array($action['name'], ['work', 'sell', 'buy'], true)) {
+            return BglEconomy::settle($playthroughId, $npcFormId, $action, $offer['rule'], $load, $place, $offer['merchants']);
+        }
+        if ($action['name'] === 'rest') {
+            return self::activity($action, 'done', null, $place['name']);
+        }
+        $person = self::person($offer['people'], $action['with'] ?? ($action['name'] === 'travel' ? $action['place'] : null));
+        if ($action['name'] === 'socialize') {
+            return $person === null ? self::activity($action, 'refused', 'unknown_npc', $place['name'])
+                : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']]
+                    + self::activity($action, 'done', null, $person['place'] !== '' ? $person['place'] : $place['name']);
+        }
+        $target = $person !== null && $person['place'] !== '' ? $person['place'] : (string) ($action['place'] ?? $action['with'] ?? '');
+        foreach ($offer['places'] as $candidate) {
+            if ($target !== '' && strcasecmp($candidate, $target) === 0) {
+                return ($person === null ? [] : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']])
+                    + self::activity($action, 'done', null, $candidate);
+            }
+        }
+
+        return self::activity($action, 'refused', $target !== '' && strcasecmp($target, $place['name']) === 0 ? 'already_there'
+            : 'unknown_place', $place['name']);
+    }
+
+    /**
+     * An activity row with nothing moved; callers add the caps, goods and other person of a done one in front (array union).
+     *
+     * @param array{name: string, reason: ?string} $action
+     * @return array<string, mixed>
+     */
+    public static function activity(array $action, string $status, ?string $refusal, string $place): array
+    {
+        return ['action' => $action['name'], 'status' => $status, 'refusal' => $refusal,
+            'place_name' => mb_substr($place, 0, 128, 'UTF-8'), 'other_form_id' => null, 'other_name' => null, 'goods' => null,
+            'goods_count' => 0, 'caps' => 0, 'reason' => $action['reason'] ?? null];
+    }
+
+    /**
+     * After a run is stored, outside its transaction: a done visit, or a deal with an enrolled merchant, is a meeting of the two
+     * (core_bgl_encounter, once per pair and MEETING_GAP_HOURS game hours), pending a conversation while BGL_CONVERSATIONS is on
+     * (BglConversation tells it as a trade talk), and both learn that they met. Returns whether a meeting was stored.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int, player: string} $load
+     * @param array<string, mixed> $activity
+     */
+    public static function meet(string $playthroughId, array $load, string $npcFormId, string $npcName, array $activity): bool
+    {
+        if ($activity['status'] !== 'done' || $activity['other_form_id'] === null
+            || !in_array($activity['action'], ['socialize', 'sell', 'buy'], true)) {
+            return false;
+        }
+        $met = BglEncounter::record(null, $playthroughId, $load, $npcFormId, $npcName, (string) $activity['other_form_id'],
+            (string) $activity['other_name'], (string) $activity['place_name'], BglEconomy::hours(self::MEETING_GAP_HOURS),
+            BglConversation::enabled(), BglEconomy::dayStart($load['gamets']), BglConversation::perDay());
+        if ($met !== null) {
+            GameplayLearning::metInBackground(null, $playthroughId, $load['gamets'], $npcName, (string) $activity['other_name']);
+        }
+
+        return $met !== null;
+    }
+
+    /** One activity in words, in the third person: "Sturges sold 4 scrap and junk to Myrna for 6 caps." */
+    public static function describe(array $row, string $player = ''): string
+    {
+        $name = (string) $row['npc_name'];
+        $goods = $row['goods'] === null ? '' : abs((int) $row['goods_count']) . ' ' . BglEconomy::GOODS_NAMES[$row['goods']];
+        $at = $row['place_name'] === '' ? '' : ' at ' . $row['place_name'];
+        $with = $row['other_name'] === null ? '' : (string) $row['other_name'];
+        if ($row['status'] !== 'done') {
+            return "{$name} meant to " . ($row['action'] === 'socialize' ? 'see someone' : $row['action']) . ' but could not ('
+                . self::refusalText((string) $row['refusal']) . ').';
+        }
+        $text = match ($row['action']) {
+            'work' => "{$name} worked a shift{$at} and " . ($goods !== '' ? "brought in {$goods}" : "earned {$row['caps']} caps"),
+            'sell' => "{$name} sold {$goods} " . ($with !== '' ? "to {$with}" : 'at the market') . "{$at} for {$row['caps']} caps",
+            'buy' => "{$name} bought {$goods} from {$with}{$at} for " . abs((int) $row['caps']) . ' caps',
+            'travel' => "{$name} went to " . ($row['place_name'] !== '' ? $row['place_name'] : 'another place')
+                . ($with !== '' ? " to find {$with}" : ''),
+            'socialize' => "{$name} went to see {$with}{$at}",
+            default => "{$name} rested{$at}",
+        };
+
+        return $text . ($row['reason'] !== null ? ' (' . $row['reason'] . ')' : '') . '.';
+    }
+
+    /** A refusal code in words. */
+    public static function refusalText(string $code): string
+    {
+        return match ($code) {
+            'economy_off' => 'trading is off',
+            'daily_limit' => 'enough deals for one day',
+            'no_job' => 'no job',
+            'off_shift' => 'not their working hours',
+            'pack_full', 'purse_full' => 'they cannot carry more',
+            'unknown_goods' => 'no such goods',
+            'bad_count' => 'a count out of bounds',
+            'unknown_merchant' => 'no such merchant',
+            'merchant_no_goods' => 'the merchant does not sell that',
+            'merchant_not_buying' => 'the merchant does not buy that',
+            'not_carried' => 'they do not carry that much',
+            'worthless' => 'worth nothing',
+            'over_trade_cap' => 'too big a deal',
+            'merchant_no_caps' => 'the merchant has not enough caps',
+            'merchant_purse_full' => 'the merchant cannot take more caps',
+            'no_caps' => 'not enough caps',
+            'unknown_npc' => 'no such person',
+            'unknown_place' => 'no way there',
+            'already_there' => 'already there',
+            default => 'not possible now',
+        };
+    }
+
+    /** The person of the offer the model named, by full name or first word, ignoring case; null for anyone else. */
+    private static function person(array $people, ?string $given): ?array
+    {
+        $given = mb_strtolower(trim((string) $given), 'UTF-8');
+        foreach ($given === '' ? [] : $people as $person) {
+            $full = mb_strtolower($person['name'], 'UTF-8');
+            if ($given === $full || $given === explode(' ', $full)[0]) {
+                return $person;
+            }
+        }
+
+        return null;
+    }
+}

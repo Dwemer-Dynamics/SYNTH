@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglLife;
@@ -119,8 +120,9 @@ final class BglRoster
      * The roster as the page shows it: each NPC with its newest position and where it is now. An NPC seen loaded (near
      * the player) is where it was seen; otherwise a daily routine entry of NpcTaskManager that is running at the game's
      * current minute and names a place wins over the last sample, since the game moves unloaded NPCs rarely. An enrolled
-     * NPC also lists its newest inner-life entries (BglInnerLife), the player's letters to it (BglLetters) and its meetings
-     * (BglEncounters; `with` null is the player) as the playthrough's newest load sees them.
+     * NPC also lists its newest inner-life entries (BglInnerLife), the player's letters to it (BglLetters), its meetings
+     * (BglEncounters; `with` null is the player) and its drive mode's activity, purse and newest trip (BglDrive, BglEconomy) as
+     * the playthrough's newest load sees them; every NPC has its `rules`.
      *
      * @return array{playthrough_id: string, gamets: ?int, enrolled: int, max: int, npcs: list<array<string, mixed>>}
      */
@@ -131,6 +133,7 @@ final class BglRoster
         $minute = $gamets === null ? null : intdiv(($gamets % $day) * 1440, $day);
         $load = BglLife::load(null, null, $playthroughId);
         $journal = new AdventureJournal();
+        $rules = BglActivity::rules(null, $playthroughId);
         $npcs = [];
         foreach (BglEnrollment::roster(null, $playthroughId, $withRemoved, self::MAX_LISTED) as $row) {
             $seen = $row['seen_at'] === null ? null : [
@@ -145,6 +148,8 @@ final class BglRoster
                 'location' => self::form($row, 'location'),
             ];
             $routine = $minute === null ? null : self::runningRoutine($playthroughId, (string) $row['npc_form_id'], $minute);
+            $rule = $rules[(string) $row['npc_form_id']] ?? ['drive' => 'none', 'job' => 'none', 'merchant' => 'none'];
+            $live = $load !== null && $row['state'] === 'enrolled';
             $npcs[] = [
                 'form_id' => (string) $row['npc_form_id'],
                 'plugin' => (string) $row['npc_plugin'],
@@ -166,6 +171,8 @@ final class BglRoster
                     'place' => $met['place_name'], 'conversation' => $met['conversation'], 'summary' => $met['summary'],
                     'lines' => $met['lines'],
                 ], BglEncounter::forNpc(null, $playthroughId, (string) $row['npc_form_id'], $load, 0, self::LIFE_LISTED)),
+                'rules' => $rule,
+            ] + self::drive($playthroughId, (string) $row['npc_form_id'], $rule, $live ? $load : null, $journal) + [
                 'where' => match (true) {
                     $seen !== null && $seen['loaded'] => 'seen',
                     $routine !== null => 'routine',
@@ -177,6 +184,34 @@ final class BglRoster
 
         return ['playthrough_id' => $playthroughId, 'gamets' => $gamets,
             'enrolled' => BglEnrollment::enrolledCount(null, $playthroughId), 'max' => self::rosterMax(), 'npcs' => $npcs];
+    }
+
+    /**
+     * The NPC's drive mode and economy for the page (BglDrive, BglEconomy): its newest activity in words, its purse while the
+     * economy runs and it has a drive or a shop, and its newest trip of the last game days (`trip`, null without one: the place its story says it went,
+     * for the map), as the load sees them.
+     *
+     * @param array{drive: string, job: string, merchant: string} $rule
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int}|null $load
+     * @return array{activity: list<array<string, mixed>>, purse: ?array{caps: int, goods: array<string, int>}, trip: ?array<string, mixed>}
+     */
+    private static function drive(string $playthroughId, string $npcFormId, array $rule, ?array $load, AdventureJournal $journal): array
+    {
+        if ($load === null) {
+            return ['activity' => [], 'purse' => null, 'trip' => null];
+        }
+        $trip = BglActivity::lastTrip(null, $playthroughId, $npcFormId, $load, $load['gamets'] - 3 * BglInnerLife::GAMETS_PER_DAY);
+        $purse = BglEconomy::enabled() && ($rule['drive'] !== 'none' || $rule['merchant'] !== 'none')
+            ? BglEconomy::purse($playthroughId, $npcFormId, $rule, $load) : null;
+
+        return [
+            'activity' => array_map(static fn (array $row): array => ['action' => $row['action'], 'status' => $row['status'],
+                'date' => $journal->dateTimeOf($row['gamets']), 'place' => $row['place_name'], 'text' => BglDrive::describe($row)],
+                BglActivity::recent(null, $playthroughId, $npcFormId, $load, 0, self::LIFE_LISTED)),
+            'purse' => $purse === null ? null : ['caps' => $purse['caps'], 'goods' => $purse['goods']],
+            'trip' => $trip === null ? null : ['place' => $trip['place_name'], 'with' => $trip['other_name'],
+                'date' => $journal->dateTimeOf($trip['gamets']), 'gamets' => $trip['gamets']],
+        ];
     }
 
     /**

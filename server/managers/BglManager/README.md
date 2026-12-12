@@ -3,7 +3,7 @@
 Background Life (BGL) lets chosen NPCs live their own day while the player is elsewhere (CHIM 4 parity: chevo's
 `managers/BglManager`, phases 1 and 2). P28 is the roster, enrolment and position tracking; P29 the inner life
 (thoughts, diary entries and letters), P30 the courier, the player's own letters, encounters and conversations between
-NPCs. Drive mode and economy (P31) and the map page (P32) build on it. Client side: the
+NPCs, P31 drive mode, the caps economy and merchants. The map page (P32) builds on it. Client side: the
 SYNTH repository's `client/docs/design/BACKGROUND-LIFE.md`.
 
 Code:
@@ -18,12 +18,15 @@ Code:
   player's letters, no LLM.
 - `BglEncounters.php` (run by `bgl-track` after a read, no LLM) and `BglConversation.php` (run by `bgl-life`, one model
   call per conversation).
+- `BglDrive.php` (drive mode: the action a driven NPC's run may answer, its checks, trips and visits) and `BglEconomy.php`
+  (jobs, goods, merchants, purses and deals), both run inside `bgl-life`'s inner-life run, no extra model call.
 - `api/v1/editing/bgl-roster.php` (`edit/bgl/{pt}`) and the page `ui/templates/roleplay-bgl.twig` with
   `ui/assets/bgl-roster.js` (Playthrough › World & Quests › Background Life).
-- `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php` and their DAOs in `core/dbmanager/dao`.
+- `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php`, `BglEncounter.php`, `BglActivity.php` and their
+  DAOs in `core/dbmanager/dao`.
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
   `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`; `Version20261217100000`:
-  `core_bgl_encounter`.
+  `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`.
 
 ## Settings
 
@@ -46,6 +49,11 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_ENCOUNTERS` | off | Meetings of roster NPCs with each other and the player are recorded after each position read (needs `BGL_ENABLED`). |
 | `BGL_CONVERSATIONS` | off | Two roster NPCs that met hold a short conversation (needs `BGL_ENCOUNTERS` and `BGL_LIFE_ENABLED`). |
 | `BGL_CONVERSATIONS_PER_DAY` | 2 (1 to 10) | Most conversations asked for per playthrough and game day. |
+| `BGL_DRIVE` | off | A roster NPC with a drive also answers one action in each inner-life run (needs `BGL_LIFE_ENABLED`). No extra call. |
+| `BGL_ECONOMY` | off | Driven NPCs work shifts, sell and buy off screen with caps (needs `BGL_DRIVE`). Never changes the game. |
+| `BGL_CAPS_MAX` | 2000 (100 to 20000) | Most caps one NPC's off-screen purse holds. |
+| `BGL_TRADES_PER_DAY` | 3 (1 to 10) | Most work shifts, sales and purchases of one NPC per game day. |
+| `BGL_TRADE_MAX_CAPS` | 300 (10 to 2000) | Most caps one sale or purchase moves. |
 
 ## Roster
 
@@ -222,6 +230,95 @@ meetings with the lines.
 Not ported: the game's `bgl.nearby.get` (people near a staying NPC who are not on the roster) and `bgl.npc.register`, trade
 conversations, chevo's `bgl.encounter.*` consent, fights, deaths and loot, and a context event for the conversation.
 
+## Drive mode
+
+CHIM 4 parity: chevo's `bgl.control = drive` (`BglDrive`) and its per-NPC rules, for Fallout 4. The page's **Days** column
+sets three rules per roster NPC (`POST edit/bgl/{pt}/rules`, stored in `core_bgl_npc_rule`, a setting that a load does not
+change):
+
+| Rule | Words | Meaning |
+| --- | --- | --- |
+| Drive | `none` (default), `work`, `trade`, `socialize`, `travel`, `rest` | What the NPC does with its days. `none` keeps it observed only (chevo's `observe`). |
+| Job | `none` (default), `farmer`, `scavenger`, `laborer`, `guard`, `mechanic`, `doctor`, `bartender`, `caravan` | What a work shift earns. |
+| Shop | `none` (default), `general`, `weapons`, `armor`, `chems`, `food`, `clothing` | The NPC is an enrolled merchant of that kind (a Fallout vendor or a settlement shop the player chose). |
+
+While `BGL_DRIVE` is on, the inner-life run of an NPC with a drive (`BglDrive::offer()`) tells the model what the NPC does with
+its days, its P17 daily routine, its job, purse and pack (with the economy), the merchants it knows of, places it could go (its
+own P17 remembered places, the roster NPCs' and merchants' newest places, at most 12), the roster NPCs it could visit (at most
+10) and its last 4 activities of 3 game days. The answer may carry one `action`:
+
+| Action | Arguments | Done |
+| --- | --- | --- |
+| `work` | | A shift at its job (economy, below). |
+| `sell` | `goods`, `count`, `with` (a merchant, or none for the local market) | A sale (economy). |
+| `buy` | `goods`, `count`, `with` (a merchant) | A purchase (economy). |
+| `travel` | `place` (a listed place, or a listed person's name) | The NPC went there. |
+| `socialize` | `with` (a listed roster NPC) | The NPC went to see them. |
+| `rest` | | The NPC rested where it is. |
+
+Every action may carry a `reason` (at most 200 characters). An action the run did not offer, or arguments that do not match a
+list, is stored `refused` with a fixed code (`not_offered`, `unknown_place`, `already_there`, `unknown_npc` and the economy's).
+`BglDrive::settle()` checks it inside the run's transaction, and it is stored with the run in `core_bgl_activity` (the run
+id, the load, the place, the other person, the goods and caps moved). No action leaves the NPC as it was.
+
+**Fallout 4.** The game does not move an unloaded NPC on the server's word, and SYNTH adds no package for it, so a trip is the
+NPC's own story: for its next run (one inner-life period) it is where it went (`BglDrive::tripPlace()`, "went there on their
+own"), and the page and prompts tell it. The game's position reads go on saying where its body is. The P17 routine steers the
+days: a work shift happens only inside the NPC's work window (`off_shift` outside it), at the routine's place.
+
+**Meetings.** A done visit, and a done deal with an enrolled merchant, is a meeting of the two (`BglDrive::meet()`, after the
+run is stored, through `BglEncounter::record()`: once per pair and 4 game hours, the load's day cap of conversations), so both
+learn they met (gameplay World Knowledge) and, with `BGL_CONVERSATIONS` on, `BglConversation` writes their talk. A meeting at the
+game time of a deal between the two is told as a trade talk (`BglActivity::dealBetween()`: "The deal: ...").
+
+## Caps economy and merchants
+
+CHIM 4 parity: chevo's `bgl.economy = simulate`, `BglJobs` and its merchants, for Fallout 4's caps (`BglEconomy`). With
+`BGL_ECONOMY` on, a driven NPC may work, sell and buy. It is simulated on the server only, like chevo's `simulate` mode: each
+NPC has an off-screen purse of caps and a pack of goods, the sum of its done `core_bgl_activity` rows the load sees on top of a
+start (60 caps, 400 for a merchant; a farmer starts with 4 food, a scavenger with 6 scrap). Nothing moves in the game: the
+player's caps and inventory and every NPC's real inventory never change, and a loaded earlier save hides the deals made after
+it. The model names goods and a count; the server sets every price.
+
+| Goods | Caps each (a merchant sells) | Goods | Caps each |
+| --- | --- | --- | --- |
+| `food` | 6 | `scrap` | 3 |
+| `water` | 10 | `weapons` | 60 |
+| `chems` | 30 | `armor` | 45 |
+| `ammo` | 2 | `clothing` | 15 |
+
+A merchant or the market pays half (rounded down). Merchants sell and buy back: general (food, water, chems, ammo, scrap,
+clothing), weapons (weapons, ammo), armor (armor, clothing), chems (chems, water), food (food, water), clothing (clothing).
+Shifts earn caps (laborer 8–16, guard 12–22, mechanic 15–30, doctor 20–35, bartender 10–25, caravan 15–35) or goods (farmer 2–5
+food, scavenger 3–8 scrap).
+
+| Check | Refusal |
+| --- | --- |
+| The economy is on | `economy_off` |
+| Fewer than `BGL_TRADES_PER_DAY` shifts and deals of the NPC this game day | `daily_limit` |
+| Work: a job; inside the P17 work window when there is one | `no_job`, `off_shift` |
+| Goods of the list; a count of 1 to 20 | `unknown_goods`, `bad_count` |
+| A merchant named exactly (or by first name) among the enrolled ones; it trades those goods | `unknown_merchant`, `merchant_no_goods`, `merchant_not_buying` |
+| Sale: the NPC carries that many; the value is at least 1 and at most `BGL_TRADE_MAX_CAPS`; the merchant has the caps | `not_carried`, `worthless`, `over_trade_cap`, `merchant_no_caps` |
+| Purchase: at most `BGL_TRADE_MAX_CAPS`; the NPC has the caps; the merchant's purse has room | `over_trade_cap`, `no_caps`, `merchant_purse_full` |
+| Neither purse passes `BGL_CAPS_MAX`; a pack holds at most 100 of one goods | `purse_full`, `pack_full` |
+
+A deal with a merchant moves the merchant's caps the other way (its purse adds the other side of every deal made with it). A
+merchant elsewhere is reached by a trip: the deal's place is the merchant's newest place. The merchants a run is told about
+are at most 8, those at the NPC's place first, each with its goods, prices and the caps it has to buy with.
+
+**With the player.** `<background_life>` (`BglLifePrompt`) adds the NPC's last 3 activities of 3 game days in words and,
+while the economy runs for it, the caps it put by. A merchant is told that it may offer the player a deal on something it
+really carries with the existing Barter action: the player confirms or cancels in the game's box, and nothing changes hands
+without that yes. The off-screen purse never pays or takes the player's caps.
+
+The page lists each NPC's activity under "Inner life", and its purse, pack and newest trip under "Days".
+
+Not ported from chevo: `real` mode and `bgl.transfer` (moving gold and items in the game), `bgl.item.find` job items,
+`bgl.merchant.get`/`bgl.merchant.list` (vendor containers, shop hours and the game's merchant catalog: merchants are the
+roster NPCs the player gives a shop), chained decisions, needs (the 8/8/8 day and sleep), `bgl.drive` packages, arrival
+detection, return home, find by game search, standing orders and the anomaly suspension.
+
 ## For P29–P32
 
 - The roster: `BglEnrollment::roster()` / `BglRoster::overview()`; enrolled NPCs only with `$withRemoved = false`.
@@ -232,8 +329,11 @@ conversations, chevo's `bgl.encounter.*` consent, fights, deaths and loot, and a
   `BglLife::deliveryStates()`; the player's letters are `BglLife::playerLetters()`.
 - Meetings and conversations: `BglEncounter::forNpc()` with a load; `BglConversation` writes a conversation for any
   stored meeting, so P31 (a deal with a merchant, a stay to socialize) can store a `pending` meeting of its own.
+- Drive mode and economy (P31): `BglActivity::rules()` per NPC; the overview's `rules`, `activity`, `purse` and `trip` (the
+  newest travel or visit of 3 game days: the place its story says it went, for a map marker next to its position).
+  `core_bgl_activity` rows with a `place_name` are the NPC's own moves; read them with a load.
 - No package, AI procedure or arrival detection yet; no map projection (`core_location` `map_x`/`map_y` can resolve the
-  sample's location later); no per-NPC schedule, control or relation modes; no game-facing `bgl/*` route.
+  sample's location later); no per-NPC schedule or relation modes; no game-facing `bgl/*` route.
 
 ## Not proven
 
@@ -241,5 +341,6 @@ conversations, chevo's `bgl.encounter.*` consent, fights, deaths and loot, and a
 - The courier's message box: that it shows a 900-byte page in full, and that a box closed by a load screen answers.
 - That unloaded NPCs' samples move enough off screen for two of them ever to share a place; no conversation answer has
   been seen.
+- No model has answered a drive action yet; whether models keep to the listed goods, places and people is untested.
 - The engine reads behind `actors.positions` are the flat lane's existing reads; that an unloaded persistent NPC's cell and
   coordinates follow its off-screen movement is untested.

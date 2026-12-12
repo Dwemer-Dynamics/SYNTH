@@ -4,7 +4,8 @@
  *                              newest thoughts, diary entries and letters), the NPCs that may be added and the settings;
  *   POST .../bgl/{pt}/enroll   {identity_id}: adds that NPC (also one removed before);
  *   POST .../bgl/{pt}/remove   {form_id}: takes it off; automatic enrolment never adds it back;
- *   POST .../bgl/{pt}/letter   {form_id, body}: the player's letter to an enrolled NPC.
+ *   POST .../bgl/{pt}/letter   {form_id, body}: the player's letter to an enrolled NPC;
+ *   POST .../bgl/{pt}/rules    {form_id, drive, job, merchant}: the NPC's drive mode, job and shop.
  * The playthrough lives in the address (?playthrough=).
  */
 SynthUi.page('bgl', ctx => {
@@ -33,8 +34,8 @@ SynthUi.page('bgl', ctx => {
         return 'Not read yet';
     };
 
-    // The NPC's newest thoughts, diary entries and letters, the player's letters to it and its meetings, collapsed under the
-    // newest entry.
+    // The NPC's newest thoughts, diary entries and letters, the player's letters to it, its meetings and what it did on its own
+    // (drive mode), collapsed under the newest entry.
     const LIFE_KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter to you'};
     const DELIVERY = {stored: 'not delivered yet', delivered: 'delivered', read: 'read'};
     const SENT = {travelling: 'on its way', arrived: 'arrived, not read yet', read: 'read'};
@@ -54,10 +55,48 @@ SynthUi.page('bgl', ctx => {
             encounter.summary && h('p', {text: encounter.summary}),
             encounter.lines.length > 0 && h('details', {}, h('summary', {text: 'What they said'}),
                 h('ul', {}, ...encounter.lines.map(line => h('li', {text: line.speaker + ': ' + line.text}))))));
-        if (life.length + sent.length + met.length === 0) return h('td', {text: '—'});
+        const done = (npc.activity || []).map(row => h('li', {class: row.status === 'done' ? '' : 'synth-muted'},
+            h('strong', {text: ACTIONS[row.action] || row.action}),
+            h('span', {class: 'synth-muted', text: ' ' + [row.date, row.place].filter(Boolean).join(' · ')}),
+            h('p', {text: row.text})));
+        if (life.length + sent.length + met.length + done.length === 0) return h('td', {text: '—'});
         const first = npc.life && npc.life.length ? LIFE_KINDS[npc.life[0].kind] + ' · ' + (npc.life[0].date || '')
-            : (sent.length ? 'Your letters' : 'Meetings');
-        return h('td', {}, h('details', {}, h('summary', {text: first}), h('ul', {}, ...life, ...sent, ...met)));
+            : (sent.length ? 'Your letters' : (met.length ? 'Meetings' : 'On their own'));
+        return h('td', {}, h('details', {}, h('summary', {text: first}), h('ul', {}, ...life, ...sent, ...met, ...done)));
+    };
+
+    // Drive mode: what the NPC does with its days, its job and the shop it keeps, saved together; then its purse and its
+    // newest trip.
+    const ACTIONS = {work: 'Worked', sell: 'Sold', buy: 'Bought', travel: 'Went somewhere', socialize: 'Visited', rest: 'Rested'};
+    const word = value => value === 'none' ? 'None' : value.charAt(0).toUpperCase() + value.slice(1);
+    const daysCell = (npc, settings) => {
+        if (npc.state !== 'enrolled') return h('td', {text: '—'});
+        const selects = ['drive', 'job', 'merchant'].map(key => {
+            const element = h('select', {'aria-label': {drive: 'Drive', job: 'Job', merchant: 'Shop'}[key] + ' of ' + npc.name},
+                ...settings.choices[key].map(value => h('option', {value, text: word(value)})));
+            element.value = npc.rules[key];
+            return element;
+        });
+        const save = h('button', {type: 'submit', text: 'Save'});
+        const form = h('form', {}, h('label', {}, 'Drive', selects[0]), h('label', {}, 'Job', selects[1]),
+            h('label', {}, 'Shop', selects[2]), save);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const [drive, job, merchant] = selects.map(select => select.value);
+            save.disabled = true;
+            try {
+                await api.json(base() + '/rules', {method: 'POST', body: {form_id: npc.form_id, drive, job, merchant}, purpose: api.EDIT, signal});
+                toast(npc.name + (drive === 'none' ? ' is observed only.' : ' now spends their days: ' + drive + '.'));
+                await load();
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(line, error.message || 'The rules were not saved.', 'error');
+                save.disabled = false;
+            }
+        });
+        const purse = npc.purse ? npc.purse.caps + ' caps'
+            + Object.entries(npc.purse.goods).map(([goods, count]) => ', ' + count + ' ' + goods).join('') : '';
+        const trip = npc.trip ? 'Went to ' + npc.trip.place + (npc.trip.date ? ' (' + npc.trip.date + ')' : '') : '';
+        return h('td', {}, form, purse && h('p', {class: 'synth-muted', text: purse}), trip && h('p', {class: 'synth-muted', text: trip}));
     };
 
     // Write a letter: a short form under the NPC's actions. The courier takes it to the NPC, who reads it on its next run.
@@ -110,6 +149,7 @@ SynthUi.page('bgl', ctx => {
                 h('td', {text: whereText(npc) + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
                 h('td', {text: npc.seen ? new Date(npc.seen.at).toLocaleString() : '—'}),
                 lifeCell(npc),
+                daysCell(npc, body.settings),
                 h('td', {}, button, !removed && letterForm(npc, body.settings)));
         }));
         $('[data-caption]').textContent = 'Roster: ' + roster.enrolled + ' of ' + roster.max + ' NPCs';
@@ -124,6 +164,7 @@ SynthUi.page('bgl', ctx => {
                 + ' · inner life ' + (settings.life ? 'on (a thought every ' + settings.life_hours + ' game hours'
                     + (settings.letters ? ', companion letters by courier after ' + settings.letter_hours + ' game hours' : '') + ')' : 'off')
                 + ' · encounters ' + (settings.encounters ? 'on' + (settings.conversations ? ' with conversations' : '') : 'off')
+                + ' · drive mode ' + (settings.drive ? 'on' + (settings.economy ? ' with the caps economy' : '') : 'off')
             : 'Background Life is off: the roster is kept, nothing is added or read (Settings › World rules › Background Life).';
         status(line, roster.npcs.length ? '' : 'No NPC is on the roster yet. Add one above'
             + (settings.auto_enroll ? ', or play on: companions and NPCs you talk with join on their own.' : '.'));

@@ -8,7 +8,7 @@ declare(strict_types=1);
  *
  * - GET  edit/bgl/{pt}          the playthroughs, the loaded one, the chosen one's roster (BglRoster::overview, removed
  *        NPCs included, each enrolled NPC with its newest thoughts, diary entries, letters and meetings), the NPCs that may be
- *        enrolled by hand and the settings that shape the roster and its inner life.
+ *        enrolled by hand and the settings that shape the roster and its inner life, drive mode and economy.
  * - POST edit/bgl/{pt}/enroll   body {"identity_id": N}: puts that NPC of the playthrough on the roster (also one the
  *        player removed). 409 roster_full when the roster holds BGL_ROSTER_MAX NPCs.
  * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........"}: takes the NPC off the roster; automatic enrolment never
@@ -16,6 +16,8 @@ declare(strict_types=1);
  * - POST edit/bgl/{pt}/letter   body {"form_id": "0x........", "body": "..."}: the player's letter to an enrolled NPC
  *        (BglLetters::write, 1 to 2000 characters). 409 letter_pending while the NPC has not read the last one, not_on_roster,
  *        no_game_time or disabled (Background Life off).
+ * - POST edit/bgl/{pt}/rules    body {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}: the NPC's drive
+ *        mode, job and shop (BglDrive::setRule; the words are the GET's settings.choices). 409 not_on_roster, 400 bad_rule.
  *
  * Gates (the P09a edit API conventions): every request passes the dashboard's management guard (allowed host,
  * same-origin); POST also needs LocalAccess::allows(), the header "X-Synth-Request: edit-api" and an application/json
@@ -31,6 +33,8 @@ require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Managers\BglManager\BglConversation;
+use Synth\Managers\BglManager\BglDrive;
+use Synth\Managers\BglManager\BglEconomy;
 use Synth\Managers\BglManager\BglEncounters;
 use Synth\Managers\BglManager\BglInnerLife;
 use Synth\Managers\BglManager\BglLetters;
@@ -55,7 +59,7 @@ if (!isset($route, $method)) {
     $count = count($parts);
     $pt = $parts[2] ?? '';
     $read = $count === 3;
-    $operation = $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter'], true) ? $parts[3] : null;
+    $operation = $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules'], true) ? $parts[3] : null;
     if ((!$read && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
         synthApiRefuse(404, 'Route not found', 'not_found');
         return;
@@ -101,12 +105,15 @@ if (!isset($route, $method)) {
             'enroll' => count($body) === 1 && is_int($body['identity_id'] ?? null) && $body['identity_id'] >= 1,
             'remove' => count($body) === 1 && $formId,
             'letter' => count($body) === 2 && $formId && is_string($body['body'] ?? null),
+            'rules' => count($body) === 4 && $formId && is_string($body['drive'] ?? null) && is_string($body['job'] ?? null)
+                && is_string($body['merchant'] ?? null),
         };
         if (!$valid) {
             synthApiRefuse(400, match ($operation) {
                 'enroll' => 'The body must be {"identity_id": N}.',
                 'remove' => 'The body must be {"form_id": "0x........"}.',
                 'letter' => 'The body must be {"form_id": "0x........", "body": "..."}.',
+                'rules' => 'The body must be {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}.',
             }, 'bad_body');
             return;
         }
@@ -124,7 +131,8 @@ if (!isset($route, $method)) {
                 'min_lines' => BglRoster::minLines(), 'track_minutes' => intdiv(BglRoster::trackSeconds(), 60),
                 'life' => BglInnerLife::enabled(), 'letters' => BglInnerLife::lettersEnabled(), 'life_hours' => BglInnerLife::periodHours(),
                 'letter_hours' => BglLetters::travelHours(), 'letter_max' => BglLetters::MAX_PLAYER_LETTER,
-                'encounters' => BglEncounters::enabled(), 'conversations' => BglConversation::enabled()];
+                'encounters' => BglEncounters::enabled(), 'conversations' => BglConversation::enabled(),
+                'drive' => BglDrive::enabled(), 'economy' => BglEconomy::enabled(), 'choices' => BglDrive::choices()];
             synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
                 'playthrough_id' => $chosen, 'settings' => $settings] + ($chosen === null ? [] : [
                     'roster' => BglRoster::overview($chosen, true),
@@ -142,6 +150,16 @@ if (!isset($route, $method)) {
                 synthApiRefuse($outcome === 'full' ? 409 : 404, $outcome === 'full'
                     ? 'The roster is full. Remove an NPC or raise Background Life: Roster Size.' : 'That NPC is not in this playthrough.',
                     $outcome === 'full' ? 'roster_full' : 'unknown_npc');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'outcome' => $outcome]);
+            return;
+        }
+        if ($operation === 'rules') {
+            $outcome = BglDrive::setRule($pt, $body['form_id'], $body['drive'], $body['job'], $body['merchant']);
+            if ($outcome !== 'set') {
+                synthApiRefuse($outcome === 'bad_rule' ? 400 : 409, $outcome === 'bad_rule'
+                    ? 'Choose a drive, job and shop from the lists.' : 'That NPC is not on the roster.', $outcome);
                 return;
             }
             synthApiSend(200, ['ok' => true, 'outcome' => $outcome]);

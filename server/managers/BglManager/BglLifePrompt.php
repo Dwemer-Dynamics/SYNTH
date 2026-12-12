@@ -3,7 +3,8 @@
 /**
  * Writes <background_life> for the responding NPC's prompt: what it thought, wrote in its diary and wrote to the player on
  * its own lately (BglInnerLife), whether the courier brought that letter and the player read it, and the player's newest
- * letter to it (BglLetters), and whom it met lately and what they talked about (BglEncounters, BglConversation), so it
+ * letter to it (BglLetters), whom it met lately and what they talked about (BglEncounters, BglConversation), and what it
+ * did on its own with its caps put by and, for a merchant, that it may offer the player a deal (BglDrive, BglEconomy), so it
  * can bring that up when the player meets it again. Only entries of the request's
  * loaded save ancestry are read, so an earlier save hides later ones. Only a placed NPC that is the request's captured
  * target gets it, never the narrator, and only while Background Life is on. Any failure writes nothing and the turn goes
@@ -13,6 +14,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use Synth\Core\Entities\System\BglActivity;
 use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Lib\Logger;
@@ -31,6 +33,7 @@ final class BglLifePrompt
     private const MAX_LETTER = 600;
     private const MAX_TALK = 300;
     private const MET_SHOWN = 3;
+    private const ACTIVITY_SHOWN = 3;
     private const MAX_BYTES = 2400;
 
     public static function forCurrentRequest(): string
@@ -59,8 +62,17 @@ final class BglLifePrompt
             $met = BglEncounter::forNpc($db, $owner['playthrough'], $owner['form_id'], $load,
                 $owner['gamets'] - self::RECENT_DAYS * BglInnerLife::GAMETS_PER_DAY, self::MET_SHOWN);
 
+            // Drive mode and the caps economy (BglDrive, BglEconomy): what it did lately, its purse and its shop.
+            $since = $owner['gamets'] - self::RECENT_DAYS * BglInnerLife::GAMETS_PER_DAY;
+            $done = BglActivity::recent($db, $owner['playthrough'], $owner['form_id'], $load, $since, self::ACTIVITY_SHOWN);
+            $rule = BglActivity::rule($db, $owner['playthrough'], $owner['form_id']);
+            $trading = BglEconomy::enabled() && ($rule['drive'] !== 'none' || $rule['merchant'] !== 'none');
+            $caps = $trading
+                ? BglEconomy::purse($owner['playthrough'], $owner['form_id'], $rule, $load + ['gamets' => $owner['gamets']])['caps'] : null;
+
             return self::section($entries, BglLife::deliveryStates($db, $owner['playthrough'], $load, $letters),
-                BglLife::playerLetters($db, $owner['playthrough'], $owner['form_id'], $load, 1), $met, $owner['gamets'], $playerName);
+                BglLife::playerLetters($db, $owner['playthrough'], $owner['form_id'], $load, 1), $met, $owner['gamets'], $playerName,
+                $done, $caps, $trading && $rule['merchant'] !== 'none' ? $rule['merchant'] : null);
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'BglLifePrompt', 'The Background Life section was left out (' . $exception::class . ').');
 
@@ -73,8 +85,12 @@ final class BglLifePrompt
      * @param array<int, string> $delivery the courier state of the NPC's letters (BglLife::deliveryStates)
      * @param list<array{body: string, gamets: int, arrives_gamets: int, read: bool}> $sent the player's newest letter to the NPC
      * @param list<array{with: string, with_form_id: ?string, place_name: string, gamets: int, summary: ?string}> $met newest first
+     * @param list<array<string, mixed>> $done its activity (BglActivity::recent), newest first
+     * @param int|null $caps its off-screen purse while the economy runs for it
+     * @param string|null $shop the kind of shop it keeps while the economy runs
      */
-    private static function section(array $entries, array $delivery, array $sent, array $met, int $now, string $playerName): string
+    private static function section(array $entries, array $delivery, array $sent, array $met, int $now, string $playerName,
+        array $done = [], ?int $caps = null, ?string $shop = null): string
     {
         $journal = new AdventureJournal();
         $recent = static fn (array $entry, int $days): bool => $now <= 0
@@ -94,7 +110,8 @@ final class BglLifePrompt
             }
         }
         $received = $sent !== [] && $recent($sent[0], self::LETTER_DAYS) ? $sent[0] : null;
-        if ($thoughts === [] && $diary === null && $letter === null && $received === null && $met === []) {
+        if ($thoughts === [] && $diary === null && $letter === null && $received === null && $met === [] && $done === []
+            && $caps === null) {
             return '';
         }
         $player = self::escape($playerName);
@@ -121,6 +138,17 @@ final class BglLifePrompt
                 : 'You met ' . self::escape($encounter['with']) . " ({$where})"
                     . ($encounter['summary'] === null ? '.' : '; you talked: ' . self::escape(mb_substr($encounter['summary'], 0,
                         self::MAX_TALK, 'UTF-8'))));
+        }
+        if ($done !== []) {
+            $body .= "\nWhat you did on your own lately, newest first:\n" . implode("\n", array_map(static fn (array $row): string => '- ('
+                . ($journal->dateTimeOf($row['gamets']) ?? 'recently') . ') ' . self::escape(BglDrive::describe($row)), $done));
+        }
+        if ($caps !== null) {
+            $body .= "\nCaps you have put by on your own: about {$caps}.";
+        }
+        if ($shop !== null) {
+            $body .= "\nYou keep a {$shop} shop. If {$player} wants to trade, you may offer them a deal on something you really carry "
+                . "(Barter); {$player} decides, and nothing changes hands without their yes.";
         }
         if ($received !== null) {
             $body .= "\n" . ($received['read']
