@@ -59,7 +59,9 @@ SynthUi.page('settings', ctx => {
                 'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER']],
             ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
                 'BGL_ENABLED', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
-                ['BGL_TRACK_MINUTES', {min: 1, max: 60}]]],
+                ['BGL_TRACK_MINUTES', {min: 1, max: 60}], 'BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
+                ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10}],
+                ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120}], 'BGL_LIFE_CONNECTOR']],
         ],
     };
     const BUCKETS = {enabled_sections: 'Top-level sections', enabled_character_subsections: 'Character', enabled_appearance_subsections:
