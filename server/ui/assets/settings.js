@@ -57,6 +57,9 @@ SynthUi.page('settings', ctx => {
                 ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000}]]],
             ['Filters & Blacklists', 'Places, items and event types NPCs never hear about. One value per comma.', ['LOCATION_BLACKLIST',
                 'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER']],
+            ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
+                'BGL_ENABLED', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
+                ['BGL_TRACK_MINUTES', {min: 1, max: 60}]]],
         ],
     };
     const BUCKETS = {enabled_sections: 'Top-level sections', enabled_character_subsections: 'Character', enabled_appearance_subsections:

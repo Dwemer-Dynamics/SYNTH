@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":9,"method":"actors.positions","params":{"playthrough_id":"playthrough-7f3a","actors":[{"form_id":"0x0001D16A","origin_plugin":"Fallout4.esm","name":"Piper"}]},"deadline_ms":2000}}]

@@ -1,0 +1,1 @@
+[{"accepted":true,"decoded":{"type":"request","id":9,"method":"actors.positions","params":{"playthrough_id":"playthrough-7f3a","actors":[{"form_id":"0x0001D16A","origin_plugin":"Fallout4.esm"},{"form_id":"0x01003F2C","origin_plugin":"DLCRobot.esm"}],"request_id":"bgl-track-12"},"deadline_ms":2000}}]
