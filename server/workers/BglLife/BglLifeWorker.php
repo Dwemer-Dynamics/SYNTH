@@ -3,7 +3,8 @@
 /**
  * Gives Background Life roster NPCs an inner life while the player is elsewhere (chevo's bgl-life worker,
  * managers/BglManager/BglInnerLife): a thought each game-time slot, the day's diary entry, and a companion's letter to the
- * player. It runs only while BGL_ENABLED and BGL_LIFE_ENABLED are on and a connector is set.
+ * player. With BGL_CONVERSATIONS on, it also writes what two roster NPCs that met said (BglConversation), one model call each,
+ * once no NPC's inner life is due. It runs only while BGL_ENABLED and BGL_LIFE_ENABLED are on and a connector is set.
  *
  * A unit is one NPC: one model call, with no transaction open while the model is asked, then one short transaction that
  * stores the run and what it wrote. Only games bound to the channel and not paused (game.state) are served, and only their
@@ -16,6 +17,7 @@ declare(strict_types=1);
 namespace Synth\Workers\BglLife;
 
 use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Managers\BglManager\BglConversation;
 use Synth\Managers\BglManager\BglInnerLife;
 use Synth\Managers\GameRpc\GameRpcClient;
 use Synth\Managers\GameRpc\GameStateGuard;
@@ -35,6 +37,8 @@ final class BglLifeWorker extends RuntimeWorker
 
     private ?BglInnerLife $life = null;
 
+    private ?BglConversation $conversation = null;
+
     public function name(): string
     {
         return self::NAME;
@@ -42,7 +46,7 @@ final class BglLifeWorker extends RuntimeWorker
 
     public function description(): string
     {
-        return 'Background Life: thoughts, diary entries and companion letters of roster NPCs while the player is elsewhere (LLM, capped per run and per hour).';
+        return 'Background Life: thoughts, diary entries and letters of roster NPCs while the player is elsewhere, and conversations between NPCs that met (LLM, capped per run and per hour).';
     }
 
     protected function countPending(object $db): int
@@ -53,6 +57,7 @@ final class BglLifeWorker extends RuntimeWorker
         $due = 0;
         foreach ($this->games() as [$sessionId, $playthroughId]) {
             $due += count(BglInnerLife::due($sessionId, $playthroughId, BglInnerLife::npcsPerRun())['npcs'] ?? []);
+            $due += BglConversation::enabled() && BglConversation::due($sessionId, $playthroughId) !== null ? 1 : 0;
         }
 
         return min($due, BglInnerLife::budgetLeft());
@@ -66,8 +71,19 @@ final class BglLifeWorker extends RuntimeWorker
         foreach ($this->games() as [$sessionId, $playthroughId]) {
             $due = BglInnerLife::due($sessionId, $playthroughId, 1);
             $npc = $due['npcs'][0] ?? null;
-            if ($npc === null || $this->paused($sessionId)) {
+            $talk = $npc === null && BglConversation::enabled() ? BglConversation::due($sessionId, $playthroughId) : null;
+            if (($npc === null && $talk === null) || $this->paused($sessionId)) {
                 continue;
+            }
+            if ($talk !== null) {
+                $this->runs++;
+                $outcome = $this->conversation()->run($playthroughId, $talk['load'], $talk['encounter']);
+                if ($outcome === 'no_connector') {
+                    return 0;
+                }
+                \Logger::info("[bgl-life] {$talk['encounter']['npc_name']} and {$talk['encounter']['other_name']}: conversation {$outcome}.");
+
+                return 1;
             }
             $this->runs++;
             $outcome = $this->life()->run($playthroughId, $due['load'], $due['slot'], $npc,
@@ -120,5 +136,10 @@ final class BglLifeWorker extends RuntimeWorker
     private function life(): BglInnerLife
     {
         return $this->life ??= new BglInnerLife();
+    }
+
+    private function conversation(): BglConversation
+    {
+        return $this->conversation ??= new BglConversation();
     }
 }

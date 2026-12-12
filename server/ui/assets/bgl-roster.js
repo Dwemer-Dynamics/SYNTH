@@ -33,7 +33,8 @@ SynthUi.page('bgl', ctx => {
         return 'Not read yet';
     };
 
-    // The NPC's newest thoughts, diary entries and letters, then the player's letters to it, collapsed under the newest entry.
+    // The NPC's newest thoughts, diary entries and letters, the player's letters to it and its meetings, collapsed under the
+    // newest entry.
     const LIFE_KINDS = {thought: 'Thought', diary: 'Diary', letter: 'Letter to you'};
     const DELIVERY = {stored: 'not delivered yet', delivered: 'delivered', read: 'read'};
     const SENT = {travelling: 'on its way', arrived: 'arrived, not read yet', read: 'read'};
@@ -47,9 +48,16 @@ SynthUi.page('bgl', ctx => {
             h('strong', {text: 'Your letter (' + SENT[letter.state] + ')'}),
             h('span', {class: 'synth-muted', text: ' ' + (letter.date || '')}),
             h('p', {text: letter.text})));
-        if (life.length + sent.length === 0) return h('td', {text: '—'});
-        const first = npc.life && npc.life.length ? LIFE_KINDS[npc.life[0].kind] + ' · ' + (npc.life[0].date || '') : 'Your letters';
-        return h('td', {}, h('details', {}, h('summary', {text: first}), h('ul', {}, ...life, ...sent)));
+        const met = (npc.encounters || []).map(encounter => h('li', {},
+            h('strong', {text: (encounter.with === null ? 'Ran into you' : (encounter.summary ? 'Talked with ' : 'Met ') + encounter.with)}),
+            h('span', {class: 'synth-muted', text: ' ' + [encounter.date, encounter.place].filter(Boolean).join(' · ')}),
+            encounter.summary && h('p', {text: encounter.summary}),
+            encounter.lines.length > 0 && h('details', {}, h('summary', {text: 'What they said'}),
+                h('ul', {}, ...encounter.lines.map(line => h('li', {text: line.speaker + ': ' + line.text}))))));
+        if (life.length + sent.length + met.length === 0) return h('td', {text: '—'});
+        const first = npc.life && npc.life.length ? LIFE_KINDS[npc.life[0].kind] + ' · ' + (npc.life[0].date || '')
+            : (sent.length ? 'Your letters' : 'Meetings');
+        return h('td', {}, h('details', {}, h('summary', {text: first}), h('ul', {}, ...life, ...sent, ...met)));
     };
 
     // Write a letter: a short form under the NPC's actions. The courier takes it to the NPC, who reads it on its next run.
@@ -115,6 +123,7 @@ SynthUi.page('bgl', ctx => {
                 + ' · positions every ' + settings.track_minutes + ' min while a flat game is running'
                 + ' · inner life ' + (settings.life ? 'on (a thought every ' + settings.life_hours + ' game hours'
                     + (settings.letters ? ', companion letters by courier after ' + settings.letter_hours + ' game hours' : '') + ')' : 'off')
+                + ' · encounters ' + (settings.encounters ? 'on' + (settings.conversations ? ' with conversations' : '') : 'off')
             : 'Background Life is off: the roster is kept, nothing is added or read (Settings › World rules › Background Life).';
         status(line, roster.npcs.length ? '' : 'No NPC is on the roster yet. Add one above'
             + (settings.auto_enroll ? ', or play on: companions and NPCs you talk with join on their own.' : '.'));

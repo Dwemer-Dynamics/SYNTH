@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
+use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\NpcSchedule;
@@ -118,8 +119,8 @@ final class BglRoster
      * The roster as the page shows it: each NPC with its newest position and where it is now. An NPC seen loaded (near
      * the player) is where it was seen; otherwise a daily routine entry of NpcTaskManager that is running at the game's
      * current minute and names a place wins over the last sample, since the game moves unloaded NPCs rarely. An enrolled
-     * NPC also lists its newest inner-life entries (BglInnerLife) and the player's letters to it (BglLetters) as the
-     * playthrough's newest load sees them.
+     * NPC also lists its newest inner-life entries (BglInnerLife), the player's letters to it (BglLetters) and its meetings
+     * (BglEncounters; `with` null is the player) as the playthrough's newest load sees them.
      *
      * @return array{playthrough_id: string, gamets: ?int, enrolled: int, max: int, npcs: list<array<string, mixed>>}
      */
@@ -160,6 +161,11 @@ final class BglRoster
                     'state' => $letter['read'] ? 'read' : ($load['gamets'] >= $letter['arrives_gamets'] ? 'arrived' : 'travelling'),
                     'text' => mb_substr($letter['body'], 0, self::LIFE_TEXT, 'UTF-8'),
                 ], BglLife::playerLetters(null, $playthroughId, (string) $row['npc_form_id'], $load, self::LIFE_LISTED)),
+                'encounters' => $load === null || $row['state'] !== 'enrolled' ? [] : array_map(static fn (array $met): array => [
+                    'with' => $met['with_form_id'] === null ? null : $met['with'], 'date' => $journal->dateTimeOf($met['gamets']),
+                    'place' => $met['place_name'], 'conversation' => $met['conversation'], 'summary' => $met['summary'],
+                    'lines' => $met['lines'],
+                ], BglEncounter::forNpc(null, $playthroughId, (string) $row['npc_form_id'], $load, 0, self::LIFE_LISTED)),
                 'where' => match (true) {
                     $seen !== null && $seen['loaded'] => 'seen',
                     $routine !== null => 'routine',

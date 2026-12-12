@@ -236,6 +236,26 @@ final class GameplayLearning
         }
     }
 
+    /**
+     * Two Background Life roster NPCs the position reads found in one place (BglManager\BglEncounters): they met, as the
+     * people present at an exchange do (rule `talk`). Never throws.
+     */
+    public static function metInBackground(?object $db, string $playthrough, int $gamets, string $left, string $right): void
+    {
+        $leftTag = GameplayKnowledge::tag($left);
+        $rightTag = GameplayKnowledge::tag($right);
+        if ($playthrough === '' || $gamets <= 0 || $leftTag === '' || $rightTag === '' || $leftTag === $rightTag
+            || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        try {
+            self::meet($db, $playthrough, $gamets, intdiv($gamets, GameplayKnowledge::GAMETS_PER_DAY), 'talk',
+                [$leftTag, self::name($left)], [$rightTag, self::name($right)]);
+        } catch (Throwable $exception) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'GameplayLearning', 'Nothing learned from the meeting (' . $exception::class . ').');
+        }
+    }
+
     // Both NPCs met on game day $day; PARTY_DAYS different days make it advanced, both ways.
     private static function meet(?object $db, string $playthrough, int $gamets, int $day, string $rule, array $left, array $right): void
     {

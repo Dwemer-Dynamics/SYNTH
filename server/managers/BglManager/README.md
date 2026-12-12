@@ -2,8 +2,8 @@
 
 Background Life (BGL) lets chosen NPCs live their own day while the player is elsewhere (CHIM 4 parity: chevo's
 `managers/BglManager`, phases 1 and 2). P28 is the roster, enrolment and position tracking; P29 the inner life
-(thoughts, diary entries and letters), P30 the courier and the player's own letters. Encounters (P30b), drive mode and
-economy (P31) and the map page (P32) build on it. Client side: the
+(thoughts, diary entries and letters), P30 the courier, the player's own letters, encounters and conversations between
+NPCs. Drive mode and economy (P31) and the map page (P32) build on it. Client side: the
 SYNTH repository's `client/docs/design/BACKGROUND-LIFE.md`.
 
 Code:
@@ -16,11 +16,14 @@ Code:
   per NPC run. `BglLifePrompt.php`: `<background_life>` in the NPC's dialogue prompt.
 - `BglLetters.php` and `workers/BglLetters/BglLettersWorker.php` (`bgl-letters`, lane `general`): the courier and the
   player's letters, no LLM.
+- `BglEncounters.php` (run by `bgl-track` after a read, no LLM) and `BglConversation.php` (run by `bgl-life`, one model
+  call per conversation).
 - `api/v1/editing/bgl-roster.php` (`edit/bgl/{pt}`) and the page `ui/templates/roleplay-bgl.twig` with
   `ui/assets/bgl-roster.js` (Playthrough › World & Quests › Background Life).
 - `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php` and their DAOs in `core/dbmanager/dao`.
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
-  `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`.
+  `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`; `Version20261217100000`:
+  `core_bgl_encounter`.
 
 ## Settings
 
@@ -40,6 +43,9 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_LIFE_CALLS_PER_HOUR` | 12 (1 to 120) | Most runs (model calls) in one real hour, all playthroughs together. |
 | `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`). A JSON driver (as the first-biography writer) is needed. |
 | `BGL_LETTER_TRAVEL_HOURS` | 6 (0 to 72) | Game hours a letter travels, either way. |
+| `BGL_ENCOUNTERS` | off | Meetings of roster NPCs with each other and the player are recorded after each position read (needs `BGL_ENABLED`). |
+| `BGL_CONVERSATIONS` | off | Two roster NPCs that met hold a short conversation (needs `BGL_ENCOUNTERS` and `BGL_LIFE_ENABLED`). |
+| `BGL_CONVERSATIONS_PER_DAY` | 2 (1 to 10) | Most conversations asked for per playthrough and game day. |
 
 ## Roster
 
@@ -179,6 +185,43 @@ them; a hidden `delivered` receipt makes the letter deliverable again in that sa
 Not ported: the courier's fee and actor (chevo's courier walks up and takes gold), a note item in the inventory, the
 `discussed` receipt and `<letter_correspondence>`, Send Letter on request, the daily letter limit and letter memories.
 
+## Encounters
+
+CHIM 4 parity: chevo's encounters and the people a staying NPC finds near it, for Fallout 4 and without a new game call.
+After each `bgl-track` read that stored samples, while `BGL_ENCOUNTERS` is on, `BglEncounters::detect()` looks at every
+enrolled NPC's newest two samples. Only samples read in the last two tracking intervals count, and dead NPCs never meet.
+
+| Meeting | When |
+| --- | --- |
+| Two roster NPCs | Both newest samples are in the same interior cell, or outdoors in the same worldspace within 1500 game units (2D). Two NPCs that are both near the player (`loaded`) are the player's own scene and are left out. |
+| A roster NPC and the player | The newest sample is `loaded` (near the player) and the one before was not, so a companion following the player does not meet the player again on every read. |
+
+A meeting is a `core_bgl_encounter` row (the place is the sample's location, cell or worldspace name, `other_form_id` null
+for the player) with the load it was written in, once per pair (either order) and 12 game hours as the load sees it. A
+meeting of two NPCs also teaches both that they met: `GameplayLearning::metInBackground()` counts it as a meeting day of
+rule `talk` in `core_worldknowledge_acquaintance`, both ways (basic at once, advanced after three game days), while
+gameplay World Knowledge is on. No model call.
+
+## Conversations between NPCs
+
+With `BGL_CONVERSATIONS` on (and encounters and the inner life), a meeting of two NPCs is stored `pending`, at most
+`BGL_CONVERSATIONS_PER_DAY` per playthrough and game day. `bgl-life` writes it once no NPC's inner life is due, with one
+model call on the inner life's connector (purpose `bgl_conversation`): both NPCs' profiles (who they are, personality,
+occupation) and their last two thoughts, the place, date and time. The answer is `{"lines": [{"speaker", "text"}],
+"summary"}`: 2 to 8 lines said by the two (a name may be given by its first word; other speakers and empty lines are
+dropped), each at most 400 characters, and a summary of at most 600. It is stored on the meeting (`conversation` `done`,
+`lines`, `summary`, `talked_at`); no usable answer is `invalid`, no answer `failed` (fixed error code), and the worker run
+stops so the supervisor backs off. A meeting older than 24 game hours is not talked about any more. Conversations count in
+`BGL_LIFE_CALLS_PER_HOUR` with the runs (`talked_at` in the last real hour).
+
+**How it surfaces.** For both NPCs: `<background_life>` lists their 3 newest meetings of the last 3 game days ("You met X
+(date, at place); you talked: summary", or "You ran into <player>"), the inner-life prompt lists the 4 newest as "People
+you met lately", so they reach thoughts and diary entries (and through them memory), and the page lists each NPC's 5 newest
+meetings with the lines.
+
+Not ported: the game's `bgl.nearby.get` (people near a staying NPC who are not on the roster) and `bgl.npc.register`, trade
+conversations, chevo's `bgl.encounter.*` consent, fights, deaths and loot, and a context event for the conversation.
+
 ## For P29–P32
 
 - The roster: `BglEnrollment::roster()` / `BglRoster::overview()`; enrolled NPCs only with `$withRemoved = false`.
@@ -187,6 +230,8 @@ Not ported: the courier's fee and actor (chevo's courier walks up and takes gold
 - Letters: `core_bgl_entry` rows of `kind` 'letter', `recipient` 'player', newest by `gamets`; read them with
   `BglLife::entries()` and a load, so only the loaded save's letters count. Their courier state is
   `BglLife::deliveryStates()`; the player's letters are `BglLife::playerLetters()`.
+- Meetings and conversations: `BglEncounter::forNpc()` with a load; `BglConversation` writes a conversation for any
+  stored meeting, so P31 (a deal with a merchant, a stay to socialize) can store a `pending` meeting of its own.
 - No package, AI procedure or arrival detection yet; no map projection (`core_location` `map_x`/`map_y` can resolve the
   sample's location later); no per-NPC schedule, control or relation modes; no game-facing `bgl/*` route.
 
@@ -194,5 +239,7 @@ Not ported: the courier's fee and actor (chevo's courier walks up and takes gold
 
 - Nothing here has run against a live database or in game, and no model answer of `bgl-life` has been seen.
 - The courier's message box: that it shows a 900-byte page in full, and that a box closed by a load screen answers.
+- That unloaded NPCs' samples move enough off screen for two of them ever to share a place; no conversation answer has
+  been seen.
 - The engine reads behind `actors.positions` are the flat lane's existing reads; that an unloaded persistent NPC's cell and
   coordinates follow its off-screen movement is untested.

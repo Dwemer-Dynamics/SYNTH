@@ -16,6 +16,7 @@ namespace Synth\Managers\BglManager;
 
 use Closure;
 use RuntimeException;
+use Synth\Core\Entities\System\BglEncounter;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\NpcTask;
 use Synth\Managers\ContextManager\AdventureJournal;
@@ -36,6 +37,8 @@ final class BglInnerLife
     // Game days after a letter before the NPC is offered another.
     private const LETTER_GAP_DAYS = 3;
     private const MAX_TOKENS = 1500;
+    // Game days of meetings (BglEncounters) a run is told about.
+    private const MET_DAYS = 3;
     // Most of the player's letters one run reads.
     private const MAIL_READ = 3;
     // Longest profile text sent, in characters.
@@ -78,10 +81,10 @@ final class BglInnerLife
         return BglRoster::bounded('BGL_LIFE_CALLS_PER_HOUR', 12, 1, 120);
     }
 
-    /** Model calls left in this real hour. */
+    /** Model calls left in this real hour: inner-life runs and conversations between NPCs share it. */
     public static function budgetLeft(): int
     {
-        return max(0, self::callsPerHour() - BglLife::runsLastHour(null));
+        return max(0, self::callsPerHour() - BglLife::runsLastHour(null) - BglEncounter::talksLastHour(null));
     }
 
     /** The connector: BGL_LIFE_CONNECTOR, else the Dynamic Profile connector (CORE_CONNECTOR_PROFILES); null when neither. */
@@ -270,6 +273,17 @@ final class BglInnerLife
         if ($own !== []) {
             $data .= "Your recent thoughts and diary, oldest first:\n" . implode("\n", array_slice($own, -4)) . "\n";
         }
+        $met = [];
+        foreach (array_reverse(BglEncounter::forNpc(null, $playthroughId, (string) $npc['npc_form_id'], $load,
+            $load['gamets'] - self::MET_DAYS * self::GAMETS_PER_DAY, 4)) as $encounter) {
+            $met[] = '- (' . ($journal->dateTimeOf($encounter['gamets']) ?? '?') . ') met '
+                . ($encounter['with_form_id'] === null ? $player : $encounter['with'])
+                . ($encounter['place_name'] === '' ? '' : ' at ' . $encounter['place_name'])
+                . ($encounter['summary'] === null ? '' : '; you talked: ' . self::clip($encounter['summary'], 400));
+        }
+        if ($met !== []) {
+            $data .= "People you met lately, oldest first:\n" . implode("\n", $met) . "\n";
+        }
         if ($mail !== []) {
             $data .= "Letters {$player} sent you, which you read now, oldest first:\n" . implode("\n", array_map(
                 static fn (array $sent): string => '- (' . ($journal->dateTimeOf($sent['gamets']) ?? '?') . '): ' . $sent['body'],
@@ -314,7 +328,7 @@ final class BglInnerLife
     }
 
     /** A model text cut to $max characters, or null when it is not usable text. */
-    private static function text(mixed $value, int $max): ?string
+    public static function text(mixed $value, int $max): ?string
     {
         $text = is_string($value) ? trim(str_replace("\0", '', $value)) : '';
         if ($text === '' || !mb_check_encoding($text, 'UTF-8')) {
@@ -334,7 +348,8 @@ final class BglInnerLife
      *
      * @param list<array{role: string, content: string}> $messages
      */
-    private static function connectorCompletion(int $connectorId, array $messages): string
+    public static function connectorCompletion(int $connectorId, array $messages, string $purpose = self::PURPOSE,
+        int $maxTokens = self::MAX_TOKENS): string
     {
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         $settings = $connector->getById($connectorId);
@@ -344,11 +359,11 @@ final class BglInnerLife
         $connector->setOldGlobals($settings);
         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $settings);
         \Synth\Bootstrap::set('CURRENT_CONNECTOR', $settings['driver']);
-        \Synth\Bootstrap::set('gameRequest', [self::PURPOSE]);
+        \Synth\Bootstrap::set('gameRequest', [$purpose]);
         \Synth\Bootstrap::set('COMMAND_PROMPT', '');
         \Synth\Bootstrap::set('BASE_FUNCTIONS', []);
-        \Synth\Bootstrap::set('FORCE_MAX_TOKENS', self::MAX_TOKENS);
-        $text = $connector->getConnector($settings)->fast_request($messages, ['MAX_TOKENS' => self::MAX_TOKENS], self::PURPOSE);
+        \Synth\Bootstrap::set('FORCE_MAX_TOKENS', $maxTokens);
+        $text = $connector->getConnector($settings)->fast_request($messages, ['MAX_TOKENS' => $maxTokens], $purpose);
         if (!is_string($text) || trim($text) === '') {
             throw new RuntimeException('no_answer');
         }
