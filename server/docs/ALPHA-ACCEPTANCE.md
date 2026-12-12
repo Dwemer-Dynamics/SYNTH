@@ -695,6 +695,8 @@ evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/desi
       descriptions were refined; uncertain or dynamic traits remain conservative.
 - [x] Manual lore review: the user approved the 125 articles on 9 October 2026;
       the article CSV remains byte-for-byte unchanged.
+- [ ] Manual lore review of the 193 NPC person articles (catalogue `content-v5-2026-12-11`):
+      the per-topic `uncertainties` in `data/fallout_worldknowledge_sources.jsonl` list the open points.
 - [ ] Equipment additions: review 201 importable physical descriptions and 43
       named-variant reference entries. Check physical descriptions and exact item
       identity matches with the paired game. Source and disposable tests do not

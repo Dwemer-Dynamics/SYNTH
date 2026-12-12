@@ -1,6 +1,6 @@
 # Fallout 4 character and object content
 
-The current catalog contains **204 templates**, 125 world articles and 83 object
+The current catalog contains **204 templates**, 318 world articles and 83 object
 descriptions. The listed character backlog has been researched and authored:
 19 base-game, 24 Far Harbor, 20 Nuka-World, and 13 Automatron/Vault 88 actor rows
 (the two unnamed candidates are separate actors). Shades, Turing, Ahab and Grun

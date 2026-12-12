@@ -67,7 +67,7 @@ def build(root):
     lore=read_csv(root/SOURCES[3],8,LORE_FIELDS)
     assert pack['schema']=='synth.fallout4-content.v1'
     assert len(pack['npcs'])==len(bios)==204 and len(pack['items'])==len(items_csv) and 83 < len(items_csv) <= 1000
-    assert len(lore)==manifest['row_count']==125
+    assert len(lore)==manifest['row_count']==318
     assert sha((root/SOURCES[3]).read_bytes())==manifest['checksum_sha256']
     assert manifest['editorial_review']['status']=='approved'
     bio_by_name={row[0]:dict(zip(BIO_FIELDS,row)) for row in bios}
@@ -140,7 +140,7 @@ SET LOCAL standard_conforming_strings = on;
     sql+='\n'
     sql+='INSERT INTO public.core_npc_biography_template_actor (template_name,base_plugin,base_local_formid,reference_plugin,reference_local_formid,exact_name,is_nonverbal_creature) VALUES\n'+values(map_rows)+'\nON CONFLICT DO NOTHING;\n\n'
     sql+='INSERT INTO public.core_item_description (plugin,baseid,name,description) VALUES\n'+values(item_rows)+'\nON CONFLICT (plugin,baseid) DO NOTHING;\n\n'
-    metadata=[catalog_id,catalog_version,manifest['display_name'],manifest['checksum_sha256'],125,compact(manifest)]
+    metadata=[catalog_id,catalog_version,manifest['display_name'],manifest['checksum_sha256'],len(lore_rows),compact(manifest)]
     sql+='INSERT INTO public.core_worldknowledge_catalog (catalog_id,catalog_version,display_name,checksum_sha256,row_count,manifest) VALUES\n'+values([metadata])+'''
 ON CONFLICT (catalog_id,catalog_version) DO UPDATE SET
 display_name=EXCLUDED.display_name, checksum_sha256=EXCLUDED.checksum_sha256,
@@ -180,7 +180,7 @@ $catalogue_activation$;
     release={'schema':'synth.fallout4-catalogue-sql.v1','migration_version':VERSION,
              'sql_file':'fallout4_catalogue_seed.sql','sql_sha256':sha(sql.encode('utf-8')),
              'source_files':{path:sha((root/path).read_bytes()) for path in SOURCES},
-             'counts':{'npcs':204,'mappings':207,'items':len(item_rows),'lore':125},
+             'counts':{'npcs':204,'mappings':207,'items':len(item_rows),'lore':len(lore_rows)},
              'catalog':{'catalog_id':catalog_id,'catalog_version':catalog_version}}
     return sql,json.dumps(release,ensure_ascii=False,indent=2)+'\n'
 
