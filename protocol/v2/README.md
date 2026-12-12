@@ -105,6 +105,27 @@ to a native turn yet; it is refused with the resolver's reason (`runtime_actor_u
 `target_not_placed_reference` once registered. The init's `plugins` list is recorded as the playthrough's load-order
 manifest (hash computed by the server). Without the capability every event and refusal is unchanged.
 
+## Save rollback (2026-12-11)
+
+`save_rollback` is a v2 event, `context_sequence` 0, with capability `session.save_rollback` together with
+`context.saved_anchor`. Only the flat client lists it for now. Payload: `playthrough_id`, `decision` (`check`, `keep` or
+`delete`) and, for `keep` and `delete` only, `through`.
+
+After a load, the client sends one `check` once the generation's first context carrying `loaded_context` is acknowledged.
+The server reads that anchor itself; the payload never names it. History counts as "after the save" when it belongs to the
+same playthrough and runtime lane, is newer than the anchor's history frontier (or an earlier Keep of this playthrough),
+and is not in the current generation. Answers are statuses:
+
+- `save_rollback_offered`: `detail` is JSON `{"events": n, "through": id}` (`save-rollback.schema.json#/$defs/offer`).
+- `save_rollback_none`: no saved anchor, or no later history.
+- `save_rollback_kept`: the playthrough's Keep watermark is raised to `through`; those events are not offered again.
+- `save_rollback_deleted`: the offered history, its event log rows and every row referencing them are deleted in one
+  transaction; `detail` is JSON `{"events": n}`.
+- `save_rollback_stale`: `through` is already covered by a Keep. `save_rollback_too_large`: Delete refused, nothing changed.
+
+The client asks Keep, Delete or Later only when out of combat and every menu. Later, a dismissed box or a lost decision keeps the
+history: it stays hidden from the loaded save by saved ancestry and is offered again on a later load.
+
 ## Save created (2026-11-18)
 
 `save_created` is a v2 event, `context_sequence` 0, granted by the capability `session.save_created`, which a client lists in

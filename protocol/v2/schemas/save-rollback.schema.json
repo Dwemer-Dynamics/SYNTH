@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/save-rollback.schema.json",
+  "title": "SYNTH v2 save rollback: check, keep or delete the history recorded after the loaded save",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["playthrough_id", "decision"],
+  "properties": {
+    "playthrough_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "decision": {"enum": ["check", "keep", "delete"]},
+    "through": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+  },
+  "if": {"properties": {"decision": {"const": "check"}}},
+  "then": {"not": {"required": ["through"]}},
+  "else": {"required": ["through"]},
+  "$defs": {
+    "offer": {
+      "title": "The JSON detail of status save_rollback_offered",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["events", "through"],
+      "properties": {
+        "events": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "through": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+      }
+    }
+  }
+}

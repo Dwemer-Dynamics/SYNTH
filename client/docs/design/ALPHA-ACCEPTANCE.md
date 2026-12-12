@@ -157,6 +157,17 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
 - [ ] VR: repeat independently in headset, including push-to-talk, centered audio and readable transcript controls.
 - [ ] Qualify configured live model, speech recognition and voice providers. Off-game synthetic audio is insufficient.
 
+## Save rollback prompt (flat)
+
+- [ ] Flat, paired server: talk to an NPC, save, talk more, then load the earlier save. Once out of combat and every
+  menu for 3 seconds, a "SYNTH" box asks Keep, Delete or Later with the number of later conversation events.
+- [ ] Flat: loading during combat or with the Pip-Boy, a SYNTH window or any menu open holds the box until the player is free.
+- [ ] Flat: Keep leaves the later history hidden and the same events are not offered again; Delete removes them
+  (the server log shows `[save_rollback] deleted`), and loading the newer save afterwards shows no deleted lines.
+- [ ] Flat: a new game, a save without SYNTH data, or a load with no later history shows no box.
+- [ ] Flat: Later, Escape or closing the box keeps the history (never deletes); it is offered again on a later load.
+- [ ] VR: nothing is advertised or asked until the message box address is verified in a headset.
+
 ## Readable paper notes (flat)
 
 - [ ] Flat: world and carried note opens each admit exactly one read with the matching BOOK ID

@@ -25,6 +25,7 @@ final class WireRouter
         if (($event['type'] ?? '') === 'speech_receipt') return 'speech_receipt';
         if (($event['type'] ?? '') === 'location_catalog') return 'location_catalog';
         if (($event['type'] ?? '') === 'save_created') return 'save_created';
+        if (($event['type'] ?? '') === 'save_rollback') return 'save_rollback';
         if (in_array($event['type'] ?? '', \Synth\Managers\NpcRegistration\RuntimeActorWire::TYPES, true)) return 'runtime_actor';
         if (in_array($event['type'] ?? '', ['narrator_command', 'narrator_turn', 'narrator_receipt'], true)) return 'narrator';
         if (in_array($event['type'] ?? '', ['note_read', 'note_share'], true)) return 'note';

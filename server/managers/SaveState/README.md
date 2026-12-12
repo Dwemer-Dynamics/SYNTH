@@ -7,4 +7,7 @@ a prompt but are never heard.
 
 - `boundContext()` and `conversationRows()` read through `SaveDao`; no SQL here.
 - `created()` validates the `save_created` signal and logs it; nothing is stored until the save schema lands.
-
+- `SaveRollback` answers `save_rollback` (capability `session.save_rollback`): after a load it offers the history recorded
+  after the save's anchor in other generations; Keep raises a per-playthrough watermark so those events are not offered
+  again, and Delete removes them with every referencing row (through `core/entities/system/HistoryRollback`). The wire
+  contract is in `protocol/v2/README.md`, "Save rollback".
