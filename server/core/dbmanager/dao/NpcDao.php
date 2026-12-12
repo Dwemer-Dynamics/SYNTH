@@ -164,6 +164,17 @@ class NpcDao
         );
     }
 
+    /** The names of the NPCs a playthrough can meet (unscoped or scoped to it), shortest first, at most $limit. @return list<string> */
+    public function namesForPlaythrough(string $playthroughId, int $limit): array
+    {
+        return array_map('strval', $this->connection()->fetchFirstColumn(
+            "SELECT DISTINCT npc_name FROM public.core_npc
+             WHERE npc_name <> 'The Narrator' AND (scope_playthrough_id IS NULL OR scope_playthrough_id = ?)
+             ORDER BY npc_name LIMIT ".max(1, $limit),
+            [$playthroughId]
+        ));
+    }
+
     /** Rows ordered by primary key, at most $limit. @return list<AbstractNpc> */
     public function findAll(int $limit = 1000): array
     {

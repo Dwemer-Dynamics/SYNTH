@@ -37,6 +37,12 @@ final class Npc extends AbstractNpc
         return NpcDao::current()->rowByNameIgnoreCase($name) !== null;
     }
 
+    /** The names of the NPCs a playthrough can meet, at most $limit; $db is the request's legacy session. @return list<string> */
+    public static function namesForPlaythrough(?object $db, string $playthroughId, int $limit): array
+    {
+        return NpcDao::current($db)->namesForPlaythrough($playthroughId, $limit);
+    }
+
     /** The whole row of one NPC, or null. @return array<string, mixed>|null */
     public static function row(int $id): ?array
     {

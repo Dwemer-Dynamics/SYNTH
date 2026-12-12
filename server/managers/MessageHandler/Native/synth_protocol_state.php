@@ -391,10 +391,12 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         synthPersistActorEvents($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/observed_dialogue.php';
         synthPersistObservedDialogue($db, $event);
+        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::observedDialogue($db, $event);
         require_once dirname(__DIR__, 3).'/lib'.'/../managers/ReadingManager/ReadingHistory.php';
         \Synth\Managers\ReadingManager\ReadingHistory::persist($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEventHistory.php';
         \Synth\Managers\ContextManager\WorldEventHistory::persist($db, $event);
+        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::worldEvents($db, $event);
         // Finish the new checkpoint inside admission's transaction/lock. These facts belong to
         // this capture; subsequent dialogue/worker writes must never move an acknowledged frontier.
         if (!$contexts->finalizeHistoryFrontier($sessionId, $generation, $sequence, $playthroughId, strval($event['request_id']))) {
@@ -701,6 +703,7 @@ function synth_protocol_persist_quest_events($db, array $event): void
         $gamets > 0 ? $gamets : intval($payload['snapshot_sequence']));
     // Quest memory: each step once per playthrough (QuestManager).
     \Synth\Managers\QuestManager\QuestMilestones::recordEvents($db, $event, $grounded);
+    \Synth\Managers\WorldKnowledgeManager\GameplayLearning::questSteps($db, $event, $grounded);
 }
 
 // Replace only a complete fresh projection; partial reads update observed identities, never absent quests.
