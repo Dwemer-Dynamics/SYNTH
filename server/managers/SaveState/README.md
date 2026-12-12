@@ -11,3 +11,8 @@ a prompt but are never heard.
   after the save's anchor in other generations; Keep raises a per-playthrough watermark so those events are not offered
   again, and Delete removes them with every referencing row (through `core/entities/system/HistoryRollback`). The wire
   contract is in `protocol/v2/README.md`, "Save rollback".
+- `HistoryRead` serves `POST /api/v1/context/history`; each line carries its history event `id`, `speaker` and `deletable`,
+  and the answer the target's latest `mood` (`CharacterManager\NpcMood`). `HistoryDelete` serves
+  `POST /api/v1/context/history-delete` for the in-game chat panel (P48): only lines the target can see, recorded in the
+  active load and referenced by no other row are deleted, with their event log row, in one transaction
+  (`core/entities/system/ChatPanel`). Earlier loads' history stays with the save rollback.

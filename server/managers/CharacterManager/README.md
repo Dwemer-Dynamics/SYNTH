@@ -71,3 +71,10 @@ saved name; the page fills the form and Save keeps it), `POST /api/v1/npcs/{id}/
 `POST /api/v1/npcs/{id}/ai-profile/preview` and `POST /api/v1/npcs/{id}/ai-profile` (`api/v1/npc/ai.php`, a call-through to
 the legacy generator in `ui/cmd/ai_profile_generation_service.php`, which writes the profile). Model calls run only when
 pressed, behind the same gate and token.
+
+## NpcMood
+
+`NpcMood::record()` keeps each NPC's latest emitted mood (a one-line hook in `MemoryManager/Native/chat_memory.php`) in
+`core_config_setting` scope `npc_mood`, one row per NPC name, bound to the session and generation it was spoken in. The
+history read (`SaveState\HistoryRead`) shows the addressed NPC's mood in the in-game chat panel (P48); a mood from another
+load is never shown. Recording never throws.

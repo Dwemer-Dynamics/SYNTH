@@ -1,5 +1,24 @@
 # SYNTH protocol v2
 
+## In-game chat panel (2026-12-11)
+
+Three small HTTP routes beside the event stream, used by the flat client's chat panel (P48). Bodies are JSON objects named
+by `type`; `schemas/chat-panel.schema.json` covers requests and answers, and `fixtures/chat/` holds examples. Every route
+needs the active load of the named playthrough (`409 session_not_active` otherwise); `400 invalid_request` for a bad body.
+
+- `POST /api/v1/context/history`, `history.read` (`limit` 1 to 100): the lines the session's current target may read,
+  oldest first. Each line has `id` (its history event), `role`, `speaker` (display name or null), `text` (up to 500
+  characters) and `deletable`; the answer carries the target's latest `mood` in this load, or null.
+- `POST /api/v1/context/history-delete`, `history.delete` with 1 to 50 distinct `event_ids`: deletes the lines that the
+  target can see, that were recorded in the active load and that no other row references, with their event log rows, in
+  one transaction. The rest are `kept` with a reason (`not_visible`, `earlier_load`, `referenced`) or `absent`. History
+  of an earlier load belongs to that save and only `save_rollback` deletes it.
+- `POST /api/v1/dialogue/scene-note`, `scene.note.read`, `scene.note.save` (`text`, 1 to 500 characters) or
+  `scene.note.clear`: one player-written note that every NPC prompt shows in `<scene_notes>` for an hour or until cleared.
+  The answer is `{"type":"scene.note","text","expires_in"}`.
+
+Continue Speaking adds nothing to the wire: the client sends the existing `external_reaction` trigger to the addressed NPC.
+
 ## Readable paper notes (2026-12-10)
 
 `note.read.v1` and optional `note.share.v1` are flat-only. Both need

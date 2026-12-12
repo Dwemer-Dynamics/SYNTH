@@ -22,6 +22,7 @@ class SaveDao
     /**
      * Newest first: the player's own input, and chat lines in the given delivery states that the named placed
      * NPC already witnessed. `own` is 1 for that NPC's own replies and 0 for other speakers' attributed lines.
+     * Each row also names its `history_event_id` and `speaker_identity_id` (the in-game history view shows and deletes by them).
      * First-observed vanilla lines (`backgroundchat`) appear only through their canonical witness binding.
      */
     public function conversationRows(array $event, string $targetName, array $deliveredStates, int $limit): array
@@ -30,7 +31,7 @@ class SaveDao
         // Rows of the request's own conversation fill the limit first; the result stays newest first.
         $rank = \Synth\Managers\Conversation\ConversationManager::rankSql($this->db, $event);
         $rows = $this->db->fetchAll(synth_protocol_history_cte($this->db, $event, $targetName)
-            ." SELECT type,data,own FROM (SELECT type,data,history_event_id,CASE WHEN speaker_identity_id=reader_identity_id THEN 1 ELSE 0 END AS own
+            ." SELECT type,data,own,history_event_id,speaker_identity_id FROM (SELECT type,data,history_event_id,speaker_identity_id,CASE WHEN speaker_identity_id=reader_identity_id THEN 1 ELSE 0 END AS own
             FROM native_history WHERE ((type='inputtext' AND speaker_identity_id=reader_player_id)
                 OR (type='chat' AND speaker_identity_id IS NOT NULL AND speaker_identity_id<>reader_player_id
                     AND delivery_state IN ($states))

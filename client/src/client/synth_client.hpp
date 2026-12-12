@@ -973,6 +973,32 @@ public:
         return std::nullopt;
     }
 
+    // Network worker: one in-game chat panel route (P48): "context/history", "context/history-delete" or "dialogue/scene-note"
+    // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
+    [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body) {
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+        }
+        if (route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note")
+            throw std::invalid_argument{"unknown chat panel route"};
+        try {
+            auto result = transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/" + std::string{route},
+                .content_type = "application/json",
+                .body = std::move(body),
+                .timeout_ms = 8'000,
+                .accept = "application/json",
+                .maximum_response_bytes = 256U * 1024U,
+            }, [this] { return halted_.load(std::memory_order_acquire); });
+            if (!result.delivered()) return {0, {}};
+            return {result.response.status, std::move(result.response.body)};
+        } catch (const std::exception&) {
+            return {0, {}};
+        }
+    }
+
     // Worker-only private narrator request bound to an acknowledged context of this generation. Narrator lines are
     // accepted only on a negotiated session; a transport failure leaves the outcome unknown. Never retried here.
     [[nodiscard]] RequestOutcome send_narrator(std::string_view type, ContextBinding binding,
