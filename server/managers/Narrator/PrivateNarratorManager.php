@@ -34,7 +34,7 @@ final class PrivateNarratorManager
      */
     public function __construct(private PrivateNarratorDao $narrators, private LlmDriver $llm,
         private TtsWrapper $speech, private NarratorOutput $output, private \Closure $transcribe,
-        private \Closure $context) {}
+        private \Closure $context, private ?\Closure $legacy = null) {}
 
     public function handle(array $event): void
     {
@@ -99,7 +99,7 @@ final class PrivateNarratorManager
                 $this->output->complete();
                 return;
             }
-            $cue = PrivateNarratorTriggers::cue($payload['trigger'], $context);
+            $cue = $this->legacy(fn(): array => PrivateNarratorTriggers::cue($payload['trigger'], $context));
         }
         $text = match ($payload['kind']) {
             'typed' => trim($payload['text']),
@@ -132,7 +132,39 @@ final class PrivateNarratorManager
         $this->output->emit('narrator_reply', 'narrator', ['narrator' => ['definition_id' => $state['selected'],
             'revision_id' => intval($revision['revision_id']), 'display_name' => $name],
             'parent_state_id' => $stateId, 'text' => $reply, 'speech' => $voiced]);
+        // Only the player's own words can ask for a game action; scene, cue and object turns never offer one.
+        if (in_array($payload['kind'], ['typed', 'voice'], true) && !array_key_exists('object', $payload))
+            $this->offerAction($event, $context, $player, $text, $reply, $source['connector']);
         $this->output->complete();
+    }
+
+    // After the reply, one closed choice may add a player-confirmed action line (PrivateNarratorActions). Any failure
+    // leaves the heard reply alone and offers nothing.
+    private function offerAction(array $event, array $context, string $player, string $said, string $reply, array $connector): void
+    {
+        try {
+            $offered = $this->legacy(fn(): array => PrivateNarratorActions::offered($event));
+            if ($offered === [] || !is_array($context['player'] ?? null)) return;
+            $choice = PrivateNarratorActions::parseChoice($this->generate($connector,
+                PrivateNarratorActions::choiceMessages($offered, $player, $said, $reply)), $offered);
+            if ($choice === null) return;
+            $arguments = $this->legacy(fn(): ?array => PrivateNarratorActions::arguments($choice, $player));
+            if ($arguments === null) return;
+            $action = PrivateNarratorActions::wire($event, $context['player'], $choice['code'], $arguments, 1);
+            $ticks = $context['payload']['world']['game_time_ticks'] ?? 0;
+            $this->output->assertActive();
+            $this->narrators->recordActionIntent($action + ['server_code' => $choice['code']], is_int($ticks) ? $ticks : 0);
+            $this->output->emit('action', 'action:1', ['action' => $action]);
+        } catch (\SYNTHProtocolCancelled $error) { throw $error; }
+        catch (\Throwable $error) {
+            \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'PrivateNarrator', 'No narrator action was offered ('.$error::class.').');
+        }
+    }
+
+    // Runs $work inside the legacy adapter scope (database and settings globals) when the route provides one.
+    private function legacy(\Closure $work): mixed
+    {
+        return $this->legacy === null ? $work() : ($this->legacy)($work);
     }
 
     private function receipt(array $payload): void

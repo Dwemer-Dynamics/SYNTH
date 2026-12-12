@@ -208,7 +208,12 @@ function synthPrepareNarratorPluginAction(string $action, array $parameters): ?a
             return null;
         }
 
+        // A teleport is the player's fast travel to a discovered map marker (the game checks discovery and combat).
         $target = synthNarratorNormalizeTarget($parameters['target'] ?? '', true);
+        if (!$target['is_player']) {
+            synthNarratorActionFailure($action, 'only the player can fast travel');
+            return null;
+        }
         $parameters['target'] = $target['name'];
         if ($target['refid'] !== '') {
             $parameters['target_refid'] = $target['refid'];

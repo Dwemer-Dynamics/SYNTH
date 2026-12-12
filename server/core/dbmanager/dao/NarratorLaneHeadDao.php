@@ -75,6 +75,28 @@ final class NarratorLaneHeadDao
         return array_values($rosters);
     }
 
+    /**
+     * The revision the lane of this session generation has selected, or null when it selected none.
+     *
+     * @return array{definition_id: string, revision_id: int, name: string, voice: string, profile_id: ?int}|null
+     */
+    public function selectedRevision(string $sessionId, int $generation): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT r.definition_id, r.revision_id, r.name, r.voice, r.profile_id
+             FROM public.core_narrator_lane_head h
+             JOIN public.core_narrator_state s ON s.state_id = h.state_id AND s.selected_definition_id IS NOT NULL
+             JOIN public.core_narrator_definition_revision r
+               ON r.revision_id = (s.applied_revisions ->> s.selected_definition_id)::bigint
+             WHERE h.session_id = ? AND h.generation = ?',
+            [$sessionId, $generation]
+        );
+
+        return $row === false ? null : ['definition_id' => (string) $row['definition_id'], 'revision_id' => (int) $row['revision_id'],
+            'name' => (string) $row['name'], 'voice' => (string) $row['voice'],
+            'profile_id' => $row['profile_id'] === null ? null : (int) $row['profile_id']];
+    }
+
     /** Opens the lane of this session generation at the given private narrator state (null for the empty state). */
     public function open(string $sessionId, int $generation, string $playthroughId, ?int $stateId): void
     {

@@ -42,6 +42,22 @@ A line goes only to the narrator the save selected, never while a narrator reply
 to an object. A refused cue records nothing and shows nothing. An admitted cue records a short label such as
 "(The game was loaded.)" as the player's side of the transcript, like scene commentary.
 
+## Actions (flat)
+
+After answering the player's own typed or spoken line, the selected narrator may offer one game action: give caps
+(up to 1000), spawn an item (up to 10) or fast travel. They are the narrator's cheat actions from the Action Editor,
+all off by default; switch each on for the narrator there. A second, closed model choice picks one only when the
+player clearly asked; the server resolves the item and place from its own catalogues. The game then asks
+"Yes / Cancel" after the reply has finished playing, and checks everything again: fast travel goes only to a map
+marker the player has discovered, never during combat, and only moves the player. A confirmed action records its
+receipt; no extra line follows. VR never offers these actions.
+
+## Inline narration
+
+When inline narration speaks in the narrator voice and the save has a private narrator selected, the stage
+directions use that narrator's voice and profile instead of the old Narrator's. With a private narrator selected,
+ambient bored exchanges no longer route to the old Narrator; the private narrator's own bored lines replace them.
+
 ## Roster
 
 The narrators a save applied are its roster. `/narrator retire <number or name>` removes one from this save: the

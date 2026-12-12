@@ -51,6 +51,8 @@ public:
                                        const core::CancellationToken&, TerminalHook)>;
     // Network worker: a committed private change must be covered by a later saved context ACK.
     using Changed = std::function<void(std::uint64_t, const core::CancellationToken&)>;
+    // Network worker, after the reply was handed to speech: queue one player-confirmed action line for the confirm box.
+    using Act = std::function<void(const protocol_native::Line&, const Snapshot&, const core::CancellationToken&)>;
 
     struct Dependencies final {
         SynthClient& client;
@@ -63,6 +65,7 @@ public:
         Changed changed;
         Notify notify;
         std::uint32_t timeout_ms{30'000};
+        Act act;
     };
 
     enum class Command { help, list, select, talk, npcs, scene, transcript, older, cancel, object, retire };
@@ -84,7 +87,8 @@ public:
           terminal_{dependencies.terminal},
           session_{std::move(dependencies.session)}, publish_{std::move(dependencies.publish)},
           present_{std::move(dependencies.present)}, changed_{std::move(dependencies.changed)},
-          notify_{std::move(dependencies.notify)}, timeout_ms_{dependencies.timeout_ms}, transcript_lease_{ui::narrator_transcript.claim()} {
+          notify_{std::move(dependencies.notify)}, timeout_ms_{dependencies.timeout_ms}, act_{std::move(dependencies.act)},
+          transcript_lease_{ui::narrator_transcript.claim()} {
         if (!publish_ || !present_ || !changed_ || !notify_ || timeout_ms_ == 0)
             throw std::invalid_argument{"private narrator requires publication, presentation, frontier and notification sinks"};
     }
@@ -643,6 +647,11 @@ private:
                     if (receipts_.size() < 4) receipts_.push_back(std::move(pending));
                 } catch (...) {}
             });
+        // Player-confirmed actions offered after the reply (narrator.actions.v1) wait for the confirm box; the player
+        // decides, and nothing runs before the reply has finished playing.
+        if (act_)
+            for (const auto& candidate : outcome.lines)
+                if (std::holds_alternative<protocol_native::Action>(candidate.payload)) act_(candidate, snapshot, cancellation);
     }
 
     // Network worker. Receipts are never retried; only an exact accepted completed-audio receipt raises the frontier.
@@ -753,6 +762,7 @@ private:
     const Changed changed_;
     const Notify notify_;
     const std::uint32_t timeout_ms_;
+    const Act act_;
     const std::uint64_t transcript_lease_;
     std::atomic_bool talking_{};
     std::optional<Address> address_;

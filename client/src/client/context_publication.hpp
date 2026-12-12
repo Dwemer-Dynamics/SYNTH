@@ -194,6 +194,8 @@ public:
                 result.push_back("action.spawn_item");
                 result.push_back("action.teleport_actor");
                 result.push_back("action.kill_target");
+                // The private narrator may offer spawn item, caps and fast travel after its reply (narrator.actions.v1).
+                result.push_back("narrator.actions.v1");
             }
             result.push_back("context.inventory_512");
             result.push_back("context.player_events");

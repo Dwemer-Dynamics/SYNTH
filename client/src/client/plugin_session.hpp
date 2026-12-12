@@ -170,7 +170,13 @@ public:
                          context_.note_private_narrator(generation, token);
                      },
                      [this](std::string message) { push_notification(std::move(message)); },
-                     configuration_.behavior.ai_response_timeout_seconds * 1000U}},
+                     configuration_.behavior.ai_response_timeout_seconds * 1000U,
+                     [this](const protocol_native::Line& line, const Snapshot& snapshot, const core::CancellationToken& token) {
+                         const auto* action = std::get_if<protocol_native::Action>(&line.payload);
+                         if (!action || token.is_cancelled() || terminal_.load()) return;
+                         conversation_holds_.suspend(token);
+                         actions_.enqueue(*action, snapshot, ContextBinding{line.generation, line.context_sequence, token, line.turn_id, {}, {}});
+                     }}},
           social_{{configuration_, client_, network_, requests_, context_, terminal_, cancellation_.token(),
                    [this] {
                        return runtime_paused() || composing_.load(std::memory_order_acquire) || dialogue_.recording() ||

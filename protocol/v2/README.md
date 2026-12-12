@@ -1071,6 +1071,12 @@ cooldown before recording anything; a refused cue ends with status `narrator_tri
 `narrator.roster.v1` adds `narrator_command` action `retire` with a `definition_id` the state applies: a new state
 without it, unselected when it was selected (`narrator_not_applied` otherwise).
 
+`narrator.actions.v1` (flat only, with `action.player_confirm`) lets a `narrator_turn` response to a typed or voice
+turn carry one player-confirmed `action` line after its `narrator_reply`: `spawn_caps`, `spawn_item` or
+`teleport_actor`, exactly as in "Player-confirmed actions" below. The client queues it for the confirm box once the
+reply has played; its `action_result` binds to that narrator turn's `turn_id` and `context_sequence`, records the
+receipt and gets no follow-up line. `teleport_actor` is the player's fast travel to a discovered map marker outside combat.
+
 ## Player-confirmed actions and action receipts (2026-12-08)
 
 The narrator's cheat actions run only after the player says Yes: `director_command`, `spawn_caps`, `spawn_item`,

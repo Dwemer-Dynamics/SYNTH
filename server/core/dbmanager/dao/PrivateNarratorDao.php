@@ -174,6 +174,26 @@ class PrivateNarratorDao
         });
     }
 
+    /**
+     * Records one player-confirmed action the private narrator offers, as the ordinary dialogue path does: the intent
+     * the game's confirm result is checked against, and its funccall issuance row. Nothing runs until the player agrees.
+     */
+    public function recordActionIntent(array $action, int $gamets): void
+    {
+        $this->locked(function ($connection, array $event) use ($action, $gamets): void {
+            $actorId = \synth_protocol_actor_identity_id($this->db, $action['actor']);
+            $targetId = \synth_protocol_actor_identity_id($this->db, $action['target']);
+            $arguments = json_encode($action['arguments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            if (!ActionIntentDao::current($this->db)->insertIntent(strval($action['action_id']), strval($action['idempotency_key']),
+                \synth_protocol_session_id($event), strval($event['request_id']), strval($event['turn_id']), intval($event['generation']),
+                strval($action['server_code']), strval($action['capability']), $actorId, $targetId, $arguments, intval($action['deadline_ms'])))
+                throw new \RuntimeException('Unable to persist private narrator action intent');
+            if (!$this->db->insert('core_context_event', ['type' => 'funccall', 'data' => $action['action_id'], 'gamets' => $gamets,
+                'ts' => time(), 'localts' => time(), 'sess' => $event['session_id'], 'people' => '']))
+                throw new \RuntimeException('Unable to persist private narrator action issuance');
+        });
+    }
+
     // Cancel Reply: every unfinished reply of this lane, and its in-flight request, is retired. State is unchanged.
     public function cancelLane(): ?int
     {
