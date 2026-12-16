@@ -44,9 +44,12 @@ function synth_rechat_load_profile($db, array $event): array
             $profileManager=new \Synth\Core\DbManager\Characters\CoreProfile();
             $profile=$profileManager->getById($selection['profile_id']);
             if (!$profile) throw new LogicException('rechat_selected_binding_changed');
-            $slot=LLMRandomizer::getConnectorSlot($profile,$character,$stateWriter);
+            $choice = $selection['role'] === 'npc' ? ($selection['policy']['chat_mode'] ?? null) : null;
+            $connectorId = $choice === null
+                ? LLMRandomizer::getConnectorIdForSlot($profile, LLMRandomizer::getConnectorSlot($profile,$character,$stateWriter))
+                : \Synth\Managers\CharacterManager\ChatModes::legacyConnector($profile, $choice);
             $connectorManager=new \Synth\Core\DbManager\Connectors\LLMConnector();
-            $connector=$connectorManager->getById(LLMRandomizer::getConnectorIdForSlot($profile,$slot));
+            $connector=$connectorManager->getById($connectorId);
             if (!$connector) throw new LogicException('rechat_profile_connector_unavailable');
             $token=strval($character['md5'] ?? '');
             if ($token==='') throw new LogicException('rechat_profile_token_unavailable');

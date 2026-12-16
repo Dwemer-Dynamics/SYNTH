@@ -115,6 +115,15 @@
   "allOf": [
     {
       "if": {
+        "anyOf": [
+          {"properties": {"type": {"const": "control"}, "payload": {"properties": {"setting": {"const": "model_mode"}}, "required": ["setting"]}}},
+          {"properties": {"type": {"enum": ["input_text", "input_audio"]}, "payload": {"properties": {"control": {"required": ["model_mode"]}}, "required": ["control"]}}}
+        ]
+      },
+      "then": {"properties": {"capabilities": {"contains": {"const": "control.chat_modes"}}}}
+    },
+    {
+      "if": {
         "properties": {
           "type": {
             "const": "control"
