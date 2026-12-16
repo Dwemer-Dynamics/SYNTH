@@ -8,8 +8,11 @@ use Doctrine\Migrations\Configuration\Connection\ExistingConnection;
 use Doctrine\Migrations\Configuration\Migration\ConfigurationArray;
 use Doctrine\Migrations\DependencyFactory;
 use Doctrine\Migrations\MigratorConfiguration;
+use Doctrine\Migrations\Version\ExecutionResult;
 use Doctrine\Migrations\Version\Version;
 use Synth\Migrations\Version20261117000000 as LegacyBaseline;
+use Synth\Migrations\Version20261208130000 as DiaryConsent;
+use Synth\Migrations\Version20261221110000 as EditorMemory;
 
 // The one owner of versioned schema changes. tools/bootstrap-database.php comes here. It uses its own
 // transaction-capable PostgreSQL connection, never the shared-session read adapter (which refuses transactions
@@ -87,11 +90,9 @@ final class SchemaMigrations
      * contain are refused before anything changes. An empty database (LegacyBaseline::isEmptyDatabase) gets the
      * baseline migration, which installs its frozen schema and seeds in the same transaction as every later migration
      * and the version records. Any other database with no records is only accepted if it already is the complete
-     * baseline: the baseline migration verifies it before it is recorded and refuses a partial or drifted schema, which
-     * is never repaired (there is no upgrade path; recreate the database). With the baseline as the latest record the
-     * schema is re-verified against the baseline's frozen contract (never the current runtime's readiness gate, which
-     * may already expect a pending migration's work) and refused if damaged; once later migrations are recorded they
-     * own the schema and the baseline checks no longer apply.
+     * baseline or the verified editor schema after ledger rollback. The baseline migration refuses partial or
+     * drifted legacy installs. The retained editor schema has its own stricter recognition path below. Otherwise
+     * the recorded baseline alone is checked against the frozen contract before pending migrations run.
      *
      * @return list<string>
      */
@@ -100,9 +101,19 @@ final class SchemaMigrations
         return $this->underLock(function (): array {
             $factory = $this->factory();
             $recorded = $this->refuseUnknownRecords($factory);
-            if ($recorded === []) {
-                // An empty database is installed by the baseline migration itself, inside the transaction below.
-                return $this->migrateTo($factory, 'latest', LegacyBaseline::isEmptyDatabase($this->connection));
+            if ($recorded === [] && LegacyBaseline::isEmptyDatabase($this->connection)) {
+                return $this->migrateTo($factory, 'latest', true);
+            }
+            // A rollback removes a suffix. A hole could otherwise replay a one-time upgrade
+            // against a later installation whose consent records have been lost.
+            $known = $this->knownVersions($factory);
+            sort($known, SORT_STRING);
+            if ($recorded !== array_slice($known, 0, count($recorded))) {
+                throw new \RuntimeException('Cannot recover an inconsistent migration ledger.');
+            }
+            if (!in_array(EditorMemory::class, $recorded, true)
+                && $this->connection->fetchOne("SELECT to_regclass('public.core_npc_editor_memory') IS NOT NULL")) {
+                return $this->migrateTo($factory, 'latest', recoverEditorSchema: true);
             }
             if ($recorded === [LegacyBaseline::class]) {
                 $problems = LegacyBaseline::problems($this->connection);
@@ -249,16 +260,100 @@ final class SchemaMigrations
             $factory->getMigrationRepository()->getMigrations()->getItems());
     }
 
+    // A ledger rollback leaves the editor constraint in place even with occupied notes. The frozen baseline
+    // cannot recognize that definition. Prove the complete replacement contract before recognizing either endpoint.
+    private function recoverEditorSchema(DependencyFactory $factory): void
+    {
+        $db = $this->connection;
+        $db->executeStatement('LOCK TABLE public.core_history_event, public.core_npc_editor_memory IN SHARE MODE');
+        require_once __DIR__.'/SchemaCheck.php';
+        $check = SchemaCheck::forTree();
+        $manifest = $check->loadManifest();
+        // Never infer a later migration (including a data-only migration) from the editor schema.
+        $entries = array_filter($manifest['migrations'], static fn (string $name): bool =>
+            $name <= 'Version20261221110000', ARRAY_FILTER_USE_KEY);
+        ksort($entries, SORT_STRING);
+        if (array_key_last($entries) !== 'Version20261221110000' || count(array_column($entries, 'structure')) !== count($entries)) {
+            throw new \RuntimeException('Missing structure evidence for editor schema recovery.');
+        }
+        $recorded = $this->recordedVersions();
+        $missing = array_diff($check->expectedStructure(['migrations' => $entries]), $check->liveStructure($db));
+        $problems = [];
+        if ($missing !== []) {
+            $problems[] = count($missing).' baseline structure entries are missing or changed: '.implode('; ', array_slice($missing, 0, 5));
+        } else {
+            if ($db->fetchOne('SHOW server_encoding') !== 'UTF8') $problems[] = 'database encoding is not UTF8';
+            if ((int) $db->fetchOne("SELECT count(*) FROM pg_extension WHERE extname IN ('vector', 'pg_trgm')") !== 2) {
+                $problems[] = 'required database extensions are missing';
+            }
+            // The inventory records the tsvector type but omits the stored expression.
+            $expression = $db->fetchOne(<<<'SQL'
+                SELECT pg_get_expr(d.adbin, d.adrelid)
+                FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                WHERE a.attrelid = 'public.core_npc_editor_memory'::regclass AND a.attname = 'native_vec'
+                  AND a.attgenerated = 's'
+                SQL);
+            if ($expression !== "to_tsvector('english'::regconfig, body)") $problems[] = 'unexpected editor search expression';
+            // The immutable baseline exposes these checks only through problems(), which skips them on
+            // any structure difference. Reuse the frozen methods and their exact seed lists without copying them.
+            foreach (['versionShortfalls', 'seedProblems'] as $method) {
+                $problems = [...$problems, ...(new \ReflectionMethod(LegacyBaseline::class, $method))->invoke(null, $db)];
+            }
+        }
+        if ($problems !== []) {
+            $prefix = $recorded === [LegacyBaseline::class] ? 'The database no longer matches its recorded baseline' : 'Baseline verification failed';
+            throw new \RuntimeException($prefix.': '.implode('; ', $problems));
+        }
+        // Only the frozen baseline and the occupied editor schema cannot run again. Doctrine must
+        // execute missing predecessors, including data cleanup, views and triggers outside the inventory.
+        foreach (array_diff([LegacyBaseline::class, EditorMemory::class], $recorded) as $version) {
+            $factory->getMetadataStorage()->complete(new ExecutionResult(new Version($version), executedAt: new \DateTimeImmutable()));
+        }
+    }
+
+    // An existing consent table means the one-time upgrade grants have already been considered.
+    // Replay the frozen DDL only. An absent grant can be a revocation, even with diaries still enabled.
+    private function recoverDiaryConsent(DependencyFactory $factory): void
+    {
+        $db = $this->connection;
+        if (in_array(DiaryConsent::class, $this->recordedVersions(), true)) return;
+        if (!$db->fetchOne("SELECT to_regclass('public.core_wait_diary_consent') IS NOT NULL")) {
+            // A spend function or the following migration rules out a first-time consent upgrade.
+            if ($db->fetchOne("SELECT to_regprocedure('public.core_wait_diary_consent_spend()') IS NOT NULL
+                OR to_regclass('public.core_npc_private_thought') IS NOT NULL")) {
+                throw new \RuntimeException('Cannot recover missing diary consent records.');
+            }
+            return;
+        }
+
+        $db->executeStatement('LOCK TABLE public.core_wait_diary_consent IN SHARE MODE');
+        require_once __DIR__.'/SchemaCheck.php';
+        $check = SchemaCheck::forTree();
+        $entry = $check->loadManifest()['migrations']['Version20261208130000'] ?? null;
+        if (!isset($entry['structure']) || array_diff($check->expectedStructure(['migrations' => [$entry]]), $check->liveStructure($db))) {
+            throw new \RuntimeException('Cannot recover an inconsistent diary consent schema.');
+        }
+        $statements = DiaryConsent::statements();
+        if (!str_starts_with(array_pop($statements), 'INSERT INTO public.core_wait_diary_consent ')) {
+            throw new \RuntimeException('Unexpected diary consent upgrade.');
+        }
+        foreach ($statements as $statement) $db->executeStatement($statement);
+        $factory->getMetadataStorage()->complete(new ExecutionResult(new Version(DiaryConsent::class), executedAt: new \DateTimeImmutable()));
+    }
+
     // One owner transaction around the version table and the plan: with $createMetadataSchema (an empty database) the
     // synth_meta schema the version table lives in, then the table, every migration and its record commit together or
     // not at all. Doctrine's all-or-nothing and per-migration transactions nest inside it as savepoints, and a failure
     // anywhere rolls the database back to where it started, so a rerun finds the same state.
     /** @return list<string> */
-    private function migrateTo(DependencyFactory $factory, string $target, bool $createMetadataSchema = false): array
+    private function migrateTo(DependencyFactory $factory, string $target, bool $createMetadataSchema = false,
+        bool $recoverEditorSchema = false): array
     {
-        $this->connection->transactional(function () use ($factory, $target, $createMetadataSchema): void {
+        $this->connection->transactional(function () use ($factory, $target, $createMetadataSchema, $recoverEditorSchema): void {
             if ($createMetadataSchema) $this->connection->executeStatement('CREATE SCHEMA IF NOT EXISTS synth_meta');
             $factory->getMetadataStorage()->ensureInitialized();
+            if ($recoverEditorSchema) $this->recoverEditorSchema($factory);
+            if ($target === 'latest' && !$createMetadataSchema) $this->recoverDiaryConsent($factory);
             $version = in_array($target, ['latest', 'first'], true)
                 ? $factory->getVersionAliasResolver()->resolveVersionAlias($target)
                 : new Version($target);

@@ -10,7 +10,7 @@ use Doctrine\DBAL\Connection;
  * Read-only comparison of a live database with the frozen schema manifest (docs/SCHEMA-MIGRATIONS.md, "Drift check").
  *
  * The check never migrates, never takes the migration owner's advisory lock, never creates the version table and
- * never writes a row. The live inspection runs in one READ ONLY transaction that is always rolled back, so even a
+ * never writes a row. The diagnostic inspect() runs in one READ ONLY transaction that is always rolled back, so even a
  * mistaken statement in this file could not change the database. It reports names and statuses only: no SQL, no
  * definitions, no row data and no driver message ever leave this class.
  *
@@ -131,7 +131,7 @@ final class SchemaCheck
     }
 
     /**
-     * Every structure line the manifest requires, in file order, across all entries.
+     * Later migrations supersede earlier definitions of the same object.
      *
      * @param array<string, mixed> $manifest from loadManifest()
      * @return list<string>
@@ -141,10 +141,12 @@ final class SchemaCheck
         $lines = [];
         foreach ($manifest['migrations'] as $name => $entry) {
             if (isset($entry['structure'])) {
-                $lines = [...$lines, ...$this->structureLines($this->migrationsDirectory . '/' . $entry['structure']['file'])];
+                foreach ($this->structureLines($this->migrationsDirectory . '/' . $entry['structure']['file']) as $line) {
+                    $lines[self::identity($line)] = $line;
+                }
             }
         }
-        return $lines;
+        return array_values($lines);
     }
 
     /** @return list<string> */
@@ -213,7 +215,7 @@ final class SchemaCheck
      *
      * @return list<string>
      */
-    private function liveStructure(Connection $connection): array
+    public function liveStructure(Connection $connection): array
     {
         return array_map('strval', $connection->fetchFirstColumn(<<<'SQL'
             SELECT concat_ws('|', 'table', table_schema, table_name, table_type)
