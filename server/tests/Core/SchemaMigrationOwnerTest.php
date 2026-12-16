@@ -351,6 +351,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         $claims = 'ALTER TABLE public.core_social_task_claim ';
         $deadline = 'column|public|core_social_task_claim|deadline_at|timestamp with time zone|timestamptz|NO||';
         return [
+            'unlogged private memories' => ['ALTER TABLE public.core_npc_editor_memory SET UNLOGGED',
+                'table|public|core_npc_editor_memory|BASE TABLE'],
             'dropped table' => ['DROP TABLE public.core_social_task_claim', 'column|public|core_social_task_claim|deadline_at|'],
             'column type' => [$claims.'ALTER COLUMN generation TYPE integer', 'column|public|core_social_task_claim|generation|bigint|int8|NO||'],
             'nullability' => [$claims.'ALTER COLUMN deadline_at DROP NOT NULL', $deadline],

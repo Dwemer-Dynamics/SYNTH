@@ -218,7 +218,11 @@ final class SchemaCheck
     public function liveStructure(Connection $connection): array
     {
         return array_map('strval', $connection->fetchFirstColumn(<<<'SQL'
-            SELECT concat_ws('|', 'table', table_schema, table_name, table_type)
+            SELECT concat_ws('|', 'table', table_schema, table_name,
+                   CASE WHEN table_schema = 'public' AND table_name = 'core_npc_editor_memory'
+                        AND NOT EXISTS (SELECT 1 FROM pg_class
+                                         WHERE oid = to_regclass('public.core_npc_editor_memory') AND relpersistence = 'p')
+                        THEN 'NON-DURABLE' ELSE table_type END)
               FROM information_schema.tables WHERE (table_schema IN ('synth', 'synth_meta') OR (table_schema = 'public' AND table_name LIKE 'core\_%'))
             UNION ALL
             SELECT concat_ws('|', 'column', table_schema, table_name, column_name, data_type, udt_name, is_nullable,
