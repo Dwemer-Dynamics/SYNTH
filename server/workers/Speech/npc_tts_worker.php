@@ -76,6 +76,7 @@ if (synth_npc_tts_status_key($cacheKey) === "") {
 }
 
 $cacheLocked = false;
+$failurePublished = null;
 try {
     if (class_exists("Logger")) {
         $requestId = trim(strval($job["request_id"] ?? ""));
@@ -167,7 +168,7 @@ try {
                 "cache_key" => $cacheKey,
             ]));
         } else {
-            synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
+            $failurePublished = synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
                 'reason' => 'media_publication_failed',
             ]), $root);
         }
@@ -194,7 +195,7 @@ try {
                 "output" => $ttsOutput,
             ], "info");
         } else {
-            synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
+            $failurePublished = synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
                 "reason" => $ttsOutput
                     ? ($cacheReady ? "media_publication_failed" : "expected_wav_missing")
                     : "generation_failed",
@@ -211,7 +212,7 @@ try {
     Logger::info('[TTS] Discarded deferred work for a cancelled or superseded turn');
 } catch (Throwable $e) {
     if (function_exists("synth_write_npc_tts_status") && $cacheKey !== "") {
-        synth_write_npc_tts_status($cacheKey, "failed", [
+        $failurePublished = synth_write_npc_tts_status($cacheKey, "failed", [
             "request_id" => $job['request_id'] ?? '',
             "turn_id" => $job['turn_id'] ?? '',
             "utterance_id" => $job['utterance_id'] ?? '',
@@ -227,6 +228,10 @@ try {
         Logger::error("[TTS] NPC deferred worker failed: " . $e->getMessage());
     }
 } finally {
+    // A late cancellation can reject the failure write without throwing. Release only our pending line.
+    if ($failurePublished === false) {
+        SpeechStorage::withdrawPending($cacheKey, (string)($job['utterance_id'] ?? ''), $root);
+    }
     if ($cacheLocked) SpeechStorage::unlockCache($cacheKey, $root);
     if ($ownedAttempt) @unlink($jobPath);
 }
