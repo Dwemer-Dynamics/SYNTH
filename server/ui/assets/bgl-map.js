@@ -77,7 +77,7 @@ SynthUi.page('bglmap', ctx => {
             const back = h('button', {type: 'button', text: 'Back to roster'});
             back.addEventListener('click', () => choose('', false));
             panel.append(back, h('h2', {text: place.name}),
-                h('p', {text: place.id ? [mapName(place.map), ...place.tags].join(' · ') : 'No discovered map point'}));
+                h('p', {text: place.discovered ? [mapName(place.map), ...place.tags].join(' · ') : 'No discovered map point'}));
             for (const {marker, label} of place.links) {
                 const link = h('button', {type: 'button', text: marker.name});
                 link.addEventListener('click', () => choose(marker.form_id, true));
@@ -134,18 +134,19 @@ SynthUi.page('bglmap', ctx => {
     // Keep aliases with their owner. Unresolved memories have no map and can only be opened in the panel.
     const indexPlaces = body => {
         const known = new Map();
+        const entries = [];
         for (const place of body.places) {
             if (!place.discovered) continue;
             place.links = [];
-            known.set(place.id, place);
+            entries.push(place);
+            if (place.id != null) known.set(place.id, place);
         }
-        const entries = [...known.values()];
         for (const marker of body.markers) {
             const here = known.get(marker.place_id);
             if (here && marker.position?.map === here.map) {
                 here.links.push({marker, label: marker.where === 'routine' ? 'By routine' : 'Last seen here'});
             }
-            for (const memory of marker.remembered) {
+            for (const memory of marker.remembered ?? []) {
                 let place = known.get(memory.place_id);
                 if (!place) {
                     place = {name: memory.name, tags: [], links: []};
@@ -162,7 +163,7 @@ SynthUi.page('bglmap', ctx => {
             && [place.name, ...place.tags, ...place.links.map(link => link.marker.name + ' ' + link.label)]
                 .some(value => value.toLocaleLowerCase().includes(term)));
         picker.replaceChildren(...results.map(place => h('option', {
-            text: place.name + (place.id ? '' : ' · ' + place.links[0].marker.name + ' (unplaced)')
+            text: place.name + (place.discovered ? '' : ' · ' + place.links[0].marker.name + ' (unplaced)')
         })));
         picker.selectedIndex = results.indexOf(state.place);
         $('[data-count]').textContent = results.length ? results.length + (results.length === 1 ? ' place' : ' places') : 'No matching places';
@@ -176,7 +177,7 @@ SynthUi.page('bglmap', ctx => {
             renderPlaces();
         }
         picker.selectedIndex = results.indexOf(place);
-        if (place.id) centre(place.x, place.y); else draw();
+        if (place.discovered) centre(place.x, place.y); else draw();
         renderList();
         renderDetail();
         $('.bglmap-panel').scrollTop = 0;
