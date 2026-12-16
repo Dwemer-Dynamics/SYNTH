@@ -396,21 +396,32 @@
     }
 }
 
-@media (max-width: 620px) {
-    .synth-subnav .tab-buttons {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
-/* Phones: the row keeps only the group of the page's tab (the "Pages" menu lists every page), in two columns. */
+/*
+  Phones: the row keeps only the group of the page's tab (the "Pages" menu lists every page), as one line that scrolls
+  sideways; top-nav.js starts it at the current page. The line's padding keeps the focus ring inside the scroll box.
+*/
 @media (max-width: 760px) {
     .synth-subnav .tab-groups:has(.tab-group.active) .tab-group:not(.active) {
         display: none;
     }
 
+    .synth-subnav .tab-groups,
+    .synth-subnav .tab-groups.two-groups {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
     .synth-subnav .tab-buttons,
     .synth-subnav .one-group .tab-buttons {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: thin;
+    }
+
+    .synth-subnav .tab-button {
+        flex: 0 0 auto;
+        width: auto;
     }
 }
 
