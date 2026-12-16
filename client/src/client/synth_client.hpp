@@ -1,5 +1,7 @@
 #pragma once
 
+#include "features/diary/DiaryPage.h"
+
 #include "client/conversation_continuity.hpp"
 #include "net/http.hpp"
 #include "features/chat/ChatPanel.h"
@@ -1068,10 +1070,24 @@ public:
 
     // Never wait for the worker on the game thread. No caller callback runs under state_mutex_.
     [[nodiscard]] ContextReceipt latest_context(core::RuntimeGeneration generation) const {
+        return poll_context(generation).value_or(ContextReceipt{});
+    }
+
+    // A busy worker leaves the observation unknown. A null receipt confirms retirement.
+    [[nodiscard]] std::optional<ContextReceipt> poll_context(core::RuntimeGeneration generation) const {
         std::unique_lock lock{state_mutex_, std::try_to_lock};
-        if (!lock || !initialized_ || halted_.load() || generation.value() != generation_ ||
-            !published_context_ || published_context_->sequence != context_sequence_) return {};
+        if (!lock) return std::nullopt;
+        if (!initialized_ || halted_.load() || generation.value() != generation_ ||
+            !published_context_ || published_context_->sequence != context_sequence_) return ContextReceipt{};
         return published_context_;
+    }
+
+    [[nodiscard]] DiaryOpening diary_opening(ContextReceipt receipt) const {
+        const auto has = [&](std::string_view name) {
+            return std::ranges::find(options_.capabilities, name) != options_.capabilities.end();
+        };
+        if (!receipt || options_.runtime_variant != "flat" || options_.protocol_version != 2 || !has("control.menu")) return {};
+        return {std::move(receipt), has("diary.manual.player"), has("diary.manual.narrator")};
     }
 
     // Bind both menu paths to the context and session captured before queueing.
@@ -1097,23 +1113,24 @@ public:
         return result;
     }
 
-    // Network worker: one in-game chat panel route (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
+    // Network worker: diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
+        const bool diary = route == "diary/page";
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if ((route == "dialogue/profile" || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if ((diary || route == "dialogue/profile" || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > 4096 ||
-                (route != "dialogue/profile" && route != "dialogue/scene-note"))) return {409, {}};
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (diary ? 1024U : 4096U) ||
+                (!diary && route != "dialogue/profile" && route != "dialogue/scene-note"))) return {409, {}};
         }
-        if (route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
+        if (!diary && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
             const bool profile = route == "dialogue/profile";
-            const bool direct = profile || route == "dialogue/scene-note";
+            const bool direct = diary || profile || route == "dialogue/scene-note";
             if (direct && (!paired_menu_routes_ready() || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
             HttpRequest request{
@@ -1123,7 +1140,7 @@ public:
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = diary ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
             const Cancelled stopped = [this, expected, token] {
                 return halted_.load(std::memory_order_acquire) || (expected && token.is_cancelled());

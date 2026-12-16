@@ -51,6 +51,8 @@
 // once.
 
 #include "ui/settings_catalog.hpp"
+#include "features/diary/DiaryPage.h"
+#include <chrono>
 
 #if defined(SYNTH_WITH_F4SE) && defined(__has_include)
 #  if __has_include("F4SEMenuFramework.h")
@@ -105,6 +107,7 @@ enum class ControlAction : unsigned char {
     wait_here,         // value: the target's display name, for the caller's log line
     release_wait,      // value: the target's display name, for the caller's log line
     open_dashboard,    // value: empty
+    read_diary,
     diary_target,      // value: target display name; game thread retains exact identity
     audience,          // value: an `audiences` catalog value
     send_locations,    // value: empty; starts the location catalog export, or stops the running one
@@ -118,6 +121,8 @@ struct ControlRequest final {
     std::uint64_t generation{};
     ControlAction action{};
     std::string value;
+    DiaryRead diary{};
+    DiaryOpening opening{};
 };
 
 namespace detail {
@@ -146,6 +151,7 @@ public:
         std::uint64_t revision{};
         std::uint64_t generation{};
         std::string target_name;
+        DiaryOpening opening{};
     };
 
     // What the render thread draws. One copy per frame, taken under the lock and
@@ -167,14 +173,14 @@ public:
     // selection is still unread, so the player cannot open a second menu over an
     // in-flight one.
     bool request_open(std::uint64_t generation, std::string target_name, std::string mode,
-                      std::string model, std::string audience = {}) {
+                      std::string model, std::string audience = {}, DiaryOpening opening = {}) {
         auto name = clamp(std::move(target_name), label_limit);
         auto mode_text = clamp(std::move(mode), label_limit);
         auto model_text = clamp(std::move(model), label_limit);
         auto audience_text = clamp(std::move(audience), label_limit);
         std::scoped_lock lock{mutex_};
         if (open_pending_ || draft_ || request_) return false;
-        draft_ = Draft{++revision_, generation, std::move(name)};
+        draft_ = Draft{++revision_, generation, std::move(name), std::move(opening)};
         mode_ = std::move(mode_text);
         model_ = std::move(model_text);
         audience_ = std::move(audience_text);
@@ -233,6 +239,61 @@ public:
         clear_pending_locked();
     }
 
+    // Keep private text out of the normal status echo. Only an open draft can issue or retain a read.
+    struct Book final {
+        std::string role;
+        std::shared_ptr<const DiaryPage> page;
+        std::uint64_t pending{};
+        std::chrono::steady_clock::time_point expires{};
+    };
+
+    bool open_page(std::uint64_t revision, std::string role, std::uint64_t cursor = 0, std::uint64_t sequence = 0) {
+        std::scoped_lock lock{mutex_};
+        if (!draft_ || draft_->revision != revision || request_ || book_.pending || !draft_->opening.receipt ||
+            !(role == "player" ? draft_->opening.player : role == "narrator" && draft_->opening.narrator)) return false;
+        book_ = Book{role, {}, ++diary_ticket_, std::chrono::steady_clock::now() + std::chrono::seconds{18}};
+        request_ = ControlRequest{draft_->generation, ControlAction::read_diary, {},
+                                  {draft_->generation, book_.pending, std::move(role), cursor, sequence}, draft_->opening};
+        return true;
+    }
+
+    // Expired background jobs can be dropped by the network lane without a callback.
+    [[nodiscard]] Book book(std::uint64_t revision) {
+        std::scoped_lock lock{mutex_};
+        if (!draft_ || draft_->revision != revision) return {};
+        if (book_.pending && std::chrono::steady_clock::now() >= book_.expires) book_.pending = 0;
+        return book_;
+    }
+
+    void publish_diary(std::uint64_t ticket, std::optional<DiaryPage> page) {
+        std::scoped_lock lock{mutex_};
+        if (!draft_ || !ticket || ticket != book_.pending) return;
+        book_.pending = 0;
+        if (page && page->read.generation == draft_->generation && page->read.ticket == ticket &&
+            page->read.role == book_.role && std::chrono::steady_clock::now() < book_.expires)
+            book_.page = std::make_shared<const DiaryPage>(std::move(*page));
+    }
+
+    [[nodiscard]] DiaryOpening current_opening(std::uint64_t revision) {
+        std::scoped_lock lock{mutex_};
+        return draft_ && draft_->revision == revision ? draft_->opening : DiaryOpening{};
+    }
+
+    void close_book(std::uint64_t revision) {
+        std::scoped_lock lock{mutex_};
+        if (draft_ && draft_->revision == revision) clear_book_locked();
+    }
+
+    // A newer context retires visible text and unread work without closing other controls.
+    void check_diary(const DiaryOpening& current) {
+        std::scoped_lock lock{mutex_};
+        if (draft_ && draft_->opening.receipt && (draft_->opening.receipt != current.receipt ||
+            draft_->opening.player != current.player || draft_->opening.narrator != current.narrator)) {
+            draft_->opening = {};
+            clear_book_locked();
+        }
+    }
+
     // Game thread: the location export's progress line. Separate from the status line, so it never clears a pending
     // echo, and it stays while the menu is closed so the next open shows where the export is.
     void publish_locations(std::string line, bool running) {
@@ -256,6 +317,7 @@ public:
     void cancel(std::uint64_t revision) {
         std::scoped_lock lock{mutex_};
         if (!draft_ || draft_->revision != revision) return;
+        clear_book_locked();
         draft_.reset();
         open_pending_ = false;
         open_.store(false, std::memory_order_relaxed);
@@ -274,6 +336,7 @@ public:
     void invalidate() {
         std::scoped_lock lock{mutex_};
         open_pending_ = false;
+        clear_book_locked();
         draft_.reset();
         request_.reset();
         mode_.clear();
@@ -288,6 +351,14 @@ public:
     }
 
 private:
+    Book book_;
+    std::uint64_t diary_ticket_{};
+
+    void clear_book_locked() {
+        book_ = {};
+        if (request_ && request_->action == ControlAction::read_diary) request_.reset();
+    }
+
     void clear_pending_locked() noexcept {
         pending_mode_.clear();
         pending_model_.clear();
@@ -358,6 +429,7 @@ enum class ControlLevel : unsigned char {
     chat_mode,
     llm_model,
     profiles,
+    diary,
 };
 
 // Owned by the framework; SYNTH only flips the atomics on it and never touches
@@ -382,10 +454,10 @@ inline void clear_control_menu_state() noexcept {
 // framework's visibility flag is published by the render lifecycle, so an older
 // render close cannot lose this request between the bridge and that flag.
 inline bool open_control_menu(std::uint64_t generation, std::string target_name, std::string mode,
-                              std::string model, std::string audience) {
+                              std::string model, std::string audience, DiaryOpening opening) {
     if (control_menu_window.load(std::memory_order_acquire) == nullptr) return false;
     return control_menu.request_open(generation, std::move(target_name), std::move(mode),
-                                     std::move(model), std::move(audience));
+                                     std::move(model), std::move(audience), std::move(opening));
 }
 
 // The player-facing name of a value, or the raw value when the catalog does not
@@ -544,6 +616,17 @@ inline void __stdcall render_control_menu() {
                 keep_open = false;
             }
 
+            const auto opening = control_menu.current_opening(control_menu_draft->revision);
+            const bool player_book = opening.player && control_row("Read My Diary##SYNTH.Control.ReadPlayer", false);
+            const bool narrator_book = opening.narrator && control_row("Read Narrator Diary##SYNTH.Control.ReadNarrator", false);
+            if (player_book || narrator_book) {
+                const auto* role = player_book ? "player" : "narrator";
+                if (control_menu.open_page(control_menu_draft->revision, role)) {
+                    control_menu_level = ControlLevel::diary;
+                    control_menu_notice = nullptr;
+                } else control_menu_notice = "SYNTH is busy. Try again.";
+            }
+
             const auto diary_row = target.empty()
                 ? std::string{"Write NPC Diary##SYNTH.Control.Diary"}
                 : "Write Diary  [" + target + "]##SYNTH.Control.Diary";
@@ -620,6 +703,44 @@ inline void __stdcall render_control_menu() {
             if (control_row("Back##SYNTH.Control.LlmMode.Back", false)) go_back = true;
             break;
         }
+        case ControlLevel::diary: {
+            const auto revision = control_menu_draft->revision;
+            const auto book = control_menu.book(revision);
+            ImGuiMCP::SeparatorText(book.role == "player" ? "My Diary" : "Narrator Diary");
+            if (control_row("Back##SYNTH.Control.Diary.Back", true)) go_back = true;
+            if (book.pending) {
+                ImGuiMCP::TextDisabled("Loading diary...");
+            } else if (!book.page) {
+                ImGuiMCP::TextWrapped("Diary unavailable. Return to the game and try again.");
+            } else if (!book.page->id) {
+                ImGuiMCP::TextDisabled("No entries in this save yet.");
+            } else {
+                const auto& page = *book.page;
+                if (page.newer && control_row("Newer entry##SYNTH.Control.Newer", false))
+                    control_menu.open_page(revision, book.role, page.newer, page.read.sequence);
+                if (page.older && control_row("Older entry##SYNTH.Control.Older", false))
+                    control_menu.open_page(revision, book.role, page.older, page.read.sequence);
+                ImGuiMCP::TextDisabled("%s  (%s)", page.date.empty() ? "Undated" : page.date.c_str(), page.reason.c_str());
+                ImGuiMCP::ImVec2 area{};
+                ImGuiMCP::GetContentRegionAvail(&area);
+                const auto minimum = ImGuiMCP::GetTextLineHeightWithSpacing() * 4.0f;
+                if (ImGuiMCP::BeginChild("SYNTH.Control.Book", ImGuiMCP::ImVec2{0.0f, area.y > minimum ? area.y : minimum},
+                                         ImGuiMCP::ImGuiChildFlags_Border)) {
+                    static std::uint64_t displayed_ticket{};
+                    if (displayed_ticket != page.read.ticket) {
+                        ImGuiMCP::SetScrollY(0.0f);
+                        displayed_ticket = page.read.ticket;
+                    }
+                    ImGuiMCP::PushTextWrapPos(0.0f);
+                    ImGuiMCP::TextUnformatted(page.topic.c_str());
+                    ImGuiMCP::Separator();
+                    ImGuiMCP::TextUnformatted(page.content.c_str());
+                    ImGuiMCP::PopTextWrapPos();
+                }
+                ImGuiMCP::EndChild();
+            }
+            break;
+        }
         case ControlLevel::profiles: {
             ImGuiMCP::SeparatorText("Dynamic Profiles");
             ImGuiMCP::TextWrapped("Rebuild NPC profile details from the server's current context. Refresh runs after SYNTH Control closes.");
@@ -670,6 +791,7 @@ inline void __stdcall render_control_menu() {
 
     // Closing wins over Back in the same frame.
     if (go_back && keep_open) {
+        if (control_menu_level == ControlLevel::diary) control_menu.close_book(control_menu_draft->revision);
         control_menu_level = ControlLevel::root;
         control_menu_notice = nullptr;
     }
@@ -743,12 +865,13 @@ public:
     // there is no window to show or a selection is still in flight, so the caller
     // can fall back to its own notification.
     static bool request_open(std::uint64_t generation, std::string target_name, std::string mode,
-                             std::string model, std::string audience = {}) {
+                             std::string model, std::string audience = {}, DiaryOpening opening = {}) {
 #if SYNTH_HAS_MENU_FRAMEWORK
         return detail::open_control_menu(generation, std::move(target_name), std::move(mode),
-                                         std::move(model), std::move(audience));
+                                         std::move(model), std::move(audience), std::move(opening));
 #else
         (void)generation;
+        (void)opening;
         (void)target_name;
         (void)mode;
         (void)model;
@@ -763,6 +886,12 @@ public:
     // generation against its own before acting on it.
     [[nodiscard]] static std::optional<ControlRequest> take_request() {
         return detail::control_menu.take_request();
+    }
+
+    static void check_diary(const DiaryOpening& current) { detail::control_menu.check_diary(current); }
+
+    static void publish_diary(std::uint64_t ticket, std::optional<DiaryPage> page) {
+        detail::control_menu.publish_diary(ticket, std::move(page));
     }
 
     // Game thread: publish what is now in force, plus one line explaining the

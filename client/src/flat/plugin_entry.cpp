@@ -1179,9 +1179,17 @@ void pump_runtime_impl() {
             synth::ui::ControlMenu::publish_status(controls.selection.mode, model, controls.status, audience);
             control_status_revision = controls.revision;
         }
+        if (synth::ui::ControlMenu::is_open()) {
+            if (const auto current = session->poll_diary()) synth::ui::ControlMenu::check_diary(*current);
+        }
         if (const auto request = synth::ui::ControlMenu::take_request()) {
             if (request->generation != runtime->generation().value()) {
                 synth::ui::ControlMenu::invalidate();
+            } else if (request->action == synth::ui::ControlAction::read_diary) {
+                const auto publish = [ticket = request->diary.ticket](std::optional<synth::DiaryPage> page) {
+                    synth::ui::ControlMenu::publish_diary(ticket, std::move(page));
+                };
+                if (!session->read_diary(request->diary, request->opening, publish)) publish(std::nullopt);
             } else if (request->action == synth::ui::ControlAction::audience) {
                 // Refuse an old server or an incompatible mode visibly; nothing falls back to Normal silently. The
                 // session records an old server's refused Everyone so new input stays refused until Normal is chosen.
@@ -1506,7 +1514,7 @@ void pump_runtime_impl() {
             if (session.get() != owner || runtime->generation() != generation) return;
             control_target = session->prepare_control_target(snapshot);
             if (synth::ui::ControlMenu::request_open(generation.value(),
-                    control_target ? control_target->display_name : "", controls.selection.mode, model, audience)) {
+                    control_target ? control_target->display_name : "", controls.selection.mode, model, audience, session->diary_opening())) {
                 (void)session->request_control();
             } else present_notification("SYNTH control menu unavailable; check F4SE Menu Framework");
         }

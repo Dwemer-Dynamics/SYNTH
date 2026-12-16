@@ -310,6 +310,52 @@ public:
         return latest_context();
     }
 
+    // Control pauses dialogue while open. Like chat history, retain the acknowledged context during that pause.
+    [[nodiscard]] std::optional<SynthClient::ContextReceipt> diary_receipt(const core::CancellationToken& token) const {
+        if (terminal_.load() || halting_.load() || token.is_cancelled() || !cancellation_.contains(token) ||
+            !transport_.supports_direct_menu() || !client_.paired_menu_routes_ready() ||
+            client_.runtime_variant() != "flat") return SynthClient::ContextReceipt{};
+        return client_.poll_context(token.generation());
+    }
+
+    [[nodiscard]] DiaryOpening diary_opening() const {
+        return poll_diary().value_or(DiaryOpening{});
+    }
+
+    // Skip a frame on contention without retiring the book or granting a new read.
+    [[nodiscard]] std::optional<DiaryOpening> poll_diary() const {
+        const auto receipt = diary_receipt(cancellation_.token());
+        if (!receipt) return std::nullopt;
+        return client_.diary_opening(*receipt);
+    }
+
+    // Capture the opening's exact receipt before enqueueing. An expired job is settled by the menu timeout.
+    [[nodiscard]] bool read_diary(DiaryRead read, const DiaryOpening& opening,
+                                  std::function<void(std::optional<DiaryPage>)> publish) {
+        const auto token = cancellation_.token();
+        const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
+        const auto allowed = client_.diary_opening(receipt);
+        if (!receipt || receipt != opening.receipt || read.generation != receipt->generation.value() ||
+            (read.sequence && read.sequence != receipt->sequence) ||
+            !(read.role == "player" ? allowed.player && opening.player :
+              read.role == "narrator" && allowed.narrator && opening.narrator)) return false;
+        read.sequence = receipt->sequence;
+        read.context_request_id = receipt->context_request_id;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token,
+            [this, read = std::move(read), receipt, token, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<DiaryPage> page;
+                try {
+                    const auto [status, body] = client_.post_chat_panel("diary/page",
+                        read.encode(receipt->playthrough_id, receipt->session_id), receipt, token);
+                    if (status == 200)
+                        page = DiaryPage::decode(body, read, receipt->playthrough_id, receipt->session_id);
+                } catch (const std::exception&) {}
+                if (diary_receipt(token) != receipt) page.reset();
+                publish(std::move(page));
+            }) == tasks::SubmitResult::accepted;
+    }
+
     [[nodiscard]] SynthClient::ContextReceipt menu_portrait_receipt(const core::CancellationToken& token) const {
         auto receipt = menu_receipt(token);
         if (!receipt || !client_.paired_menu_routes_ready(true)) return {};

@@ -229,11 +229,12 @@ public:
     [[nodiscard]] HttpResult send_direct_menu(const HttpRequest& request,
                                               const Cancelled& cancelled) override {
         const bool profile = request.target == "/api/v1/dialogue/profile";
-        if ((!profile && request.target != "/api/v1/dialogue/scene-note") ||
+        const bool diary = request.target == "/api/v1/diary/page";
+        if ((!profile && !diary && request.target != "/api/v1/dialogue/scene-note") ||
             request.method != HttpMethod::post || request.content_type != "application/json" ||
-            request.accept != "application/json" || request.body.empty() || request.body.size() > 4096 ||
+            request.accept != "application/json" || request.body.empty() || request.body.size() > (diary ? 1024U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
-            !request.maximum_response_bytes || request.maximum_response_bytes > (profile ? 131072U : 16384U) ||
+            !request.maximum_response_bytes || request.maximum_response_bytes > (diary ? 512U * 1024U : profile ? 131072U : 16384U) ||
             !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
         return send_impl(request, cancelled, true);
     }
