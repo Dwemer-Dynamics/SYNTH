@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\Entities\Base\AbstractNpc;
 use Doctrine\DBAL\Exception as DbalException;
 use Doctrine\DBAL\Driver\Exception as DriverException;
@@ -264,6 +265,33 @@ class NpcDao
                 CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'portrait' ELSE '{}'::jsonb END,
                 '{portrait_media_id}', to_jsonb(?::text))
             WHERE id = ?", [$mediaId, $id]) > 0;
+    }
+
+    /** Set or remove just this override on the locked row, retaining chat memory and other private data. */
+    public function setPrivateThoughts(int $id, ?bool $enabled): bool
+    {
+        $override = $enabled === null ? '{}' : json_encode(['PRIVATE_THOUGHTS_ENABLED' => $enabled], JSON_THROW_ON_ERROR);
+
+        return $this->connection()->executeStatement("UPDATE public.core_npc SET extended_data =
+                (COALESCE(extended_data, '{}'::jsonb) - 'PRIVATE_THOUGHTS_ENABLED') || ?::jsonb
+            WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')", [$override, $id]) > 0;
+    }
+
+    /** Replace only relationships under the recorded edit's row lock. Keep sibling JSON numbers out of PHP. */
+    public function setRelationshipSeed(int $id, array $seed): bool
+    {
+        $db = $this->connection();
+        $row = $db->fetchAssociative("SELECT extended_data->'relationships' AS relationships FROM public.core_npc
+            WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object') FOR UPDATE", [$id]);
+        if ($row === false) {
+            return false;
+        }
+        $stored = json_decode($row['relationships'] ?? 'null', true, 512, JSON_THROW_ON_ERROR);
+        $relationships = EntityEditor::keepSecrets($seed, $stored);
+
+        return $db->executeStatement("UPDATE public.core_npc SET extended_data =
+                jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{relationships}', ?::jsonb)
+            WHERE id = ?", [json_encode($relationships, JSON_THROW_ON_ERROR), $id]) > 0;
     }
 
     /** Change only the editor's override on the current row. An empty selection restores inheritance. */

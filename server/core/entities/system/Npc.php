@@ -88,6 +88,16 @@ final class Npc extends AbstractNpc
         return $current !== null && $dao->setPortraitMedia((int) $current['id'], $mediaId);
     }
 
+    public static function setPrivateThoughts(int $id, ?bool $enabled): bool
+    {
+        return NpcDao::current()->setPrivateThoughts($id, $enabled);
+    }
+
+    public static function setRelationshipSeed(int $id, array $seed): bool
+    {
+        return NpcDao::current()->setRelationshipSeed($id, $seed);
+    }
+
     /** @param list<string> $fields */
     public static function setDynamicProfileFields(int $id, array $fields): bool
     {

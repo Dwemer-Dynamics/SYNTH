@@ -283,7 +283,10 @@ SynthUi.page('npcs', ctx => {
 
     const tristate = (name, label, options) => h('select', {name, 'aria-label': label}, ...options.map(([value, text]) => h('option', {value, text})));
     const objectOf = value => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
-    const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const thoughtsValue = record => {
+        const own = objectOf(record.extended_data)[THOUGHTS];
+        return own === undefined || own === null || own === '' ? '' : (own === true || ['1', 'true', 'on', 'yes'].includes(String(own).toLowerCase()) ? 'on' : 'off');
+    };
     const when = value => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? String(value ?? '') : d.toLocaleString(); };
 
     // The override controls of General: private thoughts and the dynamic profile, explained by the settings read.
@@ -353,12 +356,15 @@ SynthUi.page('npcs', ctx => {
             + (fields.source === 'profile' && fields.value.length ? fields.value.join(', ') : fields.source === 'profile' ? 'none set' : 'see the profile') + '.';
     };
 
-    // Send only the dynamic field override on edits. PipVision may have changed the portrait since the form opened.
+    // Send only changed overrides. Chat and PipVision may have updated the same JSON columns since opening.
     const changes = () => {
         if (!editor) return {};
         const out = {};
         for (const field of RECORD_FIELDS) {
-            const value = valueOf(field, editor.controls[field.name]);
+            const control = editor.controls[field.name];
+            // A missing or truncated profile list must not turn an untouched assignment into "No profile".
+            if (field.kind === 'profile' && (control.selectedIndex < 0 || control.value === String(editor.record[field.name] ?? ''))) continue;
+            const value = valueOf(field, control);
             const before = field.kind === 'flag' ? (Number(editor.record[field.name]) === 1 ? 1 : 0) : editor.record[field.name] ?? null;
             if (value !== before) out[field.name] = value;
         }
@@ -366,10 +372,12 @@ SynthUi.page('npcs', ctx => {
         const dynamic = overrides.dynamic.value === '' ? null : Number(overrides.dynamic.value);
         if (dynamic !== (record.dynamic_profile ?? null)) out.dynamic_profile = dynamic;
 
-        const extended = {...objectOf(record.extended_data)};
-        if (editor.relationshipSeed) extended.relationships = editor.relationshipSeed;
-        if (overrides.thoughts.value === '') delete extended[THOUGHTS]; else extended[THOUGHTS] = overrides.thoughts.value === 'on';
-        if (!sameJson(extended, objectOf(record.extended_data))) out.extended_data = extended;
+        if (editor.relationshipSeed) out.relationship_seed = editor.relationshipSeed;
+        if (overrides.thoughts.value !== thoughtsValue(record)) {
+            const enabled = overrides.thoughts.value === '' ? null : overrides.thoughts.value === 'on';
+            if (editor.id === null) out.extended_data = {[THOUGHTS]: enabled};
+            else out.private_thoughts_enabled = enabled;
+        }
 
         const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
         const ticked = overrides.fieldBoxes.filter(box => box.checked).map(box => box.value);
@@ -390,8 +398,7 @@ SynthUi.page('npcs', ctx => {
             if (field.kind === 'flag') control.checked = Number(record[field.name]) === 1;
             else control.value = record[field.name] === null || record[field.name] === undefined ? '' : String(record[field.name]);
         }
-        const own = objectOf(record.extended_data)[THOUGHTS];
-        overrides.thoughts.value = own === undefined || own === null || own === '' ? '' : (own === true || ['1', 'true', 'on', 'yes'].includes(String(own).toLowerCase()) ? 'on' : 'off');
+        overrides.thoughts.value = thoughtsValue(record);
         overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
         const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
         overrides.fieldBoxes.forEach(box => { box.checked = Array.isArray(fields) && fields.includes(box.value); });
@@ -1153,6 +1160,7 @@ SynthUi.page('npcs', ctx => {
             if (editor !== current) return;
             if (current.id === null) { editor = null; openEditor(saved.id); return; }
             editor.record = saved;
+            editor.relationshipSeed = null;
             // The save may have added a profile change: History reads it again when it is opened next.
             editor.historyLoaded = false;
             fillForm();
