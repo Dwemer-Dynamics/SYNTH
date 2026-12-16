@@ -13,20 +13,20 @@ use Synth\Core\DbManager\Dao\NpcPlaceDao;
 final class NpcPlace
 {
     /** @return list<array{name: string, location_form_id: string, location_plugin: string, location_name: string}> */
-    public static function forNpc(?object $db, string $playthroughId, string $npcFormId, int $limit, ?string $npcPlugin = null): array
+    public static function forNpc(?object $db, string $playthroughId, string $npcFormId, int $limit, string $npcPlugin): array
     {
         return NpcPlaceDao::current($db)->forNpc($playthroughId, $npcFormId, $limit, $npcPlugin);
     }
 
     /** @return array{name: string, location_form_id: string, location_plugin: string, location_name: string}|null */
-    public static function named(?object $db, string $playthroughId, string $npcFormId, string $name): ?array
+    public static function named(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, string $name): ?array
     {
-        return NpcPlaceDao::current($db)->named($playthroughId, $npcFormId, $name);
+        return NpcPlaceDao::current($db)->named($playthroughId, $npcFormId, $npcPlugin, $name);
     }
 
-    public static function count(?object $db, string $playthroughId, string $npcFormId): int
+    public static function count(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin): int
     {
-        return NpcPlaceDao::current($db)->count($playthroughId, $npcFormId);
+        return NpcPlaceDao::current($db)->count($playthroughId, $npcFormId, $npcPlugin);
     }
 
     public static function remember(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,

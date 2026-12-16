@@ -1,0 +1,1 @@
+index|public|core_npc_place|core_npc_place_name_idx|CREATE UNIQUE INDEX core_npc_place_name_idx ON public.core_npc_place USING btree (playthrough_id, npc_form_id, lower(npc_plugin), lower(place_name))

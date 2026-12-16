@@ -44,7 +44,7 @@ final class NpcRoutinePrompt
         }
     }
 
-    /** @param array{playthrough: string, form_id: string, gamets: int} $owner */
+    /** @param array{playthrough: string, form_id: string, plugin: string, gamets: int} $owner */
     private static function section(?object $db, array $owner): string
     {
         $now = $owner['gamets'];
@@ -65,11 +65,14 @@ final class NpcRoutinePrompt
         }
         $routine = [];
         foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id']) as $entry) {
+            if (strcasecmp($entry['npc_plugin'], $owner['plugin']) !== 0) {
+                continue;
+            }
             $routine[] = '- ' . $entry['activity'] . ' ' . NpcSchedules::window($entry['start_minute'], $entry['end_minute'])
                 . ($entry['place'] === null ? '' : ' at ' . self::quoted($entry['place']['name']));
         }
         $places = [];
-        foreach (NpcPlace::forNpc($db, $owner['playthrough'], $owner['form_id'], NpcTaskActions::MAX_PLACES) as $place) {
+        foreach (NpcPlace::forNpc($db, $owner['playthrough'], $owner['form_id'], NpcTaskActions::MAX_PLACES, $owner['plugin']) as $place) {
             $places[] = self::quoted($place['name']) . ($place['location_name'] === '' ? '' : ' (' . self::escape($place['location_name']) . ')');
         }
         if ($lines === [] && $closed === [] && $routine === [] && $places === []) {
