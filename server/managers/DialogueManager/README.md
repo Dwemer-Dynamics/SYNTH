@@ -6,6 +6,26 @@
 admission, context, prompt, provider stream, utterance records, speech and completion. Once admitted there is no
 legacy fallback; failures are terminal. It is reached through `api/v2` (`Bootstrap`), never from the legacy pipeline.
 
+## First line and stage timing
+
+Both `/talk` and the ordinary pipeline can stream an opening at a whole sentence boundary once it contains
+at least 15 characters and a word.
+The next word confirms the boundary, so a pause such as “It's nothing… just tired” stays together even across
+provider updates. Titles and initials stay with the name. A short reply flushes when the stream finishes.
+On `/talk`, later sentences still get their own lines and the 1,000-character cap takes precedence over joining
+a short opening. The ordinary stream keeps its later-line budget, listener selection and protection for open
+narration and relationship commands.
+
+One `DialogueTiming` info record contains only the wire request ID, outcome and stage times. The native manager
+writes it on return or exception. The ordinary pipeline registers it after claiming a turn and writes it at
+shutdown, including early exits. Replays and pending duplicates create no record. `stages_ms` measures elapsed
+milliseconds from HTTP start to the first occurrence of each stage across connector attempts.
+
+Player and narrator publication are timed separately. `line1_published` marks the first NPC line sent.
+For ordinary replies the speech status reflects the state at publication. On `/talk`, `line1_tts_queued`
+means the speech job was submitted. The outcome describes response handling. Playback and heard history
+still depend on receipts.
+
 ## Legacy dialogue turn (R07a, R07b)
 
 Every other v2 turn (`input_text` without conversation intent, `input_audio`, `trigger`, `profile_refresh`,

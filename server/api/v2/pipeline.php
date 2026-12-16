@@ -260,6 +260,7 @@ if (PHP_SAPI !== 'cli' && !getenv('PHPUNIT_TEST')) {
     // The v2 wire router (api/v2 PipelineRouter) claims the request and sends the event to its family's manager. Only
     // an admitted turn returns here, with its transcript, inventory prompt text and Auto Chat selection.
     [$transcript, $inventoryPromptText, $synthAutoChat] = \Synth\Api\V2\PipelineRouter::admit($db, $wireEvent, $gameRequest);
+    $turnState->timing?->mark('admitted');
 }
 // The admitted turn's explicit state for the turn classes moved into managers/ (R07a).
 $turnContext = new \Synth\Managers\DialogueManager\TurnContext($db, $gameRequest, $wireEvent ?? [], $transcript ?? null,
@@ -292,6 +293,7 @@ if ($gameRequest[0] === "captured_dialogue") {
 
 // The player's input: dialogue policy, Auto Chat, input adapters, echo, mode tags, user_input mark (managers/ListenerManager).
 \Synth\Managers\ListenerManager\TurnInput::prepare($turnContext);
+$turnState->timing?->mark('input_prepared');
 
 // Every request type except the fast commands waits for the MAIN lock (managers/ServerStatus).
 \Synth\Managers\ServerStatus\TurnMainLock::acquire($turnContext);
@@ -317,6 +319,7 @@ $narrator = \Synth\Managers\Narrator\TurnNarratorInit::init();
 // Profile loading: the speaker's NPC, profile and connector, their legacy globals, the model-slot refusal and the
 // active profile (managers/CharacterManager). The values below are the ones the rest of the pipeline still reads.
 $turnProfile = \Synth\Managers\CharacterManager\TurnProfileLoader::load($turnContext, $narrator ?? null);
+$turnState->timing?->mark('profile_loaded');
 $currentNpcData = $turnProfile->currentNpcData;
 $currentProfileData = $turnProfile->currentProfileData;
 $currentConnectorData = $turnProfile->currentConnectorData;
@@ -398,6 +401,7 @@ $request = \Synth\Managers\PromptManager\TurnRequestBuilder::build($turnContext,
 
 // People, location and party caches, the audience scope and the event log row (managers/ContextManager).
 \Synth\Managers\ContextManager\TurnPeopleScope::apply($turnContext);
+$turnState->timing?->mark('game_reads');
 
 // Check if this event has been disabled before either direct or model responses.
 if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontuse'])) terminate();
@@ -416,6 +420,7 @@ if (!empty(\Synth\Bootstrap::config('PROMPTS')[$gameRequest[0]]['extra']['dontus
 // The turn's context: narrator stop, history window, world context, task, offered memory, mode and audience notes
 // (managers/ContextManager). The values below are the ones the rest of the pipeline still reads.
 $turnHistory = \Synth\Managers\ContextManager\TurnHistoryLoader::load($turnContext, $sqlfilter, $request);
+$turnState->timing?->mark('history_read');
 $contextDataHistoric = $turnHistory->contextDataHistoric;
 $contextDataWorld = $turnHistory->contextDataWorld;
 $memoryInjectionCtx = $turnHistory->memoryInjectionCtx;
@@ -431,6 +436,7 @@ error_log("TRACE:\t".__LINE__. "\t".__FILE__.":\t".(microtime(true) - $startTime
 
 // World Knowledge articles for the turn, when WORLDKNOWLEDGE_INFINIUM is on (managers/WorldKnowledgeManager).
 \Synth\Managers\WorldKnowledgeManager\TurnWorldKnowledge::run($turnContext);
+$turnState->timing?->mark('knowledge_read');
 
 error_log("TRACE:\t".__LINE__. "\t".__FILE__.":\t".(microtime(true) - $startTime));
 
@@ -458,16 +464,19 @@ CALL BUILDING
 // (managers/DialogueManager).
 $contextData = \Synth\Managers\DialogueManager\TurnCallBuilder::build($turnContext, $turnSystemPrompt, $contextDataFull,
     $memoryInjectionCtx, $request, $LAST_ROLE);
+$turnState->timing?->mark('context_built');
 
 //returnLines(["Mmm..let me think"]);
 
 // The AVOID_LLM_CALL stop, the diary request, then the model call and its retry (managers/DialogueManager).
 \Synth\Managers\DialogueManager\TurnModelCall::run($turnContext, $talkedSoFar, $alreadysent);
+$turnState->timing?->mark('model_call_finished');
 
 // Relationship evaluation must see the complete turn. Run it only after the
 // stream and any retry have finished, but before the JSON response closes.
 synth_protocol_assert_request_active();
 \Synth\Managers\Relationships\TurnRelationshipEvaluation::run($turnContext, $currentNpcData);
+$turnState->timing?->mark('relationships_evaluated');
 
 
 // Outcome bookkeeping after the model call (managers/DialogueManager).

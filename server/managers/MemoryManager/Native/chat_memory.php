@@ -80,7 +80,8 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
 
         // Strip trailing directed-dialogue tags from player speech for cleaner subtitles,
         // regardless of inline narration mode.
-        $isPlayerSpeech = synth_protocol_current_speech_role()==='player';
+        $speechRole = synth_protocol_current_speech_role();
+        $isPlayerSpeech = $speechRole === 'player';
         if ($inlineNarrationEnabled || $isPlayerSpeech) {
             $sentence = preg_replace('/\s*\((?:Talking|Whispering|Shouting|Speaking privately)\s+to\s+[^)]+\)\s*$/i', '', $sentence);
             $sentenceForSubtitles = preg_replace('/\s*\((?:Talking|Whispering|Shouting|Speaking privately)\s+to\s+[^)]+\)\s*$/i', '', $sentenceForSubtitles);
@@ -344,6 +345,9 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                 }
             }
 
+            if ($writeOutput && $shouldEmitNpcLine && $speechRole === 'npc') {
+                \Synth\Managers\DialogueManager\TurnState::current()->timing?->mark('line1_chunked');
+            }
             if ($shouldEmitNpcLine && trim((string)$responseForTTS) !== "") {
                 $pronunciationScope = synthTtsPronunciationCurrentSpeakerScope();
                 $pendingNpcTtsText = synthApplyTtsPronunciationDictionary(

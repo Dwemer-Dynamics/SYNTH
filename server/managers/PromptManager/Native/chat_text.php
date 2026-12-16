@@ -151,37 +151,7 @@ function cleanResponse($rawResponse)
 }
 
 function findFastSentencePosition($s_string,$min_sentence_size=0) {
-    // Find the position of the first sentence-ending punctuation followed by a space
-    // This preserves ellipsis (...) because we require a space after the punctuation
-    $eosPunc = preg_quote(getEndOfSentencePunctuation(), '/'); // .?! plus Japanese sentence punctuation
-
-    // Match the EOS punctuation character followed by spaces
-    // Negative lookbehind ensures we don't match after ellipsis (..)
-    // "Don't split after ellipses either... Thanks :-)" -for example
-    $splitSentenceRegex = "/([" . $eosPunc . "])(?<!\.\.)(?<!\.\.\.)\s+/u";
-
-    // Find the first safe match and return the position of the EOS punctuation.
-    // Do not split while a single-asterisk narration span is still open.
-    if (preg_match_all($splitSentenceRegex, $s_string, $matches, PREG_OFFSET_CAPTURE)) {
-        foreach ($matches[1] as $match) {
-            $position = $match[1];
-            // Use the end of the matched punctuation so that multi-byte characters
-            // (e.g. Japanese sentence punctuation, which is multi-byte in UTF-8) are not split mid-character.
-            $endPosition = $position + strlen($match[0]) - 1;
-            if ($min_sentence_size > 0 && $endPosition <= $min_sentence_size) {
-                continue;
-            }
-
-            $candidate = substr($s_string, 0, $endPosition + 1);
-            if (hasUnclosedSingleAsteriskBlock($candidate) || synth_relationship_has_open_command($candidate)) {
-                continue;
-            }
-
-            return $endPosition;
-        }
-    }
-
-    return false;
+    return \Synth\Managers\DialogueManager\ReplySentences::streamPosition($s_string, $min_sentence_size);
 }
 
 function findDotPosition($s_string) {
@@ -222,35 +192,15 @@ function br2nl($string)
 }
 
 function split_at_end_of_sentence($paragraph) {
-    // Split only at sentence-ending punctuation followed by a space
-    // This preserves ellipsis (...) because we require a space after the punctuation
-    $eosPunc = preg_quote(getEndOfSentencePunctuation(), '/'); // .?! plus Japanese sentence punctuation
-
-    // Split at any end-of-sentence punctuation followed by one or more spaces
-    // Negative lookahead (?!\.) ensures we don't split after a dot if another dot follows (ellipsis)
-    // "Don't split after ellipses either... Thanks :-)" -for example
-    $splitSentenceRegex = "/(?<=[" . $eosPunc . "])(?<!\.\.)(?<!\.\.\.)\s+/u";
-
-    if (!preg_match_all($splitSentenceRegex, $paragraph, $matches, PREG_OFFSET_CAPTURE)) {
-        return [$paragraph];
-    }
-
     $sentences = [];
     $chunkStart = 0;
-
-    foreach ($matches[0] as $match) {
-        $splitOffset = $match[1];
-        $candidate = substr($paragraph, 0, $splitOffset);
-        if (hasUnclosedSingleAsteriskBlock($candidate) || synth_relationship_has_open_command($candidate)) {
-            continue;
-        }
-
+    foreach (\Synth\Managers\DialogueManager\ReplySentences::boundaries($paragraph, true, true) as [$splitOffset, $next]) {
         $sentence = trim(substr($paragraph, $chunkStart, $splitOffset - $chunkStart));
         if ($sentence !== '') {
             $sentences[] = $sentence;
         }
 
-        $chunkStart = $splitOffset + strlen($match[0]);
+        $chunkStart = $next;
     }
 
     $tail = trim(substr($paragraph, $chunkStart));
@@ -271,7 +221,6 @@ function split_sentences($paragraph)
     }
 
     $paragraphNcr = br2nl($paragraph); // Remove any BR tags
-    $paragraphNcr = preg_replace('/([\x{3002}\x{FF01}\x{FF1F}])(?=\S)/u', '$1 ', $paragraphNcr);
 
     $sentences = split_at_end_of_sentence($paragraphNcr);
 
@@ -284,7 +233,6 @@ function split_sentences_stream($paragraph)
         return [$paragraph];
     }
 
-    $paragraph = preg_replace('/([\x{3002}\x{FF01}\x{FF1F}])(?=\S)/u', '$1 ', $paragraph);
     // Split at sentence boundaries
     $sentences = split_at_end_of_sentence($paragraph);
 
