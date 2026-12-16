@@ -194,8 +194,9 @@ SynthUi.page('settings', ctx => {
 
     const reveal = item => {
         activate(item.category, false, '#' + item.id);
-        item.node.scrollIntoView({block: 'center'});
-        item.node.querySelector('input:enabled, select:enabled, textarea:enabled').focus({preventScroll: true});
+        const control = item.node.querySelector('input:enabled, select:enabled, textarea:enabled');
+        control.focus({preventScroll: true});
+        control.scrollIntoView({block: 'center'});
     };
     const followBookmark = () => {
         const item = catalog.find(entry => '#' + entry.id === location.hash);
@@ -336,6 +337,7 @@ SynthUi.page('settings', ctx => {
                     if (!definition) continue;
                     const id = 'setting-global-' + key.replace(/[^A-Za-z0-9_-]/g, '-');
                     const made = key === CONTEXT ? contextControl(id) : controlFor(definition, extra, id, connectors);
+                    if (PICKERS.includes(key)) made.control = h('div', {class: 'st-pick-field'}, made.control, pickButton(key, made));
                     const scope = definition.global_only ? 'Global only' : 'Profiles can override';
                     const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : ''), 'data-key': key},
                         h('div', {class: 'st-row-head'},
@@ -346,7 +348,6 @@ SynthUi.page('settings', ctx => {
                         made.control,
                         definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
                         h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
-                    if (PICKERS.includes(key)) made.control = h('div', {class: 'st-pick-field'}, made.control, pickButton(key, made));
                     made.write(valueOf[key]?.value ?? definition.default);
                     const row = {key, category, node, read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
                     rows.push(row);
