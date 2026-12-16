@@ -13,6 +13,18 @@ final class NarratorLaneHead extends AbstractNarratorLaneHead
 {
     use CopiesMappedEntity;
 
+    /** Hold the lane through claim. Only a live lane with a stale checkpoint can be resynced. */
+    public static function lockForTurn(object $db, string $sessionId, int $generation, string $playthroughId, int $stateId): bool
+    {
+        $head = \Synth\Core\DbManager\Dao\NarratorLaneHeadDao::current($db)->lockHead($sessionId, $generation);
+        if ($head === null || $head['playthrough_id'] !== $playthroughId
+            || !in_array($head['active'], [true, 't', 1, '1'], true)) {
+            throw new \DomainException('superseded_turn');
+        }
+
+        return (int) ($head['state_id'] ?? 0) === $stateId;
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractNarratorLaneHead $mapped): self
     {

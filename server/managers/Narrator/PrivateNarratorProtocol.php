@@ -17,6 +17,7 @@ final class PrivateNarratorProtocol
     public const ROSTER_CAPABILITY = 'narrator.roster.v1';
     // Narration page updates the player accepts or declines in game (accept_offer / decline_offer).
     public const OFFERS_CAPABILITY = 'narrator.offers.v1';
+    public const CONVERSATION_CAPABILITY = 'narrator.conversation.v1';
     public const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'quest', 'readable'];
 
     public static function supported(array $event): bool
@@ -32,6 +33,7 @@ final class PrivateNarratorProtocol
         $type = $event['type'] ?? '';
         $payload = is_array($event['payload'] ?? null) ? $event['payload'] : [];
         $needed = match (true) {
+            $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'guest' => self::CONVERSATION_CAPABILITY,
             $type === 'narrator_turn' && ($payload['kind'] ?? null) === 'trigger' => self::TRIGGER_CAPABILITY,
             $type === 'narrator_command' && ($payload['action'] ?? null) === 'retire' => self::ROSTER_CAPABILITY,
             $type === 'narrator_command' && in_array($payload['action'] ?? null, ['accept_offer', 'decline_offer'], true) => self::OFFERS_CAPABILITY,
@@ -69,10 +71,11 @@ final class PrivateNarratorProtocol
                 $invalid('narrator_cursor_invalid');
         } elseif ($type === 'narrator_turn') {
             $kind = $payload['kind'] ?? null;
-            $extra = ['typed' => ['text'], 'voice' => ['media'], 'scene' => [], 'trigger' => ['trigger']][$kind] ?? null;
+            $extra = ['typed' => ['text'], 'voice' => ['media'], 'scene' => [], 'guest' => [], 'trigger' => ['trigger']][$kind] ?? null;
             if ($extra === null) $invalid('narrator_turn_invalid');
             synth_protocol_expect_exact_keys($payload, ['kind', 'definition_id', 'state_id', ...$extra],
-                $kind === 'trigger' ? [] : ['object', 'object_name'], 'payload');
+                in_array($kind, ['trigger', 'guest'], true) ? [] : ['object', 'object_name'], 'payload');
+            if ($kind === 'guest' && !self::validRecordId($payload['state_id'])) $invalid('narrator_turn_invalid');
             if ($kind === 'trigger') $payload['trigger'] = self::validateTrigger($payload['trigger']);
             if (array_key_exists('object', $payload)) {
                 // Object turns are typed or push-to-talk only; scene commentary belongs to the selected narrator.

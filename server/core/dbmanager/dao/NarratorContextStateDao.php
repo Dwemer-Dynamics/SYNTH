@@ -29,7 +29,8 @@ final class NarratorContextStateDao
     public function storageReady(): bool
     {
         $ready = $this->connection()->fetchOne(
-            "SELECT to_regclass('public.core_narrator_context_state') IS NOT NULL AND to_regclass('public.core_narrator_pending_output') IS NOT NULL"
+            "SELECT to_regclass('public.core_narrator_context_state') IS NOT NULL AND to_regclass('public.core_narrator_pending_output') IS NOT NULL
+             AND to_regclass('public.core_narrator_conversation') IS NOT NULL"
         );
 
         return in_array($ready, [true, 't', 1, '1'], true);

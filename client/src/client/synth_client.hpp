@@ -1972,6 +1972,13 @@ private:
                     if ((std::holds_alternative<protocol_native::NarratorReply>(line.payload) ||
                          std::holds_alternative<protocol_native::NarratorState>(line.payload)) && !private_narrator_ready())
                         throw std::invalid_argument{"unnegotiated private narrator line"};
+                    if (const auto* state = std::get_if<protocol_native::NarratorState>(&line.payload)) {
+                        if (state->offer && std::ranges::find(options_.capabilities, "narrator.offers.v1") == options_.capabilities.end())
+                            throw std::invalid_argument{"unnegotiated narrator offer"};
+                        if ((!state->guest_id.empty() || (state->offer && state->offer->switch_selection)) &&
+                            std::ranges::find(options_.capabilities, "narrator.conversation.v1") == options_.capabilities.end())
+                            throw std::invalid_argument{"unnegotiated narrator conversation"};
+                    }
                     if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload);
                         dialogue && dialogue->listener &&
                         (std::ranges::find(options_.capabilities, "dialogue.listener_identity") == options_.capabilities.end()

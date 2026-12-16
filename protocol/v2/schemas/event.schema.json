@@ -2423,6 +2423,11 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "dialogue.conversation"}}}}
     },
     {
+      "$comment": "narrator-guest-capability",
+      "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"properties": {"kind": {"const": "guest"}}, "required": ["kind"]}}, "required": ["type", "payload"]},
+      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.conversation.v1"}}}}
+    },
+    {
       "$comment": "narrator-trigger-capability",
       "if": {"properties": {"type": {"const": "narrator_turn"}, "payload": {"properties": {"kind": {"const": "trigger"}}, "required": ["kind"]}}, "required": ["type", "payload"]},
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.triggers.v1"}}}}

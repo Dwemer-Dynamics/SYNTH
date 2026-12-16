@@ -338,14 +338,15 @@ class RequestExecutionDao
         return $changed === 1;
     }
 
-    /** Cancels the claimed or streaming narrator turns whose reply is still pending for a definition. Runs inside the caller's transaction. */
+    /** Revoke only this definition's unheard turns before the same transaction cancels their output. */
     public function cancelNarratorTurnsAwaitingDefinition(string $definitionId): void
     {
         $this->connection()->executeStatement(
             "UPDATE public.core_request_execution e SET state='cancelled',response_body=NULL,
-            error_code='request_cancelled',completed_at=NOW() WHERE e.event_type='narrator_turn' AND e.state IN ('claimed','streaming')
-            AND EXISTS(SELECT 1 FROM public.core_narrator_pending_output p WHERE p.session_id=e.session_id AND p.request_id=e.request_id
-                AND p.definition_id=? AND p.state IN ('pending','generated'))",
+            error_code='request_cancelled',completed_at=NOW() FROM public.core_narrator_pending_output p
+            WHERE e.event_type='narrator_turn' AND e.state IN ('claimed','streaming','complete','failed')
+                AND p.session_id=e.session_id AND p.request_id=e.request_id AND p.generation=e.generation AND p.turn_id=e.turn_id
+                AND p.definition_id=? AND p.state IN ('pending','generated','cancelled')",
             [$definitionId]
         );
     }

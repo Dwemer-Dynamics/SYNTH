@@ -16,6 +16,14 @@ Private narrator domain (`Synth\Managers\Narrator\*`).
 The contract (`NarratorOutput`, `NarratorRejected`) stays in `core/contracts/narrator.php`; contracts do not move into a
 manager.
 
+## Private conversation
+
+Revision offers and selection switches are separate operations on the displayed immutable state. Only a player
+answer changes that state. Guest preferences use a separate revision per playthrough and start empty. Each
+invitation belongs to the live session and turn, becomes usable after completed audio, and is consumed under
+the lane lock. A guest reply links to the previous speaker in the transcript and its own previous entry in its
+persona history. See [Private narrator](../../docs/PRIVATE-NARRATOR.md) for the controls.
+
 ## TurnNarratorInit
 
 `TurnNarratorInit::init()` readies the Narrator for a legacy turn, formerly `processor/narrator_init.php`. A Narrator

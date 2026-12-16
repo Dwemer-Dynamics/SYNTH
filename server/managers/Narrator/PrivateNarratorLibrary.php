@@ -67,7 +67,7 @@ final class PrivateNarratorLibrary
 
         return ['ready' => true, 'narrators' => $narrators, 'profiles' => $profiles,
             'rosters' => NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS),
-            'offers' => NarratorOfferDao::current($db)->pendingByPlaythrough(), 'max' => self::MAX_ACTIVE];
+            'offers' => NarratorOfferDao::current($db)->pendingByState(), 'max' => self::MAX_ACTIVE];
     }
 
     /**
@@ -162,44 +162,63 @@ final class PrivateNarratorLibrary
         NarratorPendingOutputDao::current($db)->cancelForDefinition($definitionId);
     }
 
-    /**
-     * Sends the library's newest revision of a narrator to a playthrough whose latest game session applied an older one
-     * (light web pairing). The game shows it on its next narrator state, woken by the narrator.offer hint, and only the
-     * player's answer there changes the save. Returns the offer id.
-     * @throws \InvalidArgumentException when an id is malformed; \DomainException when the playthrough has no older revision
-     */
-    public static function offer(string $definitionId, string $playthroughId): int
+    /** The browser must name the exact roster it displayed. The write checks it again under lock. */
+    private static function target(array $input): array
     {
-        if (!PrivateNarratorProtocol::validDefinitionId($definitionId)) {
-            throw new \InvalidArgumentException('Unknown narrator.');
+        if (!is_string($input['playthrough_id'] ?? null)
+            || preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $input['playthrough_id']) !== 1
+            || !PrivateNarratorProtocol::validRecordId($input['state_id'] ?? null)) {
+            throw new \InvalidArgumentException('Choose a playthrough and save.');
         }
-        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $playthroughId) !== 1) {
-            throw new \InvalidArgumentException('Unknown playthrough.');
-        }
-        $db = \Synth\Bootstrap::db();
-        $latest = null;
-        foreach (NarratorDefinitionDao::current($db)->currentWithRevisionCounts() as $row) {
-            if ((string) $row['definition_id'] === $definitionId) $latest = (int) $row['revision_id'];
-        }
-        if ($latest === null) {
-            throw new \DomainException('That narrator is retired or does not exist.');
-        }
-        $applied = null;
-        foreach (NarratorLaneHeadDao::current($db)->rosters(self::MAX_ROSTERS) as $roster) {
-            if ($roster['playthrough_id'] !== $playthroughId) continue;
-            foreach ($roster['applied'] as $item) {
-                if ($item['definition_id'] === $definitionId) $applied = $item['revision_id'];
+        foreach (NarratorLaneHeadDao::current()->rosters(self::MAX_ROSTERS) as $roster) {
+            if ($roster['playthrough_id'] === $input['playthrough_id'] && $roster['state_id'] === $input['state_id']) {
+                return $roster;
             }
         }
-        if ($applied === null) {
-            throw new \DomainException('That playthrough has not applied this narrator.');
+        throw new \DomainException('The loaded save changed. Reload the roster.');
+    }
+
+    /** Switching keeps the applied revision. Updating keeps the selection. Both require the player's answer. */
+    public static function offer(string $definitionId, array $input): int
+    {
+        if (!PrivateNarratorProtocol::validDefinitionId($definitionId) || (array_key_exists('switch', $input) && !is_bool($input['switch']))
+            || !PrivateNarratorProtocol::validRecordId($input['revision_id'] ?? null)) {
+            throw new \InvalidArgumentException('Choose a narrator and revision.');
         }
-        if ($applied >= $latest) {
-            throw new \DomainException('That playthrough already uses the newest revision.');
+        $roster = self::target($input);
+        $applied = array_column($roster['applied'], 'revision_id', 'definition_id')[$definitionId] ?? null;
+        $live = array_column(NarratorDefinitionDao::current()->currentWithRevisionCounts(), 'revision_id', 'definition_id');
+        $switch = $input['switch'] ?? false;
+        if ($applied === null || !isset($live[$definitionId])
+            || ($switch ? ($roster['selected'] === $definitionId || $input['revision_id'] !== $applied)
+                : ($input['revision_id'] !== (int) $live[$definitionId] || $applied >= $input['revision_id']))) {
+            throw new \DomainException('That selection or revision is unavailable. Reload the roster.');
         }
-        $offerId = NarratorOfferDao::current($db)->create($playthroughId, $definitionId, $latest);
-        // Without the wake-up channel the game still finds the update on its next narrator request.
+        $id = NarratorOfferDao::current()->create($roster['playthrough_id'], $definitionId, $input['revision_id'], $roster['state_id'], $switch);
         NotifyPublisher::publish('narrator.offer');
-        return $offerId;
+        return $id;
+    }
+
+    /** Only non-selected, applied library narrators can be invited. No guests are enabled by default. */
+    public static function conversation(array $input): int
+    {
+        $included = $input['included'] ?? null;
+        if (!is_array($included) || !array_is_list($included) || count($included) > self::MAX_ACTIVE
+            || !PrivateNarratorProtocol::validRecordId($input['revision'] ?? null, 0)
+            || !is_int($input['chance'] ?? null) || $input['chance'] < 0 || $input['chance'] > 100
+            || !in_array($input['limit'] ?? null, [1, 2], true)) {
+            throw new \InvalidArgumentException('Check the guests, chance and reply limit.');
+        }
+        $roster = self::target($input);
+        $allowed = array_intersect(array_column($roster['applied'], 'definition_id'),
+            array_column(NarratorDefinitionDao::current()->currentWithRevisionCounts(), 'definition_id'));
+        $prior = $roster['conversation']['included'] ?? [];
+        foreach ($included as $id) {
+            if (!in_array($id, $prior, true) && (!in_array($id, $allowed, true) || $id === $roster['selected'])) {
+                throw new \InvalidArgumentException('Choose another available narrator from this save.');
+            }
+        }
+        return NarratorOfferDao::current()->saveConversation($roster['playthrough_id'], $roster['state_id'], $input['revision'],
+            ['included' => array_values(array_unique($included)), 'chance' => $input['chance'], 'limit' => $input['limit']]);
     }
 }

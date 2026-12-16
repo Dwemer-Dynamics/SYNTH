@@ -65,11 +65,16 @@ The narrators a save applied are its roster. `/narrator retire <number or name>`
 selection clears when it was the selected one, its transcript stays, and the library and older saves keep it. The
 next save stores the smaller roster.
 
-The Narration page's **Playthrough rosters** list shows what each playthrough's latest game session applied. When the
-library holds a newer revision of one of those narrators, **Send to game** offers it to that playthrough. The game wakes
-(or finds it on its next narrator request), shows "the Narration page sent <name> revision N for this save", and the
-player types `/narrator accept` or `/narrator decline` within ten minutes. Accepting applies that revision to the save's
-narrator and keeps the selection; nothing changes a save without that answer. A newer offer replaces an older one.
+Under **Playthrough rosters**, **Request switch** offers to select a narrator at the revision already in the save.
+**Send rev … to game** updates a revision while keeping the selection. Answer either offer in game with
+`/narrator accept` or `/narrator decline` within ten minutes. An offer follows its exact narrator checkpoint.
+If the conversation moved on, refresh the roster and send a new offer.
+
+**Conversation guests** starts empty. Choose guests from the roster, set the chance and a limit of one or two
+extra replies, then **Save guests**. These preferences apply across the playthrough. Only invited narrators
+present in the loaded roster can join. The selected narrator and guests share recent private conversation on
+this save branch. Each guest uses its own model and voice after the previous line finishes playing. Guests
+cannot offer game actions. Use **Clear all** and **Save guests** to stop sharing.
 
 This capability is separate from the legacy **Narrator** chat mode. Older servers keep that mode and refuse the
 private controls. Flat gameplay, VR headset presentation and actual microphone/provider quality require separate

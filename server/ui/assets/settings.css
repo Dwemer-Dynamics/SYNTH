@@ -106,5 +106,11 @@
 .nr-private-form textarea { width: 100%; box-sizing: border-box; }
 .nr-private-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--synth-space-4); }
 .nr-private-buttons, .nr-private-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.narrator-page [data-private] [hidden], .nr-checkpoint .synth-status:empty, .narrator-page [data-roster-status]:empty { display: none !important; }
+.nr-checkpoint { border-top: 1px solid var(--synth-border); padding: var(--synth-space-3) 0; overflow-wrap: anywhere; }
+.nr-checkpoint > .nr-private-actions { margin-bottom: var(--synth-space-2); }
+.nr-checkpoint .nr-private-actions > select { width: min(100%, 22rem); }
+.nr-checkpoint fieldset, .nr-checkpoint select, .nr-checkpoint input { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.nr-checkpoint .nr-private-grid { margin: var(--synth-space-3) 0; grid-template-columns: repeat(2, minmax(0, 10rem)); }
 .nr-private-history { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 @media (max-width: 760px) { .nr-private-grid { grid-template-columns: minmax(0, 1fr); } }
