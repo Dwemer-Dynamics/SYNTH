@@ -189,7 +189,14 @@ class LLMConnector
             return;
         }
 
-        // A prior projection can leave extra request fields behind even when this row has none.
+        // Two rows can share the same endpoint, model and account but route requests differently.
+        $expected = self::tuning($row);
+        foreach (self::ROUTING_AND_EXTRAS as $field) {
+            if (array_key_exists($field, $settings) !== array_key_exists($field, $expected)
+                || ($settings[$field] ?? null) !== ($expected[$field] ?? null)) {
+                throw new \DomainException('provider_unsupported');
+            }
+        }
         $extras = \synthGetEnabledConnectorExtraParameters($settings);
         if (array_intersect_key($extras, array_flip(['model', 'models', 'fallback_models', 'route', 'provider']))
             || ($row['driver'] ?? null) !== $driver || $url !== self::endpoint($row)
