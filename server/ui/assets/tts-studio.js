@@ -332,6 +332,7 @@ SynthUi.page('tts-studio', ctx => {
                 const clone = cloneOf(voice);
                 const where = cloud
                     ? (clone ? 'Cloned · ' + clone.voice_id + (clone.managed ? ' · made by SYNTH' : '') : (has ? 'In the workspace, not cached' : 'Not cloned'))
+                        + (clone?.managed && !view.state?.delete_available ? ' · Update the speech queue before deleting. Forget only unlinks locally.' : '')
                         + (view.remote && clone ? (view.remote.has(voice) ? ' · in the workspace' : ' · not in the workspace') : '')
                     : (has === null ? 'Not checked' : speaker ? (speaker.ready ? 'On the server' : speaker.status) : 'Missing');
                 const action = (text, act, title, kind) => {
@@ -349,9 +350,11 @@ SynthUi.page('tts-studio', ctx => {
                         ? action('Send again', () => run('resync', voice), cloud ? 'Clone again from the local sample and switch to the new ID' : 'Upload the local sample again')
                         : action(cloud ? 'Clone' : 'Send', () => run('sync', voice), cloud ? 'Clone this voice from the local sample' : 'Upload the local sample'));
                 }
-                if (cloud ? clone?.managed : speaker?.can_delete) {
+                if (cloud ? clone?.managed && view.state?.delete_available : speaker?.can_delete) {
                     actions.push(action('Delete', () => {
-                        if (confirm('Delete ' + voice + ' from ' + label + '? The local sample is kept.')) run('delete', voice);
+                        const id = cloud ? clone.voice_id : undefined;
+                        const target = id ? voice + ' (' + id + ')' : voice;
+                        if (confirm('Delete ' + target + ' from ' + label + '? The local sample is kept.')) run('delete', voice, id);
                     }, 'Remove the provider\'s copy; the local sample stays', 'btn-danger'));
                 }
                 if (clone) actions.push(action('Forget', () => run('forget', voice), 'Drop the saved clone ID; nothing is deleted at ' + label));
@@ -389,12 +392,12 @@ SynthUi.page('tts-studio', ctx => {
         };
 
         // One action on one voice (forget without a voice: the whole cache), then the table again.
-        const run = async (action, voice) => {
+        const run = async (action, voice, expected_id) => {
             if (busy) return;
             setBusy(true);
             say(({delete: 'Deleting ', forget: 'Forgetting '}[action] ?? 'Sending ') + (voice || 'the voice cache') + '…');
             try {
-                const answer = await post(action, voice ? {voice} : {});
+                const answer = await post(action, voice ? {voice, expected_id} : {});
                 if (answer.speakers) view.speakers = answer.speakers;
                 say(answer.message || 'Done.');
                 if (cloud) await load();

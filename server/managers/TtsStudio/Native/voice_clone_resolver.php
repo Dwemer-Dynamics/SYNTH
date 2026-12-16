@@ -59,13 +59,11 @@ function synth_planned_cloud_voice_cache_name(string $driver, string $voice): st
         || !array_key_exists($voice, $plan['samples'] ?? [])) throw new RuntimeException('Uncaptured cloud speech voice');
     $snapshot = $plan['samples'][$voice];
     if ($snapshot === null) return $voice;
-    $language = $plan['inputs']['PATCH_OVERRIDE_TTS_LANGUAGE']
-        ?? $plan['inputs']['TTS'][strtoupper($driver)]['language'] ?? ($driver === 'inworld' ? 'en-US' : 'en');
-    return 'synth_' . hash('sha256', json_encode([$snapshot['sha256'], $language], JSON_THROW_ON_ERROR));
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::sampleName($driver, $snapshot['sha256'], $plan['inputs']);
 }
 
 // Never fall back to mutable disk data when a queued cloud reply had no local sample at capture.
-function synth_get_planned_cloud_voice(string $driver, string $voice, array $config): string|false
+function synth_get_planned_cloud_voice(string $driver, string $voice, array $config, string $retryId = ''): string|false
 {
     require_once __DIR__ . '/voice_catalog.php';
     synth_assert_curated_voice_snapshot(dirname(__DIR__, 3), $voice, \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'][$voice] ?? null);
@@ -75,63 +73,7 @@ function synth_get_planned_cloud_voice(string $driver, string $voice, array $con
         $id = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['remote_voices'][$voice] ?? '';
         return is_string($id) && $id !== '' ? $id : false;
     }
-    $suffix = $driver === 'cartesia' ? 'Cartesia' : 'Inworld';
-    $getCached = 'getCached' . $suffix . 'VoiceId';
-    $findRemote = 'getExisting' . $suffix . 'VoiceIdByName';
-    $store = 'storeCached' . $suffix . 'VoiceId';
-    $metadata = 'store' . $suffix . 'VoiceMetadata';
-    $clone = 'cloneVoiceTo' . $suffix;
-    $path = strval($snapshot['path'] ?? '');
-    if (is_link($path) || !is_file($path)
-        || !hash_equals(strval($snapshot['sha256'] ?? ''), strval(@hash_file('sha256', $path)))) return false;
-    $cached = $getCached($voice, $config);
-    if ($cached !== '') return $cached;
-    // Inworld permits 60 display-name characters. Keep the full identity in our
-    // cache key; shorten only its ASCII provider label (216 bits remain).
-    $remoteName = $driver === 'inworld' ? substr($cacheName, 0, 60) : $cacheName;
-    $lock = null;
-    if ($driver === 'inworld') {
-        $lockPath = dirname($path) . '/inworld-clone-' . hash('sha256', getInworldVoiceCachePrefix($config) . $cacheName) . '.lock';
-        if (is_link($lockPath)) return false;
-        $lock = @fopen($lockPath, 'c+');
-        if ($lock === false) return false;
-    }
-    try {
-        if (is_resource($lock)) {
-            $deadline = microtime(true) + 45;
-            while (!flock($lock, LOCK_EX | LOCK_NB)) {
-                if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
-                if (microtime(true) >= $deadline) return false;
-                usleep(100000);
-            }
-            if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
-            // Sentence workers must reuse the first worker's clone, including aliases
-            // with the same captured sample, workspace, language and credentials.
-            $cached = $getCached($voice, $config);
-            if ($cached !== '') return $cached;
-            rewind($lock);
-            $failedAt = floatval(stream_get_contents($lock, 32));
-            if ($failedAt > microtime(true) - 60) return false;
-        }
-        $remote = $findRemote($remoteName, $config);
-        if ($remote !== '') {
-            $store($voice, $remote, $config);
-            $metadata($voice, $remote, '', false, $config);
-            return $remote;
-        }
-        $remote = $clone($remoteName, $snapshot['path'], $config);
-        if ($remote === false || $remote === '') {
-            if (is_resource($lock)) {
-                rewind($lock); ftruncate($lock, 0); fwrite($lock, strval(microtime(true))); fflush($lock);
-            }
-            return false;
-        }
-        $store($voice, $remote, $config);
-        $metadata($voice, $remote, $snapshot['path'], true, $config);
-        return $remote;
-    } finally {
-        if (is_resource($lock)) { flock($lock, LOCK_UN); fclose($lock); }
-    }
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::resolve($driver, $voice, $config, $snapshot, $cacheName, $retryId);
 }
 
 if (!function_exists('synth_voice_clone_root')) {

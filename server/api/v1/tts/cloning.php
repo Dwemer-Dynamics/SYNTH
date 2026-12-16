@@ -12,7 +12,7 @@
  *        speakers  read the voice server's speaker list (kept in the session for the GET);
  *        sync      send one local sample (voice server upload, or a cloud clone found or created);
  *        resync    clone a cloud voice again from its sample, or upload a voice server's sample again;
- *        delete    remove the provider's copy (voice server) or the clone SYNTH made (cloud); the sample stays;
+ *        delete    remove the provider's copy (voice server) or the clone SYNTH made (cloud, requires expected_id); the sample stays;
  *        forget    forget one cloud voice's cached clone ID (voice) or all of them (no voice); no provider call.
  *        After sync, resync and delete a voice server's speaker list is read again unless refresh is false (batches).
  *        Answers {"ok", "message", ...}; a provider refusal is 502 with its message, a rate limit 429.
@@ -76,7 +76,7 @@ if (!isset($route, $method)) {
         \Synth\Lib\RequestBody::limit(4096);
         $raw = \Synth\Lib\RequestBody::read();
         $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 4) : null;
-        if (!is_array($body) || array_diff(array_keys($body), ['csrf_token', 'connector_id', 'voice', 'language', 'refresh'])) {
+        if (!is_array($body) || array_diff(array_keys($body), ['csrf_token', 'connector_id', 'voice', 'language', 'refresh', 'expected_id'])) {
             synthApiRefuse(400, 'Send a JSON object with csrf_token and optional connector_id, voice, language and refresh.', 'bad_body');
             return;
         }
@@ -121,6 +121,7 @@ if (!isset($route, $method)) {
     $language = VoiceCloning::cleanLanguage($write ? ($body['language'] ?? '') : ($_GET['language'] ?? ''));
     $cloud = VoiceCloning::PROVIDERS[$provider]['cloud'];
     if (($connectorId !== null && (!is_int($connectorId) || $connectorId < 1))
+        || (isset($body['expected_id']) && (!is_string($body['expected_id']) || $action !== 'delete' || !$cloud))
         || ($voice !== null && !VoiceSampleStore::isValidId($voice))
         || (array_key_exists('refresh', $body) && !is_bool($body['refresh']))
         || (in_array($action, ['sync', 'resync', 'delete'], true) && $voice === null)
@@ -164,7 +165,7 @@ if (!isset($route, $method)) {
             'check' => ['ok' => true] + $cloning->check($provider, $connector),
             'speakers' => ['ok' => true, 'speakers' => $cloning->speakers($provider, $connector, $language)],
             'sync', 'resync' => $cloning->sync($provider, $connector, $voice, $language, $action === 'resync'),
-            'delete' => $cloning->delete($provider, $connector, $voice, $language),
+            'delete' => $cloning->delete($provider, $connector, $voice, $language, $body['expected_id'] ?? ''),
             'forget' => ['ok' => true, 'message' => $cloning->forget($provider, $connector, $voice)],
         };
         if (!$cloud && $answer['ok'] && in_array($action, ['sync', 'resync', 'delete'], true) && ($body['refresh'] ?? true)) {
@@ -179,6 +180,10 @@ if (!isset($route, $method)) {
             return;
         }
     } catch (\Throwable $error) {
+        if ($action === 'forget' && $error instanceof \RuntimeException && $error->getCode() === 409) {
+            synthApiRefuse(409, 'Voice bindings are busy. Wait for speech and syncing to finish, then retry.', 'voice_busy');
+            return;
+        }
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'tts cloning', $provider . ' ' . $action . ' failed: ' . get_class($error));
         synthApiRefuse(503, 'The ' . ($write ? 'voice action' : 'voice list') . ' failed on the server. See the server log.', 'unavailable');
         return;

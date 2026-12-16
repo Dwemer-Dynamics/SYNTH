@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\WorkerJobDao;
+use Synth\Core\DbManager\Dao\TtsStudioDao;
 use Synth\Core\Entities\Base\AbstractWorkerJob;
 
 /** One row of core_worker_job. */
@@ -35,5 +36,11 @@ final class WorkerJob extends AbstractWorkerJob
         if ($row && in_array($row['state'], ['pending', 'running'], true)
             && in_array($row['within_deadline'], [true, 't', 1, '1'], true)) return true;
         return $jobs->ttsActiveByCacheKey($cacheKey) !== null;
+    }
+
+    /** Return the reason an explicit removal must wait, or an empty string when idle. */
+    public static function voiceDeletionBlocker(object $db, string $driver, string $key, string $metaKey, string $id, string $metadata): string
+    {
+        return TtsStudioDao::deletionBlocker($db, $driver, $key, $metaKey, $id, $metadata);
     }
 }

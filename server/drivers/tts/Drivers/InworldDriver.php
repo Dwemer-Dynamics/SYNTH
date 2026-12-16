@@ -393,10 +393,11 @@ function getInworldVoiceMetadata($voiceName, ?array $config = null): array {
     return is_array($decoded) ? $decoded : [];
 }
 
-function storeInworldVoiceMetadata($voiceName, $voiceId, $samplePath, bool $managed, ?array $config = null): void {
+function storeInworldVoiceMetadata($voiceName, $voiceId, $samplePath, bool $managed, ?array $config = null, string $sampleName = ''): void {
     $db = ensureInworldDb();
     if (!$db) return;
     $metadata = ['voice_id' => trim(strval($voiceId)), 'managed' => $managed, 'sample_sha256' => is_file($samplePath) ? hash_file('sha256', $samplePath) : '', 'created_at' => gmdate('c')];
+    if ($sampleName !== '') $metadata['sample_name'] = $sampleName;
     \Synth\Managers\ConfigManager\ConfigManager::shared()->set('conf', getInworldVoiceMetadataKey($voiceName, $config), json_encode($metadata, JSON_UNESCAPED_SLASHES));
 }
 
@@ -449,43 +450,41 @@ function getInworldRemoteVoicesCacheKey(?array $config = null): string {
     return getInworldVoiceCachePrefix($config);
 }
 
-function inworldVoiceRowMatchesWorkspace(array $voiceRow, string $workspace): bool {
-    $workspace = normalizeInworldWorkspaceName($workspace);
-    if ($workspace === '') {
-        return true;
+// An unscoped or contradictory clone row makes the whole lookup inconclusive.
+function inworldVoiceRowMatchesWorkspace(array $row, string $workspace): ?bool {
+    foreach (['voiceId', 'displayName', 'name', 'workspace', 'workspaceId', 'workspace_id', 'source'] as $field) {
+        if (array_key_exists($field, $row) && !is_string($row[$field])) return null;
     }
+    $id = $row['voiceId'] ?? '';
+    if ($id === '' || preg_match('/[\x00-\x20\/\x7f]/', $id)) return null;
 
-    $voiceId = trim(strval($voiceRow['voiceId'] ?? ''));
-    if ($voiceId !== '' && inworldVoiceIdMatchesWorkspace($voiceId, $workspace)) {
-        return true;
-    }
-
-    $name = trim(strval($voiceRow['name'] ?? ''));
-    if ($name !== '' && strpos($name, "workspaces/{$workspace}/") === 0) {
-        return true;
-    }
-
+    // Speech accepts workspace__voice IDs. System presets are outside the IVC listing.
+    if (!str_contains($id, '__')) return ($row['source'] ?? '') === 'SYSTEM' ? false : null;
+    [$owner, $suffix] = explode('__', $id, 2);
+    if ($owner === '' || $suffix === '') return null;
+    $name = trim($row['name'] ?? '');
+    if (str_starts_with($name, 'workspaces/') && !str_starts_with($name, "workspaces/{$owner}/")) return null;
     foreach (['workspace', 'workspaceId', 'workspace_id'] as $field) {
-        $workspaceValue = normalizeInworldWorkspaceName($voiceRow[$field] ?? '');
-        if ($workspaceValue !== '' && $workspaceValue === $workspace) {
-            return true;
-        }
+        $declared = normalizeInworldWorkspaceName($row[$field] ?? '');
+        if ($declared !== '' && $declared !== $owner) return null;
     }
-
-    return false;
+    return $owner === $workspace;
 }
 
-function listExistingInworldWorkspaceVoices(?array $config = null): array {
-    $config = is_array($config) ? $config : getInworldActiveConfig();
+function inworldHttpStatus(array $headers): int {
+    return preg_match('/^HTTP\/\d+(?:\.\d+)?\s+(\d{3})(?:\s|$)/', $headers[0] ?? '', $matches)
+        ? (int) $matches[1] : 0;
+}
+
+// Only a terminal page proves absence. Never publish a prefix of the workspace.
+function listExistingInworldWorkspaceVoices(?array $config = null): ?array {
+    clearInworldLastError();
+    $config ??= getInworldActiveConfig();
     $apiCredential = trim(strval($config['api_key'] ?? ''));
     $workspace = normalizeInworldWorkspaceName($config['workspace'] ?? '');
-    if ($apiCredential === '') {
-        return [];
-    }
-
-    $cacheKey = getInworldRemoteVoicesCacheKey($config);
-    if (isset(\Synth\Bootstrap::config('INWORLD_REMOTE_VOICES_CACHE')[$cacheKey]) && is_array(\Synth\Bootstrap::config('INWORLD_REMOTE_VOICES_CACHE')[$cacheKey])) {
-        return \Synth\Bootstrap::config('INWORLD_REMOTE_VOICES_CACHE')[$cacheKey];
+    if ($apiCredential === '' || $workspace === '') {
+        setInworldLastError('Set the Inworld API key and workspace before checking voices.');
+        return null;
     }
 
     $voices = [];
@@ -495,12 +494,15 @@ function listExistingInworldWorkspaceVoices(?array $config = null): array {
 
     do {
         $timeout = $deadline - microtime(true);
-        if ($timeout <= 0 || isset($seenPages[$pageToken])) return [];
+        if ($timeout <= 0 || isset($seenPages[$pageToken]) || count($seenPages) >= 20) {
+            setInworldLastError('The Inworld voice list could not be completed. Try again later.');
+            return null;
+        }
         $seenPages[$pageToken] = true;
         $query = [
             'filter' => 'source = "IVC"',
             'orderBy' => 'created_at desc',
-            'pageSize' => 2000,
+            'pageSize' => 500,
         ];
         if ($pageToken !== '') {
             $query['pageToken'] = $pageToken;
@@ -512,80 +514,120 @@ function listExistingInworldWorkspaceVoices(?array $config = null): array {
                 'method' => 'GET',
                 'header' => "Authorization: Basic {$apiCredential}\r\n",
                 'ignore_errors' => true,
+                'follow_location' => false,
                 'timeout' => $timeout,
             ],
         ]);
 
         $response = @synth_speech_fetch($url, $context, $http_response_header);
-        $httpStatusLine = $http_response_header[0] ?? '';
-        $httpCode = 0;
-        if (preg_match('/\s(\d{3})\s/', $httpStatusLine, $matches)) {
-            $httpCode = intval($matches[1]);
+        $code = inworldHttpStatus($http_response_header ?? []);
+        if ($response === false || $code !== 200 || microtime(true) >= $deadline) {
+            setInworldLastError($code && $code !== 200
+                ? "Inworld voice listing failed (HTTP {$code})."
+                : 'The Inworld voice list could not be read in time.');
+            return null;
         }
 
-        if ($response === false) {
-            $error = error_get_last();
-            Logger::warn("Failed to list Inworld voices: " . ($error['message'] ?? 'Unknown error'));
-            break;
+        // Decode objects separately so {} or a numeric-keyed object cannot pass as a list.
+        $page = strlen($response) <= 4 * 1024 * 1024 ? json_decode($response) : null;
+        if (!is_object($page) || !is_array($page->voices ?? null) || count($page->voices) > $query['pageSize']
+            || property_exists($page, 'error')
+            || (property_exists($page, 'nextPageToken') && !is_string($page->nextPageToken))) {
+            setInworldLastError('Inworld returned an unreadable voice list.');
+            return null;
         }
-
-        if ($httpCode >= 400) {
-            Logger::warn("Inworld list voices API returned HTTP {$httpCode}: " . substr($response, 0, 500));
-            break;
-        }
-
-        $result = json_decode($response, true);
-        if (!is_array($result)) {
-            Logger::warn("Invalid response from Inworld list voices API: " . substr($response, 0, 500));
-            break;
-        }
-
-        foreach (($result['voices'] ?? []) as $voiceRow) {
-            if (is_array($voiceRow) && inworldVoiceRowMatchesWorkspace($voiceRow, $workspace)) {
-                $voices[] = $voiceRow;
+        foreach ($page->voices as $row) {
+            $belongs = is_object($row) ? inworldVoiceRowMatchesWorkspace((array) $row, $workspace) : null;
+            if ($belongs === null) {
+                setInworldLastError('Inworld returned an invalid workspace voice.');
+                return null;
             }
+            if (!$belongs) continue;
+            if (isset($voices[$row->voiceId]) && $voices[$row->voiceId] != (array) $row) {
+                setInworldLastError('Inworld returned conflicting workspace voices.');
+                return null;
+            }
+            $voices[$row->voiceId] = (array) $row;
         }
 
-        $pageToken = trim(strval($result['nextPageToken'] ?? ''));
+        $pageToken = $page->nextPageToken ?? '';
+        if ($pageToken !== trim($pageToken) || preg_match('/[\x00-\x1f\x7f]/', $pageToken)
+            || microtime(true) >= $deadline) {
+            setInworldLastError('The Inworld voice list could not be completed. Try again later.');
+            return null;
+        }
     } while ($pageToken !== '');
 
-    \Synth\Bootstrap::setAt('INWORLD_REMOTE_VOICES_CACHE', $cacheKey, $voices);
-    return $voices;
+    return array_values($voices);
 }
 
-function getExistingInworldVoiceIdByName($voiceName, ?array $config = null): string {
-    $normalizedNeedle = normalizeInworldVoiceLookupToken($voiceName);
-    if ($normalizedNeedle === '') {
-        return '';
-    }
-
-    foreach (listExistingInworldWorkspaceVoices($config) as $voiceRow) {
-        $candidates = [
-            $voiceRow['displayName'] ?? '',
-            $voiceRow['voiceId'] ?? '',
-        ];
-
-        $fullName = trim(strval($voiceRow['name'] ?? ''));
-        if ($fullName !== '') {
-            $parts = explode('/', $fullName);
-            $candidates[] = end($parts);
-        }
-
-        foreach ($candidates as $candidate) {
-            if (normalizeInworldVoiceLookupToken($candidate) === $normalizedNeedle) {
-                return trim(strval($voiceRow['voiceId'] ?? ''));
-            }
+// Index once for Studio's entire sample library. Repeated rows for the same ID are one match.
+function indexInworldWorkspaceVoices(array $voices): array {
+    $index = [];
+    foreach ($voices as $row) {
+        $id = $row['voiceId'];
+        $index['id'][$id] = $id;
+        $suffix = explode('__', $id, 2)[1];
+        $index['suffix'][strtolower($suffix)][$id] = $id;
+        $display = trim($row['displayName'] ?? '');
+        if ($display === '' || $display === $id) $display = $suffix;
+        foreach ([$display, basename($row['name'] ?? '')] as $candidate) {
+            $token = normalizeInworldVoiceLookupToken($candidate);
+            if ($token !== '') $index['name'][$token][$id] = $id;
         }
     }
+    return $index;
+}
 
-    return '';
+// false means unsafe to proceed. Only an empty string permits an automatic clone.
+function matchInworldVoiceId(string $voiceName, array $index): string|false {
+    $voiceName = trim($voiceName);
+    if (isset($index['id'][$voiceName])) return $index['id'][$voiceName];
+    $token = normalizeInworldVoiceLookupToken($voiceName);
+    // Both buckets are keyed by full ID. A suffix must not hide another voice's name.
+    $matches = ($index['suffix'][strtolower($voiceName)] ?? []) + ($index['name'][$token] ?? []);
+    if (count($matches) > 1) {
+        setInworldLastError('Several Inworld voices match this name. Use a unique name or the exact voice ID.');
+        return false;
+    }
+    if (!$matches && $token === '') {
+        setInworldLastError('The Inworld voice name cannot be matched.');
+        return false;
+    }
+    return $matches ? reset($matches) : '';
+}
+
+function getExistingInworldVoiceIdByName($voiceName, ?array $config = null, bool $fresh = false, string $retryId = ''): string|false {
+    clearInworldLastError();
+    $config ??= getInworldActiveConfig();
+    $cacheKey = getInworldRemoteVoicesCacheKey($config);
+    // A remote-only plan can share one complete listing. Never pay based on an earlier cached miss.
+    $deadline = \Synth\Bootstrap::config('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE');
+    $cached = \Synth\Bootstrap::config('INWORLD_REMOTE_VOICES_CACHE')[$cacheKey] ?? null;
+    if (!$fresh && $deadline !== null && $deadline > microtime(true) && ($cached['deadline'] ?? null) === $deadline) {
+        return matchInworldVoiceId($voiceName, $cached['index']);
+    }
+    $voices = listExistingInworldWorkspaceVoices($config);
+    if ($voices === null) return false;
+    $index = indexInworldWorkspaceVoices($voices);
+    if ($deadline !== null && microtime(true) >= $deadline) {
+        setInworldLastError('The Inworld voice lookup timed out.');
+        return false;
+    }
+    // A rebuilt clone can have a different display name. Keep its exact binding on a speech retry.
+    if (isset($index['id'][$retryId])) return $retryId;
+    $id = matchInworldVoiceId($voiceName, $index);
+    if (!$fresh && $deadline !== null && $id !== false) {
+        \Synth\Bootstrap::setAt('INWORLD_REMOTE_VOICES_CACHE', $cacheKey, ['deadline' => $deadline, 'index' => $index]);
+    }
+    return $id;
 }
 
 function getInworldVoiceStatus(string $voiceName, ?array $config = null): array {
     $config = is_array($config) ? $config : getInworldActiveConfig();
     $samplePath = findInworldVoiceSamplePath($voiceName);
     $cachedVoiceId = getCachedInworldVoiceId($voiceName, $config);
-    $remoteVoiceId = getExistingInworldVoiceIdByName($voiceName, $config);
+    $remoteVoiceId = getExistingInworldVoiceIdByName($voiceName, $config, fresh: true, retryId: $cachedVoiceId);
 
     return [
         'voice' => $voiceName,
@@ -593,7 +635,7 @@ function getInworldVoiceStatus(string $voiceName, ?array $config = null): array 
         'sample_path' => $samplePath,
         'cached' => $cachedVoiceId !== '',
         'cached_voice_id' => $cachedVoiceId,
-        'remote' => $remoteVoiceId !== '',
+        'remote' => $remoteVoiceId === false ? null : $remoteVoiceId !== '',
         'remote_voice_id' => $remoteVoiceId,
     ];
 }
@@ -605,7 +647,7 @@ function getInworldVoiceStatus(string $voiceName, ?array $config = null): array 
  * @param string $voiceName The name of the voice (without extension)
  * @return string|false The Inworld voice ID or false on error
  */
-function getOrCreateInworldVoice($voiceName) {
+function getOrCreateInworldVoice($voiceName, string $retryId = '') {
     $db = ensureInworldDb();
     if (!$db) {
         return false;
@@ -614,53 +656,29 @@ function getOrCreateInworldVoice($voiceName) {
     clearInworldLastError();
     $config = getInworldActiveConfig();
 
-    if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')) return synth_get_planned_cloud_voice('inworld', strval($voiceName), $config);
+    if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')) return synth_get_planned_cloud_voice('inworld', strval($voiceName), $config, $retryId);
 
     $cachedVoiceId = getCachedInworldVoiceId($voiceName, $config);
-    if ($cachedVoiceId !== '') {
+    if ($cachedVoiceId !== '' && $cachedVoiceId !== $retryId) {
         Logger::info("Using cached Inworld voice ID for {$voiceName}: {$cachedVoiceId}");
         return $cachedVoiceId;
     }
 
     $voiceSamplePath = findInworldVoiceSamplePath($voiceName);
-    $existingVoiceId = getExistingInworldVoiceIdByName($voiceName, $config);
-    if ($existingVoiceId !== '') {
-        Logger::info("Found existing Inworld voice for {$voiceName}: {$existingVoiceId}");
-        storeCachedInworldVoiceId($voiceName, $existingVoiceId, $config);
-        storeInworldVoiceMetadata($voiceName, $existingVoiceId, $voiceSamplePath, false, $config);
-        return $existingVoiceId;
+    if ($voiceSamplePath !== '') {
+        return \Synth\Managers\TtsStudio\CloudVoiceClone::sync('inworld', $voiceName, $config, $voiceSamplePath, $retryId);
     }
-    
-    // No cached voice ID, need to clone the voice
-    Logger::info("No cached Inworld voice ID found for {$voiceName}, cloning voice...");
 
-    if ($voiceSamplePath === '') {
-        $message = "Voice sample not found for {$voiceName} in data/voices.";
-        setInworldLastError($message);
-        Logger::error($message);
-        return false;
-    }
-    
-    $fileSize = filesize($voiceSamplePath);
-    Logger::info("Found voice sample at {$voiceSamplePath} (size: " . number_format($fileSize) . " bytes)");
-    
-    $inworldVoiceId = cloneVoiceToInworld($voiceName, $voiceSamplePath, $config);
-    
-    if ($inworldVoiceId === false) {
-        if (getInworldLastError() === '') {
-            setInworldLastError("Failed to clone voice {$voiceName} to Inworld.");
-        }
-        Logger::error("Failed to clone voice {$voiceName} to Inworld");
-        return false;
-    }
-    
-    storeCachedInworldVoiceId($voiceName, $inworldVoiceId, $config);
-    storeInworldVoiceMetadata($voiceName, $inworldVoiceId, $voiceSamplePath, true, $config);
-    clearInworldLastError();
-    
-    Logger::info("Successfully cloned voice {$voiceName} to Inworld with ID: {$inworldVoiceId}");
-    
-    return $inworldVoiceId;
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::remoteOnly('inworld', $voiceName, $config, $retryId);
+}
+
+/** Keep the raw spelling available for clone records written before language normalization. */
+function inworldCloneLanguage(?array $inputs = null): mixed {
+    $inputs ??= \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['inputs'] ?? [
+        'PATCH_OVERRIDE_TTS_LANGUAGE' => \Synth\Bootstrap::config('PATCH_OVERRIDE_TTS_LANGUAGE'),
+        'TTS' => \Synth\Bootstrap::config('TTS'),
+    ];
+    return $inputs['PATCH_OVERRIDE_TTS_LANGUAGE'] ?? $inputs['TTS']['INWORLD']['language'] ?? 'en-US';
 }
 
 /**
@@ -688,24 +706,17 @@ function cloneVoiceToInworld($voiceName, $voiceSamplePath, ?array $config = null
         return false;
     }
 
-    $workspacePath = trim(strval($config['workspace_path'] ?? ''));
-    if ($workspacePath === '') {
-        $workspacePath = "workspaces/{$workspace}";
+    if (!preg_match('/^[a-zA-Z0-9_-]+$/D', $workspace)) {
+        setInworldLastError('Invalid Inworld workspace.');
+        return false;
     }
+    $workspacePath = 'workspaces/' . rawurlencode($workspace);
     
     Logger::info("Cloning voice {$voiceName} to Inworld...");
     
     $url = "https://api.inworld.ai/voices/v1/{$workspacePath}/voices:clone";
     
-    // Get language from config
-    $language = \Synth\Bootstrap::config("TTS")["INWORLD"]["language"] ?? 'en-US';
-    
-    // Override language if set globally
-    if (\Synth\Bootstrap::has('PATCH_OVERRIDE_TTS_LANGUAGE')) {
-        $language = mapLanguageToInworld(\Synth\Bootstrap::config("PATCH_OVERRIDE_TTS_LANGUAGE"));
-    } else {
-        $language = mapLanguageToInworld($language);
-    }
+    $language = mapLanguageToInworld(inworldCloneLanguage());
     
     // Read audio file and encode to base64
     $audioContent = file_get_contents($voiceSamplePath);
@@ -741,138 +752,81 @@ function cloneVoiceToInworld($voiceName, $voiceSamplePath, ?array $config = null
                        "Content-Type: application/json\r\n",
             'content' => json_encode($data),
             'ignore_errors' => true,
+            'follow_location' => false,
             'timeout' => 60
         )
     );
     
     $context = stream_context_create($options);
+    // A cancelled upload can change the provider's list too.
+    \Synth\Bootstrap::unsetPath('INWORLD_REMOTE_VOICES_CACHE', [getInworldRemoteVoicesCacheKey($config)]);
     $response = @synth_speech_fetch($url, $context, $http_response_header);
-    $httpStatusLine = $http_response_header[0] ?? '';
-    $httpCode = 0;
-    if (preg_match('/\s(\d{3})\s/', $httpStatusLine, $matches)) {
-        $httpCode = intval($matches[1]);
-    }
+    $httpCode = inworldHttpStatus($http_response_header ?? []);
     
-    if ($response === false) {
-        $error = error_get_last();
-        $errorMsg = $error['message'] ?? 'Unknown error';
-        setInworldLastError($errorMsg);
-        Logger::error("Failed to clone voice to Inworld: " . $errorMsg);
-        
-        // Log HTTP response headers for debugging
-        if (isset($http_response_header)) {
-            Logger::error("HTTP Response Headers: " . json_encode($http_response_header));
-        }
-        
-        // Provide helpful message for common errors
-        if (strpos($errorMsg, '401') !== false) {
-            Logger::error("Inworld returned 401 Unauthorized. Your API credential may be invalid.");
-        } else if (strpos($errorMsg, '403') !== false) {
-            Logger::error("Inworld returned 403 Forbidden. Please check your workspace ID and API permissions.");
-        } else if (strpos($errorMsg, '404') !== false) {
-            Logger::error("Inworld returned 404 Not Found. Please verify your workspace ID is correct.");
-        }
-        
+    if ($response === false || $httpCode < 200 || $httpCode >= 300) {
+        setInworldLastError("Inworld clone could not be confirmed (HTTP {$httpCode}). Check the account before rebuilding.");
         return false;
     }
 
-    if ($httpCode >= 400) {
-        Logger::error("Inworld clone API returned HTTP {$httpCode}");
-        $errorBody = json_decode($response, true);
-        if (is_array($errorBody) && !empty($errorBody['message'])) {
-            setInworldLastError(strval($errorBody['message']));
-            Logger::error("Inworld clone API message: " . $errorBody['message']);
-        } else {
-            setInworldLastError("Inworld clone API returned HTTP {$httpCode}.");
-            Logger::error("Inworld clone API response: " . substr($response, 0, 500));
-        }
-        return false;
-    }
-    
     $result = json_decode($response, true);
     
-    if (!isset($result['voice']['voiceId'])) {
-        $validationErrors = [];
-        foreach (($result['audioSamplesValidated'] ?? []) as $validatedSample) {
-            foreach (($validatedSample['errors'] ?? []) as $validationError) {
-                $text = trim(strval(is_array($validationError) ? ($validationError['text'] ?? '') : $validationError));
-                if ($text !== '') {
-                    $validationErrors[] = $text;
-                }
-            }
-        }
-        $message = !empty($validationErrors)
-            ? 'Inworld rejected the voice sample: ' . implode('; ', array_unique($validationErrors))
-            : 'Invalid response from Inworld clone API.';
-        setInworldLastError($message);
-        Logger::error("Invalid response from Inworld clone API: " . $response);
+    $newId = $result['voice']['voiceId'] ?? null;
+    if (array_key_exists('error', (array) $result) || !is_string($newId)
+        || inworldVoiceRowMatchesWorkspace($result['voice'], $workspace) !== true) {
+        setInworldLastError('The Inworld clone response could not be verified. Check the account before rebuilding.');
+        Logger::error("Invalid response from Inworld clone API.");
         return false;
     }
 
     clearInworldLastError();
-    
-    return $result['voice']['voiceId'];
-}
-
-function deleteInworldRemoteVoice($voiceId, ?array $config = null): bool {
-    $config = is_array($config) ? $config : getInworldActiveConfig();
-    $apiCredential = trim(strval($config['api_key'] ?? ''));
-    $voiceId = trim(strval($voiceId));
-    if ($apiCredential === '' || $voiceId === '') return false;
-    $context = stream_context_create(['http' => ['method' => 'DELETE', 'header' => "Authorization: Basic {$apiCredential}\r\nAccept: application/json\r\n", 'ignore_errors' => true, 'timeout' => 30]]);
-    $response = @synth_speech_fetch('https://api.inworld.ai/voices/v1/voices/' . rawurlencode($voiceId), $context, $http_response_header);
-    $statusLine = $http_response_header[0] ?? '';
-    $httpCode = preg_match('/\s(\d{3})\s/', $statusLine, $matches) ? intval($matches[1]) : 0;
-    if ($httpCode >= 200 && $httpCode < 300) {
-        \Synth\Bootstrap::forget('INWORLD_REMOTE_VOICES_CACHE');
-        return true;
-    }
-    setInworldLastError("Inworld delete API returned HTTP {$httpCode}.");
-    Logger::warn("Failed to delete Inworld voice {$voiceId}: HTTP {$httpCode}; " . substr(strval($response), 0, 500));
-    return false;
+    return $newId;
 }
 
 function rebuildInworldVoice($voiceName) {
     clearInworldLastError();
     $config = getInworldActiveConfig();
-    $samplePath = findInworldVoiceSamplePath($voiceName);
-    if ($samplePath === '') {
-        setInworldLastError("Voice sample not found for {$voiceName}.");
-        return false;
-    }
-    $oldVoiceId = getCachedInworldVoiceId($voiceName, $config);
-    $oldMetadata = getInworldVoiceMetadata($voiceName, $config);
-    $displayName = $voiceName . '_r' . gmdate('YmdHis');
-    $newVoiceId = cloneVoiceToInworld($voiceName, $samplePath, $config, $displayName);
-    if ($newVoiceId === false || $newVoiceId === '') return false;
-    $audio = generateInworldTTS('Voice synchronization test.', $newVoiceId);
-    if (!is_string($audio) || $audio === '') {
-        $error = getInworldLastError();
-        deleteInworldRemoteVoice($newVoiceId, $config);
-        setInworldLastError($error !== '' ? $error : 'The new Inworld clone failed validation.');
-        return false;
-    }
-    storeCachedInworldVoiceId($voiceName, $newVoiceId, $config);
-    storeInworldVoiceMetadata($voiceName, $newVoiceId, $samplePath, true, $config);
-    if ($oldVoiceId !== '' && $oldVoiceId !== $newVoiceId && !empty($oldMetadata['managed']) && trim(strval($oldMetadata['voice_id'] ?? '')) === $oldVoiceId) deleteInworldRemoteVoice($oldVoiceId, $config);
-    clearInworldLastError();
-    return $newVoiceId;
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::withManagedBinding('inworld', $voiceName, $config, static function () use ($voiceName, $config) {
+        $samplePath = findInworldVoiceSamplePath($voiceName);
+        if ($samplePath === '') {
+            setInworldLastError("Voice sample not found for {$voiceName}.");
+            return false;
+        }
+        // An explicit rebuild may replace a known voice, but never proceed on an uncertain listing.
+        $snapshot = synth_voice_clone_snapshot($samplePath, dirname(SYNTH_TTS_SCRIPT_DIR));
+        if ($snapshot === null) {
+            setInworldLastError('The voice sample could not be verified.');
+            return false;
+        }
+        $samplePath = $snapshot['path'];
+        $voices = listExistingInworldWorkspaceVoices($config);
+        if ($voices === null) return false;
+        $before = indexInworldWorkspaceVoices($voices);
+        if (matchInworldVoiceId($voiceName, $before) === false) return false;
+        $oldVoiceId = getCachedInworldVoiceId($voiceName, $config);
+        $displayName = $voiceName . '_r' . gmdate('YmdHis');
+        $newVoiceId = cloneVoiceToInworld($voiceName, $samplePath, $config, $displayName);
+        if ($newVoiceId === false || $newVoiceId === '') return false;
+        if ($newVoiceId === $oldVoiceId || isset($before['id'][$newVoiceId])) {
+            setInworldLastError('Inworld returned an existing voice ID instead of a replacement.');
+            return false;
+        }
+        $audio = generateInworldTTS('Voice synchronization test.', $newVoiceId, audition: true);
+        if (!is_string($audio) || $audio === '' || strlen($audio) % 2 !== 0
+            || strspn($audio, "\0") === strlen($audio)) {
+            $error = getInworldLastError();
+            Logger::warn('The new Inworld clone failed validation and was kept remotely because it may still be referenced.');
+            setInworldLastError($error !== '' ? $error : 'The new Inworld clone failed validation.');
+            return false;
+        }
+        if (!\Synth\Managers\TtsStudio\CloudVoiceClone::publishRebuild('inworld', $voiceName, $config, $oldVoiceId, $newVoiceId, $snapshot['sha256'])) return false;
+        clearInworldLastError();
+        return $newVoiceId;
+    });
 }
 
-function deleteManagedInworldVoice($voiceName): bool {
+function deleteManagedInworldVoice($voiceName, string $expectedId = ''): bool {
     clearInworldLastError();
-    $config = getInworldActiveConfig();
-    $voiceId = getCachedInworldVoiceId($voiceName, $config);
-    $metadata = getInworldVoiceMetadata($voiceName, $config);
-    if ($voiceId === '' || empty($metadata['managed']) || trim(strval($metadata['voice_id'] ?? '')) !== $voiceId) {
-        setInworldLastError('This Inworld voice is not marked as managed by this installation; only its cached ID can be forgotten.');
-        return false;
-    }
-    if (!deleteInworldRemoteVoice($voiceId, $config)) return false;
-    deleteCachedInworldVoiceId($voiceName, $config);
-    deleteInworldVoiceMetadata($voiceName, $config);
-    clearInworldLastError();
-    return true;
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::deleteManaged('inworld', $voiceName, getInworldActiveConfig(), $expectedId);
 }
 
 /**
@@ -883,8 +837,14 @@ function deleteManagedInworldVoice($voiceName): bool {
  * @param string $mood The mood/emotion for the voice (not used by Inworld currently)
  * @return string|false The audio data or false on error
  */
-function generateInworldTTS($text, $voiceId, $mood = 'normal') {
+function generateInworldTTS($text, $voiceId, $mood = 'normal', bool $audition = false) {
     $config = getInworldActiveConfig();
+    // A cached or queued ID can disagree with its scope. Refuse it without resolving another voice.
+    if (str_contains($voiceId, '__') && !inworldVoiceIdMatchesWorkspace($voiceId, $config['workspace'])) {
+        setInworldLastError('The selected Inworld voice belongs to a different workspace.');
+        return false;
+    }
+
     $apiCredential = trim(strval($config['api_key'] ?? ''));
 
     if (empty($apiCredential)) {
@@ -951,6 +911,7 @@ function generateInworldTTS($text, $voiceId, $mood = 'normal') {
     // Make a simple POST request and get the complete response
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     curl_setopt($ch, CURLOPT_POST, true);
     curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true); // Return the response
@@ -968,13 +929,11 @@ function generateInworldTTS($text, $voiceId, $mood = 'normal') {
     
     if (!empty($curlError)) {
         Logger::error("Failed to generate TTS from Inworld: " . $curlError);
-        Logger::error("Request data: " . json_encode($data));
         return false;
     }
     
     if ($httpCode !== 200) {
         Logger::error("Inworld API returned HTTP code {$httpCode}");
-        Logger::error("Response: " . substr($response, 0, 500));
         return false;
     }
     
@@ -984,14 +943,14 @@ function generateInworldTTS($text, $voiceId, $mood = 'normal') {
     }
     
     Logger::debug("Inworld TTS response received: " . number_format(strlen($response)) . " bytes");
-    $decoded=synth_inworld_decode_audio_chunks($response);
+    $decoded=synth_inworld_decode_audio_chunks($response, $audition);
     if ($decoded===false) return false;
     \Synth\Bootstrap::set('INWORLD_AUDIO_FORMAT', $decoded['format']);
     return $decoded['audio'];
 }
 
 // Decode one bounded, format-consistent PCM stream; never silently drop malformed audio chunks.
-function synth_inworld_decode_audio_chunks(string $response): array|false
+function synth_inworld_decode_audio_chunks(string $response, bool $audition = false): array|false
 {
     // Parse SSE response to extract audio chunks
     $audioData = '';
@@ -1015,9 +974,10 @@ function synth_inworld_decode_audio_chunks(string $response): array|false
         
         // Try to decode as JSON
         $chunk = json_decode($line, true);
+        if ($audition && !is_array($chunk) && $line !== '[DONE]') return false;
         if (is_array($chunk)) {
             if (isset($chunk['error'])) {
-                Logger::error("Inworld API error: " . json_encode($chunk['error']));
+                Logger::error("Inworld TTS stream returned an error");
                 return false;
             }
             if (isset($chunk['result']['audioContent'])) {
@@ -1025,6 +985,8 @@ function synth_inworld_decode_audio_chunks(string $response): array|false
                 if (!is_string($chunk['result']['audioContent'])) return false;
                 $chunkAudio = base64_decode($chunk['result']['audioContent'], true);
                 if ($chunkAudio !== false) {
+                    // Only framed, verifiable LINEAR16 chunks authorize replacing a managed voice.
+                    if ($audition && !str_starts_with($chunkAudio, 'RIFF')) return false;
                     $chunkCount++;
                     $chunkFormat=['format'=>'s16le','sample_rate'=>22050,'channels'=>1];
                     
@@ -1034,13 +996,16 @@ function synth_inworld_decode_audio_chunks(string $response): array|false
                     if (substr($chunkAudio, 0, 4) === 'RIFF') {
                         if (!synth_media_is_wave($chunkAudio)) return false;
                         $parsedWav = synthWavExtractPcmData($chunkAudio);
+                        if ($audition && (($parsedWav['block_align'] ?? 0) !== 2
+                            || $parsedWav['byte_rate'] !== 2 * $parsedWav['sample_rate']
+                            || unpack('V', substr($chunkAudio, 4, 4))[1] + 8 !== strlen($chunkAudio))) return false;
                         if (empty($parsedWav['ok'])) {
                             Logger::warn("Invalid Inworld WAV chunk #{$chunkCount}: " . strval($parsedWav['error'] ?? 'unknown'));
                             return false;
                         }
                         if (intval($parsedWav['channels'] ?? 0) !== 1 || intval($parsedWav['sample_rate'] ?? 0) < 8000
                             || intval($parsedWav['sample_rate'] ?? 0)>192000) {
-                            Logger::warn("Unsupported Inworld WAV chunk #{$chunkCount} format: " . json_encode($parsedWav));
+                            Logger::warn("Unsupported Inworld WAV chunk #{$chunkCount} format");
                             return false;
                         }
                         $chunkFormat = [
@@ -1086,7 +1051,7 @@ function synth_inworld_decode_audio_chunks(string $response): array|false
  * @param string $langCode ISO 639-1 language code (e.g., 'en', 'fr')
  * @return string Inworld language code (e.g., 'en-US', 'fr-FR')
  */
-function mapLanguageToInworld($langCode) {
+function mapLanguageToInworld($langCode, bool $logUnknown = true) {
     $langMap = array(
         'en' => 'en-US',
         'zh' => 'zh-CN',
@@ -1149,7 +1114,7 @@ function mapLanguageToInworld($langCode) {
     }
 
     // Default to en-US if unknown
-    Logger::info("Unknown Inworld language code '{$langCode}', defaulting to en-US");
+    if ($logUnknown) Logger::info("Unknown Inworld language code '{$langCode}', defaulting to en-US");
     return 'en-US';
 }
 
@@ -1223,6 +1188,7 @@ namespace Synth\Drivers\Tts\Drivers {
         /** @return string|false cache path of the synthesized speech, or false when the provider failed */
         public function synthesize($textString, $mood, $stringforhash)
         {
+    $pin = \Synth\Managers\TtsStudio\CloudVoiceClone::speechPin('inworld');
     // Check cache first
     if (\Synth\Bootstrap::has('AVOID_TTS_CACHE') && \Synth\Bootstrap::config("AVOID_TTS_CACHE") === false) {
         $cacheFile = SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . 
@@ -1241,7 +1207,7 @@ namespace Synth\Drivers\Tts\Drivers {
     // Get or create Inworld voice ID
     $inworldVoiceId = getOrCreateInworldVoice($voiceName);
     
-    if ($inworldVoiceId === false || empty($inworldVoiceId)) {
+    if ($inworldVoiceId === false || $inworldVoiceId === '') {
         $fallbackVoiceId = trim(strval($config['fallback_voice_id'] ?? ''));
         if ($fallbackVoiceId !== '' && strpos($fallbackVoiceId, '__') !== false) {
             Logger::warn("Using configured Inworld fallback voice for {$voiceName}: {$fallbackVoiceId}");
@@ -1252,28 +1218,13 @@ namespace Synth\Drivers\Tts\Drivers {
         }
     }
 
-    // Validate voice ID format (should be workspace__voice format)
-    if (strpos($inworldVoiceId, '__') === false) {
-        Logger::error("Invalid Inworld voice ID format for {$voiceName}: {$inworldVoiceId}");
-        // A queued remote-only selection must not delete or rebind the caller's current alias.
-        if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
-            && (\Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'][$voiceName] ?? null) === null) return false;
-        // Clear invalid cache and retry
-        try {
-            deleteCachedInworldVoiceId($voiceName, $config);
-            Logger::info("Cleared invalid voice ID cache for {$voiceName}, retrying...");
-            $inworldVoiceId = getOrCreateInworldVoice($voiceName);
-            if ($inworldVoiceId === false || empty($inworldVoiceId)) {
-                Logger::error("Failed to get valid Inworld voice ID after cache clear for {$voiceName}");
-                return false;
-            }
-        } catch (Throwable $e) {
-            if ($e instanceof SYNTHProtocolCancelled) throw $e;
-            Logger::error("Error clearing invalid voice ID cache: " . $e->getMessage());
-            return false;
-        }
+    // A saved or queued ID is authoritative. Never retry by name or upload a replacement.
+    [$workspace, $suffix] = array_pad(explode('__', $inworldVoiceId, 2), 2, '');
+    if ($workspace === '' || $suffix === '' || preg_match('/[\x00-\x20\/\x7f]/', $inworldVoiceId)) {
+        setInworldLastError('Invalid Inworld voice ID. Relink the voice in Studio.');
+        return false;
     }
-    
+
     // pronunciation: 
     $textString = str_ireplace(
         ['SYNTH',    'Aeter',      'f-f-f' ], // Change from
@@ -1356,36 +1307,10 @@ namespace Synth\Drivers\Tts\Drivers {
     
     if ($response === false) {
         Logger::error("Failed to generate TTS from Inworld for voice {$voiceName} (ID: {$inworldVoiceId})");
-        if (\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')
-            && (\Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN')['samples'][$voiceName] ?? null) === null) return false;
-        // If TTS generation fails, the voice ID might be invalid - clear cache and retry once
-        try {
-            $cachedId = getCachedInworldVoiceId($voiceName, $config);
-            // Only retry if we had a cached ID (not a fresh clone attempt)
-            if ($cachedId !== '' && $cachedId === $inworldVoiceId) {
-                Logger::info("TTS generation failed with cached voice ID, clearing cache and retrying clone for {$voiceName}...");
-                deleteCachedInworldVoiceId($voiceName, $config);
-                $inworldVoiceId = getOrCreateInworldVoice($voiceName);
-                if ($inworldVoiceId !== false && !empty($inworldVoiceId)) {
-                    $response = generateInworldTTS($textString, $inworldVoiceId, $mood);
-                    if ($response === false) {
-                        Logger::error("Failed to generate TTS from Inworld after retry for {$voiceName}");
-                        return false;
-                    }
-                } else {
-                    Logger::error("Failed to get valid Inworld voice ID after retry for {$voiceName}");
-                    return false;
-                }
-            } else {
-                return false;
-            }
-        } catch (Throwable $e) {
-            if ($e instanceof SYNTHProtocolCancelled) throw $e;
-            Logger::error("Error during voice ID retry: " . $e->getMessage());
-            return false;
-        }
+        // A lost reply does not prove the voice is missing or the paid request failed.
+        return false;
     }
-    
+
     // Apply FFMPEG filters if configured
     // Keep it simple - just add adelay like Cartesia does
     if (is_array(\Synth\Bootstrap::config("TTS_FFMPEG_FILTERS") ?? null)) {

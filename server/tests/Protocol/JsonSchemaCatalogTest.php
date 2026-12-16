@@ -1931,24 +1931,47 @@ PHP;
 
     public function testCloudRemoteIdentityIsCapturedAndPaginationIsBounded(): void
     {
-        $script='$root='.var_export(dirname(__DIR__,2),true).'; require $root."/lib/autoload.php"; require_once $root."/managers/TtsStudio/Native/synth_tts_plan.php"; '
-            .'require_once $root."/drivers/tts/TtsProviderRegistry.php"; \Synth\Drivers\Tts\TtsProviderRegistry::load("cartesia"); \Synth\Drivers\Tts\TtsProviderRegistry::load("inworld"); '. <<<'PHP'
+        $script='$root='.var_export(dirname(__DIR__,2),true).'; require $root."/lib/autoload.php"; '. <<<'PHP'
+// Mark only the speech transport as supplied before the drivers require_once it.
+// A user-space HTTPS wrapper cannot populate PHP's caller-local HTTP status headers.
 class RemoteIdentityFixture {
-    public $context; private string $body=''; private int $position=0;
+    public $context;
     public function stream_open($url,$mode,$options,&$opened): bool {
-        $http=stream_context_get_options($this->context)['http']; $GLOBALS['requests'][]=[$url,$http['timeout']];
-        if($GLOBALS['cancel']) throw new SYNTHProtocolCancelled('fixture-cancel');
-        $id=$GLOBALS['remote_id']; $name=$GLOBALS['voice'];
-        $this->body=json_encode(['voices'=>$id===''?[]:[['id'=>$id,'name'=>$name,'voiceId'=>$id,'displayName'=>$name]],
-            'has_more'=>$GLOBALS['cycle'],'next_page'=>$GLOBALS['cycle']?'repeat':'','nextPageToken'=>$GLOBALS['cycle']?'repeat':'']);
+        $opened=realpath($GLOBALS['root'].'/drivers/llm/Native/provider_stream.php');
         return true;
     }
-    public function stream_read($count): string { $out=substr($this->body,$this->position,$count); $this->position+=strlen($out); return $out; }
-    public function stream_eof(): bool { return $this->position>=strlen($this->body); }
+    public function stream_read($count): string { return ''; }
+    public function stream_eof(): bool { return true; }
     public function stream_stat(): array { return []; }
+    public function stream_set_option($option,$arg1,$arg2): bool { return false; }
 }
-function curl_exec($handle) { $GLOBALS['requests'][]=['fixture-curl-failure',60]; return false; }
-stream_wrapper_unregister('https'); stream_wrapper_register('https',RemoteIdentityFixture::class);
+stream_wrapper_register('fixture',RemoteIdentityFixture::class);
+require 'fixture://transport';
+stream_wrapper_unregister('fixture');
+function synth_speech_fetch(string $url,$context,?array &$headers): string {
+    $http=stream_context_get_options($context)['http'];
+    $GLOBALS['requests'][]=[$url,$http['timeout']];
+    if($GLOBALS['cancel']) throw new SYNTHProtocolCancelled('fixture-cancel');
+    $headers=[$GLOBALS['status']??'HTTP/2 200','Content-Type: application/json'];
+    $id=$GLOBALS['remote_id']; $name=$GLOBALS['voice']; $cycle=$GLOBALS['cycle'];
+    if(str_starts_with($url,'https://api.cartesia.ai/voices?')) {
+        $rows=$id===''?[]:[['id'=>$id,'name'=>$name,'is_owner'=>!$GLOBALS['foreign']]];
+        return json_encode(['data'=>$rows,'has_more'=>$cycle,'next_page'=>$cycle?$id:'']);
+    }
+    if(!str_starts_with($url,'https://api.inworld.ai/voices/v1/voices?')) throw new LogicException('Unexpected URL');
+    $rows=$id===''?[]:[['voiceId'=>$id,'displayName'=>$name,'source'=>'IVC','workspaceId'=>$GLOBALS['foreign']?'workspace-B':'workspace-A']];
+    return json_encode(['voices'=>$rows,'nextPageToken'=>$cycle?'repeat':'']);
+}
+function synth_speech_curl_exec($handle,$timeout,&$info) {
+    $GLOBALS['requests'][]=['fixture-curl-failure',60];
+    $info=['error'=>'fixture failure'];
+    return false;
+}
+$GLOBALS['foreign']=false;
+require_once $root."/managers/TtsStudio/Native/synth_tts_plan.php";
+require_once $root."/drivers/tts/TtsProviderRegistry.php";
+\Synth\Drivers\Tts\TtsProviderRegistry::load("cartesia");
+\Synth\Drivers\Tts\TtsProviderRegistry::load("inworld");
 $GLOBALS['db']=new class { public int $reads=0; public int $writes=0; public string $id=''; public function escape($value) { return $value; } };
 \Synth\Managers\ConfigManager\ConfigManager::inject(new class extends \Synth\Managers\ConfigManager\ConfigManager { public function __construct() {}
     public function get(string $scope,string $key,?string $default=null): ?string { ++$GLOBALS['db']->reads; return $GLOBALS['db']->id; }
@@ -1958,59 +1981,70 @@ $GLOBALS['db']=new class { public int $reads=0; public int $writes=0; public str
 $results=[]; $bounds=[];
 foreach(['cartesia'=>'Cartesia','inworld'=>'Inworld'] as $driver=>$title) {
     $create='getOrCreate'.$title.'Voice'; $list=$driver==='cartesia'?'listExistingCartesiaVoices':'listExistingInworldWorkspaceVoices';
-    foreach(['cached','remote','missing'] as $case) {
-        unset($GLOBALS['CARTESIA_REMOTE_VOICES_CACHE'],$GLOBALS['INWORLD_REMOTE_VOICES_CACHE']);
+    foreach(['cached','remote','missing','unavailable'] as $case) {
+        \Synth\Bootstrap::forget(strtoupper($driver).'_REMOTE_VOICES_CACHE');
         $GLOBALS['requests']=[]; $GLOBALS['cycle']=false; $GLOBALS['cancel']=false;
         $GLOBALS['voice']='fixture-'.$case; $GLOBALS['remote_id']=$case==='remote'?'workspace-A__old':'';
         $GLOBALS['db']->id=$case==='cached'?'workspace-A__old':'';
         $GLOBALS['SYNTH_NAME']='Remote Fixture'; $GLOBALS['TTSFUNCTION']=$driver;
-        $GLOBALS['PATCH_OVERRIDE_VOICE']=$GLOBALS['voice'];
+        \Synth\Bootstrap::set('PATCH_OVERRIDE_VOICE',$GLOBALS['voice']);
         $GLOBALS['TTS']=[strtoupper($driver)=>['API_KEY'=>'fixture-key','workspace'=>'workspace-A']];
+        if($case==='unavailable') $GLOBALS['status']='HTTP/1.1 503 Service Unavailable';
         $plan=synth_capture_tts_plan($root,'Remote Fixture','Hello','default');
+        unset($GLOBALS['status']);
         $plan=json_decode(json_encode($plan),true);
         $captureCalls=count($GLOBALS['requests']); $reads=$GLOBALS['db']->reads;
         $GLOBALS['db']->id='workspace-A__new'; $GLOBALS['remote_id']='workspace-A__new';
-        $GLOBALS['PATCH_OVERRIDE_VOICE']='caller';
+        \Synth\Bootstrap::set('PATCH_OVERRIDE_VOICE','caller');
         $id=synth_with_tts_plan($plan,$plan['cache_seed'],'Remote Fixture',$root,static fn()=>$create($GLOBALS['voice']));
         $results[]=[$case,$id,$captureCalls,count($GLOBALS['requests'])===$captureCalls,$GLOBALS['db']->reads===$reads,
-            $GLOBALS['PATCH_OVERRIDE_VOICE']==='caller',$plan['remote_voices'][$GLOBALS['voice']]];
+            \Synth\Bootstrap::config('PATCH_OVERRIDE_VOICE')==='caller',$plan['remote_voices'][$GLOBALS['voice']]];
         foreach($GLOBALS['requests'] as [$url,$timeout]) if($timeout<=0 || $timeout>10) throw new LogicException('Capture timeout escaped');
     }
-    unset($GLOBALS['CARTESIA_REMOTE_VOICES_CACHE'],$GLOBALS['INWORLD_REMOTE_VOICES_CACHE']);
+    \Synth\Bootstrap::forget(strtoupper($driver).'_REMOTE_VOICES_CACHE');
     $config=['api_key'=>'fixture-key','workspace'=>'workspace-A'];
     $GLOBALS['cycle']=true; $GLOBALS['requests']=[];
-    $cycle=$list($config); $cycleCalls=count($GLOBALS['requests']);
-    $GLOBALS['SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE']=microtime(true)-1;
+    $cycleResult=$list($config); $cycleCalls=count($GLOBALS['requests']);
+    $cursor=$driver==='cartesia'?'starting_after=workspace-A__new':'pageToken=repeat';
+    if(!str_contains($GLOBALS['requests'][1][0]??'',$cursor)) throw new LogicException('Missing continuation');
+    \Synth\Bootstrap::set('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE',microtime(true)-1);
     $expired=$list($config); $expiredCalls=count($GLOBALS['requests']);
-    unset($GLOBALS['SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE']);
-    $GLOBALS['cancel']=true; $GLOBALS['db']->id=''; $GLOBALS['PATCH_OVERRIDE_VOICE']='fixture-cancel';
-    $GLOBALS['SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE']=123;
+    \Synth\Bootstrap::forget('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE');
+    $GLOBALS['cancel']=true; $GLOBALS['db']->id=''; \Synth\Bootstrap::set('PATCH_OVERRIDE_VOICE','fixture-cancel');
+    \Synth\Bootstrap::set('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE',123);
     try { synth_capture_tts_plan($root,'Remote Fixture','Hello','default'); throw new LogicException('Cancellation swallowed'); }
-    catch(SYNTHProtocolCancelled $error) { $restored=!isset($GLOBALS['SYNTH_ACTIVE_TTS_PLAN']) && $GLOBALS['SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE']===123 && $GLOBALS['PATCH_OVERRIDE_VOICE']==='fixture-cancel'; }
-    unset($GLOBALS['SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE']);
-    $bounds[]=[$cycle,$cycleCalls,$expired,$expiredCalls,$restored];
+    catch(SYNTHProtocolCancelled $error) { $restored=!\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN') && \Synth\Bootstrap::config('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE')===123 && \Synth\Bootstrap::config('PATCH_OVERRIDE_VOICE')==='fixture-cancel'; }
+    \Synth\Bootstrap::forget('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE');
+    $GLOBALS['cancel']=false; $GLOBALS['cycle']=false; $GLOBALS['requests']=[];
+    $GLOBALS['status']='HTTP/1.1 503 Service Unavailable';
+    $unavailable=$list($config);
+    unset($GLOBALS['status']);
+    $GLOBALS['foreign']=true;
+    $foreignResult=$list($config);
+    $GLOBALS['foreign']=false;
+    $bounds[]=[$cycleResult,$cycleCalls,$expired,$expiredCalls,$restored,$unavailable,$foreignResult,count($GLOBALS['requests'])];
 }
 $failures=[];
 foreach(['invalid-id','workspace-A__valid'] as $selectedId) {
     $GLOBALS['cancel']=false; $GLOBALS['cycle']=false; $GLOBALS['AVOID_TTS_CACHE']=true;
-    $GLOBALS['db']->id=$selectedId; $GLOBALS['PATCH_OVERRIDE_VOICE']='fixture-failed-voice';
+    $GLOBALS['db']->id=$selectedId; \Synth\Bootstrap::set('PATCH_OVERRIDE_VOICE','fixture-failed-voice');
     $plan=synth_capture_tts_plan($root,'Remote Fixture','Hello','default');
     $GLOBALS['db']->id='workspace-A__caller'; $reads=$GLOBALS['db']->reads; $GLOBALS['requests']=[];
-    $out=synth_with_tts_plan($plan,$plan['cache_seed'],'Remote Fixture',$root,static fn()=>$GLOBALS['SYNTH_TTS_DRIVERS']['inworld']('Hello','default','fixture-remote-pin-failure'));
+    $out=synth_with_tts_plan($plan,$plan['cache_seed'],'Remote Fixture',$root,static fn()=>\Synth\Bootstrap::config('SYNTH_TTS_DRIVERS')['inworld']('Hello','default','fixture-remote-pin-failure'));
     $failures[]=[$out,$GLOBALS['db']->reads===$reads,$GLOBALS['db']->writes,count($GLOBALS['requests'])];
 }
 echo json_encode([$results,$bounds,$failures]);
 PHP;
-        $output=(string)shell_exec(escapeshellarg(PHP_BINARY).' -d disable_functions=curl_exec -r '.escapeshellarg($script));
+        $output=(string)shell_exec(escapeshellarg(PHP_BINARY).' -d allow_url_fopen=0 -d disable_functions=curl_exec,curl_multi_exec -r '.escapeshellarg($script));
         [$results,$bounds,$failures]=json_decode($output,true,flags:JSON_THROW_ON_ERROR);
-        $this->assertCount(6,$results);
+        $this->assertCount(8,$results);
         foreach($results as [$case,$id,$calls,$noHttp,$noSql,$restored,$captured]) {
-            $this->assertSame($case==='missing'?false:'workspace-A__old',$id);
-            $this->assertSame($case==='missing'?'':'workspace-A__old',$captured);
+            $this->assertSame(in_array($case,['missing','unavailable'],true)?false:'workspace-A__old',$id);
+            $this->assertSame($case==='unavailable'?false:($case==='missing'?'':'workspace-A__old'),$captured);
             $this->assertSame($case==='cached'?0:1,$calls);
             $this->assertTrue($noHttp); $this->assertTrue($noSql); $this->assertTrue($restored);
         }
-        $this->assertSame([[[],2,[],2,true],[[],2,[],2,true]],$bounds);
+        $this->assertSame(array_fill(0,2,[null,2,null,2,true,null,null,2]),$bounds);
         $this->assertSame([[false,true,0,0],[false,true,0,1]],$failures);
     }
 

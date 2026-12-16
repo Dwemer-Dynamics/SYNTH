@@ -103,11 +103,14 @@ function synth_capture_tts_plan(string $root, string $speaker, string $cacheText
     $plan['callback_scope'] = $plan['portable'] ? '' : bin2hex(random_bytes(16));
     $plan['cache_seed'] = synth_tts_plan_seed($plan);
     if ($cloud) {
+        // A captured plan can wait in memory or in an outer admission transaction until request end.
+        static $pins = [];
+        require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
+        \Synth\Drivers\Tts\TtsProviderRegistry::load($driver);
+        $pin = $pins[$driver] ?? \Synth\Managers\TtsStudio\CloudVoiceClone::speechPin($driver);
         // Resolve remote-only names before enqueue. Local sample clones remain deferred and versioned.
         $plan['remote_voices'] = synth_with_tts_plan($plan, $plan['cache_seed'], $speaker, $root,
             static function () use ($driver, $samples): array {
-                require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
-                \Synth\Drivers\Tts\TtsProviderRegistry::load($driver);
                 $title = $driver === 'cartesia' ? 'Cartesia' : 'Inworld';
                 $getter = 'get' . $title . 'ActiveConfig';
                 $cached = 'getCached' . $title . 'VoiceId';
@@ -133,6 +136,7 @@ function synth_capture_tts_plan(string $root, string $speaker, string $cacheText
                 return $ids;
             });
         $plan['cache_seed'] = synth_tts_plan_seed($plan);
+        $pins[$driver] = $pin;
     }
     return $plan;
 }
