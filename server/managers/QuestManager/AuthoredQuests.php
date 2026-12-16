@@ -27,6 +27,7 @@ namespace Synth\Managers\QuestManager;
 use InvalidArgumentException;
 use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\Entities\System\AiQuest;
+use Synth\Managers\GameRpc\ActiveQuests;
 use Throwable;
 
 final class AuthoredQuests
@@ -47,7 +48,7 @@ final class AuthoredQuests
      *
      * @return array<string, mixed>
      */
-    public static function view(string $playthroughId): array
+    public static function view(string $playthroughId, ?array $session): array
     {
         $quests = AiQuest::listForPlaythrough($playthroughId);
         $active = array_values(array_filter($quests, static fn (array $quest): bool => $quest['active_revision'] !== null));
@@ -56,6 +57,9 @@ final class AuthoredQuests
 
         return [
             'characters' => AiQuest::nonPlayerCharacters($playthroughId),
+            'activation_fingerprint' => $active !== [] && ($session['playthrough_id'] ?? null) === $playthroughId
+                && AiQuest::loadedSession() === $session
+                ? AiQuest::activationFingerprint($session, $active) : null,
             'quests' => array_map(static fn (array $quest): array => [
                 'quest_id' => $quest['quest_id'],
                 'revision' => $quest['latest_revision'],
@@ -96,6 +100,30 @@ final class AuthoredQuests
         self::refuseUnless($result);
 
         return ['quest_id' => $result['quest_id'], 'revision' => $result['revision'], 'definition' => $definition];
+    }
+
+    /** Only explicit editor actions call the game. Finish the live read before taking any database locks. */
+    public static function stopAll(string $playthroughId, array $body, bool $prepare): array
+    {
+        $fingerprint = $body['activation_fingerprint'] ?? null;
+        $token = $body['stop_all_token'] ?? null;
+        if (!is_string($fingerprint) || preg_match('/\A[0-9a-f]{64}\z/', $fingerprint) !== 1
+            || count($body) !== ($prepare ? 1 : 3)
+            || (!$prepare && (($body['confirm'] ?? null) !== 'STOP ALL'
+                || !is_string($token) || preg_match('/\A[0-9a-f]{64}\z/', $token) !== 1))) {
+            throw EditError::invalid('Confirm Stop all in the AI Quest Manager.', 'confirmation_required');
+        }
+        $session = AiQuest::loadedSession();
+        if (($session['playthrough_id'] ?? null) !== $playthroughId
+            || !ActiveQuests::verifiesLoad($session['session_id'], $playthroughId, (int) $session['active_generation'])) {
+            throw EditError::conflict('Could not verify the loaded game. Connect one game and try again.', 'unverified_load');
+        }
+        $result = AiQuest::stopAll($session, $fingerprint, $token);
+        if ($result === null) {
+            throw EditError::conflict('The loaded game or active quests changed. Reload and confirm again.', 'stale_quests');
+        }
+
+        return $result;
     }
 
     /**
@@ -174,7 +202,7 @@ final class AuthoredQuests
      * The active quests of a playthrough (naming $characterId when given), each with its current step index (the step
      * count when complete) and when each reached step was first reached.
      *
-     * @return list<array{quest_id: string, revision: int, definition: array<string, mixed>, current: int, reached: array<int, string>}>
+     * @return list<array{quest_id: string, revision: int, activated_at: string, definition: array<string, mixed>, current: int, reached: array<int, string>}>
      */
     public static function live(?object $db, string $playthroughId, ?int $characterId, int $gamets): array
     {
@@ -247,8 +275,12 @@ final class AuthoredQuests
                 throw EditError::conflict('Every step of this quest is already done.', 'already_complete');
             }
 
-            return ['step' => $quest['current'], 'recorded' => AiQuest::recordStep(null, $questId, $quest['revision'], $quest['current'],
-                $step['id'], $step['trigger']['character_id'], 'author', '', 0)];
+            if (!AiQuest::recordStep(null, $questId, $quest['revision'], $quest['activated_at'], $quest['current'],
+                $step['id'], $step['trigger']['character_id'], 'author', '', 0)) {
+                throw EditError::conflict('The quest changed. Reload to see its current step.', 'stale_quests');
+            }
+
+            return ['step' => $quest['current'], 'recorded' => true];
         }
         throw EditError::conflict('Only an active quest can move on.', 'not_active');
     }

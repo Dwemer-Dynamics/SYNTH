@@ -266,6 +266,18 @@ See [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-PARITY-V1.md). Disposable loopb
 - [x] Existing World Knowledge, quest-access, everyday-lore and native dialogue suites pass unchanged.
 - [ ] Flat in game, then VR independently: a lore question to an eligible NPC reflects the article.
 
+## AI Quest Manager
+
+- [ ] Leave an unchanged game idle past ten seconds. Verify the editor makes no game calls on load and Stop all
+  still works. Disconnect, connect a second game, omit the reply generation or reload the same playthrough
+  before either verification and confirm no activations are removed.
+- [ ] Cancel, mistype or omit confirmation, switch loads, or change the active set before submitting. Verify no
+  unintended stops. Repeat a successful stop with no active quests and verify a zero count.
+- [ ] Confirm Stop all with two playthroughs. Only the loaded one's activations end. Unsaved edits, definitions,
+  revision history, completed steps, receipts and game references stay intact. No completion or reward is issued.
+- [ ] Stop during a pending decision and reactivate the same revision. The old decision cannot advance it.
+  Verify progress and reward reminders follow the existing game-time and receipt rules after loading an older save.
+
 ## Native conversation quest knowledge
 
 See [QUEST-AWARE-KNOWLEDGE.md](QUEST-AWARE-KNOWLEDGE.md). Disposable loopback and suite checks only.

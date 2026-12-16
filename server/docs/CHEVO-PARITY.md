@@ -431,7 +431,7 @@ navbar. Under D2 each page is ported to a Twig shell with SYNTH branding once P0
 | Request Logs | `?section=control&tab=requests` (P33a): purpose, status, text and request filters and a record dialog; no model-written explanation (a provider call, not read-only) | partial | P33 |
 | Playthrough management and timelines | `ui/playthrough_manager.php`: restore and delete paused | partial | P44 |
 | Database | Distro Dashboard iframe | partial | P44 |
-| AI Quest Manager | — | missing | P23 |
+| AI Quest Manager | `?section=roleplay&tab=questgen` supports revisions, activation, step progress and confirmed Stop all for the loaded playthrough. No asset placement or cleanup. | partial | P23, P77 |
 | Background Life | `?section=roleplay&tab=bgl` (roster, inner life, letters, days) and `?section=roleplay&tab=bglmap` (P32: map switch, catalog places, NPC, trip and player markers, NPC side panel); no terrain tiles or local map captures | partial | P28–P32 |
 | Locations | `/ui/configuration?tab=locations` (P41): search, map, region, type and per-playthrough discovered/cleared filters, sync state and a record dialog (markers, parent, places inside); read-only, because SYNTH stores no overrides or custom locations | partial | P41 |
 | Dynamic Oghma view | — | missing | P25 |

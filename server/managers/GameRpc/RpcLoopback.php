@@ -55,7 +55,9 @@ final class RpcLoopback
 
         $until = min($deadline ?? INF, microtime(true) + $readSeconds);
 
-        return static function () use ($socket, $until, $deadline): ?array {
+        $questRead = $path === '/rpc/call' && ($body['method'] ?? null) === GameRpcMethods::QUESTS_ACTIVE;
+
+        return static function () use ($socket, $until, $deadline, $questRead): ?array {
             if (!is_resource($socket)) {
                 return null;
             }
@@ -76,7 +78,7 @@ final class RpcLoopback
                     return null;
                 }
 
-                $result = self::decode($reply);
+                $result = self::decode($reply, $questRead);
 
                 return $deadline !== null && microtime(true) >= $until ? null : $result;
             } finally {
@@ -94,7 +96,7 @@ final class RpcLoopback
     }
 
     /** Decode only the loopback server's HTTP response. */
-    private static function decode(string $reply): ?array
+    private static function decode(string $reply, bool $questRead): ?array
     {
         if (preg_match('#^HTTP/1\.1 ([0-9]{3}) #', $reply, $status) !== 1) {
             return null;
@@ -120,11 +122,26 @@ final class RpcLoopback
                 $hasLength = true;
             }
         }
+        $quests = $questRead ? (json_decode($body)->result->quests ?? null) : null;
         $decoded = json_decode($body, true);
 
         // Associative decoding turns a numeric-keyed JSON object into a list. Never count it as a binding list.
         if (isset($decoded['sessions']) && !is_array(json_decode($body)->sessions ?? null)) {
             return null;
+        }
+
+        // Preserve the legacy associative rows for journal readers. Only confirmation rejects a non-list wire shape.
+        if ($questRead && is_array($decoded['result'] ?? null)) {
+            if (!is_array($quests)) {
+                $decoded['result']['invalid_quest_lists'] = true;
+            } else {
+                foreach ($quests as $quest) {
+                    if (!is_object($quest) || !is_array($quest->objectives ?? null)) {
+                        $decoded['result']['invalid_quest_lists'] = true;
+                        break;
+                    }
+                }
+            }
         }
 
         return ['status' => (int) $status[1], 'body' => is_array($decoded) ? $decoded : []];
@@ -151,6 +168,14 @@ final class RpcLoopback
         }
 
         return array_values(array_filter($reply['body']['sessions'], static fn ($id): bool => is_string($id) && $id !== ''));
+    }
+
+    /** Compare the full binding list. Filtering malformed entries could hide an ambiguous owner. */
+    public static function isOnlyBoundSession(string $sessionId, float $deadline): bool
+    {
+        $reply = self::post('/rpc/sessions', [], 1.0, $deadline);
+
+        return $sessionId !== '' && ($reply['status'] ?? null) === 200 && ($reply['body']['sessions'] ?? null) === [$sessionId];
     }
 
     /** Whether the channel answers on its loopback listener: the health check of `bin/notify-server.php --check`. */

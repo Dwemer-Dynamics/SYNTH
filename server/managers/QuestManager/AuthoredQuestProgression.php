@@ -109,9 +109,9 @@ final class AuthoredQuestProgression
         if ($chosen === null) {
             return;
         }
-        $recorded = AiQuest::recordStep($turn->db, $chosen['quest_id'], $chosen['revision'], $chosen['current'], $chosen['step']['id'],
-            $characterId, 'model', $requestId, $gamets);
-        \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'AuthoredQuestProgression', 'request ' . $requestId . ' completed step '
-            . $chosen['step']['id'] . ' of quest ' . $chosen['quest_id'] . ($recorded ? '' : ' (already recorded)'));
+        $recorded = AiQuest::recordStep($turn->db, $chosen['quest_id'], $chosen['revision'], $chosen['activated_at'],
+            $chosen['current'], $chosen['step']['id'], $characterId, 'model', $requestId, $gamets);
+        \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'AuthoredQuestProgression', 'request ' . $requestId
+            . ($recorded ? ' completed step ' : ' skipped stale or duplicate step ') . $chosen['step']['id'] . ' of quest ' . $chosen['quest_id']);
     }
 }
