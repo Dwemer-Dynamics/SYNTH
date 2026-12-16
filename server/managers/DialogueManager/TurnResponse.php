@@ -90,6 +90,40 @@ final class TurnResponse
         }
     }
 
+    // Direct replies skip the model and private thought, but own the same post-response speech queue.
+    public static function finishDirectReply(): void
+    {
+        \SemaphoreManager::release("MAIN");
+        if (synth_emit_buffered_json_response()) {
+            self::closeAndDrainSpeech();
+        } elseif (function_exists('synth_discard_deferred_tts')) {
+            synth_discard_deferred_tts();
+        }
+        terminate();
+    }
+
+    private static function closeAndDrainSpeech(): void
+    {
+        if (function_exists("fastcgi_finish_request")) {
+            \Logger::debug("[plugin-response] Closing client response before deferred post-response work via fastcgi_finish_request");
+            @fastcgi_finish_request();
+        } else if (!empty(\Synth\Bootstrap::config('SYNTH_DEFERRED_TTS'))) {
+            \Logger::warn("[plugin-response] fastcgi_finish_request unavailable; deferred TTS will still run before the HTTP connection fully closes");
+        }
+
+        if (function_exists("synth_generate_deferred_tts")) {
+            synth_protocol_assert_request_active();
+            // The drain detaches the queue before checking each line's owner.
+            $pending = \Synth\Bootstrap::config('SYNTH_DEFERRED_TTS');
+            try {
+                synth_generate_deferred_tts();
+            } catch (\Throwable $error) {
+                synth_discard_deferred_tts($pending);
+                throw $error;
+            }
+        }
+    }
+
     // Returns true when the JSON response was emitted and the turn continues into MemoryManager\TurnPostRequest (PHPUnit
     // only); outside PHPUnit an emitted response ends the request here.
     public static function emit(TurnContext $turn): bool
@@ -126,24 +160,7 @@ final class TurnResponse
                 \Logger::error("[private-thoughts] not attached (" . get_class($privateThoughtsError) . ")");
             }
 
-            if (function_exists("fastcgi_finish_request")) {
-                \Logger::debug("[plugin-response] Closing client response before deferred post-response work via fastcgi_finish_request");
-                @fastcgi_finish_request();
-            } else if (!empty(\Synth\Bootstrap::config('SYNTH_DEFERRED_TTS'))) {
-                \Logger::warn("[plugin-response] fastcgi_finish_request unavailable; deferred TTS will still run before the HTTP connection fully closes");
-            }
-
-            if (function_exists("synth_generate_deferred_tts")) {
-                synth_protocol_assert_request_active();
-                // The drain detaches the queue before checking each line's owner.
-                $pending = \Synth\Bootstrap::config('SYNTH_DEFERRED_TTS');
-                try {
-                    synth_generate_deferred_tts();
-                } catch (\Throwable $error) {
-                    synth_discard_deferred_tts($pending);
-                    throw $error;
-                }
-            }
+            self::closeAndDrainSpeech();
 
             \Logger::phaseEnd("turn", [
                 "status" => "json_emitted",
