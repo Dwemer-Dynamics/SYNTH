@@ -41,10 +41,26 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         try {
             // Error bodies may still be valid SSE; never parse or echo them.
             $status = $stream->status();
+            $this->assertAuthorized($status);
             if ($stream->failed() || $status < 200 || $status > 299) throw new \RuntimeException('provider_failed');
-            self::parseSse(static fn() => $stream->readLine(), $onText, $this->assertActive);
-            if ($stream->failed()) throw new \RuntimeException('provider_failed');
+            self::parseSse(static function () use ($stream) {
+                $line = $stream->readLine();
+                // The same pump can buffer a complete delta and report a transfer failure.
+                if ($stream->failed() || ($line === false && !$stream->eof())) {
+                    throw new \RuntimeException('provider_failed');
+                }
+                return $line;
+            }, $onText, $this->assertActive);
         } finally { $stream->close(); }
+    }
+
+    // A denied request must never move the conversation to a profile backup.
+    private function assertAuthorized(int $status): void
+    {
+        if ($status === 401 || $status === 403) {
+            ($this->assertActive)();
+            throw new \DomainException('provider_access_denied');
+        }
     }
 
     public static function requestBody(array $config, array $messages): string
@@ -56,34 +72,68 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         return json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
 
-    // Success only with finish_reason "stop" or [DONE]. EOF, malformed chunks, other finish reasons and data
-    // after the terminal chunk fail; liveness is checked at every provider line.
+    // Plain text may end at [DONE] or stop. Usage requires a preceding stop. Keep reading to catch late errors and require clean EOF.
     public static function parseSse(callable $readLine, callable $onText, callable $assertActive): void
     {
-        $finished = false;
+        $terminal = null;
         while (($line = $readLine()) !== false) {
             $assertActive();
-            $line = trim(strval($line));
-            if ($line === '' || str_starts_with($line, ':')) continue;
-            if (!str_starts_with($line, 'data:')) {
-                if (preg_match('/^(event|id|retry):/', $line) === 1) continue;
+            $delta = self::parseSseLine($line, $terminal);
+            if ($delta !== '') $onText($delta);
+        }
+        if ($terminal === null) throw new \RuntimeException('provider_stream_incomplete');
+    }
+
+    // Legacy readers share the same strict usage trailer validation.
+    public static function parseSseLine(string $line, ?string &$terminal): string
+    {
+        $line = trim($line, " \t\r\n");
+        if (preg_match('/^event:\s*error$/i', $line)) throw new \RuntimeException('provider_stream_malformed');
+        if ($line === '' || str_starts_with($line, ':') || preg_match('/^(event|id|retry):/', $line)) return '';
+        if ($terminal === 'done' || !str_starts_with($line, 'data:')) {
+            throw new \RuntimeException('provider_stream_malformed');
+        }
+        $data = trim(substr($line, 5), " \t\r\n");
+        if ($data === '[DONE]') {
+            $terminal = 'done';
+            return '';
+        }
+
+        // Decode objects distinctly so an object with numeric keys cannot masquerade as a choices list.
+        $chunk = json_decode($data);
+        $choices = $chunk->choices ?? null;
+        $code = $chunk->error->code ?? $choices[0]->error->code ?? null;
+        if (in_array($code, [401, 403, '401', '403'], true)) throw new \DomainException('provider_access_denied');
+        if (isset($chunk->usage->error) || isset($chunk->error) || !is_array($choices)) throw new \RuntimeException('provider_stream_malformed');
+        if ($terminal === 'stop' && $choices === []) {
+            $usage = $chunk->usage ?? null;
+            if (!is_object($usage) || isset($usage->error) || isset($chunk->content) || isset($chunk->delta)
+                || isset($chunk->message) || isset($chunk->finish_reason)) {
                 throw new \RuntimeException('provider_stream_malformed');
             }
-            $data = trim(substr($line, 5));
-            if ($data === '[DONE]') return;
-            if ($finished) throw new \RuntimeException('provider_stream_malformed');
-            $chunk = json_decode($data, true);
-            if (!is_array($chunk) || isset($chunk['error']) || !is_array($chunk['choices'] ?? null)) throw new \RuntimeException('provider_stream_malformed');
-            $choice = $chunk['choices'][0] ?? [];
-            $delta = $choice['delta']['content'] ?? '';
-            if (!is_string($delta)) throw new \RuntimeException('provider_stream_malformed');
-            if ($delta !== '') $onText($delta);
-            $reason = $choice['finish_reason'] ?? null;
-            if ($reason !== null) {
-                if ($reason !== 'stop') throw new \RuntimeException('provider_stream_incomplete');
-                $finished = true;
+            $counts = array_intersect_key((array) $usage, ['prompt_tokens' => true, 'completion_tokens' => true, 'total_tokens' => true]);
+            if ($counts === []) throw new \RuntimeException('provider_stream_malformed');
+            foreach ($counts as $count) {
+                if (!is_int($count) || $count < 0) throw new \RuntimeException('provider_stream_malformed');
             }
+            $terminal = 'usage';
+            return '';
         }
-        if (!$finished) throw new \RuntimeException('provider_stream_incomplete');
+        if ($terminal !== null || count($choices) !== 1) throw new \RuntimeException('provider_stream_malformed');
+        $choice = $choices[0];
+        $delta = $choice->delta ?? null;
+        $reason = $choice->finish_reason ?? null;
+        $content = $delta->content ?? '';
+        if (!is_object($choice) || (property_exists($choice, 'index') && $choice->index !== 0) || isset($choice->error)
+            || isset($choice->message) || !empty($delta->refusal) || !empty($delta->tool_calls)
+            || !empty($delta->function_call) || isset($delta->error) || isset($choice->message->error) || !is_string($content)
+            || (!is_object($delta) && !($delta === null && $reason === 'stop'))) {
+            throw new \RuntimeException('provider_stream_malformed');
+        }
+        if ($reason !== null) {
+            if ($reason !== 'stop') throw new \RuntimeException('provider_stream_incomplete');
+            $terminal = 'stop';
+        }
+        return $content;
     }
 }

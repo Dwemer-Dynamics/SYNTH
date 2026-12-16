@@ -4,6 +4,8 @@ namespace Synth\Drivers\Llm\Drivers;
 
 use Exception;
 use Logger;
+use Synth\Drivers\Llm\Response\CumulativeMessage;
+use Synth\Drivers\Llm\Response\JsonReplyStream;
 use SYNTHProtocolCancelled;
 use SynthProviderStream;
 
@@ -31,6 +33,7 @@ class OpenRouterJsonDriver
     // The first finish reason the provider reported in this stream, for managers/PrivateThoughts.
     protected $_privateFinishReason;
     public $_extractedbuffer;
+    private ?JsonReplyStream $replyStream = null;
     protected $_rawbuffer;
     protected $_forcedClose=false;
     protected $_is_nanogpt_com;
@@ -135,58 +138,6 @@ class OpenRouterJsonDriver
     public function getLastStreamErrorMessage() {
         return $this->_lastStreamErrorMessage;
     }
-
-    protected function extractMangledMessageFromCurrentBuffer() {
-        if (empty($this->_buffer)) {
-            return "";
-        }
-
-        $finalData=__jpd_decode_lazy($this->_buffer, true);
-        if (!is_array($finalData)) {
-            return "";
-        }
-
-        if (isset($finalData[0]) && is_array($finalData[0])) {
-            $finalData=$finalData[0];
-        }
-
-        if (!isset($finalData["message"])) {
-            return "";
-        }
-
-        if (is_array($finalData["message"])) {
-            $finalData["message"]=implode(",",$finalData["message"]);
-        }
-
-        $message = (string)$finalData["message"];
-        if (trim($message) === "") {
-            return "";
-        }
-
-        if (isset($finalData["listener"])) {
-            if (isset($finalData["action"]) && ($finalData["action"]=="Talk") && lazyEmpty($finalData["listener"]) && !lazyEmpty($finalData["target"] ?? "")) {
-                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
-            } else {
-                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
-            }
-        }
-
-        if (isset($finalData["lang"])) {
-            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
-        }
-
-        if (isset($finalData["mood"])) {
-            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
-            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
-            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
-        }
-
-        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
-        $mangledBuffer = str_replace($this->_extractedbuffer, "", $message);
-        $this->_extractedbuffer=$message;
-        return $mangledBuffer;
-    }
-
 
     protected function isWebSearchInMessage($s_msg="") {
         $b_res = false;
@@ -391,14 +342,22 @@ class OpenRouterJsonDriver
         $this->_timeout = intval(($this->_is_reasoning) ? 90 : 30); // reasoning models could think more than 2 minutes
     }   
     
+    private function resetReply(): void
+    {
+        $this->_privateFinishReason=null;
+        $this->replyStream = null;
+        $this->_buffer = $this->_extractedbuffer = $this->_output_buffer = "";
+        $this->_commandBuffer = [];
+        $this->_forcedClose = false;
+        // Timeout state belongs to this stream, including reused PHP workers.
+        \Synth\Bootstrap::set('patch_openrouter_timeout', time());
+    }
+
     public function open($contextData, $customParms)
     {
 
         $this->init_connector($customParms);
-        $this->_privateFinishReason=null;
-        // Timeout state belongs to this stream, including reused PHP workers.
-        \Synth\Bootstrap::set('patch_openrouter_timeout', time());
-
+        $this->resetReply();
         if (isset($customParms["model"])) {
             $customParms["model"] = $this->normalizeOpenRouterModel($customParms["model"]);
         }
@@ -973,6 +932,8 @@ class OpenRouterJsonDriver
         } else {
             $status_code = $this->getHttpStatusCode();
             if ($status_code >= 300) {
+                // An injected sender can supply its own response metadata outside synth_provider_open().
+                synth_provider_assert_access($status_code, $this->primary_handler);
                 $response = synth_provider_contents($this->primary_handler);
                 //$error_message = "Request to openrouterjson connector failed: {$status_line}.\nResponse body: {$response}";
                 $error_message = "Request to openrouterjson connector failed: {$status_code}.\n Response body: {$response}.\n model: {$this->_model}";
@@ -1030,145 +991,90 @@ class OpenRouterJsonDriver
             $responseInfo = synth_provider_metadata($this->primary_handler);
         }
 
-        $statusLine = $responseInfo['wrapper_data'][0];
-        preg_match('/\d{3}/', $statusLine, $matches); // get three digits (200, 300, 404, etc)
-        return isset($matches[0]) ? intval($matches[0]) : null;
+        $headers = $responseInfo['wrapper_data'] ?? [];
+        foreach (array_reverse($headers) as $header) {
+            if (preg_match('~^HTTP/\S+\s+(\d{3})\b~i', $header, $matches)) return (int)$matches[1];
+        }
+        return null;
     }
     
 
     public function process()
     {
-        $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
-
         // Seed the parser before appending the first provider chunk; never overwrite that chunk.
         if (isset(\Synth\Bootstrap::config('PATCH')["PREAPPEND"])) {
             $this->_buffer = \Synth\Bootstrap::config("PATCH")["PREAPPEND"];
             \Synth\Bootstrap::unsetPath('PATCH', ["PREAPPEND"]);
         }
 
-        static $numOutputTokens=0;
-
         if (!\Synth\Bootstrap::has('patch_openrouter_timeout'))
             \Synth\Bootstrap::set('patch_openrouter_timeout', time());
 
-        $buffer = "";
-        $totalBuffer = "";
-        $mangledBuffer = "";
-        $finalData = "";
-
-        if ($this->isDone()) {
-            if (!$this->_buffer || empty(trim($this->_buffer))) {
-                $line = "";    
-                Logger::warn("LLM didn't output anything");
-            }
-        } else {
-            if ((time()-\Synth\Bootstrap::config("patch_openrouter_timeout"))>60) {
-                $this->_rawbuffer.="Error, timeout when receiving data from LLM";
-                Logger::error("Error, timeout when receiving data from LLM");
-                $this->_forcedClose=true;
-                return -1;
-            }
-            $line = synth_provider_line($this->primary_handler);
+        if ((time()-\Synth\Bootstrap::config("patch_openrouter_timeout"))>60) {
+            $this->_forcedClose = true;
+            return -1;
+        }
+        $line = $this->primary_handler ? synth_provider_line($this->primary_handler) : false;
+        $this->replyStream ??= new JsonReplyStream();
+        $data = $this->replyStream->event($this->primary_handler, $line, true);
+        if ($data === false) {
+            $this->captureStreamError($line);
+            $this->_forcedClose = true;
+            return -1;
         }
         
         file_put_contents(dirname(__DIR__, 3) . "/log/debugStream.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::streamChunk((string)$line), FILE_APPEND);
         $this->_rawbuffer.=$line;
-        
-        // Check for error response
-        if (strpos($line, '"error"') !== false) {
-            $this->captureStreamError($line);
-            Logger::error("Error response from LLM: $line");
-            $salvagedBuffer = $this->extractMangledMessageFromCurrentBuffer();
-            if (trim($salvagedBuffer) !== "") {
-                Logger::warn("openrouterjson: stream error after usable partial JSON; closing stream and returning salvaged speech.");
-                $this->_forcedClose=true;
-                return $salvagedBuffer;
-            }
-            return -1;
-        }
-        
-        $data=json_decode(substr($line, 6), true);
         if ($this->_privateFinishReason === null && isset($data["choices"][0]["finish_reason"]) && is_string($data["choices"][0]["finish_reason"])) {
             $this->_privateFinishReason = $data["choices"][0]["finish_reason"];
         }
 
-        if ($this->_is_reasoning)
-            $buffer_preamble=4096; // some reasoning models output CoT part before JSON
-        elseif ($this->_websearch)
-            $buffer_preamble=256; 
-        else
-            $buffer_preamble=64; //was 10, 10 is not enough, some LLMs output a prefix tag/markup before JSON or "here is your JSON ..."
-
-        if (isset($data["choices"][0]["delta"]["content"])) {
-            if (strlen(($data["choices"][0]["delta"]["content"]))>0) {
-                $buffer.=$data["choices"][0]["delta"]["content"];
-                $this->_buffer.=$data["choices"][0]["delta"]["content"];
-                \Synth\Bootstrap::set('SYNTH_LLM_RAW_TEXT', $this->_buffer);
-                // Check to see if we've received something that looks like it starts with a JSON object
-                if (strlen($this->_buffer)>$buffer_preamble && strpos($this->_buffer, '{') === false) { 
-                    Logger::error("{$this->name} Error decoding JSON from LLM {$this->_model} output: can't find JSON start mark after reading {$buffer_preamble} characters. LLM didn't output proper JSON object or there is a long non-JSON preamble. url:{$this->_url} buffer:".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$this->_buffer)." ");
-                    return -1;
-                }
-
-            }
-
-            $totalBuffer.=$data["choices"][0]["delta"]["content"];
-
-            $this->_lastStreamedObject=$data;
+        $content = $data["choices"][0]["delta"]["content"] ?? "";
+        if (!is_string($content)) {
+            $this->_forcedClose = true;
+            return -1;
         }
-        
-        $buffer="";
-        if (!empty($this->_buffer))
-            $finalData=__jpd_decode_lazy($this->_buffer, true);
-            if (is_array($finalData)) {
-                
-                
-                if (isset($finalData[0])&& is_array($finalData[0]))
-                    $finalData=$finalData[0];
-                
-                if (isset($finalData["message"])) {
-                    // Check first if action was issued
-                    if (is_array($finalData)&&isset($finalData["action"])) {
-                        if (($finalData["action"]=="Inspect")&&(!empty($finalData["target"]))) {
-                            return "";
-                            
-                        }
-                        
-                    } 
-                    
-                    if (is_array($finalData)&&isset($finalData["message"])) {
-                        if (is_array($finalData["message"]))
-                            $finalData["message"]=implode(",",$finalData["message"]);
-                        
-                        $mangledBuffer = str_replace($this->_extractedbuffer, "", $finalData["message"]);
-                        $this->_extractedbuffer=$finalData["message"];
-                        if (isset($finalData["listener"])) {
-                            if (isset($finalData["action"])&&($finalData["action"]=="Talk")&& lazyEmpty($finalData["listener"]) && !lazyEmpty($finalData["target"]))
-                                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
-                            else
-                                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
-                        }
-                        
-                        if (isset($finalData["lang"])) {
-                            // Sanitize language code - remove extra chars from LLM parsing artifacts
-                            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
-                        }
-                        
-                        if (isset($finalData["mood"])) {
-                            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
-                            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
-                            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
-                        }
-                        
-                        // Store the entire response for TTS systems that need additional data like emotions
-                        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
-                    }
-                }
-                
-            } else
-                $buffer="";
-        
+        if ($content !== "") {
+            $this->_buffer .= $content;
+            $this->_lastStreamedObject = $data;
+        }
+
+        $finalData = $this->replyStream->snapshot((string)$this->_buffer, $this->isDone(), $this->_extractedbuffer);
+        if ($finalData === false) {
+            $this->_forcedClose = true;
+            return -1;
+        }
+        if (!isset($finalData["message"])) return "";
+        if (($finalData["action"] ?? "") === "Inspect") return "";
+        $mangledBuffer = CumulativeMessage::takeDelta($finalData, $this->_extractedbuffer);
+        if ($mangledBuffer === null) return "";
+        if (isset($finalData["listener"])) {
+            if (isset($finalData["action"])&&($finalData["action"]=="Talk")&& lazyEmpty($finalData["listener"]) && !lazyEmpty($finalData["target"] ?? ""))
+                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
+            else
+                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
+        }
+
+        if (isset($finalData["lang"])) {
+            // Sanitize language code - remove extra chars from LLM parsing artifacts
+            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
+        }
+
+        if (isset($finalData["mood"])) {
+            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
+            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
+            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
+        }
+
+        // Store the entire response for TTS systems that need additional data like emotions
+        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
         return $mangledBuffer;
+    }
+
+    // Expose only the finished reply, without queueing a speculative command.
+    public function pendingActionReply(): ?array
+    {
+        return $this->replyStream?->reply;
     }
 
     // Method to close the data processing operation
@@ -1230,6 +1136,8 @@ class OpenRouterJsonDriver
     // Method to close the data processing operation
     public function processActions()
     {
+        $parsedResponse = $this->replyStream?->reply;
+        if ($parsedResponse === null) return [];
         $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
 
         if ($this->_functionName) {
@@ -1254,27 +1162,12 @@ class OpenRouterJsonDriver
         } else {
             \Synth\Bootstrap::setAt('DEBUG_DATA', "RAW", $this->_buffer);
             \Synth\Bootstrap::forget('_JSON_BUFFER');
-            $parsedResponse=__jpd_decode_lazy($this->_buffer);   // USE JPD_LAZY?
-            //error_log("New function scheme");
-            if (is_array($parsedResponse)) {
-                //error_log("New function scheme: ".print_r($this->_buffer,true));
-
-                if (isset($parsedResponse[0]["action"])) {
-                    $parsedResponse=$parsedResponse[0];
-                }
-
-                if (!isset($parsedResponse["target"]))    
-                    $parsedResponse["target"] = "";
-
-                $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
-                Logger::info("openrouterjson: Prepared command payload for " . strval($executionContext["function_code_name"] ?? ""));
-                queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "openrouterjson");
-                
-                if (ob_get_level()) @ob_flush();
-            } else {
-                Logger::info("No actions");
-                return [];
-            }
+            if (empty($parsedResponse["action"])) return [];
+            $parsedResponse["target"] ??= "";
+            $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
+            Logger::info("openrouterjson: Prepared command payload for " . strval($executionContext["function_code_name"] ?? ""));
+            queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "openrouterjson");
+            if (ob_get_level()) @ob_flush();
         }
 
         //print_r($parsedResponse);
@@ -1303,6 +1196,8 @@ class OpenRouterJsonDriver
     public function fast_request($contextData, $customParms,$callName='')
     {
         
+        if ($callName === 'formatter') $this->resetReply();
+        $stage = in_array($callName, ['standard', 'formatter'], true) ? $callName : null;
         $this->init_connector($customParms);
 
         require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
@@ -1522,20 +1417,27 @@ class OpenRouterJsonDriver
                     ? stream_get_contents($mockResponse)
                     : $mockResponse;
             } else {
-                $json_response = synth_provider_fetch($this->_url, $context);
+                $json_response = synth_provider_fetch($this->_url, $context, $responseHeaders, dialogue: $stage !== null);
             }
             if ($json_response === false) {
                $error = error_get_last();
               \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'OpenRouterJsonDriver', "Error fetching response from URL: " . $this->_url . ". Error: " . $error['message']);
             }
         } catch (Exception $e) {
-            if ($e instanceof SYNTHProtocolCancelled) throw $e;
+            if ($e instanceof SYNTHProtocolCancelled
+                || ($stage !== null && $e instanceof \DomainException && $e->getMessage() === 'provider_access_denied')) {
+                throw $e;
+            }
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'OpenRouterJsonDriver', "Exception occurred while fetching response from URL: " . $this->_url . ". Exception: " . $e->getMessage());
             $json_response = false;
         }
 
         if ($json_response) {
-            $text_response=json_decode($json_response,true);
+            $text_response = $stage === null ? json_decode($json_response, true)
+                : \Synth\Drivers\Llm\Response\TwoStepReply::decode(
+                    $json_response, $responseHeaders ?? [], $stage, 'delta', $this->primary_handler
+                );
+            if ($stage !== null && $text_response === null) return '';
             
             // Check for API error response (e.g., {"error": {"message": "..."}})
             if (is_array($text_response) && isset($text_response["error"])) {

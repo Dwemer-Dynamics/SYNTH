@@ -153,7 +153,11 @@ final class DialogueManager
                 foreach (self::takeSentences($buffer, true) as $line) $emit($line);
             } catch (\SYNTHProtocolCancelled $error) { throw $error; }
             catch (\Throwable $error) {
-                if (!$committed && !$error instanceof \LengthException && $attempt < $last) continue;
+                // Only transient provider failures may change models before output.
+                if (!$committed && $attempt < $last && $error instanceof \RuntimeException
+                    && in_array($error->getMessage(), [
+                        'provider_failed', 'provider_stream_incomplete', 'provider_stream_malformed',
+                    ], true)) continue;
                 $this->output->fail('provider_failed', in_array($error->getMessage(), self::FAILURES, true)
                     ? $error->getMessage() : 'provider_failed');
                 return;

@@ -5,6 +5,8 @@ namespace Synth\Drivers\Llm\Drivers;
 use InvalidArgumentException;
 use LengthException;
 use Logger;
+use Synth\Drivers\Llm\Response\CumulativeMessage;
+use Synth\Drivers\Llm\Response\JsonReplyStream;
 use RuntimeException;
 
 // Stateful provider for connector rows whose driver is "koboldcppjson"; LlmWrapper::legacyConnector() loads it by that name.
@@ -16,6 +18,9 @@ require_once dirname(__DIR__, 3) . '/drivers/llm/Native/provider_stream.php';
 class KoboldCppJsonDriver
 {
     public $primary_handler;
+    private ?JsonReplyStream $replyStream = null;
+    private bool $sawStop = false;
+
     public $name;
 
     public $_functionMode;
@@ -42,6 +47,8 @@ class KoboldCppJsonDriver
     // Background generation uses KoboldCpp's chat API: preserve supplied messages without dialogue JSON/action templates.
     public function fast_request($contextData, $customParms, $callName = '')
     {
+        if ($callName === 'formatter') $this->resetReply();
+        $stage = in_array($callName, ['standard', 'formatter'], true) ? $callName : null;
         $settings = \Synth\Bootstrap::config('CONNECTOR')[$this->name] ?? [];
         $url = rtrim(strval($settings['url'] ?? ''), '/').'/v1/chat/completions';
         if (!in_array(strtolower(strval(parse_url($url, PHP_URL_SCHEME))), ['http','https'], true)) {
@@ -81,10 +88,13 @@ class KoboldCppJsonDriver
             'timeout'=>max(1, min(120, intval(\Synth\Bootstrap::config('HTTP_TIMEOUT') ?? 30))),
         ]]);
         $responseHeaders = [];
-        $body = synth_provider_fetch($url, $context, $responseHeaders, 1048576);
+        $body = synth_provider_fetch($url, $context, $responseHeaders, 1048576, dialogue: $stage !== null);
+        if ($stage !== null && ($body === false || strlen($body) > 1048576)) return '';
         if ($body === false) throw new RuntimeException('KoboldCpp generation failed.');
         if (strlen($body)>1048576) throw new LengthException('KoboldCpp response exceeds its bound.');
-        $response = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        $response = $stage === null ? json_decode($body, true, flags: JSON_THROW_ON_ERROR)
+            : \Synth\Drivers\Llm\Response\TwoStepReply::decode($body, $responseHeaders, $stage, 'token', $this->primary_handler);
+        if ($stage !== null && ($response === null || strlen($response['choices'][0]['message']['content']) > 65536)) return '';
         $choice = $response['choices'][0] ?? [];
         $text = $choice['message']['content'] ?? null;
         if (!is_string($text) || trim($text)==='' || strlen($text)>65536 || str_contains($text,"\0")
@@ -94,8 +104,18 @@ class KoboldCppJsonDriver
         return trim($text);
     }
 
+    private function resetReply(): void
+    {
+        $this->replyStream = null;
+        $this->_ignoreRest = false;
+        $this->_jsonBuffer = $this->_extractedbuffer = '';
+        $this->_commandBuffer = [];
+        $this->sawStop = false;
+    }
+
     public function open(&$inputContextData, $customParms)
     {
+        $this->resetReply();
         // Keep the caller's owned history intact; all templates receive the same native tool evidence.
         $contextData = synth_provider_template_context($inputContextData);
         $normalizedContext = [];
@@ -323,12 +343,14 @@ class KoboldCppJsonDriver
         }
 
 
-        // Initialize variables for response
-        $responseHeaders = '';
-        $responseBody = '';
-        
-        $this->_jsonBuffer="";
-        
+        $headers = synth_provider_metadata($this->primary_handler)['wrapper_data'] ?? [];
+        $statuses = preg_grep('~^HTTP/\S+\s+\d{3}\b~i', $headers);
+        if (!preg_match('~^HTTP/\S+\s+2\d\d\b~i', (string) end($statuses))) {
+            synth_provider_close($this->primary_handler);
+            $this->primary_handler = false;
+            return false;
+        }
+
         return true;
 
     }
@@ -336,82 +358,67 @@ class KoboldCppJsonDriver
 
     public function process()
     {
+        if ($this->_ignoreRest || !$this->primary_handler) return -1;
+        // Keep a rejected read terminal even for callers that only check isDone().
+        $this->_ignoreRest = true;
         $line = synth_provider_line($this->primary_handler);
-        $buffer="";
-        $totalBuffer="";
-        $mangledBuffer="";
         file_put_contents(dirname(__DIR__, 3) . "/log/debugStream.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::streamChunk((string)$line), FILE_APPEND);
-       
-        
-        if (!empty(\Synth\Bootstrap::config('PATCH')["PREAPPEND"])) {
-            $this->_jsonBuffer=\Synth\Bootstrap::config("PATCH")["PREAPPEND"];
-            \Synth\Bootstrap::setAt('PATCH', "PREAPPEND", "");
+
+        $this->replyStream ??= new JsonReplyStream();
+        if (isset(\Synth\Bootstrap::config('PATCH')["PREAPPEND"])) {
+            $this->_jsonBuffer = \Synth\Bootstrap::config("PATCH")["PREAPPEND"];
+            \Synth\Bootstrap::unsetPath('PATCH', ["PREAPPEND"]);
         }
-        
-        if (strpos($line, 'data: {') !== 0) {
-            return "";
+        $stream = $this->primary_handler;
+        if ($stream instanceof \SynthProviderStream ? $stream->failed() : (stream_get_meta_data($stream)['timed_out'] ?? false)) {
+            return -1;
         }
-        
-
-        $data=json_decode(substr($line, 6), true);
-
-
-        if (!$data)
-            return "";
-        
-        
- 
-        if (isset($data["token"])) {
-            $this->_jsonBuffer.=$data["token"];
-            \Synth\Bootstrap::set('SYNTH_LLM_RAW_TEXT', $this->_jsonBuffer);
+        $done = synth_provider_eof($stream);
+        if ($line === false && !$done) return -1;
+        $frame = trim((string)$line, " \t\r\n");
+        if ($frame !== '' && !str_starts_with($frame, ':') && !preg_match('/^event:\s*message$/', $frame)) {
+            if ($this->sawStop || !str_starts_with($frame, 'data:')) return -1;
+            $data = json_decode(substr($frame, 5), true);
+            $token = $data['token'] ?? null;
+            $reason = $data['finish_reason'] ?? null;
+            if (isset($data['error']) || !is_string($token) || str_contains($token, "\0")
+                || ($reason !== null && $reason !== 'stop')) return -1;
+            $this->sawStop = $reason === 'stop';
+            $this->_jsonBuffer .= $token;
             \Synth\Bootstrap::forget('_JSON_BUFFER');
-            $partialResult=__jpd_decode_lazy($this->_jsonBuffer);
-            
-            if (isset($partialResult["message"]))
-                $partialResult[0]=$partialResult;   // __jpd_decode_lazy changes struct when JSON is completed
-            
-            
-            if (is_array($partialResult)&&isset($partialResult[0]["message"])) {
-                if (isset($partialResult[0]["action"])) {
-                    if (($partialResult[0]["action"]=="Inspect")) {
-                        return "";
-                    }
-                }
-                // workaround for some LLMs that return an array of strings for the dialogue in the JSON response.
-                if (is_array($partialResult[0]["message"])) {
-                    $mangledBuffer = str_replace($this->_extractedbuffer, "", implode(" ",$partialResult[0]["message"]));
-                } else {
-                    $mangledBuffer = str_replace($this->_extractedbuffer, "", $partialResult[0]["message"]);
-                }
-                // echo "*{$this->_jsonBuffer}".PHP_EOL;
-                $this->_extractedbuffer=$partialResult[0]["message"];
-                if (isset($partialResult[0]["listener"])) {
-                    if (isset($partialResult[0]["action"])&&($partialResult[0]["action"]=="Talk")&& lazyEmpty($partialResult[0]["listener"]) && !lazyEmpty($partialResult[0]["target"]))
-                        \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $partialResult[0]["target"]);
-                    else
-                        \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $partialResult[0]["listener"]);
-
-                     
-                }
-                
-                if (isset($partialResult[0]["mood"])) {
-                    $partialResult[0]["mood"] = extractFirstEmoteMood($partialResult[0]["mood"]);
-                    \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($partialResult[0]["mood"]));
-                    \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($partialResult[0]["mood"]));
-                }
-                
-                // Store the entire response for TTS systems that need additional data like emotions
-                \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $partialResult[0]);
-                
-            }
-            
-            $totalBuffer.=$data["token"];
+        } elseif (!$done) {
+            $this->_ignoreRest = false;
+            return '';
         }
+        if ($done && !$this->sawStop) return -1;
 
-        
+        $finalData = $this->replyStream->snapshot((string)$this->_jsonBuffer, $done, $this->_extractedbuffer);
+        if ($finalData === false) return -1;
+        $this->_ignoreRest = false;
+        if (!isset($finalData['message']) || ($finalData['action'] ?? '') === 'Inspect') return '';
+        $mangledBuffer = CumulativeMessage::takeDelta($finalData, $this->_extractedbuffer);
+        if ($mangledBuffer === null) return '';
+        if (isset($finalData["listener"])) {
+            if (($finalData["action"] ?? "") === "Talk" && lazyEmpty($finalData["listener"]) && !lazyEmpty($finalData["target"] ?? "")) {
+                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
+            } else {
+                \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
+            }
+        }
+        if (isset($finalData["mood"])) {
+            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
+            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
+            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
+        }
+        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
         return $mangledBuffer;
     }
 
+    // Silent and spoken commands share the same verified final reply.
+    public function pendingActionReply(): ?array
+    {
+        return $this->_ignoreRest ? null : $this->replyStream?->reply;
+    }
 
     public function close()
     {
@@ -437,37 +444,14 @@ class KoboldCppJsonDriver
 
     public function processActions()
     {
+        $parsedResponse = $this->pendingActionReply();
+        if ($parsedResponse === null) return [];
         $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
-
-        \Synth\Bootstrap::forget('_JSON_BUFFER');    // __jpd_decode_lazy has a cache
-        
-        $jsonData=__jpd_decode_lazy($this->_jsonBuffer);
-        
-        //error_log($this->_jsonBuffer);
-        //print_r($jsonData);
-        
-        if (is_array($jsonData)) {  // ??
-            if (isset($jsonData[0])&& is_array($jsonData[0]))
-                $jsonData=$jsonData[0];
-        }
-        
-        $this->_commandBuffer=[];
-
         \Synth\Bootstrap::setAt('DEBUG_DATA', "RAW", $this->_jsonBuffer);
-        
-        if (is_array($jsonData)&&isset($jsonData["action"])) { // !!!
-            $parsedResponse=$jsonData;
-            
-            if (!empty($parsedResponse["action"])) {
-                $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
-                queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "koboldcppjson");
-            }
+        if (!empty($parsedResponse["action"])) {
+            $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
+            queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "koboldcppjson");
         }
-        
-        //print_r($this->_jsonBuffer);
-        return is_array($this->_commandBuffer)?$this->_commandBuffer:[];
-        
+        return $this->_commandBuffer;
     }
-
-
 }
