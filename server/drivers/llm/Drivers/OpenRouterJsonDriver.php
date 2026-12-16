@@ -944,6 +944,7 @@ class OpenRouterJsonDriver
         $timeout = max(intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), $this->_timeout);
         $options = array(
             'http' => array(
+                'follow_location' => 0,
                 'method' => 'POST',
                 'header' => implode("\r\n", $headers),
                 'content' => json_encode($data),
@@ -1501,6 +1502,7 @@ class OpenRouterJsonDriver
 
         $options = array(
             'http' => array(
+                'follow_location' => 0,
                 'method' => 'POST',
                 'header' => implode("\r\n", $headers),
                 'content' => json_encode($data),

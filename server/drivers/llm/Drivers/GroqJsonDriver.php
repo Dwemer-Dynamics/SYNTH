@@ -387,15 +387,17 @@ class GroqJsonDriver
 
         file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
 
+        $apiKey = strval(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["API_KEY"] ?? '');
         $headers = array(
             'Content-Type: application/json',
-            ("Authorization: Bearer " . \Synth\Bootstrap::config('CONNECTOR')[$this->name]["API_KEY"])
+            'Authorization: Bearer ' . $apiKey
         );
 
         $timeout = max(intval((\Synth\Bootstrap::config("HTTP_TIMEOUT")) ?? 30), $this->_timeout);
         $options = array(
             'http' => array(
                 'method' => 'POST',
+                'follow_location' => ($apiKey === ''),
                 'header' => implode("\r\n", $headers),
                 'content' => json_encode($data),
                 'timeout' => $timeout,
@@ -712,9 +714,10 @@ class GroqJsonDriver
 
         \Synth\Bootstrap::setAt('DEBUG_DATA', "full", ($data));
 
+        $apiKey = strval(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["API_KEY"] ?? '');
         $headers = array(
             'Content-Type: application/json',
-            ("Authorization: Bearer " . \Synth\Bootstrap::config('CONNECTOR')[$this->name]["API_KEY"]),
+            'Authorization: Bearer ' . $apiKey,
             "HTTP-Referer:  https://dwemerdynamics.com/",
             "X-Title: Dwemer Dynamics"
         );
@@ -723,6 +726,7 @@ class GroqJsonDriver
         $options = array(
             'http' => array(
                 'method' => 'POST',
+                'follow_location' => ($apiKey === ''),
                 'header' => implode("\r\n", $headers),
                 'content' => json_encode($data),
                 'timeout' => $timeout
