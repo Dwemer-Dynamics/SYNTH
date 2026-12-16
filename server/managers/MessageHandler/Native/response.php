@@ -767,8 +767,14 @@ function synth_protocol_emit_replay(array $claim): void
             'retryable' => false,
         ]);
     }
+    $contentType = strval($claim['content_type'] ?? 'application/x-ndjson');
+    // A failed reply's stored prefix may hold speech the client revoked. Replay only its non-speech lines.
+    if (($claim['state'] ?? '') === 'failed' && $contentType === 'application/x-ndjson') {
+        $body = implode('', array_filter(preg_split('/(?<=\n)/', $body, -1, PREG_SPLIT_NO_EMPTY),
+            static fn(string $line): bool => (json_decode($line, true)['type'] ?? '') !== 'dialogue'));
+    }
     if (PHP_SAPI !== 'cli' && !headers_sent()) {
-        header('Content-Type: ' . strval($claim['content_type'] ?? 'application/x-ndjson'));
+        header('Content-Type: ' . $contentType);
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
     }
