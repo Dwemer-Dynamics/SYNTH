@@ -494,7 +494,8 @@ std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
         e.serial = serial_after(str(v, "event_id"), "world:");
         const auto kind = str(v, "kind");
         for (auto k : {core::WorldEventKind::crime_witnessed, core::WorldEventKind::fast_travel, core::WorldEventKind::furniture_used,
-                       core::WorldEventKind::item_picked_up, core::WorldEventKind::container_exchange, core::WorldEventKind::downed})
+                       core::WorldEventKind::item_picked_up, core::WorldEventKind::container_exchange, core::WorldEventKind::downed,
+                       core::WorldEventKind::mod_event})
             if (core::world_event_kind_name(k) == kind) e.kind = k;
         if (const auto* a = opt(v, "actor")) e.actor = named(*a);
         if (const auto* o = opt(v, "object")) e.object = named(*o);
@@ -507,6 +508,11 @@ std::vector<pn::NativeWorldEvent> world_events(const json::Value& list) {
                 if (core::world_crime_name(k) == crime->as_string()) e.crime = k;
         if (const auto* list_of = opt(v, "witnesses")) for (const auto& x : list_of->as_array()) e.witnesses.push_back(named(x));
         if (opt(v, "game_hours")) e.game_hours = dbl(v, "game_hours");
+        if (e.kind == core::WorldEventKind::mod_event) {
+            e.source = str(v, "source");
+            e.name = str(v, "name");
+            e.text = str(v, "text");
+        }
         e.destination = str_or(v, "destination");
         w.age_ms = u64(v, "age_ms");
         result.push_back(std::move(w));
@@ -643,22 +649,27 @@ std::string encode_narrator_command(const json::Value& f, const pn::EventContext
     const auto action = str(p, "action");
     const auto kind = action == "state" ? pn::NarratorAction::state : action == "select" ? pn::NarratorAction::select
         : action == "transcript" ? pn::NarratorAction::transcript : action == "bind_object" ? pn::NarratorAction::bind_object
-        : pn::NarratorAction::cancel;
+        : action == "retire" ? pn::NarratorAction::retire : action == "accept_offer" ? pn::NarratorAction::accept_offer
+        : action == "decline_offer" ? pn::NarratorAction::decline_offer : pn::NarratorAction::cancel;
     std::optional<pn::NarratorObjectRef> object;
     if (const auto* o = opt(p, "object")) object = narrator_object(*o);
-    return pn::encode_narrator_command(c, kind, str_or(p, "definition_id"), str_or(p, "cursor"), object);
+    return pn::encode_narrator_command(c, kind, str_or(p, "definition_id"), str_or(p, "cursor"), object,
+                                       opt(p, "offer_id") ? u64(p, "offer_id") : 0);
 }
 std::string encode_narrator_turn(const json::Value& f, const pn::EventContext& c) {
     const auto& p = req(f, "payload");
     const auto kind = str(p, "kind");
     pn::NarratorTurn t;
-    t.kind = kind == "typed" ? pn::NarratorTurnKind::typed : kind == "voice" ? pn::NarratorTurnKind::voice : pn::NarratorTurnKind::scene;
+    t.kind = kind == "typed" ? pn::NarratorTurnKind::typed : kind == "voice" ? pn::NarratorTurnKind::voice
+        : kind == "trigger" ? pn::NarratorTurnKind::trigger : pn::NarratorTurnKind::scene;
     t.definition_id = str(p, "definition_id");
     t.state_id = u64(p, "state_id");
     t.text = str_or(p, "text");
     if (const auto* m = opt(p, "media")) t.media = media(*m);
     if (const auto* o = opt(p, "object")) t.object = narrator_object(*o);
     t.object_name = str_or(p, "object_name");
+    if (const auto* cue = opt(p, "trigger"))
+        t.trigger = pn::NarratorTrigger{str(*cue, "kind"), str_or(*cue, "title"), str_or(*cue, "text")};
     return pn::encode_narrator_turn(c, t);
 }
 std::string encode_narrator_receipt(const json::Value& f, const pn::EventContext& c) {
@@ -754,8 +765,15 @@ std::string encode_init(const json::Value& f, const pn::EventContext& c) {
             plugins.push_back({str(i, "plugin_name"), str(i, "formid_prefix"), boolean(i, "is_light"),
                                static_cast<std::uint16_t>(u64(i, "compile_index")), static_cast<std::uint16_t>(u64(i, "small_file_compile_index")),
                                static_cast<std::uint16_t>(u64(i, "partial_index"))});
+    std::vector<pn::PluginActionDeclaration> actions;
+    if (const auto* list = opt(p, "plugin_actions"))
+        for (const auto& item : list->as_array()) {
+            pn::PluginActionDeclaration action{str(item, "id"), str(item, "description"), std::nullopt};
+            if (const auto* argument = opt(item, "argument")) action.argument = argument->as_string();
+            actions.push_back(std::move(action));
+        }
     const auto* hmd = opt(p, "hmd_pose_fresh");
-    return pn::encode_init(c, str(p, "locale"), hmd && hmd->as_bool(), plugins);
+    return pn::encode_init(c, str(p, "locale"), hmd && hmd->as_bool(), plugins, actions);
 }
 
 std::string encode_visual(const json::Value& f) {
@@ -1050,6 +1068,22 @@ json::Value describe(const pn::Payload& payload) {
                 {"conversation", p.conversation}, {"location_catalog", p.location_catalog}, {"location_sync", sync},
                 {"notify_wake_port", std::uint64_t{p.notify_wake_port}}, {"rpc_game_token", p.rpc_game_token},
                 {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}});
+            if (p.plugin_actions) description.emplace_back("plugin_actions", true);
+            if (p.npc_schedules) {
+                json::Value::Array schedules;
+                for (const auto& entry : *p.npc_schedules)
+                    schedules.emplace_back(pn::object({{"schedule_id", entry.schedule_id}, {"revision", entry.revision},
+                        {"actor", describe(entry.actor)}, {"sleep", entry.sleep}, {"start_minute", std::uint64_t{entry.start_minute}},
+                        {"end_minute", std::uint64_t{entry.end_minute}}, {"location_form_id", entry.location_form_id},
+                        {"location_origin_plugin", entry.location_origin_plugin}}));
+                description.emplace_back("npc_schedules", json::Value{std::move(schedules)});
+            }
+            // The client checks the nested offer separately after decoding the status envelope.
+            if (p.code == "save_rollback_offered") {
+                const auto offer = pn::save_rollback_offer(p);
+                if (!offer) throw std::invalid_argument{"invalid save rollback offer"};
+                description.emplace_back("rollback_offer", json::Value{pn::object({{"events", offer->events}, {"through", offer->through}})});
+            }
             // Only an init that granted player_confirm records it; every older status golden stays as it was.
             if (p.player_confirm) description.emplace_back("player_confirm", true);
             // Only an init that granted world events records it; every older status golden stays as it was.
@@ -1079,10 +1113,19 @@ json::Value describe(const pn::Payload& payload) {
                 transcript.push_back(json::Value{pn::object({{"narrator", e.narrator}, {"display_name", e.display_name}, {"text", e.text}})});
             for (const auto& o : p.objects)
                 objects.push_back(json::Value{pn::object({{"definition_id", o.definition_id}, {"object", pn::narrator_object_value(o.object)}})});
-            return json::Value{pn::object({{"kind", "narrator_state"}, {"state_id", p.state_id},
+            auto description = pn::object({{"kind", "narrator_state"}, {"state_id", p.state_id},
                 {"selected", p.selected ? describe(*p.selected) : json::Value{}}, {"definitions", describe_refs(p.definitions)},
                 {"transcript", json::Value{std::move(transcript)}}, {"available", describe_refs(p.available)}, {"next_cursor", p.next_cursor},
-                {"object_definitions", describe_refs(p.object_definitions)}, {"objects", json::Value{std::move(objects)}}})};
+                {"object_definitions", describe_refs(p.object_definitions)}, {"objects", json::Value{std::move(objects)}}});
+            if (p.triggers_known) {
+                json::Value::Array triggers;
+                for (const auto& trigger : p.triggers) triggers.emplace_back(trigger);
+                description.emplace_back("triggers", json::Value{std::move(triggers)});
+            }
+            if (p.offer)
+                description.emplace_back("offer", json::Value{pn::object({{"offer_id", p.offer->offer_id},
+                    {"narrator", describe(p.offer->narrator)}})});
+            return json::Value{std::move(description)};
         }
     }, payload);
 }
