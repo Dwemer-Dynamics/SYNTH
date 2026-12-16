@@ -1,13 +1,63 @@
 /*
   The SYNTH top bar's menus (components/top-nav.twig): each menu is a <details>. This keeps
-  one open at a time, and closes it on Escape (returning focus to its title) or on a click outside it.
+  one open at a time, and closes it on Escape (returning focus to its title), on a click outside it or when one of its
+  pages is chosen. A double-click on a named menu's title opens its first page; the narrow "Pages" menu only opens.
+  On narrow screens the row under the bar (components/synth-nav.twig) scrolls sideways, starts at the current page and
+  shows a focused link whole.
+  The menu interaction and row start follow the CHIM 4 top bar (RANGROO/CHIM_4 ui/assets/top-nav.js).
 */
 (function () {
     'use strict';
 
+    var current = document.querySelector('.synth-subnav .tab-button.active');
+    var strip = current ? current.closest('.tab-buttons') : null;
+    if (strip && strip.scrollWidth > strip.clientWidth) {
+        var left = current.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+        strip.scrollLeft = left - (strip.clientWidth - current.offsetWidth) / 2;
+    }
+
+    // A focused link of a scrolling row is shown whole; browsers leave a partly visible one where it is.
+    document.addEventListener('focusin', function (event) {
+        var link = event.target instanceof Element ? event.target.closest('.synth-subnav .tab-button') : null;
+        if (link && link.parentElement.scrollWidth > link.parentElement.clientWidth) {
+            link.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+    });
+
     function menus() {
         return Array.prototype.slice.call(document.querySelectorAll('details[data-synth-menu]'));
     }
+
+    menus().forEach(function (menu) {
+        var summary = menu.querySelector('summary');
+
+        // A chosen page closes its menu. When the page handles the choice in place, focus would stay on a hidden link,
+        // so it goes back to the menu's title.
+        menu.addEventListener('click', function (event) {
+            if (!event.target.closest('a[href]') || !menu.open) {
+                return;
+            }
+            menu.open = false;
+            window.setTimeout(function () {
+                if (summary && !menu.open && menu.contains(document.activeElement) && document.activeElement !== summary) {
+                    summary.focus();
+                }
+            }, 0);
+        });
+
+        // The link is clicked, not followed, so a page's own handling of it (an unsaved-changes guard) still applies.
+        var title = menu.querySelector(':scope > summary.synth-top-title');
+        if (title) {
+            title.addEventListener('dblclick', function (event) {
+                event.preventDefault();
+                menu.open = false;
+                var first = menu.querySelector('.synth-top-item[href]:not([aria-disabled="true"])');
+                if (first) {
+                    first.click();
+                }
+            });
+        }
+    });
 
     document.addEventListener('toggle', function (event) {
         var opened = event.target;

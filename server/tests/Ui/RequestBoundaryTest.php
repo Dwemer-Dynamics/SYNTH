@@ -42,11 +42,11 @@ final class RequestBoundaryTest extends TestCase
     public static function clientAndDashboardPaths(): iterable
     {
         foreach (['/main.php', '/itt.php', '/diary_status.php', '/tts_status.php', '/vsx.php', '/health.php',
-            '/processor/npc_tts_play.php', '/media.php/media/' . str_repeat('a', 64), '/ui/', '/ui/home.php',
-            '/ui/core/npc_master.php', '/ui/cmd/deleteRow.php', '/ui/api/audience_control.php',
+            '/processor/npc_tts_play.php', '/media.php/media/' . str_repeat('a', 64),
+            '/ui/cmd/deleteRow.php', '/ui/api/audience_control.php',
             '/ui/tests/tts-test.php', '/ui/core/tests/llmtest.php', '/ui/css/main.css', '/ui/lib/ui/bootstrap/bootstrap.min.css',
             '/ui/lib/ui/bootstrap/bootstrap.bundle.min.js', '/soundcache/a.wav',
-            '/data/pictures/gallery/a.png', '/synth/main.php', '/synth/ui/home.php',
+            '/data/pictures/gallery/a.png', '/synth/main.php',
             '/api/index.php/v1/health'] as $path) {
             yield $path => [$path];
         }
@@ -75,7 +75,7 @@ final class RequestBoundaryTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function slimPaths(): iterable
     {
-        foreach (['/ui/about-style', '/synth/ui/about-style', '/ui/assets/about-style.css',
+        foreach (['/ui/', '/ui/about-style', '/synth/ui/about-style', '/ui/assets/about-style.css',
             '/synth/ui/assets/about-style.css', '/ui/about-style?x=1'] as $path) {
             yield $path => [$path];
         }
@@ -151,9 +151,14 @@ final class RequestBoundaryTest extends TestCase
             $this->assertSame('/ui/', $location);
             $this->assertSame(404, $call('/debug/db_updates.php'));
             $this->assertSame(404, $call('/api/v2/dispatch.php'));
-            // The legacy landing redirect and the Slim/Twig dashboard share the server.
-            $this->assertSame(302, $call('/ui/'));
-            $this->assertSame('home.php', $location);
+            // The dashboard now serves the landing page directly and redirects old bookmarks.
+            $this->assertSame(200, $call('/ui/'));
+            foreach (['/ui/home.php' => '/ui/?section=home', '/synth/ui/home.php' => '/synth/ui/?section=home',
+                '/ui/core/npc_master.php' => '/ui/configuration?tab=npc'] as $path => $target) {
+                $this->assertSame(['handled', 302], $this->route($path), $path);
+                $this->assertSame(302, $call($path), $path);
+                $this->assertSame($target, $location, $path);
+            }
             $this->assertSame(200, $call('/ui/about-style'));
             $this->assertSame(200, $call('/ui/assets/about-style.css'));
             $this->assertSame(404, $call('/ui/assets/../conf/conf.php', [CURLOPT_PATH_AS_IS => true]));
