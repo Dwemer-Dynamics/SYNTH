@@ -295,6 +295,7 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                                     $narratorExpression = ""; // No expression for narrator
                                     $narratorAnimation = ""; // No animation for narrator
 
+                                    \Synth\Managers\DialogueManager\TurnState::current()->replyStarted = true;
                                     synth_buffer_speech_response_line(
                                         "The Narrator",
                                         $narrationForSubtitles,
@@ -591,6 +592,9 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                     ]));
                 }
 
+                if (!$isPlayerSpeech) {
+                    \Synth\Managers\DialogueManager\TurnState::current()->replyStarted = true;
+                }
                 synth_buffer_speech_response_line(
                     (string)$outBuffer["actor"],
                     $responseForSubtitles,

@@ -3,6 +3,8 @@
 namespace Synth\Drivers\Llm\Drivers;
 
 use Logger;
+use Synth\Drivers\Llm\Response\CumulativeMessage;
+use Synth\Drivers\Llm\Response\JsonReplyStream;
 
 // Stateful provider for connector rows whose driver is "groqjson"; LlmWrapper::legacyConnector() loads it by that name.
 // Its open/process/close/fast_request API is what the rest of the server calls.
@@ -15,6 +17,8 @@ require_once($enginePath . "managers/ServerStatus/Native/tokenizer_helper_functi
 class GroqJsonDriver
 {
     public $primary_handler;
+    private ?JsonReplyStream $replyStream = null;
+
     public $name;
 
     protected $_functionName;
@@ -119,8 +123,18 @@ class GroqJsonDriver
         $this->_timeout = ($this->_is_reasoning) ? 90 : 30;
     }
 
+    private function resetReply(): void
+    {
+        $this->replyStream = null;
+        $this->_stopProc = false;
+        $this->_buffer = $this->_extractedbuffer = '';
+        $this->_commandBuffer = [];
+        $this->_lastStreamedObject = null;
+    }
+
     public function open($contextData, $customParms)
     {
+        $this->resetReply();
         $this->init_connector($customParms);
 
         $MAX_TOKENS=intval((isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["max_tokens"]) ? \Synth\Bootstrap::config("CONNECTOR")[$this->name]["max_tokens"] : 48));
@@ -423,13 +437,11 @@ class GroqJsonDriver
             }
             return null;
         } else {
-            // Get HTTP response code
-            $response_info = synth_provider_metadata($this->primary_handler);
-            $status_line = $response_info['wrapper_data'][0];
-            preg_match('/\d{3}/', $status_line, $matches);
-            $status_code = isset($matches[0]) ? intval($matches[0]) : 0;
-
-            if ($status_code >= 300) {
+            // Use the final HTTP response after interim headers and any keyless redirects.
+            $headers = synth_provider_metadata($this->primary_handler)['wrapper_data'] ?? [];
+            $statuses = preg_grep('~^HTTP/\S+\s+\d{3}\b~i', $headers);
+            $status_line = (string) end($statuses);
+            if (!preg_match('~^HTTP/\S+\s+2\d\d\b~i', $status_line)) {
                 $response = synth_provider_contents($this->primary_handler);
                 $error_message = "Request to groqjson connector failed: {$this->_url} {$status_line}.\n Response body: {$response}.\n model: {$this->_model}";
                 trigger_error($error_message, E_USER_WARNING);
@@ -459,90 +471,62 @@ class GroqJsonDriver
 
     public function process()
     {
-        $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
+        if ($this->_stopProc || !$this->primary_handler) return -1;
+        // Keep a rejected read terminal even for callers that only check isDone().
+        $this->_stopProc = true;
+        $line = synth_provider_contents($this->primary_handler);
+        file_put_contents(dirname(__DIR__, 3) . "/log/debugStream.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::streamChunk((string)$line), FILE_APPEND);
 
-        // Seed the parser before appending the first provider chunk; never overwrite that chunk.
+        $this->replyStream ??= new JsonReplyStream();
         if (isset(\Synth\Bootstrap::config('PATCH')["PREAPPEND"])) {
             $this->_buffer = \Synth\Bootstrap::config("PATCH")["PREAPPEND"];
             \Synth\Bootstrap::unsetPath('PATCH', ["PREAPPEND"]);
         }
+        $data = $this->replyStream->event($this->primary_handler, $line, false);
+        if ($data === false || isset($data['usage']['error'])) return -1;
+        $done = synth_provider_eof($this->primary_handler);
+        $choice = $data['choices'][0] ?? [];
+        // Groq JSON mode returns one message, which may span multiple lines.
+        $part = $choice['message'] ?? [];
+        $content = $part['content'] ?? null;
+        if (!$done || ($choice['finish_reason'] ?? null) !== 'stop' || isset($choice['delta'])
+            || !empty($part['refusal']) || !empty($part['tool_calls']) || !empty($part['function_call'])
+            || !is_string($content) || str_contains($content, "\0")) return -1;
+        if (isset($data['usage'])) $this->_lastStreamedObject = $data;
+        $this->_buffer .= trim($content);
+        $this->_numOutputTokens++;
 
-        static $numOutputTokens=0;
-
-        if (!$this->primary_handler) {
-            $line = "";
-        } else {
-            $line = synth_provider_line($this->primary_handler);
+        $finalData = $this->replyStream->snapshot((string)$this->_buffer, $done, $this->_extractedbuffer);
+        if ($finalData === false) return -1;
+        $this->_stopProc = false;
+        if (!isset($finalData['message'])) return '';
+        $mangledBuffer = CumulativeMessage::takeDelta($finalData, $this->_extractedbuffer);
+        if ($mangledBuffer === null) return '';
+        if (isset($finalData["listener"])) {
+            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
+        }
+        if (isset($finalData["target"]) && !empty($finalData["target"]) && ($finalData["action"] ?? "")=="Talk") {
+            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
         }
 
-        $buffer="";
-        $totalBuffer="";
-        $finalData="";
-        $mangledBuffer="";
-
-        file_put_contents(dirname(__DIR__, 3) . "/log/debugStream.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::streamChunk((string)$line), FILE_APPEND);
-
-        // Groq doesn't stream with JSON mode, so we get the full response
-        $data=json_decode($line, true);
-
-        if (isset($data["choices"][0]["message"]["content"])) {
-            $msg = trim($data["choices"][0]["message"]["content"]);
-            if (strlen($msg) > 0) {
-                $buffer .= $msg;
-                $this->_buffer .= $msg;
-                \Synth\Bootstrap::set('SYNTH_LLM_RAW_TEXT', $this->_buffer);
-                $this->_numOutputTokens += 1;
-            }
-            $totalBuffer .= $msg;
+        if (isset($finalData["lang"])) {
+            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
         }
 
-        if (isset($data["usage"]))
-            $this->_lastStreamedObject=$data;
+        if (isset($finalData["mood"])) {
+            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
+            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
+            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
+        }
 
-        $buffer="";
-
-        if (!empty($this->_buffer))
-            $finalData=__jpd_decode_lazy($this->_buffer, true);
-            if (is_array($finalData)) {
-
-                if (isset($finalData[0])&& is_array($finalData[0]))
-                    $finalData=$finalData[0];
-
-                if (is_array($finalData)&&isset($finalData["message"])) {
-                        if (is_array($finalData["message"]))
-                            $finalData["message"]=implode(",",$finalData["message"]);
-                }
-
-                if (isset($finalData["message"])) {
-                    if (is_array($finalData)&&isset($finalData["message"])) {
-                        $mangledBuffer = str_replace($this->_extractedbuffer, "", $finalData["message"]);
-                        $this->_extractedbuffer=$finalData["message"];
-                        if (isset($finalData["listener"])) {
-                            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
-                        }
-                        if (isset($finalData["target"]) && !empty($finalData["target"]) && $finalData["action"]=="Talk") {
-                            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
-                        }
-
-                        if (isset($finalData["lang"])) {
-                            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
-                        }
-
-                        if (isset($finalData["mood"])) {
-                            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
-                            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
-                            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
-                        }
-
-                        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
-
-                    }
-                }
-
-            } else
-                $buffer="";
-
+        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
         return $mangledBuffer;
+    }
+
+    // Silent and spoken commands share the same verified final reply.
+    public function pendingActionReply(): ?array
+    {
+        return $this->_stopProc ? null : $this->replyStream?->reply;
     }
 
     public function close($callName='')
@@ -591,54 +575,28 @@ class GroqJsonDriver
 
     public function processActions()
     {
+        $parsedResponse = $this->pendingActionReply();
+        if ($parsedResponse === null) return [];
         $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
-
-        if ($this->_functionName) {
-            require_once(dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . "managers/ActionsManager/Native/synth_command_payload.php");
-            $parameterArr = json_decode($this->_parameterBuff, true);
-            if (is_array($parameterArr)) {
-                $parameter = $parameterArr;
-                $functionCodeName = getFunctionCodeName($this->_functionName);
-                $parameter = buildFunctionExecutionParameter($functionCodeName, $parameter);
-                $commandStr = synthEncodeActionLine(\Synth\Bootstrap::config("SYNTH_NAME"), $functionCodeName, $parameterArr, $parameter) . "\n";
-
-                if (!isset($alreadysent[md5($commandStr)])) {
-                    $this->_commandBuffer[] = $commandStr;
-                }
-
-                $alreadysent[md5($commandStr)] = $commandStr;
-                if (ob_get_level()) @ob_flush();
-            } else
-                return null;
-        } else {
-            \Synth\Bootstrap::setAt('DEBUG_DATA', "RAW", $this->_buffer);
-            $parsedResponse=__jpd_decode_lazy($this->_buffer);
-            if (is_array($parsedResponse)) {
-                if (!empty($parsedResponse["action"])) {
-                    if (!isset($parsedResponse["target"]))
-                        $parsedResponse["target"] = "";
-
-                    $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
-                    queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "groqjson");
-                }
-
-                if (ob_get_level()) @ob_flush();
-            } else {
-                Logger::info("No actions");
-                return null;
-            }
+        \Synth\Bootstrap::setAt('DEBUG_DATA', "RAW", $this->_buffer);
+        if (!empty($parsedResponse["action"])) {
+            $parsedResponse["target"] ??= "";
+            $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
+            queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "groqjson");
         }
-
+        if (ob_get_level()) @ob_flush();
         return $this->_commandBuffer;
     }
 
     public function isDone()
     {
-        return !$this->primary_handler || synth_provider_eof($this->primary_handler);
+        return $this->_stopProc || !$this->primary_handler || synth_provider_eof($this->primary_handler);
     }
 
     public function fast_request($contextData, $customParms,$callName='')
     {
+        if ($callName === 'formatter') $this->resetReply();
+        $stage = in_array($callName, ['standard', 'formatter'], true) ? $callName : null;
         $this->init_connector($customParms);
 
         require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
@@ -737,11 +695,15 @@ class GroqJsonDriver
 
         file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
 
-        $json_response=synth_provider_fetch($this->_url, $context);
+        $json_response=synth_provider_fetch($this->_url, $context, $responseHeaders, dialogue: $stage !== null);
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$json_response)."\n=\n", FILE_APPEND);
 
         if ($json_response) {
-            $text_response=json_decode($json_response,true);
+            $text_response = $stage === null ? json_decode($json_response, true)
+                : \Synth\Drivers\Llm\Response\TwoStepReply::decode(
+                    $json_response, $responseHeaders ?? [], $stage, 'message', $this->primary_handler
+                );
+            if ($stage !== null && $text_response === null) return '';
             if (is_valid_array($text_response)) {
                 return $text_response["choices"][0]["message"]["content"];
             }

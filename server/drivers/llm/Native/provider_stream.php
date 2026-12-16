@@ -281,14 +281,44 @@ function synth_provider_note_status(int $status): void
     }
 }
 
-// Keep legacy/background calls and resource-based connector test doubles compatible.
+// Reject a denied dialogue before a driver can read its body or turn it into a retryable open failure.
+function synth_provider_assert_access(int|array $status, mixed $stream = null): void
+{
+    if (is_array($status)) {
+        // fopen can return false with headers, including interim or followed redirect responses.
+        foreach (array_reverse($status) as $line) {
+            if (preg_match('~^HTTP/\S+\s+(\d{3})\b~i', $line, $match)) {
+                $status = (int) $match[1];
+                synth_provider_note_status($status);
+                break;
+            }
+        }
+    }
+    if ($status === 401 || $status === 403) {
+        synth_provider_close($stream);
+        synth_protocol_assert_request_active();
+        throw new \DomainException('provider_access_denied');
+    }
+}
+
+// PHP stream EOF cannot distinguish a complete HTTP reply from a truncated transfer.
+function synth_provider_needs_curl(string $url, bool $dialogue): bool
+{
+    return !empty(\Synth\Bootstrap::claimedRequest())
+        || ($dialogue && in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true));
+}
+
 function synth_provider_open(string $url, $context)
 {
-    if (empty(\Synth\Bootstrap::claimedRequest())) {
+    $dialogue = strtoupper(stream_context_get_options($context)['http']['method'] ?? 'GET') === 'POST';
+    if (!synth_provider_needs_curl($url, $dialogue)) {
         synth_provider_note_request($url, stream_context_get_options($context)['http']['content'] ?? null);
-        return fopen($url, 'r', false, $context);
+        $stream = fopen($url, 'r', false, $context);
+        if ($dialogue) synth_provider_assert_access($http_response_header ?? [], $stream);
+        return $stream;
     }
     $stream = new SynthProviderStream($url, $context);
+    if ($dialogue) synth_provider_assert_access($stream->status(), $stream);
     if ($stream->failed()) { $stream->close(); return false; }
     return $stream;
 }
@@ -303,19 +333,22 @@ function synth_provider_close($stream): void
     elseif (is_resource($stream)) fclose($stream);
 }
 
-function synth_provider_fetch(string $url, $context, ?array &$responseHeaders = null, int $maxBytes = 16 * 1024 * 1024): string|false
+function synth_provider_fetch(string $url, $context, ?array &$responseHeaders = null, int $maxBytes = 16 * 1024 * 1024,
+    bool $dialogue = false): string|false
 {
     $responseHeaders = [];
-    if (empty(\Synth\Bootstrap::claimedRequest())) {
+    if (!synth_provider_needs_curl($url, $dialogue)) {
         synth_provider_note_request($url, stream_context_get_options($context)['http']['content'] ?? null);
         $body = file_get_contents($url, false, $context);
         $responseHeaders = $http_response_header ?? [];
-        synth_provider_note_status(intval(explode(' ', $responseHeaders[0] ?? '')[1] ?? 0));
+        if ($dialogue) synth_provider_assert_access($responseHeaders);
+        else synth_provider_note_status(intval(explode(' ', $responseHeaders[0] ?? '')[1] ?? 0));
         return $body;
     }
     $stream = new SynthProviderStream($url, $context, $maxBytes);
     try {
         $responseHeaders = $stream->metadata()['wrapper_data'];
+        if ($dialogue) synth_provider_assert_access($stream->status() ?: $responseHeaders);
         if ($stream->failed()) return false;
         $options = stream_context_get_options($context);
         $status = intval(explode(' ', $responseHeaders[0] ?? '')[1] ?? 0);

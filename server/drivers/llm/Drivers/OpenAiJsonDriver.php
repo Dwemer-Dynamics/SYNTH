@@ -3,6 +3,8 @@
 namespace Synth\Drivers\Llm\Drivers;
 
 use Logger;
+use Synth\Drivers\Llm\Response\CumulativeMessage;
+use Synth\Drivers\Llm\Response\JsonReplyStream;
 
 // Stateful provider for connector rows whose driver is "openaijson"; LlmWrapper::legacyConnector() loads it by that name.
 // Its open/process/close/fast_request API is what the rest of the server calls.
@@ -49,6 +51,7 @@ class OpenAiJsonDriver
     protected $_timeout;
     protected $_saw_reasoning_content;
     public $_extractedbuffer;
+    private ?JsonReplyStream $replyStream = null;
     protected $_lastStreamedObject;
 
     public function __construct()
@@ -434,34 +437,6 @@ class OpenAiJsonDriver
         return $this->extractTextFromResponsePart($message["reasoning_content"] ?? null);
     }
 
-    protected function decodeStreamingLine($line)
-    {
-        $line = trim((string)$line);
-        if ($line === "") {
-            return [null, false];
-        }
-
-        if (stripos($line, "data:") === 0) {
-            $payload = trim(substr($line, 5));
-            if ($payload === "") {
-                return [null, false];
-            }
-            if ($payload === "[DONE]") {
-                return [null, true];
-            }
-
-            $decoded = json_decode($payload, true);
-            return [is_array($decoded) ? $decoded : null, false];
-        }
-
-        if (($line[0] !== "{") && ($line[0] !== "[")) {
-            return [null, false];
-        }
-
-        $decoded = json_decode($line, true);
-        return [is_array($decoded) ? $decoded : null, false];
-    }
-
     protected function appendVisibleContent($content, &$buffer, &$totalBuffer)
     {
         if (!is_string($content) || $content === "") {
@@ -472,11 +447,18 @@ class OpenAiJsonDriver
         if (strlen($cleanContent) > 0) {
             $buffer .= $cleanContent;
             $this->_buffer .= $cleanContent;
-            \Synth\Bootstrap::set('SYNTH_LLM_RAW_TEXT', $this->_buffer);
             $this->_numOutputTokens += 1;
         }
 
         $totalBuffer .= $content;
+    }
+
+    private function resetReply(): void
+    {
+        $this->_privateFinishReason=null;
+        $this->replyStream = null;
+        $this->_buffer = $this->_extractedbuffer = $this->_output_buffer = "";
+        $this->_commandBuffer = [];
     }
 
     public function open($contextData, $customParms)
@@ -484,7 +466,7 @@ class OpenAiJsonDriver
         $this->init_connector($customParms);
         $this->_saw_reasoning_content=false;
         $this->_stopProc=false;
-        $this->_privateFinishReason=null;
+        $this->resetReply();
 
         $MAX_TOKENS=intval((isset(\Synth\Bootstrap::config('CONNECTOR')[$this->name]["max_tokens"]) ? \Synth\Bootstrap::config("CONNECTOR")[$this->name]["max_tokens"] : 48));
 
@@ -962,11 +944,9 @@ class OpenAiJsonDriver
         } else {
             // Get HTTP response code
             $response_info = synth_provider_metadata($this->primary_handler);
-            $status_line = $response_info['wrapper_data'][0];
-            preg_match('/\d{3}/', $status_line, $matches); // get three digits (200, 300, 404, etc)
-            $status_code = isset($matches[0]) ? intval($matches[0]) : 0;
-
-            if ($status_code >= 300) {
+            $statuses = preg_grep('~^HTTP/\S+\s+\d{3}\b~i', $response_info['wrapper_data'] ?? []);
+            $status_line = (string) end($statuses);
+            if (!preg_match('~^HTTP/\S+\s+2\d\d\b~i', $status_line)) {
                 $response = synth_provider_contents($this->primary_handler);
                 $error_message = "Request to openaijson connector failed: {$this->_url} {$status_line}.\n Response body: {$response}.\n model: {$this->_model}";
                 trigger_error($error_message, E_USER_WARNING);
@@ -1074,36 +1054,27 @@ class OpenAiJsonDriver
 
     public function process()
     {
-        $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
-
         // Seed the parser before appending the first provider chunk; never overwrite that chunk.
         if (isset(\Synth\Bootstrap::config('PATCH')["PREAPPEND"])) {
             $this->_buffer = \Synth\Bootstrap::config("PATCH")["PREAPPEND"];
             \Synth\Bootstrap::unsetPath('PATCH', ["PREAPPEND"]);
         }
 
-        static $numOutputTokens=0;
-
-        if (!$this->primary_handler) {
-            $line = "";
-        } else if (!$this->_is_streaming) {
-            $line = synth_provider_contents($this->primary_handler);
-        } else {
-            $line = synth_provider_line($this->primary_handler);
+        $line = !$this->primary_handler ? false : ($this->_is_streaming
+            ? synth_provider_line($this->primary_handler)
+            : synth_provider_contents($this->primary_handler));
+        $this->replyStream ??= new JsonReplyStream();
+        $data = $this->replyStream->event($this->primary_handler, $line, $this->_is_streaming);
+        if ($data === false) {
+            $this->_stopProc = true;
+            return -1;
         }
 
-        $buffer="";
-        $totalBuffer="";
-        $finalData="";
-        $mangledBuffer="";
-        $streamDone=false;
-
+        $buffer = $totalBuffer = "";
         file_put_contents(dirname(__DIR__, 3) . "/log/debugStream.log", \Synth\Drivers\Llm\Logging\PrivateReplyAudit::streamChunk((string)$line), FILE_APPEND);
 
         if (!$this->_is_streaming) { // --- not streaming, catch all
-
-            $data=json_decode($line, true);
-
+            $this->_stopProc = true;
             $choice = (isset($data["choices"][0]) && is_array($data["choices"][0])) ? $data["choices"][0] : [];
             $msg = $this->extractMessageContentFromChoice($choice);
             if (strlen($msg) > 0) {
@@ -1119,13 +1090,6 @@ class OpenAiJsonDriver
                 $this->_lastStreamedObject=$data;
 
         } else { // --- normal streaming flow
-
-            list($data, $streamDone) = $this->decodeStreamingLine($line);
-            if ($streamDone) {
-                $this->_stopProc = true;
-                $data = ["choices" => [["finish_reason" => "stop"]]];
-            }
-
             if (is_array($data)) {
                 $choice = (isset($data["choices"][0]) && is_array($data["choices"][0])) ? $data["choices"][0] : [];
                 $chunkContent = $this->extractDeltaContentFromChoice($choice);
@@ -1147,12 +1111,12 @@ class OpenAiJsonDriver
                 $this->_lastStreamedObject=$data;
         } // --- endif is_streaming
 
-        // process any remaining reasoning content on stream completion
-        if (is_array($data) && isset($data["choices"][0]["finish_reason"]) && $data["choices"][0]["finish_reason"] !== null) {
-            $this->_stopProc = true;
-            if (!$streamDone && $this->_privateFinishReason === null && is_string($data["choices"][0]["finish_reason"])) {
-                $this->_privateFinishReason = $data["choices"][0]["finish_reason"];
-            }
+        if (isset($data["choices"][0]["finish_reason"])) {
+            $this->_privateFinishReason ??= $data["choices"][0]["finish_reason"];
+        }
+
+        // Flush any remaining reasoning content only after the provider has finished transferring.
+        if ($this->isDone()) {
             if (!empty($this->_output_buffer)) {
                 $clean_remain = $this->removeChainOfThought("");
                 if (!empty($clean_remain)) {
@@ -1167,54 +1131,35 @@ class OpenAiJsonDriver
             }
         }
 
-        $buffer="";
+        $finalData = $this->replyStream->snapshot((string)$this->_buffer, $this->isDone(), $this->_extractedbuffer);
+        if ($finalData === false) {
+            $this->_stopProc = true;
+            return -1;
+        }
+        if (!isset($finalData["message"])) return "";
+        $mangledBuffer = CumulativeMessage::takeDelta($finalData, $this->_extractedbuffer);
+        if ($mangledBuffer === null) return "";
+        if (isset($finalData["listener"])) {
+            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
+        }
+        if (isset($finalData["target"]) && !empty($finalData["target"]) && isset($finalData["action"]) && $finalData["action"]=="Talk") {
+            // Cover the case where action is talk, and LLM hast pointed a target
+            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
+        }
 
-        if (!empty($this->_buffer))
-            $finalData=__jpd_decode_lazy($this->_buffer);
-            if (is_array($finalData)) {
+        if (isset($finalData["lang"])) {
+            // Sanitize language code - remove extra chars from LLM parsing artifacts
+            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
+        }
 
+        if (isset($finalData["mood"])) {
+            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
+            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
+            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
+        }
 
-                if (isset($finalData[0])&& is_array($finalData[0]))
-                    $finalData=$finalData[0];
-
-
-                if (is_array($finalData)&&isset($finalData["message"])) {   // The infamous array response
-                        if (is_array($finalData["message"]))
-                            $finalData["message"]=implode(",",$finalData["message"]);
-                }
-
-                if (isset($finalData["message"])) {
-                    if (is_array($finalData)&&isset($finalData["message"])) {
-                        $mangledBuffer = str_replace($this->_extractedbuffer, "", $finalData["message"]);
-                        $this->_extractedbuffer=$finalData["message"];
-                        if (isset($finalData["listener"])) {
-                            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["listener"]);
-                        }
-                        if (isset($finalData["target"]) && !empty($finalData["target"]) && isset($finalData["action"]) && $finalData["action"]=="Talk") {
-                            // Cover the case where action is talk, and LLM hast pointed a target
-                            \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $finalData["target"]);
-                        }
-
-                        if (isset($finalData["lang"])) {
-                            // Sanitize language code - remove extra chars from LLM parsing artifacts
-                            \Synth\Bootstrap::set('LLM_LANG', preg_replace('/[^a-z\-]/i', '', strtolower(trim($finalData["lang"]))));
-                        }
-
-                        if (isset($finalData["mood"])) {
-                            $finalData["mood"] = extractFirstEmoteMood($finalData["mood"]);
-                            \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', GetAnimationHex($finalData["mood"]));
-                            \Synth\Bootstrap::set('SCRIPTLINE_EXPRESSION', GetExpression($finalData["mood"]));
-                        }
-
-                        // Store the entire response for TTS systems that need additional data like emotions
-                        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
-
-                    }
-                }
-
-            } else
-                $buffer="";
-
+        // Store the entire response for TTS systems that need additional data like emotions
+        \Synth\Bootstrap::set('LAST_LLM_RESPONSE', $finalData);
         return $mangledBuffer;
     }
 
@@ -1283,9 +1228,16 @@ class OpenAiJsonDriver
 
     }
 
-    // Method to close the data processing operation
+    // Expose only the finished reply, without queueing a speculative command.
+    public function pendingActionReply(): ?array
+    {
+        return $this->replyStream?->reply;
+    }
+
     public function processActions()
     {
+        $parsedResponse = $this->replyStream?->reply;
+        if ($parsedResponse === null) return [];
         $alreadysent = &\Synth\Managers\DialogueManager\TurnState::current()->alreadySent;
 
         if ($this->_functionName) {
@@ -1308,22 +1260,12 @@ class OpenAiJsonDriver
                 return null;
         } else {
             \Synth\Bootstrap::setAt('DEBUG_DATA', "RAW", $this->_buffer);
-            $parsedResponse=__jpd_decode_lazy($this->_buffer);   // USE JPD_LAZY?
-            if (is_array($parsedResponse)) {
-                if (!empty($parsedResponse["action"])) {
-                    if (!isset($parsedResponse["target"]))
-                        $parsedResponse["target"] = "";
-
-                    $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
-                    queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "openaijson");
-
-                }
-
-                if (ob_get_level()) @ob_flush();
-            } else {
-                Logger::info("No actions");
-                return null;
+            if (!empty($parsedResponse["action"])) {
+                $parsedResponse["target"] ??= "";
+                $executionContext = buildFunctionExecutionContextFromResponse($parsedResponse);
+                queueFunctionExecutionCommand($this->_commandBuffer, $alreadysent, $executionContext, "openaijson");
             }
+            if (ob_get_level()) @ob_flush();
         }
 
         return $this->_commandBuffer;
@@ -1337,6 +1279,8 @@ class OpenAiJsonDriver
     public function fast_request($contextData, $customParms,$callName='')
     {
 
+        if ($callName === 'formatter') $this->resetReply();
+        $stage = in_array($callName, ['standard', 'formatter'], true) ? $callName : null;
         $this->init_connector($customParms);
 
         require_once(dirname(__DIR__, 3) . "/managers/MessageHandler/Native/json_response.php");
@@ -1559,11 +1503,15 @@ class OpenAiJsonDriver
 
         file_put_contents(dirname(__DIR__, 3) . "/log/context_sent_to_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile(var_export($data,true))."\n=\n", FILE_APPEND);
 
-        $json_response=synth_provider_fetch($this->_url, $context);
+        $json_response=synth_provider_fetch($this->_url, $context, $responseHeaders, dialogue: $stage !== null);
         file_put_contents(dirname(__DIR__, 3) . "/log/output_from_llm_fast.log",date(DATE_ATOM)."\n=\n".\Synth\Drivers\Llm\Logging\PrivateReplyAudit::forFile((string)$json_response)."\n=\n", FILE_APPEND);
 
         if ($json_response) {
-            $text_response=json_decode($json_response,true);
+            $text_response = $stage === null ? json_decode($json_response, true)
+                : \Synth\Drivers\Llm\Response\TwoStepReply::decode(
+                    $json_response, $responseHeaders ?? [], $stage, $this->_is_streaming ? 'delta' : 'message', $this->primary_handler
+                );
+            if ($stage !== null && $text_response === null) return '';
             if (is_valid_array($text_response)) {
                 return $text_response["choices"][0]["message"]["content"];
             }

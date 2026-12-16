@@ -77,6 +77,8 @@ function snapshot_response_prompt_debug_data($connectorData = null) {
 
 function synth_try_llm_fallback($reason = "unknown") {
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+    $turn = \Synth\Managers\DialogueManager\TurnState::current();
+    if (!empty($turn->replyStarted) || !empty($turn->talkedSoFar) || !empty($turn->alreadySent)) return false;
     if (empty(\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_PROFILE_DATA')) || !is_array(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_PROFILE_DATA"))) {
         Logger::info("[FALLBACK] No current profile data available; cannot retry. reason={$reason}");
         return null;
@@ -203,7 +205,7 @@ function synthRecoverPlainLlmSpeech(): bool
     $gameRequest = &\Synth\Bootstrap::ref('gameRequest'); $turnState = \Synth\Managers\DialogueManager\TurnState::current();
     $talkedSoFar = &$turnState->talkedSoFar; $alreadysent = &$turnState->alreadySent;
 
-    if (($gameRequest[0] ?? '') === 'diary' || count($talkedSoFar ?? []) > 0 || count($alreadysent ?? []) > 0) {
+    if (($gameRequest[0] ?? '') === 'diary' || !empty($turnState->replyStarted) || count($talkedSoFar ?? []) > 0 || count($alreadysent ?? []) > 0) {
         return false;
     }
 
@@ -211,12 +213,12 @@ function synthRecoverPlainLlmSpeech(): bool
     if ($raw === '' || strlen($raw) < 3 || preg_match('/[[:alpha:]]/u', $raw) !== 1) {
         return false;
     }
-    if (preg_match('/^(?:\{|\[|data\s*:|<!doctype|<html|error\b)/i', $raw) === 1) {
+    $raw = preg_replace('/^```(?:json|text|markdown)?\s*|\s*```$/i', '', $raw);
+    $raw = preg_replace('/<(think|thinking|reasoning)>.*?<\/\1>/is', '', $raw);
+    if (preg_match('/^(?:\{|\[|data\s*:|<!doctype|<html|error\b)/i', ltrim($raw)) === 1) {
         return false;
     }
 
-    $raw = preg_replace('/^```(?:json|text|markdown)?\s*|\s*```$/i', '', $raw);
-    $raw = preg_replace('/<(think|thinking|reasoning)>.*?<\/\1>/is', '', $raw);
     $clean = trim(cleanResponse($raw));
     if ($clean === '' || preg_match('/[[:alpha:]]/u', $clean) !== 1) {
         return false;
@@ -249,9 +251,10 @@ function call_llm_internal() {
     $gameRequest = &\Synth\Bootstrap::ref('gameRequest'); $receivedData = &\Synth\Bootstrap::ref('receivedData'); $startTime = &\Synth\Bootstrap::ref('startTime'); $db = &\Synth\Bootstrap::ref('db');
     $FUNCTIONS_ARE_ENABLED = &\Synth\Bootstrap::ref('FUNCTIONS_ARE_ENABLED');
 
-    $outputWasValid = true;
     $firstLlmChunkLogged = false;
     \Synth\Bootstrap::forget('SYNTH_LLM_RAW_TEXT');
+    \Synth\Bootstrap::forget('_JSON_BUFFER');
+    \Synth\Bootstrap::unsetPath('PATCH', ['PREAPPEND']);
     // A new attempt (first call or fallback) starts without a noted reply (managers/PrivateThoughts).
     \Synth\Managers\PrivateThoughts\PrivateThoughts::forgetReply();
 
@@ -301,6 +304,9 @@ function call_llm_internal() {
 
         $buffer=$connectionHandler->fast_request($contextData,$overrideParameters,'standard');
         snapshot_response_prompt_debug_data($currentConnectorData);
+        if (!is_string($buffer) || trim($buffer) === '') {
+            return synth_try_llm_fallback('failed_draft') ?? false;
+        }
         $preserveAsterisksInContext = \Synth\Bootstrap::has('PRESERVE_ASTERISKS_IN_CONTEXT') ? (bool)\Synth\Bootstrap::config("PRESERVE_ASTERISKS_IN_CONTEXT") : false;
         $inlineNarrationMode = strtolower(trim((string)(\Synth\Bootstrap::config("INLINE_NARRATION_MODE") ?? '')));
         if (!in_array($inlineNarrationMode, ['disabled', 'narrator', 'npc', 'text_only'], true)) {
@@ -345,6 +351,9 @@ function call_llm_internal() {
         $minimalContext[]="$buffer";// Add whole generated content.
 
         $buffer=preg_replace('/\([^)]*\)/', '', $buffer);//Remove text between space.
+        if (!is_string($buffer) || trim($buffer) === '') {
+            return synth_try_llm_fallback('empty_draft') ?? false;
+        }
         $contextData2=[
             array('role' => 'system', 'content' => "Create a JSON object with this format: $jsonformat , using a 'Generated dialogue line' as source. "),
             array('role' => 'user', 'content' => "* Available actions:\n".\Synth\Bootstrap::config("COMMAND_PROMPT")),
@@ -367,19 +376,10 @@ function call_llm_internal() {
 
         $buffer2=$connectionHandler->fast_request($contextData2,[],'formatter');
         \Synth\Bootstrap::forget('_JSON_BUFFER');
-        $finalRes=__jpd_decode_lazy($buffer2);
-        file_put_contents(dirname(__DIR__, 3).'/lib'."/../log/output_from_llm_fast_step_2.log", $buffer2, FILE_APPEND);
-        file_put_contents(dirname(__DIR__, 3).'/lib'."/../log/output_from_llm_fast_step_2.log", print_r($finalRes,true), FILE_APPEND);
-        \Synth\Bootstrap::forget('_JSON_BUFFER');
-        $fakeObject["choices"][0]=[
-            "index"=>0,
-            "delta"=>["role"=>"assistant","content"=>json_encode($finalRes)]
-        ];
-
-        $connectionHandler->primary_handler=fopen("php://memory", "r+");// Total hack, we're emulating streaming mode.
-        $fakedStream='data: '.json_encode($fakeObject);
-        fwrite($connectionHandler->primary_handler,$fakedStream);
-        rewind($connectionHandler->primary_handler);
+        // Only the verified formatter can prepare a stream in the configured reader's format.
+        if (!is_string($buffer2) || trim($buffer2) === '' || !is_resource($connectionHandler->primary_handler)) {
+            return synth_try_llm_fallback('failed_formatter') ?? false;
+        }
 
         error_log("[CLEAN_CONTEXT_FOCUS_CHAT] Using 2-step schema, model: {$currentConnectorData["driver"]}/{$currentConnectorData["model"]}" );
 
@@ -439,6 +439,7 @@ function call_llm_internal() {
 
     // Check for error response code
     $statusCode = method_exists($connectionHandler, 'getHttpStatusCode') ? $connectionHandler->getHttpStatusCode() : 200;
+    synth_provider_assert_access((int)$statusCode, $connectionHandler->primary_handler);
     if ($statusCode >= 300) {
         $fallbackResult = synth_try_llm_fallback("http_{$statusCode}");
         if ($fallbackResult !== null) {
@@ -478,55 +479,25 @@ function call_llm_internal() {
             Logger::info("[LLM] First stream chunk received" . Logger::formatContext([
                 "elapsed_ms" => round((microtime(true) - $startTime) * 1000, 2),
                 "bytes" => strlen($tmpData),
-                "preview" => Logger::summarizePayload($tmpData, 120),
             ]));
         }
-        if ($tmpData==-1 || (\Synth\Bootstrap::has('VALIDATE_LLM_OUTPUT_FNCT') && !\Synth\Bootstrap::config("VALIDATE_LLM_OUTPUT_FNCT")($tmpData))) {
-            if ($tmpData == -1 && count($talkedSoFar ?? []) == 0 && count($alreadysent ?? []) == 0) {
-                if (synthRecoverPlainLlmSpeech()) {
-                    if (method_exists($connectionHandler, "close")) {
-                        $connectionHandler->close("plain-text-recovery");
-                    }
-                    $buffer = "";
-                    $breakFlag = true;
-                    continue;
-                }
+        if ($tmpData === -1 || (\Synth\Bootstrap::has('VALIDATE_LLM_OUTPUT_FNCT') && !\Synth\Bootstrap::config("VALIDATE_LLM_OUTPUT_FNCT")($tmpData))) {
+            if ($tmpData === -1 && empty($turnState->replyStarted) && count($talkedSoFar ?? []) == 0 && count($alreadysent ?? []) == 0) {
                 $streamErrorReason = "stream_error";
                 if (method_exists($connectionHandler, "getLastStreamErrorCode")) {
                     $streamErrorReason .= " code=" . strval($connectionHandler->getLastStreamErrorCode() ?? "");
                 }
-                if (method_exists($connectionHandler, "getLastStreamErrorType")) {
-                    $streamErrorType = trim((string)$connectionHandler->getLastStreamErrorType());
-                    if ($streamErrorType !== "") {
-                        $streamErrorReason .= " type=" . $streamErrorType;
-                    }
-                }
-                if (method_exists($connectionHandler, "getLastStreamErrorMessage")) {
-                    $streamErrorMessage = trim((string)$connectionHandler->getLastStreamErrorMessage());
-                    if ($streamErrorMessage !== "") {
-                        $streamErrorReason .= " message=" . $streamErrorMessage;
-                    }
-                }
-
                 if (method_exists($connectionHandler, "close")) {
                     $connectionHandler->close("failed-stream-before-fallback");
                 }
 
-                $fallbackResult = synth_try_llm_fallback($streamErrorReason);
-                if ($fallbackResult !== null) {
-                    return $fallbackResult;
-                }
+                return synth_try_llm_fallback($streamErrorReason) ?? false;
             }
-
-            Logger::warn("Invalid JSON Output.");
-            $outputWasValid=false;
-            $buffer="";
-            $breakFlag=true;
+            $connectionHandler->close("failed-stream");
+            return false;
         }
-        else {
-            $buffer.= $tmpData;
-            $totalBuffer.=$buffer;
-        }
+        $buffer .= $tmpData;
+        $totalBuffer .= $tmpData;
 
         if ($connectionHandler->isDone()) {
             $breakFlag=true;
@@ -578,20 +549,20 @@ function call_llm_internal() {
 
     } // --- end while
 
-    if ($outputWasValid && trim($buffer) === '' && count($talkedSoFar ?? []) == 0 && count($alreadysent ?? []) == 0) {
+    $driver = method_exists($connectionHandler, 'inner') ? $connectionHandler->inner() : $connectionHandler;
+    $checksCompletion = method_exists($driver, 'pendingActionReply');
+    $finishedReply = $checksCompletion ? $driver->pendingActionReply() : null;
+    if (empty($finishedReply['action']) && trim($buffer) === '' && empty($turnState->replyStarted) && count($talkedSoFar ?? []) == 0 && count($alreadysent ?? []) == 0) {
         if (!synthRecoverPlainLlmSpeech()) {
             if (method_exists($connectionHandler, "close")) {
                 $connectionHandler->close("empty-response-before-fallback");
             }
-            $fallbackResult = synth_try_llm_fallback("empty_response");
-            if ($fallbackResult !== null) {
-                return $fallbackResult;
-            }
+            return synth_try_llm_fallback("empty_response") ?? false;
         }
     }
 
 
-    if ($outputWasValid && trim($buffer)) {
+    if (trim($buffer)) {
         Logger::info("REMAINING DATA <$buffer>");
         $sentences=split_sentences_stream(cleanResponse(trim($buffer)));
 
@@ -606,7 +577,7 @@ function call_llm_internal() {
         $totalProcessedData.=trim($buffer);
     }
 
-    if ($actionsAllowedForTurn && $outputWasValid)  {
+    if ($actionsAllowedForTurn && (!$checksCompletion || $finishedReply !== null))  {
         $functionsEnabledBeforeActionProcessing = !empty(\Synth\Bootstrap::config('FUNCTIONS_ARE_ENABLED'));
         \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', true);
         $requestTypeForActions = (string)($gameRequest[0] ?? "");
@@ -1132,5 +1103,5 @@ function call_llm_internal() {
     //fwrite($fileLog, $totalBuffer . PHP_EOL); // Write the line to the file with a line break // DEBUG CODE
 
 
-    return $outputWasValid;
+    return true;
 }

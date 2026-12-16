@@ -10,6 +10,8 @@ namespace Synth\Managers\DialogueManager;
 // Untyped (mixed) and no strict_types: legacy code assigns the same loosely typed values as before.
 final class TurnState
 {
+    // Narration can leave the server before an NPC line is recorded.
+    public bool $replyStarted = false;
     public mixed $contextData = null;
     public mixed $overrideParameters = [];
     public mixed $talkedSoFar = [];

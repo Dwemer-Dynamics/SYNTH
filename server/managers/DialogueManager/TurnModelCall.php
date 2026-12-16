@@ -56,7 +56,8 @@ final class TurnModelCall
 
         if (!$outputWasValid) {
             \Logger::warn("LLM returned invalid output.");
-            if (\Synth\Bootstrap::has('LLM_RETRY_FNCT')) {
+            if (!TurnState::current()->replyStarted && empty($talkedSoFar) && empty($alreadysent)
+                && \Synth\Bootstrap::has('LLM_RETRY_FNCT')) {
                 \Synth\Bootstrap::config("LLM_RETRY_FNCT")();
             }
         }
