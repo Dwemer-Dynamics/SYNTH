@@ -199,7 +199,7 @@ try {
         }
     }
 } catch (SYNTHProtocolCancelled $e) {
-    // The media cache may be shared by a newer request; do not replace its status with failure.
+    SpeechStorage::withdrawPending($cacheKey, (string)($job['utterance_id'] ?? ''), $root);
     Logger::info('[TTS] Discarded deferred work for a cancelled or superseded turn');
 } catch (Throwable $e) {
     if (function_exists("synth_write_npc_tts_status") && $cacheKey !== "") {

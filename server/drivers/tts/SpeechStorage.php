@@ -80,7 +80,9 @@ final class SpeechStorage
     public static function withdrawPending(string $cacheKey, string $utteranceId, string $root): void
     {
         try {
-            if ($utteranceId === '' || !self::tryLockCache($cacheKey, $root)) return;
+            // A cancelled worker must withdraw before the next waiter takes its lock.
+            $held = isset(self::$cacheLocks[rtrim($root, '/\\')][$cacheKey]);
+            if ($utteranceId === '' || (!$held && !self::tryLockCache($cacheKey, $root))) return;
             try {
                 $path = self::statusDir($root).'/'.$cacheKey.'.json';
                 $current = json_decode((string)@file_get_contents($path), true);
@@ -89,7 +91,7 @@ final class SpeechStorage
                     @unlink($path);
                 }
             } finally {
-                self::unlockCache($cacheKey, $root);
+                if (!$held) self::unlockCache($cacheKey, $root);
             }
         } catch (\Throwable) {
             error_log('[SYNTH TTS] Could not withdraw pending speech');
