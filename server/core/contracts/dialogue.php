@@ -13,7 +13,8 @@ interface TurnOutput
     /** Allocates the next dialogue line suffix ("dialogue:N"). */
     public function allocateLine(): string;
     public function dialogue(string $suffix, string $lineId, array $payload): void;
-    public function complete(): void;
+    /** @return 'complete'|'cancelled'|'failed'|null Resolved ending, or null if already closed. */
+    public function complete(): ?string;
     public function fail(string $code, string $detail): void;
     public function reject(string $reason): void;
 }

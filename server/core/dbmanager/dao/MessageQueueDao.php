@@ -1,8 +1,8 @@
 <?php
 
 // The one place that reads and changes core_message_queue. Every state change is one guarded statement
-// (UPDATE ... WHERE status = <expected> ... RETURNING), so concurrent callers cannot both win a transition: the shared
-// session refuses transactions and needs none. Statuses only move forward (docs/CHEVO-PARITY.md, MessageHandler):
+// (UPDATE ... WHERE status = <expected> ... RETURNING). Delivery also holds the session lock against cancellation
+// and runtime retirement. Statuses only move forward (docs/CHEVO-PARITY.md, MessageHandler):
 // pending -> completed -> delivered, and pending or completed -> cancelled or expired. Terminal rows never change, except
 // that a delivered row with ack_required stays deliverable until acknowledge() sets acknowledged_at (at-least-once).
 
@@ -85,29 +85,55 @@ final class MessageQueueDao
      */
     public function deliver(int $id): ?array
     {
-        $row = $this->connection()->fetchAssociative(
-            "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, now())"
-            ." WHERE id = ? AND expires_at > now() AND (status = 'completed' OR ".self::UNACKNOWLEDGED.') RETURNING '.self::COLUMNS,
-            [$id]
-        );
-
-        return is_array($row) ? $row : null;
+        return $this->readMessage($id, true);
     }
 
-    /**
-     * The status a caller should see for one message: expiry applies even before the maintenance run has recorded it.
-     * Null when the message does not exist.
-     */
+    /** HEAD applies the same ownership checks as GET without consuming the message. */
     public function visibleStatus(int $id): ?string
     {
-        $row = $this->connection()->fetchAssociative(
-            "SELECT CASE WHEN status IN ('pending', 'completed') AND expires_at <= now() THEN 'expired'"
-            .' WHEN '.self::UNACKNOWLEDGED." AND expires_at > now() THEN 'completed' ELSE status END AS status"
-            .' FROM public.core_message_queue WHERE id = ?',
+        return $this->readMessage($id, false)['status'] ?? null;
+    }
+
+    /** Look up only the immutable owner before locking. The locked read rechecks that owner. */
+    private function readMessage(int $id, bool $deliver): ?array
+    {
+        $owner = $this->connection()->fetchAssociative(
+            'SELECT session_id, request_id, generation, message_type FROM public.core_message_queue WHERE id = ?',
             [$id]
         );
+        if ($owner === false) {
+            return null;
+        }
 
-        return is_array($row) ? strval($row['status']) : null;
+        return RequestExecutionDao::using($this->entityManager)->withReplayLock($owner['session_id'], $owner['request_id'],
+            function (string $state, ?int $generation) use ($owner, $id, $deliver): ?array {
+                // Speech can finish independently, even while the reply is still streaming.
+                $speech = $owner['message_type'] === 'speech';
+                if ($generation !== intval($owner['generation']) || $state === 'cancelled'
+                    || (!$speech && !in_array($state, ['complete', 'failed'], true))) {
+                    return $deliver ? null : ['status' => 'cancelled'];
+                }
+                $where = ' WHERE id = ? AND session_id = ? AND request_id = ? AND generation = ? AND message_type = ?';
+                $params = [$id, $owner['session_id'], $owner['request_id'], $generation, $owner['message_type']];
+                if ($deliver) {
+                    $row = $this->connection()->fetchAssociative(
+                        "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, statement_timestamp())"
+                        .$where." AND expires_at > statement_timestamp()"
+                        ." AND (status = 'completed' OR ".self::UNACKNOWLEDGED.') RETURNING '.self::COLUMNS,
+                        $params
+                    );
+                } else {
+                    $row = $this->connection()->fetchAssociative(
+                        "SELECT CASE WHEN (status IN ('pending', 'completed') OR ".self::UNACKNOWLEDGED.")"
+                        ." AND expires_at <= statement_timestamp() THEN 'expired'"
+                        .' WHEN '.self::UNACKNOWLEDGED." THEN 'completed' ELSE status END AS status"
+                        .' FROM public.core_message_queue'.$where,
+                        $params
+                    );
+                }
+
+                return $row === false ? null : $row;
+            });
     }
 
     /**
@@ -146,14 +172,15 @@ final class MessageQueueDao
      *
      * @return list<array<string,mixed>> id, message_type and payload of each line
      */
-    public function replayRequest(string $sessionId, string $requestId, int $limit): array
+    public function replayRequest(string $sessionId, string $requestId, int $generation, int $limit): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, now())"
+            "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, statement_timestamp())"
             .' WHERE id IN (SELECT id FROM public.core_message_queue WHERE session_id = ? AND request_id = ?'
-            ." AND dedup_key LIKE 'line:%' AND expires_at > now() AND (status = 'completed' OR ".self::UNACKNOWLEDGED.')'
-            .' ORDER BY id LIMIT ?) RETURNING id, message_type, payload',
-            [$sessionId, $requestId, $limit]
+            ." AND generation = ? AND message_type <> 'speech' AND dedup_key LIKE 'line:%'"
+            ." AND expires_at > statement_timestamp() AND (status = 'completed' OR ".self::UNACKNOWLEDGED.')'
+            .' ORDER BY id LIMIT ? FOR UPDATE) RETURNING id, message_type, payload',
+            [$sessionId, $requestId, $generation, $limit]
         );
         usort($rows, static fn(array $a, array $b): int => intval($a['id']) <=> intval($b['id']));
 
@@ -175,9 +202,18 @@ final class MessageQueueDao
         return $this->connection()->executeStatement(
             "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, now()), acknowledged_at = now()"
             ." WHERE session_id = ? AND status IN ('completed', 'delivered') AND acknowledged_at IS NULL"
-            ." AND ((request_id = ANY(CAST(? AS text[])) AND dedup_key LIKE 'line:%') OR id = ANY(CAST(? AS bigint[])))",
+            ." AND ((request_id = ANY(CAST(? AS text[])) AND message_type <> 'speech' AND dedup_key LIKE 'line:%') OR id = ANY(CAST(? AS bigint[])))",
             [$sessionId, $requests, $messages]
         );
+    }
+
+    public function cancelSpeech(int $id): bool
+    {
+        return $this->connection()->executeStatement(
+            "UPDATE public.core_message_queue SET status = 'cancelled', cancelled_at = now()"
+            ." WHERE id = ? AND message_type = 'speech' AND status IN ('pending', 'completed')",
+            [$id]
+        ) > 0;
     }
 
     /** pending or completed -> cancelled for one request of a session; returns the number of messages cancelled. */
@@ -208,7 +244,7 @@ final class MessageQueueDao
     {
         return $this->connection()->executeStatement(
             "UPDATE public.core_message_queue q SET status = 'cancelled', cancelled_at = now()"
-            ." WHERE q.status IN ('pending', 'completed') AND (CAST(? AS text) IS NULL OR q.session_id = CAST(? AS text))"
+            ." WHERE q.message_type = 'speech' AND q.status IN ('pending', 'completed') AND (CAST(? AS text) IS NULL OR q.session_id = CAST(? AS text))"
             ." AND EXISTS (SELECT 1 FROM public.core_worker_job j WHERE j.job_type = 'tts' AND j.state IN ('cancelled', 'stale')"
             .' AND j.session_id = q.session_id AND j.request_id = q.request_id AND j.utterance_id = q.dedup_key)',
             [$sessionId, $sessionId]

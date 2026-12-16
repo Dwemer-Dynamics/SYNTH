@@ -59,9 +59,9 @@ final class ProtocolOutput implements NarratorOutput
         $this->line($type, $payload, $suffix);
     }
 
-    public function complete(): void
+    public function complete(): ?string
     {
-        $this->conclude('complete', '', $this->head().$this->encode('response_end', ['status' => 'complete'], 'end'));
+        return $this->conclude('complete', '', $this->head().$this->encode('response_end', ['status' => 'complete'], 'end'));
     }
 
     // Truthful terminal failure. Lines already sent stay generated (unheard unless receipted).
@@ -113,6 +113,7 @@ final class ProtocolOutput implements NarratorOutput
 
     private function line(string $type, array $payload, string $suffix, array $routeMetadata = []): void
     {
+        if ($this->final) return;
         $this->started = true;
         $wire = $this->encode($type, $payload, $suffix);
         $this->deliver(synth_protocol_prepare_line($this->db, $this->event, $this->owner !== null, $type, $wire, $routeMetadata,
@@ -155,34 +156,16 @@ final class ProtocolOutput implements NarratorOutput
     // happens inside the transaction. A competing cancellation or supersession that won closes the stream as
     // cancelled after the delivered prefix. A persistence failure never reports the proposed outcome: the
     // generic failure is recorded if possible and sent either way.
-    private function conclude(string $state, string $code, string $tail): void
+    private function conclude(string $state, string $code, string $tail): ?string
     {
+        if ($this->final) return null;
         $this->final = true;
-        if ($this->owner === null) { $this->send($tail); return; }
-        $proposed = [$state, $tail];
-        try { $outcome = $this->commit($state, $code, $tail); }
-        catch (\Throwable) {
-            \Logger::error('[request] terminal outcome persistence unavailable');
-            $tail = $this->failure();
-            try { $outcome = $this->commit('failed', 'backend_request_failed', $tail); }
-            catch (\Throwable) { $outcome = ['won' => true]; }
+        if ($this->owner !== null) {
+            [$state, $tail] = synth_protocol_resolve_terminal($this->db, $this->event, $state, $code,
+                $this->body, $tail, $this->failure(...), $this->cancellation(...));
         }
-        $cancelled = ($outcome['state'] ?? '') === 'cancelled'
-            || in_array($outcome['error_code'] ?? '', ['turn_cancelled', 'request_cancelled'], true);
-        // An ambiguous first commit that did land is still this request's own outcome.
-        if (!$outcome['won']) $tail = $cancelled ? $this->cancellation()
-            : (($outcome['state'] ?? '') === $proposed[0] ? $proposed[1] : $this->failure());
-        $this->send($tail);
-    }
-
-    private function commit(string $state, string $code, string $tail): array
-    {
-        return synth_protocol_commit_outcome($this->db, $this->event, $state, 'application/x-ndjson', $this->body.$tail, $code);
-    }
-
-    private function send(string $wire): void
-    {
         $this->started = true;
-        $this->deliver($wire);
+        $this->deliver($tail);
+        return $state;
     }
 }

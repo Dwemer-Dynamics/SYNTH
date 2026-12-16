@@ -41,8 +41,6 @@ final class MainEntry
         if ($e instanceof \SYNTHProtocolCancelled) {
             // A closed response cannot be reopened by deferred work that lost its owner.
             synth_emit_cancelled_json_response();
-            synth_protocol_complete_request(\Synth\Bootstrap::db(), 'cancelled', 'application/x-ndjson',
-                strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? ''), 'request_cancelled');
             return;
         }
         if ($e instanceof \SYNTHTestRequestTerminated) {

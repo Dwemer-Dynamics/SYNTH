@@ -106,7 +106,7 @@ final class TurnResponse
                 "lines" => count(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES") ?? []),
                 "streaming" => !empty(\Synth\Bootstrap::config('SYNTH_RESPONSE_STREAMING')),
             ]);
-            synth_emit_buffered_json_response();
+            if (!synth_emit_buffered_json_response()) terminate();
             @flush();
             \Logger::phaseEnd("plugin_response_emit", [
                 "status" => "ok",

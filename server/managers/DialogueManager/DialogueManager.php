@@ -162,8 +162,9 @@ final class DialogueManager
         if ($count === 0) { $this->output->fail('provider_empty', 'provider_empty'); return; }
         // Own completion: no legacy relationship/inline side effects run for this route.
         $this->output->assertActive();
-        $this->output->complete();
-        // Extension event after the reply reached the client (inline now; deferred once a sink is installed).
+        $state = $this->output->complete();
+        if ($state !== 'complete') return;
+        // Publish only after the claimed reply committed and its terminal line flushed.
         ExtensionManager::publish(Hooks::DIALOGUE_REPLY_COMPLETED, ['request_id' => strval($request->event['request_id'] ?? ''),
             'character_key' => $character->key, 'npc_name' => $character->displayName(), 'player_name' => $request->playerName(),
             'lines' => $spoken, 'world' => $situation['world'] ?? []]);

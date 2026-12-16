@@ -180,16 +180,18 @@ function synth_protocol_assert_request_active(): void
 
 // The claimed request's durable owner: live execution, active generation and, for turn-owned events, the
 // active turn and context sequence. Stale or cancelled requests throw the protocol cancellation.
-function synth_protocol_assert_owner_active($db, array $event, bool $mayRetainGift = false): void
+function synth_protocol_assert_owner_active($db, array $event, bool $mayRetainGift = false, bool $finishing = false): void
 {
     $generation = intval($event['generation']);
     $row = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->ownerState(synth_protocol_session_id($event), strval($event['request_id']), $generation);
     // Only the relationship worker can retain an exact completed gift receipt across turn rollover.
     $retainedGift=$mayRetainGift && ($row['state'] ?? '')==='complete'
         && ($row['error_code'] ?? null)===null;
+    // Only the halt acknowledgement belongs to the session its own claim just halted.
+    $runtimeState = $finishing && ($event['type'] ?? '') === 'halt' ? 'halted' : 'active';
     if (!$row || !in_array($row['state'], ['claimed','streaming','complete'], true)
         || in_array($row['error_code'] ?? '',['turn_cancelled','request_cancelled'],true)
-        || $row['runtime_state'] !== 'active' || intval($row['active_generation']) !== $generation
+        || $row['runtime_state'] !== $runtimeState || intval($row['active_generation']) !== $generation
         || (!$retainedGift && synth_protocol_owns_dialogue_turn($event)
             && (($row['active_turn_id'] ?? '') !== $event['turn_id']
                 || intval($row['active_turn_sequence']) !== intval($event['context_sequence'])))) {
@@ -1152,29 +1154,45 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
             require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/synth_audience_control.php';
             synth_audience_lock_gate($audienceConnection, $audienceGate);
         }
-        $executions->lockSession($session);
+        if (!$executions->lockSession($session)) throw new RuntimeException('Unable to lock protocol claim.');
         $existing = $executions->lockForClaim($session, $requestId);
+        $sessionRow = $runtimeSessions->lockForClaim($session);
         if ($existing) {
+            // Duplicate requests exit here or at the router. Let the legacy route send the rejection JSON.
+            synth_discard_json_response_buffer();
             if (!hash_equals(strval($existing['request_sha256']), $hash)) {
                 synth_protocol_transaction($db)->rollback();
                 synth_protocol_fail('duplicate_conflict', 409);
             }
             $state = strval($existing['state']);
-            if (in_array($state, ['complete', 'cancelled', 'failed'], true)) {
+            $errorCode = strval($existing['error_code'] ?? '');
+            // Revoked player input can remain complete for history. Older cancelled rows may still contain bytes.
+            if ($state === 'cancelled' || in_array($errorCode, ['turn_cancelled', 'request_cancelled', 'superseded_turn'], true)) {
+                throw new DomainException($errorCode !== '' ? $errorCode : 'request_cancelled');
+            }
+            // Only the halt itself can replay its acknowledgement from the generation it retired.
+            if (!$sessionRow) throw new DomainException('runtime_not_initialized');
+            if ($generation !== intval($existing['generation']) || $generation !== intval($sessionRow['active_generation'])) {
+                throw new DomainException('stale_generation');
+            }
+            if ($sessionRow['runtime_variant'] !== $event['runtime_variant']) throw new DomainException('runtime_variant_mismatch');
+            if ($sessionRow['state'] !== ($eventType === 'halt' ? 'halted' : 'active')) {
+                throw new DomainException('runtime_not_initialized');
+            }
+            if (in_array($state, ['complete', 'failed'], true)) {
                 synth_protocol_commit_transaction($db);
                 return [
                     'status' => 'replay',
                     'state' => $state,
                     'content_type' => strval($existing['response_content_type'] ?? 'application/x-ndjson'),
                     'body' => synth_protocol_decode_bytea($existing['response_body'] ?? ''),
-                    'error_code' => strval($existing['error_code'] ?? ''),
+                    'error_code' => $errorCode,
                 ];
             }
             synth_protocol_commit_transaction($db);
             return ['status' => 'pending'];
         }
 
-        $sessionRow = $runtimeSessions->lockForClaim($session);
         // A retirement can overtake init processing after the client loses its HTTP acknowledgement.
         // Persist the halted session in this same transaction so a late same-generation init loses.
         if ($event['type'] === 'init' || ($event['type'] === 'halt' && !$sessionRow
@@ -1774,35 +1792,43 @@ function synth_protocol_bind_action_result($db, array $wireEvent, array &$gameRe
     \Synth\Bootstrap::bind('gameRequest', $gameRequest);
 }
 
-function synth_protocol_complete_request($db, string $state, string $contentType, string $body, string $errorCode = ''): void
+// Return [state, unsent tail] under the claim/cancel lock. ProtocolOutput supplies its own encoders
+// so a replacement ending uses the explicit event and line sequence instead of legacy request globals.
+function synth_protocol_resolve_terminal($db, array $event, string $state, string $errorCode, string $prefix, string $tail,
+    ?callable $failureTail = null, ?callable $cancelledTail = null): array
 {
-    $event = \Synth\Bootstrap::requestEvent() ?? null;
-    if (!is_array($event) || empty($event['request_id']) || empty($event['runtime_variant'])) {
-        return;
-    }
-    synth_protocol_record_outcome($db, $event['json'] ?? $event, $state, $contentType, $body, $errorCode);
-    synth_protocol_queue_stored_reply($db, $event['json'] ?? $event);
-    if ($state==='complete' && ($event['json']['protocol_version'] ?? 1)===2
-        && !empty(\Synth\Bootstrap::config('SYNTH_RELATIONSHIP_RESPONSE_CAPTURE')['accepted'])) {
-        require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
-        synth_relationship_store_response($db,$event['json'],$body);
-    }
-}
-
-// Queues the stored replayable reply of a request (ResponseOutbox), never a later body.
-function synth_protocol_queue_stored_reply($db, array $event): void
-{
-    if (!\Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event)) return;
+    $failureTail ??= static fn(): string => synth_protocol_encode_terminal_error('backend_request_failed', started: $prefix !== '');
+    $body = $prefix.$tail;
+    $commitAttempted = false;
     try {
-        $stored = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->responseBody(synth_protocol_session_id($event), strval($event['request_id'] ?? ''));
+        $outcome = synth_protocol_commit_outcome($db, $event, $state, 'application/x-ndjson', $body, $errorCode, $commitAttempted);
+        if ($outcome['won']) return [$state, $tail];
     } catch (Throwable) {
-        $stored = null;
+        Logger::error('[request] terminal outcome persistence unavailable');
+        $failure = $failureTail();
+        try {
+            // A failed cancellation write must not make its prefix replayable through the fallback either.
+            $outcome = synth_protocol_commit_outcome($db, $event, 'failed', 'application/x-ndjson',
+                $state === 'cancelled' ? null : $prefix.$failure, 'backend_request_failed');
+        } catch (Throwable) {
+            return ['failed', $failure];
+        }
+        if ($outcome['won']) return ['failed', $failure];
     }
-    synth_protocol_queue_reply($db, $event, synth_protocol_decode_bytea($stored['response_body'] ?? null));
+    if ($outcome['state'] === 'cancelled' || in_array($outcome['error_code'], ['turn_cancelled', 'request_cancelled', 'superseded_turn'], true)) {
+        return ['cancelled', $cancelledTail ? $cancelledTail() : synth_protocol_cancelled_tail()];
+    }
+    // A lost COMMIT acknowledgement is recoverable only after UPDATE returned the expected row
+    // and the second locked read confirmed this exact outcome. A matching state alone is insufficient.
+    if ($commitAttempted && $outcome['state'] === $state && $outcome['error_code'] === $errorCode
+        && $outcome['body'] === $body) {
+        synth_protocol_queue_reply($db, $event, $body);
+        return [$state, $tail];
+    }
+    return ['failed', $failure ?? $failureTail()];
 }
 
-// Puts a committed reply's lines on the durable queue after its outcome commits. A failure only logs: the reply was sent,
-// and the outcome stays replayable by request id.
+// A queue failure only logs. The committed outcome stays replayable by request id.
 function synth_protocol_queue_reply($db, array $event, string $body): void
 {
     try {
@@ -1812,22 +1838,20 @@ function synth_protocol_queue_reply($db, array $event, string $body): void
     }
 }
 
-// The first terminal outcome of a live claim is the replayable response; later writes never replace it.
-function synth_protocol_record_outcome($db, array $event, string $state, string $contentType, string $body, string $errorCode = ''): void
-{
-    \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->recordOutcome(synth_protocol_session_id($event), strval($event['request_id']), $state, $contentType, $body, $errorCode);
-}
-
 // Commits a live claim's terminal outcome under the session advisory lock shared with claim, cancel and
 // supersession, before any terminal byte is sent. Returns the durable winner: ['won'=>true] with the proposed
 // state, or the competing terminal state. A live row whose owner a competitor already retired is recorded as
-// cancelled with no replay body, as every other cancellation path does. Any persistence failure throws.
-function synth_protocol_commit_outcome($db, array $event, string $state, string $contentType, string $body, string $errorCode = ''): array
+// cancelled with no replay body. On exception, $commitAttempted distinguishes an uncertain COMMIT from a failed write.
+function synth_protocol_commit_outcome($db, array $event, string $state, string $contentType, ?string $body, string $errorCode = '',
+    bool &$commitAttempted = false): array
 {
+    $commitAttempted = false;
     $session = synth_protocol_session_id($event);
     $requestId = strval($event['request_id']);
     $generation = intval($event['generation']);
     $executions = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db);
+    $checkSession = method_exists($db, 'isTransactionIdle');
+    if ($checkSession && !$db->isTransactionIdle()) throw new RuntimeException('Protocol outcome requires its own transaction.');
     if (synth_protocol_transaction($db)->begin() === false) throw new RuntimeException('Unable to begin protocol outcome.');
     try {
         if (!$executions->lockSessionForOutcome($session)) {
@@ -1836,19 +1860,31 @@ function synth_protocol_commit_outcome($db, array $event, string $state, string 
         $row = $executions->lockOutcomeRow($session, $requestId, $generation);
         if (!is_array($row)) throw new RuntimeException('Protocol outcome owner unavailable.');
         if (!in_array($row['state'], ['claimed', 'streaming'], true)) {
+            // A lost commit acknowledgement cannot authorize delivery after generation retirement.
+            if ($row['state'] === 'complete') {
+                try { synth_protocol_assert_owner_active($db, $event, finishing: true); }
+                catch (SYNTHProtocolCancelled) {
+                    synth_protocol_commit_transaction($db);
+                    return ['won' => false, 'state' => 'cancelled', 'error_code' => 'request_cancelled'];
+                }
+            }
             synth_protocol_commit_transaction($db);
-            return ['won' => false, 'state' => strval($row['state']), 'error_code' => strval($row['error_code'] ?? '')];
+            return ['won' => false, 'state' => strval($row['state']), 'error_code' => strval($row['error_code'] ?? ''),
+                'body' => synth_protocol_decode_bytea($row['response_body'] ?? null)];
         }
-        $bodyHex = bin2hex($body);
+        $bodyHex = $state === 'cancelled' || $body === null ? null : bin2hex($body);
         $won = true;
         if ($state !== 'cancelled') {
-            try { synth_protocol_assert_owner_active($db, $event); }
+            try { synth_protocol_assert_owner_active($db, $event, finishing: true); }
             catch (SYNTHProtocolCancelled) {
                 [$won, $state, $bodyHex, $errorCode] = [false, 'cancelled', null, 'request_cancelled'];
             }
         }
         $stored = $executions->finishOutcome($session, $requestId, $generation, $state, $contentType, $bodyHex, $errorCode);
         if ($stored !== $state) throw new RuntimeException('Unable to record protocol outcome.');
+        // The legacy session can reconnect. An empty COMMIT on a replacement connection cannot attest this write.
+        if ($checkSession && $db->isTransactionIdle()) throw new RuntimeException('Protocol outcome transaction lost.');
+        $commitAttempted = $won;
         synth_protocol_commit_transaction($db);
         if ($bodyHex !== null) synth_protocol_queue_reply($db, $event, $body);
         return ['won' => $won, 'state' => $state, 'error_code' => $errorCode];

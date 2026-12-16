@@ -1766,7 +1766,25 @@ private:
                 }
             }
         } admission_guard{outcome, admitted_speech, binding.invalidate_response};
-        const auto feed = [&](std::string_view bytes) {
+        // JSONB can reorder keys. A repeated prefix must still match every value, array position and line ID.
+        const auto same_json = [](const auto& self, const json::Value& a, const json::Value& b) -> bool {
+            if (a.is_object() && b.is_object()) {
+                if (a.as_object().size() != b.as_object().size()) return false;
+                for (const auto& [key, value] : a.as_object()) {
+                    const auto* other = b.find(key);
+                    if (!other || !self(self, value, *other)) return false;
+                }
+                return true;
+            }
+            if (a.is_array() && b.is_array()) {
+                return std::ranges::equal(a.as_array(), b.as_array(),
+                    [&](const auto& x, const auto& y) { return self(self, x, y); });
+            }
+            return json::write(a) == json::write(b);
+        };
+        std::vector<std::string> prefix;
+        std::size_t replay_index{};
+        const auto feed = [&](std::string_view bytes, std::string_view replay_end = {}, std::string_view message_type = {}) {
             try {
                 if (cancelled()) return false;
                 pending.append(bytes);
@@ -1796,8 +1814,20 @@ private:
                         outcome.status = RequestStatus::stale_response;
                         throw std::invalid_argument{"response does not match the active request"};
                     }
+                    if (!replay_end.empty()) {
+                        const auto payload = json::parse(wire);
+                        if (protocol_native::text(payload, "type") != message_type)
+                            throw std::invalid_argument{"replay message type mismatch"};
+                        const auto index = replay_index++;
+                        if (index < prefix.size()) {
+                            if (!same_json(same_json, json::parse(prefix[index]), payload))
+                                throw std::invalid_argument{"conflicting replay prefix"};
+                            continue;
+                        }
+                    }
                     if (!line_ids.insert(line.line_id).second)
                         throw std::invalid_argument{"duplicate response line ID"};
+                    if (message_outbox_ready()) prefix.emplace_back(wire);
                     if (const auto* start = std::get_if<protocol_native::Start>(&line.payload)) {
                         if (started) throw std::invalid_argument{"duplicate response start"};
                         if (start->conversation_id != expected_conversation) {
@@ -1809,6 +1839,8 @@ private:
                         throw std::invalid_argument{"response has no start line"};
                     }
                     if (const auto* end = std::get_if<protocol_native::End>(&line.payload)) {
+                        if (!replay_end.empty() && end->status != replay_end)
+                            throw std::invalid_argument{"replay terminal does not match the request state"};
                         ended = true;
                         outcome.status = end->status == "complete" ? RequestStatus::complete
                             : end->status == "cancelled" ? RequestStatus::cancelled : RequestStatus::server_failure;
@@ -1852,26 +1884,42 @@ private:
             if (!queued_turn || !message_outbox_ready() || options_.protocol_version != 2 || cancelled()) return false;
             pending.clear();
             const auto deadline = std::chrono::steady_clock::now() + request_timeout;
-            int finished_reads{};
+            int stalled_reads{};
+            std::string terminal_state;
+            std::vector<std::uint64_t> message_ids;
             while (!cancelled() && std::chrono::steady_clock::now() < deadline) {
                 const auto wake_epoch = wake_signal_.epoch();
                 const auto replay = fetch_replay(request_id, cancelled, deadline);
-                if (replay) {
+                if (replay && replay->request_state == "cancelled") {
+                    outcome.status = RequestStatus::cancelled;
+                    outcome.detail = "server response cancelled";
+                    return false;
+                }
+                if (replay && replay->request_state == "unknown") return false;
+                if (replay && (replay->request_state == "complete" || replay->request_state == "failed")) {
+                    const std::string_view replay_end = replay->request_state == "complete" ? "complete" : "error";
+                    if (!terminal_state.empty() && terminal_state != replay->request_state) {
+                        outcome.status = RequestStatus::malformed_response;
+                        parse_error = "replay state changed";
+                        return false;
+                    }
+                    terminal_state = replay->request_state;
+                    replay_index = 0;
+                    const auto before = line_ids.size();
                     for (const auto& queued : replay->messages) {
-                        try {
-                            if (line_ids.contains(protocol_native::decode_line(queued.wire).line_id)) continue;
-                        } catch (const std::exception& error) {
-                            parse_error = error.what();
+                        if (replay_index == message_ids.size()) message_ids.push_back(queued.message_id);
+                        else if (message_ids[replay_index] != queued.message_id) {
                             outcome.status = RequestStatus::malformed_response;
+                            parse_error = "replay message ID changed";
                             return false;
                         }
-                        if (!feed(queued.wire + "\n")) return false;
-                        if (ended) return true;
+                        if (!feed(queued.wire + "\n", replay_end, queued.message_type)) return false;
                     }
-                    if (replay->request_state == "unknown" || replay->request_state == "cancelled") return false;
-                    // A finished request queues its lines just after it commits: allow a few reads for them to appear.
-                    if (replay->request_state != "claimed" && replay->request_state != "streaming" && ++finished_reads > 3)
-                        return false;
+                    // Let feed reject any entry after the terminal before releasing actions or acknowledging the reply.
+                    if (ended) return true;
+                    // The queue may still be filling after commit. Only count reads without new lines.
+                    if (line_ids.size() != before) stalled_reads = 0;
+                    else if (++stalled_reads > 3) return false;
                 }
                 (void)wake_signal_.wait_until(std::min(deadline, std::chrono::steady_clock::now()
                     + wake_signal_.message_poll_interval()), wake_epoch);
@@ -1907,6 +1955,7 @@ private:
             return outcome;
         }
         if (!result.delivered() && !recovered) {
+            if (outcome.status == RequestStatus::cancelled) return outcome;
             outcome.status = result.failure == TransportFailure::cancelled
                                  ? RequestStatus::cancelled
                                  : RequestStatus::transport_failure;
@@ -1950,6 +1999,7 @@ private:
                 return outcome;
             }
             if (!ended && !recover()) {
+                if (outcome.status == RequestStatus::cancelled) return outcome;
                 if (!parse_error.empty()) {
                     outcome.detail = parse_error;
                     return outcome;
