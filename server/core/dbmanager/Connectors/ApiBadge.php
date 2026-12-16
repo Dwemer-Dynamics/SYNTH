@@ -25,7 +25,7 @@ class ApiBadge {
      * API) is another origin the key is refused ('' and one fixed log line), as ChimServer's resolveSecret does. A SYNTH-only key
      * has no pinned origin.
      */
-    public static function keyForConnector(array $row, string $providerLabel = '', string $endpoint = ''): string {
+    public static function keyForConnector(array $row, string $providerLabel = '', string $endpoint = '', bool $requireProvider = false): string {
         $ref = \Synth\Core\Contracts\ApiKeyRef::fromAny($row);
         $dao = new \Synth\Core\DbManager\Dao\ApiBadgeDao(\Synth\Bootstrap::db());
         if ($ref === null) {
@@ -35,7 +35,7 @@ class ApiBadge {
             }
             $ref = $default->ref();
         }
-        return $dao->secretForEndpoint($ref, $endpoint, $providerLabel);
+        return $dao->secretForEndpoint($ref, $endpoint, $providerLabel, requireProvider: $requireProvider);
     }
 
     /**
