@@ -5,6 +5,7 @@ namespace Synth\Api\V2;
 use Synth\Managers\ActionsManager\SocialTaskEvents;
 use Synth\Managers\ContextManager\ControlEvent;
 use Synth\Managers\Diary\DiaryRequestEvent;
+use Synth\Managers\DialogueManager\DialogueStageTiming;
 use Synth\Managers\ListenerManager\TurnAdmission;
 use Synth\Managers\SessionManager\SessionEvents;
 
@@ -31,6 +32,7 @@ final class PipelineRouter
         // need the same durable owner marker as dialogue; keep the canonical event unchanged.
         \Synth\Bootstrap::set('SYNTH_PROTOCOL_REQUEST_CLAIMED', true);
         $family = WireRouter::family($event);
+        if ($family === 'turn') DialogueStageTiming::startPipeline($event['request_id']);
         if ($family === 'session') { SessionEvents::acknowledge($db, $event); exit; }
         synth_protocol_assert_request_active();
         if ($family === 'social_task') { SocialTaskEvents::handle($db, $event); exit; }

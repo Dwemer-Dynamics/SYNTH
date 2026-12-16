@@ -12,6 +12,7 @@ final class TurnState
 {
     // Narration can leave the server before an NPC line is recorded.
     public bool $replyStarted = false;
+    public ?DialogueStageTiming $timing = null;
     public mixed $contextData = null;
     public mixed $overrideParameters = [];
     public mixed $talkedSoFar = [];

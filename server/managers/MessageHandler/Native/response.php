@@ -892,6 +892,8 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                     }
                 }
                 synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
+                \Synth\Managers\DialogueManager\TurnState::current()->timing?->published(
+                    $line['speech_role'] ?? '', $payload['speech']['status'] ?? null);
             }
             continue;
         }
@@ -1063,6 +1065,7 @@ function synth_buffer_response_line(string $speaker, string $action, string $tex
     }
 
     \Synth\Bootstrap::append('SYNTH_JSON_RESPONSE_LINES', $line);
+    \Synth\Managers\DialogueManager\TurnState::current()->timing?->buffered($line['speech_role'] ?? '');
 
     if (synth_json_streaming_enabled()) {
         if (class_exists('Logger')) {
@@ -1306,6 +1309,9 @@ function synth_protocol_send_terminal(string $state, string $tail, string $error
     \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $prefix.$tail);
     echo $tail;
     synth_protocol_flush_output();
+    $timing = \Synth\Managers\DialogueManager\TurnState::current()->timing;
+    if ($state === 'complete' && $prefix === '') $timing?->mark('acknowledged');
+    else $timing?->terminal($state);
     return $state;
 }
 

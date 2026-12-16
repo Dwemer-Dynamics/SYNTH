@@ -302,7 +302,9 @@ function call_llm_internal() {
             }
         }
 
+        $turnState->timing?->mark('llm_sent');
         $buffer=$connectionHandler->fast_request($contextData,$overrideParameters,'standard');
+        $turnState->timing?->mark('draft_received');
         snapshot_response_prompt_debug_data($currentConnectorData);
         if (!is_string($buffer) || trim($buffer) === '') {
             return synth_try_llm_fallback('failed_draft') ?? false;
@@ -374,6 +376,7 @@ function call_llm_internal() {
 
         $connectionHandler = $connector->getConnector($currentConnectorData);
 
+        $turnState->timing?->mark('formatter_sent');
         $buffer2=$connectionHandler->fast_request($contextData2,[],'formatter');
         \Synth\Bootstrap::forget('_JSON_BUFFER');
         // Only the verified formatter can prepare a stream in the configured reader's format.
@@ -404,7 +407,9 @@ function call_llm_internal() {
             "connector" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_CONNECTOR_DATA")["driver"] ?? "",
             "model" => \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_CONNECTOR_DATA")["model"] ?? "",
         ]);
+        $turnState->timing?->mark('llm_sent');
         $connectionHandler->open($contextData,$overrideParameters);
+        $turnState->timing?->mark('llm_open_returned');
         Logger::phaseEnd("llm_provider_open", [
             "status" => $connectionHandler->primary_handler === false ? "failed" : "ok",
         ], $connectionHandler->primary_handler === false ? "warn" : "debug");
@@ -458,7 +463,8 @@ function call_llm_internal() {
     $fullContent="";
     $totalProcessedData="";
     $numOutputTokens = 0;
-    $INCREMENTAL_SENTENCESIZE=20;
+    $INCREMENTAL_SENTENCESIZE = $gameRequest[0] === 'narration' ? 20
+        : \Synth\Managers\DialogueManager\ReplySentences::FIRST_LINE_MIN_CHARS;
     $actionsAllowedForTurn = (
         !empty(\Synth\Bootstrap::config('FUNCTIONS_ARE_ENABLED'))
         || (
@@ -474,6 +480,7 @@ function call_llm_internal() {
         }
 
         $tmpData=$connectionHandler->process();
+        if (is_string($tmpData)) $turnState->timing?->mark('llm_first_update');
         if (!$firstLlmChunkLogged && is_string($tmpData) && $tmpData !== "") {
             $firstLlmChunkLogged = true;
             Logger::info("[LLM] First stream chunk received" . Logger::formatContext([
@@ -496,10 +503,12 @@ function call_llm_internal() {
             $connectionHandler->close("failed-stream");
             return false;
         }
+        if (is_string($tmpData) && $tmpData !== '') $turnState->timing?->mark('llm_first_text');
         $buffer .= $tmpData;
         $totalBuffer .= $tmpData;
 
         if ($connectionHandler->isDone()) {
+            $turnState->timing?->mark('llm_done');
             $breakFlag=true;
         }
 
@@ -513,7 +522,7 @@ function call_llm_internal() {
         $position = findFastSentencePosition($buffer,$INCREMENTAL_SENTENCESIZE);
 
         //echo "<$buffer>".PHP_EOL;
-        if (($position !== false) && ($gameRequest[0] === "narration" || $position>$INCREMENTAL_SENTENCESIZE)) {
+        if ($position !== false) {
             $extractedData = substr($buffer, 0, $position + 1);
             $remainingData = substr($buffer, $position + 1);
             $sentences=split_sentences_stream(cleanResponse($extractedData));
