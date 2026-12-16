@@ -73,8 +73,10 @@ class KoboldCppJsonDriver
         $body = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (strlen($body)>1048576) throw new LengthException('KoboldCpp request exceeds its bound.');
         $headers = ['Content-Type: application/json'];
-        if (!empty($settings['API_KEY'])) $headers[] = 'Authorization: Bearer '.$settings['API_KEY'];
+        $hasApiKey = is_string($settings['API_KEY'] ?? null) && $settings['API_KEY'] !== '';
+        if ($hasApiKey) $headers[] = 'Authorization: Bearer '.$settings['API_KEY'];
         $context = stream_context_create(['http'=>[
+            'follow_location' => !$hasApiKey,
             'method'=>'POST', 'header'=>implode("\r\n", $headers), 'content'=>$body,
             'timeout'=>max(1, min(120, intval(\Synth\Bootstrap::config('HTTP_TIMEOUT') ?? 30))),
         ]]);

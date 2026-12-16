@@ -34,6 +34,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         $headers = ['Content-Type: application/json', 'Accept: text/event-stream'];
         if ($config['api_key'] !== '') $headers[] = 'Authorization: Bearer '.$config['api_key'];
         $context = stream_context_create(['http' => ['method' => 'POST', 'header' => $headers,
+            'follow_location' => ($config['api_key'] === ''),
             'content' => self::requestBody($config, $messages), 'timeout' => 60]]);
         // The owner check also runs before connecting and at the stream's bounded waits, not only per line.
         $stream = new \SynthProviderStream($config['url'], $context, $this->maxBytes, $this->assertActive);

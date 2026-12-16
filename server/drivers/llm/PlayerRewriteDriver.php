@@ -86,7 +86,7 @@ final class PlayerRewriteDriver implements LlmDriverInterface
             'follow_location' => !$managed];
     }
 
-    // fast_request's shape for the selected row: always non-streaming and redirects followed.
+    // fast_request's shape for the selected row: always non-streaming. A bearer header disables redirects at send time.
     private static function openRouter(array $connector, array $metadata): array
     {
         $model = trim($connector['model']);
@@ -157,7 +157,7 @@ final class PlayerRewriteDriver implements LlmDriverInterface
         // cURL treats the context timeout as the total transfer time, so this is a real deadline, not a per-read one.
         if ($this->deadlineSeconds !== null) $transport['timeout'] = max(0.1, min(floatval($transport['timeout'] ?? INF), $this->deadlineSeconds));
         $http = ['method' => 'POST', 'header' => $headers, 'timeout' => $transport['timeout'], 'content' => $content];
-        if (!$transport['follow_location']) $http['follow_location'] = 0;
+        if ($config['api_key'] !== '' || !$transport['follow_location']) $http['follow_location'] = 0;
         $context = stream_context_create(['http' => $http]);
         $assertActive(); // the config closure may have outlived the owner
         $stream = $this->open !== null ? ($this->open)($config['url'], $context)
