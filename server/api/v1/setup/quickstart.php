@@ -5,8 +5,8 @@
  * and ui/api/local_llm_setup.php); included by routes.php.
  *
  * - GET  setup/quickstart               what the page shows (Quickstart::state()); keys only as saved or not.
- * - POST setup/quickstart               {csrf_token, openrouter_api_key, deepgram_api_key, player2_force_all_llm, tts, stt}:
- *                                       Save and Continue. A blank key keeps the saved one; keys are never answered.
+ * - POST setup/quickstart               {csrf_token, provider keys, routing and speech settings}:
+ *                                       Only submitted choices change. Blank keys keep saved ones; keys are never answered.
  * - POST setup/minime-probe             {csrf_token}: whether MiniMe answers at its default local address.
  * - POST setup/local-llm/{test|save}    {csrf_token, server_type, url, model, api_key, clear_api_key, timeout, scope,
  *                                       disable_streaming}: Test sends one prompt to the local server and saves nothing;
@@ -60,7 +60,7 @@ if (!isset($route, $method)) {
         $body = is_string($raw) && str_starts_with(ltrim($raw), '{') ? json_decode($raw, true, 3) : null;
         $allowed = match (true) {
             $localAction !== null => ['csrf_token', 'server_type', 'url', 'model', 'api_key', 'clear_api_key', 'timeout', 'scope', 'disable_streaming'],
-            $route === 'setup/quickstart' => ['csrf_token', 'openrouter_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt'],
+            $route === 'setup/quickstart' => ['csrf_token', 'openrouter_api_key', 'nanogpt_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt'],
             default => ['csrf_token'],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []

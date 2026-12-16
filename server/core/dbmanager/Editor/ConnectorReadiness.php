@@ -23,6 +23,7 @@ use Closure;
 use Doctrine\DBAL\Connection;
 use Synth\Core\Contracts\ApiKeyRef;
 use Synth\Core\DbManager\Connectors\LLMConnector;
+use Synth\Core\DbManager\Connectors\STTConnector;
 use Synth\Core\DbManager\Dao\ApiBadgeDao;
 use Synth\Core\Entities\System\ApiBadge;
 use Synth\Core\SharedApiKeyStore;
@@ -223,6 +224,14 @@ final class ConnectorReadiness
             $result['readiness'] = self::status(self::INCOMPLETE, 'no_url');
             return $result;
         }
+        $deepgram = $type === 'stt' && $driver === 'deepgram';
+        if ($deepgram) {
+            $url = STTConnector::deepgramEndpoint($row);
+            if ($url === null) {
+                $result['readiness'] = self::status(self::INCOMPLETE, 'bad_url');
+                return $result;
+            }
+        }
         $validUrl = $projected ? LLMConnector::validEndpoint($url) : ($url === '' || self::urlAcceptable($url));
         if (!$validUrl) {
             $result['readiness'] = self::status(self::INCOMPLETE, 'bad_url');
@@ -245,6 +254,10 @@ final class ConnectorReadiness
             $result['key']['badge'] = $badge === null
                 ? ['id' => $ref->toString(), 'store' => $ref->isShared() ? ApiKeyRef::SHARED : ApiKeyRef::LOCAL, 'label' => null, 'configured' => false]
                 : self::badgeSummary($badge);
+        } elseif ($deepgram && (isset($row['api_key_id']) || isset($row['local_api_key_id']))) {
+            $result['key']['source'] = 'selected';
+            $result['readiness'] = self::status(self::INCOMPLETE, 'key_missing');
+            return $result;
         } elseif ($label !== '') {
             $badge = ($this->default)($label);
             // A keyless local endpoint can still be ready when the service default cannot be sent there.
@@ -259,6 +272,7 @@ final class ConnectorReadiness
                 $ref !== null && $badge === null => 'key_missing',
                 $badge === null => 'key_needed',
                 !$badge->hasKey() => $ref !== null ? 'key_empty' : 'key_needed',
+                $deepgram && $badge->ref()->isShared() && $badge->provider() !== 'deepgram' => 'key_origin',
                 !self::originAllows($badge, $url, $label) => 'key_origin',
                 default => null,
             };

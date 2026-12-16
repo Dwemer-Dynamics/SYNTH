@@ -19,19 +19,43 @@ function stt($filePath)
     if (!\Synth\Bootstrap::has('db') || !\Synth\Bootstrap::db())
         \Synth\Bootstrap::set('db', new sql());
 
-    // Resolve API key: prefer STT conf, fallback to API Badge 'Deepgram'
-    $apiKey = trim(\Synth\Bootstrap::config('STT')['DEEPGRAM']['API_KEY'] ?? '');
+    // Recheck the selected row at send time, including deletion or revocation since projection.
+    try {
+        $id = synthGetGeneralSettingInt('GLOBAL_STT_CONNECTOR_ID', 0);
+        $settings = \Synth\Bootstrap::config('STT')['DEEPGRAM'] ?? [];
+        if ($id > 0) {
+            if (($settings['CONNECTOR_BINDING']['id'] ?? null) !== $id) {
+                return '';
+            }
+            $connector = new \Synth\Core\DbManager\Connectors\STTConnector();
+            $row = $connector->getById($id);
+            if (!$row || $connector->normalizeDriverValue($row['driver'] ?? '') !== 'deepgram') {
+                return '';
+            }
+            $apiKey = $connector::deepgramKey($row, $binding);
+            // Local accounts have no revision. Also compare the secret already projected for this request.
+            if ($binding !== $settings['CONNECTOR_BINDING'] || !hash_equals($settings['API_KEY'] ?? '', $apiKey)) {
+                return '';
+            }
+        } else {
+            if (!empty($settings['CONNECTOR_SELECTED'])) {
+                return '';
+            }
+            $apiKey = trim($settings['API_KEY'] ?? '');
+            if ($apiKey === '') {
+                $apiKey = \Synth\Core\DbManager\Connectors\STTConnector::deepgramKey([]);
+            }
+        }
+    } catch (\Throwable $e) {
+        return '';
+    }
     if ($apiKey === '') {
-        try {
-            require_once dirname(__DIR__, 3) . '/core/dbmanager/dao/ApiKeyRowsDao.php';
-            $row = (new \Synth\Core\DbManager\Dao\ApiKeyRowsDao(\Synth\Bootstrap::db()))->keyByLowerLabel('deepgram');
-            if (is_array($row) && !empty($row['api_key'])) $apiKey = $row['api_key'];
-        } catch (Throwable $_e) {}
+        return '';
     }
 
     return \Synth\Drivers\Stt\SttWrapper::transcribeOrEmpty('deepgram', [
-        'model' => \Synth\Bootstrap::config("STT")["DEEPGRAM"]["MODEL"] ?? "none",
-        'language' => \Synth\Bootstrap::config("STT")["DEEPGRAM"]["LANG"] ?? "en",
+        'model' => $settings['MODEL'] ?? "none",
+        'language' => $settings['LANG'] ?? "en",
         'api_key' => $apiKey,
     ], new \Synth\Drivers\Stt\SttRequest($filePath));
 }

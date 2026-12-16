@@ -120,13 +120,18 @@ function synthLocalLlmCurrentSetup(): array
         $metadata = is_array($metadata) ? $metadata : [];
         $setup['server_type'] = isset(synthLocalLlmServerCatalog()[$metadata['quickstart_server_type'] ?? ''])
             ? $metadata['quickstart_server_type'] : 'other';
-        $setup['url'] = strval($connector['url'] ?? '');
+        try {
+            $setup['url'] = synthLocalLlmValidateUrl(strval($connector['url'] ?? ''));
+        } catch (InvalidArgumentException) {
+            // A connector edited elsewhere may contain credentials or a private query string.
+            $setup['url'] = '';
+        }
         $setup['model'] = strval($connector['model'] ?? '');
         $setup['timeout'] = max(5, min(120, intval($metadata['quickstart_timeout'] ?? 30)));
         $setup['disable_streaming'] = synthLocalLlmBoolish($metadata['disable_streaming'] ?? false);
         $setup['scope'] = ($metadata['quickstart_scope'] ?? '') === 'all' ? 'all' : 'conversations';
         $setup['connector_id'] = intval($connector['id']);
-        $setup['has_api_key'] = \Synth\Core\Contracts\ApiKeyRef::normalize($connector['api_key_id'] ?? null) !== null;
+        $setup['has_api_key'] = $setup['url'] !== '' && \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($connector, '', $setup['url']) !== '';
     }
     return $setup;
 }
@@ -144,7 +149,7 @@ function synthLocalLlmReusableBadge(?array $existing, array $setup): ?string
     } catch (InvalidArgumentException $e) {
         return null;
     }
-    return \Synth\Core\Contracts\ApiKeyRef::normalize($existing['api_key_id'] ?? null);
+    return \Synth\Core\Contracts\ApiKeyRef::fromAny($existing)?->toString();
 }
 
 // Connector, credential association, and routing must become visible together.
@@ -172,9 +177,13 @@ function synthLocalLlmApplySetup(array $raw): array
         }
         $existing = synthLocalLlmManagedConnector();
         $badgeId = synthLocalLlmReusableBadge($existing, $setup);
-        $savedBadge = $badgeId !== null ? (new \Synth\Core\DbManager\Connectors\ApiBadge())->getById($badgeId) : null;
+        if ($badgeId === null && !$setup['clear_api_key'] && $setup['api_key'] === ''
+            && \Synth\Core\Contracts\ApiKeyRef::fromAny($existing ?? []) !== null) {
+            throw new InvalidArgumentException('The endpoint changed. Enter a key or choose Clear saved key.');
+        }
+        $savedKey = $badgeId === null ? '' : \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($existing, '', $setup['url']);
         if ($setup['api_key'] !== '' && !$setup['clear_api_key']
-            && !hash_equals(strval($savedBadge['api_key'] ?? ''), $setup['api_key'])) {
+            && !hash_equals($savedKey, $setup['api_key'])) {
             // Never overwrite a badge that another connector may share.
             // A local server's key is a SYNTH-only key: it never leaves this mod and needs no provider or origin.
             $badgeId = (new \Synth\Core\DbManager\Connectors\ApiBadge())->create([
@@ -234,7 +243,7 @@ function synthLocalLlmApplySetup(array $raw): array
             throw new RuntimeException('Could not commit local model setup.');
         }
         return ['ok' => true, 'message' => 'Local model setup saved. Custom profile assignments and speech settings are unchanged.',
-            'connector_id' => $id, 'url' => $setup['url'], 'has_api_key' => $badgeId !== null];
+            'connector_id' => $id, 'url' => $setup['url'], 'has_api_key' => $badgeId !== null && ($savedKey !== '' || $setup['api_key'] !== '')];
     } catch (Throwable $e) {
         $session->queryRollback();
         throw $e;
@@ -248,9 +257,10 @@ function synthLocalLlmTestDraft(array $raw): array
     if ($setup['clear_api_key']) {
         $setup['api_key'] = '';
     } elseif ($setup['api_key'] === '') {
-        $badgeId = synthLocalLlmReusableBadge(synthLocalLlmManagedConnector(), $setup);
-        $badge = $badgeId !== null ? (new \Synth\Core\DbManager\Connectors\ApiBadge())->getById($badgeId) : null;
-        $setup['api_key'] = strval($badge['api_key'] ?? '');
+        $existing = synthLocalLlmManagedConnector();
+        if (synthLocalLlmReusableBadge($existing, $setup) !== null) {
+            $setup['api_key'] = \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($existing, '', $setup['url']);
+        }
     }
     if (!function_exists('curl_init')) {
         throw new InvalidArgumentException('The PHP cURL extension is required to test a local model.');
