@@ -27,6 +27,9 @@
     let revision = '';
     let writing = false;
     let savingNote = false;
+    let noteTimer, profileTimer;
+    // Allow the native ten-second panel deadline to settle before requesting fresh state.
+    const panelTimeout = 12000;
 
     // Native accepts only one mutation at a time, including an undecided send.
     function syncControls() {
@@ -71,6 +74,7 @@
     }
 
     function closeProfile() {
+        clearTimeout(profileTimer);
         dialog.hidden = true;
         byId('profile-close').textContent = 'Back';
         chat.removeAttribute('aria-hidden');
@@ -121,6 +125,7 @@
     }
 
     function reset() {
+        clearTimeout(noteTimer);
         clearPortraits();
         closeProfile();
         session = null;
@@ -245,10 +250,31 @@
         showScene(true);
         showDescription(intent !== 'talk');
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
-        if (can('standingNoteRead')) {
-            pendingNote = ++request;
-            command('standingNoteRead', {rid: 1}, pendingNote);
-        }
+        if (can('standingNoteRead')) readNote();
+    }
+
+    function readNote(retrying = false) {
+        pendingNote = ++request;
+        syncControls();
+        watchNote(pendingNote, retrying);
+        command('standingNoteRead', {rid: 1}, pendingNote);
+    }
+
+    function lockNote() {
+        pendingNote = 0;
+        session.capabilities = session.capabilities.filter(key => typeof key === 'string' && !key.startsWith('standingNote'));
+        syncControls();
+        byId('note-status').textContent = 'Note unconfirmed. Reopen to refresh.';
+    }
+
+    function watchNote(number, retrying = false) {
+        noteTimer = setTimeout(() => {
+            if (number !== pendingNote || disconnected || pendingClose) return;
+            savingNote = false;
+            if (retrying) return lockNote();
+            byId('note-status').textContent = 'Note unconfirmed. Reading again…';
+            readNote(true);
+        }, panelTimeout);
     }
 
     // The host freezes and filters the scene before publishing its single ordered snapshot.
@@ -288,13 +314,26 @@
         destination = '';
     }
 
-    function readProfile() {
+    function watchProfile(number, retrying = false) {
+        profileTimer = setTimeout(() => {
+            if (number !== pendingProfile || disconnected || pendingClose) return;
+            writing = false;
+            byId('profile-close').textContent = 'Back';
+            if (!retrying) return readProfile(true);
+            pendingProfile = 0;
+            byId('profile-refresh').disabled = false;
+            byId('profile-problem').textContent = 'Profile unconfirmed. Read again.';
+        }, panelTimeout);
+    }
+
+    function readProfile(retrying = false) {
         if (!selected || writing) return;
         revision = '';
         settings.hidden = settings.disabled = true;
         byId('profile-refresh').disabled = true;
         byId('profile-problem').textContent = 'Reading profile…';
         pendingProfile = ++request;
+        watchProfile(pendingProfile, retrying);
         command('profileRefresh', {rid: selected.rid}, pendingProfile);
     }
 
@@ -305,6 +344,7 @@
         settings.disabled = byId('profile-refresh').disabled = true;
         byId('profile-problem').textContent = 'Saving…';
         pendingProfile = ++request;
+        watchProfile(pendingProfile);
         command(action, {rid: selected.rid, revision, ...fields}, pendingProfile);
     }
 
@@ -317,6 +357,7 @@
     function showProfile(reply) {
         if (!selected || reply.rid !== selected.rid || reply.request !== pendingProfile ||
             !pendingProfile || reply.writing) return;
+        clearTimeout(profileTimer);
         const saved = writing;
         writing = false;
         byId('profile-close').textContent = 'Back';
@@ -389,6 +430,7 @@
         savingNote = true;
         pendingNote = ++request;
         syncControls();
+        watchNote(pendingNote);
         command(clear ? 'standingNoteClear' : 'standingNoteSave',
             clear ? {rid: 1} : {rid: 1, text: note.value}, pendingNote);
     }
@@ -399,7 +441,7 @@
         let data;
         try { data = JSON.parse(json); } catch { return; }
         if (data?.version !== 1) return;
-        if (data.type === 'probe') return post({action: 'ready'});
+        if (data.type === 'probe' && serial(data.nonce)) return post({action: 'ready', nonce: data.nonce});
         // Echo only a live opening. Silence lets the game thread release a stranded view.
         if (data.type === 'focusProbe') {
             if (session && !disconnected && !pendingClose && data.token === session.token &&
@@ -464,14 +506,12 @@
             break;
         case 'chatSetStandingNote': {
             if (!pendingNote || data.request !== pendingNote) return;
+            clearTimeout(noteTimer);
             const saving = savingNote;
             savingNote = false;
             pendingNote = 0;
             if (data.status !== 'ready') {
-                session.capabilities = session.capabilities.filter(key => typeof key === 'string' && !key.startsWith('standingNote'));
-                syncControls();
-                byId('note-status').textContent = 'Note unconfirmed. Reopen to refresh.';
-                return;
+                return lockNote();
             }
             note.value = data.text || '';
             byId('note-status').textContent = saving ? 'Saved' : '';
@@ -506,7 +546,7 @@
         showDescription(true);
     };
     byId('profile-close').onclick = () => writing ? close() : closeProfile();
-    byId('profile-refresh').onclick = readProfile;
+    byId('profile-refresh').onclick = () => readProfile();
     note.oninput = () => { byId('note-status').textContent = ''; };
     byId('save').onclick = () => changeNote(false);
     byId('clear').onclick = () => changeNote(true);

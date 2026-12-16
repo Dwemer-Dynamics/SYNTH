@@ -49,7 +49,7 @@ std::uint64_t probe_id{};
 std::vector<Codec::Row> rows;
 std::vector<Target> frozen;
 std::optional<core::SceneIdentity> scene_id;
-std::string runtime_id, token, ready_reply;
+std::string runtime_id, token, startup_nonce;
 std::uint64_t serial{};
 bool listening{}, focused{};
 
@@ -131,15 +131,8 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
         next_probe = Clock::now() + std::chrono::seconds{1};
         return true;
     }
-    // The listener has no view argument. Confirm the same nonce with another
-    // probe of this view before granting focus to a delayed ready callback.
-    if (!focused && (ready_reply.empty() || ready_reply != raw)) {
-        if (!Codec{}.ready(raw)) return true;
-        ready_reply = raw;
-        interop.InteropCall(view, "synthReceive", Codec::probe.data());
-        return true;
-    }
-    if (!focused && !codec.ready(raw)) return false;
+    // The listener carries no view ID. Only this DOM probe can authorize focus.
+    if (!focused && !codec.ready(raw, startup_nonce)) return true;
     const auto target = *recipient;
     const auto epoch = serial;
     const auto scene = capture(target.form_id);
@@ -214,12 +207,10 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
     const auto result = codec.finish_send(*scene, ticket,
         accepted ? Codec::Decision::accepted : Codec::Decision::refused);
     if (!view || epoch != serial) return true;
-    if (!publish(epoch, result)) return false;
-    if (accepted) {
-        const auto line = codec.line(*scene, ticket.command.opening, token, "You", ticket.command.text, true);
-        if (!line.empty()) return publish(epoch, line);
-    }
-    return true;
+    const bool delivered = publish(epoch, result);
+    // Admission ends composition even when the page misses the acknowledgement.
+    if (accepted && view && epoch == serial) close();
+    return delivered || !view || epoch != serial;
 }
 }  // namespace
 
@@ -248,7 +239,7 @@ void close() noexcept {
     rows.clear();
     frozen.clear();
     runtime_id.clear();
-    ready_reply.clear();
+    startup_nonce.clear();
     token.clear();
     listening = focused = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
@@ -390,7 +381,9 @@ std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGenerati
             if (listening) return failure();
             listening = true;
             interop.RegisterJSListener(view, "synthCommand", [](const char* text) { enqueue(0, text); });
-            interop.InteropCall(view, "synthReceive", Codec::probe.data());
+            startup_nonce = std::to_string(++probe_id);
+            const auto probe = R"({"version":1,"type":"probe","nonce":")" + startup_nonce + R"("})";
+            interop.InteropCall(view, "synthReceive", probe.c_str());
         } else if (!handle(owner, event.command, capture, submit)) {
             return failure();
         }

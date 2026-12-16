@@ -43,12 +43,11 @@ public:
     };
     enum class Decision { refused, accepted, not_received };
 
-    static constexpr std::string_view probe = R"({"version":1,"type":"probe"})";
-
     // Only call for the current DOM listener after a host-initiated probe.
-    bool ready(std::string_view raw) {
+    bool ready(std::string_view raw, std::string_view challenge) {
         auto data = parse(raw);
-        if (!page_.empty() || !data || data->as_object().size() != 3 ||
+        if (!page_.empty() || !data || data->as_object().size() != 4 ||
+            challenge.empty() || field(*data, "nonce") != challenge ||
             field(*data, "action") != "ready") return false;
         auto page = field(*data, "page");
         std::string_view rest = page;
@@ -136,8 +135,16 @@ public:
         }
         if (!current) return {};
         if (action == "query") {
-            if (!chat_ || count != 7 || request != send_ || !allowed_.send) return {};
+            if (!chat_ || count != 7 || request < send_ || !allowed_.send) return {};
             if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            if (request > send_) {
+                if (send_ && decision_.empty()) return {};
+                // Seal the missing send before replying, even if a later panel read overtook it.
+                if (request > last_) last_ = request;
+                chat_parent_.clear();
+                send_ = request;
+                decision_ = send_result(request, "not_received");
+            }
             return {{}, {decision_.empty() ? send_result(request, "pending") : decision_}};
         }
         if (request <= last_) return {};

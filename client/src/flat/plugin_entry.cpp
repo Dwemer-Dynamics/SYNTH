@@ -1283,6 +1283,8 @@ void pump_runtime_impl() {
                 return session->submit_text(std::move(scene), std::move(text), &recipient);
             });
         if (session.get() != menu_owner || runtime->generation() != menu_generation) return;
+        if (was_open && !flat_menu::active())
+            session->set_composing(synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
         if (fallback && !synth::ui::Chatbox::request_open(std::move(fallback->target), std::move(fallback->nearby)))
             present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
         menu_input = was_open || flat_menu::captures_input();
