@@ -1,0 +1,1 @@
+column|public|core_dialogue_route|spectator_at_issue|boolean|bool|YES||
