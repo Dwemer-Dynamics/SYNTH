@@ -324,6 +324,12 @@ if (!function_exists('synthRuntimeApplySchemaMigrations')) {
         } finally {
             $migrations->close();
         }
+
+        // Refresh missing speech defaults only during explicit database setup, never on a dictionary read.
+        require_once dirname(__DIR__) . '/managers/TtsStudio/Native/tts_pronunciation.php';
+        if (!synthEnsureTtsPronunciationDictionary()) {
+            throw new \RuntimeException('Could not seed the SYNTH pronunciation dictionary.');
+        }
     }
 }
 
