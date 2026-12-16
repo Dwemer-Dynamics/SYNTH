@@ -107,6 +107,7 @@ enum class ControlAction : unsigned char {
     wait_here,         // value: the target's display name, for the caller's log line
     release_wait,      // value: the target's display name, for the caller's log line
     open_dashboard,    // value: empty
+    configure_npc,     // value: empty; only the game thread holds the editor identity
     read_diary,
     diary_target,      // value: target display name; game thread retains exact identity
     audience,          // value: an `audiences` catalog value
@@ -152,6 +153,7 @@ public:
         std::uint64_t generation{};
         std::string target_name;
         DiaryOpening opening{};
+        std::string editor_name;
     };
 
     // What the render thread draws. One copy per frame, taken under the lock and
@@ -173,14 +175,16 @@ public:
     // selection is still unread, so the player cannot open a second menu over an
     // in-flight one.
     bool request_open(std::uint64_t generation, std::string target_name, std::string mode,
-                      std::string model, std::string audience = {}, DiaryOpening opening = {}) {
+                      std::string model, std::string audience = {}, DiaryOpening opening = {},
+                      std::string editor_name = {}) {
         auto name = clamp(std::move(target_name), label_limit);
         auto mode_text = clamp(std::move(mode), label_limit);
         auto model_text = clamp(std::move(model), label_limit);
         auto audience_text = clamp(std::move(audience), label_limit);
         std::scoped_lock lock{mutex_};
         if (open_pending_ || draft_ || request_) return false;
-        draft_ = Draft{++revision_, generation, std::move(name), std::move(opening)};
+        draft_ = Draft{++revision_, generation, std::move(name), std::move(opening),
+                       clamp(std::move(editor_name), label_limit)};
         mode_ = std::move(mode_text);
         model_ = std::move(model_text);
         audience_ = std::move(audience_text);
@@ -210,7 +214,8 @@ public:
         if (!draft_ || draft_->revision != revision) return ControlSubmit::stale;
         if (request_) return ControlSubmit::busy;
         request_ = ControlRequest{draft_->generation, action, std::move(payload)};
-        note_pending_locked(action, request_->value);
+        // Opening the editor neither changes nor confirms any pending server selection.
+        if (action != ControlAction::configure_npc) note_pending_locked(action, request_->value);
         return ControlSubmit::accepted;
     }
 
@@ -454,10 +459,12 @@ inline void clear_control_menu_state() noexcept {
 // framework's visibility flag is published by the render lifecycle, so an older
 // render close cannot lose this request between the bridge and that flag.
 inline bool open_control_menu(std::uint64_t generation, std::string target_name, std::string mode,
-                              std::string model, std::string audience, DiaryOpening opening) {
+                              std::string model, std::string audience, DiaryOpening opening,
+                              std::string editor_name) {
     if (control_menu_window.load(std::memory_order_acquire) == nullptr) return false;
     return control_menu.request_open(generation, std::move(target_name), std::move(mode),
-                                     std::move(model), std::move(audience), std::move(opening));
+                                     std::move(model), std::move(audience), std::move(opening),
+                                     std::move(editor_name));
 }
 
 // The player-facing name of a value, or the raw value when the catalog does not
@@ -643,6 +650,13 @@ inline void __stdcall render_control_menu() {
             if (control_row(locations_row, false)) control_submit(ControlAction::send_locations, {});
             if (!view.locations.empty()) ImGuiMCP::TextWrapped("%s", view.locations.c_str());
 
+            // The editor never inherits the nearest NPC used by other controls.
+            const auto& editor = control_menu_draft->editor_name;
+            if (editor.empty()) {
+                ImGuiMCP::TextDisabled("Configure NPC - point at or speak to an NPC first");
+            } else if (control_row("Configure NPC  [" + editor + "]##SYNTH.Control.ConfigureNPC", false)) {
+                control_submit(ControlAction::configure_npc, {});
+            }
             if (control_row("Open Server Dashboard##SYNTH.Control.Dashboard", false)) {
                 control_submit(ControlAction::open_dashboard, {});
             }
@@ -865,13 +879,16 @@ public:
     // there is no window to show or a selection is still in flight, so the caller
     // can fall back to its own notification.
     static bool request_open(std::uint64_t generation, std::string target_name, std::string mode,
-                             std::string model, std::string audience = {}, DiaryOpening opening = {}) {
+                             std::string model, std::string audience = {}, DiaryOpening opening = {},
+                             std::string editor_name = {}) {
 #if SYNTH_HAS_MENU_FRAMEWORK
         return detail::open_control_menu(generation, std::move(target_name), std::move(mode),
-                                         std::move(model), std::move(audience), std::move(opening));
+                                         std::move(model), std::move(audience), std::move(opening),
+                                         std::move(editor_name));
 #else
         (void)generation;
         (void)opening;
+        (void)editor_name;
         (void)target_name;
         (void)mode;
         (void)model;

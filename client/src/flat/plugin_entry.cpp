@@ -108,6 +108,7 @@ bool settings_revision_initialized{};
 synth::ui::ConfigSnapshot local_configuration;
 bool configuration_reconnect_pending{};
 std::optional<synth::integration::PromptTarget> control_target;
+std::optional<synth::client::PluginSession::NpcEditorTarget> control_editor_target;
 std::optional<synth::ui::ControlRequest> deferred_control_action;
 std::uint64_t control_wait_serial{};
 struct PendingControlWait final {
@@ -412,6 +413,7 @@ void retire_session(bool discard_speech = false) noexcept {
     synth::ui::Chatbox::close();
     synth::ui::ControlMenu::invalidate();
     control_target.reset();
+    control_editor_target.reset();
     deferred_control_action.reset();
     control_status_revision = 0;
     control_locations_status.clear();
@@ -480,6 +482,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::ChatPanel::get().publishStatus({});
     (void)synth::ui::Chatbox::take_voice_action();
     control_target.reset();
+    control_editor_target.reset();
     deferred_control_action.reset();
     control_status_revision = 0;
     control_locations_status.clear();
@@ -1211,6 +1214,12 @@ void pump_runtime_impl() {
             } else if (request->action == synth::ui::ControlAction::open_dashboard) {
                 session->open_control_panel();
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server dashboard opened in your browser");
+            } else if (request->action == synth::ui::ControlAction::configure_npc) {
+                // playthrough_id() throws until the save identity resolves; an empty id fails the editor check.
+                std::string playthrough;
+                try { playthrough = synth::adapters::commonlib::playthrough_id(); } catch (const std::exception&) {}
+                if (control_editor_target) session->open_npc_editor(*control_editor_target, playthrough);
+                else present_notification("SYNTH NPC selection expired. Reopen SYNTH Control.");
             } else if (!deferred_control_action&&!pending_control_wait) {
                 deferred_control_action = request;
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model,
@@ -1513,8 +1522,11 @@ void pump_runtime_impl() {
             const auto snapshot = runtime->capture_snapshot(now);
             if (session.get() != owner || runtime->generation() != generation) return;
             control_target = session->prepare_control_target(snapshot);
+            auto editor = session->prepare_editor_target(snapshot);
             if (synth::ui::ControlMenu::request_open(generation.value(),
-                    control_target ? control_target->display_name : "", controls.selection.mode, model, audience, session->diary_opening())) {
+                    control_target ? control_target->display_name : "", controls.selection.mode, model, audience,
+                    session->diary_opening(), editor ? editor->actor.display_name : "")) {
+                control_editor_target = std::move(editor);
                 (void)session->request_control();
             } else present_notification("SYNTH control menu unavailable; check F4SE Menu Framework");
         }
