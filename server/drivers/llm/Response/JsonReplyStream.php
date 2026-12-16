@@ -48,11 +48,11 @@ final class JsonReplyStream
         $event = null;
         if ($payload !== '' || !$streaming) {
             $wire = json_decode($payload);
-            OpenAiCompatibleDriver::assertStreamAccess($wire);
+            if (OpenAiCompatibleDriver::hasStreamError($wire)) return false;
             if ($this->errorEvent || $this->ended) return false;
             $event = json_decode($payload, true);
             $choices = $event['choices'] ?? null;
-            if (!is_array($wire->choices ?? null) || isset($event['usage']['error']) || isset($event['error'])
+            if (!is_array($wire->choices ?? null)
                 || !is_array($choices) || count($choices) > 1) return false;
             if ($choices === []) {
                 if (!$streaming || !$this->finished || $this->usageSeen) return false;

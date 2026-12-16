@@ -390,12 +390,12 @@ class KoboldCppJsonDriver
         if ($frame !== '' && !str_starts_with($frame, ':') && !preg_match('/^event:\s*message$/', $frame)) {
             if (!str_starts_with($frame, 'data:')) return -1;
             $payload = json_decode(substr($frame, 5));
-            OpenAiCompatibleDriver::assertStreamAccess($payload);
+            if (OpenAiCompatibleDriver::hasStreamError($payload)) return -1;
             if ($this->sawStop || $this->errorEvent || !is_object($payload)) return -1;
             $data = (array) $payload;
             $token = $data['token'] ?? null;
             $reason = $data['finish_reason'] ?? null;
-            if (isset($data['error']) || !is_string($token) || str_contains($token, "\0")
+            if (!is_string($token) || str_contains($token, "\0")
                 || ($reason !== null && $reason !== 'stop')) return -1;
             $this->sawStop = $reason === 'stop';
             $this->_jsonBuffer .= $token;

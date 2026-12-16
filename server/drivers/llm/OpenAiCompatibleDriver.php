@@ -72,22 +72,30 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         return json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
 
-    // Check every recognized error location before a malformed response can trigger fallback.
-    public static function assertStreamAccess(mixed $chunk): void
+    // Inspect every error before allowing fallback. A denial takes priority over other failures.
+    public static function hasStreamError(mixed $chunk): bool
     {
+        $failed = false;
+        $choices = $chunk->choices ?? null;
         foreach ([$chunk, $chunk->usage ?? null] as $part) {
-            if (in_array($part->error->code ?? null, [401, 403, '401', '403'], true)) {
-                throw new \DomainException('provider_access_denied');
+            if (!isset($part->error)) continue;
+            self::checkStreamError($part->error);
+            $failed = true;
+        }
+        foreach (is_array($choices) ? $choices : [] as $choice) {
+            foreach ([$choice, $choice->delta ?? null, $choice->message ?? null] as $part) {
+                if (!isset($part->error)) continue;
+                self::checkStreamError($part->error);
+                $failed = true;
             }
         }
-        $choices = $chunk->choices ?? null;
-        if (!is_array($choices)) return;
-        foreach ($choices as $choice) {
-            foreach ([$choice, $choice->delta ?? null, $choice->message ?? null] as $part) {
-                if (in_array($part->error->code ?? null, [401, 403, '401', '403'], true)) {
-                    throw new \DomainException('provider_access_denied');
-                }
-            }
+        return $failed;
+    }
+
+    private static function checkStreamError(mixed $error): void
+    {
+        if (in_array($error->code ?? null, [401, 403, '401', '403'], true)) {
+            throw new \DomainException('provider_access_denied');
         }
     }
 
@@ -126,9 +134,9 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         // Decode objects distinctly so an object with numeric keys cannot masquerade as a choices list.
         $chunk = json_decode($data);
         $choices = $chunk->choices ?? null;
-        self::assertStreamAccess($chunk);
+        if (self::hasStreamError($chunk)) throw new \RuntimeException('provider_stream_malformed');
         if ($terminal === 'error' || $terminal === 'done') throw new \RuntimeException('provider_stream_malformed');
-        if (isset($chunk->usage->error) || isset($chunk->error) || !is_array($choices)) throw new \RuntimeException('provider_stream_malformed');
+        if (!is_array($choices)) throw new \RuntimeException('provider_stream_malformed');
         if ($terminal === 'stop' && $choices === []) {
             $usage = $chunk->usage ?? null;
             if (!is_object($usage) || isset($usage->error) || isset($chunk->content) || isset($chunk->delta)
