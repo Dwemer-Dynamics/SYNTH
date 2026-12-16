@@ -1758,12 +1758,15 @@ private:
         // Any unsuccessful exit invalidates only this request owner's pending speech.
         struct AdmissionGuard final {
             const RequestOutcome& outcome;
-            const bool& admitted;
+            bool& admitted;
             const std::function<void()>& invalidate;
+            void revoke() noexcept {
+                if (!admitted) return;
+                admitted = false;
+                try { invalidate(); } catch (...) {}
+            }
             ~AdmissionGuard() {
-                if (admitted && outcome.status != RequestStatus::complete && invalidate) {
-                    try { invalidate(); } catch (...) {}
-                }
+                if (outcome.status != RequestStatus::complete) revoke();
             }
         } admission_guard{outcome, admitted_speech, binding.invalidate_response};
         // JSONB can reorder keys. A repeated prefix must still match every value, array position and line ID.
@@ -1848,7 +1851,8 @@ private:
                     }
                     outcome.lines.push_back(std::move(line));
                     // Actions and continuation controls remain behind valid terminal completion.
-                    if (incremental && std::holds_alternative<protocol_native::Dialogue>(outcome.lines.back().payload)) {
+                    if (incremental && replay_end != "error" &&
+                        std::holds_alternative<protocol_native::Dialogue>(outcome.lines.back().payload)) {
                         if (cancelled()) return false;
                         admitted_speech = true;
                         callback(outcome.lines.back());
@@ -1903,6 +1907,8 @@ private:
                         parse_error = "replay state changed";
                         return false;
                     }
+                    // Stop previously admitted speech even if the error ending is still being queued.
+                    if (replay->request_state == "failed") admission_guard.revoke();
                     terminal_state = replay->request_state;
                     replay_index = 0;
                     const auto before = line_ids.size();
