@@ -511,6 +511,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
             if (section != "Server" && section != "Runtime" && section != "Limits" &&
                 section != "Input" && section != "Hotkeys" && section != "AutoActivate" &&
                 section != "Distance" && section != "SpatialAudio" && section != "Behavior" &&
+                section != "PipVision" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
                 section != "Rechat" &&
                 section != "Audio" && section != "OpenMic" && section != "Tools") {
