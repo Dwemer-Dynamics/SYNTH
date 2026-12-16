@@ -56,8 +56,8 @@ final class StreamedSpeech
             synth_protocol_assert_request_active();
             return false;
         } finally {
-            if ($locked) SpeechStorage::unlockCache($key, $root);
             if ($reserved) SpeechStorage::withdrawPending($key, $utteranceId, $root);
+            if ($locked) SpeechStorage::unlockCache($key, $root);
         }
     }
 
