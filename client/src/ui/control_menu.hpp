@@ -274,6 +274,11 @@ public:
             book_.page = std::make_shared<const DiaryPage>(std::move(*page));
     }
 
+    [[nodiscard]] DiaryOpening current_opening(std::uint64_t revision) {
+        std::scoped_lock lock{mutex_};
+        return draft_ && draft_->revision == revision ? draft_->opening : DiaryOpening{};
+    }
+
     void close_book(std::uint64_t revision) {
         std::scoped_lock lock{mutex_};
         if (draft_ && draft_->revision == revision) clear_book_locked();
@@ -611,8 +616,9 @@ inline void __stdcall render_control_menu() {
                 keep_open = false;
             }
 
-            const bool player_book = control_menu_draft->opening.player && control_row("Read My Diary##SYNTH.Control.ReadPlayer", false);
-            const bool narrator_book = control_menu_draft->opening.narrator && control_row("Read Narrator Diary##SYNTH.Control.ReadNarrator", false);
+            const auto opening = control_menu.current_opening(control_menu_draft->revision);
+            const bool player_book = opening.player && control_row("Read My Diary##SYNTH.Control.ReadPlayer", false);
+            const bool narrator_book = opening.narrator && control_row("Read Narrator Diary##SYNTH.Control.ReadNarrator", false);
             if (player_book || narrator_book) {
                 const auto* role = player_book ? "player" : "narrator";
                 if (control_menu.open_page(control_menu_draft->revision, role)) {

@@ -311,22 +311,29 @@ public:
     }
 
     // Control pauses dialogue while open. Like chat history, retain the acknowledged context during that pause.
-    [[nodiscard]] SynthClient::ContextReceipt diary_receipt(const core::CancellationToken& token) const {
+    [[nodiscard]] std::optional<SynthClient::ContextReceipt> diary_receipt(const core::CancellationToken& token) const {
         if (terminal_.load() || halting_.load() || token.is_cancelled() || !cancellation_.contains(token) ||
             !transport_.supports_direct_menu() || !client_.paired_menu_routes_ready() ||
-            client_.runtime_variant() != "flat") return {};
-        return client_.latest_context(token.generation());
+            client_.runtime_variant() != "flat") return SynthClient::ContextReceipt{};
+        return client_.poll_context(token.generation());
     }
 
     [[nodiscard]] DiaryOpening diary_opening() const {
-        return client_.diary_opening(diary_receipt(cancellation_.token()));
+        return poll_diary().value_or(DiaryOpening{});
+    }
+
+    // Skip a frame on contention without retiring the book or granting a new read.
+    [[nodiscard]] std::optional<DiaryOpening> poll_diary() const {
+        const auto receipt = diary_receipt(cancellation_.token());
+        if (!receipt) return std::nullopt;
+        return client_.diary_opening(*receipt);
     }
 
     // Capture the opening's exact receipt before enqueueing. An expired job is settled by the menu timeout.
     [[nodiscard]] bool read_diary(DiaryRead read, const DiaryOpening& opening,
                                   std::function<void(std::optional<DiaryPage>)> publish) {
         const auto token = cancellation_.token();
-        const auto receipt = diary_receipt(token);
+        const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
         const auto allowed = client_.diary_opening(receipt);
         if (!receipt || receipt != opening.receipt || read.generation != receipt->generation.value() ||
             (read.sequence && read.sequence != receipt->sequence) ||

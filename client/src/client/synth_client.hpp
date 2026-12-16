@@ -1070,9 +1070,15 @@ public:
 
     // Never wait for the worker on the game thread. No caller callback runs under state_mutex_.
     [[nodiscard]] ContextReceipt latest_context(core::RuntimeGeneration generation) const {
+        return poll_context(generation).value_or(ContextReceipt{});
+    }
+
+    // A busy worker leaves the observation unknown. A null receipt confirms retirement.
+    [[nodiscard]] std::optional<ContextReceipt> poll_context(core::RuntimeGeneration generation) const {
         std::unique_lock lock{state_mutex_, std::try_to_lock};
-        if (!lock || !initialized_ || halted_.load() || generation.value() != generation_ ||
-            !published_context_ || published_context_->sequence != context_sequence_) return {};
+        if (!lock) return std::nullopt;
+        if (!initialized_ || halted_.load() || generation.value() != generation_ ||
+            !published_context_ || published_context_->sequence != context_sequence_) return ContextReceipt{};
         return published_context_;
     }
 

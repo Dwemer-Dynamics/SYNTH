@@ -1179,7 +1179,9 @@ void pump_runtime_impl() {
             synth::ui::ControlMenu::publish_status(controls.selection.mode, model, controls.status, audience);
             control_status_revision = controls.revision;
         }
-        if (synth::ui::ControlMenu::is_open()) synth::ui::ControlMenu::check_diary(session->diary_opening());
+        if (synth::ui::ControlMenu::is_open()) {
+            if (const auto current = session->poll_diary()) synth::ui::ControlMenu::check_diary(*current);
+        }
         if (const auto request = synth::ui::ControlMenu::take_request()) {
             if (request->generation != runtime->generation().value()) {
                 synth::ui::ControlMenu::invalidate();
