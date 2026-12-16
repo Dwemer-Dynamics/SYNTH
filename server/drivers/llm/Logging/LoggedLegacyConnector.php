@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Synth\Drivers\Llm\Logging;
 
+use Synth\Core\DbManager\Connectors\LLMConnector;
+
 /**
  * Wraps a stateful provider driver (open, process, close, fast_request) so every request it sends is logged.
  *
@@ -48,6 +50,7 @@ final class LoggedLegacyConnector
         $this->log->begin(\Synth\Core\Entities\Base\AbstractLlmRequestLog::KIND_STREAM, $this->driverName, $this->model(),
             $this->connectorId(), null, ['call' => 'open', 'messages' => $contextData, 'parameters' => $customParms], $this->secrets());
         try {
+            LLMConnector::assertLegacyTransport($this->driverName, $this->connectorRow, $customParms);
             return $this->driver->open($contextData, $customParms);
         } catch (\Throwable $error) {
             $this->log->end(LlmCallLog::statusFor($error), null, $error);
@@ -94,6 +97,7 @@ final class LoggedLegacyConnector
         $this->log->begin(\Synth\Core\Entities\Base\AbstractLlmRequestLog::KIND_FAST, $this->driverName, $this->model(),
             $this->connectorId(), $purpose, ['call' => 'fast_request', 'messages' => $contextData, 'parameters' => $customParms, 'call_name' => $purpose], $this->secrets());
         try {
+            LLMConnector::assertLegacyTransport($this->driverName, $this->connectorRow, $customParms);
             $reply = $this->driver->fast_request($contextData, $customParms, $callName);
         } catch (\Throwable $error) {
             $this->log->end(LlmCallLog::statusFor($error), null, $error);

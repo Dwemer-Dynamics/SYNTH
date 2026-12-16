@@ -120,7 +120,10 @@ final class LlmRequestLogTest extends DatabaseTestCase
             public function fast_request($contextData, $customParms, $callName = '') { return $callName === 'empty' ? '' : 'fast text'; }
         };
         $recorder = $this->memory();
-        $logged = new LoggedLegacyConnector($inner, 'openaijson', ['id' => 3, 'model' => 'gpt-x'], $recorder);
+        $row = ['id' => 3, 'driver' => 'openaijson', 'model' => 'gpt-x', 'url' => 'http://127.0.0.1:1234/v1/chat/completions'];
+        \Synth\Bootstrap::set('db', new sql());
+        (new \Synth\Core\DbManager\Connectors\LLMConnector())->setOldGlobals($row);
+        $logged = new LoggedLegacyConnector($inner, 'openaijson', $row, $recorder);
         $this->assertSame('handle', $logged->primary_handler);
         $logged->primary_handler = 'replaced';
         $this->assertSame('replaced', $inner->primary_handler, 'property writes reach the driver');

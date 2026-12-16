@@ -12,9 +12,8 @@
  * request or resolves a secret into a response; `provider_tested` is always false. Messages are fixed text, never stored
  * values or exception text.
  *
- * Key rules follow runtime key resolution (ApiBadge::keyForConnector): a connector uses the key it names, else (TTS, STT and
- * ITT only) the global key of its provider label; a global key is refused at an endpoint of another origin, except Azure,
- * Replicate and DeepL keys. A provider that needs no key is never incomplete for want of one.
+ * A selected key is authoritative, including when it is missing or empty. Otherwise use the oldest matching shared key
+ * for the LLM service or speech/vision provider. The origin check follows ApiBadgeDao::secretForEndpoint.
  */
 declare(strict_types=1);
 
@@ -23,6 +22,7 @@ namespace Synth\Core\DbManager\Editor;
 use Closure;
 use Doctrine\DBAL\Connection;
 use Synth\Core\Contracts\ApiKeyRef;
+use Synth\Core\DbManager\Connectors\LLMConnector;
 use Synth\Core\DbManager\Dao\ApiBadgeDao;
 use Synth\Core\Entities\System\ApiBadge;
 use Synth\Core\SharedApiKeyStore;
@@ -99,7 +99,7 @@ final class ConnectorReadiness
     {
         return new self(
             static function (string $type, int $id) use ($connection): ?array {
-                $model = $type === 'llm' ? 'model, provider, ' : '';
+                $model = $type === 'llm' ? 'model, provider, service, ' : '';
                 $row = $connection->fetchAssociative(
                     "SELECT id, label, driver, url, {$model}metadata, api_key_id, local_api_key_id FROM core_{$type}_connector WHERE id = ?",
                     [$id]
@@ -140,7 +140,7 @@ final class ConnectorReadiness
             'key_binding' => [
                 'columns' => ['api_key_id', 'local_api_key_id'],
                 'note' => 'A connector names at most one key: a global key (api_key_id) or a SYNTH-only key (local_api_key_id). '
-                    . ($type === 'llm' ? 'An LLM connector uses only the key it names.'
+                    . ($type === 'llm' ? 'Without a selection, the saved LLM service determines the oldest matching global key, if any.'
                         : 'A connector that names none uses the global key of its provider, when one is saved.'),
             ],
             'provider_tested' => false,
@@ -174,6 +174,7 @@ final class ConnectorReadiness
         self::assertType($type);
         $driver = strtolower(trim((string) ($row['driver'] ?? '')));
         $metadata = self::metadata($row['metadata'] ?? null);
+        $projected = $type === 'llm' && LLMConnector::usesAccountProjection($driver);
         $url = trim((string) ($row['url'] ?? ''));
         $model = $type === 'llm' ? trim((string) ($row['model'] ?? '')) : trim(is_string($metadata['model'] ?? null) ? $metadata['model'] : '');
         $result = [
@@ -196,7 +197,7 @@ final class ConnectorReadiness
         if ($type === 'tts') {
             $driver = (new \Synth\Core\DbManager\Connectors\TTSConnector())->normalizeDriverValue($driver);
         }
-        if (!in_array($driver, self::driverNames($type), true)) {
+        if (!in_array($driver, self::driverNames($type), true) || ($type === 'llm' && $driver !== $row['driver'])) {
             $result['readiness'] = self::status(self::INCOMPLETE, 'unknown_driver');
             return $result;
         }
@@ -218,14 +219,25 @@ final class ConnectorReadiness
             $result['readiness'] = self::status(self::INCOMPLETE, 'no_model');
             return $result;
         }
-        if ($url !== '' && !self::urlAcceptable($url)) {
+        if ($projected && $url === '') {
+            $result['readiness'] = self::status(self::INCOMPLETE, 'no_url');
+            return $result;
+        }
+        $validUrl = $projected ? LLMConnector::validEndpoint($url) : ($url === '' || self::urlAcceptable($url));
+        if (!$validUrl) {
             $result['readiness'] = self::status(self::INCOMPLETE, 'bad_url');
             return $result;
         }
 
         $required = self::keyRequired($type, $driver, $row + ['url' => $url]);
         $result['key']['requirement'] = $required ? self::KEY_REQUIRED : self::KEY_OPTIONAL;
-        $ref = ApiKeyRef::fromRow($row);
+        if ($projected && LLMConnector::invalidKeyBinding($row)) {
+            $result['key']['source'] = 'selected';
+            $result['readiness'] = self::status(self::INCOMPLETE, 'key_missing');
+            return $result;
+        }
+        $label = $type !== 'llm' ? self::defaultKeyLabel($type, $driver) : ($projected ? LLMConnector::defaultKeyLabel($row) : '');
+        $ref = $type === 'llm' && !$projected ? ApiKeyRef::fromRow($row) : ApiKeyRef::fromAny($row);
         $badge = null;
         if ($ref !== null) {
             $badge = ($this->key)($ref);
@@ -233,20 +245,21 @@ final class ConnectorReadiness
             $result['key']['badge'] = $badge === null
                 ? ['id' => $ref->toString(), 'store' => $ref->isShared() ? ApiKeyRef::SHARED : ApiKeyRef::LOCAL, 'label' => null, 'configured' => false]
                 : self::badgeSummary($badge);
-        } elseif ($type !== 'llm' && ($label = self::defaultKeyLabel($type, $driver)) !== '') {
+        } elseif ($label !== '') {
             $badge = ($this->default)($label);
-            if ($badge !== null) {
+            // A keyless local endpoint can still be ready when the service default cannot be sent there.
+            if ($badge !== null && ($required || $type !== 'llm' || ($badge->hasKey() && self::originAllows($badge, $url, $label)))) {
                 $result['key']['source'] = 'provider_default';
                 $result['key']['badge'] = self::badgeSummary($badge);
             }
         }
 
-        if ($required) {
+        if ($required || ($projected && $ref !== null)) {
             $problem = match (true) {
                 $ref !== null && $badge === null => 'key_missing',
                 $badge === null => 'key_needed',
                 !$badge->hasKey() => $ref !== null ? 'key_empty' : 'key_needed',
-                !self::originAllows($badge, $url, self::defaultKeyLabel($type, $driver)) => 'key_origin',
+                !self::originAllows($badge, $url, $label) => 'key_origin',
                 default => null,
             };
             if ($problem !== null) {
@@ -301,7 +314,7 @@ final class ConnectorReadiness
         };
     }
 
-    /** The provider label of the global key $driver falls back to, or '' (LLM connectors and keyless drivers have none). */
+    /** Driver-based default. LLM defaults depend on the saved service, not the driver alone. */
     public static function defaultKeyLabel(string $type, string $driver): string
     {
         $provider = match ($type) {

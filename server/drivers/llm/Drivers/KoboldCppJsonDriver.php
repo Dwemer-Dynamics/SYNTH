@@ -102,7 +102,8 @@ class KoboldCppJsonDriver
         $instruction = '';
         $InstIns = false;
         $path='/api/extra/generate/stream/';
-        $url=\Synth\Bootstrap::config("CONNECTOR")[$this->name]["url"].$path;
+        $settings = \Synth\Bootstrap::config('CONNECTOR')[$this->name] ?? [];
+        $url = $settings['url'] . $path;
         $context="";
 
         
@@ -298,12 +299,13 @@ class KoboldCppJsonDriver
 
         \Synth\Bootstrap::setAt('DEBUG_DATA', "koboldcpp_prompt", $postData);
 
-        $headers = array(
-            'Content-Type: application/json'
-        );
+        $headers = ['Content-Type: application/json'];
+        $hasApiKey = is_string($settings['API_KEY'] ?? null) && $settings['API_KEY'] !== '';
+        if ($hasApiKey) $headers[] = 'Authorization: Bearer '.$settings['API_KEY'];
 
         $options = array(
             'http' => array(
+                'follow_location' => !$hasApiKey,
                 'method' => 'POST',
                 'header' => implode("\r\n", $headers),
                 'content' => json_encode($postData)

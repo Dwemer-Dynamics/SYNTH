@@ -82,11 +82,12 @@ final class ConnectorReadinessTest extends TestCase
     {
         $readiness = $this->readiness();
         $this->addKey(ApiKeyRef::local(3), 'Mine', true);
-        $bound = $readiness->evaluate('llm', ['driver' => 'openrouterjson', 'model' => 'x/y', 'local_api_key_id' => 3]);
+        $row = ['driver' => 'openrouterjson', 'model' => 'x/y', 'url' => 'https://openrouter.ai/api/v1/chat/completions'];
+        $bound = $readiness->evaluate('llm', $row + ['local_api_key_id' => 3]);
         $this->assertSame('configured', self::stateOf($bound));
         $this->assertSame('selected', $bound['key']['source']);
 
-        // TTS, STT and ITT fall back to the global key of their provider; LLM connectors never do.
+        // TTS, STT and ITT fall back to the global key of their provider; an LLM needs a saved service to do so.
         $this->defaults['elevenlabs'] = new ApiBadge(ApiKeyRef::shared(self::SHARED_UUID), 'ElevenLabs', 'elevenlabs',
             'https://api.elevenlabs.io:443', 1, true);
         $fallback = $readiness->evaluate('tts', ['driver' => '11labs']);
@@ -94,7 +95,7 @@ final class ConnectorReadinessTest extends TestCase
         $this->assertSame('provider_default', $fallback['key']['source']);
         $this->defaults['openrouter'] = new ApiBadge(ApiKeyRef::shared(self::SHARED_UUID), 'OpenRouter', 'openrouter',
             'https://openrouter.ai:443', 1, true);
-        $this->assertSame('key_needed', $readiness->evaluate('llm', ['driver' => 'openrouterjson', 'model' => 'x'])['readiness']['reason']);
+        $this->assertSame('key_needed', $readiness->evaluate('llm', $row)['readiness']['reason']);
     }
 
     public function testAGlobalKeyIsRefusedAtAnotherOrigin(): void

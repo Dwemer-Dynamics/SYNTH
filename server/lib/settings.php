@@ -1107,16 +1107,20 @@ if (!function_exists('synthAssignNestedGlobalValueToGlobals')) {
 }
 
 if (!function_exists('synthApplyOverrideValueToGlobals')) {
-    function synthApplyOverrideValueToGlobals(string $rawKey, $value): void
+    function synthApplyOverrideValueToGlobals(string $rawKey, $value): bool
     {
         $rawKey = trim($rawKey);
         if ($rawKey === '') {
-            return;
+            return false;
         }
 
         $schemaKey = strpos($rawKey, '@') !== false
             ? $rawKey
             : str_replace(' ', '@', $rawKey);
+        $path = explode('@', $schemaKey);
+        if (!\Synth\Core\DbManager\Connectors\LLMConnector::allowsProfileOverride($path)) {
+            return false;
+        }
         $definition = synthGetSchemaDefinition($schemaKey);
         if (!empty($definition)) {
             $value = synthSettingsNormalizeScalar(synthSettingsStringifyValue($value), $definition);
@@ -1126,17 +1130,8 @@ if (!function_exists('synthApplyOverrideValueToGlobals')) {
             $value = false;
         }
 
-        if (strpos($rawKey, '@') !== false) {
-            synthAssignNestedGlobalValueToGlobals(explode('@', $rawKey), $value);
-            return;
-        }
-
-        if (strpos($rawKey, ' ') !== false) {
-            synthAssignNestedGlobalValueToGlobals(explode(' ', $rawKey), $value);
-            return;
-        }
-
-        \Synth\Bootstrap::set($rawKey, $value);
+        synthAssignNestedGlobalValueToGlobals($path, $value);
+        return true;
     }
 }
 
