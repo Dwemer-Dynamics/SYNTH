@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Synth\Managers\BglManager;
 
 use Synth\Core\Entities\System\BglEnrollment;
+use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\Location;
 use Synth\Core\Entities\System\NpcPlace;
 use Synth\Managers\GameRpc\NotifyGameRpcClient;
@@ -54,7 +55,7 @@ final class BglMap
      * discovered flag) and a marker per enrolled NPC of the overview (BglRoster::overview).
      *
      * @param array{npcs: list<array<string, mixed>>} $overview
-     * @return array{maps: list<array<string, mixed>>, places: list<array<string, mixed>>, markers: list<array<string, mixed>>}
+     * @return array{maps: list<array<string, mixed>>, places: list<array<string, mixed>>, markers: list<array<string, mixed>>, reveal_all: bool}
      */
     public static function view(string $playthroughId, array $overview): array
     {
@@ -65,62 +66,86 @@ final class BglMap
                 $byWorldspace[$map['worldspace_id']] = $map['id'];
             }
         }
-        $places = [];
-        $discovered = [];
-        foreach (Location::mapPlaces(null, array_keys($byWorldspace), $playthroughId, self::MAX_PLACES) as $place) {
-            if ($place['discovered']) {
-                $discovered[strtolower($place['plugin'])][$place['baseid']] = $place['location_id'];
+        $reveal = BglRoster::setting('BGL_MAP_REVEAL_ALL') === true;
+        $visits = null;
+        if (!$reveal) {
+            $visits = [];
+            foreach (BglLife::playerLocationRefs(null, $playthroughId) as $reference) {
+                $ref = LocationVicinity::localRef($reference);
+                if ($ref !== null) {
+                    $visits[] = ['plugin' => $ref[0], 'baseid' => $ref[1]];
+                }
             }
+        }
+        $places = [];
+        $visible = [];
+        $visibleNames = [];
+        foreach (Location::mapPlaces(null, array_keys($byWorldspace), $playthroughId, self::MAX_PLACES, $visits, $reveal) as $place) {
+            $visible[strtolower($place['plugin'])][$place['baseid']] = $place['location_id'];
+            $visibleNames[mb_strtolower($place['name'], 'UTF-8')] ??= $place;
             $places[] = ['id' => $place['location_id'], 'map' => $byWorldspace[$place['map_worldspace_id']], 'name' => $place['name'], 'x' => $place['x'],
                 'y' => $place['y'], 'tags' => $place['tags'], 'discovered' => $place['discovered']];
         }
 
-        // Only link to a discovered dot by exact identity. A nickname never establishes a map or a position.
-        $placeId = static function (?array $location) use ($discovered): ?int {
+        // Only link to a visible dot by exact identity. A nickname never establishes a map or a position.
+        $placeId = static function (?array $location) use ($visible): ?int {
             $ref = LocationVicinity::localRef(['form_id' => $location['location_form_id'] ?? $location['form_id'] ?? null,
                 'origin_plugin' => $location['location_plugin'] ?? $location['plugin'] ?? null]);
 
-            return $ref === null ? null : ($discovered[$ref[0]][$ref[1]] ?? null);
+            return $ref === null ? null : ($visible[$ref[0]][$ref[1]] ?? null);
         };
 
         $enrolled = array_values(array_filter($overview['npcs'], static fn (array $npc): bool => $npc['state'] === 'enrolled'));
+        $ids = [];
         $points = [];
         foreach ($enrolled as $npc) {
-            $points[$npc['form_id']] = self::npcPoint($npc, $maps, $byWorldspace);
+            $location = $npc['where'] === 'routine' ? $npc['routine']['place'] : ($npc['seen']['location'] ?? null);
+            $ids[$npc['form_id']] = $placeId($location);
+            $points[$npc['form_id']] = $reveal || $ids[$npc['form_id']] !== null ? self::npcPoint($npc, $maps, $byWorldspace) : null;
         }
         // A trip goes to a roster NPC (a visit, placed at that NPC's marker) or to a named place the catalog knows.
         $byName = [];
         foreach ($enrolled as $npc) {
             $byName[mb_strtolower($npc['name'], 'UTF-8')] ??= $points[$npc['form_id']];
         }
-        $named = Location::mapPointsByName(null, array_values(array_filter(array_map(static fn (array $npc): ?string
-            => $npc['trip']['place'] ?? null, $enrolled))));
+        $named = $reveal ? Location::mapPointsByName(null, array_values(array_filter(array_map(static fn (array $npc): ?string
+            => $npc['trip']['place'] ?? null, $enrolled)))) : $visibleNames;
         $markers = [];
         foreach ($enrolled as $npc) {
             $trip = $npc['trip'];
-            $tripPoint = null;
-            if ($trip !== null) {
-                $tripPoint = ($trip['with'] === null ? null : ($byName[mb_strtolower($trip['with'], 'UTF-8')] ?? null))
-                    ?? self::catalogPoint($named[mb_strtolower($trip['place'], 'UTF-8')] ?? null, $byWorldspace, 'place');
-            }
             $remembered = [];
+            $destination = $trip === null ? null : mb_strtolower($trip['place'], 'UTF-8');
             foreach (NpcPlace::forNpc(null, $playthroughId, $npc['form_id'], NpcTaskActions::MAX_PLACES, $npc['plugin']) as $memory) {
-                $remembered[] = ['name' => $memory['name'], 'place_id' => $placeId($memory)];
+                // Travel stories retain only a name. An owned nickname can collide with a different catalog location.
+                if ($destination === mb_strtolower($memory['name'], 'UTF-8')) {
+                    $destination = null;
+                }
+                $id = $placeId($memory);
+                if ($reveal || $id !== null) {
+                    $remembered[] = ['name' => $memory['name'], 'place_id' => $id];
+                }
             }
-            $location = $npc['where'] === 'routine' ? $npc['routine']['place'] : ($npc['seen']['location'] ?? null);
-            $markers[] = ['place_id' => $placeId($location), 'remembered' => $remembered,
+            if (!$reveal && ($destination === null || !isset($visibleNames[$destination]))) {
+                $trip = null;
+            }
+            $tripPoint = null;
+            if ($trip !== null && $destination !== null) {
+                $tripPoint = ($trip['with'] === null ? null : ($byName[mb_strtolower($trip['with'], 'UTF-8')] ?? null))
+                    ?? self::catalogPoint($named[$destination] ?? null, $byWorldspace, 'place');
+            }
+            $markers[] = ['place_id' => $ids[$npc['form_id']], 'remembered' => $remembered,
                 'form_id' => $npc['form_id'], 'name' => $npc['name'], 'where' => $npc['where'],
                 'dead' => $npc['seen']['dead'] ?? false, 'position' => $points[$npc['form_id']],
                 'trip' => $trip === null ? null : ['place' => $trip['place'], 'with' => $trip['with'], 'date' => $trip['date'],
                     'position' => $tripPoint === null ? null : ['map' => $tripPoint['map'], 'x' => $tripPoint['x'], 'y' => $tripPoint['y']]]];
         }
 
-        return ['maps' => $maps, 'places' => $places, 'markers' => $markers];
+        return ['maps' => $maps, 'places' => $places, 'markers' => $markers, 'reveal_all' => $reveal];
     }
 
     /**
      * Where the player is: asked of the running flat game when one is bound to the channel for this playthrough (`live`),
-     * else the place of the playthrough's newest context. Null when neither places the player on a map.
+     * else the active flat load's newest context. Null when neither places the player on a map.
      *
      * @return array{live: bool, place: ?string, interior: bool, position: ?array{map: string, x: float, y: float, precision: string}}|null
      */
@@ -151,7 +176,7 @@ final class BglMap
             }
             break;
         }
-        $world = BglEnrollment::newestWorld(null, $playthroughId);
+        $world = BglLife::mapWorld(null, $playthroughId);
         if ($world === null) {
             return null;
         }
@@ -348,11 +373,7 @@ final class BglMap
             $place = $npc['routine']['place'];
             $ref = LocationVicinity::localRef(['form_id' => $place['location_form_id'] ?? null, 'origin_plugin' => $place['location_plugin'] ?? null]);
             $point = $ref === null ? null : self::catalogPoint(Location::mapPointOfRef(null, $ref[0], $ref[1]), $byWorldspace, 'place');
-            $point ??= self::catalogPoint(Location::mapPointsByName(null, [$place['name']])[mb_strtolower($place['name'], 'UTF-8')] ?? null,
-                $byWorldspace, 'place');
-            if ($point !== null) {
-                return $point + ['place' => $place['name']];
-            }
+            return $point === null ? null : $point + ['place' => $place['name']];
         }
         if ($npc['seen'] === null) {
             return null;

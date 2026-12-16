@@ -433,16 +433,37 @@ final class LocationDao
     }
 
     /**
-     * The placed locations of the given maps for drawing, with this playthrough's discovered flag; places that only repeat
-     * their parent's point are left out. Bounded by $limit.
+     * Filter before limiting. An observed place includes its descendants, even when they share its point.
+     *
+     * @param list<array{plugin: string, baseid: int}>|null $visits null leaves visits unrestricted.
      *
      * @param list<int> $mapIds
      * @return list<array{location_id: int, plugin: string, baseid: int, name: string, tags: list<string>, map_worldspace_id: int, x: float, y: float, discovered: bool}>
      */
-    public function mapPlaces(array $mapIds, string $playthroughId, int $limit): array
+    public function mapPlaces(array $mapIds, string $playthroughId, int $limit, ?array $visits = null, bool $revealAll = false): array
     {
-        if ($mapIds === []) {
+        if ($mapIds === [] || $visits === []) {
             return [];
+        }
+
+        $params = ['playthrough' => $playthroughId, 'maps' => array_values(array_map('intval', $mapIds)), 'limit' => max(1, $limit)];
+        // Legacy callers omit both arguments and keep the original direct points only.
+        $filter = $revealAll ? '' : "AND l.position_source <> 'parent'";
+        if ($visits !== null) {
+            $params['visits'] = json_encode($visits, JSON_THROW_ON_ERROR);
+            $params['depth'] = self::MAX_ANCESTRY;
+            $filter = "AND l.location_id IN (
+                WITH RECURSIVE visible(id, depth) AS (
+                    SELECT root.location_id, 1 FROM public.core_location root
+                      JOIN jsonb_to_recordset(CAST(:visits AS jsonb)) AS v(plugin text, baseid integer)
+                        ON root.plugin = v.plugin AND root.baseid = v.baseid
+                     WHERE root.kind = 'game'
+                    UNION
+                    SELECT child.location_id, v.depth + 1 FROM visible v
+                      JOIN public.core_location child ON child.parent_location_id = v.id
+                     WHERE child.kind = 'game' AND v.depth < :depth
+                ) SELECT id FROM visible
+            )";
         }
 
         return array_map(static fn(array $row): array => ['location_id' => (int) $row['location_id'], 'name' => (string) $row['name'],
@@ -454,9 +475,9 @@ final class LocationDao
                    FROM public.core_location l
                    LEFT JOIN public.core_location_state s ON s.location_id = l.location_id AND s.playthrough_id = :playthrough
                   WHERE l.kind = 'game' AND l.map_worldspace_id IN (:maps)
-                    AND l.map_x IS NOT NULL AND l.map_y IS NOT NULL AND l.position_source <> 'parent'
-                  ORDER BY l.location_id LIMIT :limit",
-                ['playthrough' => $playthroughId, 'maps' => array_values(array_map('intval', $mapIds)), 'limit' => max(1, $limit)],
+                    AND l.map_x IS NOT NULL AND l.map_y IS NOT NULL $filter
+                  ORDER BY (l.position_source = 'parent'), l.location_id LIMIT :limit",
+                $params,
                 ['maps' => ArrayParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
             ));
     }

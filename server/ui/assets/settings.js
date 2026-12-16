@@ -19,6 +19,7 @@ SynthUi.page('settings', ctx => {
     const {root, h, api, status, toast, signal, url, guard} = ctx;
     const $ = selector => root.querySelector(selector);
     const labels = JSON.parse(root.dataset.labels || '{}');
+    labels.BGL_MAP_REVEAL_ALL = 'Reveal all map locations';
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     const CONTEXT = 'PROMPT_CONTEXT_OPTIONS';
 
@@ -58,7 +59,7 @@ SynthUi.page('settings', ctx => {
             ['Filters & Blacklists', 'Places, items and event types NPCs never hear about. One value per comma.', ['LOCATION_BLACKLIST',
                 'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER']],
             ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
-                'BGL_ENABLED', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
+                'BGL_ENABLED', 'BGL_MAP_REVEAL_ALL', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
                 ['BGL_TRACK_MINUTES', {min: 1, max: 60}], 'BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
                 ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10}],
                 ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120}], 'BGL_LIFE_CONNECTOR', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}],

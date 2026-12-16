@@ -27,10 +27,10 @@ final class Location extends AbstractLocation
         return LocationDao::current($db)->mapWorldspaces();
     }
 
-    /** @param list<int> $mapIds @return list<array<string, mixed>> */
-    public static function mapPlaces(?object $db, array $mapIds, string $playthroughId, int $limit): array
+    /** @param list<int> $mapIds @param list<array{plugin: string, baseid: int}>|null $visits @return list<array<string, mixed>> */
+    public static function mapPlaces(?object $db, array $mapIds, string $playthroughId, int $limit, ?array $visits = null, bool $revealAll = false): array
     {
-        return LocationDao::current($db)->mapPlaces($mapIds, $playthroughId, $limit);
+        return LocationDao::current($db)->mapPlaces($mapIds, $playthroughId, $limit, $visits, $revealAll);
     }
 
     /** @return array{map_worldspace_id: int, x: float, y: float, name: string}|null */

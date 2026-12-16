@@ -384,14 +384,63 @@ final class BglLifeDao
      */
     public static function lineage(): string
     {
+        return self::lineageFrom("
+            SELECT c.session_id, c.generation, c.snapshot_sequence, c.context_payload, r.runtime_variant, 1 AS depth
+              FROM public.core_runtime_context c JOIN public.core_runtime_session r ON r.session_id = c.session_id
+             WHERE c.session_id = :lsession AND c.generation = :lgeneration AND c.snapshot_sequence = :lsequence
+               AND c.playthrough_id = :playthrough");
+    }
+
+    // Resolve ownership before joining snapshots. A second active session with no context is still ambiguous.
+    private static function activeMapContext(): string
+    {
+        return "SELECT c.session_id, c.generation, c.snapshot_sequence, c.context_payload, r.runtime_variant, 1 AS depth
+                  FROM public.core_runtime_session r
+                  JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
+                       AND c.playthrough_id = r.playthrough_id
+                 WHERE r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
+                                        WHERE playthrough_id = :playthrough AND state = 'active' HAVING count(*) = 1)
+                   AND r.runtime_variant = 'flat'
+                 ORDER BY c.snapshot_sequence DESC LIMIT 1";
+    }
+
+    /** @return array<string, mixed>|null */
+    public function mapWorld(string $playthroughId): ?array
+    {
+        $value = $this->connection()->fetchOne(
+            "SELECT context_payload->'world' FROM (" . self::activeMapContext() . ") current_load",
+            ['playthrough' => $playthroughId]
+        );
+        $world = is_string($value) ? json_decode($value, true) : null;
+
+        return is_array($world) ? $world : null;
+    }
+
+    /** Only player observations through each load's exact anchor, including the current generation. */
+    public function playerLocationRefs(string $playthroughId): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            self::lineageFrom(self::activeMapContext()) . "
+             SELECT DISTINCT c.context_payload#>>'{world,location_ref,form_id}' AS form_id,
+                    c.context_payload#>>'{world,location_ref,origin_plugin}' AS origin_plugin
+               FROM bgl_lineage l
+               JOIN public.core_runtime_context c ON c.session_id = l.session_id AND c.generation = l.generation
+                    AND c.snapshot_sequence <= l.snapshot_sequence
+              WHERE c.playthrough_id = :playthrough
+                AND jsonb_typeof(c.context_payload#>'{world,location_ref,form_id}') = 'string'
+                AND jsonb_typeof(c.context_payload#>'{world,location_ref,origin_plugin}') = 'string'",
+            ['playthrough' => $playthroughId]
+        );
+    }
+
+    // Both readers walk the same bounded chain. The map resolves its root in the same statement as its observations.
+    private static function lineageFrom(string $root): string
+    {
         $anchor = static fn (string $field): string => "CASE WHEN n.context_payload->'loaded_context'->>'{$field}' ~ '^[1-9][0-9]{0,15}$'
             THEN (n.context_payload->'loaded_context'->>'{$field}')::bigint END";
 
         return "WITH RECURSIVE bgl_lineage AS (
-            SELECT c.session_id, c.generation, c.snapshot_sequence, c.context_payload, r.runtime_variant, 1 AS depth
-              FROM public.core_runtime_context c JOIN public.core_runtime_session r ON r.session_id = c.session_id
-             WHERE c.session_id = :lsession AND c.generation = :lgeneration AND c.snapshot_sequence = :lsequence
-               AND c.playthrough_id = :playthrough
+            ($root)
             UNION ALL
             SELECT p.session_id, p.generation, p.snapshot_sequence, p.context_payload, n.runtime_variant, n.depth + 1
               FROM bgl_lineage n
