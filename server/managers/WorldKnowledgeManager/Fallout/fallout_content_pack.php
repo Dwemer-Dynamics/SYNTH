@@ -69,18 +69,24 @@ function synthInstallFalloutContentPack(object $db,string $root,bool $fillExisti
 // The CLI installs one content release as a single unit. Standalone importers
 // retain their own transactions; this owner rolls back both imports and version
 // recording together without committing any transaction supplied by its caller.
-function synthInstallFalloutContentBundle(object $db,string $root,bool $fillExistingProfiles=false): array
+// Only automatic bootstrap may skip a non-pristine starter and return null.
+function synthInstallFalloutContentBundle(object $db,string $root,bool $fillExistingProfiles=false,bool $starterOnly=false): ?array
 {
     require_once dirname(__DIR__, 3).'/managers/WorldKnowledgeManager/Native/worldknowledge_catalog.php';
-    synthLoadFalloutContentPack($root);
-    synthWorldKnowledgeLoadFactoryCatalog($root);
-    synthWorldKnowledgeLoadNpcAccessTags($root);
     if (!method_exists($db,'isTransactionIdle') || $db->isTransactionIdle()!==true)
         throw new LogicException('Fallout content bundle requires an idle PostgreSQL transaction');
     if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->begin()===false) throw new RuntimeException('Unable to begin Fallout content bundle');
     try {
         $installer=new \Synth\Core\DbManager\Dao\WorldknowledgeInstallDao($db);
-        $installer->lockBundle();
+        $installer->lockBundle($starterOnly);
+        if ($starterOnly && !$installer->lockAndCheckStarterContent()) {
+            if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->rollback()===false)
+                throw new RuntimeException('Unable to close skipped Fallout content transaction');
+            return null;
+        }
+        synthLoadFalloutContentPack($root);
+        synthWorldKnowledgeLoadFactoryCatalog($root);
+        synthWorldKnowledgeLoadNpcAccessTags($root);
         $report=synthInstallFalloutContentPack($db,$root,$fillExistingProfiles,false);
         $report['worldknowledge']=synthWorldKnowledgeInstallFactoryCatalog($db,$root,false);
         // Older populated installations have no unique key on this legacy table.

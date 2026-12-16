@@ -605,6 +605,30 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
             SQL), 'objects', 'writer');
     }
 
+    // A single-transaction restore gives edited content and its baseline record the same writer.
+    public function testBootstrapPreservesEditedStarterWithOneWriter(): void
+    {
+        $this->recreateEmptyDatabase();
+        $owner = $this->owner();
+        try {
+            $owner->migrate();
+        } finally {
+            $owner->close();
+        }
+
+        $this->rows('BEGIN');
+        $this->rows('UPDATE synth_meta.doctrine_migration_versions SET version = version');
+        $this->rows('UPDATE public.core_catalog_version SET version = version');
+        $this->rows('UPDATE public.core_worldknowledge_catalog SET row_count = row_count');
+        $this->rows('UPDATE public.core_worldknowledge_article SET topic_desc = CASE WHEN entry_id =
+            (SELECT min(entry_id) FROM public.core_worldknowledge_article WHERE source_kind = \'factory\')
+            THEN \'restored edit\' ELSE topic_desc END');
+        $this->rows('COMMIT');
+
+        $this->assertBootstrapSucceeds();
+        self::assertSame('1', $this->value("SELECT count(*) FROM public.core_worldknowledge_article WHERE topic_desc = 'restored edit'"));
+    }
+
     // An empty database: the baseline migration installs the frozen schema and stock seeds itself, with no legacy chain
     // and no separate SQL import, in the same transaction as its version record. The result is the legacy fresh install
     // (default SQL, then the chain) apart from install-time timestamps. Two bootstraps at once install it once, a rerun

@@ -108,8 +108,8 @@ if (!in_array('Synth\\Migrations\\Version20261117000000', $migrationVersions, tr
 
 $contentReport = null;
 try {
-    if ($installer->hasPendingBaselineContent()) {
-        $contentReport = synthInstallFalloutContentBundle($db, $root, false);
+    if ($installer->hasStarterCatalog()) {
+        $contentReport = synthInstallFalloutContentBundle($db, $root, starterOnly: true);
     }
 } catch (\Throwable $error) {
     fwrite(STDERR, "SYNTH database bootstrap failed: Fallout content install failed: " . $error->getMessage()
