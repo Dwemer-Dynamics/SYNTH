@@ -81,10 +81,12 @@ SynthUi.page('settings', ctx => {
     const pickStatus = pickDialog.querySelector('[data-pick-status]');
     const pickFilter = pickDialog.querySelector('[data-pick-filter]');
     let picking = null;
+    let pickerRequest = 0;
     const listOf = text => String(text ?? '').split(',').map(value => value.trim()).filter(Boolean);
     const pickButton = (key, made) => {
         const button = h('button', {type: 'button', class: 'btn-sm', text: 'Browse', title: 'Pick from values seen in your playthrough'});
         button.addEventListener('click', async () => {
+            const request = ++pickerRequest;
             picking = made;
             pickFilter.value = '';
             pickList.replaceChildren();
@@ -94,6 +96,7 @@ SynthUi.page('settings', ctx => {
             pickDialog.showModal();
             try {
                 const answer = await api.json(url.ui('/api/filter_candidates.php', {field: key}), {signal});
+                if (request !== pickerRequest || !pickDialog.open) return;
                 const have = new Set(listOf(made.read()).map(value => value.toLowerCase()));
                 const items = Array.isArray(answer.data) ? answer.data.filter(item => typeof item?.value === 'string') : [];
                 pickDialog.querySelector('[data-pick-note]').textContent = answer.meta?.description || '';
@@ -101,16 +104,19 @@ SynthUi.page('settings', ctx => {
                 pickList.replaceChildren(...items.map(item => h('label', {class: 'st-pick-item', title: item.sample || ''},
                     h('input', {type: 'checkbox', value: item.value, checked: have.has(item.value.toLowerCase()), disabled: have.has(item.value.toLowerCase())}),
                     h('span', {text: item.value}), h('span', {class: 'synth-muted', text: item.count ? ' (' + item.count + ')' : ''}))));
+                filterPicker();
             } catch (error) {
+                if (request !== pickerRequest || !pickDialog.open) return;
                 if (error?.name !== 'AbortError') status(pickStatus, error.message || 'The values could not be read.', 'error');
             }
         });
         return button;
     };
-    pickFilter.addEventListener('input', () => {
+    const filterPicker = () => {
         const needle = pickFilter.value.trim().toLowerCase();
         for (const item of pickList.children) item.hidden = needle !== '' && !item.textContent.toLowerCase().includes(needle);
-    });
+    };
+    pickFilter.addEventListener('input', filterPicker);
     pickDialog.querySelector('[data-close]').addEventListener('click', () => pickDialog.close());
     pickDialog.querySelector('[data-pick-form]').addEventListener('submit', event => {
         event.preventDefault();

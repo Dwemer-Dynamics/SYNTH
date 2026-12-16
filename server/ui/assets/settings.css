@@ -89,6 +89,7 @@
 .st-dialog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--synth-space-4); margin-bottom: var(--synth-space-4); }
 .st-dialog-head h2 { margin: 0; font-size: 1.1rem; }
 .st-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--synth-space-2); max-height: 55vh; overflow-y: auto; margin-top: var(--synth-space-3); }
+.st-pick-item[hidden] { display: none; }
 .st-pick-item { display: flex; gap: var(--synth-space-2); align-items: center; }
 
 @media (max-width: 900px) {
