@@ -420,10 +420,12 @@ function getInworldCachedVoicesMap(?array $config = null): array {
     $rows = \Synth\Managers\ConfigManager\ConfigManager::shared()->getByPrefix('conf', $prefix);
     foreach ($rows as $row) {
         $voiceName = substr(strval($row['id'] ?? ''), strlen($prefix));
-        if (str_ends_with($voiceName, '__sample_sha256')) {
+        $voiceId = trim(strval($row['value'] ?? ''));
+        // A suffix shared with legacy fingerprints is also valid in a workspace voice name.
+        if (str_ends_with($voiceName, '__sample_sha256')
+            && (normalizeInworldWorkspaceName($workspace) === '' || !inworldVoiceIdMatchesWorkspace($voiceId, $workspace))) {
             continue;
         }
-        $voiceId = trim(strval($row['value'] ?? ''));
         if ($voiceName === '' || $voiceId === '') {
             continue;
         }
