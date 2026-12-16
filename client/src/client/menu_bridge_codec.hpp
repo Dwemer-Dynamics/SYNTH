@@ -1,0 +1,378 @@
+#pragma once
+
+#include "core/menu_bridge.hpp"
+#include "protocol/json.hpp"
+
+#include <charconv>
+#include <string_view>
+
+namespace synth::client {
+
+// Game-thread owner for one view. Transport supplies raw JSON strings, never script.
+class MenuBridgeCodec final {
+    using Bridge = core::MenuBridge;
+    using Action = Bridge::Action;
+    using Snapshot = core::RuntimeSnapshot;
+    using Value = json::Value;
+    using Object = Value::Object;
+    using Array = Value::Array;
+    using Id = std::uint64_t;
+
+public:
+    struct Permissions {
+        bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
+        bool read_profile{}, assign{}, middle_term{}, random{};
+    };
+    struct Row {
+        std::uint32_t form{};
+        std::string name, role;
+    };
+    struct Event {
+        std::optional<Bridge::Ticket> dispatch;
+        std::vector<std::string> receive;
+        bool closed{};
+    };
+    struct Slot { Id id{}; std::string label; };
+    struct Connector { std::string role, label; };
+    struct Profile {
+        std::string revision;
+        Slot profile;
+        std::vector<Slot> slots;
+        bool middle_term{}, random{}, locked{};
+        std::vector<Connector> connectors;
+    };
+    enum class Decision { refused, accepted, not_received };
+
+    static constexpr std::string_view probe = R"({"version":1,"type":"probe"})";
+
+    // Only call for the current DOM listener after a host-initiated probe.
+    bool ready(std::string_view raw) {
+        auto data = parse(raw);
+        if (!page_.empty() || !data || data->as_object().size() != 3 ||
+            field(*data, "action") != "ready") return false;
+        auto page = field(*data, "page");
+        std::string_view rest = page;
+        for (int i = 0; i < 4; ++i) {
+            std::uint32_t word{};
+            const auto end = rest.data() + rest.size();
+            const auto [next, error] = std::from_chars(rest.data(), end, word);
+            if (error != std::errc{} || (next - rest.data() > 1 && rest.front() == '0')) return false;
+            if (i == 3) {
+                if (next != end) return false;
+            } else {
+                if (next == end || *next != '-') return false;
+                rest.remove_prefix(next - rest.data() + 1);
+            }
+        }
+        page_ = std::move(page);
+        return true;
+    }
+
+    // Each row must already be eligible and managed. Row one is the wheel target.
+    [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
+                                   std::span<const Row> rows, Permissions allowed, bool server,
+                                   std::string location = {}, bool follower = false) {
+        if (page_.empty() || opening_.serial || !text(token, 4096) || rows.empty() || rows.size() > 16)
+            return {};
+        std::vector<std::uint32_t> forms;
+        Array targets;
+        for (const auto& row : rows) {
+            if (!text(row.name, 4096)) return {};
+            forms.push_back(row.form);
+            targets.emplace_back(Object{{"rid", static_cast<int>(forms.size())}, {"name", row.name}, {"role", row.role}});
+        }
+        auto wheel = bridge_.open(now, session, forms);
+        if (!wheel) return {};
+        opening_ = *wheel;
+        token_ = std::move(token);
+        allowed_ = allowed;
+        name_ = rows.front().name;
+        group_ = std::move(targets);
+        auto result = message("masterMenuSetState", {{"server", server}, {"capabilities", capabilities()},
+            {"npc", Object{{"name", name_}, {"location", location}, {"managed", true},
+                           {"active", true}, {"dead", false}, {"follower", follower}}}});
+        if (result.empty()) close();
+        return result;
+    }
+
+    // Revoke before replacing the DOM. MenuBridge keeps outstanding writes until settlement.
+    std::string close(bool destroy = false) {
+        auto result = opening_.serial ? message("close", {}) : std::string{};
+        bridge_.close();
+        opening_ = {};
+        token_.clear();
+        chat_parent_.clear();
+        name_.clear();
+        group_.clear();
+        chat_ = editable_ = note_ready_ = false;
+        send_ = note_ = profile_ = 0;
+        decision_.clear();
+        if (destroy) {
+            page_.clear();
+            last_ = 0;
+        }
+        return result;
+    }
+
+    [[nodiscard]] Event command(const Snapshot& now, std::string_view raw) {
+        auto data = parse(raw);
+        if (!data || !opening_.serial || field(*data, "page") != page_ || field(*data, "token") != token_ ||
+            field(*data, "generation") != std::to_string(opening_.generation.value())) return {};
+        const auto action = field(*data, "action");
+        const auto count = data->as_object().size();
+        const auto request = number(*data, "request");
+        if (!request) return {};
+        const auto opening = field(*data, "opening");
+        const bool current = opening == std::to_string(opening_.serial);
+        // Escape can overtake chat or follow it before the page receives the child opening.
+        // Only this exact transition may close across openings, until the first child command.
+        if (action == "close" && count == 8) {
+            const auto chat_request = number(*data, "chatRequest");
+            if (!chat_request || request != chat_request + 1) return {};
+            if (!chat_ && current && chat_request > last_) return revoke();
+            if (chat_ && !chat_parent_.empty() && opening == chat_parent_ && chat_request == last_)
+                return revoke();
+            return {};
+        }
+        if (!current) return {};
+        if (action == "query") {
+            if (!chat_ || count != 7 || request != send_ || !allowed_.send) return {};
+            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            return {{}, {decision_.empty() ? send_result(request, "pending") : decision_}};
+        }
+        if (request <= last_) return {};
+        last_ = request;
+        chat_parent_.clear();
+        if (action == "close" && count == 7) return revoke();
+        if (!chat_) {
+            if (action != "chat" || count != 7 || !allowed_.chat) return {};
+            auto next = bridge_.chat(now, opening_);
+            if (!next) return revoke();
+            chat_parent_ = std::to_string(opening_.serial);
+            opening_ = *next;
+            for (std::uint32_t row = 1; row <= group_.size(); ++row)
+                if (!bridge_.refresh(now, opening_, row)) return revoke();
+            chat_ = true;
+            auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()}});
+            auto group = message("chatSetGroup", {{"targets", group_}});
+            if (target.empty() || group.empty()) return revoke();
+            return {{}, {target, group}};
+        }
+        const auto row = number(*data, "rid");
+        if (!row || row > group_.size()) return {};
+        Bridge::Command cmd{};
+        cmd.opening = opening_;
+        cmd.request = request;
+        cmd.row = static_cast<std::uint32_t>(row);
+        if (action == "send" && allowed_.send && row == 1 && count == 9) {
+            if (send_ && decision_.empty()) return {};
+            cmd.action = Action::send;
+            cmd.text = field(*data, "text");
+            send_ = request;
+            decision_.clear();
+        } else if (allowed_.read_note && row == 1 && action.starts_with("standingNote")) {
+            if (action == "standingNoteRead" && count == 8) cmd.action = Action::read_note;
+            else if (action == "standingNoteSave" && count == 9 && allowed_.save_note && note_ready_) {
+                cmd.action = Action::save_note;
+                cmd.text = field(*data, "text");
+            } else if (action == "standingNoteClear" && count == 8 && allowed_.clear_note && note_ready_)
+                cmd.action = Action::clear_note;
+            else return {};
+            note_ = request;
+            note_ready_ = false;
+        } else if (allowed_.read_profile) {
+            if (action == "profileRefresh" && count == 8) cmd.action = Action::read_profile;
+            else if (editable_) {
+                cmd.revision = field(*data, "revision");
+                if (action == "profileAssign" && count == 10 && allowed_.assign) {
+                    cmd.action = Action::assign;
+                    cmd.profile = number(*data, "profile");
+                } else if (action == "profileSetting" && count == 11) {
+                    const auto setting = field(*data, "setting");
+                    const auto enabled = data->find("enabled");
+                    if (!enabled || !enabled->is_bool()) return {};
+                    if (setting == "middleTerm" && allowed_.middle_term) cmd.action = Action::middle_term;
+                    else if (setting == "random" && allowed_.random) cmd.action = Action::random;
+                    else return {};
+                    cmd.enabled = enabled->as_bool();
+                } else return {};
+            } else return {};
+            profile_ = request;
+            editable_ = false;
+        } else return {};
+
+        if (!bridge_.refresh(now, opening_, cmd.row)) return revoke();
+        if (auto ticket = bridge_.begin(now, cmd)) return {std::move(ticket), {}};
+        if (request == note_) allowed_.read_note = false;
+        if (request == send_) decision_ = send_result(request, "refused");
+        return {{}, {request == send_ ? decision_ : failure(cmd)}};
+    }
+
+    // Call only for a definitive send outcome. A query while unsettled returns pending.
+    [[nodiscard]] std::string finish_send(const Snapshot& now, const Bridge::Ticket& ticket, Decision decision) {
+        const auto& cmd = ticket.command;
+        if (cmd.action != Action::send ||
+            bridge_.finish(now, ticket, decision == Decision::accepted) == Bridge::Outcome::drop ||
+            cmd.request != send_) return {};
+        decision_ = send_result(send_, decision == Decision::accepted ? "accepted" :
+                                decision == Decision::not_received ? "not_received" : "refused");
+        return decision_;
+    }
+
+    // A successful empty note is null. Refusals and invalid responses lock the editor.
+    [[nodiscard]] std::string finish_note(const Snapshot& now, const Bridge::Ticket& ticket, bool acknowledged,
+                                          std::optional<std::string> note = {}) {
+        const auto& cmd = ticket.command;
+        if (cmd.action != Action::read_note && cmd.action != Action::save_note && cmd.action != Action::clear_note)
+            return {};
+        constexpr auto limit = ChatPanel::NOTE_LIMIT;
+        if (note && (note->size() > limit * 4 || note->contains('\0') ||
+            std::ranges::count_if(*note, [](unsigned char c) { return (c & 0xc0) != 0x80; }) >
+                static_cast<std::ptrdiff_t>(limit))) acknowledged = false;
+        std::string reply;
+        if (acknowledged && cmd.opening == opening_ && cmd.request == note_)
+            reply = message("chatSetStandingNote", {{"request", cmd.request}, {"status", "ready"},
+                                                    {"text", note ? Value(*note) : Value(nullptr)}});
+        auto outcome = bridge_.finish(now, ticket, !reply.empty());
+        if (outcome == Bridge::Outcome::drop || cmd.request != note_) return {};
+        note_ready_ = outcome == Bridge::Outcome::apply;
+        if (!note_ready_) allowed_.read_note = false;
+        return note_ready_ ? reply : failure(cmd);
+    }
+
+    // Derive bridge authorization and the visible choices from the same acknowledged data.
+    [[nodiscard]] std::string finish_profile(const Snapshot& now, const Bridge::Ticket& ticket,
+                                             const Profile* data = nullptr) {
+        const auto& cmd = ticket.command;
+        if (cmd.action != Action::read_profile && cmd.action != Action::assign &&
+            cmd.action != Action::middle_term && cmd.action != Action::random) return {};
+        Bridge::Profile grant;
+        std::string reply;
+        if (data && cmd.opening == opening_ && cmd.request == profile_)
+            reply = profile_result(cmd, *data, grant);
+        auto outcome = bridge_.finish(now, ticket, !reply.empty(), std::move(grant));
+        if (outcome == Bridge::Outcome::drop || cmd.request != profile_) return {};
+        editable_ = outcome == Bridge::Outcome::apply && data && !data->locked;
+        return outcome == Bridge::Outcome::apply ? reply : failure(cmd);
+    }
+
+    [[nodiscard]] std::string line(const Snapshot& now, Bridge::Opening opening, std::string_view token,
+                                    std::string speaker, std::string body, bool player) {
+        if (!chat_ || token != token_ || !bridge_.refresh(now, opening, 1)) return {};
+        return message("chatAddLine", {{"context", token_}, {"speaker", speaker}, {"text", body},
+                                       {"kind", player ? "player" : "npc"}});
+    }
+
+    // Portrait messages never advance command counters or grant profile access.
+    [[nodiscard]] std::string portrait(std::uint32_t row, std::string jpeg) const {
+        if (!opening_.serial || !row || row > (chat_ ? group_.size() : 1)) return {};
+        return message("menuPortrait", {{"rid", Id(row)}, {"request", Id(row)},
+                                        {"jpeg_base64", std::move(jpeg)}});
+    }
+
+    [[nodiscard]] std::string clear_portraits() const { return message("menuPortraitClear", {}); }
+
+    [[nodiscard]] Bridge::Opening opening() const { return opening_; }
+
+private:
+    static bool text(const std::string& value, std::size_t limit) {
+        return value.size() <= limit && !value.contains('\0') &&
+               value.find_first_not_of(" \t\r\n\v\f") != std::string::npos;
+    }
+
+    static std::string field(const Value& data, std::string_view key) {
+        const auto* value = data.find(key);
+        return value && value->is_string() ? value->as_string() : std::string{};
+    }
+
+    static Id number(const Value& data, std::string_view key) {
+        const auto* value = data.find(key);
+        const auto* id = value ? std::get_if<Id>(&value->storage()) : nullptr;
+        return id && *id <= core::RuntimeGeneration::maximum_wire_value ? *id : 0;
+    }
+
+    static std::optional<Value> parse(std::string_view raw) {
+        try {
+            auto data = json::parse(raw, {32768, 2, 4096, 1, 11});
+            if (number(data, "version") == 1) return data;
+        } catch (const json::Error&) {}
+        return {};
+    }
+
+    Array capabilities() const {
+        Array result;
+        if (allowed_.chat) result.emplace_back("chat");
+        if (allowed_.send) result.emplace_back("send");
+        if (allowed_.read_note) {
+            result.emplace_back("standingNoteRead");
+            if (allowed_.save_note) result.emplace_back("standingNoteSave");
+            if (allowed_.clear_note) result.emplace_back("standingNoteClear");
+        }
+        if (allowed_.read_profile) {
+            result.emplace_back("profileRefresh");
+            if (allowed_.assign) result.emplace_back("profileAssign");
+            if (allowed_.middle_term) result.emplace_back("middleTerm");
+            if (allowed_.random) result.emplace_back("random");
+        }
+        return result;
+    }
+
+    std::string message(const char* type, Object fields) const {
+        fields.insert(fields.end(), {{"version", 1}, {"type", type}, {"page", page_}, {"token", token_},
+            {"generation", std::to_string(opening_.generation.value())}, {"opening", std::to_string(opening_.serial)}});
+        try {
+            return json::write(std::move(fields), {131072, 8, 131072, 256, 32});
+        } catch (const json::Error&) { return {}; }
+    }
+
+    Event revoke() { return {{}, {close()}, true}; }
+
+    std::string send_result(Id request, const char* outcome) const {
+        return message("chatSendResult", {{"request", request}, {"outcome", outcome}});
+    }
+
+    std::string failure(const Bridge::Command& cmd) const {
+        if (cmd.request == note_)
+            return message("chatSetStandingNote", {{"request", cmd.request}, {"status", "error"}});
+        return message("chatSetProfile", {{"request", cmd.request}, {"rid", Id(cmd.row)},
+                                          {"state", "error"}, {"writing", false}});
+    }
+
+    std::string profile_result(const Bridge::Command& cmd, const Profile& data, Bridge::Profile& grant) const {
+        constexpr auto max_id = core::RuntimeGeneration::maximum_wire_value;
+        if (!text(data.revision, 256) || data.slots.size() > 256 || data.connectors.size() > 256 ||
+            !data.profile.id || data.profile.id > max_id || !text(data.profile.label, 4096)) return {};
+        if ((cmd.action == Action::assign && data.profile.id != cmd.profile) ||
+            (cmd.action == Action::middle_term && data.middle_term != cmd.enabled) ||
+            (cmd.action == Action::random && data.random != cmd.enabled)) return {};
+        Array slots, connectors;
+        grant.revision = data.revision;
+        for (const auto& slot : data.slots) {
+            if (!slot.id || slot.id > max_id || !text(slot.label, 4096) ||
+                std::ranges::contains(grant.slots, slot.id)) return {};
+            grant.slots.push_back(slot.id);
+            slots.emplace_back(Object{{"id", slot.id}, {"label", slot.label}});
+        }
+        for (const auto& item : data.connectors) {
+            if (!text(item.role, 4096) || !text(item.label, 4096)) return {};
+            connectors.emplace_back(Object{{"role", item.role}, {"label", item.label}});
+        }
+        Object payload{{"revision", data.revision}, {"locked", data.locked},
+            {"profile", Object{{"id", data.profile.id}, {"label", data.profile.label}}},
+            {"slots", std::move(slots)}, {"connectors", std::move(connectors)},
+            {"middleTerm", Object{{"on", data.middle_term}}}, {"random", Object{{"on", data.random}}}};
+        return message("chatSetProfile", {{"request", cmd.request}, {"rid", Id(cmd.row)},
+            {"state", "ready"}, {"writing", false}, {"data", std::move(payload)}});
+    }
+
+    Bridge bridge_;
+    Bridge::Opening opening_{};
+    Permissions allowed_{};
+    Array group_;
+    std::string page_, token_, name_, decision_;
+    std::string chat_parent_;
+    Id last_{}, send_{}, note_{}, profile_{};
+    bool chat_{}, editable_{}, note_ready_{};
+};
+
+}  // namespace synth::client

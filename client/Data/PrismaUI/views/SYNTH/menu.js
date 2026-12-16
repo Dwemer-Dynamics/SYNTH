@@ -1,0 +1,549 @@
+(() => {
+    'use strict';
+
+    const byId = id => document.getElementById(id);
+    const master = byId('master-modal');
+    const wheel = byId('npc-wheel');
+    const chat = byId('focus-chatbox-modal');
+    const drawer = byId('chat-scene-drawer');
+    const dialog = byId('profile-dialog');
+    const settings = byId('settings');
+    const select = byId('profile-select');
+    const message = byId('chat-input');
+    const note = byId('note');
+    const page = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
+    const can = action => session.capabilities.includes(action);
+    let session = null;
+    let disconnected = false;
+    let pendingClose = null;
+    let lastOpening = '';
+    let request = 0;
+    let destination = '';
+    let selected = null;
+    let pendingProfile = 0;
+    let pendingSend = 0;
+    let pendingNote = 0;
+    let revision = '';
+    let writing = false;
+    let savingNote = false;
+
+    // Native accepts only one mutation at a time, including an undecided send.
+    function syncControls() {
+        const busy = savingNote || !!pendingSend;
+        message.disabled = byId('send').disabled = busy;
+        note.disabled = busy || !!pendingNote;
+        note.readOnly = !can('standingNoteSave');
+        byId('save').disabled = note.disabled || note.readOnly;
+        byId('clear').disabled = note.disabled || !can('standingNoteClear') || !note.dataset.saved;
+        drawer.querySelectorAll('.scene-profile').forEach(button => { button.disabled = busy; });
+    }
+
+    // Compare native counters without losing precision above the safe integer range.
+    function isNewerOpening(newOpening, current) {
+        if (newOpening.length !== current.length) {
+            return newOpening.length > current.length;
+        }
+        return newOpening > current;
+    }
+
+    function post(command) {
+        try {
+            const payload = typeof command === 'string' ? command : JSON.stringify({version: 1, page, ...command});
+            if (window.synthCommand(payload) === false) throw new Error();
+            return true;
+        } catch {
+            disconnected = true;
+            byId('status').textContent = 'Connection lost. Press Escape to close.';
+            byId('status').hidden = false;
+        }
+    }
+
+    function command(action, fields = {}, number = ++request) {
+        if (!session || disconnected || pendingClose) return;
+        const {opening, token, generation} = session;
+        post({action, opening, token, generation, request: number, ...fields});
+    }
+
+    function showScene(open) {
+        drawer.hidden = !open;
+        byId('chat-scene-toggle').setAttribute('aria-expanded', String(open));
+    }
+
+    function closeProfile() {
+        dialog.hidden = true;
+        byId('profile-close').textContent = 'Back';
+        chat.removeAttribute('aria-hidden');
+        pendingProfile = 0;
+        revision = '';
+        settings.disabled = true;
+        if (selected) selected.button.focus();
+        selected = null;
+    }
+
+    const portraits = new Map();
+    let retired = false;
+
+    function clearPortraits() {
+        retired = true;
+        for (const img of portraits.values()) {
+            img.onload = img.onerror = null;
+            img.removeAttribute('src');
+            img.remove();
+        }
+        portraits.clear();
+    }
+
+    // Native issues one read per published row. Keep its silhouette until local decode succeeds.
+    function showPortrait({rid, request, jpeg_base64: bytes}) {
+        if (retired || !Number.isInteger(rid) || rid < 1 || rid > 16 || request !== rid ||
+            portraits.has(rid) || typeof bytes !== 'string' || !bytes.length || bytes.length > 32768 ||
+            bytes.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(bytes)) return;
+        const owner = session;
+        const slot = owner.type === 'masterMenuSetState'
+            ? rid === 1 && !byId('target').hidden && wheel.querySelector('.npc-wheel-portrait')
+            : byId('chat-target-list').querySelector('[data-rid="' + rid + '"] .scene-avatar');
+        if (!slot) return;
+        const img = new Image();
+        portraits.set(rid, img);
+        img.alt = '';
+        img.onload = img.onerror = event => {
+            img.onload = img.onerror = null;
+            if (owner !== session || portraits.get(rid) !== img || !slot.isConnected ||
+                event.type !== 'load' || !img.naturalWidth || !img.naturalHeight ||
+                img.naturalWidth > 128 || img.naturalHeight > 192) {
+                img.removeAttribute('src');
+                return;
+            }
+            slot.append(img);
+        };
+        img.src = 'data:image/jpeg;base64,' + bytes;
+    }
+
+    function reset() {
+        clearPortraits();
+        closeProfile();
+        session = null;
+        disconnected = false;
+        pendingClose = null;
+        destination = '';
+        pendingSend = pendingNote = 0;
+        savingNote = false;
+        note.dataset.saved = '';
+        byId('description').classList.remove('has-note');
+        writing = false;
+        master.hidden = wheel.hidden = chat.hidden = byId('status').hidden = true;
+        document.body.classList.remove('open');
+        showScene(false);
+        byId('lines').textContent = byId('chat-target-list').textContent = '';
+        message.value = note.value = '';
+        byId('send-status').textContent = byId('note-status').textContent = '';
+        message.disabled = byId('send').disabled = byId('send').hidden = false;
+        byId('query').hidden = true;
+    }
+
+    function close() {
+        if (!session) return;
+        const {opening, token, generation} = session;
+        // The wheel allows only one outstanding chat transition. Its reply may still be queued.
+        const transition = destination && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
+        // A retry must retain the original parent request even if chat has since opened.
+        pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
+        if (post(pendingClose)) reset();
+    }
+
+    function showMenu(data) {
+        const npc = data.npc;
+        const available = npc?.managed === true && npc.active === true && !npc.dead && can('chat');
+        byId('master-menu-server').textContent = data.server ? 'Server: connected' : 'Server: offline';
+        byId('master-menu-server').classList.toggle('offline', !data.server);
+        byId('target').hidden = !available;
+        byId('fallback').hidden = available;
+        byId('target-name').textContent = byId('npc-wheel-name').textContent = npc?.name || '';
+        byId('npc-wheel-detail').textContent = npc?.location || '';
+        byId('companion').hidden = !npc?.follower;
+        wheel.querySelector('[data-slot=profile]').hidden = !can('profileRefresh');
+        byId('shortcuts').hidden = !available;
+        byId('shortcuts').replaceChildren();
+        for (const slot of slots) {
+            if (slot.hidden || slot.dataset.slot === 'menu') continue;
+            const shortcut = slot.cloneNode(true);
+            shortcut.removeAttribute('data-slot');
+            shortcut.className = 'setting-btn';
+            shortcut.removeAttribute('style');
+            shortcut.onclick = () => slot.click();
+            byId('shortcuts').append(shortcut);
+        }
+        master.hidden = false;
+        (available ? byId('target') : master.querySelector('button')).focus();
+    }
+
+    const slots = Array.from(wheel.querySelectorAll('.npc-slot'));
+    let choices = [];
+
+    // Draw only available actions. Each full annular sector shares its button's handler.
+    byId('target').onclick = () => {
+        master.hidden = true;
+        wheel.hidden = false;
+        choices = slots.filter(slot => !slot.hidden);
+        const sectors = byId('npc-wheel-sectors');
+        sectors.replaceChildren();
+        const angle = 2 * Math.PI / choices.length;
+        const point = (r, i) => [r * Math.sin(i * angle), -r * Math.cos(i * angle)];
+        choices.forEach((slot, i) => {
+            const [x, y] = point(150, i);
+            slot.style.left = (50 + x / 4) + '%';
+            slot.style.top = (50 + y / 4) + '%';
+            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+            const start = i - 0.5;
+            const end = i + 0.5;
+            path.setAttribute('d', 'M' + point(183, start) + ' A183 183 0 0 1 ' + point(183, end) +
+                ' L' + point(117, end) + ' A117 117 0 0 0 ' + point(117, start) + 'Z');
+            path.onpointerenter = () => slot.focus();
+            path.onclick = () => slot.click();
+            sectors.append(path);
+        });
+        choices[0].focus();
+    };
+
+    slots.forEach(button => {
+        button.onpointerenter = () => button.focus();
+        button.onfocus = () => {
+            choices.forEach((slot, i) => {
+                slot.classList.toggle('is-selected', slot === button);
+                byId('npc-wheel-sectors').children[i].classList.toggle('is-selected', slot === button);
+            });
+            const name = byId('npc-wheel-name').textContent;
+            const help = {
+                talk: 'Open the chat to talk with ' + name + '.',
+                scene: 'Open the scene with ' + name + '.',
+                menu: 'Return to the SYNTH menu.',
+                profile: 'View the profile and language model for ' + name + '.'
+            };
+            byId('npc-wheel-title').textContent = button.textContent.trim();
+            byId('npc-wheel-help').textContent = help[button.dataset.slot];
+        };
+        button.onclick = () => {
+            if (destination) return;
+            if (button.dataset.slot === 'menu') {
+                wheel.hidden = true;
+                master.hidden = false;
+                byId('target').focus();
+                return;
+            }
+            destination = button.dataset.slot;
+            command('chat');
+        };
+    });
+
+    function showChat(data, intent) {
+        chat.hidden = false;
+        byId('recipient').textContent = data.name;
+        byId('composer').hidden = !can('send');
+        byId('description').hidden = !can('standingNoteRead');
+        note.disabled = byId('save').disabled = byId('clear').disabled = true;
+        showScene(true);
+        showDescription(intent !== 'talk');
+        (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
+        if (can('standingNoteRead')) {
+            pendingNote = ++request;
+            command('standingNoteRead', {rid: 1}, pendingNote);
+        }
+    }
+
+    // The host freezes and filters the scene before publishing its single ordered snapshot.
+    function showGroup(targets) {
+        const list = byId('chat-target-list');
+        if (list.children.length || !Array.isArray(targets) || !targets.length || targets.length > 16 ||
+            targets.some((row, i) => row?.rid !== i + 1 || typeof row.name !== 'string')) return;
+        for (const {rid, name, role} of targets) {
+            const row = document.createElement('li');
+            row.className = 'scene-row';
+            row.dataset.rid = rid;
+            const label = document.createElement('span');
+            label.textContent = name;
+            const detail = document.createElement('small');
+            detail.textContent = [rid === 1 ? 'Talking to' : 'Nearby', role].filter(Boolean).join(' · ');
+            label.append(detail);
+            const button = document.createElement('button');
+            button.className = 'scene-profile';
+            button.textContent = 'Profile';
+            button.hidden = !can('profileRefresh');
+            button.onclick = () => {
+                if (writing || !dialog.hidden || !row.isConnected) return;
+                selected = {rid, button};
+                byId('profile-panel-target').textContent = name + ' · ' + (role || rid);
+                dialog.hidden = false;
+                chat.setAttribute('aria-hidden', 'true');
+                byId('profile-close').focus();
+                readProfile();
+            };
+            const avatar = document.createElement('span');
+            avatar.className = 'scene-avatar';
+            row.append(avatar, label, button);
+            list.append(row);
+        }
+        syncControls();
+        if (destination === 'profile' && can('profileRefresh')) list.querySelector('button').click();
+        destination = '';
+    }
+
+    function readProfile() {
+        if (!selected || writing) return;
+        revision = '';
+        settings.hidden = settings.disabled = true;
+        byId('profile-refresh').disabled = true;
+        byId('profile-problem').textContent = 'Reading profile…';
+        pendingProfile = ++request;
+        command('profileRefresh', {rid: selected.rid}, pendingProfile);
+    }
+
+    function editProfile(action, fields) {
+        if (!selected || settings.disabled || writing || !revision) return;
+        writing = true;
+        byId('profile-close').textContent = 'Close chat';
+        settings.disabled = byId('profile-refresh').disabled = true;
+        byId('profile-problem').textContent = 'Saving…';
+        pendingProfile = ++request;
+        command(action, {rid: selected.rid, revision, ...fields}, pendingProfile);
+    }
+
+    select.onchange = () => {
+        const profile = Number(select.value);
+        select.value = select.dataset.saved;
+        if (can('profileAssign')) editProfile('profileAssign', {profile});
+    };
+
+    function showProfile(reply) {
+        if (!selected || reply.rid !== selected.rid || reply.request !== pendingProfile ||
+            !pendingProfile || reply.writing) return;
+        const saved = writing;
+        writing = false;
+        byId('profile-close').textContent = 'Back';
+        pendingProfile = 0;
+        byId('profile-refresh').disabled = false;
+        const data = reply.data;
+        if (reply.state !== 'ready' || reply.problem || typeof data?.revision !== 'string' ||
+            !data.revision.trim() || new TextEncoder().encode(data.revision).length > 256 || (saved && data.revision === revision) ||
+            !Array.isArray(data.slots) || data.slots.length > 256 || !data.profile) {
+            byId('profile-problem').textContent = reply.problem || 'Could not confirm the profile. Read again.';
+            return;
+        }
+        revision = data.revision;
+        byId('profile-problem').textContent = saved ? 'Saved' : data.profile.label;
+        select.textContent = '';
+        for (const slot of data.slots) {
+            if (Number.isSafeInteger(slot?.id) && slot.id > 0) select.add(new Option(slot.label, slot.id));
+        }
+        select.value = String(data.profile.id);
+        select.dataset.saved = select.value;
+        select.disabled = !can('profileAssign') || !select.options.length;
+        for (const [key, id] of [['middleTerm', 'profile-middle-term'], ['random', 'profile-random']]) {
+            const button = byId(id);
+            const on = data[key]?.on;
+            button.parentElement.hidden = typeof on !== 'boolean';
+            button.setAttribute('aria-checked', String(on === true));
+            button.textContent = on ? 'On' : 'Off';
+            button.disabled = !can(key);
+            button.onclick = () => editProfile('profileSetting', {setting: key, enabled: !on});
+        }
+        const connectors = byId('profile-connectors');
+        connectors.replaceChildren();
+        for (const item of Array.isArray(data.connectors) ? data.connectors : []) {
+            if (!item?.label) continue;
+            const row = document.createElement('div');
+            row.className = 'row connector';
+            const role = document.createElement('span');
+            role.textContent = item.role || '';
+            row.append(role, String(item.label));
+            connectors.append(row);
+        }
+        byId('connector-section').hidden = !connectors.childElementCount;
+        settings.hidden = false;
+        settings.disabled = data.locked === true;
+    }
+
+    function send() {
+        if (!session || savingNote || pendingSend || !can('send') || !message.value.trim()) return;
+        if (new TextEncoder().encode(message.value).length > 4096) {
+            byId('send-status').textContent = 'Message too long. Shorten it and try again.';
+            return;
+        }
+        message.disabled = true;
+        byId('send').hidden = true;
+        byId('query').hidden = false;
+        byId('send-status').textContent = 'Sending…';
+        pendingSend = ++request;
+        syncControls();
+        command('send', {rid: 1, text: message.value}, pendingSend);
+    }
+
+    function changeNote(clear) {
+        if (pendingNote || note.disabled) return;
+        if (!clear && (!note.value.trim() || Array.from(note.value).length > 500)) {
+            byId('note-status').textContent = 'Enter 1–500 characters.';
+            return;
+        }
+        byId('note-status').textContent = 'Saving…';
+        note.disabled = byId('save').disabled = byId('clear').disabled = true;
+        savingNote = true;
+        pendingNote = ++request;
+        syncControls();
+        command(clear ? 'standingNoteClear' : 'standingNoteSave',
+            clear ? {rid: 1} : {rid: 1, text: note.value}, pendingNote);
+    }
+
+    // Only an explicit new opening may replace the page's current generation and load token.
+    window.synthReceive = json => {
+        if (typeof json !== 'string' || json.length > 131072) return;
+        let data;
+        try { data = JSON.parse(json); } catch { return; }
+        if (data?.version !== 1) return;
+        if (data.type === 'probe') return post({action: 'ready'});
+        // Echo only a live opening. Silence lets the game thread release a stranded view.
+        if (data.type === 'focusProbe') {
+            if (session && !disconnected && !pendingClose && data.token === session.token &&
+                data.opening === session.opening && serial(data.nonce)) post(json);
+            return;
+        }
+        if (data.page !== page) return;
+        if ((disconnected || pendingClose) && data.type !== 'masterMenuSetState' && data.type !== 'close') return;
+        if (data.type === 'masterMenuSetState' || data.type === 'chatSetTarget') {
+            if (!serial(data.opening) || !isNewerOpening(data.opening, lastOpening) ||
+                !serial(data.generation) || typeof data.token !== 'string' || !data.token ||
+                !Array.isArray(data.capabilities) || data.capabilities.some(key => typeof key !== 'string')) return;
+            const intent = session && session.generation === data.generation && session.token === data.token &&
+                data.parent === session.opening ? destination : '';
+            if (data.type === 'chatSetTarget' && !intent) return;
+            reset();
+            lastOpening = data.opening;
+            session = data;
+            retired = false;
+            document.body.classList.add('open');
+            if (data.type === 'masterMenuSetState') return showMenu(data);
+            destination = intent;
+            return showChat(data, intent);
+        }
+        if (!session || data.opening !== session.opening || data.token !== session.token ||
+            data.generation !== session.generation) return;
+        if (data.type === 'close') return reset();
+        if (data.type === 'menuPortraitClear') return clearPortraits();
+        if (data.type === 'menuPortrait') return showPortrait(data);
+        if (chat.hidden) return;
+        switch (data.type) {
+        case 'chatSetGroup':
+            return showGroup(data.targets);
+        case 'chatSetProfile':
+            return showProfile(data);
+        case 'chatAddLine': {
+            if (data.context !== session.token || typeof data.text !== 'string') return;
+            const line = document.createElement('p');
+            const speaker = document.createElement('strong');
+            speaker.textContent = data.speaker;
+            if (data.kind === 'player') line.className = 'player';
+            line.append(speaker, data.text);
+            const lines = byId('lines');
+            lines.append(line);
+            if (lines.children.length > 100) lines.firstChild.remove();
+            lines.scrollTop = lines.scrollHeight;
+            break;
+        }
+        case 'chatSendResult':
+            if (!pendingSend || data.request !== pendingSend) return;
+            if (data.outcome !== 'accepted' && data.outcome !== 'refused' && data.outcome !== 'not_received') {
+                byId('send-status').textContent = 'Delivery uncertain. Check delivery before sending again.';
+                return;
+            }
+            if (data.outcome === 'accepted') message.value = '';
+            byId('send-status').textContent = data.outcome === 'accepted' ? '' : 'Message not accepted.';
+            pendingSend = 0;
+            byId('send').hidden = false;
+            syncControls();
+            byId('query').hidden = true;
+            if (dialog.hidden) message.focus();
+            break;
+        case 'chatSetStandingNote': {
+            if (!pendingNote || data.request !== pendingNote) return;
+            const saving = savingNote;
+            savingNote = false;
+            pendingNote = 0;
+            if (data.status !== 'ready') {
+                session.capabilities = session.capabilities.filter(key => typeof key === 'string' && !key.startsWith('standingNote'));
+                syncControls();
+                byId('note-status').textContent = 'Note unconfirmed. Reopen to refresh.';
+                return;
+            }
+            note.value = data.text || '';
+            byId('note-status').textContent = saving ? 'Saved' : '';
+            note.dataset.saved = note.value;
+            byId('description').classList.toggle('has-note', !!note.value);
+            syncControls();
+            break;
+        }
+        }
+    };
+
+    document.querySelectorAll('[data-close]').forEach(button => { button.onclick = close; });
+    // Keep profiles reachable while editing a scene description.
+    function showDescription(open) {
+        const expanded = open && can('standingNoteRead');
+        byId('notes').hidden = !expanded;
+        byId('description').setAttribute('aria-expanded', String(expanded));
+        byId('show-npcs').setAttribute('aria-pressed', String(!expanded));
+        if (expanded) byId('notes').scrollIntoView({block: 'nearest'});
+        else byId('chat-target-list').scrollTop = 0;
+    }
+
+    byId('hide-scene').onclick = () => {
+        showScene(false);
+        byId('chat-scene-toggle').focus();
+    };
+    byId('show-npcs').onclick = () => showDescription(false);
+    byId('description').onclick = () => showDescription(byId('notes').hidden);
+    byId('chat-scene-toggle').onclick = () => {
+        if (!drawer.hidden && (!byId('notes').hidden || !can('standingNoteRead'))) return showScene(false);
+        showScene(true);
+        showDescription(true);
+    };
+    byId('profile-close').onclick = () => writing ? close() : closeProfile();
+    byId('profile-refresh').onclick = readProfile;
+    note.oninput = () => { byId('note-status').textContent = ''; };
+    byId('save').onclick = () => changeNote(false);
+    byId('clear').onclick = () => changeNote(true);
+    byId('send').onclick = send;
+    byId('query').onclick = () => {
+        if (pendingSend) command('query', {}, pendingSend);
+    };
+    message.onkeydown = event => {
+        if (!event.isComposing && !event.repeat && event.key === 'Enter') send();
+    };
+
+    document.addEventListener('keydown', event => {
+        if (!session || event.isComposing || event.defaultPrevented) return;
+        if (!wheel.hidden && ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
+            event.preventDefault();
+            const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+            const current = choices.findIndex(slot => slot.classList.contains('is-selected'));
+            choices[(current + step + choices.length) % choices.length].focus();
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            if (event.repeat) return;
+            if (disconnected || pendingClose) close();
+            else if (!dialog.hidden) byId('profile-close').click();
+            else if (!drawer.hidden) {
+                showScene(false);
+                byId('chat-scene-toggle').focus();
+            } else close();
+        } else if (event.key === 'Tab') {
+            const root = [dialog, chat, wheel, master].find(node => !node.hidden);
+            const controls = Array.from(root.querySelectorAll('button,input,textarea,select'))
+                .filter(node => node.offsetWidth && !node.matches(':disabled'));
+            const first = controls[0];
+            const last = controls[controls.length - 1];
+            if (!controls.includes(document.activeElement) || document.activeElement === (event.shiftKey ? first : last)) {
+                event.preventDefault();
+                (event.shiftKey ? last : first)?.focus();
+            }
+        }
+    });
+})();

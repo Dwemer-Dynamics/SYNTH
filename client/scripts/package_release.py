@@ -14,7 +14,7 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY_ROOT / "tools"))
 sys.path.insert(0, str(REPOSITORY_ROOT / "plugin"))
-from audit_release_tree import AuditError, LANES, audit_path, build_file_manifest, _directory_entries  # noqa: E402
+from audit_release_tree import AuditError, LANES, MENU_FILES, MENU_TARGET, audit_path, build_file_manifest, _directory_entries  # noqa: E402
 from verify_papyrus_pex import verify_bundle
 from build_gameplay import build_plugin
 from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle
@@ -39,6 +39,8 @@ def stage_release(lane: str, dll: Path, stage: Path, papyrus_build: Path | None 
     _copy(REPOSITORY_ROOT / f"packaging/README-{lane}.txt", stage / "README.txt")
     _copy(REPOSITORY_ROOT / f"packaging/manifests/{lane}.json", stage / "dependency-manifest.json")
     if lane == "flat":
+        for file in MENU_FILES:
+            _copy(REPOSITORY_ROOT / "Data/PrismaUI/views/SYNTH" / file, stage / MENU_TARGET / file)
         (stage / 'Data/SYNTH.esp').write_bytes(build_plugin())
         wait_build = REPOSITORY_ROOT / 'out/wait-papyrus'
         wait_data = ((wait_build / 'SYNTHWait.pex').read_bytes(),

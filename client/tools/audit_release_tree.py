@@ -19,6 +19,8 @@ from verify_papyrus_pex import verify_bundle  # noqa: E402
 from build_gameplay import verify_plugin
 from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle
 
+MENU_FILES = ("index.html", "menu.css", "menu.js")
+MENU_TARGET = "Data/PrismaUI_F4/views/SYNTH/"
 PAPYRUS_FILES = ('Data/Scripts/SYNTHNative.pex', 'Data/Scripts/Source/User/SYNTHNative.psc',
                  'Papyrus/build-manifest.json', 'Papyrus/SYNTHNative.flg')
 LANES = {
@@ -156,6 +158,13 @@ def audit_entries(entries: list[Entry], lane: str) -> None:
         # config would additionally list it under "MCM Mod Configs (Legacy)".
         if len(path.parts) > 1 and path.parts[0].casefold() == "data" and path.parts[1].casefold() == "mcm":
             raise AuditError(f"legacy MCM asset in release: {name}")
+
+    # The optional flat view has no framework binaries or game artwork.
+    menu = {name for name in names if name.startswith(("data/prismaui_f4/", "data/prismaui/"))}
+    if menu:
+        expected = {(MENU_TARGET + file).casefold() for file in MENU_FILES}
+        if lane != "flat" or menu != expected or any(not names[name].data for name in menu):
+            raise AuditError("incomplete, unexpected or cross-lane menu files")
 
     wait_present = [name.casefold() in names for name in WAIT_FILES]
     if lane == 'flat' and 'data/synth.esp' in names and not all(wait_present):
