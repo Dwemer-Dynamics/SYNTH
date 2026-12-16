@@ -734,6 +734,9 @@ inline void draw_page(const Page& page) {
         }
     }
     for (const auto& setting : page.settings) {
+#if !defined(SYNTH_PRISMA_F4) || defined(SYNTH_WITH_F4SEVR)
+        if (setting.section == "Menu" && setting.key == "UiScale") continue;
+#endif
         ImGuiMCP::PushID(setting.label);
         try {
             draw_setting(setting, *configuration);

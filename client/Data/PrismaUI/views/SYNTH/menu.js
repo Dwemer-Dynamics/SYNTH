@@ -31,6 +31,40 @@
     // Allow the native ten-second panel deadline to settle before requesting fresh state.
     const panelTimeout = 12000;
 
+    let menuScale = 100;
+
+    let zoomSupported;
+
+    // Some embedded renderers parse zoom without scaling input regions. Probe once per document.
+    function supportsMenuZoom() {
+        if (!window.CSS?.supports('zoom', '1.5') || !document.elementFromPoint) return false;
+        const probe = document.createElement('div');
+        probe.className = 'menu-zoom-probe';
+        document.body.append(probe);
+        try {
+            return probe.getBoundingClientRect().width === 32 && document.elementFromPoint(24, 24) === probe;
+        } finally {
+            probe.remove();
+        }
+    }
+
+    // Keep viewport units in physical page coordinates. CSS handles pointer and SVG hit testing.
+    function fitMenu() {
+        const root = document.documentElement;
+        const scale = Math.max(1, Math.min(menuScale / 100, innerWidth / 740, innerHeight / 390));
+        root.classList.toggle('enlarged', scale > 1);
+        if (scale === 1) {
+            for (const key of ['--scale', '--wheel-scale', '--diameter']) root.style.removeProperty(key);
+            return;
+        }
+        root.style.setProperty('--scale', scale);
+        const wheelScale = Math.max(1, Math.min(scale, Math.max(1.09, innerHeight / 800), innerWidth / 730));
+        root.style.setProperty('--wheel-scale', wheelScale);
+        root.style.setProperty('--diameter', Math.min(innerHeight * .64 * wheelScale,
+            innerHeight * .70, innerWidth * .86) + 'px');
+    }
+    window.addEventListener('resize', fitMenu);
+
     // Native accepts only one mutation at a time, including an undecided send.
     function syncControls() {
         const busy = savingNote || !!pendingSend;
@@ -469,6 +503,18 @@
         if (!session || data.opening !== session.opening || data.token !== session.token ||
             data.generation !== session.generation) return;
         if (data.type === 'close') return reset();
+        if (data.type === 'menuScale') {
+            if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&
+                data.percent % 10 === 0) {
+                if (data.percent !== 100) {
+                    if (zoomSupported === undefined) zoomSupported = supportsMenuZoom();
+                    if (!zoomSupported) return;
+                }
+                menuScale = data.percent;
+                fitMenu();
+            }
+            return;
+        }
         if (data.type === 'menuPortraitClear') return clearPortraits();
         if (data.type === 'menuPortrait') return showPortrait(data);
         if (chat.hidden) return;
