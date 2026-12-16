@@ -31,7 +31,7 @@ final class HistoryRead
      * @throws \DomainException When the session is not the active load of that playthrough.
      * @return array{type: string, playthrough_id: string, session_id: string, generation: int, target: ?string, mood: ?string, messages: list<array{id: int, role: string, speaker: ?string, text: string, deletable: bool}>}
      */
-    public static function read(object $db, mixed $playthroughId, mixed $sessionId, mixed $limit = null): array
+    public static function read(object $db, mixed $playthroughId, mixed $sessionId, mixed $limit = null, ?array &$deleteContext = null): array
     {
         if (!is_string($playthroughId) || !is_string($sessionId)
             || preg_match(self::ID_PATTERN, $playthroughId) !== 1 || preg_match(self::ID_PATTERN, $sessionId) !== 1) {
@@ -46,6 +46,8 @@ final class HistoryRead
         }
         $generation = intval($session['active_generation']);
         $context = \Synth\Core\DbManager\Dao\RuntimeContextDao::current($db)->newestTarget($sessionId, $generation);
+        // Keep the exact snapshot for Delete without exposing identity keys in the history response.
+        $deleteContext = $context === null ? null : $context + ['runtime_variant' => $session['runtime_variant']];
         $target = is_array($context) && trim(strval($context['target'] ?? '')) !== '' ? trim(strval($context['target'])) : null;
         $answer = ['type' => 'history.result', 'playthrough_id' => $playthroughId, 'session_id' => $sessionId,
             'generation' => $generation, 'target' => $target, 'mood' => null, 'messages' => []];

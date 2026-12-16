@@ -25,9 +25,9 @@ final class ChatPanel
     }
 
     /** @param list<int> $ids @return array{deleted: list<int>, kept: array<int, string>, absent: list<int>} */
-    public static function deleteEvents(string $sessionId, int $generation, string $playthroughId, array $ids): array
+    public static function deleteEvents(string $sessionId, int $generation, string $playthroughId, array $ids, ?array $context): array
     {
-        return ChatPanelDao::current()->deleteEvents($sessionId, $generation, $playthroughId, $ids);
+        return ChatPanelDao::current()->deleteEvents($sessionId, $generation, $playthroughId, $ids, $context);
     }
 
     public static function recordMood(string $sessionId, int $generation, string $name, string $mood): void
