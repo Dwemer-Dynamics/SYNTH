@@ -12,8 +12,11 @@
 .bglmap-page .bglmap-svg.is-dragging { cursor: grabbing; }
 .bglmap-page .bglmap-grid { stroke: var(--synth-border-soft); }
 .bglmap-page .bglmap-place { fill: var(--synth-text-muted); opacity: .45; }
-.bglmap-page .bglmap-place.is-discovered { fill: var(--synth-text); opacity: .8; }
-.bglmap-page .bglmap-label { fill: var(--synth-text-muted); paint-order: stroke; stroke: var(--synth-surface-3); }
+.bglmap-page .bglmap-place.is-discovered { fill: var(--synth-text); opacity: .8; cursor: pointer; }
+.bglmap-page .bglmap-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--synth-space-2); padding: var(--synth-space-2); }
+.bglmap-page .bglmap-picker :is(input, select) { width: 100%; min-width: 0; }
+.bglmap-page .bglmap-place.is-chosen { fill: var(--synth-accent); stroke: var(--synth-text); opacity: 1; }
+.bglmap-page .bglmap-label { pointer-events: none; fill: var(--synth-text-muted); paint-order: stroke; stroke: var(--synth-surface-3); }
 .bglmap-page .bglmap-npc { fill: var(--synth-accent); stroke: var(--synth-accent-on); cursor: pointer; }
 .bglmap-page .bglmap-npc.is-place { fill: none; stroke: var(--synth-accent); }
 .bglmap-page .bglmap-npc.is-dead { fill: var(--synth-danger); }

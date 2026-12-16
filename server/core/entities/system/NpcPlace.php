@@ -13,9 +13,9 @@ use Synth\Core\DbManager\Dao\NpcPlaceDao;
 final class NpcPlace
 {
     /** @return list<array{name: string, location_form_id: string, location_plugin: string, location_name: string}> */
-    public static function forNpc(?object $db, string $playthroughId, string $npcFormId, int $limit): array
+    public static function forNpc(?object $db, string $playthroughId, string $npcFormId, int $limit, ?string $npcPlugin = null): array
     {
-        return NpcPlaceDao::current($db)->forNpc($playthroughId, $npcFormId, $limit);
+        return NpcPlaceDao::current($db)->forNpc($playthroughId, $npcFormId, $limit, $npcPlugin);
     }
 
     /** @return array{name: string, location_form_id: string, location_plugin: string, location_name: string}|null */
