@@ -79,8 +79,23 @@ final class ActiveQuests
         // Destructive confirmation requires the full reply envelope. Ordinary journal reads retain legacy defaults.
         if ($expectedGeneration !== null && (!is_bool($result['truncated'] ?? null)
             || !in_array($result['active_quests_observation'] ?? null, ['complete', 'partial', 'cached', 'unavailable'], true)
-            || count($result['quests']) > 64 || array_filter($result['quests'], 'is_array') !== $result['quests'])) {
+            || count($result['quests']) > 64)) {
             throw new GameRpcException('The game returned an invalid active quest snapshot.');
+        }
+
+        if ($expectedGeneration !== null) {
+            foreach ($result['quests'] as $quest) {
+                if (!is_array($quest) || !is_string($quest['form_id'] ?? null)
+                    || preg_match('/^0x[0-9a-fA-F]{8}$/D', $quest['form_id']) !== 1
+                    || !is_string($quest['origin_plugin'] ?? null) || trim($quest['origin_plugin']) === ''
+                    || !is_string($quest['display_name'] ?? null) || trim($quest['display_name']) === ''
+                    || !is_string($quest['editor_id'] ?? null) || !is_int($quest['current_stage'] ?? null)
+                    || !is_int($quest['active_objectives'] ?? null) || !is_array($quest['objectives'] ?? null)
+                    || !array_is_list($quest['objectives']) || count($quest['objectives']) > 8
+                    || array_filter($quest['objectives'], 'is_string') !== $quest['objectives']) {
+                    throw new GameRpcException('The game returned an invalid active quest entry.');
+                }
+            }
         }
 
         return [
