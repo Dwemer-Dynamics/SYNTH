@@ -1,6 +1,6 @@
 # GameRpc
 
-Synchronous, bounded calls from the server to the running game (chevo: `GameRpcClient` over the notify-server). Wire text:
+Bounded calls from the server to the running game (chevo: `GameRpcClient` over the notify-server). Wire text:
 `protocol/v2/README.md` ("Game RPC over the wake-up channel"), schema `protocol/v2/schemas/rpc-frame.schema.json`.
 
 ## Contract
@@ -42,7 +42,10 @@ for a request this bridge sent on that same connection. A malformed response clo
 - `ActiveQuests` and `GET /api/v1/quests/active` (loopback only): a local read of `quests.active` that sends a `request_id` and
   refuses a result whose session, request id or playthrough does not echo the request.
 - `ContextManager\NpcPerception`: when an NPC is asked for a reply, asks `actor.perception` for that NPC with a timeout bound to
-  the same request budget (at most 600 ms). See `managers/ContextManager/README.md`.
+  the same request budget (at most 600 ms). The client handles game reads serially. After nearby items, an admitted v2
+  NPC turn sends the scan before memory recall and collects it at prompt assembly. Owned rechat waits for history
+  verification first. The two-second request deadline also caps connection, method discovery and reply waits.
+  See `managers/ContextManager/README.md`.
 - `BglManager\BglTracker` (worker `bgl-track`): asks `actors.positions` (2000 ms) for at most 20 Background Life roster NPCs
   of a connected, running game, and refuses the whole answer when one sample breaks the contract. See
   `managers/BglManager/README.md`.

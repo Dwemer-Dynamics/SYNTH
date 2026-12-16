@@ -12,6 +12,7 @@ final class TurnContext
 {
     public mixed $gameRequest;
     public mixed $inventoryPromptText;
+    public ?\Closure $pendingPerception = null;
 
     public function __construct(public readonly object $db, array &$gameRequest, public readonly array $wireEvent,
         public readonly mixed $transcript, public readonly bool $autoChat, mixed &$inventoryPromptText,

@@ -19,9 +19,11 @@ use Closure;
 use Synth\Core\DbManager\Dao\NpcPerceptionDao;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\DialogueNearbyItems;
+use Synth\Managers\GameRpc\DialogueReadOwner;
 use Synth\Managers\GameRpc\GameRpc;
 use Synth\Managers\GameRpc\GameRpcClient;
 use Synth\Managers\GameRpc\GameRpcMethods;
+use Synth\Managers\GameRpc\NotifyGameRpcClient;
 use Throwable;
 
 final class NpcPerception
@@ -43,7 +45,7 @@ final class NpcPerception
         'locked' => 'locked', 'in_reach' => 'within reach'];
     private const TAG_KEYS = ['kind', 'display_name', 'bearing', 'distance', 'height', 'flags', 'form_id', 'origin_plugin'];
 
-    /** @param Closure(string): GameRpcClient $clientFor */
+    /** @param Closure(string, float): GameRpcClient $clientFor */
     public function __construct(private readonly Closure $clientFor)
     {
     }
@@ -63,27 +65,60 @@ final class NpcPerception
     public function fetch(string $sessionId, array $speaker, float $deadline, ?float $now = null): ?array
     {
         $identity = self::identity($speaker);
+
+        return $identity === null ? null : $this->startFetch($sessionId, $identity, $deadline, $now)();
+    }
+
+    /**
+     * Even a failed start has a collector, so a missing method or timeout never triggers another call.
+     * @return Closure(): ?array
+     */
+    private function startFetch(string $sessionId, array $identity, float $deadline, ?float $now = null,
+        ?DialogueReadOwner $owner = null): Closure
+    {
+        $failed = static fn (): ?array => null;
         $now ??= microtime(true);
         $remainingMs = (int) floor(($deadline - $now) * 1000);
-        if ($identity === null || $sessionId === '' || $remainingMs < GameRpcMethods::MIN_TIMEOUT_MS) {
-            return null;
+        if (!is_finite($deadline) || $sessionId === '' || $remainingMs < GameRpcMethods::MIN_TIMEOUT_MS) {
+            return $failed;
         }
         try {
-            $client = ($this->clientFor)($sessionId);
+            $client = ($this->clientFor)($sessionId, $deadline);
             $methods = new AdvertisedMethods($client, min(self::MAX_TIMEOUT_MS, $remainingMs));
             if (!$methods->supports(GameRpcMethods::ACTOR_PERCEPTION)) {
-                return null;
+                return $failed;
             }
+        } catch (Throwable) {
+            return $failed;
+        }
+        if ($owner !== null && !$owner->active()) {
+            return $failed;
+        }
+        try {
             $remainingMs = (int) floor(($deadline - microtime(true)) * 1000);
             if ($remainingMs < GameRpcMethods::MIN_TIMEOUT_MS) {
-                return null;
+                return $failed;
             }
-            $result = $client->call(GameRpcMethods::ACTOR_PERCEPTION, $identity, min(self::MAX_TIMEOUT_MS, $remainingMs));
+            $timeout = min(self::MAX_TIMEOUT_MS, $remainingMs);
+            $collect = $client instanceof NotifyGameRpcClient
+                ? $client->start(GameRpcMethods::ACTOR_PERCEPTION, $identity, $timeout)
+                : static fn (): array => $client->call(GameRpcMethods::ACTOR_PERCEPTION, $identity, $timeout);
         } catch (Throwable) {
-            return null;
+            return $failed;
         }
 
-        return self::clean($result, $identity);
+        return static function () use ($collect, $identity, $deadline): ?array {
+            if (microtime(true) >= $deadline) {
+                return null;
+            }
+            try {
+                $result = $collect();
+
+                return microtime(true) < $deadline ? self::clean($result, $identity) : null;
+            } catch (Throwable) {
+                return null;
+            }
+        };
     }
 
     /**
@@ -98,14 +133,19 @@ final class NpcPerception
     {
         $actor = $result['actor'] ?? null;
         $tags = $result['tags'] ?? null;
-        if (!is_array($actor) || ($actor['form_id'] ?? null) !== $identity['form_id']
+        $range = $result['range'] ?? null;
+        $fov = $result['fov_degrees'] ?? null;
+        if (!in_array($result['perception_observation'] ?? null, ['complete', 'partial'], true)
+            || !is_bool($result['truncated'] ?? null) || !is_int($fov) || $fov < 30 || $fov > 180
+            || (!is_int($range) && !is_float($range)) || !is_finite($range) || $range < 0 || $range > 8192
+            || !is_array($actor) || ($actor['form_id'] ?? null) !== $identity['form_id']
             || !is_string($actor['origin_plugin'] ?? null) || strcasecmp($actor['origin_plugin'], $identity['origin_plugin']) !== 0
             || ($actor['playthrough_id'] ?? null) !== $identity['playthrough_id']
             || !is_array($tags) || !array_is_list($tags) || count($tags) > self::MAX_TAGS) {
             return null;
         }
         $kept = [];
-        $partial = ($result['perception_observation'] ?? null) !== 'complete' || ($result['truncated'] ?? true) !== false;
+        $partial = $result['perception_observation'] !== 'complete' || $result['truncated'];
         foreach ($tags as $tag) {
             $clean = is_array($tag) ? self::cleanTag($tag) : null;
             if ($clean === null) {
@@ -195,22 +235,69 @@ final class NpcPerception
         return "\n\n<in_sight>\n" . $head . "\n" . implode("\n", $lines) . "\n</in_sight>";
     }
 
-    /**
-     * The section for the current v2 request's response speaker: a live scan (stored as the newest), else a recent stored
-     * one; '' on v1, for the narrator or the player, or when there is nothing to show.
-     *
-     * @param array<string, mixed> $speaker The response speaker's identity (SYNTH_INPUT_TARGET_IDENTITY).
-     */
-    public static function forCurrentRequest(array $speaker, ?object $db = null): string
+    /** Start after nearby items. Owned rechat must first verify its history at the prompt site. */
+    public static function startForCurrentRequest(array $wireEvent): Closure
     {
-        $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
-        $identity = self::identity($speaker);
-        if (!is_array($event) || ($event['protocol_version'] ?? 1) !== 2 || !is_string($event['session_id'] ?? null)
-            || $identity === null || !self::enabled()) {
+        if ($wireEvent !== (\Synth\Bootstrap::requestEvent()['json'] ?? null)) {
+            return static fn (): string => '';
+        }
+        if (\synth_protocol_owns_rechat($wireEvent)) {
+            $target = \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY');
+
+            return static function (array $current, ?object $db) use ($wireEvent, $target): string {
+                if ($wireEvent !== (\Synth\Bootstrap::requestEvent()['json'] ?? null)
+                    || $current !== $target || \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY') !== $target) {
+                    return '';
+                }
+
+                return self::begin($wireEvent)($current, $db);
+            };
+        }
+
+        return self::begin($wireEvent);
+    }
+
+    /** A failed start still yields a collector so prompt assembly cannot retry against a different owner. */
+    private static function begin(array $event): Closure
+    {
+        $skip = static fn (): string => '';
+        $speaker = \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY');
+        $identity = is_array($speaker) ? self::identity($speaker) : null;
+        $sessionId = $event['session_id'] ?? null;
+        if ($identity === null || !is_string($sessionId) || ($event['runtime_variant'] ?? null) !== 'flat'
+            || !self::enabled()) {
+            return $skip;
+        }
+        $owner = DialogueReadOwner::capture($sessionId);
+        if (!$owner?->active()) {
+            return $skip;
+        }
+        $collect = self::live()->startFetch($sessionId, $identity, DialogueNearbyItems::requestDeadline(), owner: $owner);
+
+        return static function (array $current, ?object $db) use ($owner, $sessionId, $identity, $collect): string {
+            if (self::identity($current) !== $identity || !$owner->active()) {
+                return '';
+            }
+            $scan = $collect();
+
+            return $owner->active() ? self::section($sessionId, $identity, $scan, $db) : '';
+        };
+    }
+
+    /** Store or render only at the original prompt site, including the same-session fallback. */
+    public static function forCurrentRequest(array $speaker, ?object $db = null, ?Closure $pending = null): string
+    {
+        if ($pending === null && $speaker !== \Synth\Bootstrap::config('SYNTH_INPUT_TARGET_IDENTITY')) {
             return '';
         }
-        $sessionId = $event['session_id'];
-        $scan = self::live()->fetch($sessionId, $identity, DialogueNearbyItems::requestDeadline());
+        $pending ??= self::begin(\Synth\Bootstrap::requestEvent()['json'] ?? []);
+
+        return $pending($speaker, $db);
+    }
+
+    /** Store a successful scan, otherwise recover only the same actor's recent scan in this session. */
+    private static function section(string $sessionId, array $identity, ?array $scan, ?object $db): string
+    {
         try {
             $dao = NpcPerceptionDao::current($db ?? (\Synth\Bootstrap::db() ?? null));
             if ($scan !== null) {

@@ -152,7 +152,9 @@ final class TurnPromptBuilder
         // What really happened to this NPC's recent actions (receipts and refusals), so it never claims one that did not.
         $nearbySections .= \Synth\Managers\ContextManager\NpcActionOutcomes::forCurrentRequest();
         // What the responding NPC can see from where it stands (game RPC actor.perception, flat only).
-        $nearbySections .= \Synth\Managers\ContextManager\NpcPerception::forCurrentRequest($targetIdentity);
+        $nearbySections .= \Synth\Managers\ContextManager\NpcPerception::forCurrentRequest(
+            $targetIdentity, pending: $turn->pendingPerception);
+        $turn->pendingPerception = null;
         // The quest steps the playthrough reached, for the narrator only (NPCs never read the player's journal).
         $nearbySections .= \Synth\Managers\QuestManager\QuestMilestones::narratorSection($playerIdentity);
         // Authored AI quests: the narrator sees each active quest's objective, an NPC the quests it knows (QuestManager).

@@ -20,14 +20,14 @@ final class DialogueNearbyItems
     public const REQUEST_BUDGET_SECONDS = 2.0;
     public const LIMIT = 12;
 
-    /** @param Closure(string): GameRpcClient $clientFor */
-    public function __construct(private readonly Closure $clientFor)
+    /** @param Closure(string, float): GameRpcClient $clientFor */
+    public function __construct(private readonly Closure $clientFor, private readonly bool $live = false)
     {
     }
 
     public static function live(): self
     {
-        return new self(GameRpc::forSession(...));
+        return new self(GameRpc::forSession(...), true);
     }
 
     /**
@@ -40,15 +40,26 @@ final class DialogueNearbyItems
     {
         $now ??= microtime(true);
         $remainingMs = (int) floor(($deadline - $now) * 1000);
-        if ($sessionId === '' || $remainingMs < GameRpcMethods::MIN_TIMEOUT_MS) {
+        if (!is_finite($deadline) || $sessionId === '' || $remainingMs < GameRpcMethods::MIN_TIMEOUT_MS) {
+            return null;
+        }
+        $owner = $this->live ? DialogueReadOwner::capture($sessionId) : null;
+        if ($this->live && !$owner?->active()) {
             return null;
         }
         try {
-            $client = ($this->clientFor)($sessionId);
+            $client = ($this->clientFor)($sessionId, $deadline);
             $methods = new AdvertisedMethods($client, min(self::MAX_TIMEOUT_MS, $remainingMs));
             if (!$methods->supports(GameRpcMethods::NEARBY_ITEMS)) {
                 return null;
             }
+        } catch (\Throwable) {
+            return null;
+        }
+        if ($owner !== null && !$owner->active()) {
+            return null;
+        }
+        try {
             $remainingMs = (int) floor(($deadline - microtime(true)) * 1000);
             if ($remainingMs < GameRpcMethods::MIN_TIMEOUT_MS) {
                 return null;
@@ -57,11 +68,14 @@ final class DialogueNearbyItems
         } catch (\Throwable) {
             return null;
         }
-        if (!is_array($result['items'] ?? null) || !array_is_list($result['items'])) {
+        if (($owner !== null && !$owner->active()) || microtime(true) >= $deadline
+            || !in_array($result['nearby_items_observation'] ?? null, ['complete', 'partial', 'cached', 'unavailable'], true)
+            || !is_bool($result['truncated'] ?? null)
+            || !is_array($result['items'] ?? null) || !array_is_list($result['items'])) {
             return null;
         }
         $items = [];
-        foreach (array_slice($result['items'], 0, 50) as $item) {
+        foreach (array_slice($result['items'], 0, self::LIMIT) as $item) {
             if (is_array($item) && is_string($item['reference_id'] ?? null) && is_string($item['display_name'] ?? null)) {
                 $items[] = $item;
             }
@@ -69,8 +83,8 @@ final class DialogueNearbyItems
 
         return [
             'items' => $items,
-            'nearby_items_observation' => is_string($result['nearby_items_observation'] ?? null) ? $result['nearby_items_observation'] : 'partial',
-            'truncated' => ($result['truncated'] ?? false) === true,
+            'nearby_items_observation' => $result['nearby_items_observation'],
+            'truncated' => $result['truncated'] || count($result['items']) > self::LIMIT,
             'source' => 'game_rpc',
         ];
     }
@@ -78,7 +92,7 @@ final class DialogueNearbyItems
     /** The game-read deadline of the current HTTP request: its start plus REQUEST_BUDGET_SECONDS. */
     public static function requestDeadline(): float
     {
-        $started = $_SERVER['REQUEST_TIME_FLOAT'] ?? null;
+        $started = $_SERVER['REQUEST_TIME_FLOAT'] ?? \Synth\Bootstrap::config('SYNTH_TURN_START_TIME');
 
         return (is_float($started) ? $started : microtime(true)) + self::REQUEST_BUDGET_SECONDS;
     }

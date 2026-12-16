@@ -94,6 +94,9 @@ final class TurnHistoryLoader
                 . \Synth\Managers\ReadingManager\ReadableNotes::legacyPrompt($db, \Synth\Bootstrap::requestEvent()['json'] ?? []));
         }
 
+        // The game answers serially. Start after nearby items and overlap the scan with recall.
+        $turn->pendingPerception = NpcPerception::startForCurrentRequest($turn->wireEvent);
+
         // Offer memory in CONTEXT
 
         error_log("TRACE:\t".__LINE__. "\t".__FILE__.":\t".(microtime(true) - $startTime));
