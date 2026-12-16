@@ -76,6 +76,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     // Remembered place names belong to the NPC origin plugin as well as the playthrough and form.
     private const THIRTY_THIRD = 'Synth\\Migrations\\Version20261219110000';
     private const THIRTY_FOURTH = 'Synth\\Migrations\\Version20261220120720';
+    private const THIRTY_FIFTH = 'Synth\\Migrations\\Version20261221110000';
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
     private const LOCK = "SELECT pg_advisory_lock(hashtextextended('synth-schema-migrations', 0))";
 
@@ -248,8 +249,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $result = $this->bootstrap();
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertStringContainsString('schema migrations recorded: 35 (latest '.self::THIRTY_FOURTH.')', $result['output']);
-        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH], array_keys($this->recorded()));
+        self::assertStringContainsString('schema migrations recorded: 36 (latest '.self::THIRTY_FIFTH.')', $result['output']);
+        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH], array_keys($this->recorded()));
     }
 
     // Structure of both application schemas apart from the Doctrine version table: relations, columns with types,
@@ -321,11 +322,37 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         self::assertSame([], $this->rows('SELECT catalog_key FROM public.core_catalog_version GROUP BY catalog_key HAVING count(*) > 1'));
     }
 
+    public function testLostLedgerReplaysPredecessorsWithoutRenewingDiaryConsent(): void
+    {
+        $this->rows('DROP TRIGGER core_note_share_guard ON public.core_note_share');
+        $this->rows('DROP VIEW public.synth_key_references');
+        $this->rows('DROP TRIGGER core_wait_diary_consent_author ON public.core_npc');
+        $this->rows("INSERT INTO public.core_api_badge (id, label, api_key) VALUES (98765, 'empty fixture', ' ')");
+        $this->rows("UPDATE public.core_profiles SET diary_connector_id = 1 WHERE id = 1");
+        $npc = $this->value(<<<'SQL'
+            INSERT INTO public.core_npc (npc_name, profile_id, extended_data)
+            VALUES ('Consent fixture', 1, '{"auto_diary_enabled":true,"auto_diary_wait_enabled":true}') RETURNING id
+            SQL);
+        $this->rows("INSERT INTO public.core_wait_diary_consent (npc_id, scope, connector_id, destination_digest, granted_via)
+            VALUES ($1, 'party_wait', 1, repeat('0', 64), 'grant')", [$npc]);
+        $this->rows('DELETE FROM public.core_wait_diary_consent WHERE npc_id = $1', [$npc]);
+
+        $this->assertBootstrapSucceeds();
+        self::assertSame('2', $this->value("SELECT count(*) FROM pg_trigger WHERE tgenabled = 'O' AND
+            ((tgrelid = 'public.core_note_share'::regclass AND tgname = 'core_note_share_guard')
+            OR (tgrelid = 'public.core_npc'::regclass AND tgname = 'core_wait_diary_consent_author'))"));
+        self::assertSame('t', $this->value("SELECT to_regclass('public.synth_key_references') IS NOT NULL"));
+        self::assertSame([], $this->rows('SELECT id FROM public.core_api_badge WHERE id = 98765'));
+        self::assertSame([], $this->rows('SELECT id FROM public.core_wait_diary_consent WHERE npc_id = $1', [$npc]));
+    }
+
     public static function baselineDrift(): array
     {
         $claims = 'ALTER TABLE public.core_social_task_claim ';
         $deadline = 'column|public|core_social_task_claim|deadline_at|timestamp with time zone|timestamptz|NO||';
         return [
+            'unlogged private memories' => ['ALTER TABLE public.core_npc_editor_memory SET UNLOGGED',
+                'table|public|core_npc_editor_memory|BASE TABLE'],
             'dropped table' => ['DROP TABLE public.core_social_task_claim', 'column|public|core_social_task_claim|deadline_at|'],
             'column type' => [$claims.'ALTER COLUMN generation TYPE integer', 'column|public|core_social_task_claim|generation|bigint|int8|NO||'],
             'nullability' => [$claims.'ALTER COLUMN deadline_at DROP NOT NULL', $deadline],
@@ -371,7 +398,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     {
         $this->assertBootstrapSucceeds();
         // Baseline checks apply only while the baseline is the latest record (later migrations own the schema).
-        $this->rows('DELETE FROM synth_meta.doctrine_migration_versions WHERE version IN ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34)', [self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH]);
+        $this->rows('DELETE FROM synth_meta.doctrine_migration_versions WHERE version IN ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)', [self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH]);
         $recorded = $this->recorded();
         $this->rows('DROP INDEX public.memory_summaries_batch');
         $this->rows("UPDATE public.core_catalog_version SET version = 20260719001 WHERE catalog_key = 'core_action'");
@@ -438,7 +465,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         $result = $this->finish($this->startLaterMigration(false));
         self::assertSame(0, $result['exit'], $result['output']);
         self::assertStringContainsString("gate unmet before: yes\ngate unmet after: no", $result['output']);
-        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::LATER], array_keys($this->recorded()));
+        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH, self::LATER], array_keys($this->recorded()));
         self::assertSame($baseline[self::BASELINE], $this->recorded()[self::BASELINE]);
         self::assertSame($data, $this->dataChecksum(), 'A later migration must not change legacy rows it does not own.');
     }
@@ -468,7 +495,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         pg_close($holder);
         $result = $this->finish($waiting);
         self::assertSame(0, $result['exit'], $result['output']);
-        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH], array_keys($this->recorded()));
+        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH], array_keys($this->recorded()));
 
         // Two fresh-install bootstraps at once: one runs the legacy chain and records the baseline, the other waits
         // and then finds nothing to do. Unserialized, the chain's check-then-insert version writes would race.
@@ -478,7 +505,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         foreach ([$this->finish($first), $this->finish($second)] as $result) {
             self::assertSame(0, $result['exit'], $result['output']);
         }
-        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH], array_keys($this->recorded()));
+        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH], array_keys($this->recorded()));
         self::assertSame([], $this->rows('SELECT catalog_key FROM public.core_catalog_version GROUP BY catalog_key HAVING count(*) > 1'));
     }
 
@@ -645,12 +672,12 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         $imports = 0;
         foreach ([$this->finish($first), $this->finish($second)] as $result) {
             self::assertSame(0, $result['exit'], $result['output']);
-            self::assertStringContainsString('schema migrations recorded: 35 (latest '.self::THIRTY_FOURTH.')', $result['output']);
+            self::assertStringContainsString('schema migrations recorded: 36 (latest '.self::THIRTY_FIFTH.')', $result['output']);
             $imports += substr_count($result['output'], 'fallout content installed:');
         }
         self::assertSame(1, $imports);
         $recorded = $this->recorded();
-        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH], array_keys($recorded));
+        self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH], array_keys($recorded));
         self::assertSame($legacySchema, $this->schemaFingerprint(), 'A fresh install must match the legacy fresh install.');
         self::assertSame(self::$legacyInstall, self::installFingerprint($this->pg()));
         $baseline = self::baselineWriters($this->pg());
@@ -954,7 +981,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
                 self::assertTrue($c->isTransactionActive(), 'Capture work must run in the owner transaction.');
                 return $metadata;
             });
-            self::assertSame($metadata([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH]), $captured);
+            self::assertSame($metadata([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH]), $captured);
             $target = ['id' => 7, 'metadata' => $captured];
             self::assertSame($target, $owner->restoreSnapshot(function (\Doctrine\DBAL\Connection $c) use ($target): array {
                 self::assertFalse($this->migrationLockIsFree(), 'The target must be read under the lock.');
@@ -966,7 +993,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
             // A two-version ledger: only its exact canonical metadata restores. [LATER] alone shares its newest member.
             $this->rows('INSERT INTO synth_meta.doctrine_migration_versions (version) VALUES ($1)', [self::LATER]);
             $both = $owner->captureSnapshot('synth', static fn (array $metadata): array => $metadata);
-            self::assertSame($metadata([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::LATER]), $both);
+            self::assertSame($metadata([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH, self::LATER]), $both);
             // Key order of the metadata object is irrelevant: reordered keys and a JSONB round trip both restore.
             $jsonb = json_decode($this->value('SELECT $1::jsonb::text', [json_encode($both)]), true, 512, JSON_THROW_ON_ERROR);
             foreach (['reordered keys' => array_reverse($both, true), 'jsonb round trip' => $jsonb] as $stored) {
@@ -981,7 +1008,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
                 'null metadata' => ['metadata' => null],
                 'same newest version' => ['metadata' => $metadata([self::LATER])],
                 'older set' => ['metadata' => $captured],
-                'superset' => ['metadata' => $metadata([self::BASELINE, 'Synth\\Migrations\\Version20200101000000', self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::LATER])],
+                'superset' => ['metadata' => $metadata([self::BASELINE, 'Synth\\Migrations\\Version20200101000000', self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH, self::LATER])],
                 'unsorted' => ['metadata' => $metadata([self::LATER, self::NINTH, self::EIGHTH, self::SEVENTH, self::SIXTH, self::FIFTH, self::FOURTH, self::THIRD, self::SECOND, self::SHIPPED, self::BASELINE])],
                 'repeated' => ['metadata' => $metadata([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::LATER, self::LATER])],
                 'other format' => ['metadata' => array_merge($both, ['format' => 'synth-schema-snapshot.v2'])],
@@ -1023,7 +1050,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
             $this->rows("INSERT INTO synth_meta.doctrine_migration_versions (version) VALUES ('Synth\\Migrations\\Version29990101000000')");
             $this->assertSnapshotRefused($capture(), 'does not contain: Synth\\Migrations\\Version29990101000000');
             $this->assertSnapshotRefused($restore($unread), 'does not contain: Synth\\Migrations\\Version29990101000000');
-            $this->rows('DELETE FROM synth_meta.doctrine_migration_versions WHERE version NOT IN ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)', [self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH]);
+            $this->rows('DELETE FROM synth_meta.doctrine_migration_versions WHERE version NOT IN ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)', [self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD, self::THIRTY_FOURTH, self::THIRTY_FIFTH]);
         } finally {
             $owner->close();
         }

@@ -42,11 +42,7 @@ final class SchemaCheckCoreTablesTest extends DatabaseTestCase
     public function testAFreshInstallStillMatchesTheManifest(): void
     {
         $manifest = json_decode(file_get_contents(dirname(__DIR__, 2).'/core/dbmanager/migrations/schema-manifest.json'), true, 512, JSON_THROW_ON_ERROR);
-        $expected = [];
-        foreach ($manifest['migrations'] as $entry) {
-            $lines = file(dirname(__DIR__, 2).'/core/dbmanager/migrations/'.$entry['structure']['file'], FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-            $expected = [...$expected, ...array_values(array_filter($lines, static fn(string $line): bool => $line[0] !== '#'))];
-        }
+        $expected = SchemaCheck::forTree()->expectedStructure($manifest);
         $result = SchemaCheck::compare($expected, $this->inspect());
         self::assertSame([], $result['changes']);
     }
