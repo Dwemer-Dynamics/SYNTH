@@ -903,6 +903,11 @@
           "request_id": {
             "$ref": "#/$defs/scoped_id"
           },
+          "generation": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
           "quests": {
             "type": "array",
             "maxItems": 64,

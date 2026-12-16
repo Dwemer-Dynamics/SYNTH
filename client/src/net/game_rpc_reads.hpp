@@ -437,6 +437,7 @@ template <class Make>
     const auto observation = snapshot.active_quests_observation();
     return game_rpc_detail::fit(std::move(rows), truncated, [&](json::Value::Array quests, bool cut) {
         json::Value::Object object{{"session_id", std::string{session_id}}, {"playthrough_id", snapshot.player().playthrough_id()}};
+        object.emplace_back("generation", snapshot.generation().value());
         if (request_id) object.emplace_back("request_id", *request_id);
         object.emplace_back("quests", std::move(quests));
         object.emplace_back("active_quests_observation", game_rpc_detail::kept_observation(observation, cut));

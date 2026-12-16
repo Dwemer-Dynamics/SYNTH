@@ -155,6 +155,12 @@ article can still appear on a turn with no matched topic. Disposable-database lo
 existing focused suites pass; no compiled client, game or VR check has run. No schema change,
 deployment or game acceptance. See [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-PARITY-V1.md).
 
+## AI Quest Manager
+
+The [quest editor](../managers/QuestManager/README.md) can stop every active authored quest in the loaded
+playthrough. The web action requires typed confirmation and preserves revisions and progress. No migration,
+game command or asset cleanup is involved. [Acceptance checks](ALPHA-ACCEPTANCE.md#ai-quest-manager) remain open.
+
 ## Native conversation quest knowledge candidate
 
 Native `/talk` turns previously omitted the quest block that ordinary dialogue sends. The candidate reads

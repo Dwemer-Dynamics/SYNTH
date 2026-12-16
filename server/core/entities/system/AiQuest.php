@@ -12,7 +12,7 @@ use Synth\Core\DbManager\Dao\RelationshipConfigDao;
 /** Authored quests: revisions, activation, the steps reached, and the playthrough NPCs they can name. */
 final class AiQuest
 {
-    /** @return list<array{quest_id: string, latest_revision: int, definition: array<string, mixed>, active_revision: ?int, updated_at: string}> */
+    /** @return list<array{quest_id: string, latest_revision: int, definition: array<string, mixed>, active_revision: ?int, activated_at: ?string, updated_at: string}> */
     public static function listForPlaythrough(string $playthroughId): array
     {
         return AiQuestDao::current()->listForPlaythrough($playthroughId);
@@ -38,6 +38,24 @@ final class AiQuest
         return AiQuestDao::current()->stop($playthroughId, $questId);
     }
 
+    /** Current playthrough and load identity for the editor's confirmation. */
+    public static function loadedSession(): ?array
+    {
+        return AiQuestDao::current()->loadedSession();
+    }
+
+    /** @param list<array{quest_id: string, active_revision: int, activated_at: string}> $active */
+    public static function activationFingerprint(array $session, array $active): string
+    {
+        return AiQuestDao::activationFingerprint($session, $active);
+    }
+
+    /** Confirmation token or stopped count, or null if the load or activation list changed. */
+    public static function stopAll(array $verifiedSession, string $fingerprint, ?string $token): ?array
+    {
+        return AiQuestDao::current()->stopAll($verifiedSession, $fingerprint, $token);
+    }
+
     public static function delete(string $playthroughId, string $questId): bool
     {
         return AiQuestDao::current()->delete($playthroughId, $questId);
@@ -51,7 +69,7 @@ final class AiQuest
     /**
      * The active quests of a playthrough (only those naming $characterId when given); $db is the request's legacy session.
      *
-     * @return list<array{quest_id: string, revision: int, definition: array<string, mixed>}>
+     * @return list<array{quest_id: string, revision: int, activated_at: string, definition: array<string, mixed>}>
      */
     public static function activeDefinitions(?object $db, string $playthroughId, ?int $characterId = null): array
     {
@@ -67,10 +85,11 @@ final class AiQuest
         return AiQuestDao::current($db)->reachedSteps($quests, $gamets);
     }
 
-    public static function recordStep(?object $db, string $questId, int $revision, int $stepIndex, string $stepId, int $characterId,
-        string $source, string $requestId, int $gamets): bool
+    public static function recordStep(?object $db, string $questId, int $revision, string $activatedAt, int $stepIndex,
+        string $stepId, int $characterId, string $source, string $requestId, int $gamets): bool
     {
-        return AiQuestDao::current($db)->recordStep($questId, $revision, $stepIndex, $stepId, $characterId, $source, $requestId, $gamets);
+        return AiQuestDao::current($db)->recordStep($questId, $revision, $activatedAt, $stepIndex, $stepId, $characterId,
+            $source, $requestId, $gamets);
     }
 
     public static function characterId(?object $db, string $playthroughId, string $formId, string $originPlugin): ?int

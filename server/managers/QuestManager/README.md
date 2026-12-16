@@ -72,6 +72,15 @@ active quests.
   `none` allowed, a 0.6 confidence floor and a 4-second limit. A model answer completes at most one step. Off unless
   `QUEST_AUTHORED_PROGRESSION_ENABLED` is on (default off: one decision call per eligible answer). The page can also
   mark the current step done, restart, stop or delete a quest.
+- **Stop all AI quests.** Opening the editor reads only stored data. Clicking Stop all checks the displayed
+  activations against the last reported load and requests a token. Typing `STOP ALL` submits that token.
+  Older clients can still show the journal but cannot confirm a stop without a generation.
+  Each step requires one connected game and a fresh `quests.active` reply matching the session, generation,
+  playthrough and request within two seconds. Both checks finish before the database transaction, which
+  rechecks ownership and the activation fingerprint under lock. A changed load or different active list requires
+  a refresh and fresh confirmation. A confirmed retry on an empty list returns zero. Only activation rows are
+  removed. Reactivating the same revision uses the saved steps and game-time cutoff. A late step decision must still
+  match the original activation. Stopping issues no reward or game command and does not recall actions already sent.
 - **Rewards.** With `QUEST_AUTHORED_REWARDS_ENABLED` on (default off: it moves caps and items to the player), the NPC of
   a completed step with a reward is told what it owes and to hand it over with its own `GiveCapsTo` or `GiveItemTo`.
   The reminder ends once an applied receipt of either action by that NPC is stored after the step was reached. The NPC

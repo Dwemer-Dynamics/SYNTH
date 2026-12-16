@@ -153,6 +153,14 @@ final class RpcLoopback
         return array_values(array_filter($reply['body']['sessions'], static fn ($id): bool => is_string($id) && $id !== ''));
     }
 
+    /** Compare the full binding list. Filtering malformed entries could hide an ambiguous owner. */
+    public static function isOnlyBoundSession(string $sessionId, float $deadline): bool
+    {
+        $reply = self::post('/rpc/sessions', [], 1.0, $deadline);
+
+        return $sessionId !== '' && ($reply['status'] ?? null) === 200 && ($reply['body']['sessions'] ?? null) === [$sessionId];
+    }
+
     /** Whether the channel answers on its loopback listener: the health check of `bin/notify-server.php --check`. */
     public static function isRunning(): bool
     {

@@ -257,6 +257,8 @@ Results (`$defs/result`, each a closed object):
   held), `nearby_items_observation` and `truncated`. At most 50 items; the client's own capture holds at most 32.
 - `quests.active`: `session_id`, `playthrough_id`, `quests` (`quest-state.schema.json`), `active_quests_observation`,
   `truncated`, and `request_id` when the request carried one. A `playthrough_id` that is not the running playthrough is `failed`.
+  The client includes `generation` from the same game-thread snapshot as the player. Older replies without this field
+  remain readable for display but cannot verify a load for Stop all AI quests.
 
 - `actor.perception` (flat only; VR never lists it): what one loaded NPC has in front of its eyes. `actor` (as in
   `actor.inventory`), `tags`, `perception_observation` (`complete`, or `partial` when the scan hit a bound), `fov_degrees`,

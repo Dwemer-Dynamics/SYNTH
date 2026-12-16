@@ -11,6 +11,10 @@ declare(strict_types=1);
  *        revision, active revision, steps reached) and the two switches.
  * - POST edit/quests/{pt}/save                saves a revision. Body {definition, quest_id?, expected_revision?}: a new
  *        quest without quest_id; a stale expected_revision answers 409 stale_revision.
+ * - POST edit/quests/{pt}/prepare-stop-all    verifies the live game and {activation_fingerprint} from the view.
+ *        Returns stop_all_token for that load and set of activations.
+ * - POST edit/quests/{pt}/stop-all            verifies the game again and checks the same activation_fingerprint,
+ *        confirm: "STOP ALL" and stop_all_token. Returns stopped_count. Both steps refuse unverified loads with 409.
  * - POST edit/quests/{pt}/{quest_id}/{op}     op: activate {revision}, stop, restart (forgets the steps reached),
  *        complete (marks the current step done) or delete. Other ops take an empty object.
  *
@@ -49,8 +53,9 @@ if (!isset($route, $method)) {
     $pt = $parts[2] ?? '';
     $read = $count === 3;
     $save = $count === 4 && $parts[3] === 'save';
+    $stopAll = $count === 4 && in_array($parts[3], ['prepare-stop-all', 'stop-all'], true);
     $operation = $count === 5 && in_array($parts[4], ['activate', 'stop', 'restart', 'complete', 'delete'], true) ? $parts[4] : null;
-    if ((!$read && !$save && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
+    if ((!$read && !$save && !$stopAll && $operation === null) || preg_match('/\A[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\z/', $pt) !== 1) {
         synthApiRefuse(404, 'Route not found', 'not_found');
         return;
     }
@@ -72,7 +77,7 @@ if (!isset($route, $method)) {
             synthApiRefuse(403, 'Request not allowed', 'forbidden');
             return;
         }
-        $limit = 65536;
+        $limit = $stopAll ? 1024 : 65536;
         $status = \Synth\Lib\RequestBody::refusalStatus($_SERVER, $limit);
         if ($status !== null) {
             synthApiRefuse($status, $status === 411 ? 'Content-Length is required' : 'The request body is too large',
@@ -94,6 +99,12 @@ if (!isset($route, $method)) {
             synthApiRefuse(400, 'The request body must be a JSON object', 'bad_body');
             return;
         }
+        // Stop bodies contain only hex strings and the literal confirmation. Extra separators mean
+        // duplicate or nested fields that decoding to an associative array could otherwise hide.
+        if ($stopAll && substr_count($raw, ':') !== count($body)) {
+            synthApiRefuse(400, 'Invalid stop confirmation fields.', 'bad_body');
+            return;
+        }
     }
 
     try {
@@ -102,16 +113,21 @@ if (!isset($route, $method)) {
         $playthroughs = AiQuest::playthroughs();
         $known = array_column($playthroughs, 'playthrough_id');
         if ($read) {
-            $loaded = AiQuest::loadedPlaythroughId();
+            $session = AiQuest::loadedSession();
+            $loaded = $session['playthrough_id'] ?? null;
             $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
             synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,
-                'playthrough_id' => $chosen] + ($chosen === null ? [] : AuthoredQuests::view($chosen)));
+                'playthrough_id' => $chosen] + ($chosen === null ? [] : AuthoredQuests::view($chosen, $session)));
             return;
         }
         if (!in_array($pt, $known, true)) {
             throw EditError::notFound('The playthrough was not found.', 'unknown_playthrough');
         }
-        $answer = $save ? AuthoredQuests::save($pt, $body) : AuthoredQuests::operate($pt, $parts[3], $operation, $body);
+        $answer = match (true) {
+            $stopAll => AuthoredQuests::stopAll($pt, $body, $parts[3] === 'prepare-stop-all'),
+            $save => AuthoredQuests::save($pt, $body),
+            default => AuthoredQuests::operate($pt, $parts[3], $operation, $body),
+        };
         synthApiSend(200, ['ok' => true] + $answer);
     } catch (EditError $refused) {
         synthApiRefuse($refused->getStatus(), $refused->getMessage(), $refused->errorCode());

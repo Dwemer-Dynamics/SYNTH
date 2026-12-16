@@ -2,6 +2,8 @@
  * AI Quest Manager (templates/roleplay-quests.twig), over /api/v1/edit/quests/{pt}:
  *   GET  .../quests/{pt}                     the playthroughs, the chosen one's NPCs and quests, and the two switches;
  *   POST .../quests/{pt}/save                a new revision ({definition, quest_id?, expected_revision?});
+ *   POST .../quests/{pt}/prepare-stop-all    verify the displayed activations against the live game;
+ *   POST .../quests/{pt}/stop-all            recheck the game and stop the confirmed activations;
  *   POST .../quests/{pt}/{quest_id}/{op}     activate {revision}, complete, restart, stop or delete.
  * The playthrough and the open quest live in the address (?playthrough=&quest=).
  */
@@ -16,8 +18,10 @@ SynthUi.page('questgen', ctx => {
     const steps = $('[data-steps]');
     const topics = $('[data-topics]');
     const ptSelect = $('[data-playthrough]');
+    const stopAll = $('[data-stop-all]');
     const params = new URLSearchParams(window.location.search);
     let pt = '';
+    let activationFingerprint = null;
     let quests = [];
     let characters = [];
     let open = null;
@@ -52,6 +56,11 @@ SynthUi.page('questgen', ctx => {
         reward_kind: step.reward?.kind ?? '', reward_amount: step.reward?.amount ?? step.reward?.count ?? '', reward_item: step.reward?.item ?? ''});
     const addTopic = topic => addRow(topics, '[data-topic-template]', topic);
 
+    const showRevision = quest => {
+        $('[data-revision]').textContent = quest ? 'Revision ' + quest.revision + (quest.active_revision === null ? ' · not active'
+            : ' · active revision ' + quest.active_revision + ' · ' + stateOf(quest)) : 'Not saved yet';
+        list.querySelectorAll('button').forEach(button => button.setAttribute('aria-current', button.dataset.id === quest?.quest_id ? 'true' : 'false'));
+    };
     const fill = quest => {
         open = quest;
         const definition = quest?.definition ?? {title: '', briefing: '', steps: [{id: 'step_1'}], cast: [], topics: []};
@@ -64,10 +73,8 @@ SynthUi.page('questgen', ctx => {
         definition.steps.forEach(addStep);
         (definition.topics ?? []).forEach(addTopic);
         $('[data-form-title]').textContent = quest ? definition.title : 'New quest';
-        $('[data-revision]').textContent = quest ? 'Revision ' + quest.revision + (quest.active_revision === null ? ' · not active'
-            : ' · active revision ' + quest.active_revision + ' · ' + stateOf(quest)) : 'Not saved yet';
+        showRevision(quest);
         root.querySelectorAll('[data-op]').forEach(button => { button.disabled = !quest; });
-        list.querySelectorAll('button').forEach(button => button.setAttribute('aria-current', button.dataset.id === quest?.quest_id ? 'true' : 'false'));
         status(notice, '');
         dirty = false;
     };
@@ -110,6 +117,8 @@ SynthUi.page('questgen', ctx => {
         }) : [h('li', {class: 'synth-muted', text: 'No quests yet. Write one with New quest.'})]));
     };
     const load = async keep => {
+        stopAll.disabled = true;
+        activationFingerprint = null;
         const body = await api.json(url.root('/edit/quests/' + encodeURIComponent(pt || params.get('playthrough') || 'current')), {signal});
         if (!body.playthrough_id) {
             status(line, 'No playthrough has NPCs yet. Quests can be written once the game has sent the NPCs of a playthrough.');
@@ -117,10 +126,14 @@ SynthUi.page('questgen', ctx => {
         }
         pt = body.playthrough_id;
         ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
-            text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · loaded' : '')})));
+            text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · last reported' : '')})));
         ptSelect.value = pt;
         characters = body.characters;
         quests = body.quests;
+        activationFingerprint = pt === body.loaded_playthrough_id ? body.activation_fingerprint : null;
+        stopAll.disabled = !activationFingerprint;
+        stopAll.title = pt !== body.loaded_playthrough_id ? 'Only available for the loaded playthrough.'
+            : activationFingerprint ? 'Verify the loaded game before confirming.' : 'No active AI quests in this playthrough.';
         form.elements.cast.replaceChildren(...characters.map(row => h('option', {value: String(row.id), text: row.name || '#' + row.id})));
         $('[data-switches]').textContent = 'Conversation progress ' + (body.progression_enabled ? 'on' : 'off (AI Quest Progression)')
             + ' · rewards ' + (body.rewards_enabled ? 'on' : 'off (AI Quest Rewards)') + ', in Global Settings.';
@@ -129,6 +142,51 @@ SynthUi.page('questgen', ctx => {
         render();
         fill(quests.find(quest => quest.quest_id === keep) ?? null);
     };
+
+    stopAll.addEventListener('click', async () => {
+        if (!activationFingerprint || stopAll.disabled) return;
+        stopAll.disabled = true;
+        $('[data-editor]').inert = true;
+        ptSelect.disabled = true;
+        $('[data-new]').disabled = true;
+        try {
+            status(line, 'Checking the loaded game…');
+            const prepared = await api.json(base() + '/prepare-stop-all', {method: 'POST', purpose: api.EDIT, signal,
+                body: {activation_fingerprint: activationFingerprint}});
+            if (signal.aborted) return;
+            const count = quests.filter(quest => quest.active_revision !== null).length;
+            const typed = window.prompt(`Stop all active AI quests (${count}) in the loaded playthrough “${pt}”?
+
+Saved revisions and progress stay. This grants no rewards and leaves Fallout 4 quests and objects alone.
+
+Type STOP ALL to confirm.`);
+            if (typed === null) {
+                status(line, 'No quests stopped.');
+                return;
+            }
+            if (typed.trim() !== 'STOP ALL') {
+                status(line, 'No quests stopped. Type STOP ALL to confirm.', 'error');
+                return;
+            }
+            status(line, 'Rechecking the loaded game…');
+            const body = await api.json(base() + '/stop-all', {method: 'POST', purpose: api.EDIT, signal,
+                body: {confirm: typed.trim(), activation_fingerprint: activationFingerprint, stop_all_token: prepared.stop_all_token}});
+            activationFingerprint = null;
+            stopAll.title = 'No active AI quests in this playthrough.';
+            // Update only activation labels. Reloading the form would discard an unsaved draft.
+            for (const quest of quests) quest.active_revision = null;
+            render();
+            showRevision(open);
+            status(line, body.stopped_count === 1 ? 'Stopped 1 AI quest.' : `Stopped ${body.stopped_count} AI quests.`);
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, error.message || 'Reload to check which quests are active.', 'error');
+        } finally {
+            $('[data-editor]').inert = false;
+            ptSelect.disabled = false;
+            $('[data-new]').disabled = false;
+            stopAll.disabled = !activationFingerprint;
+        }
+    });
 
     form.addEventListener('input', () => { dirty = true; });
     $('[data-add-step]').addEventListener('click', () => { addStep({id: 'step_' + (steps.children.length + 1)}); dirty = true; });
@@ -141,6 +199,7 @@ SynthUi.page('questgen', ctx => {
         event.preventDefault();
         const save = form.querySelector('button[type="submit"]');
         save.disabled = true;
+        stopAll.disabled = true;
         try {
             const request = {definition: definition()};
             if (open) Object.assign(request, {quest_id: open.quest_id, expected_revision: open.revision});
@@ -152,6 +211,7 @@ SynthUi.page('questgen', ctx => {
             if (error?.name !== 'AbortError') status(notice, error.message || 'The quest was not saved.', 'error');
         } finally {
             save.disabled = false;
+            stopAll.disabled = !activationFingerprint;
         }
     });
     const QUESTIONS = {
@@ -164,6 +224,7 @@ SynthUi.page('questgen', ctx => {
         if (!open || (dirty && op !== 'delete' && !window.confirm('Your unsaved changes are not part of this revision. Continue?'))) return;
         if (QUESTIONS[op] && !window.confirm(QUESTIONS[op])) return;
         button.disabled = true;
+        stopAll.disabled = true;
         try {
             await api.json(base() + '/' + encodeURIComponent(open.quest_id) + '/' + op,
                 {method: 'POST', body: op === 'activate' ? {revision: open.revision} : {}, purpose: api.EDIT, signal});
@@ -174,6 +235,7 @@ SynthUi.page('questgen', ctx => {
             if (error?.name !== 'AbortError') status(notice, error.message || 'The quest was not changed.', 'error');
         } finally {
             button.disabled = !open;
+            stopAll.disabled = !activationFingerprint;
         }
     }));
 

@@ -25,6 +25,23 @@ final class ActiveQuests
         return new self(GameRpc::forSession(...));
     }
 
+    /** Verify one unambiguous live load within a single deadline, including discovery and the game-thread capture. */
+    public static function verifiesLoad(string $sessionId, string $playthroughId, int $generation): bool
+    {
+        $deadline = microtime(true) + self::TIMEOUT_MS / 1000;
+        if ($generation < 1 || $generation > 9007199254740991 || !RpcLoopback::isOnlyBoundSession($sessionId, $deadline)) {
+            return false;
+        }
+        $reader = new self(static fn (string $id): GameRpcClient => new NotifyGameRpcClient($id, $deadline));
+        try {
+            $reader->read($sessionId, $playthroughId, expectedGeneration: $generation);
+        } catch (GameRpcException) {
+            return false;
+        }
+
+        return RpcLoopback::isOnlyBoundSession($sessionId, $deadline);
+    }
+
     /**
      * The game's active quests, checked against the echoed ids.
      *
@@ -34,8 +51,13 @@ final class ActiveQuests
      * @throws GameTimeoutException when the game does not answer in time
      * @throws GameRpcException for any other failure, including a mismatched echo
      */
-    public function read(string $sessionId, ?string $playthroughId = null, ?string $requestId = null, int $timeoutMs = self::TIMEOUT_MS): array
-    {
+    public function read(
+        string $sessionId,
+        ?string $playthroughId = null,
+        ?string $requestId = null,
+        int $timeoutMs = self::TIMEOUT_MS,
+        ?int $expectedGeneration = null
+    ): array {
         $client = ($this->clientFor)($sessionId);
         if (!(new AdvertisedMethods($client))->supports(GameRpcMethods::QUESTS_ACTIVE)) {
             throw new GameNotConnectedException('The connected game does not offer its active quests.');
@@ -48,9 +70,17 @@ final class ActiveQuests
         $result = $client->call(GameRpcMethods::QUESTS_ACTIVE, $params, $timeoutMs);
         $echoedPlaythrough = $result['playthrough_id'] ?? null;
         if (($result['session_id'] ?? null) !== $sessionId || ($result['request_id'] ?? null) !== $requestId
+            || ($expectedGeneration !== null && ($result['generation'] ?? null) !== $expectedGeneration)
             || !is_string($echoedPlaythrough) || ($playthroughId !== null && $echoedPlaythrough !== $playthroughId)
             || !is_array($result['quests'] ?? null) || !array_is_list($result['quests'])) {
-            throw new GameRpcException('The game answered for another session, playthrough or request.');
+            throw new GameRpcException('The game answered for another session, generation, playthrough or request.');
+        }
+
+        // Destructive confirmation requires the full reply envelope. Ordinary journal reads retain legacy defaults.
+        if ($expectedGeneration !== null && (!is_bool($result['truncated'] ?? null)
+            || !in_array($result['active_quests_observation'] ?? null, ['complete', 'partial', 'cached', 'unavailable'], true)
+            || count($result['quests']) > 64 || array_filter($result['quests'], 'is_array') !== $result['quests'])) {
+            throw new GameRpcException('The game returned an invalid active quest snapshot.');
         }
 
         return [

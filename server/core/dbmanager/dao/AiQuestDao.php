@@ -25,15 +25,15 @@ final class AiQuestDao
     /**
      * The quests of a playthrough, newest first, each with its latest revision's definition and its active revision.
      *
-     * @return list<array{quest_id: string, latest_revision: int, definition: array<string, mixed>, active_revision: ?int, updated_at: string}>
+     * @return list<array{quest_id: string, latest_revision: int, definition: array<string, mixed>, active_revision: ?int, activated_at: ?string, updated_at: string}>
      */
     public function listForPlaythrough(string $playthroughId): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT q.quest_id, q.latest_revision, d.definition, a.revision AS active_revision, q.updated_at
+            'SELECT q.quest_id, q.latest_revision, d.definition, a.revision AS active_revision, a.activated_at, q.updated_at
                FROM public.core_ai_quest q
                JOIN public.core_ai_quest_definition d ON d.quest_id = q.quest_id AND d.revision = q.latest_revision
-               LEFT JOIN public.core_ai_quest_activation a ON a.quest_id = q.quest_id
+               LEFT JOIN public.core_ai_quest_activation a ON a.quest_id = q.quest_id AND a.playthrough_id = q.playthrough_id
               WHERE q.playthrough_id = ?
               ORDER BY q.updated_at DESC LIMIT ' . self::MAX_QUESTS_PER_PLAYTHROUGH,
             [$playthroughId]
@@ -44,6 +44,7 @@ final class AiQuestDao
             'latest_revision' => (int) $row['latest_revision'],
             'definition' => json_decode((string) $row['definition'], true, 32, JSON_THROW_ON_ERROR),
             'active_revision' => $row['active_revision'] === null ? null : (int) $row['active_revision'],
+            'activated_at' => $row['activated_at'],
             'updated_at' => (string) $row['updated_at'],
         ], $rows);
     }
@@ -149,6 +150,99 @@ final class AiQuestDao
         ) === 1;
     }
 
+    // A newer session still supersedes older ones after it halts. Context identifies the candidate load,
+    // not its liveness: an idle game's identical snapshots are deduplicated.
+    private const LOADED_SESSION_SQL = "
+        SELECT r.playthrough_id, r.session_id, r.active_generation
+          FROM public.core_runtime_session r
+          CROSS JOIN LATERAL (
+              SELECT playthrough_id, context_payload, received_at FROM public.core_runtime_context
+               WHERE session_id = r.session_id AND generation = r.active_generation
+               ORDER BY snapshot_sequence DESC LIMIT 1
+          ) c
+         WHERE r.created_at = (SELECT max(created_at) FROM public.core_runtime_session)
+           AND r.state = 'active' AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'
+           AND c.playthrough_id = r.playthrough_id
+           AND c.context_payload->>'playthrough_id' = r.playthrough_id
+           AND c.context_payload#>>'{player,playthrough_id}' = r.playthrough_id
+           AND NOT EXISTS (
+               SELECT 1 FROM public.core_runtime_session other
+                WHERE other.session_id <> r.session_id
+                  AND (other.created_at = r.created_at OR other.updated_at >= c.received_at)
+           )";
+
+    /** A stop locks the loaded session against retirement or a generation change. */
+    public function loadedSession(bool $lock = false): ?array
+    {
+        $session = $this->connection()->fetchAssociative(
+            self::LOADED_SESSION_SQL . ($lock ? ' FOR SHARE OF r' : '')
+        );
+
+        return $session === false ? null : $session;
+    }
+
+    /**
+     * Bind confirmation to the loaded game and the activations displayed, even across reactivation of the same
+     * revision. Keep session identifiers out of the page.
+     *
+     * @param list<array{quest_id: string, active_revision: int, activated_at: string}> $active
+     */
+    public static function activationFingerprint(array $session, array $active): string
+    {
+        $versions = [];
+        foreach ($active as $row) {
+            $versions[$row['quest_id']] = [(int) $row['active_revision'], $row['activated_at']];
+        }
+        ksort($versions);
+
+        return hash('sha256', json_encode(['quest-view', $session, $versions], JSON_THROW_ON_ERROR));
+    }
+
+    /** Prepare a token or stop the confirmed activations. Both paths must match the load verified before locking. */
+    public function stopAll(array $verifiedSession, string $fingerprint, ?string $token): ?array
+    {
+        return $this->inTransaction(function () use ($verifiedSession, $fingerprint, $token): ?array {
+            $playthroughId = $verifiedSession['playthrough_id'];
+            $this->lockPlaythrough($playthroughId);
+            $session = $this->loadedSession(true);
+            if ($session !== $verifiedSession) {
+                return null;
+            }
+            $active = $this->connection()->fetchAllAssociative(
+                'SELECT quest_id, revision AS active_revision, activated_at FROM public.core_ai_quest_activation
+                  WHERE playthrough_id = ? FOR UPDATE',
+                [$playthroughId]
+            );
+            if ($this->loadedSession() !== $session) {
+                return null;
+            }
+            // Even an empty-list retry must carry a token for this exact load and original view.
+            $expected = hash('sha256', json_encode(['stop-all', $session, $fingerprint], JSON_THROW_ON_ERROR));
+            if ($token !== null && !hash_equals($expected, $token)) {
+                return null;
+            }
+            if ($active === []) {
+                return $token === null ? null : ['stopped_count' => 0];
+            }
+            if (!hash_equals(self::activationFingerprint($session, $active), $fingerprint)) {
+                return null;
+            }
+            if ($token === null) {
+                return ['stop_all_token' => $expected];
+            }
+
+            // Recheck ownership in the delete itself after waiting for the activation rows.
+            $stopped = $this->connection()->executeStatement(
+                'DELETE FROM public.core_ai_quest_activation a USING (' . self::LOADED_SESSION_SQL . ') loaded
+                  WHERE a.playthrough_id = ? AND loaded.playthrough_id = a.playthrough_id
+                    AND loaded.session_id = ? AND loaded.active_generation = ?',
+                [$playthroughId, $session['session_id'], $session['active_generation']]
+            );
+
+            return $stopped === 0 ? null : ['stopped_count' => $stopped];
+        });
+    }
+
     /** Deletes a quest of the playthrough with its revisions, activation and progress. Whether it existed. */
     public function delete(string $playthroughId, string $questId): bool
     {
@@ -171,12 +265,12 @@ final class AiQuestDao
     /**
      * The active quests of a playthrough, oldest activation first; only those naming $characterId when it is given.
      *
-     * @return list<array{quest_id: string, revision: int, definition: array<string, mixed>}>
+     * @return list<array{quest_id: string, revision: int, activated_at: string, definition: array<string, mixed>}>
      */
     public function activeDefinitions(string $playthroughId, ?int $characterId = null): array
     {
         $rows = $this->connection()->fetchAllAssociative(
-            'SELECT a.quest_id, a.revision, d.definition
+            'SELECT a.quest_id, a.revision, a.activated_at, d.definition
                FROM public.core_ai_quest_activation a
                JOIN public.core_ai_quest_definition d ON d.quest_id = a.quest_id AND d.revision = a.revision
               WHERE a.playthrough_id = ? AND (CAST(? AS integer) IS NULL OR CAST(? AS integer) = ANY (d.character_ids))
@@ -187,6 +281,7 @@ final class AiQuestDao
         return array_map(static fn (array $row): array => [
             'quest_id' => (string) $row['quest_id'],
             'revision' => (int) $row['revision'],
+            'activated_at' => (string) $row['activated_at'],
             'definition' => json_decode((string) $row['definition'], true, 32, JSON_THROW_ON_ERROR),
         ], $rows);
     }
@@ -225,16 +320,20 @@ final class AiQuestDao
         return $reached;
     }
 
-    /** Records that a quest revision reached a step at $gamets; false when that step already holds that game time. */
-    public function recordStep(string $questId, int $revision, int $stepIndex, string $stepId, int $characterId, string $source,
-        string $requestId, int $gamets): bool
+    /** Lock the same activation through the insert so a late decision cannot advance a stopped or reactivated quest. */
+    public function recordStep(string $questId, int $revision, string $activatedAt, int $stepIndex, string $stepId,
+        int $characterId, string $source, string $requestId, int $gamets): bool
     {
         return $this->connection()->executeStatement(
-            'INSERT INTO public.core_ai_quest_progress
+            'WITH active AS (
+                 SELECT quest_id, revision FROM public.core_ai_quest_activation
+                  WHERE quest_id = ? AND revision = ? AND activated_at = CAST(? AS timestamptz) FOR SHARE
+             )
+             INSERT INTO public.core_ai_quest_progress
                 (quest_id, revision, step_index, step_id, character_id, source, request_id, gamets)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             SELECT quest_id, revision, ?, ?, ?, ?, ?, ? FROM active
              ON CONFLICT (quest_id, revision, step_index, gamets) DO NOTHING',
-            [$questId, $revision, $stepIndex, $stepId, $characterId, $source, $requestId, $gamets]
+            [$questId, $revision, $activatedAt, $stepIndex, $stepId, $characterId, $source, $requestId, $gamets]
         ) === 1;
     }
 
