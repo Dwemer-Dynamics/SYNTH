@@ -165,6 +165,10 @@ final class ConfigSettingDao
      */
     public function upsert(string $scope, string $key, string $value, ?string $description = null): bool
     {
+        if (self::reserved([$key])) {
+            return false;
+        }
+
         try {
             $this->entityManager->getConnection()->executeStatement(
                 'INSERT INTO public.core_config_setting (scope, config_key, config_value, description, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) '
@@ -185,6 +189,10 @@ final class ConfigSettingDao
      */
     public function insertIfAbsent(string $scope, string $key, string $value): bool
     {
+        if (self::reserved([$key])) {
+            return false;
+        }
+
         try {
             $this->entityManager->getConnection()->executeStatement(
                 'INSERT INTO public.core_config_setting (scope, config_key, config_value) VALUES (?, ?, ?) '
@@ -206,6 +214,10 @@ final class ConfigSettingDao
      */
     public function upsertMany(string $scope, array $values): bool
     {
+        if (self::reserved(array_keys($values))) {
+            return false;
+        }
+
         if ($values === []) {
             return true;
         }
@@ -231,6 +243,10 @@ final class ConfigSettingDao
     /** Removes one setting (back to its default); true when the statement ran, whether or not a row existed. */
     public function delete(string $scope, string $key): bool
     {
+        if (self::reserved([$key])) {
+            return false;
+        }
+
         try {
             $this->entityManager->getConnection()->executeStatement(
                 'DELETE FROM public.core_config_setting WHERE scope = ? AND config_key = ?',
@@ -268,6 +284,10 @@ final class ConfigSettingDao
     /** Renames one setting's key within its scope; true when the statement ran, whether or not a row matched. */
     public function rename(string $scope, string $key, string $newKey): bool
     {
+        if (self::reserved([$key, $newKey])) {
+            return false;
+        }
+
         try {
             $this->entityManager->getConnection()->executeStatement(
                 'UPDATE public.core_config_setting SET config_key = ? WHERE scope = ? AND config_key = ?',
@@ -294,6 +314,9 @@ final class ConfigSettingDao
         $parameters = [$scope];
         $conditions = [];
         foreach ($prefixes as $prefix) {
+            if (($scope === 'general' && str_starts_with('player.spectator', (string) $prefix)) || str_contains((string) $prefix, "\0")) {
+                return false;
+            }
             $conditions[] = "config_key LIKE ? ESCAPE '!'";
             $parameters[] = self::likePrefix(strval($prefix));
         }
@@ -309,6 +332,17 @@ final class ConfigSettingDao
         return true;
     }
 
+    private static function reserved(array $keys): bool
+    {
+        foreach ($keys as $key) {
+            if (trim((string) $key) === 'player.spectator' || str_contains((string) $key, "\0")) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static function likePrefix(string $prefix): string
     {
         return str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $prefix).'%';
@@ -320,6 +354,10 @@ final class ConfigSettingDao
      */
     public function claimCooldown(string $scope, string $key, int $windowSeconds): bool
     {
+        if (self::reserved([$key])) {
+            return false;
+        }
+
         $rows = $this->entityManager->getConnection()->fetchFirstColumn(
             "INSERT INTO public.core_config_setting AS cooldown (scope, config_key, config_value)
              VALUES (?, ?, floor(extract(epoch FROM clock_timestamp()))::bigint::text)

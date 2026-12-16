@@ -76,6 +76,9 @@ function synthSettingsPresetNormalizeSnapshot(array $snapshot): array
         || !is_array($snapshot['prompt_context_options'] ?? null)) {
         throw new InvalidArgumentException('Invalid preset settings.');
     }
+    if (array_key_exists('player.spectator', $snapshot['settings'])) {
+        throw new InvalidArgumentException('Spectator cannot be applied through a preset.');
+    }
     $settings = [];
     $ranges = [
         'AUTOFILL_CUSTOM_PROFILES_TRIGGER' => [10, 100],
