@@ -512,7 +512,7 @@ function synth_spawn_deferred_npc_tts_worker(array $entry): bool
     $entry['npc_data'] = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? null;
     $entry['profile_data'] = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_PROFILE_DATA') ?? null;
     $entry['connector_data'] = \Synth\Bootstrap::config('SYNTH_CORE_CURRENT_CONNECTOR_DATA') ?? null;
-    synth_write_npc_tts_status($cacheKey, 'pending', [
+    $entry['reservation_id'] = \Synth\Drivers\Tts\SpeechStorage::reserveLegacy($cacheKey, [
         'speaker' => $entry['speaker'] ?? '',
         'request_id' => $entry['request_id'],
         'turn_id' => $entry['turn_id'],

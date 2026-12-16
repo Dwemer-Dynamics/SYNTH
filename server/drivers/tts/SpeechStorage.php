@@ -98,12 +98,31 @@ final class SpeechStorage
         }
     }
 
+    // Capture the actual pending owner, even when our write preserved another line. If a
+    // worker is busy, take one read-only snapshot and never wait or issue a later write.
+    public static function reserveLegacy(string $cacheKey, array $metadata, string $root): string
+    {
+        $cacheKey = self::statusKey($cacheKey);
+        if ($cacheKey === '') return '';
+        $locked = false;
+        try {
+            $locked = self::tryLockCache($cacheKey, $root);
+            if ($locked && !self::writeStatus($cacheKey, 'pending', $metadata, $root)) return '';
+            $current = json_decode((string)@file_get_contents(self::statusDir($root).'/'.$cacheKey.'.json'), true);
+            return ($current['status'] ?? '') === 'pending' ? ($current['reservation_id'] ?? '') : '';
+        } catch (\RuntimeException) {
+            return '';
+        } finally {
+            if ($locked) self::unlockCache($cacheKey, $root);
+        }
+    }
+
     public static function writeStatus(
         string $cacheKey,
         string $status,
         array $metadata = [],
         ?string $root = null,
-        bool $claimLegacy = false
+        ?string $claimLegacy = null
     ): bool {
         $cacheKey = synth_npc_tts_status_key($cacheKey);
         $status = strtolower(trim($status));
@@ -124,6 +143,8 @@ final class SpeechStorage
             'status' => $status,
             'updated_at' => time(),
         ]);
+        // A withdrawal and re-reservation can happen within the same second, even for the same line.
+        if ($status === 'pending') $payload['reservation_id'] = bin2hex(random_bytes(16));
         $target = $directory . DIRECTORY_SEPARATOR . $cacheKey . '.json';
         $temporary = $target . '.' . bin2hex(random_bytes(8)) . '.tmp';
         $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -136,7 +157,7 @@ final class SpeechStorage
         $publish=static function() use($temporary,$target,$cacheKey,$root,$payload,$claimLegacy): bool {
             synth_protocol_assert_request_active();
             $held = isset(self::$cacheLocks[rtrim($root, '/\\')][$cacheKey]);
-            if ($claimLegacy && (!$held || $payload['status'] !== 'pending'
+            if ($claimLegacy !== null && (!$held || $payload['status'] !== 'pending'
                 || ($payload['utterance_id'] ?? '') === '' || isset($payload['job_id']))) return false;
             // Admission may already own the session lock. Never wait here for a worker needing that lock.
             if (!$held && !self::tryLockCache($cacheKey, $root)) {
@@ -169,7 +190,7 @@ final class SpeechStorage
     }
 
     // Compare the private owner and replace the file in one cache critical section. Polls never see these fields.
-    private static function publishStatus(string $target, string $temporary, array $next, string $root, bool $claimLegacy): bool
+    private static function publishStatus(string $target, string $temporary, array $next, string $root, ?string $claimLegacy): bool
     {
         clearstatcache(true, $target);
         $current = is_file($target) ? json_decode((string)@file_get_contents($target), true) : [];
@@ -182,9 +203,12 @@ final class SpeechStorage
         $sameJob = $job > 0 && $job === ($next['job_id'] ?? null)
             && ($sameLine || !isset($current['utterance_id']));
 
-        // Dispatch order can differ from reservation order. The active file worker holds the
-        // cache lock through publication and may take over only an unadmitted reservation.
-        if ($claimLegacy && ($state !== 'pending' || isset($current['job_id']) || $sameLine)) return true;
+        // A waiting worker can inherit only the reservation captured by its dispatch.
+        if ($claimLegacy !== null) {
+            if ($state !== 'pending') return true;
+            if ($claimLegacy === '' || $claimLegacy !== ($current['reservation_id'] ?? null)) return false;
+            if (isset($current['job_id']) || $sameLine) return true;
+        }
         if (($next['reason'] ?? '') === 'admission_failed' && ($state !== 'pending' || $job || !$sameLine)) return false;
         if ($state === 'ready') {
             if ($next['status'] !== 'pending') return $next['status'] === 'ready';
@@ -199,7 +223,7 @@ final class SpeechStorage
             // Another owner may already have completed while the original job was cancelled.
             if (self::completedStatus($key, $root, \Synth\Bootstrap::db())['status'] === 'ready') return true;
         }
-        if ($state === 'pending' && !$job && !$sameLine && !$claimLegacy) {
+        if ($state === 'pending' && !$job && !$sameLine && $claimLegacy === null) {
             // A short reservation covers the gap between sending the line and admitting its durable job.
             if ($next['status'] !== 'pending') return false;
             if (time() - intval($current['updated_at'] ?? 0) < 30) return !isset($next['job_id']);

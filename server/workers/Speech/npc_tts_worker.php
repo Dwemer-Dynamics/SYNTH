@@ -153,9 +153,11 @@ try {
     $cacheLocked = true;
     synth_protocol_assert_request_active();
     if ($correlation['utterance_id'] !== ''
-        && !SpeechStorage::writeStatus($cacheKey, 'pending', $statusMetadata, $root, claimLegacy: true)) {
+        && !SpeechStorage::writeStatus($cacheKey, 'pending', $statusMetadata, $root,
+            claimLegacy: (string)($job['reservation_id'] ?? ''))) {
         synth_protocol_assert_request_active();
-        throw new RuntimeException('Cannot claim deferred speech reservation');
+        // A newer reservation has its own producer. Do not synthesize or publish a failure for it.
+        return;
     }
     clearstatcache(true, $cachePath);
     if (is_file($cachePath) && filesize($cachePath) > 44) {
