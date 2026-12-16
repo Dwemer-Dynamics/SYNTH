@@ -118,6 +118,7 @@ use Synth\Core\DbManager\Dao\NpcScheduleDao;
 use Synth\Core\DbManager\Dao\NpcTaskDao;
 use Synth\Core\DbManager\Dao\BglEnrollmentDao;
 use Synth\Core\DbManager\Dao\BglPositionDao;
+use Synth\Core\DbManager\Dao\BglNavGraphDao;
 use Synth\Core\DbManager\Dao\BglLifeDao;
 use Synth\Core\DbManager\Dao\BglEncounterDao;
 use Synth\Core\DbManager\Dao\BglActivityDao;
@@ -264,6 +265,7 @@ final class Database
         NpcTaskDao::class,
         BglEnrollmentDao::class,
         BglPositionDao::class,
+        BglNavGraphDao::class,
         BglLifeDao::class,
         BglEncounterDao::class,
         BglActivityDao::class,

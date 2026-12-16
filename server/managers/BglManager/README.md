@@ -24,11 +24,15 @@ Code:
   `ui/assets/bgl-roster.js` (Playthrough › World & Quests › Background Life).
 - `BglMap.php`, `resources/bgl-maps/*.json` and the page `ui/templates/roleplay-bgl-map.twig` with `ui/assets/bgl-map.js`
   and `bgl-map.css` (Playthrough › World & Quests › Background Life Map, P32).
-- `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php`, `BglEncounter.php`, `BglActivity.php` and their
+- `BglRoutes.php` and `bin/bgl-nav-graph.php`: the navigation graph read offline from the plugin files
+  (`managers/Fallout4/NavmeshReader.php`) and stored for travel estimates.
+- `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php`, `BglEncounter.php`, `BglActivity.php`,
+  `BglNavGraph.php` and their
   DAOs in `core/dbmanager/dao`.
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
   `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`; `Version20261217100000`:
-  `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`.
+  `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`; `Version20261225100000`:
+  `core_bgl_nav_graph`.
 
 ## Settings
 
@@ -367,6 +371,25 @@ town. The pinned flat CommonLibF4 names no local map camera and no local map ren
 render targets and the Pip-Boy's `localMapExtents` data object), so a capture needs engine offsets nobody has checked in
 game, and a wrong or missing one crashes the game. VR is in the same position. It stays off until those addresses are
 found and verified in game for flat, and in the VR address library for VR.
+
+## Navigation graph
+
+Chevo's game reads its navmesh graph and uploads it. SYNTH reads it offline from the plugin files instead, so no game,
+client build or upload is needed:
+
+    php bin/bgl-nav-graph.php --store "<Fallout 4>/Data" Fallout4.esm DLCRobot.esm
+
+List the load order's plugins, masters first. The files are only read (`managers/Fallout4/README.md`: what is read,
+limits and measurements). Without `--store` it only reports. A read that fails stores nothing. A stored graph is one
+`core_bgl_nav_graph` row, kept by its signature (the first 16 hex digits of a SHA-256 of its content):
+
+- `plugins`: the load order, lower case.
+- `frames`: `[exterior, plugin, local id]` per worldspace or interior cell.
+- `graph`: JSON `{nodes, links, doors}`. `nodes` is flat `[frame, x, y, z]` per node. `links` and `doors` are flat node pairs.
+
+Storing the same graph again only marks it newest. The newest one is the graph routes use, and only the 3 newest are kept.
+The graph is a structural one: no passability, locks or walking cost. Far Harbor and Nuka-World load orders read as
+`incomplete` and store nothing.
 
 ## For P29–P32
 
