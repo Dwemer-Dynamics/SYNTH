@@ -147,14 +147,9 @@ final class CaptureProcessor
                 'portrait_media' => $portraitReference,
             ];
             self::complete($request, $recordId, 200, true, $extra, [], static function () use ($db, $actorIdentityId, $portraitMedia): void {
-                $current = \Synth\Core\DbManager\Dao\NpcDao::current($db)->lockRowByActorIdentity((int)$actorIdentityId);
-                if (!$current) throw new \RuntimeException('NPC portrait profile disappeared.');
-                $metadata = json_decode(strval($current['metadata'] ?? '{}'), true);
-                $metadata = is_array($metadata) ? $metadata : [];
-                $metadata['portrait_media_id'] = $portraitMedia['media_id'];
-                if ((new \Synth\Core\DbManager\Characters\NpcMaster())->update(intval($current['id']), [
-                    'metadata' => json_encode($metadata, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-                ], $current) === false) throw new \RuntimeException('NPC portrait metadata update failed.');
+                if (!\Synth\Core\Entities\System\Npc::setCapturedPortrait($db, (int) $actorIdentityId, $portraitMedia['media_id'])) {
+                    throw new \RuntimeException('NPC portrait metadata update failed.');
+                }
             });
             \Logger::phaseEnd('itt', ['capture_id' => $request['capture_id'], 'record_id' => $recordId]);
             return [200, true, $extra];

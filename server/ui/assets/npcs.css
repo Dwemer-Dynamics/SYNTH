@@ -16,6 +16,10 @@
 .npcs-page .npcs-card { display: flex; flex-direction: column; min-width: 0; background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-lg); }
 .npcs-page .npcs-card-open { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 1; min-height: 0; padding: var(--synth-space-4); color: inherit; text-align: left; background: none; border: 0; border-radius: var(--synth-radius-lg) var(--synth-radius-lg) 0 0; cursor: pointer; }
 .npcs-page .npcs-card-open:hover, .npcs-page .npcs-card-open:focus-visible { background: var(--synth-surface-2, rgba(255, 255, 255, .04)); }
+.npcs-page .npcs-identity { display: flex; align-items: center; gap: var(--synth-space-2); min-width: 0; max-width: 100%; }
+.npcs-page .npcs-portrait { position: relative; display: grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; overflow: hidden; border-radius: 50%; background: var(--synth-surface-2); font-weight: 700; }
+.npcs-page .npcs-portrait img { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; object-fit: cover; }
+.npcs-page .npcs-portrait img.is-loaded { opacity: 1; }
 .npcs-page .npcs-card-name { font-weight: 700; font-size: 1rem; text-transform: capitalize; overflow-wrap: anywhere; }
 .npcs-page .npcs-card-meta { font-size: .8rem; }
 .npcs-page .npcs-card-bio { font-size: .85rem; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

@@ -248,20 +248,32 @@ class NpcDao
         return ['updated' => $updated, 'matched' => $matched, 'skipped_locked' => $includeLocked ? 0 : $matched - $updated];
     }
 
-    /** Sets metadata.portrait of one NPC to a path under data/pictures (R13c); false when the NPC does not exist. */
+    /** A gallery selection replaces only the PipVision reference, leaving the published media intact. */
     public function setPortrait(int $id, string $portrait): bool
     {
         return $this->connection()->executeStatement("UPDATE public.core_npc SET metadata = jsonb_set(
-                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END, '{portrait}', to_jsonb(?::text))
+                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'portrait_media_id' ELSE '{}'::jsonb END,
+                '{portrait}', to_jsonb(?::text))
             WHERE id = ?", [$portrait, $id]) > 0;
     }
 
-    /** Sets metadata.portrait_media_id of one NPC to a published media id (PipVision "Use as portrait"); false when the NPC does not exist. */
+    /** PipVision and in-game captures replace the gallery reference without removing the file. */
     public function setPortraitMedia(int $id, string $mediaId): bool
     {
         return $this->connection()->executeStatement("UPDATE public.core_npc SET metadata = jsonb_set(
-                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END, '{portrait_media_id}', to_jsonb(?::text))
+                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'portrait' ELSE '{}'::jsonb END,
+                '{portrait_media_id}', to_jsonb(?::text))
             WHERE id = ?", [$mediaId, $id]) > 0;
+    }
+
+    /** Change only the editor's override on the current row. An empty selection restores inheritance. */
+    public function setDynamicProfileFields(int $id, array $fields): bool
+    {
+        $override = $fields === [] ? '{}' : json_encode(['DYNAMIC_PROFILE_FIELDS' => $fields], JSON_THROW_ON_ERROR);
+
+        return $this->connection()->executeStatement("UPDATE public.core_npc SET metadata =
+                CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata - 'DYNAMIC_PROFILE_FIELDS' ELSE '{}'::jsonb END
+                || ?::jsonb WHERE id = ?", [$override, $id]) > 0;
     }
 
     /** Number of characters (home dashboard). */

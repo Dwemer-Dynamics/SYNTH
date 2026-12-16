@@ -89,9 +89,38 @@ SynthUi.page('npcs', ctx => {
         lettersBox.replaceChildren(letter('All', ''), ...LETTERS.map(value => letter(value, value)));
     };
 
+    const base = (root.dataset.uiBase || '').replace(/\/ui\/?$/, '');
+    const pageVersion = '?v=' + Date.now();
+    const pictureVersions = new Map();
+
+    // Only accept the local filenames and opaque IDs issued by NpcAdmin and PipVision.
+    const portrait = npc => {
+        const {portrait: picture, portrait_media_id: media} = objectOf(npc.metadata);
+        const sources = [];
+        if (typeof picture === 'string' && /^profile\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)$/.test(picture)) {
+            sources.push(base + '/data/pictures/' + picture + (pictureVersions.get(picture) || pageVersion));
+        }
+        if (typeof media === 'string' && /^media\/[a-f0-9]{64}$/.test(media)) sources.push(base + '/media.php/' + media);
+        const gender = String(npc.gender || '').trim().toLowerCase();
+        const silhouette = ['female', 'f'].includes(gender) ? 'female' : ['male', 'm'].includes(gender) ? 'male' : 'unknown';
+        sources.push(url.ui('/images/npc/portrait-' + silhouette + '.svg'));
+
+        const initial = Array.from(String(npc.npc_name || '').trim())[0]?.toUpperCase() || '?';
+        const holder = h('span', {class: 'npcs-portrait', 'aria-hidden': 'true', text: initial});
+        const image = h('img', {alt: '', loading: 'lazy'});
+        image.addEventListener('error', () => {
+            if (sources.length) image.src = sources.shift();
+            else image.remove();
+        });
+        image.addEventListener('load', () => { image.classList.add('is-loaded'); holder.replaceChildren(image); }, {once: true});
+        holder.append(image);
+        image.src = sources.shift();
+        return holder;
+    };
+
     const card = npc => {
         const open = h('button', {type: 'button', class: 'npcs-card-open', 'aria-label': 'Edit ' + npc.npc_name},
-            h('span', {class: 'npcs-card-name', text: npc.npc_name}),
+            h('span', {class: 'npcs-identity'}, portrait(npc), h('span', {class: 'npcs-card-name', text: npc.npc_name})),
             h('span', {class: 'npcs-card-meta synth-muted', text: [npc.race, npc.occupation].filter(Boolean).join(' · ') || profileName(npc.profile_id)}),
             h('span', {class: 'npcs-card-bio', text: String(npc.core || npc.npc_static_bio || 'No summary yet.').slice(0, 220)}));
         open.addEventListener('click', () => openEditor(npc.id));
@@ -325,7 +354,7 @@ SynthUi.page('npcs', ctx => {
             + (fields.source === 'profile' && fields.value.length ? fields.value.join(', ') : fields.source === 'profile' ? 'none set' : 'see the profile') + '.';
     };
 
-    // Changed record columns, plus metadata and extended_data rebuilt with the override keys changed.
+    // Send only the dynamic field override on edits. PipVision may have changed the portrait since the form opened.
     const changes = () => {
         if (!editor) return {};
         const out = {};
@@ -343,10 +372,13 @@ SynthUi.page('npcs', ctx => {
         if (overrides.thoughts.value === '') delete extended[THOUGHTS]; else extended[THOUGHTS] = overrides.thoughts.value === 'on';
         if (!sameJson(extended, objectOf(record.extended_data))) out.extended_data = extended;
 
-        const metadata = {...objectOf(record.metadata)};
+        const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
         const ticked = overrides.fieldBoxes.filter(box => box.checked).map(box => box.value);
-        if (ticked.length) metadata.DYNAMIC_PROFILE_FIELDS = ticked; else delete metadata.DYNAMIC_PROFILE_FIELDS;
-        if (!sameJson(metadata, objectOf(record.metadata))) out.metadata = metadata;
+        if (editor.id === null) {
+            if (ticked.length) out.metadata = {DYNAMIC_PROFILE_FIELDS: ticked};
+        } else if (overrides.fieldBoxes.some(box => box.checked !== (Array.isArray(fields) && fields.includes(box.value)))) {
+            out.dynamic_profile_fields = ticked;
+        }
         return out;
     };
     const dirty = () => Object.keys(changes()).length > 0;
@@ -364,7 +396,7 @@ SynthUi.page('npcs', ctx => {
         overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
         const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
         overrides.fieldBoxes.forEach(box => { box.checked = Array.isArray(fields) && fields.includes(box.value); });
-        editorTitle.textContent = editor.id === null ? 'New NPC' : record.npc_name || 'NPC ' + editor.id;
+        editorTitle.replaceChildren(portrait(record), editor.id === null ? 'New NPC' : record.npc_name || 'NPC ' + editor.id);
         refreshSave();
     };
 
@@ -422,7 +454,7 @@ SynthUi.page('npcs', ctx => {
         panels.info.querySelector('[data-info]').replaceChildren(
             h('dl', {class: 'npcs-info'}, rows.map(([label, value]) => [h('dt', {text: label}), h('dd', {class: 'synth-mono', text: value === null || value === undefined || value === '' ? '—' : String(value)})])),
             h('p', {class: 'synth-muted', text: 'Set by the game registration path; read only. Metadata and extended data hold the overrides set on General.'}),
-            h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.metadata ?? null, null, 2)})),
+            h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', 'data-npc-metadata': '', text: JSON.stringify(record.metadata ?? null, null, 2)})),
             h('details', {}, h('summary', {text: 'Extended data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)})),
             record.id ? diaryConsent(Number(record.id)) : null);
     };
@@ -604,7 +636,6 @@ SynthUi.page('npcs', ctx => {
         pictures.showModal();
         try {
             const data = await api.json(url.root('/npcs/pictures'), {signal});
-            const base = (root.dataset.uiBase || '').replace(/\/ui\/?$/, '');
             status(pictureLine, data.pictures.length ? '' : 'The image gallery is empty. Add pictures in the image gallery first.');
             grid.replaceChildren(...data.pictures.map(picture => {
                 const button = h('button', {type: 'button', class: 'npcs-picture', title: picture.name},
@@ -612,7 +643,16 @@ SynthUi.page('npcs', ctx => {
                 button.addEventListener('click', async () => {
                     button.disabled = true;
                     try {
-                        await post('/' + id + '/picture', {source: picture.path});
+                        const result = await post('/' + id + '/picture', {source: picture.path});
+                        // The gallery may overwrite the same filename. Mirror the server's selection without resetting edits.
+                        pictureVersions.set(result.portrait, '?v=' + Date.now());
+                        if (editor?.id === id) {
+                            editor.record.metadata = {...objectOf(editor.record.metadata), portrait: result.portrait};
+                            delete editor.record.metadata.portrait_media_id;
+                            editorTitle.querySelector('.npcs-portrait')?.replaceWith(portrait(editor.record));
+                            const metadata = $('[data-npc-metadata]');
+                            if (metadata) metadata.textContent = JSON.stringify(editor.record.metadata, null, 2);
+                        }
                         pictures.close();
                         toast('Picture set.');
                         loadList();
@@ -1009,6 +1049,7 @@ SynthUi.page('npcs', ctx => {
     const openEditor = async target => {
         if (editor && !(await closeEditor())) return;
         const id = target === 'new' ? null : Number(target);
+        editorTitle.textContent = id === null ? 'New NPC' : 'NPC ' + id;
         const built = buildEditor();
         editor = {id, record: {}, settings: null, busy: false, tab: 'general', historyLoaded: false, relationshipsLoaded: false, ...built};
         remember();
