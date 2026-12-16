@@ -189,6 +189,8 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
                     THEN 1 ELSE 0 END AS unmet")['unmet'] === '1';
             }
             [$root, $file, $later] = array_slice($argv, 1);
+            require_once $root.'/tests/Fixtures/test_database_guard.php';
+            synthTestDatabaseGuard();
             require_once $root.'/lib/runtime_bootstrap.php'; require_once $root.'/tests/Fixtures/phpunit.class.php';
             require $root.'/conf/conf.sample.php'; synthRuntimeImportConfigVariables(get_defined_vars());
             require_once $root.'/lib/db_connection_settings.php'; require_once $root.'/core/dbmanager/SchemaMigrations.php';
@@ -579,29 +581,52 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         return $ids[1];
     }
 
-    // The writing transaction (xmin) of the stock rows, the synth and plugins schemas and the application relations,
-    // with the version record when $withLedger: one writer means one transaction created them all.
-    private static function installWriters(\PgSql\Connection $pg, bool $withLedger): array
+    // Keep the frozen rows and DDL tied to the exact baseline record. The bundle replaces factory
+    // articles and updates its pack version in a second transaction, leaving custom articles alone.
+    private static function baselineWriters(\PgSql\Connection $pg): array
     {
-        // Only the baseline's record and objects: the later migration (it alters the four connector tables) is its own savepoint.
-        $ledger = $withLedger ? "UNION ALL SELECT xmin::text FROM synth_meta.doctrine_migration_versions WHERE version LIKE '%Version20261115000000'" : '';
+        $baseline = pg_escape_literal($pg, self::BASELINE);
         $baselineIds = '{'.implode(',', array_map(static fn(string $id): string => '"'.$id.'"', self::baselineSettingIds())).'}';
         $baselineIds = pg_escape_literal($pg, $baselineIds);
         return array_column(self::rowsOn($pg, <<<SQL
             SELECT writer, count(*) AS objects FROM (
-                SELECT xmin::text AS writer FROM public.core_catalog_version
+                SELECT xmin::text AS writer FROM public.core_catalog_version WHERE catalog_key <> 'fallout4_content_pack'
                 UNION ALL SELECT xmin::text FROM public.core_prompt
                 UNION ALL SELECT xmin::text FROM public.core_config_setting WHERE scope = 'general' AND config_key = ANY({$baselineIds}::text[])
                 UNION ALL SELECT xmin::text FROM public.core_action
                 UNION ALL SELECT xmin::text FROM public.core_profiles
-                UNION ALL SELECT xmin::text FROM public.core_worldknowledge_article
+                UNION ALL SELECT xmin::text FROM public.core_worldknowledge_article WHERE source_kind <> 'factory'
                 UNION ALL SELECT xmin::text FROM pg_namespace WHERE nspname IN ('synth', 'plugins')
                 UNION ALL SELECT c.xmin::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                  WHERE n.nspname IN ('synth', 'synth_meta')
                    AND c.relname NOT IN ('doctrine_migration_versions', 'doctrine_migration_versions_pkey', 'core_api_badge', 'core_llm_connector', 'core_tts_connector', 'core_stt_connector', 'core_itt_connector')
-                {$ledger}
+                UNION ALL SELECT xmin::text FROM synth_meta.doctrine_migration_versions WHERE version = {$baseline}
             ) writers GROUP BY writer
             SQL), 'objects', 'writer');
+    }
+
+    // A single-transaction restore gives edited content and its baseline record the same writer.
+    public function testBootstrapPreservesEditedStarterWithOneWriter(): void
+    {
+        $this->recreateEmptyDatabase();
+        $owner = $this->owner();
+        try {
+            $owner->migrate();
+        } finally {
+            $owner->close();
+        }
+
+        $this->rows('BEGIN');
+        $this->rows('UPDATE synth_meta.doctrine_migration_versions SET version = version');
+        $this->rows('UPDATE public.core_catalog_version SET version = version');
+        $this->rows('UPDATE public.core_worldknowledge_catalog SET row_count = row_count');
+        $this->rows('UPDATE public.core_worldknowledge_article SET topic_desc = CASE WHEN entry_id =
+            (SELECT min(entry_id) FROM public.core_worldknowledge_article WHERE source_kind = \'factory\')
+            THEN \'restored edit\' ELSE topic_desc END');
+        $this->rows('COMMIT');
+
+        $this->assertBootstrapSucceeds();
+        self::assertSame('1', $this->value("SELECT count(*) FROM public.core_worldknowledge_article WHERE topic_desc = 'restored edit'"));
     }
 
     // An empty database: the baseline migration installs the frozen schema and stock seeds itself, with no legacy chain
@@ -616,15 +641,24 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
         $this->assertDatabaseIsEmpty();
         $first = $this->startBootstrap();
         $second = $this->startBootstrap();
+        $imports = 0;
         foreach ([$this->finish($first), $this->finish($second)] as $result) {
             self::assertSame(0, $result['exit'], $result['output']);
             self::assertStringContainsString('schema migrations recorded: 34 (latest '.self::THIRTY_THIRD.')', $result['output']);
+            $imports += substr_count($result['output'], 'fallout content installed:');
         }
+        self::assertSame(1, $imports);
         $recorded = $this->recorded();
         self::assertSame([self::BASELINE, self::SHIPPED, self::SECOND, self::THIRD, self::FOURTH, self::FIFTH, self::SIXTH, self::SEVENTH, self::EIGHTH, self::NINTH, self::TENTH, self::ELEVENTH, self::TWELFTH, self::THIRTEENTH, self::FOURTEENTH, self::FIFTEENTH, self::SIXTEENTH, self::SEVENTEENTH, self::EIGHTEENTH, self::NINETEENTH, self::TWENTIETH, self::TWENTY_FIRST, self::TWENTY_SECOND, self::TWENTY_THIRD, self::TWENTY_FOURTH, self::TWENTY_FIFTH, self::TWENTY_SIXTH, self::TWENTY_SEVENTH, self::TWENTY_EIGHTH, self::TWENTY_NINTH, self::THIRTIETH, self::THIRTY_FIRST, self::THIRTY_SECOND, self::THIRTY_THIRD], array_keys($recorded));
         self::assertSame($legacySchema, $this->schemaFingerprint(), 'A fresh install must match the legacy fresh install.');
         self::assertSame(self::$legacyInstall, self::installFingerprint($this->pg()));
-        self::assertCount(1, self::installWriters($this->pg(), true), 'Schema, seeds and version record must commit together.');
+        $baseline = self::baselineWriters($this->pg());
+        self::assertCount(1, $baseline, 'Schema, frozen seeds and baseline record must commit together.');
+        $content = $this->rows("SELECT xmin::text AS writer FROM public.core_worldknowledge_article WHERE source_kind = 'factory'
+            UNION SELECT xmin::text FROM public.core_worldknowledge_catalog
+            UNION SELECT xmin::text FROM public.core_catalog_version WHERE catalog_key = 'fallout4_content_pack'");
+        self::assertCount(1, $content, 'Factory articles, catalog and pack version must commit together.');
+        self::assertArrayNotHasKey($content[0]['writer'], $baseline, 'The content transaction follows the schema commit.');
         self::assertSame([], $this->rows('SELECT catalog_key FROM public.core_catalog_version GROUP BY catalog_key HAVING count(*) > 1'));
 
         $this->assertBootstrapSucceeds();
