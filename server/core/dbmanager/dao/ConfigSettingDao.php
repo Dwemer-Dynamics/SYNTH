@@ -302,7 +302,8 @@ final class ConfigSettingDao
 
     /**
      * Removes every row of one scope whose key starts with any of the prefixes, in one statement. True when the statement
-     * ran, whether or not a row matched; an empty list does nothing.
+     * ran, whether or not a row matched; an empty list does nothing. An empty or non-string prefix would match the whole
+     * scope, so the call refuses (false) without deleting anything.
      *
      * @param list<string> $prefixes
      */
@@ -314,11 +315,12 @@ final class ConfigSettingDao
         $parameters = [$scope];
         $conditions = [];
         foreach ($prefixes as $prefix) {
-            if (($scope === 'general' && str_starts_with('player.spectator', (string) $prefix)) || str_contains((string) $prefix, "\0")) {
+            if (!is_string($prefix) || $prefix === '' || ($scope === 'general' && str_starts_with('player.spectator', $prefix))
+                || str_contains($prefix, "\0")) {
                 return false;
             }
             $conditions[] = "config_key LIKE ? ESCAPE '!'";
-            $parameters[] = self::likePrefix(strval($prefix));
+            $parameters[] = self::likePrefix($prefix);
         }
         try {
             $this->entityManager->getConnection()->executeStatement(
