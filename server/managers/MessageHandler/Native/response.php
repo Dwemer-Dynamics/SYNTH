@@ -693,7 +693,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // Queued replies (ResponseOutbox): only to a v2 init that asked, while the server's queue is on.
     if (($event['type'] ?? '') === 'init' && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')
         && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event)) $statusPayload['message_outbox'] = true;
-    if ($observedDialogue) $statusPayload['observed_dialogue'] = true;
+    if ($observedDialogue) {
+        $statusPayload['observed_dialogue'] = true;
+        if (in_array('context.dialogue_topic',$event['capabilities'],true)) $statusPayload['dialogue_topic'] = true;
+    }
     if ($readingEvents) $statusPayload['reading_events'] = true;
     if ($worldEvents) $statusPayload['world_events'] = true;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;

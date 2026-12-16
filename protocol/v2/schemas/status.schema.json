@@ -164,6 +164,9 @@
         }
       }
     },
+    "dialogue_topic": {
+      "type": "boolean"
+    },
     "observed_dialogue": {
       "type": "boolean"
     },

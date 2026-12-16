@@ -8,6 +8,8 @@
 #include <chrono>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <stdexcept>
 
 namespace synth::client {
@@ -20,6 +22,8 @@ public:
     struct Capture final {
         std::shared_ptr<const core::RuntimeSnapshot> scene; // Speaker first, then exactly the witnesses.
         core::DialogueObservation observation;
+        // Freeze the negotiated tag on first observation, including absence on older peers.
+        std::optional<std::string> topic_kind{};
     };
     using Prepared = std::shared_ptr<const Capture>;
 

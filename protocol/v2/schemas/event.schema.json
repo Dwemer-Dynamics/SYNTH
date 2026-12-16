@@ -821,6 +821,22 @@
     {
       "if": {
         "properties": {
+          "type": {"const": "context"},
+          "payload": {
+            "required": ["observed_dialogue"],
+            "properties": {"observed_dialogue": {"required": ["topic_kind"]}}
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "capabilities": {"contains": {"const": "context.dialogue_topic"}}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
           "type": {
             "const": "context"
           },

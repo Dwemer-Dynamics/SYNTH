@@ -22,6 +22,7 @@ final class ContextHistoryDao
     public function dialogueRows(mixed $actor, array $parts, ?string &$query = null): array
     {
         $actorEscaped = $parts['actor_filter'] ? $this->db->escape($actor) : '';
+        $topicColumn = $parts['history_source'] === 'native_history' ? ',a.topic_kind' : '';
         $query=$parts['history_prefix'].($parts['conversation_rank'] !== null ? 'SELECT * FROM (' : '')."select
     case
       when type='infoaction' and a.data like '#%MEMORY%' then 'MEMORY'
@@ -37,7 +38,7 @@ final class ContextHistoryDao
       when type='info_timeforward' then 'TIMELAPSE'
       when type like 'ext_%' then 'PLUGIN'
       else ''
-    end as subtype,a.data  as data , gamets,localts,type,location {$parts['identity_columns']}
+    end as subtype,a.data  as data , gamets,localts,type,location {$parts['identity_columns']}{$topicColumn}
     FROM  {$parts['history_source']} a WHERE
     type<>'combatend'
     and type<>'bored' and type<>'init' and type<>'info' and type<>'funcret' and type<>'book'

@@ -9,6 +9,11 @@
 #include "core/event_witness.hpp"
 #include "protocol/json.hpp"
 
+#include <RE/D/DIALOGUE_SUBTYPE.h>
+#include <RE/D/DIALOGUE_TYPE.h>
+#include <RE/T/TESTopic.h>
+#include <RE/T/TESTopicInfo.h>
+
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -34,6 +39,7 @@ public:
         Status status{Status::unavailable};
         bool eligible{}; // A present but ineligible line still occupies residency; it is never delivered.
         core::DialogueLine line;
+        std::string_view topic_kind{"misc"};
     };
     struct Witnesses final {
         std::vector<core::ActorSnapshot> actors; // Speaker first, then witnesses.
@@ -68,6 +74,67 @@ public:
         return true;
     }
 
+    // Use Fallout's type/subtype pair. Some detection transitions describe combat.
+    [[nodiscard]] static constexpr std::string_view topic_kind(RE::DIALOGUE_TYPE type, RE::DIALOGUE_SUBTYPE subtype) noexcept {
+        using Type = RE::DIALOGUE_TYPE;
+        using Sub = RE::DIALOGUE_SUBTYPE;
+        switch (type) {
+        case Type::kCombat:
+            switch (subtype) {
+            case Sub::kCombat_Attack:
+            case Sub::kCombat_Power_Attack:
+            case Sub::kCombat_Bash:
+            case Sub::kCombat_Hit:
+            case Sub::kCombat_Flee:
+            case Sub::kCombat_Bleed_Out:
+            case Sub::kCombat_Avoid_Threat:
+            case Sub::kCombat_Death:
+            case Sub::kCombat_Block:
+            case Sub::kCombat_Taunt:
+            case Sub::kCombat_Ally_Killed:
+            case Sub::kCombat_Yield:
+            case Sub::kCombat_Accept_Yield:
+                return "combat";
+            default: return "misc";
+            }
+        case Type::kDetection:
+            switch (subtype) {
+            case Sub::kDetection_Alert_To_Combat:
+            case Sub::kDetection_Normal_To_Combat:
+            case Sub::kDetection_Combat_To_Normal:
+            case Sub::kDetection_Combat_To_Lost:
+            case Sub::kDetection_Lost_To_Combat:
+            case Sub::kDetection_Detect_Friend_Die:
+                return "combat";
+            case Sub::kDetection_Normal_To_Alert:
+            case Sub::kDetection_Alert_To_Normal:
+            case Sub::kDetection_Lost_To_Normal:
+                return "detection";
+            default: return "misc";
+            }
+        case Type::kMiscellaneous:
+            switch (subtype) {
+            case Sub::kMisc_Observe_Combat:
+            case Sub::kMisc_Combat_Grunt:
+            case Sub::kMisc_Player_Action_Swing_Melee_Weapon:
+            case Sub::kMisc_Player_Action_Shoot_Bow:
+                return "combat";
+            case Sub::kMisc_Corpse:
+            case Sub::kMisc_Pursue_Idle:
+                return "detection";
+            case Sub::kMisc_Hello:
+            case Sub::kMisc_Goodbye:
+                return "hello";
+            default: return "misc";
+            }
+        case Type::kPlayerDialogue:
+            return subtype == Sub::kPlayerDialogue_Force_Greet ? "hello" : "misc";
+        case Type::kSceneDialogue:
+            return subtype == Sub::kSceneDialogue_Custom ? "scene" : "misc";
+        default: return "misc";
+        }
+    }
+
     // One nonblocking manager read lease and one source spin-lock attempt. Contention is unavailable, never absence.
     [[nodiscard]] static Sample sample() {
         using Display = RE::BSTValueEventSource<RE::HUDSubtitleDisplayEvent>;
@@ -81,7 +148,7 @@ public:
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!manager || !player) return result;
         decltype(manager->currentSpeaker) handle;
-        const RE::TESForm* info{};
+        const RE::TESTopicInfo* info{};
         {
             const commonlib::TryReadLock lease{RE::SubtitleManager::GetRWLock()};
             if (!lease.owns_lock()) return result;
@@ -104,7 +171,7 @@ public:
             }
             // A stale source value after a settings change matches no current entry: unavailable, not absence.
             if (!selected || !selected->topicInfo) return result;
-            info = reinterpret_cast<const RE::TESForm*>(selected->topicInfo);
+            info = selected->topicInfo;
             if (info->GetFormType() != RE::ENUM_FORM_ID::kINFO) return result;
             result.line.text.assign(*text);
             result.line.topic_info_form_id = info->GetFormID();
@@ -133,6 +200,15 @@ public:
             !iequals(result.line.topic_info_plugin, "SYNTH.esp") && result.line.speaker.form_id >> 24 != 0xFF &&
             FlatSpeechExclusion::owned_speaker() != result.line.speaker.form_id &&
             FlatSpeechExclusion::native_dialogue_playing(*actor);
+        if (result.eligible) {
+            static_assert(offsetof(RE::TESTopicInfo, parentTopic) == 0x20);
+            static_assert(offsetof(RE::TESTopic, data) == 0x30);
+            const auto* topic = info->parentTopic;
+            if (topic && topic->GetFormType() == RE::ENUM_FORM_ID::kDIAL) {
+                result.topic_kind = topic_kind(static_cast<RE::DIALOGUE_TYPE>(topic->data.type),
+                    static_cast<RE::DIALOGUE_SUBTYPE>(topic->data.subtype));
+            }
+        }
         return result;
     }
 

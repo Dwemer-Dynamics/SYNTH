@@ -1290,7 +1290,8 @@ function synth_protocol_validate_event(array $event): array
         synth_protocol_fail('invalid_actor_events',422,[['field'=>'capabilities','issue'=>'flat_actor_events_required']]);
     if ($event['type']==='context' && array_key_exists('observed_dialogue',$event['payload'])
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
-            || !in_array('context.observed_dialogue',$event['capabilities'],true)))
+            || !in_array('context.observed_dialogue',$event['capabilities'],true)
+            || (isset($event['payload']['observed_dialogue']['topic_kind']) && !in_array('context.dialogue_topic',$event['capabilities'],true))))
         synth_protocol_fail('invalid_observed_dialogue',422,[['field'=>'capabilities','issue'=>'flat_observed_dialogue_required']]);
     if ($event['type']==='context' && array_key_exists('reading_event',$event['payload'])
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
