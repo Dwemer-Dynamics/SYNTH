@@ -25,4 +25,15 @@ final class WorkerJob extends AbstractWorkerJob
     {
         return count(WorkerJobDao::current()->dispatchableDiaryJobs());
     }
+
+    // The status file can precede admission commit. Preserve an unseen job for its 30-second deadline.
+    public static function speechPending(int $jobId, string $cacheKey, int $updatedAt): bool
+    {
+        $jobs = WorkerJobDao::current();
+        $row = $jobs->ttsStatusById($jobId, $cacheKey);
+        if (!$row && time() - $updatedAt < 30) return true;
+        if ($row && in_array($row['state'], ['pending', 'running'], true)
+            && in_array($row['within_deadline'], [true, 't', 1, '1'], true)) return true;
+        return $jobs->ttsActiveByCacheKey($cacheKey) !== null;
+    }
 }

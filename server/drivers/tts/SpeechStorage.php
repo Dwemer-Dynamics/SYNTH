@@ -2,6 +2,8 @@
 
 namespace Synth\Drivers\Tts;
 
+use Synth\Core\Entities\System\WorkerJob;
+
 require_once __DIR__ . '/../../lib/autoload.php';
 require_once dirname(__DIR__, 2) . '/drivers/tts/Native/media_store.php';
 require_once dirname(__DIR__, 2) . '/managers/MessageHandler/Native/synth_protocol_state.php';
@@ -23,6 +25,75 @@ final class SpeechStorage
             . DIRECTORY_SEPARATOR . 'data'
             . DIRECTORY_SEPARATOR . 'tmp'
             . DIRECTORY_SEPARATOR . 'npc_tts_status';
+    }
+
+    // Workers hold this lock through generation and registration. Nested status writes reuse the same handle.
+    private static array $cacheLocks = [];
+
+    public static function tryLockCache(string $cacheKey, string $root): bool
+    {
+        $root = rtrim($root, '/\\');
+        if (isset(self::$cacheLocks[$root][$cacheKey])) return false;
+        $directory = $root.'/data/tmp/npc_tts_jobs';
+        if (self::statusKey($cacheKey) !== $cacheKey || $cacheKey === ''
+            || (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory))) {
+            throw new \RuntimeException('Speech cache unavailable');
+        }
+        $path = $directory.'/'.$cacheKey.'.media-lock';
+        // Do not let a converter inherit the worker's lock.
+        $lock = @fopen($path, PHP_OS_FAMILY === 'Windows' ? 'c' : 'ce');
+        if (!$lock) throw new \RuntimeException('Cannot open speech cache lock');
+        if (!flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+            fclose($lock);
+            if (!$busy) throw new \RuntimeException('Cannot lock speech cache');
+            return false;
+        }
+        self::$cacheLocks[$root][$cacheKey] = $lock;
+        return true;
+    }
+
+    public static function unlockCache(string $cacheKey, string $root): void
+    {
+        $root = rtrim($root, '/\\');
+        fclose(self::$cacheLocks[$root][$cacheKey]);
+        unset(self::$cacheLocks[$root][$cacheKey]);
+    }
+
+    // A successful pending write may have preserved ready audio or another owner. Only the actual
+    // reservation holder may synthesize inline, and a durable job always retains its own attempt.
+    public static function reserveInline(string $cacheKey, string $utteranceId, string $root, bool $preview): bool
+    {
+        if ($utteranceId === '' || !isset(self::$cacheLocks[rtrim($root, '/\\')][$cacheKey])) return false;
+        clearstatcache(true, $root.'/soundcache/'.$cacheKey.'.wav');
+        if (!self::writeStatus($cacheKey, 'pending', ['utterance_id' => $utteranceId], $root)) {
+            throw new \RuntimeException('Cannot reserve inline speech');
+        }
+        $path = self::statusDir($root).'/'.$cacheKey.'.json';
+        $current = json_decode((string)@file_get_contents($path), true);
+        // Connector previews explicitly request a fresh sample, even when a previous sample is ready.
+        if ($preview && ($current['status'] ?? '') === 'ready') return true;
+        return ($current['status'] ?? '') === 'pending' && !isset($current['job_id'])
+            && ($current['utterance_id'] ?? '') === $utteranceId;
+    }
+
+    // A cancelled or unbuffered line can withdraw only its own unadmitted reservation.
+    public static function withdrawPending(string $cacheKey, string $utteranceId, string $root): void
+    {
+        try {
+            if ($utteranceId === '' || !self::tryLockCache($cacheKey, $root)) return;
+            try {
+                $path = self::statusDir($root).'/'.$cacheKey.'.json';
+                $current = json_decode((string)@file_get_contents($path), true);
+                if (($current['status'] ?? '') === 'pending' && !isset($current['job_id'])
+                    && ($current['utterance_id'] ?? '') === $utteranceId) {
+                    @unlink($path);
+                }
+            } finally {
+                self::unlockCache($cacheKey, $root);
+            }
+        } catch (\Throwable) {
+            error_log('[SYNTH TTS] Could not withdraw pending speech');
+        }
     }
 
     public static function writeStatus(
@@ -53,15 +124,26 @@ final class SpeechStorage
         $target = $directory . DIRECTORY_SEPARATOR . $cacheKey . '.json';
         $temporary = $target . '.' . bin2hex(random_bytes(8)) . '.tmp';
         $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        if (!is_string($encoded) || @file_put_contents($temporary, $encoded, LOCK_EX) === false) {
+        if (!is_string($encoded) || @file_put_contents($temporary, $encoded, LOCK_EX) !== strlen($encoded)) {
             @unlink($temporary);
             return false;
         }
 
-        $publish=static function() use($temporary,$target): bool {
+        $root = $root ?: dirname(__DIR__, 2);
+        $publish=static function() use($temporary,$target,$cacheKey,$root,$payload): bool {
             synth_protocol_assert_request_active();
-            @chmod($temporary,0664);
-            return @rename($temporary,$target);
+            $held = isset(self::$cacheLocks[rtrim($root, '/\\')][$cacheKey]);
+            // Admission may already own the session lock. Never wait here for a worker needing that lock.
+            if (!$held && !self::tryLockCache($cacheKey, $root)) {
+                $current = self::readStatus($cacheKey, $root);
+                return $payload['status'] === 'pending' && ($current['status'] === 'ready'
+                    || ($current['status'] === 'pending' && (!isset($payload['job_id']) || isset($current['_job_id']))));
+            }
+            try {
+                return self::publishStatus($target, $temporary, $payload, $root);
+            } finally {
+                if (!$held) self::unlockCache($cacheKey, $root);
+            }
         };
         try {
             if (!empty(\Synth\Bootstrap::claimedRequest())
@@ -79,6 +161,44 @@ final class SpeechStorage
         } finally {
             if (is_file($temporary)) @unlink($temporary);
         }
+    }
+
+    // Compare the private owner and replace the file in one cache critical section. Polls never see these fields.
+    private static function publishStatus(string $target, string $temporary, array $next, string $root): bool
+    {
+        clearstatcache(true, $target);
+        $current = is_file($target) ? json_decode((string)@file_get_contents($target), true) : [];
+        if (!is_array($current)) return false;
+        $key = $next['cache_key'];
+        $state = $current['status'] ?? '';
+        $job = intval($current['job_id'] ?? 0);
+        $sameLine = ($next['utterance_id'] ?? '') !== ''
+            && ($current['utterance_id'] ?? null) === $next['utterance_id'];
+        $sameJob = $job > 0 && $job === ($next['job_id'] ?? null)
+            && ($sameLine || !isset($current['utterance_id']));
+
+        if (($next['reason'] ?? '') === 'admission_failed' && ($state !== 'pending' || $job || !$sameLine)) return false;
+        if ($state === 'ready') {
+            if ($next['status'] !== 'pending') return $next['status'] === 'ready';
+            if (self::completedStatus($key, $root, \Synth\Bootstrap::db())['status'] === 'ready') return true;
+        }
+        if ($state === 'pending' && $job > 0 && !$sameJob) {
+            // Keep the durable pointer while another job runs. Its poller can also resolve shared, registered audio.
+            if ($next['status'] === 'failed') return false;
+            if (($next['job_id'] ?? null) === $job) return false;
+            if ($next['status'] === 'ready' || isset($next['job_id'])) return true;
+            if (WorkerJob::speechPending($job, $key, intval($current['updated_at'] ?? 0))) return true;
+            // Another owner may already have completed while the original job was cancelled.
+            if (self::completedStatus($key, $root, \Synth\Bootstrap::db())['status'] === 'ready') return true;
+        }
+        if ($state === 'pending' && !$job && !$sameLine) {
+            // A short reservation covers the gap between sending the line and admitting its durable job.
+            if ($next['status'] !== 'pending') return false;
+            if (time() - intval($current['updated_at'] ?? 0) < 30) return !isset($next['job_id']);
+        }
+        if ($next['status'] === 'ready' && isset($next['job_id']) && !$sameJob) return false;
+        @chmod($temporary, 0664);
+        return @rename($temporary, $target);
     }
 
     public static function readStatus(string $cacheKey, ?string $root = null): array
@@ -140,6 +260,27 @@ final class SpeechStorage
         return $result;
     }
 
+    // A second job can register the same audio while the first job still owns the pending status.
+    public static function completedStatus(string $cacheKey, string $root, $db): array
+    {
+        $status = self::readStatus($cacheKey, $root);
+        if (isset($status['_job_id'])) {
+            unset($status['_job_id']);
+            $status['media'] = self::resolveMedia($cacheKey, $root);
+        }
+        if (!isset($status['media'])) return $status;
+        try {
+            synth_media_require_ready($db, $status['media']);
+            $status['status'] = 'ready';
+        } catch (\SynthMediaException $error) {
+            // A missing or retired registry entry can be repaired. An unavailable registry cannot prove that.
+            if (!in_array($error->httpStatus, [404, 409], true)) throw $error;
+            unset($status['media']);
+            $status['status'] = 'failed';
+        }
+        return $status;
+    }
+
     // Resolve existing immutable audio; only the generation path opts into publication.
     public static function resolveMedia(string $cacheKey, ?string $root = null, bool $publish = false): ?array
     {
@@ -187,30 +328,46 @@ final class SpeechStorage
         array $statusMetadata = []
     ): ?array {
         synth_protocol_assert_request_active();
-        $media = synth_resolve_npc_tts_media($cacheKey, $root, true);
-        if ($media === null) {
-            return null;
-        }
+        $cacheKey = self::statusKey($cacheKey);
+        // A nested native lock returns without committing the caller's transaction.
+        if ($cacheKey === '' || !is_object($db) || !method_exists($db, 'isTransactionIdle')
+            || !$db->isTransactionIdle()) return null;
+
+        $root = $root ?: dirname(__DIR__, 2);
+        $held = isset(self::$cacheLocks[rtrim($root, '/\\')][$cacheKey]);
+        if (!$held && !self::tryLockCache($cacheKey, $root)) return null;
         try {
-            $register=static function() use($db,$media,$correlation,$cacheKey,$root,$statusMetadata): array {
+            $media = synth_resolve_npc_tts_media($cacheKey, $root, true);
+            if ($media === null) return null;
+
+            $register = static function () use ($db, $media, $correlation): void {
                 synth_protocol_assert_request_active();
                 synth_media_register($db, $media, $correlation);
-                $metadata=array_intersect_key(array_merge($correlation,$statusMetadata),array_flip([
-                    'request_id','turn_id','utterance_id','generation','speaker_identity_id','speaker_identity','speaker','output','job_id',
-                ]));
-                if (!synth_write_npc_tts_status($cacheKey,'ready',$metadata,$root)) {
-                    throw new \SynthMediaException(500,'tts_status_write_failed','Speech readiness could not be published.');
-                }
-                return $media;
             };
             if (!empty(\Synth\Bootstrap::claimedRequest())
-                && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1)===2) {
-                if (!is_object($db) || !method_exists($db,'withNativeRequestLock')) throw new \LogicException('Speech registration requires its native owner lock');
-                return $db->withNativeRequestLock($register,2000);
+                && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
+                if (!method_exists($db, 'withNativeRequestLock')) {
+                    throw new \LogicException('Speech registration requires its native owner lock');
+                }
+                $db->withNativeRequestLock($register, 2000);
+            } else {
+                $register();
             }
-            return $register();
+
+            // Pollers read without the cache lock. Leave pending intact until the registry row is committed.
+            if (!$db->isTransactionIdle()) return null;
+            $metadata = array_intersect_key(array_merge($correlation, $statusMetadata), array_flip([
+                'request_id','turn_id','utterance_id','generation','speaker_identity_id','speaker_identity','speaker','output','job_id',
+            ]));
+            if (!synth_write_npc_tts_status($cacheKey, 'ready', $metadata, $root)) {
+                synth_protocol_assert_request_active();
+                return null;
+            }
+            return $media;
         } catch (\SynthMediaException) {
             return null;
+        } finally {
+            if (!$held) self::unlockCache($cacheKey, $root);
         }
     }
 }

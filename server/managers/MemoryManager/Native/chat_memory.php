@@ -192,7 +192,7 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
         $pendingNpcTtsMood = "";
         $pendingNpcTtsCacheKey = "";
         $pendingNpcTtsPlan = null;
-        $npcTtsGeneratedBeforeEmit = false;
+        $npcTtsAttemptedBeforeEmit = false;
 
         if (isset(\Synth\Bootstrap::config('FEATURES')["MISC"]["TTS_RANDOM_PITCH"])&&(\Synth\Bootstrap::config("FEATURES")["MISC"]["TTS_RANDOM_PITCH"])) {
             $random_per_character=sprintf('%u', crc32(\Synth\Bootstrap::config("SYNTH_NAME"))); // Unsigned integer
@@ -366,7 +366,7 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
         }
 
         if ($shouldEmitNpcLine) {
-            Logger::info(("Speech sent for " . \Synth\Bootstrap::config('SYNTH_NAME') . ", generator " . \Synth\Bootstrap::config('TTSFUNCTION') . ", size: ").strlen($responseText). "  '".substr($responseText,0,10)."'");
+            Logger::info("[speech] Line prepared.");
         } else {
             Logger::info("[INLINE_NARRATION] No NPC dialogue line queued.");
         }
@@ -380,9 +380,10 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
         );
 
 
-        if ($writeOutput && $shouldEmitNpcLine) {
-
-            if (true) {
+        // Until handoff, request recovery cannot find this line in the deferred queue.
+        $ownsPending = false;
+        try {
+            if ($writeOutput && $shouldEmitNpcLine) {
                  if (\Synth\Bootstrap::has('SCRIPTLINE_ANIMATION_SENT') && \Synth\Bootstrap::config("SCRIPTLINE_ANIMATION_SENT"))
                      \Synth\Bootstrap::set('SCRIPTLINE_ANIMATION', "");
                 else {
@@ -552,12 +553,14 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                         "cache_key" => $pendingNpcTtsCacheKey,
                         "chars" => strlen($pendingNpcTtsText),
                     ]);
-                    $ttsOutput = synth_call_planned_npc_tts($pendingNpcTtsPlan, $pendingNpcTtsText, $pendingNpcTtsMood, $pendingNpcTtsCacheKey);
-                    $ttsReady=synth_finish_immediate_npc_tts($pendingNpcTtsCacheKey,$ttsOutput,(string)\Synth\Bootstrap::config('SYNTH_NAME'),$currentUtteranceId);
+                    $npcTtsAttemptedBeforeEmit = true;
+                    $ttsOutput = synth_generate_immediate_npc_tts($pendingNpcTtsPlan, $pendingNpcTtsText, $pendingNpcTtsMood,
+                        $pendingNpcTtsCacheKey, (string)\Synth\Bootstrap::config('SYNTH_NAME'), $currentUtteranceId);
 
-                    if ($ttsReady) {
+                    if ($ttsOutput === null) {
+                        Logger::phaseEnd($phaseName, ["status" => "shared"], "info");
+                    } elseif ($ttsOutput !== false) {
                         \Synth\Bootstrap::appendPath('TRACK', ["FILES_GENERATED"], $ttsOutput);
-                        $npcTtsGeneratedBeforeEmit = true;
                         Logger::info(("[TTS] Generated before JSON emit for " . \Synth\Bootstrap::config('SYNTH_NAME') . ": {$ttsOutput}"));
                         Logger::phaseEnd($phaseName, [
                             "status" => "ok",
@@ -576,7 +579,7 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                     // A new synthesis attempt must not inherit an earlier attempt's terminal failure on the wire.
                     if (!in_array(strtolower(trim(strval(\Synth\Bootstrap::config('TTSFUNCTION') ?? ''))), ['', 'none'], true)) {
                         synth_protocol_assert_request_active();
-                        synth_write_npc_tts_status(md5($pendingNpcTtsCacheKey), 'pending', [
+                        $ownsPending = synth_write_npc_tts_status(md5($pendingNpcTtsCacheKey), 'pending', [
                             'utterance_id' => $currentUtteranceId,
                             'speaker' => strval($outBuffer['actor']),
                         ], dirname(__DIR__, 3));
@@ -630,82 +633,89 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                 }
                 file_put_contents($outputToPluginLog,\Synth\Bootstrap::config("DEBUG_DATA")["OUTPUT_LOG"], FILE_APPEND | LOCK_EX);
 
+                if (ob_get_level()) @ob_flush();
+                @flush();
             }
-            else
-                synth_buffer_response_line((string)$outBuffer["actor"], (string)$outBuffer["action"], $responseForSubtitles);
 
-            if (ob_get_level()) @ob_flush();
-            @flush();
-        }
+            $deferNpcTts = synth_should_defer_speech_tts($pendingNpcTtsPlan);
 
-        $deferNpcTts = synth_should_defer_speech_tts($pendingNpcTtsPlan);
-
-        if ($npcTtsGeneratedBeforeEmit) {
-            Logger::info(("[TTS] Skipping deferred/immediate post-emit TTS because audio was prepared before JSON emit for " . \Synth\Bootstrap::config('SYNTH_NAME') . ": {$pendingNpcTtsCacheKey}"));
-        } elseif ($pendingNpcTtsText !== "" && $pendingNpcTtsCacheKey !== "" && $deferNpcTts) {
-            $streamingMode = function_exists('synth_response_stream_requested')
-                ? synth_response_stream_requested()
-                : (function_exists('synth_json_streaming_enabled') && synth_json_streaming_enabled());
-            $responseContext = function_exists('synth_protocol_response_context')
-                ? synth_protocol_response_context()
-                : [];
-            $speakerIdentity = function_exists('synth_protocol_response_speaker')
-                ? synth_protocol_response_speaker((string)\Synth\Bootstrap::config("SYNTH_NAME"))
-                : null;
-            $speakerIdentityId = is_array($speakerIdentity) && !isset($speakerIdentity['kind'])
-                && function_exists('synth_protocol_actor_identity_id') && \Synth\Bootstrap::has('db')
-                    ? synth_protocol_actor_identity_id(\Synth\Bootstrap::db(), $speakerIdentity)
+            if ($npcTtsAttemptedBeforeEmit) {
+                Logger::info(("[TTS] Skipping deferred/immediate post-emit TTS because synthesis was attempted before JSON emit for " . \Synth\Bootstrap::config('SYNTH_NAME') . ": {$pendingNpcTtsCacheKey}"));
+            } elseif ($pendingNpcTtsText !== "" && $pendingNpcTtsCacheKey !== "" && $deferNpcTts) {
+                $streamingMode = function_exists('synth_response_stream_requested')
+                    ? synth_response_stream_requested()
+                    : (function_exists('synth_json_streaming_enabled') && synth_json_streaming_enabled());
+                $responseContext = function_exists('synth_protocol_response_context')
+                    ? synth_protocol_response_context()
+                    : [];
+                $speakerIdentity = function_exists('synth_protocol_response_speaker')
+                    ? synth_protocol_response_speaker((string)\Synth\Bootstrap::config("SYNTH_NAME"))
                     : null;
-            $deferredEntry = [
-                "speaker" => (string)\Synth\Bootstrap::config("SYNTH_NAME"),
-                "speaker_identity" => $speakerIdentity,
-                "speaker_identity_id" => $speakerIdentityId,
-                "text" => $pendingNpcTtsText,
-                "mood" => $pendingNpcTtsMood,
-                "cache_seed" => $pendingNpcTtsCacheKey,
-                "tts_plan" => $pendingNpcTtsPlan,
-                "cache_key" => md5($pendingNpcTtsCacheKey),
-                "tts_function" => (string)(\Synth\Bootstrap::config("TTSFUNCTION") ?? ""),
-                "request_id" => strval($responseContext['request_id'] ?? ''),
-                "turn_id" => strval($responseContext['turn_id'] ?? ''),
-                "utterance_id" => strval(\Synth\Bootstrap::config('SCRIPTLINE_UTTERANCE_ID') ?? ''),
-                "generation" => intval($responseContext['generation'] ?? 0),
-            ];
-            $spawnedWorker = $streamingMode && synth_spawn_deferred_npc_tts_worker($deferredEntry);
-            if (!$spawnedWorker) {
-                if (!\Synth\Bootstrap::has('SYNTH_DEFERRED_TTS') || !is_array(\Synth\Bootstrap::config("SYNTH_DEFERRED_TTS"))) {
-                    \Synth\Bootstrap::set('SYNTH_DEFERRED_TTS', []);
+                $speakerIdentityId = is_array($speakerIdentity) && !isset($speakerIdentity['kind'])
+                    && function_exists('synth_protocol_actor_identity_id') && \Synth\Bootstrap::has('db')
+                        ? synth_protocol_actor_identity_id(\Synth\Bootstrap::db(), $speakerIdentity)
+                        : null;
+                $deferredEntry = [
+                    "speaker" => (string)\Synth\Bootstrap::config("SYNTH_NAME"),
+                    "speaker_identity" => $speakerIdentity,
+                    "speaker_identity_id" => $speakerIdentityId,
+                    "text" => $pendingNpcTtsText,
+                    "mood" => $pendingNpcTtsMood,
+                    "cache_seed" => $pendingNpcTtsCacheKey,
+                    "tts_plan" => $pendingNpcTtsPlan,
+                    "cache_key" => md5($pendingNpcTtsCacheKey),
+                    "tts_function" => (string)(\Synth\Bootstrap::config("TTSFUNCTION") ?? ""),
+                    "request_id" => strval($responseContext['request_id'] ?? ''),
+                    "turn_id" => strval($responseContext['turn_id'] ?? ''),
+                    "utterance_id" => strval(\Synth\Bootstrap::config('SCRIPTLINE_UTTERANCE_ID') ?? ''),
+                    "generation" => intval($responseContext['generation'] ?? 0),
+                ];
+                $spawnedWorker = $streamingMode && synth_spawn_deferred_npc_tts_worker($deferredEntry);
+                if (!$spawnedWorker) {
+                    if (!\Synth\Bootstrap::has('SYNTH_DEFERRED_TTS') || !is_array(\Synth\Bootstrap::config("SYNTH_DEFERRED_TTS"))) {
+                        \Synth\Bootstrap::set('SYNTH_DEFERRED_TTS', []);
+                    }
+                    \Synth\Bootstrap::append('SYNTH_DEFERRED_TTS', $deferredEntry);
                 }
-                \Synth\Bootstrap::append('SYNTH_DEFERRED_TTS', $deferredEntry);
-            }
-            Logger::info(("[TTS] Deferred JSON-mode TTS for " . \Synth\Bootstrap::config('SYNTH_NAME') . ": {$pendingNpcTtsCacheKey} mode=") . ($streamingMode ? "streaming" : "buffered"));
-        } elseif ($pendingNpcTtsText !== "" && $pendingNpcTtsCacheKey !== "") {
-            $phaseName = "npc_tts_immediate:" . substr(md5((\Synth\Bootstrap::config("SYNTH_NAME") ?? "") . "|" . $pendingNpcTtsCacheKey), 0, 8);
-            Logger::phaseStart($phaseName, [
-                "speaker" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
-                "connector" => \Synth\Bootstrap::config("TTSFUNCTION") ?? "",
-                "cache_key" => $pendingNpcTtsCacheKey,
-                "chars" => strlen($pendingNpcTtsText),
-            ]);
-            $ttsOutput = synth_call_planned_npc_tts($pendingNpcTtsPlan, $pendingNpcTtsText, $pendingNpcTtsMood, $pendingNpcTtsCacheKey);
-            $ttsReady=synth_finish_immediate_npc_tts($pendingNpcTtsCacheKey,$ttsOutput,(string)\Synth\Bootstrap::config('SYNTH_NAME'),strval(\Synth\Bootstrap::config('SCRIPTLINE_UTTERANCE_ID') ?? ''));
-
-            if ($ttsReady) {
-                \Synth\Bootstrap::appendPath('TRACK', ["FILES_GENERATED"], $ttsOutput);
-                Logger::info(("[TTS] Generated after response emit for " . \Synth\Bootstrap::config('SYNTH_NAME') . ": {$ttsOutput}"));
-                Logger::phaseEnd($phaseName, [
-                    "status" => "ok",
+                $ownsPending = false;
+                Logger::info(("[TTS] Deferred JSON-mode TTS for " . \Synth\Bootstrap::config('SYNTH_NAME') . ": {$pendingNpcTtsCacheKey} mode=") . ($streamingMode ? "streaming" : "buffered"));
+            } elseif ($pendingNpcTtsText !== "" && $pendingNpcTtsCacheKey !== "") {
+                $phaseName = "npc_tts_immediate:" . substr(md5((\Synth\Bootstrap::config("SYNTH_NAME") ?? "") . "|" . $pendingNpcTtsCacheKey), 0, 8);
+                Logger::phaseStart($phaseName, [
                     "speaker" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
-                    "output" => $ttsOutput,
-                ], "info");
-            } else {
-                Logger::warn(("[TTS] No audio generated after response emit for " . \Synth\Bootstrap::config('SYNTH_NAME')));
-                Logger::phaseEnd($phaseName, [
-                    "status" => "failed",
-                    "speaker" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
+                    "connector" => \Synth\Bootstrap::config("TTSFUNCTION") ?? "",
                     "cache_key" => $pendingNpcTtsCacheKey,
-                ], "warn");
+                    "chars" => strlen($pendingNpcTtsText),
+                ]);
+                $ttsOutput = synth_generate_immediate_npc_tts($pendingNpcTtsPlan, $pendingNpcTtsText, $pendingNpcTtsMood,
+                    $pendingNpcTtsCacheKey, (string)\Synth\Bootstrap::config('SYNTH_NAME'),
+                    $writeOutput ? (string)\Synth\Bootstrap::config('SCRIPTLINE_UTTERANCE_ID') : synthGenerateUtteranceId(), !$writeOutput);
+
+                if ($ttsOutput === null) {
+                    Logger::phaseEnd($phaseName, ["status" => "shared"], "info");
+                } elseif ($ttsOutput !== false) {
+                    \Synth\Bootstrap::appendPath('TRACK', ["FILES_GENERATED"], $ttsOutput);
+                    Logger::info(("[TTS] Generated after response emit for " . \Synth\Bootstrap::config('SYNTH_NAME') . ": {$ttsOutput}"));
+                    Logger::phaseEnd($phaseName, [
+                        "status" => "ok",
+                        "speaker" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
+                        "output" => $ttsOutput,
+                    ], "info");
+                } else {
+                    Logger::warn(("[TTS] No audio generated after response emit for " . \Synth\Bootstrap::config('SYNTH_NAME')));
+                    Logger::phaseEnd($phaseName, [
+                        "status" => "failed",
+                        "speaker" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
+                        "cache_key" => $pendingNpcTtsCacheKey,
+                    ], "warn");
+                }
             }
+        } catch (Throwable $error) {
+            if ($ownsPending) {
+                \Synth\Drivers\Tts\SpeechStorage::withdrawPending(md5($pendingNpcTtsCacheKey),
+                    $currentUtteranceId, dirname(__DIR__, 3));
+            }
+            throw $error;
         }
 
         $elapsedTimeTTS=microtime(true) - $startTime;

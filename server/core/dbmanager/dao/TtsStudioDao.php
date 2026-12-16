@@ -76,17 +76,19 @@ final class TtsStudioDao
         return intval($row['id']);
     }
 
-    /** Claims the next attempt of a due job for five seconds; the new lease token, or null when it cannot run now. */
-    public static function claimAttempt($connection, int $jobId): ?string
+    /** Read the attempt number with the lease so competing worker wake-ups cannot both see a first attempt.
+     * @return array{lease_token:string,attempts:string}|null
+     */
+    public static function claimAttempt($connection, int $jobId): ?array
     {
         $claimed = @pg_query_params($connection, "UPDATE public.core_worker_job SET state='running',attempts=attempts+1,
                 lease_token=$2,lease_until=LEAST(deadline_at,clock_timestamp()+INTERVAL '5 seconds'),updated_at=clock_timestamp()
                 WHERE id=$1 AND attempts<3 AND available_at<=clock_timestamp() AND deadline_at>clock_timestamp()
-                    AND (state='pending' OR (state='running' AND lease_until<=clock_timestamp())) RETURNING lease_token",
+                    AND (state='pending' OR (state='running' AND lease_until<=clock_timestamp())) RETURNING lease_token,attempts",
             [$jobId, bin2hex(random_bytes(16))]);
         if (!$claimed) throw new \RuntimeException('Unable to claim speech attempt');
 
-        return pg_fetch_assoc($claimed)['lease_token'] ?? null;
+        return pg_fetch_assoc($claimed) ?: null;
     }
 
     /** Marks the running attempt ready while its lease holds; throws when it did not. */

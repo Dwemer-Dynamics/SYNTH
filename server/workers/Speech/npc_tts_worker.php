@@ -1,5 +1,7 @@
 <?php
 
+use Synth\Drivers\Tts\SpeechStorage;
+
 require_once __DIR__ . '/../../lib/autoload.php';
 error_reporting(E_ALL);
 ini_set("display_errors", "0");
@@ -73,7 +75,7 @@ if (synth_npc_tts_status_key($cacheKey) === "") {
     $cacheKey = md5($cacheSeed);
 }
 
-$cacheLock = null;
+$cacheLocked = false;
 try {
     if (class_exists("Logger")) {
         $requestId = trim(strval($job["request_id"] ?? ""));
@@ -142,14 +144,13 @@ try {
 
     $cachePath = $path . "soundcache" . DIRECTORY_SEPARATOR . $cacheKey . ".wav";
     // Per-turn jobs can share media: serialize generation/publication without holding a DB lock.
-    $cacheLock = @fopen($path . 'data/tmp/npc_tts_jobs/' . $cacheKey . '.media-lock', PHP_OS_FAMILY==='Windows'?'c':'ce');
-    if ($cacheLock === false) throw new RuntimeException('Unable to lock shared speech cache');
     $lockDeadline = hrtime(true) + 60_000_000_000;
-    while (!flock($cacheLock, LOCK_EX | LOCK_NB)) {
+    while (!SpeechStorage::tryLockCache($cacheKey, $root)) {
         synth_protocol_assert_request_active();
         if (hrtime(true) >= $lockDeadline) throw new RuntimeException('Shared speech cache lock timed out');
         usleep(50000);
     }
+    $cacheLocked = true;
     synth_protocol_assert_request_active();
     if (is_file($cachePath) && filesize($cachePath) > 44) {
         if (synth_register_npc_tts_media($cacheKey, \Synth\Bootstrap::db() ?? null, $correlation, $root, $statusMetadata) !== null) {
@@ -218,10 +219,7 @@ try {
         Logger::error("[TTS] NPC deferred worker failed: " . $e->getMessage());
     }
 } finally {
-    if (is_resource($cacheLock)) {
-        flock($cacheLock, LOCK_UN);
-        fclose($cacheLock);
-    }
+    if ($cacheLocked) SpeechStorage::unlockCache($cacheKey, $root);
     if ($ownedAttempt) @unlink($jobPath);
 }
 

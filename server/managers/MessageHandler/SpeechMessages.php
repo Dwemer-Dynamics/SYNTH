@@ -60,8 +60,7 @@ final class SpeechMessages
             return $handler->cancelSpeech($messageId) ? 'cancelled' : 'skipped';
         }
         require_once dirname(__DIR__, 2) . '/managers/TtsStudio/Native/npc_tts_status.php';
-        $status = SpeechStorage::readStatus(strval($job['cache_key']), $root);
-        unset($status['_job_id']);
+        $status = $job['state'] === 'ready' ? SpeechStorage::completedStatus(strval($job['cache_key']), $root, $db) : [];
         if ($job['state'] === 'ready' && ($status['status'] ?? '') === 'ready' && is_array($status['media'] ?? null)) {
             return $handler->complete($messageId, $status) ? 'completed' : 'skipped';
         }

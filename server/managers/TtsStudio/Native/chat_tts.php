@@ -305,6 +305,22 @@ function restoreVoiceSettings($savedSettings) {
     }
 }
 
+// Discard the live queue on request failure, or just the detached entries interrupted during a drain.
+function synth_discard_deferred_tts(?array $pending = null): void
+{
+    if ($pending === null) {
+        $pending = \Synth\Bootstrap::config('SYNTH_DEFERRED_TTS');
+        if (empty($pending)) return;
+        \Synth\Bootstrap::set('SYNTH_DEFERRED_TTS', []);
+    }
+    // Only storage can safely withdraw an unadmitted reservation under its cache lock.
+    if (!method_exists(\Synth\Drivers\Tts\SpeechStorage::class, 'withdrawPending')) return;
+    foreach ($pending as $entry) {
+        \Synth\Drivers\Tts\SpeechStorage::withdrawPending((string)($entry['cache_key'] ?? ''),
+            (string)($entry['utterance_id'] ?? ''), dirname(__DIR__, 3));
+    }
+}
+
 function synth_generate_deferred_tts(): void
 {
     if (empty(\Synth\Bootstrap::config('SYNTH_DEFERRED_TTS')) || !is_array(\Synth\Bootstrap::config("SYNTH_DEFERRED_TTS"))) {
@@ -324,6 +340,7 @@ function synth_generate_deferred_tts(): void
         }
         $speaker = trim((string)($entry["speaker"] ?? (\Synth\Bootstrap::config("SYNTH_NAME") ?? "")));
         if ($text === "" || $cacheSeed === "" || $cacheKey === "") {
+            synth_discard_deferred_tts([$entry]);
             continue;
         }
 
@@ -334,42 +351,30 @@ function synth_generate_deferred_tts(): void
             "cache_key" => $cacheKey,
             "chars" => strlen($text),
         ]);
-        $ttsOutput = synth_call_planned_npc_tts($entry['tts_plan'] ?? null, $text, (string)($entry['mood'] ?? 'default'), $cacheSeed);
-
-        if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
-        $cachePath = dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . "soundcache" . DIRECTORY_SEPARATOR . $cacheKey . ".wav";
-        if ($ttsOutput && is_file($cachePath) && @filesize($cachePath) > 44) {
-            $correlation = [
-                'request_id' => $entry['request_id'] ?? '',
-                'turn_id' => $entry['turn_id'] ?? '',
-                'utterance_id' => $entry['utterance_id'] ?? '',
-                'generation' => $entry['generation'] ?? null,
-                'speaker_identity_id' => $entry['speaker_identity_id'] ?? null,
-            ];
-            $published = synth_register_npc_tts_media($cacheKey, \Synth\Bootstrap::db() ?? null, $correlation, null, [
-                'speaker_identity'=>$entry['speaker_identity'] ?? null,'speaker'=>$speaker,'output'=>$ttsOutput,
-            ]);
-            if ($published !== null) {
-                \Synth\Bootstrap::appendPath('TRACK', ["FILES_GENERATED"], $ttsOutput);
-                Logger::info("[TTS] Generated deferred JSON-mode TTS for {$speaker}: {$ttsOutput}");
-                Logger::phaseEnd($phaseName, [
-                    "status" => "ok",
-                    "speaker" => $speaker,
-                    "output" => $ttsOutput,
-                ], "info");
-                continue;
-            }
-        }
-        synth_write_npc_tts_status($cacheKey, "failed", [
+        $correlation = [
             'request_id' => $entry['request_id'] ?? '',
             'turn_id' => $entry['turn_id'] ?? '',
             'utterance_id' => $entry['utterance_id'] ?? '',
             'generation' => $entry['generation'] ?? null,
             'speaker_identity_id' => $entry['speaker_identity_id'] ?? null,
-            "speaker_identity" => $entry['speaker_identity'] ?? null,
-            "speaker" => $speaker,
-            "reason" => $ttsOutput ? "media_publication_failed" : "generation_failed",
-        ]);
+        ];
+        $metadata = ['speaker_identity' => $entry['speaker_identity'] ?? null, 'speaker' => $speaker];
+        $ttsOutput = \Synth\Managers\SpeechManager\StreamedSpeech::generateInline(
+            $entry['tts_plan'] ?? null, $text, (string)($entry['mood'] ?? 'default'), $cacheSeed, $correlation, $metadata);
+        if ($ttsOutput === null) {
+            Logger::phaseEnd($phaseName, ["status" => "shared"], "info");
+            continue;
+        }
+        if ($ttsOutput !== false) {
+            \Synth\Bootstrap::appendPath('TRACK', ["FILES_GENERATED"], $ttsOutput);
+            Logger::info("[TTS] Generated deferred JSON-mode TTS for {$speaker}: {$ttsOutput}");
+            Logger::phaseEnd($phaseName, [
+                "status" => "ok",
+                "speaker" => $speaker,
+                "output" => $ttsOutput,
+            ], "info");
+            continue;
+        }
         Logger::warn("[TTS] Deferred JSON-mode TTS failed for {$speaker}: {$cacheKey}");
         Logger::phaseEnd($phaseName, [
             "status" => "failed",
@@ -395,6 +400,23 @@ function synth_finish_immediate_npc_tts(string $cacheSeed, $output, string $spea
     if ($output && synth_register_npc_tts_media(md5($cacheSeed),$db,$correlation,null,$metadata)!==null) return true;
     synth_write_npc_tts_status(md5($cacheSeed),'failed',array_merge($correlation,$metadata,['reason'=>'generation_or_publication_failed']));
     return false;
+}
+
+// Immediate responses must register deliverable media before advertising it, just like deferred workers.
+function synth_generate_immediate_npc_tts(?array $plan, string $text, string $mood, string $cacheSeed,
+    string $speaker, string $utteranceId, bool $preview = false): string|false|null
+{
+    $context=synth_protocol_response_context();
+    $identity=synth_protocol_response_speaker($speaker);
+    $db=\Synth\Bootstrap::db() ?? null;
+    $correlation=[
+        'request_id'=>$context['request_id'] ?? '', 'turn_id'=>$context['turn_id'] ?? '',
+        'generation'=>$context['generation'] ?? null, 'utterance_id'=>$utteranceId,
+        'speaker_identity_id'=>is_array($identity) && !isset($identity['kind']) && $db
+            ? synth_protocol_actor_identity_id($db,$identity) : null,
+    ];
+    return \Synth\Managers\SpeechManager\StreamedSpeech::generateInline($plan, $text, $mood, $cacheSeed,
+        $correlation, ['speaker' => $speaker, 'speaker_identity' => $identity], $preview);
 }
 
 function synth_npc_tts_php_binary(): string
@@ -457,10 +479,8 @@ function synth_spawn_deferred_npc_tts_worker(array $entry): bool
     $owner=\Synth\Bootstrap::requestEvent()['json'] ?? [];
     if (!empty(\Synth\Bootstrap::claimedRequest()) && synth_protocol_owns_dialogue_turn($owner)
         && in_array($entry['tts_plan']['inputs']['TTSFUNCTION'] ?? '',['xtts-fastapi','chatterbox','pockettts','cartesia','inworld'],true)) {
-        require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_tts_worker.php';
-        $entry['cache_seed']=$cacheSeed;$entry['cache_key']=$cacheKey;
-        $id=synth_tts_enqueue_job(\Synth\Bootstrap::db(),$entry,$root);
-        synth_tts_launch_job($id,$root);
+        $entry['text']=$text;$entry['cache_seed']=$cacheSeed;$entry['cache_key']=$cacheKey;
+        \Synth\Managers\SpeechManager\StreamedSpeech::dispatch($entry);
         return true;
     }
 
