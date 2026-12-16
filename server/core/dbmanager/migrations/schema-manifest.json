@@ -413,7 +413,7 @@
         "Version20261222120000": {
             "class": "Synth\\Migrations\\Version20261222120000",
             "files": {
-                "Version20261222120000.php": "33f462d1b3438eaed39acee6790497f776ee2d84066cf58e905d07f090dba600",
+                "Version20261222120000.php": "fe6829ffb6cc093f02513709889ce94ad20e360db4bec498975618635a8f93aa",
                 "Version20261222120000.structure.txt": "99068c677363ade0bd0f84543b0eab0b5695db282af597047e0834801dcbc417"
             },
             "structure": {

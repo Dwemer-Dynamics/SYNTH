@@ -101,6 +101,15 @@ final class Version20261222120000 extends AbstractMigration
                 ) THEN
                     RAISE EXCEPTION 'Incompatible narrator storage';
                 END IF;
+
+                -- A non-spoken receipt retires replay even on a retained lane. A failed generation has no receipt.
+                UPDATE public.core_request_execution e
+                   SET state = 'cancelled', response_body = NULL, error_code = 'request_cancelled', completed_at = NOW()
+                  FROM public.core_narrator_pending_output p
+                 WHERE p.session_id = e.session_id AND p.generation = e.generation
+                   AND p.request_id = e.request_id AND p.turn_id = e.turn_id
+                   AND p.state IN ('interrupted', 'failed') AND p.receipt_request_id IS NOT NULL
+                   AND e.event_type = 'narrator_turn' AND e.state IN ('complete', 'failed');
             END $upgrade$
             SQL,
         ];

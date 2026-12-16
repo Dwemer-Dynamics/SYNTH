@@ -448,21 +448,22 @@ class PrivateNarratorDao
             // An early receipt cannot retire a turn still finishing under its current owner.
             if ($origin['active_owner'] === 't' && in_array($origin['state'], ['claimed', 'streaming'], true))
                 return ['cancelled', $head['state_id']];
-            $stored = $outcome;
             $guest = null;
-            if ($origin['active_owner'] !== 't' || $origin['state'] !== 'complete' || $origin['error_code'] !== null
+            $stale = $origin['active_owner'] !== 't' || $origin['state'] !== 'complete' || $origin['error_code'] !== null
                 || !$definition || $definition['edit_generation'] !== $row['definition_edit_generation']
-                || intval($head['state_id'] ?? 0) !== intval($row['parent_state_id'])) {
+                || intval($head['state_id'] ?? 0) !== intval($row['parent_state_id']);
+            $stored = $stale ? 'cancelled' : $outcome;
+            // Keep the receipt outcome for retries, but never replay an unheard line.
+            if ($stored !== 'spoken') {
                 if ($origin['state'] !== 'cancelled') {
                     $retired = @pg_query_params($connection, "UPDATE public.core_request_execution
                         SET state='cancelled',response_body=NULL,error_code='request_cancelled',completed_at=NOW()
                         WHERE session_id=$1 AND request_id=$2 AND generation=$3 AND turn_id=$4
                             AND event_type='narrator_turn' AND state=$5",
                         [$event['session_id'], $row['request_id'], $event['generation'], $event['turn_id'], $origin['state']]);
-                    if (!$retired || pg_affected_rows($retired) !== 1) throw new \RuntimeException('Unable to retire stale narrator reply');
+                    if (!$retired || pg_affected_rows($retired) !== 1) throw new \RuntimeException('Unable to retire narrator reply');
                 }
-                $stored = 'cancelled';
-            } elseif ($outcome === 'spoken') {
+            } else {
                 $state = $this->state($head['state_id']);
                 $revision = $this->revision(intval($row['revision_id']));
                 $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
