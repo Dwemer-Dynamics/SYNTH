@@ -361,12 +361,9 @@ function synthEditServeEntity(array $parts, string $method): void
                         $editor->read('npc', $key); // Missing rows retain the usual 404.
                         throw EditError::conflict('NPC extended data is not an object.', 'invalid_extended_data');
                     }
-                    if ($seed) {
-                        $values['extended_data'] = Npc::withRelationshipSeed((int) $key[0], $values['relationship_seed']);
-                        if ($values['extended_data'] === null) {
-                            $editor->read('npc', $key);
-                            throw EditError::conflict('NPC extended data is not an object.', 'invalid_extended_data');
-                        }
+                    if ($seed && !Npc::setRelationshipSeed((int) $key[0], $values['relationship_seed'])) {
+                        $editor->read('npc', $key);
+                        throw EditError::conflict('NPC extended data is not an object.', 'invalid_extended_data');
                     }
                     unset($values['private_thoughts_enabled'], $values['relationship_seed']);
                     if ($values === []) {

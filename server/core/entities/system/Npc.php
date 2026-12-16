@@ -93,17 +93,9 @@ final class Npc extends AbstractNpc
         return NpcDao::current()->setPrivateThoughts($id, $enabled);
     }
 
-    /** Merge a template seed into the current row for EntityEditor to preserve stored secrets. Never return this to the UI. */
-    public static function withRelationshipSeed(int $id, array $seed): ?array
+    public static function setRelationshipSeed(int $id, array $seed): bool
     {
-        $row = NpcDao::current()->lockRowById($id);
-        $data = json_decode($row['extended_data'] ?? '{}', false, 512, JSON_THROW_ON_ERROR);
-        if ($row === null || !is_object($data)) {
-            return null;
-        }
-        $data->relationships = $seed;
-
-        return (array) $data;
+        return NpcDao::current()->setRelationshipSeed($id, $seed);
     }
 
     /** @param list<string> $fields */

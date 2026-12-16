@@ -787,7 +787,7 @@ final class EntityEditor
      * @param array<mixed> $new
      * @return array<mixed>
      */
-    private static function keepSecrets(array $new, mixed $stored): array
+    public static function keepSecrets(array $new, mixed $stored): array
     {
         if (!is_array($stored) || $stored === [] || array_is_list($stored) || ($new !== [] && array_is_list($new))) {
             return $new;
