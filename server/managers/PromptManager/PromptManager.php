@@ -28,12 +28,13 @@ final class PromptManager
             if ($field === 'npc_static_bio') $value = \synth_biography_background($value, strval($character->npc['skills'] ?? ''));
             if ($value !== '') $system .= "\n".$label.": ".mb_substr($value, 0, 4000);
         }
-        if ($skills !== '') $system .= "\n".$skills;
-        if ($knowledge !== '') $system .= "\n<fallout_context>\n<knowledge>\n".$knowledge."\n</knowledge>\n</fallout_context>";
+        // Keep saved context in the reusable prefix, before live stats and lore selected for this turn.
         if ($questKnowledge !== '') $system .= "\n".$questKnowledge;
         if ($latestDiary !== '') $system .= "\n<latest_diary_entry>\nYour own latest diary entry: a private, subjective reflection"
             ." written earlier, not a record of witnessed events.\n".$latestDiary."\n</latest_diary_entry>";
         if ($noteKnowledge !== '') $system .= "\n".$noteKnowledge;
+        if ($skills !== '') $system .= "\n".$skills;
+        if ($knowledge !== '') $system .= "\n<fallout_context>\n<knowledge>\n".$knowledge."\n</knowledge>\n</fallout_context>";
         $situation = json_encode($situation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         return [['role' => 'system', 'content' => $system."\nSituation: ".$situation], ...$history,
             ['role' => 'user', 'content' => $text]];

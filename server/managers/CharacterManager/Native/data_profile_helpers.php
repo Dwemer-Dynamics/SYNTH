@@ -450,6 +450,8 @@ function buildDynamicBiography(array $FOLLOWER_CONF, bool $forLetter = false, bo
         strval($FOLLOWER_CONF['SYNTH_SKILLS'] ?? ''));
     $FOLLOWER_CONF['SYNTH_SKILLS'] = ($FOLLOWER_CONF['SYNTH_NAME'] ?? '') === 'The Narrator' ? ''
         : synth_actor_stats_for_request(\Synth\Bootstrap::db(), strval($FOLLOWER_CONF['SYNTH_NAME'] ?? ''));
+    [$synthFields, $appearanceAfter] = \Synth\Managers\CharacterManager\BiographyLayout::forRequest(
+        $synthFields, $FOLLOWER_CONF['SYNTH_REQUEST_EVENT']['type'] ?? '', $forLetter, $forThought);
     $hasStructuredBiographyFields = false;
     foreach (array_keys($synthFields) as $structuredFieldName) {
         if (isset($FOLLOWER_CONF[$structuredFieldName]) && !empty(trim((string)$FOLLOWER_CONF[$structuredFieldName]))) {
@@ -716,7 +718,7 @@ function buildDynamicBiography(array $FOLLOWER_CONF, bool $forLetter = false, bo
 
         }
 
-        if ($fieldName=="SYNTH_APPEARANCE" && $hasStructuredBiographyFields) {
+        if ($fieldName === $appearanceAfter && $hasStructuredBiographyFields) {
             $appearanceContextAdded = true;
             $dynamicBio.=$EQUIPMENT_ADD ?? "";
             $dynamicBio.=$TARGET_EQUIPMENT_ADD ?? "";

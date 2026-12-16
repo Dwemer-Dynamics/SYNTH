@@ -279,18 +279,19 @@ final class TurnPromptBuilder
             $privateThoughtsBlock = "\n\n" . $privateThoughtsBlock;
         }
 
+        // Put the character before the clock and PipVision so providers can reuse the unchanged profile prefix.
         $systemPromptRaw = "<roleplay_instructions>\n" . \Synth\Bootstrap::config("PROMPT_HEAD") .
-            "\n</roleplay_instructions>" . $worldPrompt . ($visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '') .
+            "\n</roleplay_instructions>" .
             "\n\n<character>\n" . \Synth\Bootstrap::config("SYNTH_PERS") . $dynamicBiography . $latestDiaryContext . $privateThoughtsBlock . $characterBottomInjections .
-            "\n</character>" . $knowledgeSection .
+            "\n</character>" . $worldPrompt . ($visualContextPrompt !== '' ? "\n\n" . $visualContextPrompt : '') . $knowledgeSection .
             "\n\n<general_instructions>\n" . \Synth\Bootstrap::config("COMMAND_PROMPT") .
             "\n</general_instructions>" . $actionsList . $combatSection . $nearbySections . $promptBottomInjections . $paralinguisticTagsPrompt . "\n";
 
         $promptCompositionSections = [
             'roleplay_instructions' => \Synth\Bootstrap::config('PROMPT_HEAD') ?? '',
+            'character' => (\Synth\Bootstrap::config('SYNTH_PERS') ?? '') . ($dynamicBiography ?? '') . ($latestDiaryContext ?? '') . ($privateThoughtsBlock ?? '') . ($characterBottomInjections ?? ''),
             'world' => $worldPrompt ?? '',
             'visual_context' => $visualContextPrompt ?? '',
-            'character' => (\Synth\Bootstrap::config('SYNTH_PERS') ?? '') . ($dynamicBiography ?? '') . ($latestDiaryContext ?? '') . ($privateThoughtsBlock ?? '') . ($characterBottomInjections ?? ''),
             'knowledge' => $knowledgeSection ?? '',
             'general_instructions' => \Synth\Bootstrap::config('COMMAND_PROMPT') ?? '',
             'actions' => $actionsList ?? '',
