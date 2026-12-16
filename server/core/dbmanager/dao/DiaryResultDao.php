@@ -42,6 +42,49 @@ class DiaryResultDao
         return $row === false ? null : $row;
     }
 
+    /**
+     * The depth-one ancestry row proves an active generation and pins the same reader and load as the entries.
+     * Find neighbours among visible IDs only. A valid empty book still returns its scope row.
+     * @return array<string, mixed>|null
+     */
+    public function visiblePage(string $history, string $contextRequestId, string $playthroughId, int $player,
+        string $role, int $cursor): ?array
+    {
+        $sql = JsonbOperatorSql::plain($history) . <<<'SQL'
+            , pages AS (
+                SELECT history_event_id, lag(history_event_id) OVER by_id AS older, lead(history_event_id) OVER by_id AS newer
+                FROM native_diaries WINDOW by_id AS (ORDER BY history_event_id)
+            )
+            SELECT p.history_event_id, p.older, p.newer, d.result_payload, d.gamets, d.reason
+            FROM native_ancestry n JOIN public.core_runtime_session s USING (session_id)
+            JOIN public.core_protocol_event receipt ON receipt.session_id = n.session_id AND receipt.generation = n.generation
+                AND receipt.request_id = ? AND receipt.event_type = 'context'
+                AND receipt.canonical_event->>'protocol_version' = '2' AND receipt.canonical_event->'payload' = n.context_payload
+                AND receipt.canonical_event->>'runtime_variant' = s.runtime_variant AND receipt.canonical_event->>'type' = 'context'
+                AND receipt.canonical_event->>'session_id' = receipt.session_id AND receipt.canonical_event->>'request_id' = receipt.request_id
+                AND receipt.canonical_event->>'generation' = receipt.generation::text AND receipt.canonical_event->>'turn_id' = receipt.turn_id
+                AND receipt.canonical_event#>>'{payload,snapshot_sequence}' = n.snapshot_sequence::text
+                AND receipt.canonical_event#>>'{payload,playthrough_id}' = n.playthrough_id
+            JOIN public.core_request_execution e ON e.session_id = receipt.session_id AND e.generation = receipt.generation
+                AND e.request_id = receipt.request_id AND e.turn_id = receipt.turn_id AND e.event_type = 'context'
+                AND e.request_sha256 = receipt.event_sha256 AND e.state = 'complete'
+            LEFT JOIN pages p ON p.history_event_id = COALESCE(NULLIF(CAST(? AS bigint), 0), (SELECT max(history_event_id) FROM pages))
+            LEFT JOIN native_diaries d ON d.history_event_id = p.history_event_id
+            WHERE n.depth = 1 AND n.playthrough_id = ? AND n.reader_identity_id = ? AND n.reader_player_id = n.reader_identity_id
+                AND s.game = 'fo4' AND s.playthrough_id <> 'unknown' AND s.playthrough_id NOT LIKE 'unbound:%'
+                AND s.capabilities @> jsonb_build_array('menu.profile_scene.v1', 'control.menu', CAST(? AS text))
+                AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer
+                    WHERE newer.session_id = n.session_id AND newer.generation = n.generation AND newer.snapshot_sequence > n.snapshot_sequence)
+            SQL;
+
+        return $this->inTransaction(function () use ($sql, $contextRequestId, $cursor, $playthroughId, $player, $role): ?array {
+            $this->connection()->executeStatement('SET TRANSACTION READ ONLY');
+            $row = $this->connection()->fetchAssociative($sql, [$contextRequestId, $cursor, $playthroughId, $player, 'diary.manual.' . $role]);
+
+            return $row === false ? null : $row;
+        });
+    }
+
     /** The accepted result of one input with whether its hash still matches; null when none. @return array<string, mixed>|null */
     public function resultForInput(int $inputId): ?array
     {

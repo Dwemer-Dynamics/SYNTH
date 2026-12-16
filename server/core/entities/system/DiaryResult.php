@@ -20,6 +20,13 @@ final class DiaryResult extends AbstractDiaryResult
         return self::copyOf($mapped);
     }
 
+    /** One page from the native reader's validated history. @return array<string, mixed>|null */
+    public static function visiblePage(string $history, string $contextRequestId, string $playthroughId, int $player,
+        string $role, int $cursor): ?array
+    {
+        return DiaryResultDao::current()->visiblePage($history, $contextRequestId, $playthroughId, $player, $role, $cursor);
+    }
+
     /** How many verified diaries still have no embedding (memory-embedding worker). */
     public static function countMissingEmbeddings(): int
     {

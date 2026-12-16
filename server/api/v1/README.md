@@ -12,6 +12,7 @@ unchanged and the client does not call these routes yet.
 | `context/event` | POST | `main.php` | `context` |
 | `context/history` | POST | `SaveState\HistoryRead` (read-only) | `history.read`; each line has its `id`, `speaker` and `deletable`, and the answer the target's `mood`; body limit 1 KiB; 409 when the session is not the active load |
 | `context/history-delete` | POST | `SaveState\HistoryDelete` | `history.delete` with 1 to 50 `event_ids`; only lines of the active load no other row references; body limit 1 KiB; 409 when the session is not the active load |
+| `diary/page` | POST | DiaryPage | Direct local JSON up to 1 KiB. Read one Player or Narrator entry in the latest acknowledged save context. Cursor zero opens the newest visible entry. No grant or write. |
 | `dialogue/scene-note` | POST | `ContextManager\SceneNote` | `scene.note.read`, `scene.note.save` (`text`, 1 to 500 characters) or `scene.note.clear` with direct local JSON up to 4 KiB including generation and context_request_id. Requires the latest acknowledged context in the active load. |
 | `dialogue/request` | POST | `main.php` | `activate`, `trigger`, `diary_request`, `action_result`, `social_task_request`, `social_task_progress`, `halt` |
 | `dialogue/spoken` | POST | `main.php` | `speech_receipt` |
