@@ -142,6 +142,7 @@ use Synth\Core\DbManager\Dao\RelationshipResultPriorDao;
 use Synth\Core\DbManager\Dao\RelationshipRevisionDao;
 use Synth\Core\DbManager\Dao\RelationshipRevisionSourceDao;
 use Synth\Core\DbManager\Dao\RequestExecutionDao;
+use Synth\Core\DbManager\Dao\SpectatorPolicyDao;
 use Synth\Core\DbManager\Dao\ResponseLogDao;
 use Synth\Core\DbManager\Dao\RuntimeContextDao;
 use Synth\Core\DbManager\Dao\RuntimeSessionDao;
@@ -201,6 +202,7 @@ final class Database
         DialogueRouteDao::class,
         DialogueUtteranceDao::class,
         RequestExecutionDao::class,
+        SpectatorPolicyDao::class,
         PromptDao::class,
         VisualContextDao::class,
         VisualResultDao::class,

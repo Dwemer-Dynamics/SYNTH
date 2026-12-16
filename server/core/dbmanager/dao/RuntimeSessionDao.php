@@ -70,6 +70,7 @@ class RuntimeSessionDao
                  ON CONFLICT (session_id) DO UPDATE SET
                      game='fo4', runtime_variant=EXCLUDED.runtime_variant,
                      client_version=EXCLUDED.client_version, runtime_version=EXCLUDED.runtime_version,
+                     spectator_epoch=NULL, spectator_generation=NULL, spectator_verifier=NULL, spectator_applied=NULL,
                      active_generation=EXCLUDED.active_generation, capabilities=EXCLUDED.capabilities,
                      state='active', active_turn_id=NULL, active_turn_sequence=0, updated_at=NOW(){$audienceSql}{$returning}";
         $parameters = [$sessionId, $playthroughId, $runtimeVariant, $clientVersion, $runtimeVersion, $generation, $capabilitiesJson];
