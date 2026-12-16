@@ -7,22 +7,46 @@ declare(strict_types=1);
 
 namespace Synth\Managers\GameRpc;
 
-/** A synchronous call to the game of one session. */
+use Closure;
+
+/** Calls to the game of one session, optionally sharing a dialogue deadline. */
 final class NotifyGameRpcClient implements GameRpcClient
 {
-    public function __construct(private readonly string $sessionId)
+    public function __construct(private readonly string $sessionId, private readonly ?float $deadline = null)
     {
     }
 
     public function call(string $method, array $params = [], int $timeoutMs = 3000): array
+    {
+        return $this->start($method, $params, $timeoutMs)();
+    }
+
+    /**
+     * Send one validated call. The bridge timeout starts now, even if the reply is collected later.
+     * @return Closure(): array
+     */
+    public function start(string $method, array $params, int $timeoutMs): Closure
     {
         $clean = GameRpcMethods::cleanParams($method, $params);
         if ($clean === null) {
             throw new GameRpcException('The method or its parameters are not allowed.');
         }
         $timeout = GameRpcMethods::clampTimeout($timeoutMs);
-        $reply = RpcLoopback::post('/rpc/call', ['session_id' => $this->sessionId, 'method' => $method, 'params' => (object) $clean,
-            'timeout_ms' => $timeout], $timeout / 1000 + 0.75);
+        if ($this->deadline !== null) {
+            $timeout = min($timeout, (int) floor(($this->deadline - microtime(true)) * 1000));
+            if ($timeout < GameRpcMethods::MIN_TIMEOUT_MS) {
+                throw new GameTimeoutException('The dialogue game-read budget is exhausted.');
+            }
+        }
+        $collect = RpcLoopback::startPost('/rpc/call', ['session_id' => $this->sessionId, 'method' => $method, 'params' => (object) $clean,
+            'timeout_ms' => $timeout], $timeout / 1000 + 0.75, $this->deadline);
+
+        return static fn (): array => self::result($collect());
+    }
+
+    /** Keep the same exception mapping for immediate and deferred calls. */
+    private static function result(?array $reply): array
+    {
         if ($reply === null) {
             throw new GameNotConnectedException('The game RPC channel is not reachable.');
         }

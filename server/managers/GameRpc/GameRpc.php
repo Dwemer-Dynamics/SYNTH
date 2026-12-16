@@ -12,8 +12,9 @@ namespace Synth\Managers\GameRpc;
 final class GameRpc
 {
     /** The client for a session: over the channel while its game is connected, else UnwiredGameRpcClient. */
-    public static function forSession(string $sessionId): GameRpcClient
+    public static function forSession(string $sessionId, ?float $deadline = null): GameRpcClient
     {
-        return $sessionId !== '' && RpcLoopback::isConnected($sessionId) ? new NotifyGameRpcClient($sessionId) : new UnwiredGameRpcClient();
+        return $sessionId !== '' && RpcLoopback::isConnected($sessionId, $deadline)
+            ? new NotifyGameRpcClient($sessionId, $deadline) : new UnwiredGameRpcClient();
     }
 }
