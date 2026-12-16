@@ -8,8 +8,7 @@ declare(strict_types=1);
 // - voice servers (XTTS, Chatterbox, PocketTTS, OmniVoice): a local sample is uploaded with POST <endpoint>/upload_sample,
 //   listed with /speakers_list (OmniVoice: /speakers_list_extended per language library) and removed with
 //   DELETE /voices/<id>. PocketTTS on audio.cpp reads data/voices directly, so it needs no upload and has no delete.
-// - cloud clones (Cartesia, Inworld): the driver's own getOrCreate / rebuild / delete functions, with the clone IDs
-//   cached in conf rows (the drivers' caches).
+// - cloud clones (Cartesia, Inworld): shared sample resolution and the drivers' rebuild / delete functions and caches.
 //
 // Every method works for one saved TTS connector the page picked; its settings become the driver globals. Only
 // state() and the local sample list are free: every other method calls the provider, so the routes run them only on
@@ -105,9 +104,10 @@ final class VoiceCloning
         foreach ($map as $voice => $voiceId) {
             $metadata = $provider === 'cartesia' ? getCartesiaVoiceMetadata($voice, $config) : getInworldVoiceMetadata($voice, $config);
             $clones[(string) $voice] = ['voice_id' => (string) $voiceId,
-                'managed' => !empty($metadata['managed']) && trim((string) ($metadata['voice_id'] ?? '')) === (string) $voiceId];
+                'managed' => ($metadata['managed'] ?? false) === true && trim((string) ($metadata['voice_id'] ?? '')) === (string) $voiceId];
         }
-        return ['configured' => $missing === [], 'missing' => $missing, 'clones' => $clones];
+        return ['delete_available' => method_exists(\Synth\Core\Entities\System\WorkerJob::class, 'voiceDeletionBlocker'),
+            'configured' => $missing === [], 'missing' => $missing, 'clones' => $clones];
     }
 
     /**
@@ -119,22 +119,26 @@ final class VoiceCloning
     public function check(string $provider, array $connector): array
     {
         if ($provider === 'cartesia') {
-            return ['detail' => 'Cartesia has no voice list to check; the cached clone IDs are shown.'];
+            return ['detail' => 'Cartesia shows cached clone IDs. Sync checks the account for a missing binding.'];
         }
         if ($provider === 'inworld') {
             // The workspace's cloned voices, matched to the local samples the way the driver looks a voice up.
             $config = $this->cloudConfig($provider, $connector);
-            $remote = [];
-            foreach (listExistingInworldWorkspaceVoices($config) as $row) {
-                $name = trim((string) ($row['name'] ?? ''));
-                foreach ([$row['displayName'] ?? '', $row['voiceId'] ?? '', $name !== '' ? substr((string) strrchr('/' . $name, '/'), 1) : ''] as $candidate) {
-                    $token = normalizeInworldVoiceLookupToken($candidate);
-                    if ($token !== '') {
-                        $remote[$token] = true;
-                    }
-                }
+            $voices = listExistingInworldWorkspaceVoices($config);
+            if ($voices === null) {
+                return ['connected' => false, 'detail' => getInworldLastError()];
             }
-            $found = array_values(array_filter($this->localVoices(), static fn (string $voice): bool => isset($remote[normalizeInworldVoiceLookupToken($voice)])));
+            $index = indexInworldWorkspaceVoices($voices);
+            $cached = getInworldCachedVoicesMap($config);
+            $found = [];
+            foreach ($this->localVoices() as $voice) {
+                // Sample-based labels and rebuilt voices can differ from the local alias.
+                $id = $index['id'][$cached[$voice] ?? ''] ?? matchInworldVoiceId($voice, $index);
+                if ($id === false) {
+                    return ['connected' => false, 'detail' => $voice . ' - ' . getInworldLastError()];
+                }
+                if ($id !== '') $found[] = $voice;
+            }
             return ['remote' => $found, 'detail' => count($found) . ' local voice(s) have a clone in the Inworld workspace.'];
         }
 
@@ -223,11 +227,12 @@ final class VoiceCloning
                 return ['ok' => false, 'message' => 'Set this connector\'s API key' . ($provider === 'inworld' ? ' and workspace' : '') . ' first.'];
             }
             error_clear_last();
-            $voiceId = $provider === 'cartesia'
-                ? ($rebuild ? rebuildCartesiaVoice($voice) : getOrCreateCartesiaVoice($voice))
-                : ($rebuild ? rebuildInworldVoice($voice) : getOrCreateInworldVoice($voice));
+            $voiceId = $rebuild
+                ? ($provider === 'cartesia' ? rebuildCartesiaVoice($voice) : rebuildInworldVoice($voice))
+                : CloudVoiceClone::sync($provider, $voice, $config, $path);
             if (is_string($voiceId) && $voiceId !== '') {
-                return ['ok' => true, 'message' => ($rebuild ? 'Cloned ' : 'Ready: ') . $voice . ' (' . $voiceId . ').', 'voice_id' => $voiceId];
+                return ['ok' => true, 'message' => ($rebuild ? 'Cloned ' : 'Ready: ') . $voice . ' (' . $voiceId . ').'
+                    . ($rebuild ? ' Any previous remote voice was kept because queued speech may still use it.' : ''), 'voice_id' => $voiceId];
             }
             $error = $provider === 'cartesia' ? getCartesiaLastError() : getInworldLastError();
             $last = (string) (error_get_last()['message'] ?? '');
@@ -278,15 +283,15 @@ final class VoiceCloning
 
     /**
      * Removes the provider's copy of a voice (calls it); the local sample stays. A voice server deletes /voices/<id>; a
-     * cloud provider deletes the clone SYNTH created ("managed") and forgets its cached ID.
+     * cloud provider requires a confirmed, idle managed ID.
      *
      * @return array{ok:bool,message:string}
      */
-    public function delete(string $provider, array $connector, string $voice, string $language): array
+    public function delete(string $provider, array $connector, string $voice, string $language, string $expectedId = ''): array
     {
         if (self::PROVIDERS[$provider]['cloud']) {
             $this->cloudConfig($provider, $connector);
-            $done = $provider === 'cartesia' ? deleteManagedCartesiaVoice($voice) : deleteManagedInworldVoice($voice);
+            $done = $provider === 'cartesia' ? deleteManagedCartesiaVoice($voice, $expectedId) : deleteManagedInworldVoice($voice, $expectedId);
             $error = $provider === 'cartesia' ? getCartesiaLastError() : getInworldLastError();
             return $done ? ['ok' => true, 'message' => 'Deleted the ' . self::PROVIDERS[$provider]['label'] . ' clone of ' . $voice . '.']
                 : ['ok' => false, 'message' => $error !== '' ? $error : 'The clone could not be deleted.'];
@@ -331,20 +336,26 @@ final class VoiceCloning
      */
     public function forget(string $provider, array $connector, ?string $voice): string
     {
-        $this->cloudConfig($provider, $connector);
-        if ($voice === null) {
-            \Synth\Managers\ConfigManager\ConfigManager::shared()->deleteByPrefixes('conf',
-                [$provider . '_voice_id_', $provider . '_voice_scope_', $provider . '_voice_meta_']);
-            return 'Cleared the ' . self::PROVIDERS[$provider]['label'] . ' voice cache.';
-        }
-        if ($provider === 'cartesia') {
-            deleteCachedCartesiaVoiceId($voice);
-            deleteCartesiaVoiceMetadata($voice);
-        } else {
-            deleteCachedInworldVoiceId($voice);
-            deleteInworldVoiceMetadata($voice);
-        }
-        return 'Forgot the cached ' . self::PROVIDERS[$provider]['label'] . ' clone ID of ' . $voice . '.';
+        $config = $this->cloudConfig($provider, $connector);
+        return CloudVoiceClone::forget($provider, static function () use ($provider, $voice, $config): string {
+            if ($voice === null) {
+                // The selected connector must never clear another account's aliases.
+                $prefix = $provider === 'cartesia' ? getCartesiaVoiceCachePrefix($config) : getInworldVoiceCachePrefix($config);
+                $metadata = $provider === 'cartesia' ? getCartesiaVoiceMetadataKey('', $config) : getInworldVoiceMetadataKey('', $config);
+                if (!\Synth\Managers\ConfigManager\ConfigManager::shared()->deleteByPrefixes('conf', [$prefix, $metadata])) {
+                    throw new \RuntimeException('The connector voice cache could not be cleared.');
+                }
+                return 'Cleared the ' . self::PROVIDERS[$provider]['label'] . ' voice cache.';
+            }
+            if ($provider === 'cartesia') {
+                deleteCachedCartesiaVoiceId($voice, $config);
+                deleteCartesiaVoiceMetadata($voice, $config);
+            } else {
+                deleteCachedInworldVoiceId($voice, $config);
+                deleteInworldVoiceMetadata($voice, $config);
+            }
+            return 'Forgot the cached ' . self::PROVIDERS[$provider]['label'] . ' clone ID of ' . $voice . '.';
+        });
     }
 
     private function voiceDir(): string

@@ -99,4 +99,29 @@ final class TtsStudioDao
                 AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()", [$jobId, $token]);
         if (!$done || pg_affected_rows($done) !== 1) throw new \RuntimeException('Unable to finish speech attempt');
     }
+
+    // Only inspect job states and scoped binding keys. Speech input files contain provider credentials.
+    public static function deletionBlocker($db, string $driver, string $key, string $metaKey, string $id, string $metadata): string
+    {
+        $connection = $db->getCatalogueSqlConnection();
+        if (pg_transaction_status($connection) !== PGSQL_TRANSACTION_IDLE) {
+            throw new \RuntimeException('Deletion requires a fresh snapshot.');
+        }
+        $result = @pg_query_params($connection, <<<'SQL'
+            SELECT CASE
+                WHEN EXISTS (SELECT FROM public.core_worker_job WHERE job_type='tts'
+                    AND state IN ('pending','running')) THEN 'Speech is queued or running. Wait for the queue to drain and retry.'
+                WHEN NOT EXISTS (SELECT FROM public.core_config_setting WHERE scope='conf'
+                    AND config_key=$1 AND config_value=$2)
+                  OR NOT EXISTS (SELECT FROM public.core_config_setting WHERE scope='conf'
+                    AND config_key=$3 AND config_value=$4) THEN 'The binding changed. Refresh Studio and confirm the current ID.'
+                WHEN EXISTS (SELECT FROM public.core_config_setting WHERE scope='conf'
+                    AND starts_with(config_key,$5) AND config_key<>$1 AND btrim(config_value)=$2)
+                  THEN 'Another cached voice uses this ID. Review other connectors and forget unused aliases first.'
+                ELSE '' END AS blocker
+            SQL, [$key, $id, $metaKey, $metadata, $driver . '_voice_']);
+        $row = $result ? pg_fetch_assoc($result) : false;
+        if (!isset($row['blocker'])) throw new \RuntimeException('Voice references unavailable.');
+        return $row['blocker'];
+    }
 }

@@ -17,6 +17,13 @@ require_once dirname(SYNTH_TTS_SCRIPT_DIR) . '/drivers/llm/Native/provider_strea
 require_once dirname(SYNTH_TTS_SCRIPT_DIR) . '/managers/TtsStudio/Native/voice_clone_resolver.php';
 require_once dirname(SYNTH_TTS_SCRIPT_DIR) . '/managers/TtsStudio/Native/cartesia_generation.php';
 
+// HTTP/2 status lines can end immediately after the numeric code.
+function synth_cartesia_http_status(string $line): int
+{
+    return preg_match('/^HTTP\/\d+(?:\.\d+)?\s+(\d{3})(?:\s|$)/', $line, $matches)
+        ? (int) $matches[1] : 0;
+}
+
 /**
  * Cartesia TTS Implementation
  * 
@@ -222,10 +229,11 @@ function getCartesiaVoiceMetadata($voiceName, ?array $config = null): array {
     return is_array($decoded) ? $decoded : [];
 }
 
-function storeCartesiaVoiceMetadata($voiceName, $voiceId, $samplePath, bool $managed, ?array $config = null): void {
+function storeCartesiaVoiceMetadata($voiceName, $voiceId, $samplePath, bool $managed, ?array $config = null, string $sampleName = ''): void {
     $db = ensureCartesiaDb();
     if (!$db) return;
     $metadata = ['voice_id' => trim(strval($voiceId)), 'managed' => $managed, 'sample_sha256' => is_file($samplePath) ? hash_file('sha256', $samplePath) : '', 'created_at' => gmdate('c')];
+    if ($sampleName !== '') $metadata['sample_name'] = $sampleName;
     \Synth\Managers\ConfigManager\ConfigManager::shared()->set('conf', getCartesiaVoiceMetadataKey($voiceName, $config), json_encode($metadata, JSON_UNESCAPED_SLASHES));
 }
 
@@ -278,17 +286,14 @@ function getCartesiaRemoteVoicesCacheKey(?array $config = null): string {
     return getCartesiaVoiceCachePrefix($config);
 }
 
-function listExistingCartesiaVoices(?array $config = null, string $query = ''): array {
-    $config = is_array($config) ? $config : getCartesiaActiveConfig();
+// A search can miss punctuation variants. Only a complete list of owned voices proves absence.
+function listExistingCartesiaVoices(?array $config = null): ?array {
+    clearCartesiaLastError();
+    $config ??= getCartesiaActiveConfig();
     $apiKey = trim(strval($config['api_key'] ?? ''));
     if ($apiKey === '') {
-        return [];
-    }
-
-    $query = trim($query);
-    $cacheKey = getCartesiaRemoteVoicesCacheKey($config) . '|' . strtolower($query);
-    if (isset(\Synth\Bootstrap::config('CARTESIA_REMOTE_VOICES_CACHE')[$cacheKey]) && is_array(\Synth\Bootstrap::config('CARTESIA_REMOTE_VOICES_CACHE')[$cacheKey])) {
-        return \Synth\Bootstrap::config('CARTESIA_REMOTE_VOICES_CACHE')[$cacheKey];
+        setCartesiaLastError('Set the Cartesia API key before checking voices.');
+        return null;
     }
 
     $voices = [];
@@ -298,15 +303,15 @@ function listExistingCartesiaVoices(?array $config = null, string $query = ''): 
 
     do {
         $timeout = $deadline - microtime(true);
-        if ($timeout <= 0 || isset($seenPages[$startingAfter])) return [];
+        if ($timeout <= 0 || isset($seenPages[$startingAfter]) || count($seenPages) >= 20) {
+            setCartesiaLastError('The Cartesia voice list could not be completed. Try again later.');
+            return null;
+        }
         $seenPages[$startingAfter] = true;
         $params = [
             'is_owner' => 'true',
             'limit' => 100,
         ];
-        if ($query !== '') {
-            $params['q'] = $query;
-        }
         if ($startingAfter !== '') {
             $params['starting_after'] = $startingAfter;
         }
@@ -320,63 +325,111 @@ function listExistingCartesiaVoices(?array $config = null, string $query = ''): 
                             "Cartesia-Version: 2026-03-01\r\n" .
                             "Accept: application/json\r\n",
                 'ignore_errors' => true,
+                'follow_location' => false,
                 'timeout' => $timeout,
             ],
         ]);
 
         $response = @synth_speech_fetch($url, $context, $http_response_header);
-        $httpStatusLine = $http_response_header[0] ?? '';
-        $httpCode = 0;
-        if (preg_match('/\s(\d{3})\s/', $httpStatusLine, $matches)) {
-            $httpCode = intval($matches[1]);
+        $code = synth_cartesia_http_status($http_response_header[0] ?? '');
+        if ($response === false || $code !== 200 || microtime(true) >= $deadline) {
+            setCartesiaLastError($code && $code !== 200
+                ? "Cartesia voice listing failed (HTTP {$code})."
+                : 'The Cartesia voice list could not be read in time.');
+            return null;
         }
 
-        if ($response === false) {
-            $error = error_get_last();
-            Logger::warn("Failed to list Cartesia voices: " . ($error['message'] ?? 'Unknown error'));
-            break;
+        // Decode objects separately so an empty object cannot masquerade as an empty list.
+        $page = strlen($response) <= 4 * 1024 * 1024 ? json_decode($response) : null;
+        if (!is_object($page) || property_exists($page, 'error') || property_exists($page, 'voices')
+            || !is_array($page->data ?? null) || count($page->data) > $params['limit']
+            || !is_bool($page->has_more ?? null)) {
+            setCartesiaLastError('Cartesia returned an unreadable voice list.');
+            return null;
         }
 
-        if ($httpCode >= 400) {
-            Logger::warn("Cartesia list voices API returned HTTP {$httpCode}: " . substr($response, 0, 500));
-            break;
-        }
-
-        $result = json_decode($response, true);
-        if (!is_array($result)) {
-            Logger::warn("Invalid response from Cartesia list voices API: " . substr($response, 0, 500));
-            break;
-        }
-
-        foreach (($result['voices'] ?? []) as $voiceRow) {
-            if (is_array($voiceRow)) {
-                $voices[] = $voiceRow;
+        $previousCount = count($voices);
+        $lastId = '';
+        foreach ($page->data as $row) {
+            if (!is_object($row) || ($row->is_owner ?? null) !== true
+                || !is_string($row->id ?? null) || !preg_match('/\A[A-Za-z0-9_-]{1,256}\z/', $row->id)
+                || !is_string($row->name ?? null) || trim($row->name) === ''
+                || preg_match('/[\x00-\x1f\x7f]/', $row->name)
+                || (isset($voices[$row->id]) && $voices[$row->id]['name'] !== $row->name)) {
+                setCartesiaLastError('Cartesia returned an invalid or conflicting owned voice.');
+                return null;
             }
+            $lastId = $row->id;
+            $voices[$lastId] = ['id' => $lastId, 'name' => $row->name];
         }
 
-        $hasMore = !empty($result['has_more']);
-        $startingAfter = $hasMore ? trim(strval($result['next_page'] ?? '')) : '';
-    } while ($startingAfter !== '');
+        // A continuation must advance, and the forward cursor must identify this page's last voice.
+        $next = $page->next_page ?? '';
+        if (($startingAfter !== '' && count($voices) === $previousCount)
+            || ($page->has_more && ($lastId === '' || $next !== $lastId))
+            || (!$page->has_more && $next !== '')
+            || microtime(true) >= $deadline) {
+            setCartesiaLastError('The Cartesia voice list could not be completed. Try again later.');
+            return null;
+        }
+        $startingAfter = $next;
+    } while ($page->has_more);
 
-    \Synth\Bootstrap::setAt('CARTESIA_REMOTE_VOICES_CACHE', $cacheKey, $voices);
-    return $voices;
+    return array_values($voices);
 }
 
-function getExistingCartesiaVoiceIdByName($voiceName, ?array $config = null): string {
-    $normalizedNeedle = normalizeCartesiaVoiceLookupToken($voiceName);
-    if ($normalizedNeedle === '') {
-        return '';
+// Keep IDs exact. Several distinct owned voices can have the same normalized display name.
+function indexCartesiaVoices(array $voices): array {
+    $index = [];
+    foreach ($voices as $row) {
+        $id = $row['id'];
+        $index['id'][$id] = $id;
+        $token = normalizeCartesiaVoiceLookupToken($row['name']);
+        if ($token !== '') $index['name'][$token][$id] = $id;
     }
+    return $index;
+}
 
-    foreach (listExistingCartesiaVoices($config, $voiceName) as $voiceRow) {
-        foreach ([$voiceRow['name'] ?? '', $voiceRow['id'] ?? ''] as $candidate) {
-            if (normalizeCartesiaVoiceLookupToken($candidate) === $normalizedNeedle) {
-                return trim(strval($voiceRow['id'] ?? ''));
-            }
+// Only an empty string permits an automatic clone. A failed or ambiguous lookup returns false.
+function matchCartesiaVoiceId(string $voiceName, array $index): string|false {
+    $voiceName = trim($voiceName);
+    if (isset($index['id'][$voiceName])) return $index['id'][$voiceName];
+    $token = normalizeCartesiaVoiceLookupToken($voiceName);
+    if ($token === '') {
+        setCartesiaLastError('The Cartesia voice name cannot be matched.');
+        return false;
+    }
+    $matches = $index['name'][$token] ?? [];
+    if (count($matches) > 1) {
+        setCartesiaLastError('Several Cartesia voices match this name. Use a unique name or the exact voice ID.');
+        return false;
+    }
+    return $matches ? reset($matches) : '';
+}
+
+function getExistingCartesiaVoiceIdByName($voiceName, ?array $config = null, bool $fresh = false, string $retryId = ''): string|false {
+    clearCartesiaLastError();
+    $config ??= getCartesiaActiveConfig();
+    $cacheKey = getCartesiaRemoteVoicesCacheKey($config);
+    // Share one complete listing only within a remote-only plan capture. Paid operations recheck.
+    $deadline = \Synth\Bootstrap::config('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE');
+    $cached = \Synth\Bootstrap::config('CARTESIA_REMOTE_VOICES_CACHE')[$cacheKey] ?? null;
+    if (!$fresh && $deadline !== null && $deadline > microtime(true) && ($cached['deadline'] ?? null) === $deadline) {
+        $index = $cached['index'];
+    } else {
+        $voices = listExistingCartesiaVoices($config);
+        if ($voices === null) return false;
+        $index = indexCartesiaVoices($voices);
+        if ($deadline !== null && microtime(true) >= $deadline) {
+            setCartesiaLastError('The Cartesia voice lookup timed out.');
+            return false;
+        }
+        if (!$fresh && $deadline !== null) {
+            \Synth\Bootstrap::setAt('CARTESIA_REMOTE_VOICES_CACHE', $cacheKey, ['deadline' => $deadline, 'index' => $index]);
         }
     }
-
-    return '';
+    if (isset($index['id'][$retryId])) return $retryId;
+    return matchCartesiaVoiceId($voiceName, $index);
 }
 
 /**
@@ -402,64 +455,12 @@ function getOrCreateCartesiaVoice($voiceName) {
         return $cachedVoiceId;
     }
 
-    $existingVoiceId = getExistingCartesiaVoiceIdByName($voiceName, $config);
-    if ($existingVoiceId !== '') {
-        Logger::info("Found existing Cartesia voice for {$voiceName}: {$existingVoiceId}");
-        storeCachedCartesiaVoiceId($voiceName, $existingVoiceId, $config);
-        storeCartesiaVoiceMetadata($voiceName, $existingVoiceId, '', false, $config);
-        return $existingVoiceId;
-    }
-    
-    // No cached voice ID, need to clone the voice
-    Logger::info("No cached Cartesia voice ID found for {$voiceName}, cloning voice...");
-    
-    $baseDir = SYNTH_TTS_SCRIPT_DIR;
-    $possiblePaths = array(
-        $baseDir . "/../data/voices/{$voiceName}.wav",
-        $baseDir . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . "data" . DIRECTORY_SEPARATOR . "voices" . DIRECTORY_SEPARATOR . "{$voiceName}.wav",
-        SYNTH_TTS_SCRIPT_DIR . "/../data/voices/{$voiceName}.wav"
-    );
-
-    $voiceSamplePath = null;
-    foreach ($possiblePaths as $testPath) {
-        $normalized = realpath($testPath);
-        if ($normalized !== false && file_exists($normalized)) {
-            $voiceSamplePath = $normalized;
-            break;
-        }
+    $voiceSamplePath = realpath(SYNTH_TTS_SCRIPT_DIR . "/../data/voices/{$voiceName}.wav");
+    if ($voiceSamplePath !== false && is_file($voiceSamplePath)) {
+        return \Synth\Managers\TtsStudio\CloudVoiceClone::sync('cartesia', $voiceName, $config, $voiceSamplePath);
     }
 
-    if ($voiceSamplePath === null || !file_exists($voiceSamplePath)) {
-        setCartesiaLastError("Voice sample not found for {$voiceName}.");
-        Logger::error("Voice sample not found: {$voiceName}.wav");
-        Logger::error("Searched paths:");
-        foreach ($possiblePaths as $testPath) {
-            $normalized = realpath($testPath);
-            Logger::error("  - {$testPath} " . ($normalized !== false && file_exists($normalized) ? "(found)" : "(not found)"));
-        }
-        return false;
-    }
-    
-    $fileSize = filesize($voiceSamplePath);
-    Logger::info("Found voice sample at {$voiceSamplePath} (size: " . number_format($fileSize) . " bytes)");
-    
-    $cartesiaVoiceId = cloneVoiceToCartesia($voiceName, $voiceSamplePath, $config);
-    
-    if ($cartesiaVoiceId === false) {
-        if (getCartesiaLastError() === '') {
-            setCartesiaLastError("Failed to clone voice {$voiceName} to Cartesia.");
-        }
-        Logger::error("Failed to clone voice {$voiceName} to Cartesia");
-        return false;
-    }
-    
-    storeCachedCartesiaVoiceId($voiceName, $cartesiaVoiceId, $config);
-    storeCartesiaVoiceMetadata($voiceName, $cartesiaVoiceId, $voiceSamplePath, true, $config);
-    clearCartesiaLastError();
-    
-    Logger::info("Successfully cloned voice {$voiceName} to Cartesia with ID: {$cartesiaVoiceId}");
-    
-    return $cartesiaVoiceId;
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::remoteOnly('cartesia', $voiceName, $config);
 }
 
 /**
@@ -544,125 +545,75 @@ function cloneVoiceToCartesia($voiceName, $voiceSamplePath, ?array $config = nul
                        "Content-Type: multipart/form-data; boundary={$boundary}\r\n",
             'content' => $data,
             'ignore_errors' => true,
+            'follow_location' => false,
             'timeout' => 60
         )
     );
     
     $context = stream_context_create($options);
+    // A timed-out upload can still create a voice. Discard pre-upload listings even on failure.
+    \Synth\Bootstrap::forget('CARTESIA_REMOTE_VOICES_CACHE');
     $response = @synth_speech_fetch($url, $context, $http_response_header);
-    $httpStatusLine = $http_response_header[0] ?? '';
-    $httpCode = 0;
-    if (preg_match('/\s(\d{3})\s/', $httpStatusLine, $matches)) {
-        $httpCode = intval($matches[1]);
-    }
-    
-    if ($response === false) {
-        $error = error_get_last();
-        $errorMsg = $error['message'] ?? 'Unknown error';
-        setCartesiaLastError($errorMsg);
-        Logger::error("Failed to clone voice to Cartesia: " . $errorMsg);
-        
-        // Provide helpful message for common errors
-        if (strpos($errorMsg, '402') !== false) {
-            Logger::error("Cartesia returned 402 Payment Required. Please check:");
-            Logger::error("1. Your API key is valid and set in the API Badge");
-            Logger::error("2. Your Cartesia account has credits/payment method");
-            Logger::error("3. Visit https://play.cartesia.ai/console to manage your account");
-        } else if (strpos($errorMsg, '401') !== false) {
-            Logger::error("Cartesia returned 401 Unauthorized. Your API key may be invalid.");
-        }
-        
+    $httpCode = synth_cartesia_http_status($http_response_header[0] ?? '');
+
+    if ($response === false || $httpCode < 200 || $httpCode >= 300) {
+        setCartesiaLastError("Cartesia clone could not be confirmed (HTTP {$httpCode}). Check the account before rebuilding.");
         return false;
     }
 
-    if ($httpCode >= 400) {
-        $errorBody = json_decode($response, true);
-        if (is_array($errorBody)) {
-            $message = trim(strval($errorBody['message'] ?? ($errorBody['error'] ?? '')));
-            if ($message !== '') {
-                setCartesiaLastError($message);
-                Logger::error("Cartesia clone API message: " . $message);
-            } else {
-                setCartesiaLastError("Cartesia clone API returned HTTP {$httpCode}.");
-                Logger::error("Cartesia clone API response: " . substr($response, 0, 500));
-            }
-        } else {
-            setCartesiaLastError("Cartesia clone API returned HTTP {$httpCode}.");
-            Logger::error("Cartesia clone API response: " . substr($response, 0, 500));
-        }
-        return false;
-    }
-    
     $result = json_decode($response, true);
-    
-    if (!isset($result['id'])) {
+    if (array_key_exists('error', (array) $result) || !is_string($result['id'] ?? null) || !preg_match('/\A[A-Za-z0-9_-]{1,256}\z/', $result['id'])) {
         setCartesiaLastError('Invalid response from Cartesia clone API.');
-        Logger::error("Invalid response from Cartesia clone API: " . $response);
+        Logger::error('Invalid response from Cartesia clone API.');
         return false;
     }
-    
+
     clearCartesiaLastError();
     return $result['id'];
-}
-
-function deleteCartesiaRemoteVoice($voiceId, ?array $config = null): bool {
-    $config = is_array($config) ? $config : getCartesiaActiveConfig();
-    $apiKey = trim(strval($config['api_key'] ?? ''));
-    $voiceId = trim(strval($voiceId));
-    if ($apiKey === '' || $voiceId === '') return false;
-    $context = stream_context_create(['http' => ['method' => 'DELETE', 'header' => "X-API-Key: {$apiKey}\r\nCartesia-Version: 2026-03-01\r\nAccept: application/json\r\n", 'ignore_errors' => true, 'timeout' => 30]]);
-    $response = @synth_speech_fetch('https://api.cartesia.ai/voices/' . rawurlencode($voiceId), $context, $http_response_header);
-    $statusLine = $http_response_header[0] ?? '';
-    $httpCode = preg_match('/\s(\d{3})\s/', $statusLine, $matches) ? intval($matches[1]) : 0;
-    if ($httpCode >= 200 && $httpCode < 300) {
-        \Synth\Bootstrap::forget('CARTESIA_REMOTE_VOICES_CACHE');
-        return true;
-    }
-    setCartesiaLastError("Cartesia delete API returned HTTP {$httpCode}.");
-    Logger::warn("Failed to delete Cartesia voice {$voiceId}: HTTP {$httpCode}; " . substr(strval($response), 0, 500));
-    return false;
 }
 
 function rebuildCartesiaVoice($voiceName) {
     clearCartesiaLastError();
     $config = getCartesiaActiveConfig();
-    $samplePath = findCartesiaVoiceSamplePath($voiceName);
-    if ($samplePath === '') {
-        setCartesiaLastError("Voice sample not found for {$voiceName}.");
-        return false;
-    }
-    $oldVoiceId = getCachedCartesiaVoiceId($voiceName, $config);
-    $oldMetadata = getCartesiaVoiceMetadata($voiceName, $config);
-    $newVoiceId = cloneVoiceToCartesia($voiceName, $samplePath, $config);
-    if ($newVoiceId === false || $newVoiceId === '') return false;
-    $audio = generateCartesiaTTS('Voice synchronization test.', $newVoiceId);
-    if (!is_string($audio) || $audio === '') {
-        $error = getCartesiaLastError();
-        deleteCartesiaRemoteVoice($newVoiceId, $config);
-        setCartesiaLastError($error !== '' ? $error : 'The new Cartesia clone failed validation.');
-        return false;
-    }
-    storeCachedCartesiaVoiceId($voiceName, $newVoiceId, $config);
-    storeCartesiaVoiceMetadata($voiceName, $newVoiceId, $samplePath, true, $config);
-    if ($oldVoiceId !== '' && $oldVoiceId !== $newVoiceId && !empty($oldMetadata['managed']) && trim(strval($oldMetadata['voice_id'] ?? '')) === $oldVoiceId) deleteCartesiaRemoteVoice($oldVoiceId, $config);
-    clearCartesiaLastError();
-    return $newVoiceId;
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::withManagedBinding('cartesia', $voiceName, $config, static function () use ($voiceName, $config) {
+        $samplePath = findCartesiaVoiceSamplePath($voiceName);
+        if ($samplePath === '') {
+            setCartesiaLastError("Voice sample not found for {$voiceName}.");
+            return false;
+        }
+        $snapshot = synth_voice_clone_snapshot($samplePath, dirname(SYNTH_TTS_SCRIPT_DIR));
+        if ($snapshot === null) {
+            setCartesiaLastError('The voice sample could not be verified.');
+            return false;
+        }
+        $samplePath = $snapshot['path'];
+        $voices = listExistingCartesiaVoices($config);
+        if ($voices === null) return false;
+        $before = indexCartesiaVoices($voices);
+        if (matchCartesiaVoiceId($voiceName, $before) === false) return false;
+        $oldVoiceId = getCachedCartesiaVoiceId($voiceName, $config);
+        $newVoiceId = cloneVoiceToCartesia($voiceName, $samplePath, $config);
+        if ($newVoiceId === false || $newVoiceId === '') return false;
+        if ($newVoiceId === $oldVoiceId || isset($before['id'][$newVoiceId])) {
+            setCartesiaLastError('Cartesia returned an existing voice ID instead of a replacement.');
+            return false;
+        }
+        $audio = generateCartesiaTTS('Voice synchronization test.', $newVoiceId);
+        if (!is_string($audio) || !synth_speech_bytes_usable($audio)) {
+            $error = getCartesiaLastError();
+            Logger::warn('The new Cartesia clone failed validation and was kept remotely because it may still be referenced.');
+            setCartesiaLastError($error !== '' ? $error : 'The new Cartesia clone failed validation.');
+            return false;
+        }
+        if (!\Synth\Managers\TtsStudio\CloudVoiceClone::publishRebuild('cartesia', $voiceName, $config, $oldVoiceId, $newVoiceId, $snapshot['sha256'])) return false;
+        clearCartesiaLastError();
+        return $newVoiceId;
+    });
 }
 
-function deleteManagedCartesiaVoice($voiceName): bool {
+function deleteManagedCartesiaVoice($voiceName, string $expectedId = ''): bool {
     clearCartesiaLastError();
-    $config = getCartesiaActiveConfig();
-    $voiceId = getCachedCartesiaVoiceId($voiceName, $config);
-    $metadata = getCartesiaVoiceMetadata($voiceName, $config);
-    if ($voiceId === '' || empty($metadata['managed']) || trim(strval($metadata['voice_id'] ?? '')) !== $voiceId) {
-        setCartesiaLastError('This Cartesia voice is not marked as managed by this installation; only its cached ID can be forgotten.');
-        return false;
-    }
-    if (!deleteCartesiaRemoteVoice($voiceId, $config)) return false;
-    deleteCachedCartesiaVoiceId($voiceName, $config);
-    deleteCartesiaVoiceMetadata($voiceName, $config);
-    clearCartesiaLastError();
-    return true;
+    return \Synth\Managers\TtsStudio\CloudVoiceClone::deleteManaged('cartesia', $voiceName, getCartesiaActiveConfig(), $expectedId);
 }
 
 /**
@@ -703,6 +654,7 @@ function generateCartesiaTTS($text, $voiceId, $mood = 'normal') {
     $options = array(
         'http' => array(
             'method' => 'POST',
+            'follow_location' => 0,
             'header' => $authorization .
                        "Cartesia-Version: {$request['api_version']}\r\n" .
                        "Content-Type: application/json\r\n",
@@ -723,58 +675,13 @@ function generateCartesiaTTS($text, $voiceId, $mood = 'normal') {
             'audio_bytes' => is_string($response) ? strlen($response) : 0,
         ]);
     }
-    $httpStatusLine = $http_response_header[0] ?? '';
-    $httpCode = 0;
-    if (preg_match('/\s(\d{3})\s/', $httpStatusLine, $matches)) {
-        $httpCode = intval($matches[1]);
-    }
+    $httpCode = synth_cartesia_http_status($http_response_header[0] ?? '');
     
-    if ($response === false) {
-        $error = error_get_last();
-        setCartesiaLastError($error['message'] ?? 'Unknown error');
-        Logger::error("Failed to generate TTS from Cartesia: " . ($error['message'] ?? 'Unknown error'));
-        
-        // Log request details for debugging
-        Logger::error("Request data: " . json_encode($data));
-        
-        // Check HTTP response headers for error details
-        if (isset($http_response_header)) {
-            foreach ($http_response_header as $header) {
-                if (stripos($header, 'HTTP/') === 0 || stripos($header, 'content-type') === 0) {
-                    Logger::error("Response header: " . $header);
-                }
-            }
-        }
-        
+    if ($response === false || $httpCode < 200 || $httpCode >= 300 || !synth_speech_bytes_usable($response)) {
+        setCartesiaLastError("Cartesia did not return usable audio (HTTP {$httpCode}).");
         return false;
     }
 
-    if ($httpCode >= 400) {
-        $jsonCheck = json_decode($response, true);
-        if (is_array($jsonCheck)) {
-            $message = trim(strval($jsonCheck['message'] ?? ($jsonCheck['error'] ?? '')));
-            if ($message !== '') {
-                setCartesiaLastError($message);
-                Logger::error("Cartesia API error: " . $message);
-            } else {
-                setCartesiaLastError("Cartesia TTS API returned HTTP {$httpCode}.");
-                Logger::error("Cartesia API error: " . json_encode($jsonCheck));
-            }
-        } else {
-            setCartesiaLastError("Cartesia TTS API returned HTTP {$httpCode}.");
-            Logger::error("Cartesia API response: " . substr($response, 0, 500));
-        }
-        return false;
-    }
-    
-    // Check if response is JSON error
-    $jsonCheck = json_decode($response, true);
-    if (is_array($jsonCheck) && isset($jsonCheck['error'])) {
-        setCartesiaLastError(trim(strval($jsonCheck['error'])));
-        Logger::error("Cartesia API error: " . json_encode($jsonCheck));
-        return false;
-    }
-    
     clearCartesiaLastError();
     return $response;
 }
@@ -1061,6 +968,7 @@ namespace Synth\Drivers\Tts\Drivers {
         /** @return string|false cache path of the synthesized speech, or false when the provider failed */
         public function synthesize($textString, $mood, $stringforhash)
         {
+    $pin = \Synth\Managers\TtsStudio\CloudVoiceClone::speechPin('cartesia');
     // Check cache first
     if (\Synth\Bootstrap::has('AVOID_TTS_CACHE') && \Synth\Bootstrap::config("AVOID_TTS_CACHE") === false) {
         $cacheFile = SYNTH_TTS_SCRIPT_DIR . DIRECTORY_SEPARATOR . ".." . DIRECTORY_SEPARATOR . 

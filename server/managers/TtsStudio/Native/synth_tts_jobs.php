@@ -142,6 +142,13 @@ function synth_tts_run_job($db, int $jobId, string $root, callable $generate): b
         }
         $actor=synth_tts_job_validate_entry($db,$input,$event,$root);
         if ($actor!==($job['actor_identity_id']===null ? null : intval($job['actor_identity_id']))) throw new LogicException('Speech job actor mismatch');
+        // Pin before claiming. A cancelled or expired attempt can still be inside provider I/O.
+        $driver = $input['tts_plan']['inputs']['TTSFUNCTION'];
+        if (in_array($driver, ['cartesia', 'inworld'], true)) {
+            require_once dirname(__DIR__, 3) . '/drivers/tts/TtsProviderRegistry.php';
+            \Synth\Drivers\Tts\TtsProviderRegistry::load($driver);
+            $pin = \Synth\Managers\TtsStudio\CloudVoiceClone::speechPin($driver);
+        }
         $attempt=$db->withNativeRequestLock(static function($connection) use($jobId): ?array {
             return \Synth\Core\DbManager\Dao\TtsStudioDao::claimAttempt($connection,$jobId);
         },2000);
