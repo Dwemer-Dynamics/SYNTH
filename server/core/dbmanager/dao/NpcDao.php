@@ -266,6 +266,16 @@ class NpcDao
             WHERE id = ?", [$mediaId, $id]) > 0;
     }
 
+    /** Set or remove just this override on the locked row, retaining chat memory and other private data. */
+    public function setPrivateThoughts(int $id, ?bool $enabled): bool
+    {
+        $override = $enabled === null ? '{}' : json_encode(['PRIVATE_THOUGHTS_ENABLED' => $enabled], JSON_THROW_ON_ERROR);
+
+        return $this->connection()->executeStatement("UPDATE public.core_npc SET extended_data =
+                (COALESCE(extended_data, '{}'::jsonb) - 'PRIVATE_THOUGHTS_ENABLED') || ?::jsonb
+            WHERE id = ? AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')", [$override, $id]) > 0;
+    }
+
     /** Change only the editor's override on the current row. An empty selection restores inheritance. */
     public function setDynamicProfileFields(int $id, array $fields): bool
     {
