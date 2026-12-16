@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <limits>
@@ -183,6 +184,63 @@ public:
 
     [[nodiscard]] HttpResult send(const HttpRequest& request,
                                   const Cancelled& cancelled) override {
+        return send_impl(request, cancelled, false);
+    }
+
+    void cancel_all() noexcept override {
+        cancellation_epoch_.fetch_add(1, std::memory_order_acq_rel);
+    }
+
+    // Accept only literal local HTTP and unambiguous installation directories.
+    [[nodiscard]] bool supports_direct_menu() const noexcept override {
+#if !defined(WINHTTP_OPTION_FAILED_CONNECTION_RETRIES) || !defined(WINHTTP_OPTION_DISABLE_GLOBAL_POOLING)
+        return false;
+#else
+        std::string_view url{base_url_};
+        if (!url.starts_with("http://") || url.size() > 2048) return false;
+        url.remove_prefix(7);
+        const auto slash = url.find('/');
+        auto authority = url.substr(0, slash);
+        if (authority.starts_with("127.0.0.1")) authority.remove_prefix(9);
+        else if (authority.starts_with("[::1]")) authority.remove_prefix(5);
+        else return false;
+        if (!authority.empty()) {
+            if (authority.front() != ':' || authority.size() < 2 || authority[1] == '0') return false;
+            INTERNET_PORT port{};
+            const auto end = authority.data() + authority.size();
+            const auto parsed = std::from_chars(authority.data() + 1, end, port);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || port != port_) return false;
+        }
+        if (slash == url.npos) return true;
+        auto path = url.substr(slash + 1);
+        while (!path.empty()) {
+            const auto next = path.find('/');
+            const auto segment = path.substr(0, next);
+            if (segment.empty() || segment == "." || segment == ".." ||
+                segment.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+                    != segment.npos) return false;
+            if (next == path.npos) break;
+            path.remove_prefix(next + 1);
+        }
+        return true;
+#endif
+    }
+
+    [[nodiscard]] HttpResult send_direct_menu(const HttpRequest& request,
+                                              const Cancelled& cancelled) override {
+        const bool profile = request.target == "/api/v1/dialogue/profile";
+        if ((!profile && request.target != "/api/v1/dialogue/scene-note") ||
+            request.method != HttpMethod::post || request.content_type != "application/json" ||
+            request.accept != "application/json" || request.body.empty() || request.body.size() > 4096 ||
+            request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
+            !request.maximum_response_bytes || request.maximum_response_bytes > (profile ? 131072U : 16384U) ||
+            !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
+        return send_impl(request, cancelled, true);
+    }
+
+private:
+    // Share the async lifetime, absolute deadline and cancellation epoch across both paths.
+    [[nodiscard]] HttpResult send_impl(const HttpRequest& request, const Cancelled& cancelled, bool direct) {
         validate_request(request);
         const auto deadline = std::chrono::steady_clock::now() +
                               std::chrono::milliseconds{request.timeout_ms};
@@ -205,7 +263,28 @@ public:
             headers += L"Accept: " + detail::utf8_to_wide(request.accept) + L"\r\n";
         // The read buffer outlives AsyncRequest even on cancellation or exceptions.
         std::array<char, 64U * 1024U> buffer;
-        const auto handle = WinHttpOpenRequest(connection_.get(), method, target.c_str(),
+        // A fresh direct session cannot inherit state from ordinary proxied requests.
+        detail::InternetHandle local_session;
+        detail::InternetHandle local_connection;
+        if (direct) {
+#if defined(WINHTTP_OPTION_FAILED_CONNECTION_RETRIES) && defined(WINHTTP_OPTION_DISABLE_GLOBAL_POOLING)
+            local_session.reset(WinHttpOpen(L"SYNTH/1", WINHTTP_ACCESS_TYPE_NO_PROXY,
+                WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
+            WINHTTP_FAILED_CONNECTION_RETRIES retries{};
+            BOOL isolate = TRUE;
+            if (!local_session ||
+                !WinHttpSetOption(local_session.get(), WINHTTP_OPTION_FAILED_CONNECTION_RETRIES,
+                                  &retries, sizeof(retries)) ||
+                !WinHttpSetOption(local_session.get(), WINHTTP_OPTION_DISABLE_GLOBAL_POOLING,
+                                  &isolate, sizeof(isolate))) return failure_from_last_error(epoch);
+            local_connection.reset(WinHttpConnect(local_session.get(), host_.c_str(), port_, 0));
+            if (!local_connection) return failure_from_last_error(epoch);
+#else
+            return {TransportFailure::protocol_error, {}};
+#endif
+        }
+        const auto connection = direct ? local_connection.get() : connection_.get();
+        const auto handle = WinHttpOpenRequest(connection, method, target.c_str(),
             nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
             secure_ ? WINHTTP_FLAG_SECURE : 0);
         if (handle == nullptr) return failure_from_last_error(epoch);
@@ -214,6 +293,16 @@ public:
                 static_cast<int>(connect_timeout_ms_), static_cast<int>(request.timeout_ms),
                 static_cast<int>(request.timeout_ms))) return failure_from_last_error(epoch);
 
+        if (direct) {
+            DWORD disabled = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS |
+                             WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_KEEP_ALIVE;
+            DWORD header_limit = 16384;
+            if (!WinHttpSetOption(handle, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)) ||
+                !WinHttpSetOption(handle, WINHTTP_OPTION_MAX_RESPONSE_HEADER_SIZE,
+                                  &header_limit, sizeof(header_limit))) return failure_from_last_error(epoch);
+            if (stopped()) return {TransportFailure::cancelled, {}};
+            if (std::chrono::steady_clock::now() >= deadline) return {TransportFailure::timeout, {}};
+        }
         active.begin();
         if (!WinHttpSendRequest(handle,
                 headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
@@ -267,11 +356,6 @@ public:
         return {TransportFailure::none, std::move(response)};
     }
 
-    void cancel_all() noexcept override {
-        cancellation_epoch_.fetch_add(1, std::memory_order_acq_rel);
-    }
-
-private:
     void crack_base_url() {
         auto wide = detail::utf8_to_wide(base_url_);
         URL_COMPONENTS parts{};
