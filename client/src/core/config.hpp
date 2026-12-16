@@ -153,6 +153,7 @@ struct Config {
     BehaviorConfig behavior{};
     AudioConfig audio{};
     ToolsConfig tools{};
+    std::uint32_t menu_scale{100};
 };
 
 struct FileRevision {
@@ -487,6 +488,13 @@ inline void apply(Config& config,
         config.audio.head_tracking = parse_bool(value, qualified);
     else if (section == "Audio" && key == "HeadTrackingReleaseSeconds")
         config.audio.head_tracking_release_seconds = parse_range(value, 0, 60, qualified);
+    else if (section == "Menu" && key == "UiScale") {
+        // A malformed display preference must not prevent startup or disable native chat.
+        std::uint32_t percent{};
+        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), percent);
+        config.menu_scale = error == std::errc{} && end == value.data() + value.size() &&
+            percent >= 100 && percent <= 200 && percent % 10 == 0 ? percent : 100;
+    }
     else if (section == "Tools" && key == "InitializeSYNTH")
         config.tools.initialize_requested = parse_bool(value, qualified);
     else
@@ -513,7 +521,7 @@ inline void merge_text(Config& config, std::string_view text, std::string_view s
                 section != "Distance" && section != "SpatialAudio" && section != "Behavior" &&
                 section != "PipVision" &&
                 section != "RpgEvents" && section != "DynamicProfile" && section != "BoredEvents" &&
-                section != "Rechat" &&
+                section != "Rechat" && section != "Menu" &&
                 section != "Audio" && section != "OpenMic" && section != "Tools") {
                 throw ConfigError{"unknown configuration section at " + std::string{source} + ":" +
                                   std::to_string(line_number)};

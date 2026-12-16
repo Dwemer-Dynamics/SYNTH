@@ -384,6 +384,7 @@ void save_calibrated_sensitivity() {
 void publish_ui_configuration() {
     if (!local_configuration && session)
         local_configuration = std::make_shared<const synth::config::Config>(session->configuration());
+    if (local_configuration) flat_menu::set_scale(local_configuration->menu_scale);
     synth::ui::MenuFramework::publish(local_configuration);
 }
 
@@ -523,6 +524,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
     synth::ui::Chatbox::set_voice_session_available(true);
     if (local_configuration) {
         auto effective = session->configuration();
+        effective.menu_scale = local_configuration->menu_scale;
         effective.hotkeys = local_configuration->hotkeys;
         effective.server.connection_notice = local_configuration->server.connection_notice;
         configuration_reconnect_pending = effective != *local_configuration;
@@ -566,6 +568,7 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
             voice_capture_down = false;
             auto session_settings = session->configuration();
             // Hotkeys are game-thread-owned; active workers retain their immutable session config.
+            session_settings.menu_scale = local_configuration->menu_scale;
             session_settings.hotkeys = local_configuration->hotkeys;
             session_settings.server.connection_notice = local_configuration->server.connection_notice;
             configuration_reconnect_pending = session_settings != *local_configuration;

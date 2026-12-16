@@ -232,6 +232,9 @@ inline constexpr Setting behavior_page[] = {
     {"Dialogue", "", "", "", SettingKind::section},
     {"AI response timeout", "Maximum time to wait for an AI response, in seconds.",
      "Behavior", "AIResponseTimeout", SettingKind::integer, 5, 180, 5},
+    {"Menu Scale (%)", "Enlarge the optional flat menu, wheel and chat where space allows. "
+     "Applies on settings reload. Set 100 to restore normal size.",
+     "Menu", "UiScale", SettingKind::integer, 100, 200, 10},
     {"Pause Dialogue in Menus",
      "Pause active AI dialogue audio while menus or the Pip-Boy are open.",
      "Behavior", "PauseDialogueOnMenu", SettingKind::toggle},
@@ -374,6 +377,7 @@ inline constexpr std::array<Page, 6> pages{{
     const auto section = setting.section;
     const auto key = setting.key;
     const auto boolean = [](bool value) { return value ? 1.0 : 0.0; };
+    if (section == "Menu" && key == "UiScale") return configuration.menu_scale;
     if (section == "Input") {
         if (key == "PushToTalkEnabled") return boolean(configuration.input.push_to_talk_enabled);
     } else if (section == "Hotkeys") {

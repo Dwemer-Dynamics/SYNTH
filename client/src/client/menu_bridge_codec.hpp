@@ -279,6 +279,10 @@ public:
 
     [[nodiscard]] std::string clear_portraits() const { return message("menuPortraitClear", {}); }
 
+    [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
+        return message("menuScale", {{"percent", Id(percent)}});
+    }
+
     [[nodiscard]] Bridge::Opening opening() const { return opening_; }
 
 private:

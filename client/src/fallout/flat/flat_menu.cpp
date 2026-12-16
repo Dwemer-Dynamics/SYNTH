@@ -21,6 +21,7 @@ api::CoreAPI provider{};
 HMODULE module{};
 PrismaView view{};
 Codec codec;
+std::uint32_t requested_scale{100}, published_scale{100};
 using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
@@ -214,6 +215,11 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
 }
 }  // namespace
 
+// Settings reload only updates game-thread state. Delivery waits for the normal focus checks.
+void set_scale(std::uint32_t percent) noexcept {
+    requested_scale = percent >= 100 && percent <= 200 && percent % 10 == 0 ? percent : 100;
+}
+
 bool active() noexcept { return view != 0; }
 
 bool captures_input() noexcept {
@@ -241,6 +247,7 @@ void close() noexcept {
     runtime_id.clear();
     startup_nonce.clear();
     token.clear();
+    published_scale = 100;
     listening = focused = false;
     if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
         if (views.HasFocus(old)) views.Unfocus(old);
@@ -355,6 +362,12 @@ std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGenerati
     }
     if (failed) return failure();
     try {
+        if (focused && published_scale != requested_scale) {
+            const auto epoch = serial;
+            const auto percent = requested_scale;
+            if (publish(epoch, codec.menu_scale(percent)) && view && serial == epoch) published_scale = percent;
+            if (!view || serial != epoch) return {};
+        }
         // Portraits run only on idle pumps, after input and ordinary panel completions.
         if (idle) {
             if (!focused || !portrait_receipt) return {};

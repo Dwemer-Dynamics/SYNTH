@@ -393,6 +393,43 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
 .connector { display: grid; grid-template-columns: 95px 1fr; margin-top: 7px; padding: 8px; border: 1px solid var(--line); background: #ffffff05; font-weight: normal; }
 .connector span { color: var(--muted); text-transform: uppercase; font-size: 12px; }
 #profile-refresh { margin-top: 12px; font-size: 13px; }
+.menu-zoom-probe {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 16px;
+    height: 16px;
+    zoom: 2;
+    z-index: 1;
+}
+/* Limit zoom to the content. The full-screen overlays and their input coordinates stay 1:1. */
+.enlarged #master-modal, .enlarged .workspace, .enlarged #profile-panel { zoom: var(--scale); }
+.enlarged #master-modal { max-width: calc(94vw / var(--scale)); max-height: calc(92vh / var(--scale)); }
+.enlarged .workspace {
+    max-width: calc(96vw / var(--scale));
+    height: min(560px, calc(96vh / var(--scale)));
+}
+.enlarged #profile-panel {
+    width: min(460px, calc(96vw / var(--scale)));
+    max-height: min(640px, calc(90vh / var(--scale)));
+}
+.enlarged .npc-wheel-ring {
+    top: 41%;
+    zoom: var(--wheel-scale);
+    width: calc(var(--diameter) / var(--wheel-scale));
+    height: calc(var(--diameter) / var(--wheel-scale));
+}
+.enlarged #npc-wheel .npc-slot { letter-spacing: .08em; }
+.enlarged .npc-wheel-caption {
+    top: calc(41% + var(--diameter) / 2 + 1.5vh);
+    max-height: 14vh;
+    overflow: auto;
+}
+.enlarged #npc-wheel-title, .enlarged #npc-wheel-help, .enlarged .npc-wheel-hints > * {
+    zoom: var(--wheel-scale);
+}
+.enlarged .npc-wheel-hints > span { display: inline-block; }
+
 @media (max-width: 700px) {
     .workspace { width: 94vw; height: 95vh; flex-direction: column; }
     aside, .thread { width: 100%; }
