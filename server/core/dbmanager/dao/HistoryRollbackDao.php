@@ -230,9 +230,12 @@ final class HistoryRollbackDao
             JOIN {$jobs} removed ON removed.row_id=j.ctid
             LEFT JOIN public.core_runtime_session r ON r.session_id=j.session_id
             LEFT JOIN public.core_actor_identity actor ON actor.id=j.actor_identity_id
+            LEFT JOIN public.core_memory_batch b ON b.id=j.memory_batch_id
             LEFT JOIN public.core_diary_input i ON i.id=j.diary_input_id
             LEFT JOIN public.core_diary_job_result cp ON cp.job_id=j.id
             WHERE r.runtime_variant IS DISTINCT FROM ? OR actor.playthrough_id IS DISTINCT FROM ?
+               OR (j.memory_batch_id IS NOT NULL AND (j.job_type<>'memory' OR b.id IS NULL
+                   OR j.actor_identity_id IS DISTINCT FROM b.actor_identity_id))
                OR j.state NOT IN ('pending','ready','failed','cancelled','stale')
                OR j.lease_until > NOW()
                OR (j.state='pending' AND (j.lease_token IS NOT NULL OR j.lease_until IS NOT NULL))
@@ -525,6 +528,12 @@ final class HistoryRollbackDao
             $tables = array_keys($sets);
             $total = self::MAX_DELETED_ROWS - $remaining;
             if (!$this->pinJobs($playthroughId, $runtimeVariant)) return ['status' => 'stale'];
+            // A mismatched child receipt must veto deletion rather than outlive its summary.
+            if ($connection->fetchOne("SELECT 1 FROM public.core_memory_summary s
+                JOIN ".self::setName('core_memory_summary')." removed ON removed.row_id=s.ctid
+                WHERE NOT EXISTS (SELECT 1 FROM public.core_worker_job j
+                    JOIN ".self::setName('core_worker_job')." jobs ON jobs.row_id=j.ctid WHERE j.id=s.job_id)
+                LIMIT 1")) return ['status' => 'stale'];
             if (!$this->consumeOffer($sessionId, $generation, $slot['config_value'])) return ['status' => 'stale'];
             $deletes = $counts = [];
             foreach ($tables as $index => $table) {
