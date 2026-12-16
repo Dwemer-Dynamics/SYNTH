@@ -26,9 +26,12 @@ final class SpeechManager
         return $this->failure;
     }
 
-    public function settings(PlacedCharacter $character): ?array
+    public function settings(PlacedCharacter $character, array $states = []): ?array
     {
-        return $this->driver->settings($character->npc, $character->profile);
+        $settings = $this->driver->settings($character->npc, $character->profile);
+        if ($settings === null) return null;
+        require_once __DIR__.'/NpcDelivery.php';
+        return NpcDelivery::apply($settings, $character->identity, $states);
     }
 
     // The pending speech envelope for one line, or null when it cannot be queued. Cancellation still propagates.
