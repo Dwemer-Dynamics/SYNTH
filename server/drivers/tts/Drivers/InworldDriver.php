@@ -378,8 +378,7 @@ function deleteCachedInworldVoiceId($voiceName, ?array $config = null): void {
 
     $settings = \Synth\Managers\ConfigManager\ConfigManager::shared();
     $settings->delete('conf', getInworldVoiceCacheKey($voiceName, $config));
-    // Remove obsolete fingerprint rows left by the older SYNTH clone flow.
-    $settings->delete('conf', getInworldVoiceCacheKey($voiceName, $config) . '__sample_sha256');
+    // A legacy __sample_sha256 key can also be another voice's binding. Leave it untouched.
 }
 
 function getInworldVoiceMetadataKey($voiceName, ?array $config = null): string {

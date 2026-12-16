@@ -114,7 +114,11 @@ final class CloudVoiceClone
                 $labels[$key] = $driver === 'inworld' ? substr($key, 0, 60) : $key;
                 if ($stat['size'] !== 0) $pending[$key] = $record;
             }
-            $remote = self::lookup($driver, $config, $labels, $voice, $retryId, $pending);
+            // Keep every preflight ID, including voices with unrelated or ambiguous names.
+            $voices = $driver === 'inworld' ? listExistingInworldWorkspaceVoices($config) : listExistingCartesiaVoices($config);
+            if ($voices === null) return false;
+            $index = $driver === 'inworld' ? indexInworldWorkspaceVoices($voices) : indexCartesiaVoices($voices);
+            $remote = self::lookup($driver, $index, $labels, $voice, $retryId, $pending);
             if ($remote === false) return false;
             // An exact retry ID can still be used, but does not reconcile a separate pending upload.
             if ($remote !== '' && $remote === $retryId) return $remote;
@@ -134,6 +138,9 @@ final class CloudVoiceClone
                 $clone = 'cloneVoiceTo' . $suffix;
                 $remote = $clone($labels[$name], $path, $config);
                 if (!is_string($remote) || trim($remote) === '') return false;
+                if (isset($index['id'][$remote])) {
+                    return self::fail($driver, 'The provider returned an existing voice ID. Check the account before rebuilding.');
+                }
                 if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
             }
             // A successful POST can precede visibility. Only a later positive listing retires its marker.
@@ -233,7 +240,7 @@ final class CloudVoiceClone
             $response = @synth_speech_fetch($url . rawurlencode($id), $context, $http_response_header);
             $code = $iw ? inworldHttpStatus($http_response_header ?? []) : synth_cartesia_http_status($http_response_header[0] ?? '');
             Bootstrap::forget(strtoupper($driver) . '_REMOTE_VOICES_CACHE');
-            if ($response === false || !in_array($code, [200, 204], true)) {
+            if ($response === false || !in_array($code, [200, 204], true) || !self::deletionConfirmed($response, $id)) {
                 return self::fail($driver, 'Deletion was not confirmed. Check the ID at the provider before retrying. Use Forget if already removed.');
             }
             if (!$settings->delete('conf', $key) || !$settings->delete('conf', $metaKey)) {
@@ -243,6 +250,24 @@ final class CloudVoiceClone
         } finally {
             fclose($guard);
         }
+    }
+
+    // Accept empty acknowledgements and explicit success only. A refusal can arrive with HTTP 200.
+    private static function deletionConfirmed(string $response, string $id): bool
+    {
+        if (trim($response) === '') return true;
+        $body = json_decode($response);
+        if (!is_object($body)) return $body === true;
+        foreach ($body as $field => $value) {
+            $valid = match ($field) {
+                'success', 'deleted', 'ok' => $value === true,
+                'status' => in_array($value, ['success', 'deleted', 'ok'], true),
+                'id', 'voiceId' => $value === $id,
+                default => false,
+            };
+            if (!$valid) return false;
+        }
+        return true;
     }
 
     /** Reject forget while any provider binding can still be published. */
@@ -356,21 +381,12 @@ final class CloudVoiceClone
     }
 
     /** A fresh complete list serves both legacy Studio names and the shared sample label. */
-    private static function lookup(string $driver, array $config, array $labels, string $voice, string $retryId, array $pending): string|false
+    private static function lookup(string $driver, array $index, array $labels, string $voice, string $retryId, array $pending): string|false
     {
         $sampleOnly = $pending || Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN');
-        if ($sampleOnly && count($labels) === 1) {
-            $label = reset($labels);
-            return $driver === 'inworld'
-                ? getExistingInworldVoiceIdByName($label, $config, fresh: true, retryId: $retryId)
-                : getExistingCartesiaVoiceIdByName($label, $config, fresh: true, retryId: $retryId);
-        }
-        $voices = $driver === 'inworld' ? listExistingInworldWorkspaceVoices($config) : listExistingCartesiaVoices($config);
-        if ($voices === null) return false;
-        $index = $driver === 'inworld' ? indexInworldWorkspaceVoices($voices) : indexCartesiaVoices($voices);
         $deadline = $sampleOnly ? Bootstrap::config('SYNTH_CLOUD_VOICE_LOOKUP_DEADLINE') : null;
         if ($deadline !== null && microtime(true) >= $deadline) {
-            return self::fail($driver, 'The Inworld voice lookup timed out.');
+            return self::fail($driver, 'The voice lookup timed out.');
         }
         if (isset($index['id'][$retryId])) return $retryId;
         $match = $driver === 'inworld' ? 'matchInworldVoiceId' : 'matchCartesiaVoiceId';
