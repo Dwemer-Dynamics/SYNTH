@@ -91,14 +91,13 @@ SynthUi.page('npcs', ctx => {
 
     const base = (root.dataset.uiBase || '').replace(/\/ui\/?$/, '');
     const pageVersion = '?v=' + Date.now();
-    const pictureVersions = new Map();
 
     // Only accept the local filenames and opaque IDs issued by NpcAdmin and PipVision.
     const portrait = npc => {
         const {portrait: picture, portrait_media_id: media} = objectOf(npc.metadata);
         const sources = [];
         if (typeof picture === 'string' && /^profile\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)$/.test(picture)) {
-            sources.push(base + '/data/pictures/' + picture + (pictureVersions.get(picture) || pageVersion));
+            sources.push(base + '/data/pictures/' + picture + pageVersion);
         }
         if (typeof media === 'string' && /^media\/[a-f0-9]{64}$/.test(media)) sources.push(base + '/media.php/' + media);
         const gender = String(npc.gender || '').trim().toLowerCase();
@@ -644,8 +643,7 @@ SynthUi.page('npcs', ctx => {
                     button.disabled = true;
                     try {
                         const result = await post('/' + id + '/picture', {source: picture.path});
-                        // The gallery may overwrite the same filename. Mirror the server's selection without resetting edits.
-                        pictureVersions.set(result.portrait, '?v=' + Date.now());
+                        // Mirror the server's selection without resetting unsaved edits.
                         if (editor?.id === id) {
                             editor.record.metadata = {...objectOf(editor.record.metadata), portrait: result.portrait};
                             delete editor.record.metadata.portrait_media_id;
