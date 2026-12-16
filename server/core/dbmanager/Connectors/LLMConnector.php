@@ -63,6 +63,13 @@ class LLMConnector
         return $driver !== 'player2json';
     }
 
+    private const DEFAULT_MODELS = [
+        'openaijson' => 'google/gemini-2.5-flash',
+        'openrouterjson' => 'z-ai/glm-4.7',
+        'google_openaijson' => 'google/gemini-2.5-flash',
+        'groqjson' => 'llama-3.3-70b-versatile',
+    ];
+
     private const GENERATION_TUNING = [
         'temperature', 'max_tokens', 'presence_penalty', 'frequency_penalty', 'repetition_penalty',
         'top_p', 'top_k', 'min_p', 'top_a', 'stop', 'reasoning_model', 'disable_model_reasoning',
@@ -200,7 +207,7 @@ class LLMConnector
         $extras = \synthGetEnabledConnectorExtraParameters($settings);
         if (array_intersect_key($extras, array_flip(['model', 'models', 'fallback_models', 'route', 'provider']))
             || ($row['driver'] ?? null) !== $driver || $url !== self::endpoint($row)
-            || ($driver !== 'koboldcppjson' && isset($row['model']) && ($settings['model'] ?? null) !== $row['model'])
+            || (isset(self::DEFAULT_MODELS[$driver]) && ($settings['model'] ?? null) !== ($row['model'] ?? self::DEFAULT_MODELS[$driver]))
             || ($driver === 'openrouterjson' && ($settings['PROVIDER'] ?? '') !== ($row['provider'] ?? ''))) {
             throw new \DomainException('provider_unsupported');
         }
@@ -424,7 +431,7 @@ class LLMConnector
             \Synth\Bootstrap::unsetPath('CONNECTOR', ["openaijson", "quickstart_managed"]); \Synth\Bootstrap::unsetPath('CONNECTOR', ["openaijson", "quickstart_timeout"]);
 
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "url"], $url);
-            \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "model"], $currentConnectorData["model"] ?? 'google/gemini-2.5-flash');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
 
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
@@ -454,7 +461,7 @@ class LLMConnector
         } else if ($driver === "openrouterjson") {
 
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "url"], $url);
-            \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "model"], $currentConnectorData["model"] ?? 'z-ai/glm-4.7');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "PROVIDER"], $currentConnectorData["provider"] ?? '');
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
@@ -473,7 +480,7 @@ class LLMConnector
         } else if ($driver === "google_openaijson") {
 
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "url"], $url);
-            \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "model"], $currentConnectorData["model"] ?? 'google/gemini-2.5-flash');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "PROVIDER"], $currentConnectorData["provider"] ?? '');
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
@@ -492,7 +499,7 @@ class LLMConnector
         } else if ($driver === "groqjson") {
 
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "url"], $url);
-            \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "model"], $currentConnectorData["model"] ?? 'llama-3.3-70b-versatile');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "temperature"], $currentConnectorData["temperature"] ?? 1.0);
