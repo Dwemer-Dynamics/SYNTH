@@ -1,5 +1,7 @@
 #pragma once
 
+#include "client/menu_panels.hpp"
+
 #include "client/actor_state_combat.hpp"
 
 #include "audio/dialogue_audio.hpp"
@@ -300,6 +302,51 @@ public:
     }
 
     [[nodiscard]] bool initialize(Snapshot snapshot) { return context_.initialize(std::move(snapshot)); }
+
+    // Only a qualified direct connection on the session owning the opening may admit panels.
+    [[nodiscard]] SynthClient::ContextReceipt menu_receipt(const core::CancellationToken& token) const {
+        if (halting_.load() || token.is_cancelled() ||
+            !cancellation_.contains(token) || !transport_.supports_direct_menu() || !client_.paired_menu_routes_ready()) return {};
+        return latest_context();
+    }
+
+    [[nodiscard]] SynthClient::ContextReceipt menu_portrait_receipt(const core::CancellationToken& token) const {
+        auto receipt = menu_receipt(token);
+        if (!receipt || !client_.paired_menu_routes_ready(true)) return {};
+        return receipt;
+    }
+
+    [[nodiscard]] bool queue_menu_portrait(std::shared_ptr<MenuPortraits<SynthClient::ContextReceipt>::Work> work) {
+        const auto token = work->cancellation.token();
+        if (!portrait_work_.expired() || menu_portrait_receipt(token) != work->receipt) return false;
+        for (const auto& lane : network_.health().lanes)
+            if (lane.pending_background || lane.pending_current_turn) return false;
+        const bool accepted = network_.try_submit("network", tasks::TaskClass::background, work->deadline, token,
+            [this, work, token](const core::CancellationToken&) {
+                work->run([&] { return menu_portrait_receipt(token); },
+                    [&](std::string_view route, std::string body) {
+                        return client_.post_chat_panel(route, std::move(body), work->receipt, token);
+                    });
+            }) == tasks::SubmitResult::accepted;
+        if (accepted) portrait_work_ = work;
+        return accepted;
+    }
+
+    [[nodiscard]] bool queue_menu_panel(std::shared_ptr<MenuPanels<SynthClient::ContextReceipt>::Work> work) {
+        const auto token = work->cancellation.token();
+        if (menu_receipt(token) != work->receipt) return false;
+        return network_.try_submit("network", tasks::TaskClass::background, work->deadline, token,
+            [this, work, token](const core::CancellationToken&) {
+                work->run([&] { return menu_receipt(token); },
+                    [&](std::string_view route, std::string body) {
+                        return client_.post_chat_panel(route, std::move(body), work->receipt, token);
+                    },
+                    [&](std::string_view type, std::string_view text, const auto& receipt) {
+                        return client_.post_scene_note(type, receipt->playthrough_id,
+                            receipt->generation.value(), text, receipt, token);
+                    });
+            }) == tasks::SubmitResult::accepted;
+    }
 
     [[nodiscard]] bool publish_context(Snapshot snapshot) { return context_.publish_context(std::move(snapshot)); }
 
@@ -1693,6 +1740,8 @@ private:
 
     runtime::GameThreadDispatcher& dispatcher_;
     config::Config configuration_;
+    // Only the game thread admits portrait work, including while an earlier opening drains.
+    std::weak_ptr<MenuPortraits<SynthClient::ContextReceipt>::Work> portrait_work_;
     WinHttpTransport transport_;
     SynthClient client_;
     // Read by game RPC handlers on the channel thread; declared before notify_channel_ so they outlive it.

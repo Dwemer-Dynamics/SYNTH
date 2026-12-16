@@ -1,0 +1,396 @@
+#include "fallout/flat/flat_menu.hpp"
+
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+#include "client/menu_panels.hpp"
+#include "client/plugin_session.hpp"
+#include <PrismaUI_F4_Modern_API.h>
+
+#include <cstring>
+#include <deque>
+#include <mutex>
+
+namespace synth::adapters::flat_menu {
+namespace {
+namespace api = PRISMA_UI_FLAT_API;
+using Codec = client::MenuBridgeCodec;
+using Clock = core::SnapshotClock;
+
+api::ViewAPI views{};
+api::InteropAPI interop{};
+api::CoreAPI provider{};
+HMODULE module{};
+PrismaView view{};
+Codec codec;
+using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
+Panels panels;
+using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
+Portraits portraits;
+client::SynthClient::ContextReceipt portrait_receipt;
+
+// Fail closed on hosts without the separately negotiated direct portrait operation.
+template<class Owner>
+client::SynthClient::ContextReceipt portrait_context(Owner& owner, const core::CancellationToken& session) {
+    if constexpr (requires { owner.menu_portrait_receipt(session); }) return owner.menu_portrait_receipt(session);
+    return {};
+}
+
+template<class Owner>
+bool queue_portrait(Owner& owner, std::shared_ptr<Portraits::Work> work) {
+    if constexpr (requires { owner.queue_menu_portrait(work); }) return owner.queue_menu_portrait(std::move(work));
+    return false;
+}
+
+Clock::time_point deadline{};
+std::optional<Target> recipient;
+std::vector<Target> native_choices;
+Clock::time_point next_probe{};
+std::string expected_echo;
+std::uint64_t probe_id{};
+std::vector<Codec::Row> rows;
+std::vector<Target> frozen;
+std::optional<core::SceneIdentity> scene_id;
+std::string runtime_id, token, startup_nonce;
+std::uint64_t serial{};
+bool listening{}, focused{};
+
+// Preserve the profile-filtered publication order, including same-name actors.
+void start_portraits(bool group) {
+    portraits.close();
+    if (!portrait_receipt) return;
+    std::vector<core::MenuBridge::Actor> actors;
+    for (const auto& row : rows) {
+        const auto it = std::ranges::find(frozen, row.form, &Target::form_id);
+        if (it == frozen.end()) return;
+        actors.push_back({it->form_id, it->base_form_id, it->origin_plugin, it->base_origin_plugin, {}});
+        if (!group) break;
+    }
+    portraits.begin(codec.opening(), portrait_receipt, std::move(actors));
+}
+
+// SDK callbacks have no session context. Queue bytes only. The pump additionally
+// checks the page nonce, generation and opening before acting on any command.
+struct Event {
+    PrismaView dom{};
+    std::string command;
+};
+std::mutex gate;
+std::deque<Event> events;
+bool receiving{}, overflow{};
+
+void enqueue(PrismaView dom, const char* text) noexcept {
+    std::scoped_lock lock{gate};
+    if (!receiving || overflow) return;
+    const auto size = text ? strnlen(text, 32769) : 0;
+    if (events.size() >= 16 || size > 32768) {
+        overflow = true;
+        return;
+    }
+    try {
+        events.push_back({dom, text ? std::string{text, size} : std::string{}});
+    } catch (...) {
+        overflow = true;
+    }
+}
+
+bool foreground() noexcept {
+    DWORD process{};
+    return GetWindowThreadProcessId(GetForegroundWindow(), &process) && process == GetCurrentProcessId();
+}
+
+// Resolve once after plugin loading. Never allow SDK discovery to select the VR provider.
+bool available() noexcept {
+    static const bool discovered = [] {
+        module = GetModuleHandleW(L"PrismaUI_F4.dll");
+        return module && api::Discover<api::ApiFeature::Core>(api::CoreApiVersion, provider) &&
+            provider.HasAnyActiveFocus &&
+            api::Discover<api::ApiFeature::View>(api::ViewApiVersion, views) &&
+            api::Discover<api::ApiFeature::Interop>(api::InteropApiVersion, interop) &&
+            views.CreateView && views.IsValid && views.GetViewHealth && views.Show && views.Hide &&
+            views.Focus && views.HasFocus && views.Unfocus && views.Destroy &&
+            interop.RegisterJSListener && interop.InteropCall;
+    }();
+    return discovered && module == GetModuleHandleW(L"PrismaUI_F4.dll") &&
+        api::GetRuntimeState() == api::RuntimeState::Ready;
+}
+
+bool publish(std::uint64_t epoch, const std::string& data) {
+    if (data.empty() || !view || epoch != serial || recipient->session.is_cancelled() || !foreground() ||
+        !available() || !views.IsValid(view) || !views.HasFocus(view)) return false;
+    interop.InteropCall(view, "synthReceive", data.c_str());
+    return true;
+}
+
+// Capture again before focus or dispatch, retaining the hotkey recipient even when
+// the pick disappears. Capture and admission can re-enter session retirement.
+bool handle(client::PluginSession& owner, const std::string& raw, Capture capture, Submit submit) {
+    if (!listening) return true;
+    // Late callbacks from a retired listener must neither renew nor cancel a new view.
+    if (raw.starts_with(R"({"version":1,"type":"focusProbe",)")) {
+        if (raw != expected_echo) return true;
+        expected_echo.clear();
+        next_probe = Clock::now() + std::chrono::seconds{1};
+        return true;
+    }
+    // The listener carries no view ID. Only this DOM probe can authorize focus.
+    if (!focused && !codec.ready(raw, startup_nonce)) return true;
+    const auto target = *recipient;
+    const auto epoch = serial;
+    const auto scene = capture(target.form_id);
+    if (!view || epoch != serial) return true;
+    if (!scene || target.session.is_cancelled() || scene->generation() != target.session.generation() ||
+        !foreground() || !scene->world() || scene->world()->scene != scene_id ||
+        !std::ranges::any_of(scene->actors(), [&](const auto& actor) {
+            return actor.alive() && !actor.disabled() && target.matches(actor);
+        }) || (core::runtime_form_id(target.form_id) && runtime_id != core::runtime_actor_store().id_for(target.form_id))) {
+        close();
+        return true;
+    }
+    if (!available() || !views.IsValid(view)) return false;
+    if (!focused) {
+        if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
+        Codec::Permissions allowed{.chat = true, .send = true};
+        if (auto receipt = owner.menu_receipt(target.session); Panels::matches(receipt, *scene)) {
+            allowed.read_note = allowed.save_note = allowed.clear_note = true;
+            // Menu capabilities apply to the whole group. Never offer a profile
+            // for a runtime form or another row outside the acknowledged audience.
+            const auto eligible = [&](const Codec::Row& row) {
+                const auto& actors = scene->actors();
+                const auto it = std::ranges::find(actors, row.form, &core::ActorSnapshot::form_id);
+                const auto original = std::ranges::find(frozen, row.form, &Target::form_id);
+                return it != actors.end() && original != frozen.end() && original->matches(*it) &&
+                    it->alive() && !it->disabled() && Panels::placed(receipt, {row.form, it->base_form_id(),
+                    it->origin_plugin(), it->base_origin_plugin(), {}});
+            };
+            if (eligible(rows.front())) {
+                std::erase_if(rows, [&](const auto& row) { return !eligible(row); });
+                if (portrait_context(owner, target.session) == receipt) portrait_receipt = receipt;
+                allowed.read_profile = allowed.assign = allowed.middle_term = true;
+            }
+        }
+        const auto state = codec.open(*scene, target.session, token, rows, allowed, true);
+        if (state.empty()) return false;
+        views.Show(view);
+        if (!views.Focus(view, false, false) || !views.HasFocus(view)) return false;
+        focused = true;
+        native_choices.clear();
+        next_probe = Clock::now();
+        if (!publish(epoch, state)) return false;
+        if (view && epoch == serial) start_portraits(false);
+        return true;
+    }
+    if (!views.HasFocus(view)) return false;
+    const auto previous = codec.opening();
+    const auto event = codec.command(*scene, raw);
+    if (event.closed) return false;
+    for (const auto& message : event.receive) if (!publish(epoch, message)) return false;
+    if (!view || epoch != serial) return true;
+    if (previous != codec.opening()) {
+        expected_echo.clear();
+        next_probe = Clock::now();
+        start_portraits(true);
+    }
+    if (!event.dispatch) return true;
+
+    const auto& ticket = *event.dispatch;
+    if (ticket.command.action != core::MenuBridge::Action::send) {
+        const auto reply = panels.dispatch(codec, scene, ticket, target.session, owner.menu_receipt(target.session),
+            [&](auto work) { return owner.queue_menu_panel(std::move(work)); });
+        return reply.empty() || publish(epoch, reply);
+    }
+    bool accepted;
+    try {
+        accepted = submit(scene, target, ticket.command.text);
+    } catch (...) {
+        (void)codec.finish_send(*scene, ticket, Codec::Decision::refused);
+        throw;
+    }
+    const auto result = codec.finish_send(*scene, ticket,
+        accepted ? Codec::Decision::accepted : Codec::Decision::refused);
+    if (!view || epoch != serial) return true;
+    const bool delivered = publish(epoch, result);
+    // Admission ends composition even when the page misses the acknowledgement.
+    if (accepted && view && epoch == serial) close();
+    return delivered || !view || epoch != serial;
+}
+}  // namespace
+
+bool active() noexcept { return view != 0; }
+
+bool captures_input() noexcept {
+    return active() || !foreground() || (available() && provider.HasAnyActiveFocus());
+}
+
+void close() noexcept {
+    const auto old = std::exchange(view, 0);
+    if (!old && !recipient) return;
+    {
+        std::scoped_lock lock{gate};
+        receiving = false;
+        events.clear();
+    }
+    (void)codec.close(true);
+    portraits.close();
+    portrait_receipt.reset();
+    panels.close(codec);
+    recipient.reset();
+    native_choices.clear();
+    expected_echo.clear();
+    scene_id.reset();
+    rows.clear();
+    frozen.clear();
+    runtime_id.clear();
+    startup_nonce.clear();
+    token.clear();
+    listening = focused = false;
+    if (old && module == GetModuleHandleW(L"PrismaUI_F4.dll") && views.IsValid(old)) {
+        if (views.HasFocus(old)) views.Unfocus(old);
+        views.Hide(old);
+        views.Destroy(old);
+    }
+}
+
+bool open(const core::RuntimeSnapshot& scene, const Target& target, const std::vector<Target>& nearby) {
+    if (!available() || captures_input() || target.display_name.empty() || !target.manual_chat ||
+        !std::ranges::any_of(scene.actors(), [&](const auto& actor) { return target.matches(actor); })) return false;
+    if (!scene.world() || !scene.world()->scene || target.session.is_cancelled() ||
+        target.session.generation() != scene.generation()) return false;
+    if (core::runtime_form_id(target.form_id)) {
+        runtime_id = core::runtime_actor_store().id_for(target.form_id);
+        if (runtime_id.empty()) return false;
+    }
+    recipient = target;
+    native_choices = nearby;
+    scene_id = scene.world()->scene;
+    frozen = {target};
+    rows = {{target.form_id, target.display_name, {}}};
+    for (const auto& other : nearby) {
+        if (rows.size() >= 16) break;
+        if (other.display_name.empty() || std::ranges::find(rows, other.form_id, &Codec::Row::form) != rows.end()) continue;
+        frozen.push_back(other);
+        rows.push_back({other.form_id, other.display_name, {}});
+    }
+    token = std::to_string(++serial);
+    deadline = Clock::now() + std::chrono::seconds{5};
+    {
+        std::scoped_lock lock{gate};
+        receiving = true;
+        overflow = false;
+    }
+    view = views.CreateView("SYNTH/index.html", [](PrismaView id) { enqueue(id, nullptr); });
+    if (!view) {
+        close();
+        return false;
+    }
+    views.Hide(view);
+    return true;
+}
+
+std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGeneration generation, bool blocked, Capture capture, Submit submit) {
+    if (!active()) return {};
+    if (blocked || !foreground() || generation != recipient->session.generation() || recipient->session.is_cancelled()) {
+        close();
+        return {};
+    }
+    const auto failure = [] {
+        std::optional<Fallback> fallback;
+        if (active() && !focused && foreground() && !recipient->session.is_cancelled() &&
+            (!available() || !provider.HasAnyActiveFocus() || (views.IsValid(view) && views.HasFocus(view))))
+            fallback = Fallback{*recipient, std::move(native_choices)};
+        close();
+        return fallback;
+    };
+    if (!available() || !views.IsValid(view)) return failure();
+    if (!focused ? provider.HasAnyActiveFocus() : !views.HasFocus(view)) {
+        close();
+        return {};
+    }
+    const auto health = views.GetViewHealth(view);
+    if (health >= api::ViewHealth::kLoadFailed || (!focused && Clock::now() >= deadline) ||
+        (focused && health < api::ViewHealth::kDomReady)) return failure();
+    // InteropCall has no delivery result. Require a round trip even on an idle page.
+    if (focused) {
+        const auto now = Clock::now();
+        if (!expected_echo.empty() && now >= deadline) return failure();
+        if (expected_echo.empty() && now >= next_probe) {
+            const auto epoch = serial;
+            const auto ping = R"({"version":1,"type":"focusProbe","token":")" + token +
+                R"(","opening":")" + std::to_string(codec.opening().serial) +
+                R"(","nonce":")" + std::to_string(++probe_id) + R"("})";
+            expected_echo = ping;
+            deadline = now + std::chrono::seconds{5};
+            if (!publish(epoch, ping)) return failure();
+            if (!view || serial != epoch) return {};
+        }
+    }
+    // Poll even on idle frames. Capture can retire this session and destroy the view.
+    if (focused && panels.due()) {
+        try {
+            const auto epoch = serial;
+            const auto target = *recipient;
+            auto now = capture(target.form_id);
+            if (!view || serial != epoch) return {};
+            if (!now || target.session.is_cancelled() || !now->world() || now->world()->scene != scene_id ||
+                now->generation() != generation || now->player().playthrough_id() != target.playthrough_id ||
+                !std::ranges::any_of(now->actors(), [&](const auto& actor) {
+                    return actor.alive() && !actor.disabled() && target.matches(actor);
+                })) return failure();
+            const auto reply = panels.poll(codec, *now, owner.menu_receipt(target.session));
+            if (reply.empty() || !publish(epoch, reply)) return failure();
+            return {};
+        } catch (...) {
+            return failure();
+        }
+    }
+    // Bound scene capture and admission to one event per game pump.
+    Event event;
+    bool failed, idle;
+    {
+        std::scoped_lock lock{gate};
+        failed = overflow;
+        idle = events.empty();
+        if (!failed && !idle) {
+            event = std::move(events.front());
+            events.pop_front();
+        }
+    }
+    if (failed) return failure();
+    try {
+        // Portraits run only on idle pumps, after input and ordinary panel completions.
+        if (idle) {
+            if (!focused || !portrait_receipt) return {};
+            const auto target = *recipient;
+            const auto current = portrait_context(owner, target.session);
+            if (!portraits.due(current)) return {};
+            const auto epoch = serial;
+            auto now = capture(target.form_id);
+            if (!view || serial != epoch) return {};
+            if (target.session.is_cancelled()) return failure();
+            if (!now) {
+                portraits.close();
+                portrait_receipt.reset();
+                if (!publish(epoch, codec.clear_portraits())) return failure();
+                return {};
+            }
+            const auto latest = current == portrait_receipt ? portrait_context(owner, target.session) : nullptr;
+            if (latest != portrait_receipt) portrait_receipt.reset();
+            const auto reply = portraits.poll(codec, *now, target.session, latest,
+                [&](auto work) { return queue_portrait(owner, std::move(work)); });
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+        } else if (event.dom) {
+            if (event.dom != view) return {};
+            if (listening) return failure();
+            listening = true;
+            interop.RegisterJSListener(view, "synthCommand", [](const char* text) { enqueue(0, text); });
+            startup_nonce = std::to_string(++probe_id);
+            const auto probe = R"({"version":1,"type":"probe","nonce":")" + startup_nonce + R"("})";
+            interop.InteropCall(view, "synthReceive", probe.c_str());
+        } else if (!handle(owner, event.command, capture, submit)) {
+            return failure();
+        }
+    } catch (...) {
+        return failure();
+    }
+    return {};
+}
+}  // namespace synth::adapters::flat_menu
+#endif

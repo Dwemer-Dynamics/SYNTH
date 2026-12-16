@@ -7,6 +7,7 @@
 
 #if defined(SYNTH_WITH_F4SE)
 #include "fallout/flat/flat_fallout_runtime.hpp"
+#include "fallout/flat/flat_menu.hpp"
 #include "fallout/flat/flat_dialogue_subtitles.hpp"
 #include "fallout/flat/flat_rest_events.hpp"
 #include "fallout/flat/flat_radio_probe.hpp"
@@ -91,7 +92,9 @@ std::uint64_t pending_session_request{};
 // Copied note reads admitted before a session of their generation could take them; bodies are never logged natively.
 synth::client::PendingNoteReads pending_note_reads;
 bool runtime_disabled{};
-std::array<bool, 256> hotkey_down{};
+namespace flat_menu = synth::adapters::flat_menu;
+std::array<bool, 256> hotkey_down{}, wait_for_release{};
+bool menu_input{};
 bool voice_capture_down{};
 // Set by the F4SE message callback when a save finished writing; the game-thread pump sends the signal.
 std::atomic_bool save_created_pending{};
@@ -320,14 +323,16 @@ void bind_runtime_to_game_thread() {
 // Reads as up while a framework window has input, so a key held inside the
 // settings menu can never leak a press or a gesture into gameplay.
 [[nodiscard]] bool hotkey_is_down(std::uint32_t scan_code) {
-    if (synth::ui::MenuFramework::input_captured()) return false;
+    if (menu_input || synth::ui::MenuFramework::input_captured()) return false;
     const auto virtual_key = dik_to_virtual_key(scan_code);
-    return virtual_key != 0 && (GetAsyncKeyState(static_cast<int>(virtual_key)) & 0x8000) != 0;
+    const bool down = virtual_key != 0 && (GetAsyncKeyState(static_cast<int>(virtual_key)) & 0x8000) != 0;
+    if (!down) wait_for_release[scan_code] = false;
+    return down && !wait_for_release[scan_code];
 }
 
 [[nodiscard]] bool hotkey_pressed(std::uint32_t scan_code) {
     if (scan_code == 0 || scan_code >= hotkey_down.size()) return false;
-    if (synth::ui::MenuFramework::input_captured()) {
+    if (menu_input || synth::ui::MenuFramework::input_captured()) {
         const auto key = dik_to_virtual_key(scan_code);
         hotkey_down[scan_code] = key != 0 && (GetAsyncKeyState(static_cast<int>(key)) & 0x8000) != 0;
         return false;
@@ -399,6 +404,7 @@ void log_conversation_trace() noexcept {
 // Session teardown cancels WinHTTP and joins task workers, so hand ownership to
 // the coordinator instead of performing that work inside the main-thread pump.
 void retire_session(bool discard_speech = false) noexcept {
+    flat_menu::close();
     cancel_control_wait();
     drop_pip_vision_capture();
     synth::ui::Chatbox::set_voice_session_available(false);
@@ -437,6 +443,7 @@ void retire_session(bool discard_speech = false) noexcept {
 }
 
 void invalidate_sessions(bool discard_speech = false) noexcept {
+    flat_menu::close();
     cancel_control_wait();
     synth::ui::Chatbox::set_voice_session_available(false);
     synth::adapters::commonlib::FlatWaitPackage::retire();
@@ -567,7 +574,7 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
         // Treat every held key as already pressed until physically released after a rebind.
         hotkey_down.fill(true);
     }
-    if (!allow_reconnect || !configuration_reconnect_pending || !session ||
+    if (!allow_reconnect || !configuration_reconnect_pending || !session || flat_menu::active() ||
         synth::ui::MenuFramework::input_captured() || synth::adapters::commonlib::menu_mode_active() || !session->external_ready()) return;
     configuration_reconnect_pending = false;
     face_animation.reset(*runtime, false); // Settings reconnect keeps the same world: release live mouth ownership first.
@@ -681,6 +688,7 @@ void pump_runtime_impl() {
         synth::adapters::FlatReadableNotes::invalidate();
     }
     if (now < runtime_ready_after || !world_ready) {
+        flat_menu::close();
         dialogue_subtitles.present({});
         synth::adapters::FlatInventoryChanges::invalidate();
         synth::adapters::FlatActorEvents::invalidate();actor_event_binder.reset();actor_event_epoch=0;
@@ -744,7 +752,7 @@ void pump_runtime_impl() {
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
             session->stop_dialogue();
         }
-        session->set_composing(synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
+        session->set_composing(flat_menu::active() || synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
         session->set_runtime_paused(runtime_paused);
         // Queued even while BookMenu pauses dialogue or the server is still connecting; delivery waits for the grant
         // and a fresh scene after the pause ends.
@@ -896,6 +904,7 @@ void pump_runtime_impl() {
             return;
         }
         if (session->halting()) {
+            flat_menu::close();
             synth::adapters::FlatInventoryChanges::invalidate();
             synth::adapters::FlatActorEvents::invalidate();actor_event_binder.reset();actor_event_epoch=0;
             synth::adapters::FlatQuestEvents::invalidate();
@@ -1260,10 +1269,29 @@ void pump_runtime_impl() {
         const auto& hotkeys = local_configuration ? local_configuration->hotkeys : configuration.hotkeys;
         const auto regular_dialogue_blocked = session->runtime_paused() ||
             (player_in_combat && !configuration.behavior.enable_combat_dialogue);
+        const auto menu_owner = session.get();
+        const auto menu_generation = runtime->generation();
+        const bool was_open = flat_menu::active();
+        auto fallback = flat_menu::pump(*session, menu_generation,
+            menu_mode || regular_dialogue_blocked || synth::ui::MenuFramework::input_captured() ||
+            synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open() ||
+            controls.everyone || controls.pending_audience == "everyone" || !session->connection_ready(),
+            [](std::uint32_t form) {
+                return runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form);
+            },
+            [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text) {
+                return session->submit_text(std::move(scene), std::move(text), &recipient);
+            });
+        if (session.get() != menu_owner || runtime->generation() != menu_generation) return;
+        if (was_open && !flat_menu::active())
+            session->set_composing(synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
+        if (fallback && !synth::ui::Chatbox::request_open(std::move(fallback->target), std::move(fallback->nearby)))
+            present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
+        menu_input = was_open || flat_menu::captures_input();
         const auto* external_owner = session.get();
         const auto external_generation = runtime->generation();
         if (const auto external=synth::adapters::commonlib::pump_external_requests(
-                *runtime,*session,!menu_mode && !regular_dialogue_blocked,
+                *runtime,*session,!menu_mode && !menu_input && !regular_dialogue_blocked,
                 [](synth::integration::PromptTarget target) { return synth::ui::Chatbox::request_open(std::move(target)); })) {
             REX::INFO("SYNTH external API: kind {}, actor {:08X}, admitted {}",external->kind,external->form_id,external->admitted);
         }
@@ -1344,7 +1372,13 @@ void pump_runtime_impl() {
             (void)session->deliver_note(std::move(snapshot));
         }
         trace_pump_phase("hotkey polling");
-        if (synth::ui::MenuFramework::input_captured()) {
+        const auto block_menu_input = [] {
+            wait_for_release.fill(true);
+            pip_vision_gesture.reset();
+            drop_pip_vision_capture();
+        };
+        if (menu_input) block_menu_input();
+        if (menu_input || synth::ui::MenuFramework::input_captured()) {
             session->cancel_voice_capture();
             voice_capture_down = false;
         }
@@ -1375,7 +1409,7 @@ void pump_runtime_impl() {
             (void)session->end_voice_capture(std::move(snapshot));
         }
         voice_capture_down = voice_held;
-        if (!regular_dialogue_blocked && !synth::ui::MenuFramework::input_captured() && !voice_capture_down &&
+        if (!menu_input && !regular_dialogue_blocked && !synth::ui::MenuFramework::input_captured() && !voice_capture_down &&
             configuration.input.open_microphone) {
             const auto event = session->pump_open_microphone(now);
             using MicrophoneEvent = synth::client::PluginSession::MicrophoneEvent;
@@ -1399,10 +1433,18 @@ void pump_runtime_impl() {
             if (session.get() != owner || runtime->generation() != generation) return;
             const auto target = session->prepare_chat_target(snapshot);
             const auto untargeted = controls.selection.mode == "NARRATOR" || controls.selection.mode == "INJECTION_LOG";
+            auto nearby = target && !untargeted ? session->prepare_chat_targets(snapshot) : std::vector<flat_menu::Target>{};
             if (!target && !untargeted) {
                 present_notification("SYNTH: no eligible NPC within conversation range");
+            } else if (!untargeted && !menu_mode && !controls.everyone && controls.pending_audience != "everyone" &&
+                       session->connection_ready() && !synth::ui::ControlMenu::is_open() && !synth::ui::Chatbox::is_open() &&
+                       flat_menu::open(*snapshot, *target, nearby)) {
+                menu_input = true;
+                block_menu_input();
+                session->cancel_voice_capture();
+                voice_capture_down = false;
             } else if (!(untargeted ? synth::ui::Chatbox::request_open() :
-                synth::ui::Chatbox::request_open(*target,session->prepare_chat_targets(snapshot)))) {
+                synth::ui::Chatbox::request_open(*target, std::move(nearby)))) {
                 if (synth::ui::MenuFramework::available()) {
                     present_notification("SYNTH chat is busy or still loading; no message was sent");
                 } else {

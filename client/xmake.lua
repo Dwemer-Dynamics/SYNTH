@@ -11,6 +11,11 @@ option("build_flat")
     set_description("Build the Windows x64 SYNTH.dll lane")
 option_end()
 
+option("prismaui_f4_dir")
+    set_showmenu(true)
+    set_description("Optional external flat SDK directory (6bd44733c0dee8feff977f576fba9bc6b6ed3843)")
+option_end()
+
 option("commonlibf4_dir")
     set_showmenu(true)
     set_description("Existing pinned libxse/CommonLibF4 checkout")
@@ -174,6 +179,15 @@ if has_config("build_flat") then
         add_includedirs("src")
         -- Header-only consumer API: no import library, resolved at runtime.
         add_includedirs(menuframework_dir)
+        local prisma = get_config("prismaui_f4_dir")
+        if prisma then
+            local sdk = path.join(prisma, "PrismaUI_F4_Modern_API.h")
+            if not os.isfile(sdk) or hash.sha256(sdk) ~= "4538e68c69ee3b273dc93037c150aa7e2fd50384fa7841eda40095431bc1d81b" then
+                raise("Expected the pinned, unmodified flat PrismaUI SDK header")
+            end
+            add_includedirs(prisma)
+            add_defines("SYNTH_PRISMA_F4=1")
+        end
         add_deps("commonlibf4", "synth_core")
         add_syslinks("winhttp", "xaudio2", "winmm", "shell32", "windowscodecs", "ole32", "oleaut32", "gdi32", "bcrypt")
         add_defines("SYNTH_WITH_F4SE=1", "WIN32_LEAN_AND_MEAN", "NOMINMAX",
