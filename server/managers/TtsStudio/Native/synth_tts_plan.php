@@ -30,6 +30,11 @@ function synth_capture_tts_plan(string $root, string $speaker, string $cacheText
     $inputs['SYNTH_NAME'] = $speaker;
     require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';
     $inputs['SYNTH_SPEECH_ROLE'] = $explicitInputs['SYNTH_SPEECH_ROLE'] ?? synth_protocol_current_speech_role($speaker);
+    // Direct sample generation uses a separate cache key that cannot describe turn effects.
+    if ($explicitInputs === null && $text !== null) {
+        require_once dirname(__DIR__, 2).'/SpeechManager/NpcDelivery.php';
+        $inputs = \Synth\Managers\SpeechManager\NpcDelivery::forCurrentSpeaker($inputs, $speaker);
+    }
     // Deep-copy plain data and reject accidental objects/resources instead of silently serializing them.
     array_walk_recursive($inputs, static function ($value): void {
         if (is_object($value) || is_resource($value)) throw new RuntimeException('Nonserializable speech settings');

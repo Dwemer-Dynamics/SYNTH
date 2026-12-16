@@ -68,7 +68,8 @@ final class DialogueManager
             $changed['payload']['text'] = $received['text'];
             $request = new \Synth\Core\TurnRequest($changed, $request->context);
         }
-        return new AdmittedTurn($request, $character, $this->speech->settings($character));
+        return new AdmittedTurn($request, $character, $this->speech->settings(
+            $character, $request->context['payload']['actor_states'] ?? []));
     }
 
     public function run(AdmittedTurn $turn): void
