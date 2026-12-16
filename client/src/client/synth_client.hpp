@@ -1095,7 +1095,8 @@ public:
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
             if ((route == "dialogue/profile" || route == "dialogue/scene-note") && !expected) return {409, {}};
-            if (expected && (expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > 4096 ||
+            if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > 4096 ||
                 (route != "dialogue/profile" && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")

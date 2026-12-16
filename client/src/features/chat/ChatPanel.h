@@ -34,6 +34,7 @@ namespace synth {
             std::uint64_t eventId{};   // delete_line
             std::uint32_t formId{};    // continue_speaking: the window's target, 0 for the pointed NPC
             std::string   text;        // save_note
+            std::uint64_t noteSequence{};
         };
 
         struct Line {
@@ -89,8 +90,8 @@ namespace synth {
 
         // Any thread: answers and refusals of argGeneration; another generation's are dropped.
         void publishHistory(std::uint64_t argGeneration, History argHistory);
-        void publishNoteError(std::uint64_t argGeneration, std::string argError);
-        void publishNote(std::uint64_t argGeneration, Note argNote);
+        void publishNoteError(const Request& argRequest, std::string argError);
+        void publishNote(const Request& argRequest, Note argNote);
         void publishMessage(std::uint64_t argGeneration, std::string argMessage);
 
         [[nodiscard]] View view() const;
@@ -116,6 +117,7 @@ namespace synth {
     private:
         mutable std::mutex     mutex;
         std::uint64_t          generation{};
+        std::uint64_t          noteSequence{};
         std::optional<Request> waiting;
         View                   current;
         Status                 hud;

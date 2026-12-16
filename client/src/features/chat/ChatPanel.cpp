@@ -80,8 +80,10 @@ namespace synth {
         if (argOrder == Order::save_note && (argText.empty() || argText.size() > NOTE_LIMIT * 4)) return false;
         if (argOrder == Order::delete_line && argEventId == 0) return false;
         waiting = Request{generation, argOrder, argEventId, argFormId, std::move(argText)};
+        // A delayed refresh must never overwrite a newer save or clear.
+        if (argOrder != Order::continue_speaking) waiting->noteSequence = ++noteSequence;
         current.pending = true;
-        current.message.clear();
+        if (argOrder != Order::save_note && argOrder != Order::clear_note) current.message.clear();
         return true;
     }
 
@@ -105,17 +107,17 @@ namespace synth {
         current.pending = false;
     }
 
-    void ChatPanel::publishNote(std::uint64_t argGeneration, Note argNote) {
+    void ChatPanel::publishNote(const Request& argRequest, Note argNote) {
         std::scoped_lock lock{mutex};
-        if (argGeneration != generation) return;
+        if (argRequest.generation != generation || argRequest.noteSequence != noteSequence) return;
         current.noteError.clear();
         current.note = std::move(argNote);
         current.pending = false;
     }
 
-    void ChatPanel::publishNoteError(std::uint64_t argGeneration, std::string argError) {
+    void ChatPanel::publishNoteError(const Request& argRequest, std::string argError) {
         std::scoped_lock lock{mutex};
-        if (argGeneration != generation) return;
+        if (argRequest.generation != generation || argRequest.noteSequence != noteSequence) return;
         current.noteError = std::move(argError);
         current.pending = false;
     }

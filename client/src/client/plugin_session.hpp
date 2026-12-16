@@ -654,8 +654,13 @@ public:
                 continue_pending_.emplace(generation, request->formId);
                 return;
             }
+            const auto unavailable = [&](const char* reason) {
+                if (request->order == ChatPanel::Order::save_note || request->order == ChatPanel::Order::clear_note)
+                    panel.publishNoteError(*request, reason);
+                else panel.publishMessage(generation, reason);
+            };
             if (!client_.ready() || !runtime::social_id(playthrough_id)) {
-                panel.publishMessage(generation, "SYNTH is not connected to the server.");
+                unavailable("SYNTH is not connected to the server.");
                 return;
             }
             const auto token = cancellation_.token();
@@ -663,7 +668,7 @@ public:
                 ? client_.latest_context(token.generation()) : SynthClient::ContextReceipt{};
             const auto submitted = network_.try_submit(
                 "network", tasks::TaskClass::background, tasks::TaskLanes::Clock::now() + std::chrono::seconds{15},
-                token, [this, receipt, token, id = std::move(playthrough_id), generation, order = std::move(*request)](const core::CancellationToken&) {
+                token, [this, receipt, token, id = std::move(playthrough_id), generation, order = *request](const core::CancellationToken&) {
                     auto& panel = ChatPanel::get();
                     bool handling_note = order.order == ChatPanel::Order::save_note || order.order == ChatPanel::Order::clear_note;
                     try {
@@ -681,16 +686,16 @@ public:
                                 ? "That line belongs to the loaded save, so it stays." : "That line could not be deleted: other records use it.");
                         }
                         if (handling_note) {
-                            if (!receipt) return panel.publishNoteError(generation, "Scene notes need an acknowledged local session.");
+                            if (!receipt) return panel.publishNoteError(order, "Scene notes need an acknowledged local session.");
                             const auto [status, body] = client_.post_scene_note(
                                 order.order == ChatPanel::Order::save_note ? "scene.note.save" : "scene.note.clear",
                                 id, generation, order.text, receipt, token);
                             const auto note = status == 200 ? ChatPanel::decodeNote(body) : std::nullopt;
                             if (status == 400)
-                                return panel.publishNoteError(generation, "Notes are one line of up to 500 characters.");
+                                return panel.publishNoteError(order, "Notes are one line of up to 500 characters.");
                             if (!note || (order.order == ChatPanel::Order::clear_note) != note->text.empty())
-                                return panel.publishNoteError(generation, "The scene note change was not confirmed. Refresh before trying again.");
-                            panel.publishNote(generation, *note);
+                                return panel.publishNoteError(order, "The scene note change was not confirmed. Refresh before trying again.");
+                            panel.publishNote(order, *note);
                             return;
                         }
                         // Refresh, and after a delete: the history, then the scene note.
@@ -702,14 +707,14 @@ public:
                         handling_note = true;
                         const auto [note_status, note_body] = client_.post_scene_note("scene.note.read", id, generation, {}, receipt, token);
                         if (const auto note = note_status == 200 ? ChatPanel::decodeNote(note_body) : std::nullopt)
-                            panel.publishNote(generation, *note);
-                        else panel.publishNoteError(generation, "The scene note could not be refreshed.");
+                            panel.publishNote(order, *note);
+                        else panel.publishNoteError(order, "The scene note could not be refreshed.");
                     } catch (...) {
-                        if (handling_note) return panel.publishNoteError(generation, "The scene note request was not confirmed.");
+                        if (handling_note) return panel.publishNoteError(order, "The scene note request was not confirmed.");
                         panel.publishMessage(generation, "The server did not answer. Try again.");
                     }
                 });
-            if (submitted != tasks::SubmitResult::accepted) panel.publishMessage(generation, "SYNTH is busy. Try again in a moment.");
+            if (submitted != tasks::SubmitResult::accepted) unavailable("SYNTH is busy. Try again in a moment.");
         } catch (...) {}
     }
 
