@@ -78,19 +78,26 @@ final class NpcAdmin
             || !in_array($extension, self::PICTURE_TYPES, true)) {
             throw new \InvalidArgumentException('Choose a picture from the image gallery.');
         }
-        $name = (string) ($row['npc_name'] ?? '');
-        $base = (string) ($row['md5'] ?? '') !== '' ? (string) $row['md5'] : ($name !== '' ? md5($name) : '');
-        if ($base === '' || preg_match('/\A[A-Za-z0-9_-]+\z/', $base) !== 1) {
-            $base = 'npc_' . $id;
-        }
         $profileDir = $root . '/data/pictures/profile';
         if (!is_dir($profileDir) && !@mkdir($profileDir, 0775, true) && !is_dir($profileDir)) {
             throw new \RuntimeException('The profile picture folder could not be created.');
         }
-        if (!@copy($file, $profileDir . '/' . $base . '.' . $extension)) {
-            throw new \RuntimeException('The picture could not be copied.');
+        // Imports can share portrait paths. Publish a new immutable snapshot without changing earlier selections.
+        $snapshot = $profileDir . '/.' . bin2hex(random_bytes(16)) . '.tmp';
+        try {
+            if (!@copy($file, $snapshot) || ($digest = hash_file('sha256', $snapshot)) === false) {
+                throw new \RuntimeException('The picture could not be copied.');
+            }
+            $portrait = 'profile/npc_' . $id . '_' . $digest . '.' . $extension;
+            $destination = $root . '/data/pictures/' . $portrait;
+            if (!is_file($destination) && !@rename($snapshot, $destination) && !is_file($destination)) {
+                throw new \RuntimeException('The picture could not be published.');
+            }
+        } finally {
+            if (is_file($snapshot)) {
+                @unlink($snapshot);
+            }
         }
-        $portrait = 'profile/' . $base . '.' . $extension;
         if (!Npc::setPortrait($id, $portrait)) {
             throw new \InvalidArgumentException('No such NPC.');
         }

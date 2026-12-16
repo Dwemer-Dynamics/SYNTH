@@ -78,4 +78,19 @@ final class Npc extends AbstractNpc
     {
         return NpcDao::current()->setPortrait($id, $portrait);
     }
+
+    /** Resolve and lock the actor's NPC in the capture completion transaction before selecting the published media. */
+    public static function setCapturedPortrait(object $db, int $actorIdentityId, string $mediaId): bool
+    {
+        $dao = NpcDao::current($db);
+        $current = $dao->lockRowByActorIdentity($actorIdentityId);
+
+        return $current !== null && $dao->setPortraitMedia((int) $current['id'], $mediaId);
+    }
+
+    /** @param list<string> $fields */
+    public static function setDynamicProfileFields(int $id, array $fields): bool
+    {
+        return NpcDao::current()->setDynamicProfileFields($id, $fields);
+    }
 }

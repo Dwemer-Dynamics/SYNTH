@@ -31,7 +31,8 @@ declare(strict_types=1);
  *                                        whether the wake-up channel took the hint; 409 no_actor).
  *
  * A PATCH of an NPC records the change of its authored profile text in core_npc_profile_revision in the same transaction
- * (NpcProfileRevision).
+ * (NpcProfileRevision). Send dynamic_profile_fields (a list, empty to inherit) instead of a full metadata column
+ * to edit that override without replacing a newer portrait.
  *
  * Deleting the default NPC or Narrator profile answers 409 default_profile. JSON columns return secret-named keys as ""
  * and keep the stored secret when a write leaves the key out or sends "" (EntityEditor).
@@ -60,6 +61,7 @@ use Synth\Core\DbManager\Editor\EditError;
 use Synth\Core\DbManager\Editor\EntityCatalog;
 use Synth\Core\DbManager\Editor\EntityEditor;
 use Synth\Core\DbManager\Editor\ProfileDefaults;
+use Synth\Core\Entities\System\Npc;
 use Synth\Core\Entities\System\NpcProfileRefreshRequest;
 use Synth\Core\Entities\System\NpcProfileRevision;
 use Synth\Managers\CharacterManager\ProfileRefresh;
@@ -345,8 +347,27 @@ function synthEditServeEntity(array $parts, string $method): void
         }
         if ($method === 'PATCH' && $entityName === 'npc' && preg_match('/^[1-9][0-9]{0,9}$/D', $key[0] ?? '') === 1 && (int) $key[0] <= 2147483647) {
             // An NPC edit records what it changed in the NPC's profile history, in the same transaction.
-            synthApiSend(200, ['ok' => true, 'item' => NpcProfileRevision::recordedEdit((int) $key[0],
-                static fn (): array => $editor->update($entityName, $key, $values))]);
+            $item = NpcProfileRevision::recordedEdit((int) $key[0], static function () use ($editor, $key, $values): array {
+                if (array_key_exists('dynamic_profile_fields', $values)) {
+                    $fields = $values['dynamic_profile_fields'];
+                    $allowed = ['personality', 'occupation', 'skills', 'speechstyle', 'goals'];
+                    if (count($key) !== 1 || array_key_exists('metadata', $values) || !is_array($fields) || !array_is_list($fields)
+                        || count($fields) > count($allowed) || array_filter($fields, static fn ($field) => !in_array($field, $allowed, true))
+                        || count(array_unique($fields)) !== count($fields)) {
+                        throw EditError::invalid('Send a list of dynamic profile fields without metadata.', 'invalid_value');
+                    }
+                    if (!Npc::setDynamicProfileFields((int) $key[0], $fields)) {
+                        throw EditError::notFound('No record has this key.', 'record_not_found');
+                    }
+                    unset($values['dynamic_profile_fields']);
+                    if ($values === []) {
+                        return $editor->read('npc', $key);
+                    }
+                }
+
+                return $editor->update('npc', $key, $values);
+            });
+            synthApiSend(200, ['ok' => true, 'item' => $item]);
         } elseif ($method === 'PATCH') {
             synthApiSend(200, ['ok' => true, 'item' => $editor->update($entityName, $key, $values)]);
         } elseif ($method === 'DELETE') {
@@ -390,6 +411,12 @@ function synthEditReadBody(): ?array
     $raw = \Synth\Lib\RequestBody::read();
     try {
         $body = is_string($raw) && $raw !== '' ? json_decode($raw, true, 32, JSON_THROW_ON_ERROR) : null;
+        // Associative decoding alone turns {} and objects with numeric keys into lists.
+        if (is_array($body) && array_key_exists('dynamic_profile_fields', $body)
+            && !is_array(json_decode($raw, false, 32, JSON_THROW_ON_ERROR)->dynamic_profile_fields ?? null)) {
+            synthApiRefuse(422, 'Dynamic profile fields must be a JSON array.', 'invalid_value');
+            return null;
+        }
     } catch (\JsonException) {
         $body = null;
     }
