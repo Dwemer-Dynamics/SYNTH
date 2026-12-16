@@ -131,7 +131,13 @@ function synthLocalLlmCurrentSetup(): array
         $setup['disable_streaming'] = synthLocalLlmBoolish($metadata['disable_streaming'] ?? false);
         $setup['scope'] = ($metadata['quickstart_scope'] ?? '') === 'all' ? 'all' : 'conversations';
         $setup['connector_id'] = intval($connector['id']);
-        $setup['has_api_key'] = $setup['url'] !== '' && \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($connector, '', $setup['url']) !== '';
+        try {
+            [$badgeId] = synthLocalLlmSavedCredential($connector, $setup + ['clear_api_key' => false, 'api_key' => '']);
+            $setup['has_api_key'] = $badgeId !== null;
+        } catch (InvalidArgumentException) {
+            // Keep the saved selection intact but do not report an unusable key as available.
+            $setup['has_api_key'] = false;
+        }
     }
     return $setup;
 }
@@ -148,9 +154,11 @@ function synthLocalLlmSavedCredential(?array $existing, array $setup): array
         $sameEndpoint = false;
     }
     if ($sameEndpoint && !\Synth\Core\DbManager\Connectors\LLMConnector::invalidKeyBinding($existing)) {
-        $key = \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($existing, '', $setup['url']);
+        $ref = \Synth\Core\Contracts\ApiKeyRef::fromAny($existing);
+        $store = new \Synth\Core\DbManager\Dao\ApiBadgeDao(\Synth\Bootstrap::db());
+        $key = $store->secretForEndpoint($ref, $setup['url'], requireOrigin: true);
         if (trim($key) !== '' && !preg_match('/[\x00-\x1f\x7f]/', $key)) {
-            return [\Synth\Core\Contracts\ApiKeyRef::fromAny($existing)->toString(), $key];
+            return [$ref->toString(), $key];
         }
     }
     if ($setup['api_key'] !== '') return [null, ''];

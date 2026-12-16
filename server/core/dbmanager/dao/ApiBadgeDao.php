@@ -193,11 +193,14 @@ final class ApiBadgeDao
      * ''. An empty $endpoint means the provider's own API ($providerLabel's fixed origin). Azure, Replicate and DeepL keys have a
      * placeholder origin (their endpoint varies) and are not pinned. A SYNTH-only key has no pinned origin and is returned as is.
      */
-    public function secretForEndpoint(ApiKeyRef $ref, string $endpoint, string $providerLabel = ''): string
+    public function secretForEndpoint(ApiKeyRef $ref, string $endpoint, string $providerLabel = '', bool $requireOrigin = false): string
     {
         $row = $this->row($ref);
         if ($row === null) return '';
-        if (!$ref->isShared() || in_array($row['provider'], ['azure', 'replicate', 'deepl'], true)) return $row['secret'];
+        // Local model setup must not inherit variable-endpoint exceptions for unrelated services.
+        if (!$ref->isShared()) return $row['secret'];
+        if (!$requireOrigin && in_array($row['provider'], ['azure', 'replicate', 'deepl'], true)) return $row['secret'];
+        if ($requireOrigin && trim($endpoint) === '') return '';
         $target = trim($endpoint) === '' ? (SharedApiKeyStore::ORIGINS[SharedApiKeyStore::providerForLabel($providerLabel) ?? $row['provider']] ?? null)
             : SharedApiKeyStore::originOfUrl($endpoint);
         if ($target === null || $target !== $row['origin']) {
