@@ -142,17 +142,19 @@ SynthUi.page('connectors', ctx => {
         return {wrap, input, read};
     };
 
+    const keyListed = ref => setup.badges.some(badge => badge.id === ref);
     const keyPicker = (driver, selected) => {
         const id = 'cw-key';
-        const fallback = kind === 'LLM' || !driver?.default_key_provider ? 'No key' : 'Global ' + driver.default_key_provider + ' key (provider default)';
+        const fallback = kind === 'LLM' ? 'No explicit key (use service default if available)'
+            : driver?.default_key_provider ? 'Global ' + driver.default_key_provider + ' key (provider default)' : 'No key';
         const group = (store, label) => {
             const badges = setup.badges.filter(badge => badge.store === store);
             return badges.length ? h('optgroup', {label}, badges.map(badge => h('option', {value: badge.id, selected: badge.id === selected,
                 text: badge.label + (badge.configured ? '' : ' (no key saved)')}))) : null;
         };
         const select = h('select', {id}, h('option', {value: '', text: fallback, selected: selected === ''}),
+            selected && !keyListed(selected) ? h('option', {value: selected, text: 'Saved key (unavailable)', selected: true, disabled: true}) : null,
             group('shared', 'Global keys'), group('local', 'SYNTH-only keys'));
-        select.addEventListener('change', () => { dirty = true; });
         const need = driver?.api_key === 'required' ? 'This service needs a key.' : driver?.api_key === 'unless_local' ? 'Needed unless the endpoint is a local model server.' : 'Optional for this service.';
         return {select, wrap: h('label', {for: id}, 'API key', select,
             h('span', {class: 'cw-help'}, need + ' Keys are managed on ', h('a', {href: url.ui('/configuration', {tab: 'keys'}), text: 'API Keys'}), '.'))};
@@ -196,6 +198,7 @@ SynthUi.page('connectors', ctx => {
                 try {
                     let items;
                     if (groq) {
+                        if (selectedKey && !keyListed(selectedKey)) throw new Error('Choose an available key first.');
                         if (!key.select.value) throw new Error('Choose the Groq API key first.');
                         const answer = await api.json(url.ui('/cmd/action_groq_get_models.php'), {method: 'POST', body: {api_key_id: key.select.value}, signal});
                         if (!Array.isArray(answer)) throw new Error(answer?.error || 'Groq did not list its models.');
@@ -220,7 +223,9 @@ SynthUi.page('connectors', ctx => {
         const providerSet = h('fieldset', {class: 'cw-provider'}, h('legend', {text: 'Service settings'}), providerBox);
         const keyBox = h('div');
         let driverFields = [];
+        // Rebuilding the picker must never turn a missing key into a request to use the provider default.
         let key = null;
+        let selectedKey = keyOf(record);
         const drawDriver = () => {
             const driver = driverOf(driverSelect.value);
             urlField.input.placeholder = driver?.url.default ?? '';
@@ -231,7 +236,8 @@ SynthUi.page('connectors', ctx => {
                     {label: field.name, help: field.description, values: field.values, nullable: true, placeholder: field.default ?? ''})}));
             providerBox.replaceChildren(...driverFields.map(entry => entry.wrap));
             providerSet.hidden = !driverFields.length;
-            key = keyPicker(driver, key ? key.select.value : keyOf(record));
+            key = keyPicker(driver, selectedKey);
+            key.select.addEventListener('change', () => { selectedKey = key.select.value; dirty = true; });
             keyBox.replaceChildren(key.wrap);
         };
         driverSelect.addEventListener('change', () => { dirty = true; drawDriver(); });
@@ -269,7 +275,12 @@ SynthUi.page('connectors', ctx => {
             const changed = draft.saved ? Object.fromEntries(Object.entries(values).filter(([name, value]) =>
                 JSON.stringify(value) !== JSON.stringify(name === 'metadata' ? metadataOf(record) : record[name] ?? null)
                 && !(value === null && record[name] === undefined))) : values;
-            const keyChanged = key.select.value !== keyOf(record);
+            const keyToSave = selectedKey;
+            if (!draft.saved && keyToSave && !keyListed(keyToSave)) {
+                status(formStatus, 'The copied key is unavailable. Choose a key or clear the selection before creating the connector.', 'error');
+                return;
+            }
+            const keyChanged = keyToSave !== (draft.saved ? keyOf(record) : '');
             busy = true;
             save.disabled = true;
             status(formStatus, 'Saving…');
@@ -277,8 +288,8 @@ SynthUi.page('connectors', ctx => {
             try {
                 if (!draft.saved) saved = (await api.json(base, {method: 'POST', body: changed, purpose: api.EDIT, signal})).item;
                 else if (Object.keys(changed).length) saved = (await api.json(base + '/' + record.id, {method: 'PATCH', body: changed, purpose: api.EDIT, signal})).item;
-                if (keyChanged || (!draft.saved && key.select.value)) {
-                    await api.json(base + '/' + saved.id + '/key', {method: 'PUT', body: {key: key.select.value || null}, purpose: api.EDIT, signal});
+                if (keyChanged) {
+                    await api.json(base + '/' + saved.id + '/key', {method: 'PUT', body: {key: keyToSave || null}, purpose: api.EDIT, signal});
                 }
                 dirty = false;
                 toast((saved.label || 'Connector') + ' saved.');
