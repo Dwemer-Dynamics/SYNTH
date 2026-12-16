@@ -232,7 +232,8 @@ final class DialogueManager
             $shortEnd = 0;
         }
         $buffer = substr($buffer, $start);
-        if ($shortEnd && mb_strlen(trim($buffer)) > self::MAX_LINE_CHARS) {
+        if ($shortEnd && mb_strlen(trim($buffer)) > self::MAX_LINE_CHARS
+            && ($final || !ReplySentences::pendingBoundaryFits($buffer, self::MAX_LINE_CHARS))) {
             $lines[] = trim(substr($buffer, 0, $shortEnd));
             $buffer = substr($buffer, $shortEnd);
         }
