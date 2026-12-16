@@ -92,8 +92,11 @@ final class BglDrive
         }
         $people = [];
         $places = [];
-        foreach (NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES) as $own) {
-            $places[] = $own['name'];
+        $plugin = $npc['npc_plugin'] ?? null;
+        if (is_string($plugin) && trim($plugin) !== '') {
+            foreach (NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES, $plugin) as $own) {
+                $places[] = $own['name'];
+            }
         }
         foreach (BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED) as $row) {
             $where = trim((string) ($row['location_name'] ?? '')) ?: trim((string) ($row['cell_name'] ?? ''));

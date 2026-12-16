@@ -58,7 +58,7 @@ final class NpcTaskActions
                 'ResolveTask' => NpcTask::open($db, $owner['playthrough'], $owner['form_id'], 1) !== [],
                 'RememberPlace' => $owner['location'] !== null,
                 'SetSchedule' => NpcSchedules::supported(\Synth\Bootstrap::requestEvent()['json'] ?? []),
-                'GoToPlace' => NpcPlace::count($db, $owner['playthrough'], $owner['form_id']) > 0,
+                'GoToPlace' => NpcPlace::count($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) > 0,
                 default => false,
             };
         } catch (Throwable $exception) {
@@ -114,12 +114,14 @@ final class NpcTaskActions
     public static function wireArguments(?object $db, array $actor, string $name): ?array
     {
         $formId = self::formId($actor['form_id'] ?? null);
-        $playthrough = strval($actor['playthrough_id'] ?? '');
+        $playthrough = $actor['playthrough_id'] ?? null;
+        $plugin = $actor['origin_plugin'] ?? null;
         $name = self::line($name, 60);
-        if ($formId === null || $playthrough === '' || $name === null) {
+        if ($formId === null || !is_string($playthrough) || $playthrough === '' || $name === null
+            || !is_string($plugin) || trim($plugin) === '') {
             return null;
         }
-        $place = NpcPlace::named($db, $playthrough, $formId, $name);
+        $place = NpcPlace::named($db, $playthrough, $formId, $plugin, $name);
 
         return $place === null ? null : ['location' => $place['name'], 'location_form_id' => $place['location_form_id'],
             'location_origin_plugin' => $place['location_plugin']];
@@ -149,7 +151,8 @@ final class NpcTaskActions
         $owner = null;
         $formId = is_array($identity) && !isset($identity['kind']) ? self::formId($identity['form_id'] ?? null) : null;
         if ($formId !== null && $formId !== '0x00000014' && !str_starts_with($formId, '0xFF')
-            && is_string($identity['origin_plugin'] ?? null) && is_string($identity['playthrough_id'] ?? null)
+            && is_string($identity['origin_plugin'] ?? null) && trim($identity['origin_plugin']) !== ''
+            && is_string($identity['playthrough_id'] ?? null)
             && $identity['playthrough_id'] !== '') {
             $world = is_array($context['payload']['world'] ?? null) ? $context['payload']['world'] : [];
             $ref = is_array($world['location_ref'] ?? null) ? $world['location_ref'] : null;
@@ -250,8 +253,8 @@ final class NpcTaskActions
         if ($owner['location'] === null) {
             return 'the scene has no game location to remember';
         }
-        if (NpcPlace::named($db, $owner['playthrough'], $owner['form_id'], $name) === null
-            && NpcPlace::count($db, $owner['playthrough'], $owner['form_id']) >= self::MAX_PLACES) {
+        if (NpcPlace::named($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $name) === null
+            && NpcPlace::count($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) >= self::MAX_PLACES) {
             return 'the NPC already remembers ' . self::MAX_PLACES . ' places';
         }
         NpcPlace::remember($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'], $name,
@@ -264,6 +267,13 @@ final class NpcTaskActions
     private static function setSchedule(?object $db, array $owner, string $placeName, array $args): ?string
     {
         $activity = strtolower(trim(strval($args['activity'] ?? '')));
+        // Schedule slots still share a form key. Never attach this NPC's destination to another plugin's slot.
+        $entries = NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id']);
+        foreach ($entries as $entry) {
+            if (strcasecmp($entry['npc_plugin'], $owner['plugin']) !== 0) {
+                return 'the existing routine belongs to another NPC';
+            }
+        }
         if ($activity === 'clear') {
             NpcSchedule::clear($db, $owner['playthrough'], $owner['form_id'], null);
 
@@ -280,7 +290,7 @@ final class NpcTaskActions
         }
         $place = null;
         if ($placeName !== '') {
-            $place = NpcPlace::named($db, $owner['playthrough'], $owner['form_id'], $placeName);
+            $place = NpcPlace::named($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $placeName);
             if ($place === null) {
                 return 'the NPC remembers no place by that name';
             }
@@ -289,7 +299,7 @@ final class NpcTaskActions
         }
         $start = intval($from) * 60;
         $end = intval($to) * 60;
-        foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id']) as $other) {
+        foreach ($entries as $other) {
             if ($other['activity'] !== $activity && NpcSchedules::overlaps($start, $end, $other['start_minute'], $other['end_minute'])) {
                 return 'the hours overlap the NPC\'s ' . $other['activity'] . ' hours';
             }

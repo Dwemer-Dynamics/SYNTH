@@ -12,39 +12,34 @@ final class NpcPlaceDao
     use UsesEntityManager;
 
     /** The NPC's places, oldest first, at most $limit. @return list<array<string, mixed>> */
-    public function forNpc(string $playthroughId, string $npcFormId, int $limit, ?string $npcPlugin = null): array
+    public function forNpc(string $playthroughId, string $npcFormId, int $limit, string $npcPlugin): array
     {
-        $sql = 'SELECT place_name, location_form_id, location_plugin, location_name FROM public.core_npc_place
-                WHERE playthrough_id = ? AND npc_form_id = ?';
-        $params = [$playthroughId, $npcFormId];
-        if ($npcPlugin !== null) {
-            $sql .= ' AND lower(npc_plugin) = lower(?)';
-            $params[] = $npcPlugin;
-        }
-
         return array_map(self::place(...), $this->connection()->fetchAllAssociative(
-            $sql . ' ORDER BY id LIMIT ' . max(1, $limit), $params
+            'SELECT place_name, location_form_id, location_plugin, location_name FROM public.core_npc_place
+             WHERE playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?)
+             ORDER BY id LIMIT ' . max(1, $limit),
+            [$playthroughId, $npcFormId, $npcPlugin]
         ));
     }
 
     /** One place by the NPC's name for it (case-insensitive), or null. @return array<string, string>|null */
-    public function named(string $playthroughId, string $npcFormId, string $name): ?array
+    public function named(string $playthroughId, string $npcFormId, string $npcPlugin, string $name): ?array
     {
         $row = $this->connection()->fetchAssociative(
             'SELECT place_name, location_form_id, location_plugin, location_name FROM public.core_npc_place
-             WHERE playthrough_id = ? AND npc_form_id = ? AND lower(place_name) = lower(?)',
-            [$playthroughId, $npcFormId, $name]
+             WHERE playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?) AND lower(place_name) = lower(?)',
+            [$playthroughId, $npcFormId, $npcPlugin, $name]
         );
 
         return is_array($row) ? self::place($row) : null;
     }
 
     /** How many places the NPC remembers. */
-    public function count(string $playthroughId, string $npcFormId): int
+    public function count(string $playthroughId, string $npcFormId, string $npcPlugin): int
     {
         return (int) $this->connection()->fetchOne(
-            'SELECT count(*) FROM public.core_npc_place WHERE playthrough_id = ? AND npc_form_id = ?',
-            [$playthroughId, $npcFormId]
+            'SELECT count(*) FROM public.core_npc_place WHERE playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?)',
+            [$playthroughId, $npcFormId, $npcPlugin]
         );
     }
 
@@ -56,7 +51,8 @@ final class NpcPlaceDao
             'INSERT INTO public.core_npc_place (playthrough_id, npc_form_id, npc_plugin, npc_name, place_name, location_form_id,
                 location_plugin, location_name, gamets)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (playthrough_id, npc_form_id, lower(place_name)) DO UPDATE SET place_name = EXCLUDED.place_name,
+             ON CONFLICT (playthrough_id, npc_form_id, lower(npc_plugin), lower(place_name)) DO UPDATE SET
+                place_name = EXCLUDED.place_name,
                 npc_plugin = EXCLUDED.npc_plugin, npc_name = EXCLUDED.npc_name,
                 location_form_id = EXCLUDED.location_form_id, location_plugin = EXCLUDED.location_plugin,
                 location_name = EXCLUDED.location_name, gamets = EXCLUDED.gamets, updated_at = now()',
