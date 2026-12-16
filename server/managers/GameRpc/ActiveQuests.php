@@ -79,20 +79,15 @@ final class ActiveQuests
         // Destructive confirmation requires the full reply envelope. Ordinary journal reads retain legacy defaults.
         if ($expectedGeneration !== null && (!is_bool($result['truncated'] ?? null)
             || !in_array($result['active_quests_observation'] ?? null, ['complete', 'partial', 'cached', 'unavailable'], true)
+            || array_diff(array_keys($result), ['session_id', 'playthrough_id', 'request_id', 'generation',
+                'quests', 'active_quests_observation', 'truncated']) !== []
             || count($result['quests']) > 64)) {
             throw new GameRpcException('The game returned an invalid active quest snapshot.');
         }
 
         if ($expectedGeneration !== null) {
             foreach ($result['quests'] as $quest) {
-                if (!is_array($quest) || !is_string($quest['form_id'] ?? null)
-                    || preg_match('/^0x[0-9a-fA-F]{8}$/D', $quest['form_id']) !== 1
-                    || !is_string($quest['origin_plugin'] ?? null) || trim($quest['origin_plugin']) === ''
-                    || !is_string($quest['display_name'] ?? null) || trim($quest['display_name']) === ''
-                    || !is_string($quest['editor_id'] ?? null) || !is_int($quest['current_stage'] ?? null)
-                    || !is_int($quest['active_objectives'] ?? null) || !is_array($quest['objectives'] ?? null)
-                    || !array_is_list($quest['objectives']) || count($quest['objectives']) > 8
-                    || array_filter($quest['objectives'], 'is_string') !== $quest['objectives']) {
+                if (!is_array($quest) || !self::validQuest($quest)) {
                     throw new GameRpcException('The game returned an invalid active quest entry.');
                 }
             }
@@ -106,5 +101,42 @@ final class ActiveQuests
             'active_quests_observation' => is_string($result['active_quests_observation'] ?? null) ? $result['active_quests_observation'] : 'partial',
             'truncated' => ($result['truncated'] ?? false) === true,
         ];
+    }
+
+    /** Check quest-state.schema.json without invoking the HTTP ingress error handler. */
+    private static function validQuest(array $quest): bool
+    {
+        $fields = ['form_id', 'origin_plugin', 'display_name', 'editor_id', 'current_stage', 'active_objectives',
+            'objectives', 'tracked', 'objectives_observation'];
+        if (array_diff(array_keys($quest), $fields) !== []
+            || !is_string($quest['form_id'] ?? null) || preg_match('/^0x[0-9a-fA-F]{8}$/D', $quest['form_id']) !== 1
+            || !is_string($quest['origin_plugin'] ?? null) || mb_strlen($quest['origin_plugin'], 'UTF-8') > 255
+            || preg_match('~^[^/\\\\]+\.(esm|esp|esl)$~D', $quest['origin_plugin']) !== 1
+            || !is_string($quest['display_name'] ?? null) || trim($quest['display_name']) === ''
+            || mb_strlen($quest['display_name'], 'UTF-8') > 255
+            || !is_string($quest['editor_id'] ?? null) || mb_strlen($quest['editor_id'], 'UTF-8') > 255
+            || (array_key_exists('tracked', $quest) && !is_bool($quest['tracked']))
+            || (array_key_exists('objectives_observation', $quest)
+                && !in_array($quest['objectives_observation'], ['complete', 'partial', 'unavailable'], true))) {
+            return false;
+        }
+        foreach (['current_stage', 'active_objectives'] as $field) {
+            if (!is_int($quest[$field] ?? null) || $quest[$field] < 0 || $quest[$field] > 65535) {
+                return false;
+            }
+        }
+        $objectives = $quest['objectives'] ?? null;
+        if (!is_array($objectives) || !array_is_list($objectives) || count($objectives) > 8
+            || (($quest['objectives_observation'] ?? null) === 'unavailable'
+                && ($objectives !== [] || $quest['active_objectives'] !== 0))) {
+            return false;
+        }
+        foreach ($objectives as $objective) {
+            if (!is_string($objective) || $objective === '' || mb_strlen($objective, 'UTF-8') > 255) {
+                return false;
+            }
+        }
+
+        return count(array_unique($objectives)) === count($objectives);
     }
 }

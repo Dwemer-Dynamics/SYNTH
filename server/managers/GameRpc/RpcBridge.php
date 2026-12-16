@@ -32,7 +32,7 @@ final class RpcBridge
     private array $bound = [];
     /** @var array<int, string> client key => session id */
     private array $boundClients = [];
-    /** @var array<int, array{socket: resource, client: int, deadline: float}> request id => the waiting loopback caller */
+    /** @var array<int, array{socket: resource, client: int, method: string, deadline: float}> request id => the waiting loopback caller */
     private array $pending = [];
     private int $nextId = 1;
 
@@ -82,7 +82,14 @@ final class RpcBridge
         if (strlen($text) > self::MAX_FRAME_BYTES) {
             return false;
         }
+        // Keep the original JSON types for quest results. Associative decoding alone turns {} into [].
+        $wire = in_array(GameRpcMethods::QUESTS_ACTIVE, array_column($this->pending, 'method'), true)
+            ? json_decode($text) : null;
         $frame = json_decode($text, true);
+        if (is_int($frame['id'] ?? null) && ($this->pending[$frame['id']]['method'] ?? null) === GameRpcMethods::QUESTS_ACTIVE
+            && isset($frame['result'])) {
+            $frame['result'] = is_object($wire->result ?? null) ? (array) $wire->result : ($wire->result ?? null);
+        }
         if (!is_array($frame) || ($frame['schema'] ?? null) !== self::SCHEMA || !is_string($frame['type'] ?? null)) {
             return !isset($this->boundClients[$client]);
         }
@@ -177,7 +184,8 @@ final class RpcBridge
         if (!($this->send)($client, $frame)) {
             return [200, ['ok' => false, 'error' => 'not_connected']];
         }
-        $this->pending[$id] = ['socket' => $socket, 'client' => $client, 'deadline' => microtime(true) + $timeout / 1000];
+        $this->pending[$id] = ['socket' => $socket, 'client' => $client, 'method' => $method,
+            'deadline' => microtime(true) + $timeout / 1000];
 
         return null;
     }
@@ -239,7 +247,15 @@ final class RpcBridge
         if ($call === null) {
             return;
         }
-        $json = $body === [] ? '' : json_encode($body, JSON_THROW_ON_ERROR | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        if ($call['method'] === GameRpcMethods::QUESTS_ACTIVE) {
+            // Partial encoding can turn non-finite numbers into zero. Fail closed and preserve floating-point types.
+            $json = json_encode($body, JSON_PRESERVE_ZERO_FRACTION);
+            if ($json === false) {
+                $json = '{"ok":false,"error":"invalid"}';
+            }
+        } else {
+            $json = $body === [] ? '' : json_encode($body, JSON_THROW_ON_ERROR | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        }
         @fwrite($call['socket'], self::httpReply($status, $json));
         @fclose($call['socket']);
     }
