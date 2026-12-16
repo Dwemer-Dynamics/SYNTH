@@ -11,6 +11,7 @@ use Synth\Drivers\Llm\OpenAiCompatibleDriver;
 final class JsonReplyStream
 {
     private bool $finished = false;
+    private bool $errorEvent = false;
     private bool $ended = false;
     private bool $usageSeen = false;
     public ?array $reply = null;
@@ -28,14 +29,17 @@ final class JsonReplyStream
 
         $payload = trim((string)$line, " \t\r\n");
         if ($streaming) {
-            if (preg_match('/^event:\s*error$/i', $payload)) return false;
+            // An error event is fatal, but its data may identify a denial that also forbids retry.
+            if (preg_match('/^event:\s*error$/i', $payload)) $this->errorEvent = true;
             if (stripos($payload, 'data:') === 0) {
                 $payload = trim(substr($payload, 5), " \t\r\n");
             } elseif (str_starts_with($payload, ':') || preg_match('/^(event|id|retry):/', $payload)) {
+                if ($this->errorEvent) return synth_provider_eof($stream) ? false : null;
                 $payload = '';
             }
-            if ($this->ended && $payload !== '') return false;
+            if ($this->errorEvent && $payload === '') return false;
             if ($payload === '[DONE]') {
+                if ($this->ended || $this->errorEvent) return false;
                 $this->ended = true;
                 $payload = '';
             }
@@ -43,11 +47,11 @@ final class JsonReplyStream
 
         $event = null;
         if ($payload !== '' || !$streaming) {
+            $wire = json_decode($payload);
+            OpenAiCompatibleDriver::assertStreamAccess($wire);
+            if ($this->errorEvent || $this->ended) return false;
             $event = json_decode($payload, true);
             $choices = $event['choices'] ?? null;
-            $code = $event['error']['code'] ?? $choices[0]['error']['code'] ?? null;
-            if (in_array($code, [401, 403, '401', '403'], true)) throw new \DomainException('provider_access_denied');
-            $wire = json_decode($payload);
             if (!is_array($wire->choices ?? null) || isset($event['usage']['error']) || isset($event['error'])
                 || !is_array($choices) || count($choices) > 1) return false;
             if ($choices === []) {
@@ -74,7 +78,7 @@ final class JsonReplyStream
                 if (!is_object($wire->choices[0]->$field) || (!is_string($content) && !is_array($content))) return false;
                 if (is_string($content) && str_contains($content, "\0")) return false;
                 if (is_array($content)) {
-                    if (!array_is_list($content)) return false;
+                    if (!is_array($wire->choices[0]->$field->content)) return false;
                     foreach ($content as $part) {
                         $text = is_array($part) ? ($part['text'] ?? null) : $part;
                         if (!is_string($text) || str_contains($text, "\0")) return false;

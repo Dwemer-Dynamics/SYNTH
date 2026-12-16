@@ -72,6 +72,18 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         return json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
 
+    // Check every recognized error location before a malformed response can trigger fallback.
+    public static function assertStreamAccess(mixed $chunk): void
+    {
+        $choices = $chunk->choices ?? null;
+        $choice = is_array($choices) ? ($choices[0] ?? null) : null;
+        foreach ([$chunk, $chunk->usage ?? null, $choice, $choice->delta ?? null, $choice->message ?? null] as $part) {
+            if (in_array($part->error->code ?? null, [401, 403, '401', '403'], true)) {
+                throw new \DomainException('provider_access_denied');
+            }
+        }
+    }
+
     // Plain text may end at [DONE] or stop. Usage requires a preceding stop. Keep reading to catch late errors and require clean EOF.
     public static function parseSse(callable $readLine, callable $onText, callable $assertActive): void
     {
@@ -81,6 +93,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             $delta = self::parseSseLine($line, $terminal);
             if ($delta !== '') $onText($delta);
         }
+        if ($terminal === 'error') throw new \RuntimeException('provider_stream_malformed');
         if ($terminal === null) throw new \RuntimeException('provider_stream_incomplete');
     }
 
@@ -88,13 +101,17 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
     public static function parseSseLine(string $line, ?string &$terminal): string
     {
         $line = trim($line, " \t\r\n");
-        if (preg_match('/^event:\s*error$/i', $line)) throw new \RuntimeException('provider_stream_malformed');
+        if (preg_match('/^event:\s*error$/i', $line)) {
+            $terminal = 'error';
+            return '';
+        }
+        if ($terminal === 'error' && $line === '') throw new \RuntimeException('provider_stream_malformed');
         if ($line === '' || str_starts_with($line, ':') || preg_match('/^(event|id|retry):/', $line)) return '';
-        if ($terminal === 'done' || !str_starts_with($line, 'data:')) {
+        if (!str_starts_with($line, 'data:')) {
             throw new \RuntimeException('provider_stream_malformed');
         }
         $data = trim(substr($line, 5), " \t\r\n");
-        if ($data === '[DONE]') {
+        if ($data === '[DONE]' && $terminal !== 'error' && $terminal !== 'done') {
             $terminal = 'done';
             return '';
         }
@@ -102,8 +119,8 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         // Decode objects distinctly so an object with numeric keys cannot masquerade as a choices list.
         $chunk = json_decode($data);
         $choices = $chunk->choices ?? null;
-        $code = $chunk->error->code ?? $choices[0]->error->code ?? null;
-        if (in_array($code, [401, 403, '401', '403'], true)) throw new \DomainException('provider_access_denied');
+        self::assertStreamAccess($chunk);
+        if ($terminal === 'error' || $terminal === 'done') throw new \RuntimeException('provider_stream_malformed');
         if (isset($chunk->usage->error) || isset($chunk->error) || !is_array($choices)) throw new \RuntimeException('provider_stream_malformed');
         if ($terminal === 'stop' && $choices === []) {
             $usage = $chunk->usage ?? null;

@@ -550,7 +550,8 @@ function call_llm_internal() {
     } // --- end while
 
     $driver = method_exists($connectionHandler, 'inner') ? $connectionHandler->inner() : $connectionHandler;
-    $finishedReply = method_exists($driver, 'pendingActionReply') ? $driver->pendingActionReply() : null;
+    $checksCompletion = method_exists($driver, 'pendingActionReply');
+    $finishedReply = $checksCompletion ? $driver->pendingActionReply() : null;
     if (empty($finishedReply['action']) && trim($buffer) === '' && empty($turnState->replyStarted) && count($talkedSoFar ?? []) == 0 && count($alreadysent ?? []) == 0) {
         if (!synthRecoverPlainLlmSpeech()) {
             if (method_exists($connectionHandler, "close")) {
@@ -576,7 +577,7 @@ function call_llm_internal() {
         $totalProcessedData.=trim($buffer);
     }
 
-    if ($actionsAllowedForTurn && $finishedReply !== null)  {
+    if ($actionsAllowedForTurn && (!$checksCompletion || $finishedReply !== null))  {
         $functionsEnabledBeforeActionProcessing = !empty(\Synth\Bootstrap::config('FUNCTIONS_ARE_ENABLED'));
         \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', true);
         $requestTypeForActions = (string)($gameRequest[0] ?? "");
