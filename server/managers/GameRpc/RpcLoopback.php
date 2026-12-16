@@ -76,7 +76,9 @@ final class RpcLoopback
                     return null;
                 }
 
-                return self::decode($reply);
+                $result = self::decode($reply);
+
+                return $deadline !== null && microtime(true) >= $until ? null : $result;
             } finally {
                 fclose($socket);
             }
@@ -98,10 +100,30 @@ final class RpcLoopback
             return null;
         }
         $end = strpos($reply, "\r\n\r\n");
-        $decoded = $end === false ? null : json_decode(substr($reply, $end + 4), true);
+        if ($end === false) {
+            return null;
+        }
+        $body = substr($reply, $end + 4);
+        // The bridge uses a fixed-length or close-delimited body, never chunked encoding.
+        $hasLength = false;
+        foreach (explode("\r\n", substr($reply, 0, $end)) as $header) {
+            [$name, $value] = array_pad(explode(':', $header, 2), 2, '');
+            $name = strtolower(trim($name));
+            if ($name === 'transfer-encoding') {
+                return null;
+            }
+            if ($name === 'content-length') {
+                $length = trim($value, " \t");
+                if ($hasLength || preg_match('/^[0-9]+$/D', $length) !== 1 || (int) $length !== strlen($body)) {
+                    return null;
+                }
+                $hasLength = true;
+            }
+        }
+        $decoded = json_decode($body, true);
 
         // Associative decoding turns a numeric-keyed JSON object into a list. Never count it as a binding list.
-        if (isset($decoded['sessions']) && !is_array(json_decode(substr($reply, $end + 4))->sessions ?? null)) {
+        if (isset($decoded['sessions']) && !is_array(json_decode($body)->sessions ?? null)) {
             return null;
         }
 
