@@ -123,9 +123,11 @@ function synthNormalizeUnknownProfileValue($value): string
     return $value;
 }
 
-function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDescriptions=false,$excludeBusy=false)
+function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDescriptions=false,$excludeBusy=false, array $turnEvent = [])
 {
 
+    // Rebuild for each caller so a worker cannot carry a previous turn's scene notes into the next prompt.
+    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', '');
     $lastDialog = array(); // Initialize the return array
     $followers=[];
     $actorsInRangeList=DataBeingsInCloseRange();
@@ -677,21 +679,8 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
         }
     }
 
-
-
-    // Rolemaster notes
-
-    $timeCut=time();
-    $rolemasterNotes=(new \Synth\Core\DbManager\Dao\ContextHistoryDao(\Synth\Bootstrap::db()))->liveSceneNotes($timeCut);
-    if (is_array($rolemasterNotes) && !empty($rolemasterNotes)) {
-        $notes=[];
-        foreach ($rolemasterNotes as $note)
-            $notes[]= $note["data"];
-        if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
-            \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");
-        }
-        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n<scene_notes>\n# SCENE NOTES \n## ".implode(".",$notes)."</scene_notes>"));
-    }
+    \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS')
+        . \Synth\Managers\ContextManager\SceneNote::promptSection($turnEvent, time()));
 
     // Compact CHIM-style nearby actor list from the latest structured game snapshot.
     $nearbyActorsList = !empty(\Synth\Bootstrap::config('SYNTH_ROLEMASTER_BORED_ACTORS')) &&

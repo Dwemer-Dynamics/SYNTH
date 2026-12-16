@@ -107,6 +107,12 @@
     "private_narrator": {
       "type": "boolean"
     },
+    "menu_portraits": {
+      "type": "boolean"
+    },
+    "paired_menu_routes": {
+      "type": "boolean"
+    },
     "message_outbox": {
       "type": "boolean"
     },

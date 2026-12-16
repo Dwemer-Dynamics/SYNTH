@@ -66,6 +66,7 @@ $synthApiBodyLimits = [
     'narrator/transcribe' => 16777216 + 65536, // the private narrator's recording, bounded like speech/transcribe
     'context/history' => 1024,               // a history.read request
     'context/history-delete' => 1024,        // a history.delete request: at most 50 ids
+    'dialogue/profile' => 4096,
     'dialogue/scene-note' => 4096,           // a scene.note request: a note of at most 500 characters
     'npc/view' => 1024,                      // an npc.view.read request
     'vision/describe' => 1048576,            // a visual-context event; the image itself goes to media.php
@@ -102,6 +103,12 @@ if ($method === 'POST' && isset($synthApiBodyLimits[$route])) {
         return;
     }
     \Synth\Lib\RequestBody::limit($synthApiBodyLimits[$route]);
+}
+
+// Keep private scene notes, profile edits and acknowledgements out of extension filters.
+if (in_array($route, ['dialogue/scene-note', 'dialogue/profile'], true)) {
+    require __DIR__ . '/routes.php';
+    return;
 }
 
 // Extension hooks (API 1.1): app.boot, api.request (may answer instead of routing) and api.response (may change a JSON answer).

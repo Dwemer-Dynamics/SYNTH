@@ -127,8 +127,23 @@ public:
         return turn_cancellation_.token();
     }
 
+    // Autochat departure or a failed reply can leave no live turn. Give only the pending
+    // observation a session child that the next player turn can still interrupt.
+    [[nodiscard]] core::CancellationToken observation_turn() {
+        std::scoped_lock lock{turn_mutex_};
+        if (!turn_cancellation_.is_cancelled() || session_.is_cancelled() ||
+            !client_.cancelled_context_refresh_due(session_.generation().value(), false))
+            return turn_cancellation_.token();
+        if (!context_recovery_) context_recovery_.emplace(session_);
+        return context_recovery_->token();
+    }
+
     [[nodiscard]] core::CancellationToken replace_turn(bool close_capture = false) {
         std::scoped_lock lock{turn_mutex_};
+        if (context_recovery_) {
+            context_recovery_->cancel();
+            context_recovery_.reset();
+        }
         turn_cancellation_.cancel();
         const core::CancellationSource next{session_};
         turn_cancellation_ = next;
@@ -787,6 +802,7 @@ private:
     const core::CancellationToken session_;
     std::mutex turn_mutex_;
     core::CancellationSource turn_cancellation_;
+    std::optional<core::CancellationSource> context_recovery_;
     bool close_capture_{};
     std::mutex conversation_mutex_;
     integration::ExternalConversationOwner external_owner_;

@@ -148,7 +148,7 @@ if (!function_exists('synthRollbackPruneFutureData')) {
         synthRollbackDelete('core_memory_log', "gamets>{$targetGamets}", $stats);
 
         synthRollbackDelete('core_response_log', "1=1", $stats);
-        synthRollbackDelete('core_director_note', "1=1", $stats);
+        synthRollbackDelete('core_director_note', "type IS DISTINCT FROM 'player_scenenote'", $stats);
         synthRollbackDelete('core_relationship_eval_queue', "1=1", $stats);
         synthRollbackDelete('core_relationship_init_queue', "1=1", $stats);
 

@@ -9,6 +9,7 @@ use Synth\Core\TurnRejected;
 use Synth\Core\DbManager\Dao\UtteranceDao;
 use Synth\Managers\CharacterManager\CharacterManager;
 use Synth\Managers\ContextManager\ContextManager;
+use Synth\Managers\ContextManager\SceneNote;
 use Synth\Managers\ExtensionManager\ExtensionManager;
 use Synth\Managers\ExtensionManager\Hooks;
 use Synth\Managers\PromptManager\PromptManager;
@@ -89,7 +90,7 @@ final class DialogueManager
             $messages = $this->prompts->messages($character, $situation, $history, $request->text(),
                 $this->context->skills($request, $character), $knowledge,
                 $quest['reports'] || $quest['participant_background'] ? \synthQuestKnowledgePrompt($quest) : '', $latestDiary,
-                $this->context->noteKnowledge($request, $character));
+                $this->context->noteKnowledge($request, $character), SceneNote::promptSection($request->event, time()));
             // Extension hook (no-op without enabled extensions; never throws).
             $messages = ExtensionManager::dialoguePrompt($messages, ['character_key' => $character->key,
                 'npc_name' => $character->displayName(), 'player_name' => $request->playerName(), 'world' => $situation['world'] ?? []]);

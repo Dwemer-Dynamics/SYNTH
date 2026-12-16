@@ -108,7 +108,15 @@ namespace synth {
     void ChatPanel::publishNote(std::uint64_t argGeneration, Note argNote) {
         std::scoped_lock lock{mutex};
         if (argGeneration != generation) return;
+        current.noteError.clear();
         current.note = std::move(argNote);
+        current.pending = false;
+    }
+
+    void ChatPanel::publishNoteError(std::uint64_t argGeneration, std::string argError) {
+        std::scoped_lock lock{mutex};
+        if (argGeneration != generation) return;
+        current.noteError = std::move(argError);
         current.pending = false;
     }
 
@@ -157,11 +165,15 @@ namespace synth {
     }
 
     std::string ChatPanel::encodeNote(std::string_view argType, std::string_view argPlaythroughId, std::string_view argSessionId,
-                                      std::string_view argText) {
+                                      std::uint64_t argGeneration, std::string_view argContextRequestId, std::string_view argText) {
         const bool save = argType == "scene.note.save";
         if (!save && argType != "scene.note.read" && argType != "scene.note.clear") throw std::invalid_argument{"scene note type"};
         if (save == argText.empty()) throw std::invalid_argument{"scene note text"};
+        if (argGeneration == 0 || argGeneration > 9007199254740991ULL || !validId(argContextRequestId))
+            throw std::invalid_argument{"scene note context"};
         auto body = ids(argType, argPlaythroughId, argSessionId);
+        body.emplace_back("generation", json::Value{argGeneration});
+        body.emplace_back("context_request_id", json::Value{std::string{argContextRequestId}});
         if (save) body.emplace_back("text", json::Value{std::string{argText}});
         return json::write(json::Value{std::move(body)});
     }
@@ -216,10 +228,18 @@ namespace synth {
         try {
             const auto value = answer(argBody, "scene.note");
             if (!value) return std::nullopt;
-            const auto note = text(*value, "text", NOTE_LIMIT * 4);
+            const auto* note = value->find("text");
             const auto* expires = value->find("expires_in");
-            if (!note || !expires || !expires->is_number()) return std::nullopt;
-            return Note{*note, static_cast<std::uint32_t>(std::min<std::uint64_t>(positive(expires), 3600))};
+            if (!note || !expires || !std::holds_alternative<std::uint64_t>(expires->storage())) return std::nullopt;
+            const auto seconds = expires->as_uint64();
+            if (note->is_null() && seconds == 0) return Note{};
+            if (!note->is_string() || !seconds || seconds > 3600) return std::nullopt;
+            const auto& content = note->as_string();
+            // The JSON parser validates UTF-8. Count only leading bytes for the server's character limit.
+            if (content.empty() || content.size() > NOTE_LIMIT * 4 ||
+                std::count_if(content.begin(), content.end(), [](unsigned char c) { return (c & 0xc0) != 0x80; }) > NOTE_LIMIT)
+                return std::nullopt;
+            return Note{content, static_cast<std::uint32_t>(seconds)};
         } catch (const std::exception&) {
             return std::nullopt;
         }

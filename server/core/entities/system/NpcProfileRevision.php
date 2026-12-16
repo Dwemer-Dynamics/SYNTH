@@ -89,4 +89,10 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
     {
         return NpcProfileRevisionDao::current()->revert($npcId, $revisionId, $expectedRevision);
     }
+
+    /** Assignment and middle-term memory have a separate witness from authored biography history. */
+    public static function chatProfile(array $request): array
+    {
+        return NpcProfileRevisionDao::current()->chatProfile($request);
+    }
 }

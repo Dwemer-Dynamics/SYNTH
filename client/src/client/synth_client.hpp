@@ -2,6 +2,7 @@
 
 #include "client/conversation_continuity.hpp"
 #include "net/http.hpp"
+#include "features/chat/ChatPanel.h"
 #include "core/cancellation.hpp"
 #include "protocol/v1_codec.hpp"
 #include "net/notify_wake.hpp"
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <charconv>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -123,6 +125,19 @@ struct VisualOutcome final {
 
 class SynthClient final {
 public:
+    // Identities and sequence come from the same encoded publication, including negotiated runtime IDs.
+    struct ContextActor {
+        std::string form_id, origin_plugin, base_form_id, base_origin_plugin, runtime_actor_id;
+    };
+    struct AcknowledgedContext {
+        std::string session_id, playthrough_id, context_request_id;
+        core::RuntimeGeneration generation;
+        std::uint64_t sequence;
+        std::optional<core::SceneIdentity> scene;
+        std::vector<ContextActor> actors;
+    };
+    using ContextReceipt = std::shared_ptr<const AcknowledgedContext>;
+
     using LineCallback = std::function<void(const protocol_native::Line&)>;
 
     SynthClient(IHttpTransport& transport, SessionOptions options)
@@ -415,6 +430,13 @@ public:
         return std::unique_lock<std::recursive_mutex>{request_mutex_};
     }
 
+    // The client owns one immutable session ID. Retain its init token so replacement revokes the grant immediately.
+    [[nodiscard]] bool paired_menu_routes_ready(bool portrait = false) const noexcept {
+        const auto grant = paired_menu_grant_.load(std::memory_order_acquire);
+        return grant && !halted_.load(std::memory_order_acquire) &&
+            (!portrait || grant->portraits) && (!grant->token.generation().valid() || !grant->token.is_cancelled());
+    }
+
     [[nodiscard]] RequestOutcome initialize(
         std::uint64_t generation, bool hmd_pose_fresh,
         const std::vector<protocol_native::LoadedPlugin>& loaded_plugins = {},
@@ -428,10 +450,13 @@ public:
             if (generation == 0 || generation <= generation_) {
                 throw std::invalid_argument{"init generation must advance"};
             }
+            paired_menu_grant_.store(nullptr, std::memory_order_release);
             generation_ = generation;
             active_turn_anchor_.reset();
             halt_attempted_ = false;
             context_sequence_ = 0;
+            published_context_.reset();
+            context_refresh_attempts_.reset();
             publication_sequence_ = 0;
             rechat_scene_negotiated_.store(false, std::memory_order_release);
             social_tasks_negotiated_.store(false, std::memory_order_release);
@@ -496,7 +521,7 @@ public:
         }
         // A caller's task cancellation is checked before the send and again before the response is accepted.
         auto outcome = send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php",
-                                  ContextBinding{.cancellation = std::move(cancellation)});
+                                  ContextBinding{.cancellation = cancellation});
         {
             std::scoped_lock state_lock{state_mutex_};
             initialized_ = outcome.status == RequestStatus::complete;
@@ -659,6 +684,16 @@ public:
                 player_reactions_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities, "dialogue.companion_combat_comments") != options_.capabilities.end(),
                 std::memory_order_release);
+            // Publish only after all mandatory init checks, including the continuation contract.
+            if (supported_init && status->paired_menu_routes && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && (!uses_rechat_scene_contract() || rechat_scene_ready()) &&
+                std::ranges::find(options_.capabilities, "menu.profile_scene.v1") != options_.capabilities.end() &&
+                generation_ == generation && !halted_.load(std::memory_order_acquire) &&
+                (!cancellation.generation().valid() ||
+                    (cancellation.generation().value() == generation && !cancellation.is_cancelled())))
+                paired_menu_grant_.store(std::make_shared<const MenuGrant>(MenuGrant{cancellation,
+                    status->menu_portraits && std::ranges::find(options_.capabilities, "menu.portrait.v1") != options_.capabilities.end()}),
+                    std::memory_order_release);
         }
         // Capabilities must match init: an unacknowledged scene contract cannot silently downgrade.
         if (outcome.status == RequestStatus::complete && uses_rechat_scene_contract() && !rechat_scene_ready()) {
@@ -802,17 +837,57 @@ public:
             largest->inventory.resize(largest->inventory.size() / 2);
             largest->inventory_observation = "partial";
         }
+        // While replacing a context its sequence is ahead of context_sequence_, so neither receipt is usable.
+        ContextReceipt pending;
+        if (options_.protocol_version == 2) {
+            // Only a published target or listener with its own base state can authorize a profile.
+            std::vector<ContextActor> actors;
+            if (runtime_variant() == "flat") {
+                actors.reserve(negotiated_states.size());
+                for (auto& state : negotiated_states) {
+                    const auto matches = [&](const protocol_native::Identity& id) {
+                        return id.form_id == state.actor.form_id && id.origin_plugin == state.actor.origin_plugin &&
+                               id.playthrough_id == playthrough_id && state.actor.playthrough_id == playthrough_id;
+                    };
+                    const auto found = std::ranges::find_if(typed_audience, matches);
+                    const auto* id = typed_target && matches(*typed_target) ? &*typed_target :
+                                     found != typed_audience.end() ? &*found : nullptr;
+                    if (!id || (id->form_id.starts_with("0xFF") &&
+                                (!runtime_actors_ready() || id->runtime_actor_id.empty()))) continue;
+                    actors.push_back({id->form_id, id->origin_plugin, std::move(state.base_form_id),
+                                      std::move(state.base_origin_plugin), id->runtime_actor_id});
+                }
+            }
+            pending = std::make_shared<const AcknowledgedContext>(AcknowledgedContext{
+                runtime_session_id(), std::move(playthrough_id), request_id, core::RuntimeGeneration::from_value(generation),
+                sequence, negotiated_world ? negotiated_world->scene : std::nullopt, std::move(actors)});
+            std::scoped_lock lock{state_mutex_};
+            if (!halted_.load() && !(cancellation.generation().valid() && cancellation.is_cancelled()))
+                published_context_ = pending;
+        }
         auto outcome = send_event(request_id, turn_id, generation, std::move(body),
                                   std::move(callback), true, "/main.php", {generation, 0, cancellation});
         if ((player_event || actor_events || observed_dialogue || reading_event || !world_events.empty()) && outcome.status == RequestStatus::complete && !context_accepted(outcome)) {
             outcome.status = RequestStatus::malformed_response;
             outcome.detail = "native event context acknowledgement is missing";
         }
-        if (outcome.status == RequestStatus::complete) {
+        {
             std::scoped_lock state_lock{state_mutex_};
             if (generation_ == generation) {
-                context_sequence_ = sequence;
-                outcome.context_binding = {generation, sequence, cancellation, turn_id, request_id};
+                if (outcome.status == RequestStatus::complete) {
+                    context_sequence_ = sequence;
+                    outcome.context_binding = {generation, sequence, cancellation, turn_id, request_id};
+                }
+                // Settle only our replacement. A cancel may already have revoked it.
+                if (pending && published_context_ == pending) {
+                    if (context_accepted(outcome) && !halted_.load() &&
+                        !(cancellation.generation().valid() && cancellation.is_cancelled())) {
+                        context_refresh_attempts_.reset();
+                    } else {
+                        published_context_.reset();
+                        if (!context_refresh_attempts_) context_refresh_attempts_ = 2;
+                    }
+                }
             }
         }
         return outcome;
@@ -973,25 +1048,82 @@ public:
         return std::nullopt;
     }
 
-    // Network worker: one in-game chat panel route (P48): "context/history", "context/history-delete" or "dialogue/scene-note"
+    // Only the observation worker spends an attempt, after queue admission and the stale-frame check.
+    [[nodiscard]] bool cancelled_context_refresh_due(std::uint64_t generation, bool claim) {
+        std::unique_lock lock{state_mutex_, std::try_to_lock};
+        if (!lock.owns_lock() || halted_.load() || generation != generation_ || !context_refresh_attempts_.value_or(0)) return false;
+        if (claim) --*context_refresh_attempts_;
+        return true;
+    }
+
+    // Never wait for the worker on the game thread. No caller callback runs under state_mutex_.
+    [[nodiscard]] ContextReceipt latest_context(core::RuntimeGeneration generation) const {
+        std::unique_lock lock{state_mutex_, std::try_to_lock};
+        if (!lock || !initialized_ || halted_.load() || generation.value() != generation_ ||
+            !published_context_ || published_context_->sequence != context_sequence_) return {};
+        return published_context_;
+    }
+
+    // Bind both menu paths to the context and session captured before queueing.
+    [[nodiscard]] std::pair<int, std::string> post_scene_note(std::string_view type, std::string_view playthrough,
+                                                             std::uint64_t generation, std::string_view text,
+                                                             ContextReceipt expected, core::CancellationToken token) {
+        if (!expected || !token.generation().valid() || token.is_cancelled()) return {409, {}};
+        ContextReceipt receipt;
+        {
+            std::scoped_lock lock{state_mutex_};
+            if (!initialized_ || halted_.load() || generation != generation_ || !published_context_ ||
+                published_context_->sequence != context_sequence_ || published_context_->playthrough_id != playthrough ||
+                expected != published_context_) return {409, {}};
+            receipt = published_context_;
+        }
+        auto result = post_chat_panel("dialogue/scene-note",
+            ChatPanel::encodeNote(type, playthrough, runtime_session_id(), generation, receipt->context_request_id, text),
+            expected, token);
+        std::scoped_lock lock{state_mutex_};
+        if (!initialized_ || halted_.load() || generation != generation_ || token.is_cancelled() ||
+            !paired_menu_routes_ready() || receipt != published_context_ ||
+            receipt->sequence != context_sequence_) return {409, {}};
+        return result;
+    }
+
+    // Network worker: one in-game chat panel route (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
-    [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body) {
+    [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
+        ContextReceipt expected = {}, core::CancellationToken token = {}) {
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
+            if ((route == "dialogue/profile" || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if (expected && (expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > 4096 ||
+                (route != "dialogue/profile" && route != "dialogue/scene-note"))) return {409, {}};
         }
-        if (route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note")
+        if (route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
-            auto result = transport_.send(HttpRequest{
+            const bool profile = route == "dialogue/profile";
+            const bool direct = profile || route == "dialogue/scene-note";
+            if (direct && (!paired_menu_routes_ready() || !transport_.supports_direct_menu())) return {0, {}};
+            if (expected && !token.generation().valid()) return {409, {}};
+            HttpRequest request{
                 .method = HttpMethod::post,
                 .target = "/api/v1/" + std::string{route},
                 .content_type = "application/json",
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = 256U * 1024U,
-            }, [this] { return halted_.load(std::memory_order_acquire); });
+                .maximum_response_bytes = direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+            };
+            const Cancelled stopped = [this, expected, token] {
+                return halted_.load(std::memory_order_acquire) || (expected && token.is_cancelled());
+            };
+            auto result = direct ? transport_.send_direct_menu(request, stopped)
+                                 : transport_.send(request, stopped);
+            if (expected) {
+                std::scoped_lock lock{state_mutex_};
+                if (expected != published_context_ || expected->sequence != context_sequence_ ||
+                    token.is_cancelled() || !paired_menu_routes_ready()) return {409, {}};
+            }
             if (!result.delivered()) return {0, {}};
             return {result.response.status, std::move(result.response.body)};
         } catch (const std::exception&) {
@@ -1527,7 +1659,13 @@ public:
             request_id = next_id("cancel");
             turn_id = next_id("turn");
             generation = generation_;
+            const bool cancels_context = published_context_ && published_context_->context_request_id == cancel_request_id;
             body = protocol_native::encode_cancel(context(request_id, turn_id), std::move(cancel_request_id));
+            // The server can revoke a completed context even if the cancel response is lost.
+            if (cancels_context) {
+                published_context_.reset();
+                if (!context_refresh_attempts_) context_refresh_attempts_ = 2;
+            }
         }
         return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", {}, false, 2000);
     }
@@ -1640,6 +1778,7 @@ public:
     // Coordinator-only retirement also covers init sent without an acknowledgement.
     [[nodiscard]] std::optional<RequestOutcome> retire_session() {
         halted_.store(true, std::memory_order_release);
+        paired_menu_grant_.store(nullptr, std::memory_order_release);
         transport_.cancel_all();
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
@@ -2148,6 +2287,9 @@ private:
     mutable std::mutex state_mutex_;
     std::uint64_t generation_{};
     std::uint64_t context_sequence_{};
+    ContextReceipt published_context_;
+    // Empty is idle. Zero stays exhausted until an exact ACK or a new session.
+    std::optional<std::uint8_t> context_refresh_attempts_;
     std::uint64_t publication_sequence_{};
     std::uint64_t id_counter_{};
     bool initialized_{};
@@ -2171,6 +2313,8 @@ private:
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};
+    struct MenuGrant { core::CancellationToken token; bool portraits; };
+    std::atomic<std::shared_ptr<const MenuGrant>> paired_menu_grant_{};
     std::atomic_bool message_outbox_negotiated_{};
     // Acknowledgements waiting for the next flush: whole replies by request id, speech results by message id.
     std::mutex ack_mutex_;

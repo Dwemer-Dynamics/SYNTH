@@ -7,9 +7,9 @@ namespace Synth\Managers\ContextManager;
 use Synth\Core\Entities\System\ChatPanel;
 
 /**
- * The player's scene note from the in-game chat panel (P48): one short note that every NPC prompt shows in its
+ * The player's scene note from the in-game chat panel (P48): one short note per playthrough shown in the
  * `<scene_notes>` section, next to the rolemaster's scene notes, until the player clears it or it expires. Saving replaces
- * the previous note. Reads and writes need the active load of the named playthrough, as the history read does.
+ * the previous note. Reads and writes need the active load of the named playthrough, with an acknowledged context.
  */
 final class SceneNote
 {
@@ -22,7 +22,7 @@ final class SceneNote
      * Answers one scene note request: `scene.note.read`, `scene.note.save` (with `text`) or `scene.note.clear`.
      *
      * @param object $db The legacy sql session.
-     * @throws \InvalidArgumentException When an id, the type or the text is malformed.
+     * @throws \InvalidArgumentException When an id, generation, type or text is malformed.
      * @throws \DomainException When the session is not the active load of that playthrough.
      * @return array{type: string, text: ?string, expires_in: int}
      */
@@ -30,39 +30,51 @@ final class SceneNote
     {
         $playthroughId = $input['playthrough_id'] ?? null;
         $sessionId = $input['session_id'] ?? null;
-        if (!is_string($playthroughId) || !is_string($sessionId)
+        $generation = $input['generation'] ?? null;
+        $contextRequestId = $input['context_request_id'] ?? null;
+        if (!is_string($contextRequestId) || preg_match(self::ID_PATTERN, $contextRequestId) !== 1
+            || !is_string($playthroughId) || !is_string($sessionId)
             || preg_match(self::ID_PATTERN, $playthroughId) !== 1 || preg_match(self::ID_PATTERN, $sessionId) !== 1) {
             throw new \InvalidArgumentException('scene note ids');
         }
         $type = $input['type'] ?? null;
-        $expected = $type === 'scene.note.save' ? ['type', 'playthrough_id', 'session_id', 'text'] : ['type', 'playthrough_id', 'session_id'];
-        if (!in_array($type, ['scene.note.read', 'scene.note.save', 'scene.note.clear'], true) || array_diff(array_keys($input), $expected) !== []
-            || count($input) !== count($expected)) {
+        $expected = ['type', 'playthrough_id', 'session_id', 'generation', 'context_request_id'];
+        if ($type === 'scene.note.save') $expected[] = 'text';
+        if (!is_int($generation) || $generation < 1 || $generation > 9007199254740991
+            || !in_array($type, ['scene.note.read', 'scene.note.save', 'scene.note.clear'], true)
+            || array_diff(array_keys($input), $expected) !== [] || count($input) !== count($expected)) {
             throw new \InvalidArgumentException('scene note request');
         }
-        $session = \Synth\Core\DbManager\Dao\RuntimeSessionDao::current($db)->activeInPlaythrough($sessionId, $playthroughId);
-        if (!is_array($session) || $session === []) {
-            throw new \DomainException('session not active');
-        }
-
+        $text = $type === 'scene.note.save' ? self::clean($input['text']) : null;
+        $note = ChatPanel::playerNote($db, $sessionId, $generation, $playthroughId, $contextRequestId,
+            $now, $type !== 'scene.note.read', $text, self::TTL_SECONDS);
         if ($type === 'scene.note.save') {
-            $text = self::clean($input['text']);
-            ChatPanel::replacePlayerNote($text, $now, self::TTL_SECONDS);
             \Logger::info('[scene_note] saved playthrough=' . $playthroughId . ' chars=' . mb_strlen($text));
         } elseif ($type === 'scene.note.clear') {
-            ChatPanel::replacePlayerNote(null, $now, self::TTL_SECONDS);
             \Logger::info('[scene_note] cleared playthrough=' . $playthroughId);
         }
-        $note = ChatPanel::playerNote($now);
 
         return ['type' => 'scene.note', 'text' => $note['text'] ?? null, 'expires_in' => $note === null ? 0 : max(0, $note['expires_at'] - $now)];
+    }
+
+    // Only an admitted v2 turn names a frozen capture. Unbound callers still see global director notes.
+    public static function promptSection(array $event, int $now): string
+    {
+        $session = $event['session_id'] ?? null;
+        $generation = $event['generation'] ?? null;
+        $sequence = $event['context_sequence'] ?? null;
+        $bound = ($event['protocol_version'] ?? null) === 2 && is_string($session) && preg_match(self::ID_PATTERN, $session) === 1
+            && is_int($generation) && $generation > 0 && is_int($sequence) && $sequence > 0;
+        $notes = ChatPanel::liveSceneNotes($now, $bound ? $session : '', $bound ? $generation : 0, $bound ? $sequence : 0);
+
+        return $notes === [] ? '' : "\n<scene_notes>\n# SCENE NOTES \n## ".implode('.', $notes).'</scene_notes>';
     }
 
     // One line of plain text: control characters become spaces and angle brackets are dropped, so the note can neither
     // close the prompt section it sits in nor open another.
     private static function clean(mixed $text): string
     {
-        if (!is_string($text) || !mb_check_encoding($text, 'UTF-8')) throw new \InvalidArgumentException('scene note text');
+        if (!is_string($text) || !mb_check_encoding($text, 'UTF-8') || mb_strlen($text) > self::MAX_CHARS) throw new \InvalidArgumentException('scene note text');
         $text = trim((string) preg_replace('/\s+/u', ' ', str_replace(['<', '>'], '', (string) preg_replace('/[\x00-\x1F\x7F]/u', ' ', $text))));
         if ($text === '' || mb_strlen($text) > self::MAX_CHARS) throw new \InvalidArgumentException('scene note text');
 
