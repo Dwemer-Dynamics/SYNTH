@@ -23,6 +23,7 @@
         <nav class="hd-actions" aria-label="Playthrough links">
             <a class="button btn-primary" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
             <a class="button" href="{{ ui_base_path }}/configuration?tab=player">Player</a>
+            <a class="button" href="{{ ui_base_path }}/quickstart">Quickstart</a>
             <button type="button" data-home-saves aria-haspopup="dialog">Browse saves</button>
             <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=playthrough">Manage saves</a>
         </nav>
@@ -31,7 +32,7 @@
         <p class="hd-overall" data-home-overall data-state="pending"><span class="hd-dot" aria-hidden="true"></span><span data-overall-text>Checking…</span></p>
         <div class="hd-test">
             <span class="hd-test-result" data-test-result role="status"></span>
-            <button type="button" class="btn-sm" data-test-llm title="Sends one short request to the default NPC profile's Standard LLM">Test LLM</button>
+            <button type="button" class="btn-sm" id="test-dialogue" data-test-llm title="Sends one short request to the default NPC profile's Standard LLM. Provider charges may apply.">Test LLM</button>
             <a class="hd-link" href="{{ ui_base_path }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a>
         </div>
     </div>
@@ -92,10 +93,6 @@
         <div data-home-stats><p class="synth-muted">Loading…</p></div>
     </section>
 </div>
-
-<footer class="hd-footer">
-    <a href="{{ ui_base_path }}/quickstart">Quickstart</a>
-</footer>
 
 {# Browse saves: the saved playthroughs, read-only. #}
 <dialog class="hd-saves" data-saves-dialog aria-labelledby="home-saves-heading">

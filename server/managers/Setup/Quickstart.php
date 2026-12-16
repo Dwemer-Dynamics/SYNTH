@@ -1,27 +1,21 @@
 <?php
 
-/**
- * Quickstart (R13d; formerly ui/quickstart.php and ui/local_llm_quickstart.php): the first-run choices on the Slim page
- * /ui/quickstart. state() reads what the page shows; save() stores Save and Continue's choices in the classic order:
- * the OpenRouter and Deepgram keys (write-only: a blank field keeps the saved key), Player2 for every LLM, then the TTS and
- * STT services. The connector rules are the classic page's, moved unchanged apart from the profile update, which now runs
- * through ProfileDao with bound values. The local model setup stays in drivers/llm/Native/local_llm_setup.php.
- *
- * Needs the runtime bootstrap (general settings, TTS and STT connectors) and a ready database.
- */
+/** Quickstart reads credential status only and saves the choices submitted by the user. */
 declare(strict_types=1);
 
 namespace Synth\Managers\Setup;
 
 use InvalidArgumentException;
+use Synth\Core\DbManager\Connectors\STTConnector;
+use Synth\Core\DbManager\Connectors\ApiBadge as BadgeStore;
 use Synth\Core\Entities\System\ApiBadge;
 use Synth\Core\Entities\System\Profile;
 
 final class Quickstart
 {
     public const MINIME_URL = 'http://127.0.0.1:8082/';
-    /** lower-case label => the label a new key gets (the API Keys page's presets). */
-    public const KEYS = ['openrouter' => 'OpenRouter', 'deepgram' => 'Deepgram'];
+    /** Form field prefix => the label a new key gets (the API Keys page's presets). */
+    public const KEYS = ['openrouter' => 'OpenRouter', 'nanogpt' => 'Nano-GPT', 'deepgram' => 'Deepgram'];
     private const TTS_CHOICES = ['omnivoice', 'pockettts', 'chatterbox', 'xtts-fastapi', 'inworld'];
     private const TTS_RECOMMENDED = ['omnivoice', 'pockettts', 'chatterbox'];
     private const STT_CHOICES = ['parakeet', 'deepgram'];
@@ -55,8 +49,10 @@ final class Quickstart
         $sttDriver = $stt->normalizeDriverValue(is_array($sttRow) ? ($sttRow['driver'] ?? '') : (\Synth\Bootstrap::config('STTFUNCTION') ?? ''));
         $ttsRow = synthResolvePreferredTtsConnectorRow();
         $ttsDriver = self::ttsDriver($tts, $ttsRow['driver'] ?? (\Synth\Bootstrap::config('TTSFUNCTION') ?? ''));
-        $ttsValues = synth_quickstart_service_choices(self::TTS_CHOICES, $ttsDriver, $tts->getDriverOptions());
-        $sttValues = synth_quickstart_service_choices(self::STT_CHOICES, $sttDriver, $stt->getDriverOptions());
+        $ttsOptions = $tts->getDriverOptions();
+        $sttOptions = $stt->getDriverOptions();
+        $ttsValues = synth_quickstart_service_choices(array_merge(self::TTS_CHOICES, array_intersect(['none'], $ttsOptions)), $ttsDriver, $ttsOptions);
+        $sttValues = synth_quickstart_service_choices(array_merge(self::STT_CHOICES, array_intersect(['none'], $sttOptions)), $sttDriver, $sttOptions);
         $general = [];
         foreach (self::GENERAL_CONNECTORS as $setting => $name) {
             $id = synthGetGeneralSettingInt($setting, 0);
@@ -67,12 +63,23 @@ final class Quickstart
         }
         $local = synthLocalLlmCurrentSetup();
         unset($local['api_key']);
+        $store = new BadgeStore();
+        // A sealed shared key occupies the preset but cannot supply a secret. Repair it in API Keys.
+        $keys = $unavailable = [];
+        foreach (self::KEYS as $slug => $label) {
+            $row = $store->getByLabel(strtolower($label));
+            $keys[$slug] = $row && ($slug === 'deepgram'
+                ? STTConnector::deepgramKey([]) !== ''
+                : trim(BadgeStore::keyForConnector([], $label)) !== '');
+            $unavailable[$slug] = !empty($row) && !$keys[$slug];
+        }
 
         return [
-            'keys' => array_map(static fn (string $label): bool => ApiBadge::presetConfigured(strtolower($label)), self::KEYS),
+            'keys' => $keys,
+            'unavailable_keys' => $unavailable,
             'key_store_message' => ApiBadge::storeUnavailableMessage(),
             'tts' => ['value' => in_array($ttsDriver, $ttsValues, true) ? $ttsDriver : '', 'choices' => self::choices($ttsValues, self::TTS_RECOMMENDED)],
-            'stt' => ['value' => in_array($sttDriver, $sttValues, true) ? $sttDriver : 'parakeet', 'choices' => self::choices($sttValues, self::STT_CHOICES)],
+            'stt' => ['value' => in_array($sttDriver, $sttValues, true) ? $sttDriver : '', 'choices' => self::choices($sttValues, self::STT_CHOICES)],
             'player2_force_all_llm' => (bool) \LLMRandomizer::isPlayer2ForceEnabled(),
             'general_connectors' => $general,
             'local_llm' => ['setup' => $local, 'catalog' => synthLocalLlmServerCatalog()],
@@ -80,12 +87,13 @@ final class Quickstart
     }
 
     /**
-     * Save and Continue. $body: openrouter_api_key, deepgram_api_key (blank keeps), player2_force_all_llm (bool), tts, stt.
+     * Save and Continue. $body: provider keys (blank keeps), routing and speech settings.
      * @throws InvalidArgumentException when a key or service is not acceptable; nothing after that step is saved
      * @throws \RuntimeException when a connector could not be saved
      */
     public function save(array $body): void
     {
+        $store = new BadgeStore();
         $keys = [];
         foreach (self::KEYS as $slug => $label) {
             $key = $body[$slug . '_api_key'] ?? '';
@@ -94,23 +102,41 @@ final class Quickstart
                 throw new InvalidArgumentException($label . ' API key must be one line of text without control characters.');
             }
             if ($key !== '') {
+                if ($store->getByLabel(strtolower($label))) {
+                    throw new InvalidArgumentException($label . ' already has a shared entry. Manage it in API Keys and reload Quickstart.');
+                }
                 $keys[$slug] = $key;
             }
         }
-        $stt = new \Synth\Core\DbManager\Connectors\STTConnector();
-        $sttDriver = $stt->normalizeDriverValue(is_string($body['stt'] ?? null) ? $body['stt'] : 'none');
-        $sttDriver = $sttDriver === '' ? 'none' : $sttDriver;
-        if (!in_array($sttDriver, array_map([$stt, 'normalizeDriverValue'], $stt->getDriverOptions()), true)) {
-            throw new InvalidArgumentException('The selected STT service is not supported.');
+        $sttDriver = $ttsDriver = null;
+        if (array_key_exists('stt', $body)) {
+            $stt = new \Synth\Core\DbManager\Connectors\STTConnector();
+            $sttDriver = is_string($body['stt']) ? $stt->normalizeDriverValue($body['stt']) : '';
+            if ($sttDriver === '' || !in_array($sttDriver, array_map([$stt, 'normalizeDriverValue'], $stt->getDriverOptions()), true)) {
+                throw new InvalidArgumentException('The selected STT service is not supported.');
+            }
+            // Validate the same binding we will select. An explicit reference never falls back to a shared preset.
+            $target = $this->existingStt($stt, $sttDriver);
+            if ($sttDriver === 'deepgram') {
+                $bound = isset($target['api_key_id']) || isset($target['local_api_key_id']);
+                $canAdd = !$bound && isset($keys['deepgram']);
+                if (STTConnector::deepgramEndpoint($target) === null || (!$canAdd && STTConnector::deepgramKey($target) === '')) {
+                    throw new InvalidArgumentException($bound || !empty($target['url'])
+                        ? 'Check the saved Deepgram connector and key in STT before switching.'
+                        : 'Add a Deepgram key before switching speech recognition.');
+                }
+            }
         }
-        $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
-        $ttsDriver = self::ttsDriver($tts, is_string($body['tts'] ?? null) ? $body['tts'] : 'none');
-        if (!in_array($ttsDriver, $tts->getDriverOptions(), true)) {
-            throw new InvalidArgumentException('The selected TTS service is not supported.');
+        if (array_key_exists('tts', $body)) {
+            $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
+            $ttsDriver = is_string($body['tts']) ? $tts->normalizeDriverValue($body['tts']) : '';
+            if ($ttsDriver === '' || !in_array($ttsDriver, $tts->getDriverOptions(), true)) {
+                throw new InvalidArgumentException('The selected TTS service is not supported.');
+            }
         }
 
         foreach ($keys as $slug => $key) {
-            if (!ApiBadge::savePreset($slug, self::KEYS[$slug], $key)) {
+            if ($store->create(['store' => 'shared', 'label' => self::KEYS[$slug], 'api_key' => $key]) === '') {
                 $message = ApiBadge::storeUnavailableMessage();
                 throw new \RuntimeException($message !== '' ? $message : 'Could not save the ' . self::KEYS[$slug] . ' API key.');
             }
@@ -118,13 +144,17 @@ final class Quickstart
         if (is_bool($body['player2_force_all_llm'] ?? null)) {
             \LLMRandomizer::setPlayer2ForceEnabled($body['player2_force_all_llm']);
         }
-        $ttsId = $this->applyTts($tts, $ttsDriver);
-        $sttId = $this->sttFor($stt, $this->activeStt($stt), $sttDriver);
-        if ($sttId > 0) {
-            synthSetGeneralSetting('GLOBAL_STT_CONNECTOR_ID', $sttId, synthGetSchemaDescription('GLOBAL_STT_CONNECTOR_ID'));
+        if ($ttsDriver !== null && $this->applyTts($tts, $ttsDriver) <= 0) {
+            throw new \RuntimeException('Could not save the selected TTS connector.');
         }
-        if ($ttsId <= 0 || $sttId <= 0) {
-            throw new \RuntimeException('Could not save the selected TTS and STT connectors.');
+        if ($sttDriver !== null) {
+            $sttId = (int) ($target['id'] ?? 0) ?: $this->createStt($stt, $sttDriver);
+            if ($sttId <= 0) {
+                throw new \RuntimeException('Could not save the selected STT connector.');
+            }
+            if (!synthSetGeneralSetting('GLOBAL_STT_CONNECTOR_ID', $sttId, synthGetSchemaDescription('GLOBAL_STT_CONNECTOR_ID'))) {
+                throw new \RuntimeException('Could not select the STT connector.');
+            }
         }
     }
 
@@ -164,50 +194,29 @@ final class Quickstart
         return $driver === '' ? 'none' : $driver;
     }
 
-    // The active STT connector id; on a fresh install it takes the legacy selection, the first row or a new default row.
-    private function activeStt(\Synth\Core\DbManager\Connectors\STTConnector $connector): int
+    // Prefer the active binding, then the oldest matching connector. Validation must not create a default.
+    private function existingStt(\Synth\Core\DbManager\Connectors\STTConnector $connector, string $driver): array
     {
         $activeId = synthGetGeneralSettingInt('GLOBAL_STT_CONNECTOR_ID', 0);
-        if ($activeId > 0 && $connector->getById($activeId)) {
-            return $activeId;
-        }
-        $migrated = $connector->ensureLegacySelectionFromGlobals();
-        $rows = $connector->readAll();
-        $activeId = $migrated && !empty($migrated['id']) ? (int) $migrated['id'] : (int) ($rows[0]['id'] ?? 0);
-        if ($activeId <= 0) {
-            $options = array_map([$connector, 'normalizeDriverValue'], $connector->getDriverOptions());
-            $driver = in_array('parakeet', $options, true) ? 'parakeet'
-                : (array_values(array_filter($options, static fn (string $value): bool => $value !== '' && $value !== 'none'))[0] ?? 'none');
-            $activeId = (int) $connector->create(['driver' => $driver,
-                'label' => $driver === 'none' ? 'Disabled STT' : 'Global ' . $connector->getDisplayName($driver),
-                'metadata' => '[]', 'api_key_id' => $connector->getDefaultApiBadgeIdForDriver($driver), 'url' => $connector->getDefaultUrlForDriver($driver)]);
-        }
-        if ($activeId > 0) {
-            synthSetGeneralSetting('GLOBAL_STT_CONNECTOR_ID', $activeId, synthGetSchemaDescription('GLOBAL_STT_CONNECTOR_ID'));
-        }
-
-        return $activeId;
-    }
-
-    // The STT connector for a driver without changing any row: the active one when it uses that driver, else the lowest-id
-    // row with it, else a new default row (0 on failure).
-    private function sttFor(\Synth\Core\DbManager\Connectors\STTConnector $connector, int $activeId, string $driver): int
-    {
-        $active = $activeId > 0 ? $connector->getById($activeId) : null;
-        if (is_array($active) && $connector->normalizeDriverValue($active['driver'] ?? '') === $driver) {
-            return $activeId;
-        }
-        $match = 0;
-        foreach ((array) $connector->readAll() as $row) {
+        $match = [];
+        foreach ($connector->readAll() as $row) {
             $id = (int) ($row['id'] ?? 0);
-            if ($id > 0 && $connector->normalizeDriverValue($row['driver'] ?? '') === $driver && ($match === 0 || $id < $match)) {
-                $match = $id;
+            if ($id <= 0 || $connector->normalizeDriverValue($row['driver'] ?? '') !== $driver) {
+                continue;
+            }
+            if ($id === $activeId) {
+                return $row;
+            }
+            if (!$match || $id < $match['id']) {
+                $match = $row;
             }
         }
-        if ($match > 0) {
-            return $match;
-        }
 
+        return $match;
+    }
+
+    private function createStt(\Synth\Core\DbManager\Connectors\STTConnector $connector, string $driver): int
+    {
         return (int) $connector->create(['driver' => $driver,
             'label' => $connector->uniqueLabel($driver === 'none' ? 'Disabled STT' : 'Global ' . $connector->getDisplayName($driver), 0),
             'metadata' => '[]',

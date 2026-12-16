@@ -312,14 +312,6 @@
     font-size: 0.78rem;
 }
 
-.home-page .hd-footer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--synth-space-2) var(--synth-space-4);
-    font-size: 0.9rem;
-}
-
 .home-page .hd-saves {
     width: min(900px, calc(100vw - 32px));
 }

@@ -1,10 +1,3 @@
-/**
- * Quickstart (templates/quickstart.twig, R13d; formerly ui/quickstart.php and ui/local_llm_quickstart.php). Reads
- * GET /api/v1/setup/quickstart; Save and Continue posts every choice at once to POST /api/v1/setup/quickstart and then opens
- * Home. Key fields are write-only: they start blank and a blank field keeps the saved key. Check MiniMe posts
- * …/setup/minime-probe (also once on load); the Local Model's Test and Apply post …/setup/local-llm/test|save. Every POST
- * carries the session token and X-Synth-Request: edit-api.
- */
 SynthUi.page('quickstart', ctx => {
     'use strict';
     const {root, h, api, status, signal, url} = ctx;
@@ -21,15 +14,71 @@ SynthUi.page('quickstart', ctx => {
         const option = choice => h('option', {value: choice.value, text: choice.label + (choice.recommended ? ' (Recommended)' : '')});
         select.replaceChildren(...(recommended.length ? [h('optgroup', {label: 'Recommended'}, ...recommended.map(option))] : []),
             ...(other.length ? [h('optgroup', {label: otherLabel}, ...other.map(option))] : []));
+        if (!service.value) select.prepend(h('option', {value: '', text: 'Keep current setting'}));
         select.value = service.value;
     };
+    const provider = $('[data-provider]');
     const player2 = () => {
         const on = $('[data-player2]').checked;
-        $('[data-openrouter]').hidden = on;
         $('[data-llm-default]').hidden = on;
         $('[data-llm-player2]').hidden = !on;
+        const choice = provider.value;
+        $('[data-openrouter]').hidden = on || choice !== 'openrouter';
+        $('[data-nanogpt]').hidden = on || choice !== 'nanogpt';
+        $('[data-local]').hidden = choice !== 'local';
+        $('[data-routing]').textContent = {
+            keep: 'Keep the current connector settings.',
+            openrouter: 'Only connectors using the OpenRouter preset will use this key.',
+            nanogpt: 'Only connectors using the Nano-GPT preset will use this key.',
+            local: 'Use Apply local model below to save routing immediately.',
+        }[choice];
     };
+    provider.addEventListener('change', player2);
     const deepgram = () => { $('[data-deepgram]').hidden = $('[data-stt]').value !== 'deepgram'; };
+
+    // Inspect amplitude only. Release the microphone on navigation, backgrounding or timeout.
+    const mic = $('[data-mic]');
+    const micStatus = $('[data-mic-status]');
+    let cancelMic;
+    mic.addEventListener('click', async () => {
+        mic.disabled = true;
+        let stream, context, timer, finished = false;
+        const finish = message => {
+            if (finished) return;
+            finished = true;
+            clearInterval(timer);
+            stream?.getTracks().forEach(track => track.stop());
+            context?.close().catch(() => {});
+            micStatus.textContent = message;
+            mic.disabled = false;
+            cancelMic = null;
+        };
+        cancelMic = () => finish('Microphone check stopped.');
+        micStatus.textContent = 'Allow microphone access to check input.';
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({audio: true});
+            if (finished) { stream.getTracks().forEach(track => track.stop()); return; }
+            context = new AudioContext();
+            const analyser = context.createAnalyser();
+            context.createMediaStreamSource(stream).connect(analyser);
+            const samples = new Uint8Array(analyser.fftSize);
+            const end = performance.now() + 3000;
+            micStatus.textContent = 'Speak now…';
+            timer = setInterval(() => {
+                analyser.getByteTimeDomainData(samples);
+                if (samples.some(value => Math.abs(value - 128) > 5)) finish('Microphone input detected.');
+                else if (performance.now() >= end) finish('No input detected. Check your browser microphone selection.');
+            }, 75);
+        } catch {
+            finish('Microphone unavailable. Check browser permissions and use localhost or HTTPS.');
+        }
+    });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelMic?.(); }, {signal});
+    window.addEventListener('pagehide', () => {
+        cancelMic?.();
+        form.querySelectorAll('input[type="password"]').forEach(input => { input.value = ''; });
+    }, {signal});
+    signal.addEventListener('abort', () => cancelMic?.(), {once: true});
 
     const checkMiniMe = async () => {
         const line = $('[data-minime]');
@@ -61,7 +110,7 @@ SynthUi.page('quickstart', ctx => {
     const presetUrls = () => Object.values(catalog).flatMap(meta => Number(meta.port) > 0 ? hosts.map(host => `http://${host}:${meta.port}${ENDPOINT}`) : []);
     const presetFor = id => Number(catalog[id]?.port) > 0 ? `http://${hosts[0]}:${catalog[id].port}${ENDPOINT}` : '';
     const keyHint = () => {
-        $('[data-local-key-help]').textContent = (hasKey ? 'A key is saved. Blank keeps it, as long as the endpoint stays the same.' : 'No key is saved. Most local servers need none.')
+        $('[data-local-key-help]').textContent = (hasKey ? 'A key is saved. Blank keeps it, as long as the endpoint stays the same.' : 'No usable key found for this endpoint. Most local servers need none.')
             + (hasKey && !local.clear.checked && local.key.value === '' && normalize(local.url.value) !== normalize(savedUrl)
                 ? ' The endpoint changed: enter the key again, or tick Clear saved key if this server needs none.' : '');
         local.key.placeholder = hasKey ? 'Leave blank to keep the saved key' : 'Leave blank if your server needs no key';
@@ -87,7 +136,7 @@ SynthUi.page('quickstart', ctx => {
         if (local.model.value.trim() === '') { status(local.line, 'Enter the model name your server has loaded.', 'error'); local.model.focus(); return; }
         const timeout = Math.min(120, Math.max(5, Number.parseInt(local.timeout.value, 10) || 30));
         local.timeout.value = String(timeout);
-        local.test.disabled = local.apply.disabled = true;
+        local.test.disabled = local.apply.disabled = $('[data-save]').disabled = true;
         status(local.line, action === 'test' ? 'Testing your local server. This can take a while if the model still has to load…' : 'Applying the local model…');
         try {
             const result = await post('local-llm/' + action, {server_type: local.server.value, url: endpoint, model: local.model.value.trim(),
@@ -108,7 +157,7 @@ SynthUi.page('quickstart', ctx => {
         } catch (error) {
             if (error?.name !== 'AbortError') status(local.line, error.message || 'The request failed.', 'error');
         } finally {
-            local.test.disabled = false;
+            local.test.disabled = $('[data-save]').disabled = false;
             local.apply.disabled = player2Saved;
         }
     };
@@ -123,7 +172,10 @@ SynthUi.page('quickstart', ctx => {
             ...(catalog.other ? [] : [h('option', {value: 'other', text: 'Other'})]));
         local.server.value = setup.server_type in catalog ? setup.server_type : (catalog.lm_studio ? 'lm_studio' : Object.keys(catalog)[0] || 'other');
         savedUrl = setup.connector_id ? String(setup.url || '') : '';
-        local.url.value = String(setup.url || '') || presetFor(local.server.value);
+        local.url.value = savedUrl || (setup.connector_id ? '' : String(setup.url || '') || presetFor(local.server.value));
+        if (setup.connector_id && !savedUrl) {
+            $('[data-local-url-hint]').textContent = 'The saved address is unavailable. Enter a private endpoint without credentials.';
+        }
         local.model.value = String(setup.model || '');
         local.timeout.value = String(Math.min(120, Math.max(5, Number(setup.timeout) || 30)));
         local.stream.checked = Boolean(setup.disable_streaming);
@@ -139,15 +191,34 @@ SynthUi.page('quickstart', ctx => {
         event.preventDefault();
         const button = $('[data-save]');
         const line = $('[data-save-status]');
-        button.disabled = true;
+        if (button.disabled) return;
+        const body = {player2_force_all_llm: $('[data-player2]').checked};
+        for (const kind of ['tts', 'stt']) {
+            const value = form.elements[kind].value;
+            if (value && value !== state[kind].value) body[kind] = value;
+        }
+        for (const slug of ['openrouter', 'nanogpt', 'deepgram']) {
+            if ($('[data-' + slug + ']').hidden) continue;
+            const input = form.elements[slug + '_api_key'];
+            if (state.keys[slug] || (slug === 'deepgram' && input.disabled)) continue;
+            const key = input.value.trim();
+            if (key) body[input.name] = key;
+            else if (slug !== 'deepgram') {
+                status(line, 'Add the missing key or choose another service. Check API Keys for unavailable shared keys.', 'error');
+                if (!input.disabled) input.focus();
+                return;
+            }
+        }
+        cancelMic?.();
+        button.disabled = local.test.disabled = local.apply.disabled = true;
         status(line, 'Saving…');
         try {
-            await post('quickstart', {openrouter_api_key: form.elements.openrouter_api_key.value.trim(), deepgram_api_key: form.elements.deepgram_api_key.value.trim(),
-                player2_force_all_llm: $('[data-player2]').checked, tts: $('[data-tts]').value, stt: $('[data-stt]').value});
-            status(line, 'Quickstart settings saved. Opening Home…', 'ok');
-            window.location.href = url.ui('/', {section: 'home'});
+            await post('quickstart', body);
+            form.reset();
+            window.location.href = url.ui('/', {section: 'home'}) + '#test-dialogue';
         } catch (error) {
-            button.disabled = false;
+            button.disabled = local.test.disabled = false;
+            local.apply.disabled = player2Saved;
             if (error?.name !== 'AbortError') status(line, error.message || 'Quickstart could not save.', 'error');
         }
     });
@@ -164,10 +235,13 @@ SynthUi.page('quickstart', ctx => {
         form.hidden = false;
         if (state.key_store_message) { $('[data-key-store]').textContent = state.key_store_message; $('[data-key-store]').hidden = false; }
         Object.entries(state.keys || {}).forEach(([slug, saved]) => {
-            const note = root.querySelector(`[data-saved="${slug}"]`);
-            if (note) note.hidden = !saved;
             const input = form.elements[slug + '_api_key'];
-            if (input) input.placeholder = saved ? 'Key saved: leave blank to keep' : 'Paste API key';
+            const blocked = Boolean(state.key_store_message || state.unavailable_keys?.[slug]);
+            input.disabled = saved || blocked;
+            input.closest('label').hidden = input.disabled;
+            $('[data-saved="' + slug + '"]').textContent = saved ? 'Shared key saved. Change it in API Keys.'
+                : blocked ? 'Shared key unavailable. Restore access or repair the key in API Keys, then reload.'
+                    : 'No shared key found. Enter one to save it for all DwemerDistro mods.';
         });
         fillSelect($('[data-tts]'), state.tts, 'Other TTS services');
         fillSelect($('[data-stt]'), state.stt, 'Other STT services');
@@ -183,6 +257,5 @@ SynthUi.page('quickstart', ctx => {
             ? state.general_connectors.map(item => h('li', {}, h('strong', {text: item.name + ': '}), item.label))
             : [h('li', {class: 'synth-muted', text: 'No other connectors are set in Global Settings.'})]));
         fillLocal(state.local_llm || {});
-        checkMiniMe();
     })();
 });

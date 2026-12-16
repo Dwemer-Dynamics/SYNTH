@@ -2,6 +2,13 @@
 
 namespace Synth\Core\DbManager\Connectors;
 
+use Synth\Core\Contracts\ApiKeyRef;
+use Synth\Core\DbManager\Dao\ApiBadgeDao;
+use Synth\Core\SharedApiKeyStore;
+use Synth\Drivers\Stt\Drivers\DeepgramDriver;
+
+require_once dirname(__DIR__) . '/SharedApiKeyStore.php';
+
 class STTConnector
 {
     private $table = "core_stt_connector";
@@ -313,6 +320,44 @@ class STTConnector
         return $newId > 0 ? $this->getById($newId) : null;
     }
 
+    // A saved URL can confirm the service origin, never change the driver's destination.
+    public static function deepgramEndpoint(array $row): ?string
+    {
+        $url = trim((string) ($row['url'] ?? ''));
+        if ($url !== '') {
+            $parts = parse_url($url);
+            if (!$parts || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])
+                || preg_match('/[\x00-\x20\x7f]/', $url)
+                || SharedApiKeyStore::originOfUrl($url) !== SharedApiKeyStore::originOfUrl(DeepgramDriver::ENDPOINT)) {
+                return null;
+            }
+        }
+        return DeepgramDriver::ENDPOINT;
+    }
+
+    // Only an unbound row may take the shared preset. Other providers can have unpinned keys.
+    public static function deepgramKey(array $row, ?array &$binding = null): string
+    {
+        $binding = null;
+        $endpoint = self::deepgramEndpoint($row);
+        $ref = ApiKeyRef::fromAny($row);
+        if ($endpoint === null || ($ref === null && (isset($row['api_key_id']) || isset($row['local_api_key_id'])))) {
+            return '';
+        }
+        $keys = new ApiBadgeDao(\Synth\Bootstrap::db());
+        $badge = $ref === null ? $keys->defaultForProvider('Deepgram') : $keys->find($ref);
+        if (!$badge || ($badge->ref()->isShared() && $badge->provider() !== 'deepgram')) {
+            return '';
+        }
+        $binding = [
+            'id' => (int) ($row['id'] ?? 0),
+            'selected' => $ref?->toString(),
+            'account' => $badge->ref()->toString(),
+            'revision' => $badge->revision(),
+        ];
+        return trim($keys->secretForEndpoint($badge->ref(), $endpoint, 'Deepgram'));
+    }
+
     public function setOldGlobals($currentConnectorData)
     {
         if (!$currentConnectorData) {
@@ -341,7 +386,14 @@ class STTConnector
             $metadata['URL'] = $metadata['URL'] ?? $resolvedUrl;
         }
 
-        $apiKey = trim(ApiBadge::keyForConnector($currentConnectorData, self::$apiBadgeLabelMap[$this->getProviderKeyFromDriver($driver)] ?? '', strval($currentConnectorData['url'] ?? '')));
+        if ($driver === 'deepgram') {
+            unset($metadata['API_KEY'], $metadata['CONNECTOR_BINDING']);
+            $metadata['CONNECTOR_SELECTED'] = true;
+            $apiKey = self::deepgramKey($currentConnectorData, $binding);
+            $metadata['CONNECTOR_BINDING'] = $binding;
+        } else {
+            $apiKey = trim(ApiBadge::keyForConnector($currentConnectorData, self::$apiBadgeLabelMap[$providerKey] ?? '', strval($currentConnectorData['url'] ?? '')));
+        }
         if ($apiKey !== '') {
             $metadata['API_KEY'] = $apiKey;
         }
