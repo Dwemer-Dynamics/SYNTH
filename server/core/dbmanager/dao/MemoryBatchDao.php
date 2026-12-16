@@ -33,7 +33,7 @@ final class MemoryBatchDao
     public function visibleBatch(string $visibleCte, int $batchId): ?array
     {
         $visibleCte = JsonbOperatorSql::plain($visibleCte);
-        $row = $this->connection()->fetchAssociative($visibleCte.'SELECT id,actor_identity_id FROM native_memory_batches WHERE id=?', [$batchId]);
+        $row = $this->connection()->fetchAssociative($visibleCte.'SELECT id,actor_identity_id FROM native_memory_generation_batches WHERE id=?', [$batchId]);
 
         return $row === false ? null : $row;
     }
@@ -42,7 +42,7 @@ final class MemoryBatchDao
     public function isBatchVisible(string $visibleCte, int $batchId): bool
     {
         $visibleCte = JsonbOperatorSql::plain($visibleCte);
-        return $this->connection()->fetchAssociative($visibleCte.'SELECT id FROM native_memory_batches WHERE id=?', [$batchId]) !== false;
+        return $this->connection()->fetchAssociative($visibleCte.'SELECT id FROM native_memory_generation_batches WHERE id=?', [$batchId]) !== false;
     }
 
     /** True when the batch belongs to this actor and is fully visible to the current reader. */
@@ -50,7 +50,7 @@ final class MemoryBatchDao
     {
         $visibleCte = JsonbOperatorSql::plain($visibleCte);
         return $this->connection()->fetchAssociative(
-            $visibleCte.'SELECT id FROM native_memory_batches WHERE id=? AND actor_identity_id=?',
+            $visibleCte.'SELECT id FROM native_memory_generation_batches WHERE id=? AND actor_identity_id=?',
             [$batchId, $actorId]
         ) !== false;
     }
@@ -73,7 +73,7 @@ final class MemoryBatchDao
     {
         $visibleCte = JsonbOperatorSql::plain($visibleCte);
         $id = $this->connection()->fetchOne(
-            $visibleCte."SELECT b.id FROM native_memory_batches b
+            $visibleCte."SELECT b.id FROM native_memory_generation_batches b
                     WHERE NOT EXISTS (SELECT 1 FROM public.core_memory_summary s WHERE s.batch_id=b.id)
                     AND NOT EXISTS (SELECT 1 FROM public.core_worker_job j WHERE j.memory_batch_id=b.id
                         AND j.job_type='memory' AND (j.state='ready'
@@ -96,16 +96,19 @@ final class MemoryBatchDao
     {
         $visibleCte = JsonbOperatorSql::plain($visibleCte);
         $row = $this->connection()->fetchAssociative($visibleCte."
-            SELECT b.*,latest.root_id,parent.id AS previous_id,parent.summary AS previous_text,parent.summary_revision
+            SELECT b.*,latest.root_id,parent.id AS previous_id,parent.summary AS previous_text,parent.summary_revision,
+                (SELECT snapshot_sequence FROM native_ancestry WHERE depth=1) AS capture_sequence
             FROM native_memory_evidence_batches b JOIN native_memory_latest_batches latest ON latest.id=b.id
             JOIN public.core_memory_batch_summary_source edge ON edge.batch_id=b.id
-            JOIN public.core_memory_summary frozen ON frozen.id=edge.summary_id
+            JOIN native_memory_conversations frozen ON frozen.id=edge.summary_id
             JOIN native_memory_batch_families parent_family ON parent_family.id=frozen.batch_id
             JOIN native_memory_latest_batches parent_latest ON parent_latest.root_id=parent_family.root_id
             JOIN native_memory_batches parent_batch ON parent_batch.id=parent_latest.id
-            JOIN native_memory_effective_summaries parent ON parent.batch_id=parent_batch.id
+            JOIN native_memory_conversations parent ON parent.batch_id=parent_batch.id AND parent.conversation_no=frozen.conversation_no
             LEFT JOIN public.core_memory_batch_control control ON control.batch_id=latest.root_id
             WHERE NOT COALESCE(control.archived,FALSE) AND parent_batch.last_gamets<b.first_gamets
+                AND frozen.status='active' AND parent.status='active'
+                AND NOT EXISTS (SELECT 1 FROM native_memory_forgotten_families f WHERE f.root_id=latest.root_id)
                 AND NOT EXISTS (SELECT 1 FROM native_memory_batches active WHERE active.id=b.id)
                 AND (control.regenerate_batch_id=b.id OR NOT EXISTS (
                     SELECT 1 FROM public.core_memory_summary summary
@@ -117,41 +120,60 @@ final class MemoryBatchDao
     }
 
     /**
-     * The next complete scene group of visible, settled, unsummarized history events (history_event_id, type, data, gamets,
-     * source_location), at most 150 rows in chronological order. Scene groups are split by location and by $intervalTicks time buckets.
+     * Read one candidate scene, including a short lookahead beyond settlement. A quiet bucket change is
+     * always safe to cut here. The bounded worker pass decides the cuts that depend on who was talking.
      *
      * @return list<array<string, mixed>>
      */
-    public function uncoveredMemoryEvents(string $visibleCte, int $intervalTicks, int $settledCutoff, int $minimumEvents): array
+    public function uncoveredMemoryEvents(string $visibleCte, int $intervalTicks, int $settledCutoff, int $minimumEvents, int $quietTicks): array
     {
         $visibleCte = JsonbOperatorSql::plain($visibleCte);
         return $this->connection()->fetchAllAssociative($visibleCte.", memory_candidates AS (
-            SELECT *,lower(btrim(regexp_replace(COALESCE(source_location,''),'\\s+',' ','g'))) AS scene_location,
+            SELECT history_event_id,type,data,gamets,ts,source_location,
+                NULLIF(speaker_identity_id,reader_player_id) AS speaker_id,
+                NULLIF(receipt_speech->>'listener_identity_id',reader_player_id::text) AS listener_id,
+                octet_length(btrim(data,E' \t\n\r'||chr(11))) BETWEEN 1 AND 65536
+                    AND NOT EXISTS (SELECT 1 FROM native_memory_evidence_batches b
+                        JOIN public.core_memory_batch_source d ON d.batch_id=b.id
+                        WHERE d.history_event_id=native_history.history_event_id) AS packable,
+                lower(btrim(regexp_replace(COALESCE(source_location,''),'\\s+',' ','g'))) AS scene_location,
                 round(gamets::numeric/CAST(:interval AS numeric),0) AS time_bucket
-            FROM native_history WHERE gamets>0 AND gamets<CAST(:cutoff AS bigint)
+            FROM native_history WHERE gamets>0 AND gamets<CAST(:lookahead AS bigint)
                 AND type IN ('inputtext','inputtext_s','chat','backgroundchat','narration',
                     'conversation_start','conversation_end','infoaction','funcret','death','combatend',
                     'combatbark','itemfound','itemtransfer')
                 AND COALESCE(delivery_state,'spoken') IN ('emitted','spoken','presented')
                 AND data NOT ILIKE '%#MEMORY:%'
         ), memory_boundaries AS (
-            SELECT *,CASE WHEN scene_location='' OR
+            -- An unusable line isolates both sides, so later valid scenes can progress without bridging it.
+            SELECT *,CASE WHEN NOT packable OR NOT lag(packable) OVER chronology OR scene_location='' OR
                 scene_location IS DISTINCT FROM lag(scene_location) OVER chronology OR
-                time_bucket IS DISTINCT FROM lag(time_bucket) OVER chronology THEN 1 ELSE 0 END AS boundary
+                (time_bucket IS DISTINCT FROM lag(time_bucket) OVER chronology
+                    AND COALESCE(gamets-max(gamets) FILTER (WHERE type IN ('inputtext','inputtext_s','chat'))
+                        OVER (chronology ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING)>=CAST(:quiet AS bigint),TRUE))
+                THEN 1 ELSE 0 END AS boundary
             FROM memory_candidates WINDOW chronology AS (ORDER BY gamets,ts,history_event_id)
         ), memory_groups AS (
             SELECT *,sum(boundary) OVER (ORDER BY gamets,ts,history_event_id) AS scene_group
             FROM memory_boundaries
+        ), memory_tails AS (
+            SELECT DISTINCT input_payload->>'continue_at' AS next_id FROM native_memory_evidence_batches
+            WHERE jsonb_exists(input_payload,'continue_at')
         ), memory_uncovered AS (
-            SELECT g.* FROM memory_groups g WHERE NOT EXISTS (
-                SELECT 1 FROM native_memory_evidence_batches b JOIN public.core_memory_batch_source d ON d.batch_id=b.id
-                WHERE d.history_event_id=g.history_event_id)
+            SELECT g.*,CASE WHEN t.next_id IS NULL THEN 0 ELSE 1 END AS continuation
+            FROM memory_groups g LEFT JOIN memory_tails t ON t.next_id=g.history_event_id::text WHERE g.packable
         ), memory_next_group AS (
-            SELECT scene_group FROM memory_uncovered GROUP BY scene_group
-            HAVING count(*)>=CAST(:minimum AS integer) ORDER BY scene_group LIMIT 1
-        ) SELECT history_event_id,type,data,gamets,source_location FROM memory_uncovered
+            SELECT scene_group FROM memory_uncovered WHERE gamets<CAST(:cutoff AS bigint) GROUP BY scene_group
+            HAVING count(*)>=CAST(:minimum AS integer) OR (array_agg(continuation ORDER BY gamets,ts,history_event_id))[1]=1
+            ORDER BY scene_group LIMIT 1
+        ) SELECT history_event_id,type,data,gamets,source_location,speaker_id,listener_id,continuation,
+                (SELECT snapshot_sequence FROM native_ancestry WHERE depth=1) AS capture_sequence
+            FROM memory_uncovered
             WHERE scene_group=(SELECT scene_group FROM memory_next_group)
-            ORDER BY gamets ASC,ts ASC,history_event_id ASC LIMIT 150", ['interval' => $intervalTicks, 'cutoff' => $settledCutoff, 'minimum' => $minimumEvents]);
+            ORDER BY gamets ASC,ts ASC,history_event_id ASC LIMIT 151", [
+                'interval' => $intervalTicks, 'cutoff' => $settledCutoff, 'minimum' => $minimumEvents,
+                'quiet' => $quietTicks, 'lookahead' => $settledCutoff + $quietTicks,
+            ]);
     }
 
     /** The latest visible summary of a batch that ends strictly before $firstGamets (id, summary, summary_revision), or null. @return array<string, mixed>|null */
@@ -159,8 +181,8 @@ final class MemoryBatchDao
     {
         $visibleCte = JsonbOperatorSql::plain($visibleCte);
         $row = $this->connection()->fetchAssociative(
-            $visibleCte.'SELECT s.id,s.summary,s.summary_revision FROM native_memory_batches b JOIN native_memory_effective_summaries s ON s.batch_id=b.id
-              WHERE b.last_gamets<? ORDER BY b.last_gamets DESC,s.id DESC LIMIT 1',
+            $visibleCte."SELECT s.id,s.summary,s.summary_revision FROM native_memory_batches b JOIN native_memory_effective_summaries s ON s.batch_id=b.id
+              WHERE s.status='active' AND b.last_gamets<? ORDER BY b.last_gamets DESC,s.id DESC LIMIT 1",
             [$firstGamets]
         );
 

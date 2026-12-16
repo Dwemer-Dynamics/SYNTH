@@ -191,10 +191,10 @@ final class MemoryHistorySql
             UNION SELECT child.history_event_id FROM middleterm_suppressed parent JOIN middleterm_owned child
                 ON child.prior_history_event_id=parent.history_event_id AND child.history_event_id>parent.history_event_id
         ), middleterm_suppressed_families AS (
-            SELECT DISTINCT family.root_id FROM middleterm_suppressed blocked
+            SELECT DISTINCT family.root_id,summary.conversation_no FROM middleterm_suppressed blocked
             JOIN middleterm_owned i ON i.history_event_id=blocked.history_event_id
             JOIN public.core_middleterm_source source ON source.input_id=i.input_id
-            JOIN public.core_memory_summary summary ON summary.id=source.summary_id
+            JOIN native_memory_conversations summary ON summary.id=source.summary_id
             JOIN native_memory_batch_families family ON family.id=summary.batch_id
         ), middleterm_direct AS (
             SELECT i.* FROM middleterm_effective i WHERE NOT EXISTS(
@@ -224,8 +224,8 @@ final class MemoryHistorySql
                 ON child.prior_history_event_id=prior.history_event_id
         ), middleterm_covered AS (
             SELECT DISTINCT s.summary_id FROM middleterm_ancestry a JOIN public.core_middleterm_source s ON s.input_id=a.input_id
-            UNION SELECT s.id FROM native_memory_effective_summaries s JOIN native_memory_batch_families family ON family.id=s.batch_id
-                JOIN middleterm_suppressed_families blocked ON blocked.root_id=family.root_id
+            UNION SELECT s.id FROM native_memory_conversations s JOIN native_memory_batch_families family ON family.id=s.batch_id
+                JOIN middleterm_suppressed_families blocked ON blocked.root_id=family.root_id AND blocked.conversation_no=s.conversation_no
         ) ";
     }
 
@@ -233,14 +233,18 @@ final class MemoryHistorySql
     public static function visibleBatches(string $historyCte): string
     {
         return $historyCte.", native_memory_visible_sources AS MATERIALIZED (
-            SELECT DISTINCT history_event_id,gamets FROM native_history
+            SELECT DISTINCT history_event_id,gamets,type,data FROM native_history
+            WHERE COALESCE(delivery_state,'spoken') IN ('emitted','spoken','presented')
         ), native_memory_owned_batches AS MATERIALIZED (
             SELECT b.id FROM public.core_memory_batch b
             WHERE EXISTS (SELECT 1 FROM native_history_scopes s
                 WHERE s.reader_identity_id=b.actor_identity_id AND s.playthrough_id=b.playthrough_id)
         ), native_memory_source_counts AS MATERIALIZED (
             SELECT d.batch_id,count(*) AS source_count,count(h.history_event_id) AS visible_count,
-                count(*) FILTER (WHERE h.gamets IS NOT NULL AND h.gamets=frozen.gamets) AS clock_count,
+                count(*) FILTER (WHERE h.gamets IS NOT NULL AND h.gamets=frozen.gamets
+                    AND b.input_payload->'events'->(d.position-1)->>'type'=h.type
+                    AND b.input_payload->'events'->(d.position-1)->>'data'=btrim(h.data,E' \t\n\r'||chr(11))
+                    AND b.input_payload->'events'->(d.position-1)->'history_event_id'=to_jsonb(d.history_event_id)) AS matched_count,
                 min(h.gamets) AS first_gamets,max(h.gamets) AS last_gamets
             FROM native_memory_owned_batches owned JOIN public.core_memory_batch_source d ON d.batch_id=owned.id
             JOIN public.core_memory_batch b ON b.id=owned.id
@@ -254,7 +258,7 @@ final class MemoryHistorySql
             GROUP BY d.batch_id
         ), native_memory_direct_batches AS MATERIALIZED (
             SELECT b.* FROM public.core_memory_batch b JOIN native_memory_source_counts sources ON sources.batch_id=b.id
-            WHERE sources.visible_count=sources.source_count AND sources.clock_count=sources.source_count
+            WHERE sources.visible_count=sources.source_count AND sources.matched_count=sources.source_count
                 AND sources.source_count=jsonb_array_length(b.input_payload->'events')
                 AND b.first_gamets=sources.first_gamets AND b.last_gamets=sources.last_gamets
         ), native_memory_batch_families AS MATERIALIZED (
@@ -281,6 +285,11 @@ final class MemoryHistorySql
             FROM public.core_memory_summary s JOIN native_memory_batch_families b ON b.id=s.batch_id
             LEFT JOIN LATERAL (SELECT revision,summary,native_vec FROM public.core_memory_summary_revision
                 WHERE summary_id=s.id ORDER BY revision DESC LIMIT 1) edit ON TRUE
+        ), native_memory_conversations AS NOT MATERIALIZED (
+            -- Rebuilds match the same conversation within a batch family. Legacy jobs and the owner are slot one.
+            SELECT s.*,CASE WHEN j.payload->>'schema'='synth.memory.result.v1'
+                THEN (j.payload->>'conversation')::integer ELSE 1 END AS conversation_no
+            FROM native_memory_effective_summaries s JOIN public.core_worker_job j ON j.id=s.job_id
         ), native_memory_summary_edges AS MATERIALIZED (
             SELECT b.id,s.batch_id AS parent_id,
                 d.summary_revision=current.summary_revision AND latest.id=s.batch_id AS current_reference
@@ -323,6 +332,17 @@ final class MemoryHistorySql
                 WHERE edge.current_reference
         ), native_memory_batches AS MATERIALIZED (
             SELECT b.* FROM native_memory_unarchived b JOIN native_memory_recallable valid USING(id)
+        ), native_memory_forgotten_families AS (
+            SELECT DISTINCT f.root_id FROM native_memory_batch_families f
+            JOIN public.core_memory_summary s ON s.batch_id=f.id WHERE s.status='forgotten'
+        ), native_memory_generation_batches AS (
+            -- Preserve published descendants and coverage. New work rechecks its exact prior, and a
+            -- whole-window rebuild cannot recreate a forgotten result, even after enqueue.
+            SELECT b.* FROM native_memory_batches b JOIN native_memory_batch_families f ON f.id=b.id
+            WHERE NOT EXISTS (SELECT 1 FROM native_memory_forgotten_families blocked WHERE blocked.root_id=f.root_id)
+                AND NOT EXISTS (SELECT 1 FROM public.core_memory_batch_summary_source d
+                    JOIN public.core_memory_summary prior ON prior.id=d.summary_id
+                    WHERE d.batch_id=b.id AND prior.status<>'active')
         ) ";
     }
 

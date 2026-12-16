@@ -20,6 +20,14 @@ final class MemorySummary extends AbstractMemorySummary
         return self::copyOf($mapped);
     }
 
+    /** Publish all conversations under the one generating job's lease. */
+    public static function publishFromJob(object $db, int $jobId, string $sessionId, string $requestId, int|string $generation,
+        string $token, array $summaries, string $contextSequence, ?string $embeddingJson): ?int
+    {
+        return MemorySummaryDao::current($db)->publishFromJob($jobId, $sessionId, $requestId, $generation,
+            $token, $summaries, $contextSequence, $embeddingJson);
+    }
+
     /** How many unrevised summaries still have no embedding (memory-embedding worker). */
     public static function countMissingEmbeddings(): int
     {

@@ -1,5 +1,7 @@
 <?php
 
+use Synth\Managers\MemoryManager\ConversationWindow;
+
 require_once dirname(__DIR__, 3).'/managers/MessageHandler/Native/synth_protocol_state.php';
 
 // Match the existing 384-dimensional embedding service without accepting SQL-shaped or nonfinite values.
@@ -38,6 +40,8 @@ function synth_memory_enqueue($db, int $batchId): ?int
         $batch = synth_memory_dao_call('Unable to resolve memory job input',
             static fn() => $batches->visibleBatch(synth_memory_visible_batch_cte($db,$event),$batchId));
         if (!$batch) return null;
+        $owner=synth_memory_response_context($connection,$db,$event);
+        if (intval($owner['target_identity_id'] ?? 0)!==intval($batch['actor_identity_id'])) return null;
         synth_memory_dao_call('Unable to lock memory job owner',static fn() => $batches->lockActorMemory($batch['actor_identity_id']));
         // The initial read precedes the actor lock; an archive may have committed while we waited.
         $visible = synth_memory_dao_call('Unable to recheck memory input',
@@ -139,17 +143,18 @@ function synth_memory_checkpoint($db,int $jobId,string $token,string $inputHash,
 }
 
 // Publish a bounded result only from the current lease, atomically marking the job ready.
-function synth_memory_complete($db, int $jobId, string $token, string $summary, ?array $embedding = null): int
+function synth_memory_complete($db, int $jobId, string $token, string $summary, ?array $embedding = null, int $conversationCount = 0): int
 {
     $summary = synth_memory_validate_summary($summary);
+    $summaries = ConversationWindow::summaries($summary, $conversationCount);
     $vector = $embedding === null ? null : synth_memory_vector_json($embedding);
-    return $db->withNativeRequestLock(static function ($connection, array $event) use ($db,$jobId,$token,$summary,$vector) {
+    return $db->withNativeRequestLock(static function ($connection, array $event) use ($db,$jobId,$token,$summary,$summaries,$vector) {
         if (!synth_memory_lock_job_input($connection,$db,$event,$jobId)) throw new SYNTHProtocolCancelled('memory_lease_lost');
         $checkpoint=synth_memory_checkpoint_locked($connection,$event,$jobId,$token);
         if ($checkpoint!==null && !hash_equals($checkpoint,$summary)) throw new LogicException('Native memory checkpoint mismatch');
-        $summaries = \Synth\Core\DbManager\Dao\MemorySummaryDao::current($db);
         $saved = synth_memory_dao_call('Unable to publish native memory',
-            static fn() => $summaries->publishFromJob($jobId,$event['session_id'],$event['request_id'],$event['generation'],$token,$summary,(string)$event['context_sequence'],$vector));
+            static fn() => \Synth\Core\Entities\System\MemorySummary::publishFromJob(
+                $db,$jobId,$event['session_id'],$event['request_id'],$event['generation'],$token,$summaries,(string)$event['context_sequence'],$vector));
         if ($saved === null) throw new SYNTHProtocolCancelled('memory_lease_lost');
         return $saved;
     },2000);
@@ -186,13 +191,15 @@ function synth_memory_process_job($db, int $jobId, callable $generate, ?callable
     \Synth\Bootstrap::set('SYNTH_MEMORY_JOB_LEASE', ['id'=>$jobId,'token'=>$job['lease_token']]);
     try {
         $input = json_decode($job['input_payload'],true,flags:JSON_THROW_ON_ERROR);
+        $count = count(ConversationWindow::starts($input));
         $summary = synth_memory_checkpoint($db,$jobId,$job['lease_token'],$job['input_sha256']);
         if ($summary===null) {
             $summary=synth_memory_validate_summary($generate($input));
+            ConversationWindow::summaries($summary, $count);
             $summary=synth_memory_checkpoint($db,$jobId,$job['lease_token'],$job['input_sha256'],$summary);
         }
-        $embedding = synth_memory_optional_embedding($summary,$embed);
-        return synth_memory_complete($db,$jobId,$job['lease_token'],$summary,$embedding);
+        $embedding = $count === 0 ? synth_memory_optional_embedding($summary,$embed) : null;
+        return synth_memory_complete($db,$jobId,$job['lease_token'],$summary,$embedding,$count);
     } catch (SYNTHProtocolCancelled $error) {
         throw $error;
     } catch (Throwable $error) {
@@ -218,55 +225,30 @@ function synth_memory_visible_batch_cte($db, array $event, string $actor = '', ?
 }
 
 // Select one chronological scene/time group; do not truncate a line or mix unknown locations.
-function synth_memory_build_batch(array $rows, int $minimumEvents, int $intervalTicks): ?array
+function synth_memory_build_batch(array $rows, int $minimumEvents, int $intervalTicks, int $settledCutoff = PHP_INT_MAX, int $tokens = 1024): ?array
 {
-    if ($minimumEvents < 1 || $minimumEvents > 150 || $intervalTicks < 1) {
-        throw new InvalidArgumentException('Invalid native memory batch limits');
-    }
-    $events = [];
-    $text = '';
-    $group = null;
-    foreach (array_slice($rows, 0, 150) as $row) {
-        $gamets = intval($row['gamets']);
-        $location = trim(preg_replace('/\s+/u', ' ', strval($row['source_location'] ?? '')));
-        $key = [strtolower($location), (int)round($gamets / $intervalTicks)];
-        if ($group !== null && ($location === '' || $key !== $group)) {
-            if (count($events) >= $minimumEvents) break;
-            $events = [];
-            $text = '';
-        }
-        $line = trim(strval($row['data']));
-        $nextText = $text === '' ? $line : $text."\n\n".$line;
-        if ($line === '' || strlen($nextText) > 65536) break;
-        $events[] = [
-            'history_event_id'=>intval($row['history_event_id']), 'type'=>strval($row['type']),
-            'gamets'=>$gamets, 'location'=>$location, 'data'=>$line,
-        ];
-        $text = $nextText;
-        $group = $key;
-    }
-    if (count($events) < $minimumEvents) return null;
-    $payload = ['schema'=>'synth.memory.input.v1','events'=>$events];
-    return ['input_payload'=>$payload,'packed_message'=>$text,
-        'source_hash'=>hash('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)),
-        'first_gamets'=>$events[0]['gamets'],'last_gamets'=>$events[array_key_last($events)]['gamets']];
+    return ConversationWindow::capture($rows, $minimumEvents, $intervalTicks, $settledCutoff, $tokens);
+}
+
+// Memory work uses persisted actors only. A write here would invert the memory and identity lock order.
+function synth_memory_persisted_actor_id($db, array $identity): ?int
+{
+    if (isset($identity['kind'])) return null;
+    return \Synth\Core\DbManager\Dao\ActorIdentityDao::current($db)->idByIdentity(
+        '0x'.synthNormalizeRuntimeFormId($identity['form_id']), $identity['origin_plugin'], $identity['playthrough_id']);
 }
 
 // Resolve coverage, scheduling and execution to the same proven responder under the native owner lock.
 function synth_memory_response_context($connection, $db, array $event): ?array
 {
-    require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_routes.php';
-    $scene=synth_rechat_response_scene_locked($connection,$event);
-    if ($scene!==null) {
-        $actor=synth_protocol_response_actor_identity($db,$event,$scene);
-        if ($actor===null) return null;
-        $identityId=synth_memory_dao_call('Unable to resolve memory scene actor',
-            static fn() => \Synth\Core\DbManager\Dao\ActorIdentityDao::current($db)->findFo4IdentityId(strval($actor['form_id']),strval($actor['origin_plugin']),strval($actor['playthrough_id'])));
-        return $identityId!==null ? ['target_identity_id'=>$identityId,'playthrough_id'=>$actor['playthrough_id'],
-            'context_payload'=>json_encode($scene['payload'],JSON_THROW_ON_ERROR)] : null;
-    }
-    return synth_memory_dao_call('Unable to read memory owner',
-        static fn() => \Synth\Core\DbManager\Dao\RuntimeContextDao::current($db)->memoryOwner($event['session_id'],$event['generation'],$event['context_sequence']));
+    // Rechat validates the prepared NPC role inside the history scope itself.
+    if (!synth_protocol_owns_rechat($event) && synth_protocol_owned_response_role()!=='npc') return null;
+    // The same ancestry row supplies the reader, save and clock even without a fresh rechat scene.
+    $row=synth_memory_dao_call('Unable to read memory owner',
+        static fn() => \Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->readerFrontier(synth_protocol_history_cte($db,$event)));
+    if (intval($row['reader_identity_id'] ?? 0)<1) return null;
+    return ['target_identity_id'=>$row['reader_identity_id'],'playthrough_id'=>$row['playthrough_id'],
+        'context_payload'=>$row['context_payload']];
 }
 
 // Rebase one eligible descendant; manual corrections require approval for this exact frozen input.
@@ -285,7 +267,7 @@ function synth_memory_rebuild_batch($db): ?int
         if (intval($source['summary_revision'])>0) $input['previous_summary']['revision']=intval($source['summary_revision']);
         $json=json_encode($input,JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $id=synth_memory_dao_call('Unable to freeze rebuilt memory',
-            static fn() => $batches->insertRebuiltBatch($source['actor_identity_id'],$source['playthrough_id'],$event['session_id'],$event['generation'],$event['context_sequence'],
+            static fn() => $batches->insertRebuiltBatch($source['actor_identity_id'],$source['playthrough_id'],$event['session_id'],$event['generation'],$source['capture_sequence'],
                 hash('sha256',$json),$json,$source['packed_message'],$source['first_gamets'],$source['last_gamets']));
         synth_memory_dao_call('Unable to freeze rebuild dependencies',static function() use ($batches,$id,$source) {
             $batches->copySources($id,$source['id']);
@@ -316,8 +298,10 @@ function synth_memory_capture_batch($db, int $minimumEvents = 5, int $intervalTi
         if ($settledCutoff <= 0) return null;
         // Reuse the existing one-game-hour settlement window; ancestry is the authority, not game time.
         $rows = synth_memory_dao_call('Unable to read native memory sources',
-            static fn() => $batches->uncoveredMemoryEvents(synth_memory_visible_batch_cte($db, $event), $intervalTicks, $settledCutoff, $minimumEvents));
-        $batch = synth_memory_build_batch($rows, $minimumEvents, $intervalTicks);
+            static fn() => $batches->uncoveredMemoryEvents(synth_memory_visible_batch_cte($db, $event), $intervalTicks, $settledCutoff, $minimumEvents, ConversationWindow::QUIET_TICKS));
+        if (!$rows) return null;
+        $settings = (new \Synth\Core\DbManager\Connectors\LLMConnector())->getById(intval(\Synth\Bootstrap::config('CORE_CONNECTOR_SUMMARY') ?? 0));
+        $batch = synth_memory_build_batch($rows, $minimumEvents, $intervalTicks, $settledCutoff, ConversationWindow::tokenBudget($settings ?: []));
         if ($batch === null) return null;
         // Freeze the latest strictly earlier, fully visible summary; never attach mutable/latest-global memory at execution.
         $previous = synth_memory_dao_call('Unable to resolve prior native memory',
@@ -328,9 +312,10 @@ function synth_memory_capture_batch($db, int $minimumEvents = 5, int $intervalTi
         }
         $json = json_encode($batch['input_payload'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
         $batch['source_hash'] = hash('sha256',$json);
+        // Pin the snapshot that supplied the evidence. A rechat scene can be newer than its owning request.
         $createdId = synth_memory_dao_call('Unable to freeze native memory input',
             static fn() => $batches->insertFrozenBatch($context['target_identity_id'],$context['playthrough_id'],$event['session_id'],$event['generation'],
-                $event['context_sequence'],$batch['source_hash'],$json,$batch['packed_message'],$batch['first_gamets'],$batch['last_gamets']));
+                $rows[0]['capture_sequence'],$batch['source_hash'],$json,$batch['packed_message'],$batch['first_gamets'],$batch['last_gamets']));
         if ($createdId === null) {
             // READ COMMITTED sees a concurrently committed identical batch on this new statement.
             $existing = synth_memory_dao_call('Native memory batch conflict unavailable',

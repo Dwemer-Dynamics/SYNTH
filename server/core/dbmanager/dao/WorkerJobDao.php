@@ -906,15 +906,16 @@ class WorkerJobDao
         );
     }
 
-    /** The oldest due pending or expired-lease memory job of this turn and context sequence, or null. */
-    public function nextRetryableMemoryJobId(string $sessionId, string $turnId, int|string $generation, string $contextSequence): ?int
+    /** Skip blocked retries so a forgotten input cannot keep winning discovery ahead of other work. */
+    public function nextRetryableMemoryJobId(string $visibleCte, string $sessionId, string $turnId, int|string $generation, string $contextSequence): ?int
     {
         $id = $this->connection()->fetchOne(
-            "SELECT id FROM public.core_worker_job
+            JsonbOperatorSql::plain($visibleCte)."SELECT id FROM public.core_worker_job
                 WHERE job_type='memory' AND memory_batch_id IS NOT NULL AND session_id=? AND turn_id=?
                     AND generation=? AND payload->>'context_sequence'=? AND state IN ('pending','running')
                     AND (deadline_at<=clock_timestamp() OR available_at<=clock_timestamp())
                     AND (state='pending' OR lease_until<=clock_timestamp())
+                    AND memory_batch_id IN (SELECT id FROM native_memory_generation_batches)
                 ORDER BY available_at,id LIMIT 1",
             [$sessionId, $turnId, $generation, $contextSequence]
         );

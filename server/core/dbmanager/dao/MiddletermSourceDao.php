@@ -71,22 +71,24 @@ final class MiddletermSourceDao
         $cte = JsonbOperatorSql::plain($cte);
         return $this->connection()->fetchAllAssociative(
             $cte." SELECT d.position,current.id,current.summary_revision,current.summary,b.last_gamets,
-                    family.root_id AS source_family_id
+                    CASE WHEN original.conversation_no=1 THEN family.root_id::text
+                        ELSE family.root_id::text||'/'||original.conversation_no::text END AS source_family_id
                 FROM middleterm_effective i JOIN public.core_middleterm_source d ON d.input_id=i.input_id
-                JOIN public.core_memory_summary original ON original.id=d.summary_id
+                JOIN native_memory_conversations original ON original.id=d.summary_id
                 JOIN public.core_memory_batch original_batch ON original_batch.id=original.batch_id
                     AND original_batch.actor_identity_id=i.actor_identity_id AND original_batch.playthrough_id=i.playthrough_id
                 JOIN native_memory_batch_families family ON family.id=original.batch_id
                 JOIN native_memory_latest_batches latest ON latest.root_id=family.root_id
                 JOIN native_memory_batches b ON b.id=latest.id AND b.actor_identity_id=i.actor_identity_id AND b.playthrough_id=i.playthrough_id
-                JOIN native_memory_effective_summaries current ON current.batch_id=b.id
+                JOIN native_memory_conversations current ON current.batch_id=b.id AND current.conversation_no=original.conversation_no
                 LEFT JOIN public.core_memory_summary_revision pinned ON pinned.summary_id=original.id AND pinned.revision=d.summary_revision
                 WHERE i.history_event_id = ?
+                    AND original.status='active' AND current.status='active'
                     AND i.input_payload->'sources'->d.position->>'id'=d.summary_id::text
                     AND i.input_payload->'sources'->d.position->>'revision'=d.summary_revision::text
                     AND i.input_payload->'sources'->d.position->>'gamets'=original_batch.last_gamets::text
-                    AND i.input_payload->'sources'->d.position->>'summary'=CASE WHEN d.summary_revision=0 THEN original.summary ELSE pinned.summary END
-                    AND d.source_sha256=encode(sha256(convert_to(CASE WHEN d.summary_revision=0 THEN original.summary ELSE pinned.summary END,'UTF8')),'hex')
+                    AND i.input_payload->'sources'->d.position->>'summary'=CASE WHEN d.summary_revision=0 THEN original.original_summary ELSE pinned.summary END
+                    AND d.source_sha256=encode(sha256(convert_to(CASE WHEN d.summary_revision=0 THEN original.original_summary ELSE pinned.summary END,'UTF8')),'hex')
                 ORDER BY d.position",
             [$narrativeId]
         );
@@ -106,7 +108,7 @@ final class MiddletermSourceDao
                 FROM public.core_middleterm_source d JOIN native_memory_effective_summaries s ON s.id=d.summary_id
                     AND s.summary_revision=d.summary_revision AND d.source_sha256=encode(sha256(convert_to(s.summary,'UTF8')),'hex')
                 JOIN native_memory_batches b ON b.id=s.batch_id AND b.actor_identity_id = :actor
-                WHERE d.input_id = :input ORDER BY d.position",
+                WHERE d.input_id = :input AND s.status='active' ORDER BY d.position",
             ['actor' => $actorId, 'input' => $inputId]
         );
     }
