@@ -15,11 +15,11 @@ final class ReplySentences
     private const ARABIC_ENDS = '\x{061F}\x{06D4}';
     private const ENDS = '.!?…।॥' . self::WIDE_ENDS . self::ARABIC_ENDS;
     private const CLOSERS = '"\'»”’)\]」』】》〉〕〗〙）］｝＂＇';
-    private const SENTENCE_BREAK = '/(?:[' . self::ENDS . '][' . self::CLOSERS . ']*\K\s++'
+    private const SEPARATOR = '/(?:[' . self::ENDS . '][' . self::CLOSERS . ']*\K\s++'
         // Wide marks can end a sentence without a space, except before a Japanese quoting particle.
         . '|[' . self::WIDE_ENDS . '][' . self::ENDS . self::CLOSERS . ']*+\K(?!(?<=[' . self::CLOSERS . '])[とっ])'
-        . '|[' . self::ARABIC_ENDS . '][' . self::CLOSERS . ']*+\K(?=\p{Arabic})(?=\p{L}))'
-        . '(?=[^\s\p{L}\p{N}]*+[\p{L}\p{N}])/u';
+        . '|[' . self::ARABIC_ENDS . '][' . self::CLOSERS . ']*+\K(?=\p{Arabic})(?=\p{L}))';
+    private const SENTENCE_BREAK = self::SEPARATOR . '(?=[^\s\p{L}\p{N}]*+[\p{L}\p{N}])/u';
     private const WORD_START = '(?:^|[\s(\["\'«“‘])';
     private const ABBREVIATION = '/' . self::WORD_START . '(?:(?:\p{Lu}\.)+|z\.\s?B\.'
         . '|(?:Mr|Mrs|Ms|Dr|Dra|St|Sr|Sra|Jr|Mt|Prof|Gen|Capt|Lt|Sgt|Col|Rev|e\.g|i\.e)\.)\z/u';
@@ -35,6 +35,20 @@ final class ReplySentences
         if (preg_match(self::ABBREVIATION, $before)) return true;
         return preg_match('/' . self::WORD_START . 'z\.\z/u', $before)
             && (substr($buffer, $next, 2) === 'B.' || (!$final && substr($buffer, $next) === 'B'));
+    }
+
+    // A provider update can stop after the next opening quote. Wait for a word to confirm
+    // the split, but only if both sides still fit. The final line is checked again at emission.
+    public static function pendingBoundaryFits(string $buffer, int $limit): bool
+    {
+        // The abbreviation check also holds a trailing B until the next character arrives.
+        if (!preg_match(self::SEPARATOR . '(?=[^\s\p{L}\p{N}]*+\z)/u', $buffer, $match, PREG_OFFSET_CAPTURE)
+            && !preg_match('/' . self::WORD_START . 'z\.\K\s++(?=B\z)/u', $buffer, $match, PREG_OFFSET_CAPTURE)) {
+            return false;
+        }
+        [$space, $end] = $match[0];
+        return mb_strlen(trim(substr($buffer, 0, $end))) <= $limit
+            && mb_strlen(substr($buffer, $end + strlen($space))) <= $limit;
     }
 
     // Return byte offsets before and after the separator so UTF-8 punctuation and closing marks stay intact.

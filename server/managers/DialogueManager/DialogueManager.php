@@ -175,7 +175,10 @@ final class DialogueManager
                         $firstLine = false;
                         $emit($line);
                     }
-                    if (mb_strlen(trim($buffer)) > self::MAX_LINE_CHARS) throw new \LengthException('provider_line_oversized');
+                    if (mb_strlen(trim($buffer)) > self::MAX_LINE_CHARS
+                        && !ReplySentences::pendingBoundaryFits($buffer, self::MAX_LINE_CHARS)) {
+                        throw new \LengthException('provider_line_oversized');
+                    }
                 });
                 $this->output->assertActive();
                 $timing->mark('llm_done');
