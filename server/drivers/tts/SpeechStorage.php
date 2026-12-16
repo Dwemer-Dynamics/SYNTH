@@ -102,7 +102,8 @@ final class SpeechStorage
         string $cacheKey,
         string $status,
         array $metadata = [],
-        ?string $root = null
+        ?string $root = null,
+        bool $claimLegacy = false
     ): bool {
         $cacheKey = synth_npc_tts_status_key($cacheKey);
         $status = strtolower(trim($status));
@@ -132,9 +133,11 @@ final class SpeechStorage
         }
 
         $root = $root ?: dirname(__DIR__, 2);
-        $publish=static function() use($temporary,$target,$cacheKey,$root,$payload): bool {
+        $publish=static function() use($temporary,$target,$cacheKey,$root,$payload,$claimLegacy): bool {
             synth_protocol_assert_request_active();
             $held = isset(self::$cacheLocks[rtrim($root, '/\\')][$cacheKey]);
+            if ($claimLegacy && (!$held || $payload['status'] !== 'pending'
+                || ($payload['utterance_id'] ?? '') === '' || isset($payload['job_id']))) return false;
             // Admission may already own the session lock. Never wait here for a worker needing that lock.
             if (!$held && !self::tryLockCache($cacheKey, $root)) {
                 $current = self::readStatus($cacheKey, $root);
@@ -142,7 +145,7 @@ final class SpeechStorage
                     || ($current['status'] === 'pending' && (!isset($payload['job_id']) || isset($current['_job_id']))));
             }
             try {
-                return self::publishStatus($target, $temporary, $payload, $root);
+                return self::publishStatus($target, $temporary, $payload, $root, $claimLegacy);
             } finally {
                 if (!$held) self::unlockCache($cacheKey, $root);
             }
@@ -166,7 +169,7 @@ final class SpeechStorage
     }
 
     // Compare the private owner and replace the file in one cache critical section. Polls never see these fields.
-    private static function publishStatus(string $target, string $temporary, array $next, string $root): bool
+    private static function publishStatus(string $target, string $temporary, array $next, string $root, bool $claimLegacy): bool
     {
         clearstatcache(true, $target);
         $current = is_file($target) ? json_decode((string)@file_get_contents($target), true) : [];
@@ -179,6 +182,9 @@ final class SpeechStorage
         $sameJob = $job > 0 && $job === ($next['job_id'] ?? null)
             && ($sameLine || !isset($current['utterance_id']));
 
+        // Dispatch order can differ from reservation order. The active file worker holds the
+        // cache lock through publication and may take over only an unadmitted reservation.
+        if ($claimLegacy && ($state !== 'pending' || isset($current['job_id']) || $sameLine)) return true;
         if (($next['reason'] ?? '') === 'admission_failed' && ($state !== 'pending' || $job || !$sameLine)) return false;
         if ($state === 'ready') {
             if ($next['status'] !== 'pending') return $next['status'] === 'ready';
@@ -193,7 +199,7 @@ final class SpeechStorage
             // Another owner may already have completed while the original job was cancelled.
             if (self::completedStatus($key, $root, \Synth\Bootstrap::db())['status'] === 'ready') return true;
         }
-        if ($state === 'pending' && !$job && !$sameLine) {
+        if ($state === 'pending' && !$job && !$sameLine && !$claimLegacy) {
             // A short reservation covers the gap between sending the line and admitting its durable job.
             if ($next['status'] !== 'pending') return false;
             if (time() - intval($current['updated_at'] ?? 0) < 30) return !isset($next['job_id']);

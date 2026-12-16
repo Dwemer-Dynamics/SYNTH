@@ -152,6 +152,12 @@ try {
     }
     $cacheLocked = true;
     synth_protocol_assert_request_active();
+    if ($correlation['utterance_id'] !== ''
+        && !SpeechStorage::writeStatus($cacheKey, 'pending', $statusMetadata, $root, claimLegacy: true)) {
+        synth_protocol_assert_request_active();
+        throw new RuntimeException('Cannot claim deferred speech reservation');
+    }
+    clearstatcache(true, $cachePath);
     if (is_file($cachePath) && filesize($cachePath) > 44) {
         if (synth_register_npc_tts_media($cacheKey, \Synth\Bootstrap::db() ?? null, $correlation, $root, $statusMetadata) !== null) {
             Logger::debug("[TTS] NPC deferred worker found existing cache" . Logger::formatContext([
