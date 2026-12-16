@@ -106,7 +106,8 @@ class RuntimeContextDao
     {
         try {
             $row = $this->connection()->fetchAssociative(
-                "SELECT snapshot_sequence, context_payload->'target'->>'display_name' AS target FROM public.core_runtime_context
+                "SELECT snapshot_sequence, target_identity_id, player_identity_id, history_event_id, context_payload->'target'->>'display_name' AS target
+                   FROM public.core_runtime_context
                   WHERE session_id = ? AND generation = ? ORDER BY snapshot_sequence DESC LIMIT 1",
                 [$sessionId, $generation]
             );

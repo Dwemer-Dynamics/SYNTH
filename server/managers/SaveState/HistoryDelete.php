@@ -30,7 +30,7 @@ final class HistoryDelete
             || count(array_unique($eventIds)) !== count($eventIds)) {
             throw new \InvalidArgumentException('history event ids');
         }
-        $view = HistoryRead::read($db, $playthroughId, $sessionId, HistoryRead::MAX_LIMIT);
+        $view = HistoryRead::read($db, $playthroughId, $sessionId, HistoryRead::MAX_LIMIT, $context);
         $visible = array_flip(array_map(static fn (array $line): int => $line['id'], $view['messages']));
         $kept = [];
         $asked = [];
@@ -38,7 +38,7 @@ final class HistoryDelete
             if (isset($visible[$id])) $asked[] = $id;
             else $kept[] = ['id' => $id, 'reason' => 'not_visible'];
         }
-        $result = ChatPanel::deleteEvents($view['session_id'], $view['generation'], $view['playthrough_id'], $asked);
+        $result = ChatPanel::deleteEvents($view['session_id'], $view['generation'], $view['playthrough_id'], $asked, $context);
         foreach ($result['kept'] as $id => $reason) $kept[] = ['id' => $id, 'reason' => $reason];
         if ($result['deleted'] !== []) {
             \Logger::info('[history_delete] playthrough=' . $view['playthrough_id'] . ' deleted=' . implode(',', $result['deleted']));

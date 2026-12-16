@@ -73,15 +73,49 @@ final class ChatPanelDao
      * @return array{deleted: list<int>, kept: array<int, string>, absent: list<int>}
      * @throws \Throwable When a statement fails; the transaction is rolled back and nothing changes.
      */
-    public function deleteEvents(string $sessionId, int $generation, string $playthroughId, array $ids): array
+    public function deleteEvents(string $sessionId, int $generation, string $playthroughId, array $ids, ?array $context): array
     {
         $connection = $this->connection();
-        $sorted = $this->inTransaction(function () use ($connection, $sessionId, $generation, $playthroughId, $ids): array {
+        $sorted = $this->inTransaction(function () use ($connection, $sessionId, $generation, $playthroughId, $ids, $context): array {
             $connection->executeStatement("SET LOCAL lock_timeout = '5s'");
+            if ($ids === []) return ['deletable' => [], 'kept' => [], 'absent' => []];
+
+            // Match the editor's session then save lock order. A name alone cannot identify the reader.
+            $connection->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))', [$sessionId]);
+            $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$playthroughId]);
+            $actor = (int) ($context['target_identity_id'] ?? 0);
+            if ($actor < 1 || !$connection->fetchOne(
+                "SELECT 1 FROM public.core_runtime_session r
+                   JOIN public.core_runtime_context c USING (session_id, playthrough_id)
+                  WHERE r.session_id = ? AND r.playthrough_id = ? AND r.state = 'active'
+                    AND r.active_generation = ? AND c.generation = r.active_generation
+                    AND c.snapshot_sequence = ? AND c.target_identity_id = ? AND c.player_identity_id = ?
+                    AND c.context_payload->'target'->>'display_name' = ?
+                    AND c.history_event_id = ? AND r.runtime_variant = ?
+                    AND NOT EXISTS (SELECT FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
+                        AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
+                  FOR SHARE OF r, c",
+                [$sessionId, $playthroughId, $generation, $context['snapshot_sequence'], $actor, $context['player_identity_id'],
+                    $context['target'], $context['history_event_id'], $context['runtime_variant']]
+            )) throw new \DomainException('session not active');
+            if (!self::truthy($connection->fetchOne("SELECT pg_try_advisory_xact_lock(hashtextextended('synth-memory:' || ?, 0))", [$actor]))) {
+                throw new \RuntimeException('history reader busy');
+            }
+
+            // Pin both FK parents before taking the dependency snapshot. A publisher may have committed while we waited.
+            $keys = ['ids' => self::idArray($ids), 'playthrough' => $playthroughId];
+            $connection->fetchFirstColumn(
+                'SELECT id FROM public.core_history_event WHERE id = ANY(CAST(:ids AS bigint[]))
+                    AND playthrough_id = :playthrough ORDER BY id FOR UPDATE', $keys);
+            $eventLog = $connection->fetchOne("SELECT to_regclass('public.core_context_event')") !== null;
+            if ($eventLog) {
+                $connection->fetchFirstColumn(
+                    'SELECT e.rowid FROM public.core_context_event e JOIN public.core_history_event h ON h.eventlog_rowid = e.rowid
+                      WHERE h.id = ANY(CAST(:ids AS bigint[])) AND h.playthrough_id = :playthrough ORDER BY e.rowid FOR UPDATE OF e', $keys);
+            }
             $sorted = $this->classify($sessionId, $generation, $playthroughId, $ids, true);
             if ($sorted['deletable'] !== []) {
                 $parameters = ['ids' => self::idArray($sorted['deletable'])];
-                $eventLog = $connection->fetchOne("SELECT to_regclass('public.core_context_event')") !== null;
                 $rowids = $eventLog ? $connection->fetchFirstColumn(
                     'SELECT DISTINCT eventlog_rowid FROM public.core_history_event WHERE id = ANY(CAST(:ids AS bigint[]))', $parameters) : [];
                 $connection->executeStatement('DELETE FROM public.core_history_event WHERE id = ANY(CAST(:ids AS bigint[]))', $parameters);
