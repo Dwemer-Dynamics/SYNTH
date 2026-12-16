@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\GameRpc;
 
+use Closure;
 use Synth\Managers\Notification\NotifyConfig;
 
 /** Posts JSON to /rpc/* on the notify-server's publish port. */
@@ -18,41 +19,99 @@ final class RpcLoopback
      * @param array<string, mixed> $body
      * @return array{status: int, body: array<string, mixed>}|null null when the channel is not running or did not answer in time
      */
-    public static function post(string $path, array $body, float $readSeconds = 1.0): ?array
+    public static function post(string $path, array $body, float $readSeconds = 1.0, ?float $deadline = null): ?array
     {
-        $socket = @stream_socket_client(NotifyConfig::internalAddress(), $errorNumber, $errorMessage, self::CONNECT_SECONDS);
-        if (!is_resource($socket)) {
-            return null;
-        }
+        return self::startPost($path, $body, $readSeconds, $deadline)();
+    }
+
+    /**
+     * Send now and collect once. The socket belongs to the returned closure, so abandoning a turn also releases it.
+     * Connection, write and collection all respect the optional absolute dialogue deadline.
+     *
+     * @return Closure(): ?array
+     */
+    public static function startPost(string $path, array $body, float $readSeconds, ?float $deadline): Closure
+    {
+        $failed = static fn (): ?array => null;
         $json = json_encode($body, JSON_THROW_ON_ERROR);
         $request = 'POST '.$path." HTTP/1.1\r\nHost: ".NotifyConfig::INTERNAL_HOST."\r\nContent-Type: application/json\r\nContent-Length: "
             .strlen($json)."\r\nConnection: close\r\n\r\n".$json;
-        stream_set_timeout($socket, (int) ceil($readSeconds));
-        $reply = '';
-        if (@fwrite($socket, $request) === strlen($request)) {
-            $deadline = microtime(true) + $readSeconds;
-            while (!feof($socket) && microtime(true) < $deadline && strlen($reply) < 65536) {
-                $chunk = @fread($socket, 8192);
-                if (!is_string($chunk) || $chunk === '') {
-                    break;
-                }
-                $reply .= $chunk;
-            }
+        $connect = min(self::CONNECT_SECONDS, ($deadline ?? INF) - microtime(true));
+        if ($connect <= 0 || ($deadline !== null && !is_finite($deadline))) {
+            return $failed;
         }
-        fclose($socket);
+        $socket = @stream_socket_client(NotifyConfig::internalAddress(), $errorNumber, $errorMessage, $connect);
+        if (!is_resource($socket)) {
+            return $failed;
+        }
+        // Other callers (workers, session registration) keep their synchronous socket timeout.
+        if ($deadline === null) {
+            stream_set_timeout($socket, (int) ceil($readSeconds));
+        }
+        if (($deadline !== null && !self::setTimeout($socket, $deadline)) || @fwrite($socket, $request) !== strlen($request)) {
+            fclose($socket);
+            return $failed;
+        }
+
+        $until = min($deadline ?? INF, microtime(true) + $readSeconds);
+
+        return static function () use ($socket, $until, $deadline): ?array {
+            if (!is_resource($socket)) {
+                return null;
+            }
+            try {
+                $reply = '';
+                while (!feof($socket) && microtime(true) < $until && strlen($reply) < 65536) {
+                    if ($deadline !== null && !self::setTimeout($socket, $until)) {
+                        return null;
+                    }
+                    $chunk = @fread($socket, 8192);
+                    if (!is_string($chunk) || $chunk === '') {
+                        break;
+                    }
+                    $reply .= $chunk;
+                }
+
+                if ($deadline !== null && (!feof($socket) || microtime(true) >= $until)) {
+                    return null;
+                }
+
+                return self::decode($reply);
+            } finally {
+                fclose($socket);
+            }
+        };
+    }
+
+    /** Recompute the remaining time for each blocking operation, including partial replies. */
+    private static function setTimeout($socket, float $until): bool
+    {
+        $us = (int) floor(($until - microtime(true)) * 1_000_000);
+
+        return $us > 0 && stream_set_timeout($socket, intdiv($us, 1_000_000), $us % 1_000_000);
+    }
+
+    /** Decode only the loopback server's HTTP response. */
+    private static function decode(string $reply): ?array
+    {
         if (preg_match('#^HTTP/1\.1 ([0-9]{3}) #', $reply, $status) !== 1) {
             return null;
         }
         $end = strpos($reply, "\r\n\r\n");
         $decoded = $end === false ? null : json_decode(substr($reply, $end + 4), true);
 
+        // Associative decoding turns a numeric-keyed JSON object into a list. Never count it as a binding list.
+        if (isset($decoded['sessions']) && !is_array(json_decode(substr($reply, $end + 4))->sessions ?? null)) {
+            return null;
+        }
+
         return ['status' => (int) $status[1], 'body' => is_array($decoded) ? $decoded : []];
     }
 
     /** Whether a plugin RPC connection is bound to the session right now. */
-    public static function isConnected(string $sessionId): bool
+    public static function isConnected(string $sessionId, ?float $deadline = null): bool
     {
-        $reply = self::post('/rpc/status', ['session_id' => $sessionId]);
+        $reply = self::post('/rpc/status', ['session_id' => $sessionId], 1.0, $deadline);
 
         return $reply !== null && $reply['status'] === 200 && ($reply['body']['connected'] ?? false) === true;
     }
