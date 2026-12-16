@@ -78,7 +78,7 @@ final class ChoiceQuestion
      * @param int $minTimeoutMs The lowest $timeoutMs this question accepts: MIN_TIMEOUT_MS, or down to LEGACY_MIN_TIMEOUT_MS.
      * @param string $questionId The Jev question key on the wire; "q1" unless a caller keeps an existing wire format.
      * @param string $noneKey The Jev criteria key of "none of these"; SYNTH's action classifier calls it "abstain".
-     * @param string|null $noneDescription The Jev criteria text of "none of these"; null uses a generic sentence.
+     * @param string|null $noneDescription What "none" means in the standard chat prompt or Jev criteria. Null keeps the generic text.
      * @param list<array{role: string, content: string}>|null $chatMessages The caller's own chat prompt for the chat lane.
      * @param (Closure(string): ?string)|null $readChatAnswer Reads the reply to $chatMessages into an option ID, NONE, or null when unusable.
      * @throws InvalidArgumentException When the question cannot be asked.

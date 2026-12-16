@@ -378,7 +378,7 @@ final class TypedChoice
             $lines[] = "- {$keys[$index]}: {$option['description']}";
         }
         if ($question->allowNone) {
-            $lines[] = '- ' . TypedChoiceParser::NONE . ': none of the options above is right.';
+            $lines[] = '- ' . TypedChoiceParser::NONE . ': ' . ($question->noneDescription ?? 'none of the options above is right.');
         }
 
         return [
