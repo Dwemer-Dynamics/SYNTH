@@ -38,6 +38,9 @@ final class MainEntry
     // The request-level failure answer for everything serve() and the pipeline throw.
     public static function recover(\Throwable $e): void
     {
+        if (function_exists('synth_discard_deferred_tts')) {
+            synth_discard_deferred_tts();
+        }
         if ($e instanceof \SYNTHProtocolCancelled) {
             // A closed response cannot be reopened by deferred work that lost its owner.
             synth_emit_cancelled_json_response();

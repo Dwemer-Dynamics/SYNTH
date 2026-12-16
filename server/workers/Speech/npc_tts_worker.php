@@ -1,5 +1,7 @@
 <?php
 
+use Synth\Drivers\Tts\SpeechStorage;
+
 require_once __DIR__ . '/../../lib/autoload.php';
 error_reporting(E_ALL);
 ini_set("display_errors", "0");
@@ -73,7 +75,8 @@ if (synth_npc_tts_status_key($cacheKey) === "") {
     $cacheKey = md5($cacheSeed);
 }
 
-$cacheLock = null;
+$cacheLocked = false;
+$failurePublished = null;
 try {
     if (class_exists("Logger")) {
         $requestId = trim(strval($job["request_id"] ?? ""));
@@ -142,15 +145,22 @@ try {
 
     $cachePath = $path . "soundcache" . DIRECTORY_SEPARATOR . $cacheKey . ".wav";
     // Per-turn jobs can share media: serialize generation/publication without holding a DB lock.
-    $cacheLock = @fopen($path . 'data/tmp/npc_tts_jobs/' . $cacheKey . '.media-lock', PHP_OS_FAMILY==='Windows'?'c':'ce');
-    if ($cacheLock === false) throw new RuntimeException('Unable to lock shared speech cache');
     $lockDeadline = hrtime(true) + 60_000_000_000;
-    while (!flock($cacheLock, LOCK_EX | LOCK_NB)) {
+    while (!SpeechStorage::tryLockCache($cacheKey, $root)) {
         synth_protocol_assert_request_active();
         if (hrtime(true) >= $lockDeadline) throw new RuntimeException('Shared speech cache lock timed out');
         usleep(50000);
     }
+    $cacheLocked = true;
     synth_protocol_assert_request_active();
+    if ($correlation['utterance_id'] !== ''
+        && !SpeechStorage::writeStatus($cacheKey, 'pending', $statusMetadata, $root,
+            claimLegacy: (string)($job['reservation_id'] ?? ''))) {
+        synth_protocol_assert_request_active();
+        // A newer reservation has its own producer. Do not synthesize or publish a failure for it.
+        return;
+    }
+    clearstatcache(true, $cachePath);
     if (is_file($cachePath) && filesize($cachePath) > 44) {
         if (synth_register_npc_tts_media($cacheKey, \Synth\Bootstrap::db() ?? null, $correlation, $root, $statusMetadata) !== null) {
             Logger::debug("[TTS] NPC deferred worker found existing cache" . Logger::formatContext([
@@ -158,7 +168,7 @@ try {
                 "cache_key" => $cacheKey,
             ]));
         } else {
-            synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
+            $failurePublished = synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
                 'reason' => 'media_publication_failed',
             ]), $root);
         }
@@ -185,7 +195,7 @@ try {
                 "output" => $ttsOutput,
             ], "info");
         } else {
-            synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
+            $failurePublished = synth_write_npc_tts_status($cacheKey, "failed", array_merge($statusMetadata, [
                 "reason" => $ttsOutput
                     ? ($cacheReady ? "media_publication_failed" : "expected_wav_missing")
                     : "generation_failed",
@@ -198,11 +208,11 @@ try {
         }
     }
 } catch (SYNTHProtocolCancelled $e) {
-    // The media cache may be shared by a newer request; do not replace its status with failure.
+    SpeechStorage::withdrawPending($cacheKey, (string)($job['utterance_id'] ?? ''), $root);
     Logger::info('[TTS] Discarded deferred work for a cancelled or superseded turn');
 } catch (Throwable $e) {
     if (function_exists("synth_write_npc_tts_status") && $cacheKey !== "") {
-        synth_write_npc_tts_status($cacheKey, "failed", [
+        $failurePublished = synth_write_npc_tts_status($cacheKey, "failed", [
             "request_id" => $job['request_id'] ?? '',
             "turn_id" => $job['turn_id'] ?? '',
             "utterance_id" => $job['utterance_id'] ?? '',
@@ -218,10 +228,11 @@ try {
         Logger::error("[TTS] NPC deferred worker failed: " . $e->getMessage());
     }
 } finally {
-    if (is_resource($cacheLock)) {
-        flock($cacheLock, LOCK_UN);
-        fclose($cacheLock);
+    // A late cancellation can reject the failure write without throwing. Release only our pending line.
+    if ($failurePublished === false) {
+        SpeechStorage::withdrawPending($cacheKey, (string)($job['utterance_id'] ?? ''), $root);
     }
+    if ($cacheLocked) SpeechStorage::unlockCache($cacheKey, $root);
     if ($ownedAttempt) @unlink($jobPath);
 }
 

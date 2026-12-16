@@ -1,5 +1,7 @@
 <?php
 
+use Synth\Drivers\Tts\SpeechStorage;
+
 require_once __DIR__.'/synth_tts_jobs.php';
 require_once dirname(__DIR__, 3).'/lib'.'/chat_helper_functions.php';
 require_once __DIR__.'/speech_cache.php';
@@ -8,16 +10,11 @@ require_once __DIR__.'/speech_cache.php';
 function synth_tts_generate_job_audio(array $entry, string $root): bool
 {
     $key=$entry['cache_key'];
-    $directory=$root.'/data/tmp/npc_tts_jobs';
-    if (!is_dir($directory) && !@mkdir($directory,0775,true) && !is_dir($directory)) return false;
-    // A converter child must not retain the cache lock after its owning worker dies.
-    $lock=@fopen($directory.'/'.$key.'.media-lock',PHP_OS_FAMILY==='Windows'?'c':'ce');
-    if ($lock===false) return false;
+    while (!SpeechStorage::tryLockCache($key, $root)) {
+        synth_protocol_assert_request_active();
+        usleep(50000);
+    }
     try {
-        while (!flock($lock,LOCK_EX|LOCK_NB)) {
-            synth_protocol_assert_request_active();
-            usleep(50000);
-        }
         synth_protocol_assert_request_active();
         $cache=$root.'/soundcache/'.$key.'.wav';
         if (!synth_speech_cache_valid($cache)) {
@@ -29,7 +26,7 @@ function synth_tts_generate_job_audio(array $entry, string $root): bool
         $metadata['job_id']=\Synth\Bootstrap::config('SYNTH_TTS_JOB_LEASE')['id'];
         return synth_register_npc_tts_media($key,\Synth\Bootstrap::db(),$metadata,$root,$metadata)!==null;
     } finally {
-        flock($lock,LOCK_UN);fclose($lock);
+        SpeechStorage::unlockCache($key, $root);
     }
 }
 
@@ -77,6 +74,9 @@ function synth_tts_resolve_job_status($db, array $status, ?string $root = null):
     }
     $dao=\Synth\Core\DbManager\Dao\WorkerJobDao::current($db);
     $row=synth_tts_job_status_read(static fn()=>$dao->ttsStatusById(intval($id),strval($status['cache_key'])));
+    // The pending file can become visible before admission commits. Match WorkerJob::speechPending.
+    $age = time() - intval($status['updated_at'] ?? 0);
+    if (!$row && $age >= 0 && $age < 30) return $status;
     if (!$row || in_array($row['state'],['failed','cancelled','stale'],true) || !in_array($row['within_deadline'],[true,'t',1,'1'],true)) {
         // Status belongs to immutable audio, not the last writer: another live owner may still produce it.
         // Keep ordinary polling on the primary key; only failed owners need the active-job lookup.

@@ -76,18 +76,19 @@ function synth_tts_enqueue_job($db, array $entry, string $root, ?SYNTHClaimedReq
                 throw new LogicException('Speech ingress mismatch');
             if ($row=\Synth\Core\DbManager\Dao\TtsStudioDao::admittedJob($connection,$event,$input['utterance_id'])) {
                 if (!hash_equals($hash,$row['input_sha256'])) throw new LogicException('Speech utterance input changed');
-                return intval($row['id']);
+                $jobId=intval($row['id']);
+            } else {
+                $payload=json_encode(['schema'=>'synth.tts.job.v1','context_sequence'=>$event['context_sequence'],
+                    'input_id'=>$id,'input_sha256'=>$hash],JSON_THROW_ON_ERROR);
+                $jobId=\Synth\Core\DbManager\Dao\TtsStudioDao::admitJob($connection,$event,$actor,$input['utterance_id'],$input['cache_key'],$payload);
             }
-            $payload=json_encode(['schema'=>'synth.tts.job.v1','context_sequence'=>$event['context_sequence'],
-                'input_id'=>$id,'input_sha256'=>$hash],JSON_THROW_ON_ERROR);
-            $jobId=\Synth\Core\DbManager\Dao\TtsStudioDao::admitJob($connection,$event,$actor,$input['utterance_id'],$input['cache_key'],$payload);
-            // Publish pending before the admission transaction exposes work to the dispatcher.
-            // Re-admission of an existing utterance must never downgrade already-ready status.
-            if (!synth_write_npc_tts_status($input['cache_key'],'pending',['job_id'=>$jobId],$root)) {
+            // Attach the durable id even on replay. Storage preserves ready audio and other live owners.
+            if (!synth_write_npc_tts_status($input['cache_key'],'pending',
+                ['job_id'=>$jobId,'utterance_id'=>$input['utterance_id']],$root)) {
                 throw new RuntimeException('Unable to publish admitted speech status');
             }
             // Retain the input even if an outer transaction later fails; no recovery ever trusts an unregistered file.
-            $keep=true;
+            $keep=!$row;
             return $jobId;
         };
         return $owner!==null ? $db->withClaimedRequestLock($owner,$admit,2000) : $db->withNativeRequestLock($admit,2000);
@@ -141,16 +142,16 @@ function synth_tts_run_job($db, int $jobId, string $root, callable $generate): b
         }
         $actor=synth_tts_job_validate_entry($db,$input,$event,$root);
         if ($actor!==($job['actor_identity_id']===null ? null : intval($job['actor_identity_id']))) throw new LogicException('Speech job actor mismatch');
-        $token=$db->withNativeRequestLock(static function($connection) use($jobId): ?string {
+        $attempt=$db->withNativeRequestLock(static function($connection) use($jobId): ?array {
             return \Synth\Core\DbManager\Dao\TtsStudioDao::claimAttempt($connection,$jobId);
         },2000);
-        if ($token===null) return false;
+        if ($attempt===null) return false;
+        $token=$attempt['lease_token'];
         \Synth\Bootstrap::set('SYNTH_TTS_JOB_LEASE', ['id'=>$jobId,'token'=>$token,'heartbeat_at'=>microtime(true)]);
         if (!$generate($input)) throw new RuntimeException('Speech generation failed');
         return $db->withNativeRequestLock(static function($connection) use($db,$jobId,$token,$input,$root): bool {
-            $status=synth_read_npc_tts_status($input['cache_key'],$root);
+            $status=\Synth\Drivers\Tts\SpeechStorage::completedStatus($input['cache_key'],$root,$db);
             if (($status['status'] ?? '')!=='ready' || !is_array($status['media'] ?? null)) throw new RuntimeException('Speech media unavailable');
-            synth_media_require_ready($db,$status['media']);
             \Synth\Core\DbManager\Dao\TtsStudioDao::finishAttempt($connection,$jobId,$token);
             return true;
         },2000);

@@ -106,7 +106,10 @@ final class TurnResponse
                 "lines" => count(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES") ?? []),
                 "streaming" => !empty(\Synth\Bootstrap::config('SYNTH_RESPONSE_STREAMING')),
             ]);
-            if (!synth_emit_buffered_json_response()) terminate();
+            if (!synth_emit_buffered_json_response()) {
+                if (function_exists('synth_discard_deferred_tts')) synth_discard_deferred_tts();
+                terminate();
+            }
             @flush();
             \Logger::phaseEnd("plugin_response_emit", [
                 "status" => "ok",
@@ -132,7 +135,14 @@ final class TurnResponse
 
             if (function_exists("synth_generate_deferred_tts")) {
                 synth_protocol_assert_request_active();
-                synth_generate_deferred_tts();
+                // The drain detaches the queue before checking each line's owner.
+                $pending = \Synth\Bootstrap::config('SYNTH_DEFERRED_TTS');
+                try {
+                    synth_generate_deferred_tts();
+                } catch (\Throwable $error) {
+                    synth_discard_deferred_tts($pending);
+                    throw $error;
+                }
             }
 
             \Logger::phaseEnd("turn", [
