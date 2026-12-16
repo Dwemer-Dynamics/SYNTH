@@ -3,7 +3,7 @@
  *   GET .../bgl/{pt}/map      the playthroughs, the enrolled roster (overview), the maps, their places and the markers;
  *   GET .../bgl/{pt}/player   where the player is, asked again every 30 seconds while the page is shown;
  *   GET .../bgl/map-image/{id} the user's picture of a map, when the map lists one.
- * The panel's place picker lists this map's discovered places and the roster's remembered places; a discovered dot opens
+ * The panel's place picker lists this map's visible places and the roster's remembered places; a visible dot opens
  * the same place, with the roster NPCs seen, working or remembering there.
  * Game units are x east, y north; the SVG flips y. Wheel or the pinch zooms, dragging pans, Fit shows the whole map. The
  * playthrough, the map and the chosen NPC live in the address (?playthrough=, ?map=, ?npc=).
@@ -47,7 +47,8 @@ SynthUi.page('bglmap', ctx => {
     const mapName = id => (state.body.maps.find(map => map.id === id) || {}).name || id;
 
     // Where the NPC is, as the server worked it out (the roster page's wording).
-    const whereText = npc => {
+    const whereText = (npc, marker) => {
+        if (!state.body.reveal_all && marker.place_id == null) return 'No visited place on the map';
         const seen = npc.seen;
         const place = seen ? (formName(seen.location) || formName(seen.cell) || formName(seen.worldspace) || 'an unnamed place') : '';
         if (npc.where === 'seen') return 'Near you · ' + place + (seen.dead ? ' · dead' : '');
@@ -66,6 +67,7 @@ SynthUi.page('bglmap', ctx => {
     const entryList = items => items.length ? h('ul', {}, ...items) : h('p', {class: 'synth-muted', text: 'Nothing yet.'});
     const item = (title, meta, text) => h('li', {}, h('strong', {text: title}),
         meta && h('span', {class: 'synth-muted', text: ' ' + meta}), text && h('p', {text}));
+    const placeLabel = name => state.body.reveal_all || state.body.places.some(place => place.name === name) ? name : '';
     const renderDetail = () => {
         const detail = $('[data-detail]');
         detail.hidden = !!state.place;
@@ -77,7 +79,7 @@ SynthUi.page('bglmap', ctx => {
             const back = h('button', {type: 'button', text: 'Back to roster'});
             back.addEventListener('click', () => choose('', false));
             panel.append(back, h('h2', {text: place.name}),
-                h('p', {text: place.discovered ? [mapName(place.map), ...place.tags].join(' · ') : 'No discovered map point'}));
+                h('p', {text: place.map ? [mapName(place.map), ...place.tags].join(' · ') : 'No map point'}));
             for (const {marker, label} of place.links) {
                 const link = h('button', {type: 'button', text: marker.name});
                 link.addEventListener('click', () => choose(marker.form_id, true));
@@ -95,26 +97,26 @@ SynthUi.page('bglmap', ctx => {
         const rules = npc.rules.drive === 'none' ? 'Observed only'
             : 'Drive: ' + npc.rules.drive + (npc.rules.job !== 'none' ? ' · job: ' + npc.rules.job : '');
         const purse = npc.purse ? npc.purse.caps + ' caps' + Object.entries(npc.purse.goods).map(([goods, count]) => ', ' + count + ' ' + goods).join('') : '';
-        const trip = npc.trip ? 'Went to ' + npc.trip.place + (npc.trip.with ? ' (to see ' + npc.trip.with + ')' : '') + (npc.trip.date ? ', ' + npc.trip.date : '')
-            + (marker.trip && !marker.trip.position ? ' · not on a map' : '') : '';
+        const trip = marker.trip ? 'Went to ' + marker.trip.place + (marker.trip.with ? ' (to see ' + marker.trip.with + ')' : '') + (marker.trip.date ? ', ' + marker.trip.date : '')
+            + (!marker.trip.position ? ' · not on a map' : '') : '';
         detail.replaceChildren(
             h('h2', {text: npc.name}),
-            h('p', {text: (REASONS[npc.reason] || npc.reason) + ' · ' + whereText(npc)}),
+            h('p', {text: (REASONS[npc.reason] || npc.reason) + ' · ' + whereText(npc, marker)}),
             h('p', {class: 'synth-muted', text: 'Marker: ' + onMapText(marker) + (npc.seen ? ' · read ' + new Date(npc.seen.at).toLocaleString() : '')
                 + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
             h('h3', {text: 'Days'}),
             h('p', {text: rules + (npc.rules.merchant !== 'none' ? ' · keeps a ' + npc.rules.merchant + ' shop' : '')}),
             purse && h('p', {text: 'Purse: ' + purse}),
             trip && h('p', {text: trip}),
-            entryList((npc.activity || []).map(row => item(ACTIONS[row.action] || row.action, [row.date, row.place].filter(Boolean).join(' · '), row.text))),
+            entryList((npc.activity || []).map(row => item(ACTIONS[row.action] || row.action, [row.date, placeLabel(row.place)].filter(Boolean).join(' · '), row.text))),
             h('h3', {text: 'Inner life'}),
             entryList((npc.life || []).map(entry => item(LIFE_KINDS[entry.kind] + (entry.title ? ': ' + entry.title : '')
-                + (entry.delivery ? ' (' + DELIVERY[entry.delivery] + ')' : ''), [entry.date, entry.place].filter(Boolean).join(' · '), entry.text))),
+                + (entry.delivery ? ' (' + DELIVERY[entry.delivery] + ')' : ''), [entry.date, placeLabel(entry.place)].filter(Boolean).join(' · '), entry.text))),
             h('h3', {text: 'Letters from you'}),
             entryList((npc.player_letters || []).map(letter => item('Your letter (' + SENT[letter.state] + ')', letter.date || '', letter.text))),
             h('h3', {text: 'Meetings'}),
             entryList((npc.encounters || []).map(met => item(met.with === null ? 'Ran into you' : (met.summary ? 'Talked with ' : 'Met ') + met.with,
-                [met.date, met.place].filter(Boolean).join(' · '), met.summary))),
+                [met.date, placeLabel(met.place)].filter(Boolean).join(' · '), met.summary))),
         );
     };
 
@@ -136,7 +138,6 @@ SynthUi.page('bglmap', ctx => {
         const known = new Map();
         const entries = [];
         for (const place of body.places) {
-            if (!place.discovered) continue;
             place.links = [];
             entries.push(place);
             if (place.id != null) known.set(place.id, place);
@@ -148,6 +149,7 @@ SynthUi.page('bglmap', ctx => {
             }
             for (const memory of marker.remembered ?? []) {
                 let place = known.get(memory.place_id);
+                if (!place && !body.reveal_all) continue;
                 if (!place) {
                     place = {name: memory.name, tags: [], links: []};
                     entries.push(place);
@@ -163,7 +165,7 @@ SynthUi.page('bglmap', ctx => {
             && [place.name, ...place.tags, ...place.links.map(link => link.marker.name + ' ' + link.label)]
                 .some(value => value.toLocaleLowerCase().includes(term)));
         picker.replaceChildren(...results.map(place => h('option', {
-            text: place.name + (place.discovered ? '' : ' · ' + place.links[0].marker.name + ' (unplaced)')
+            text: place.name + (place.map ? '' : ' · ' + place.links[0].marker.name + ' (unplaced)')
         })));
         picker.selectedIndex = results.indexOf(state.place);
         $('[data-count]').textContent = results.length ? results.length + (results.length === 1 ? ' place' : ' places') : 'No matching places';
@@ -177,7 +179,7 @@ SynthUi.page('bglmap', ctx => {
             renderPlaces();
         }
         picker.selectedIndex = results.indexOf(place);
-        if (place.discovered) centre(place.x, place.y); else draw();
+        if (place.map) centre(place.x, place.y); else draw();
         renderList();
         renderDetail();
         $('.bglmap-panel').scrollTop = 0;
@@ -271,12 +273,12 @@ SynthUi.page('bglmap', ctx => {
         for (const place of state.body.places) {
             if (place.map !== map.id) continue;
             const chosen = place === state.place;
-            const dot = s('circle', {class: 'bglmap-place' + (place.discovered ? ' is-discovered' : '') + (chosen ? ' is-chosen' : ''),
-                cx: place.x, cy: -place.y, r: (chosen ? 10 : place.discovered ? 4 : 2.5) * unit, 'stroke-width': 2 * unit},
-                s('title', {}, place.discovered ? place.name : 'Undiscovered place'));
-            if (place.discovered) dot.addEventListener('click', () => openPlace(place));
+            const dot = s('circle', {class: 'bglmap-place is-discovered' + (chosen ? ' is-chosen' : ''),
+                cx: place.x, cy: -place.y, r: (chosen ? 10 : 4) * unit, 'stroke-width': 2 * unit},
+                s('title', {}, place.name));
+            dot.addEventListener('click', () => openPlace(place));
             places.append(dot);
-            if (names && place.discovered) {
+            if (names) {
                 places.append(s('text', {class: 'bglmap-label', x: place.x + 4 * unit, y: -place.y + 4 * unit, 'font-size': font, 'stroke-width': 3 * unit}, place.name));
             }
         }
@@ -389,6 +391,11 @@ SynthUi.page('bglmap', ctx => {
             status(line, 'No playthrough has NPCs yet. The map fills once the game has sent the NPCs of a playthrough.');
             return;
         }
+        // An older server returns the entire catalog, including hidden names and coordinates.
+        if (typeof body.reveal_all !== 'boolean') {
+            status(line, 'Update the server to load the visited map.', 'error');
+            return;
+        }
         state.pt = body.playthrough_id;
         state.body = body;
         body.entries = indexPlaces(body);
@@ -419,7 +426,8 @@ SynthUi.page('bglmap', ctx => {
         if (!body.markers.some(marker => marker.form_id === state.npc)) state.npc = '';
         $('[data-body]').hidden = false;
         renderPlaces();
-        status(line, (body.enabled ? '' : 'Background Life is off: the map shows the last positions read. ')
+        status(line, (body.reveal_all ? '' : 'Showing recorded visits for the active flat save and places inside them. ')
+            + (body.enabled ? '' : 'Background Life is off: the map shows the last positions read. ')
             + (body.markers.length ? '' : 'No NPC is on the roster yet (Playthrough › Background Life).'));
         draw();
         renderList();

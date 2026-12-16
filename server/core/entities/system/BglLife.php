@@ -15,6 +15,18 @@ final class BglLife
 {
     public const MEMORY_COPY_TAG = BglLifeDao::MEMORY_COPY_TAG;
 
+    /** @return array<string, mixed>|null */
+    public static function mapWorld(?object $db, string $playthroughId): ?array
+    {
+        return BglLifeDao::current($db)->mapWorld($playthroughId);
+    }
+
+    /** @return list<array{form_id: string, origin_plugin: string}> */
+    public static function playerLocationRefs(?object $db, string $playthroughId): array
+    {
+        return BglLifeDao::current($db)->playerLocationRefs($playthroughId);
+    }
+
     /** @return array{session_id: string, generation: int, sequence: int, gamets: int, player: string, location: string}|null */
     public static function load(?object $db, ?string $sessionId, string $playthroughId): ?array
     {
