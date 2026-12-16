@@ -79,10 +79,12 @@ function synthInstallFalloutContentBundle(object $db,string $root,bool $fillExis
         throw new LogicException('Fallout content bundle requires an idle PostgreSQL transaction');
     if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->begin()===false) throw new RuntimeException('Unable to begin Fallout content bundle');
     try {
+        $installer=new \Synth\Core\DbManager\Dao\WorldknowledgeInstallDao($db);
+        $installer->lockBundle();
         $report=synthInstallFalloutContentPack($db,$root,$fillExistingProfiles,false);
         $report['worldknowledge']=synthWorldKnowledgeInstallFactoryCatalog($db,$root,false);
         // Older populated installations have no unique key on this legacy table.
-        if ((new \Synth\Core\DbManager\Dao\WorldknowledgeInstallDao($db))->lockCatalogVersions()===false
+        if ($installer->lockCatalogVersions()===false
             || !\Synth\Core\DbManager\Dao\CatalogVersionDao::current($db)->recordVersion('fallout4_content_pack',SYNTH_FALLOUT_CONTENT_MIGRATION_VERSION))
             throw new RuntimeException('Unable to record Fallout content bundle version');
         if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($db))->commit()===false) throw new RuntimeException('Unable to commit Fallout content bundle');

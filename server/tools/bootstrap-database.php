@@ -17,16 +17,10 @@ try {
     if (!synthRuntimeDatabaseEncodingIsSupported()) {
         throw new \RuntimeException(synthRuntimeDatabaseEncodingError());
     }
-    // A database without the baseline record gets the baseline now. Its frozen seeds hold an older Fallout catalogue,
-    // so that install also gets the shipped content release below (same path as install-fallout-content.php --apply).
-    $baselineDb = \Synth\Bootstrap::db();
-    $ledgerRows = $baselineDb->fetchAll("SELECT to_regclass('synth_meta.doctrine_migration_versions') IS NOT NULL AS present");
-    $freshInstall = !in_array($ledgerRows[0]['present'] ?? false, [true, 't', 1, '1'], true);
-    if (!$freshInstall) {
-        $baselineRows = $baselineDb->fetchAll("SELECT COUNT(*) AS count FROM synth_meta.doctrine_migration_versions
-            WHERE version = 'Synth\\Migrations\\Version20261117000000'");
-        $freshInstall = intval($baselineRows[0]['count'] ?? 0) === 0;
-    }
+    // This CLI session owns the lock across the separate migration connection, settings and content.
+    // The database releases it on process exit, including failed and interrupted installs.
+    $installer = new \Synth\Core\DbManager\Dao\WorldknowledgeInstallDao(\Synth\Bootstrap::db());
+    $installer->lockBootstrap();
     synthRuntimeApplyBootstrapOptions($root, [
         'run_db_updates' => true,
         'load_general_settings' => true,
@@ -113,14 +107,14 @@ if (!in_array('Synth\\Migrations\\Version20261117000000', $migrationVersions, tr
 }
 
 $contentReport = null;
-if ($freshInstall) {
-    try {
+try {
+    if ($installer->hasPendingBaselineContent()) {
         $contentReport = synthInstallFalloutContentBundle($db, $root, false);
-    } catch (\Throwable $error) {
-        fwrite(STDERR, "SYNTH database bootstrap failed: Fallout content install failed: " . $error->getMessage()
-            . "\nThe schema is installed; run php tools/install-fallout-content.php --apply to retry the content.\n");
-        exit(1);
     }
+} catch (\Throwable $error) {
+    fwrite(STDERR, "SYNTH database bootstrap failed: Fallout content install failed: " . $error->getMessage()
+        . "\nThe schema is installed; run php tools/install-fallout-content.php --apply to retry the content.\n");
+    exit(1);
 }
 
 echo "SYNTH database bootstrap complete.\n";

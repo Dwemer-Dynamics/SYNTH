@@ -35,6 +35,12 @@ final class PronunciationDictionaryDao
                        AND BTRIM(existing.npc_names) = '' AND BTRIM(existing.races) = ''
                        AND BTRIM(existing.oghma_tags) = ''
                  ), CURRENT_TIMESTAMP
+             WHERE NOT EXISTS (
+                 SELECT 1 FROM public.core_tts_pronunciation builtin
+                 WHERE builtin.is_builtin AND LOWER(builtin.source_text) = LOWER({$source})
+                   AND builtin.npc_names = '' AND builtin.races = ''
+                   AND LOWER(builtin.oghma_tags) = LOWER({$tags})
+             )
              ON CONFLICT DO NOTHING"
         );
 
