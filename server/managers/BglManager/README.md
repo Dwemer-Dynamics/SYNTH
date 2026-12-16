@@ -331,7 +331,9 @@ is shown. Read-only; it never changes the roster.
 Each is matched to a map worldspace of the location catalog (`core_worldspace` with `core_location` places) on its plugin
 and editor id, else to the plugin's map with the most places. The view is the catalog's places plus two cells, else the
 manifest's cells. A map is drawn from the catalog: every placed location (at most 1500 in all) is a dot, the ones this
-playthrough discovered are named, over a cell grid. Wheel zooms, dragging pans, Fit shows the whole map.
+playthrough discovered are named, over a cell grid. Wheel zooms, dragging pans, Fit shows the whole map. Unless **Reveal all
+map locations** is on, a place shows only when the player was observed there on the active flat load, or the flat location
+catalog reports its map marker discovered on the save, and so do the places inside it.
 
 **No map picture ships.** The game's map art belongs to the game's publisher and may not be redistributed, and no openly licensed Fallout 4
 map with a clear licence was found. A user may put their own picture in `data/bgl-maps/` (ignored by Git) with the game

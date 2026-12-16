@@ -57,7 +57,8 @@ From the pinned CommonLibF4 headers, on the game thread, with no offsets of its 
   (`FF`). The identity is plugin-local through the loaded-plugin manifest, as `location_ancestry` does.
 - **Per location**: name, editor ID (when the runtime keeps one), the nearest named parent through `parentLoc` (16 links at most;
   a named but runtime-created parent ends the walk with no parent), keyword editor IDs that pass the catalog's editor-ID check
-  (first 64), and `cleared`.
+  (first 64), `cleared`, and `discovered`: true when one of its `MapMarkerRefType` or `worldLocMarker` references can be
+  travelled to (the map marker flag the fast travel action reads), false when none can, absent when none carries map marker data.
 - **Markers**: `specialRefs` entries whose `BGSLocationRefType` editor ID is `LocationCenterMarker` (location_center),
   `MapMarkerRefType` (map_marker), `WorkshopRefType` (workshop) or `BossContainer` (boss_treasure), and `worldLocMarker`
   (world_marker). Each needs a reference that is loaded, plugin-local and in a cell. Cell, interior flag, worldspace (with its
@@ -65,7 +66,6 @@ From the pinned CommonLibF4 headers, on the game thread, with no offsets of its 
 
 Not read, so never sent:
 
-- **`discovered`**: the map marker's flags are not public in the pinned headers.
 - **Entrance markers**: no location reference type in the headers names them.
 - **The horse marker** (`horseLocMarker`): it has no catalog marker type.
 - **References not in memory**: a special ref that is not loaded resolves to nothing and is skipped. How many markers an export
