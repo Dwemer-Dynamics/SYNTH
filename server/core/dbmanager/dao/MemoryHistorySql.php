@@ -505,16 +505,19 @@ final class MemoryHistorySql
     public static function candidateQuery(string $source, bool $hybrid, bool $recent=false): string
     {
         if (!in_array($source,['recall_candidates','diary_ranked'],true)) throw new \LogicException('Unknown memory candidate source');
-        $ranked="SELECT *,rank_any AS rank_any_fts_raw,rank_all AS rank_all_fts_raw,
-            rank_any+rank_all AS rank_fts,distance-(rank_any+rank_all) AS mixed_distance FROM $source";
+        // Order each bounded pool by the same score used after merging diaries and summaries.
+        // A missing or zero vector has no cosine distance and competes on text alone.
+        $ranked="SELECT *,CASE WHEN distance IS NOT NULL THEN 1 - recall_score END AS mixed_distance
+            FROM (SELECT *,CASE WHEN distance IS NULL THEN rank_any
+                ELSE 0.7 * GREATEST(0, 1 - distance) + 0.3 * rank_any END AS recall_score FROM $source) scored";
         if ($recent) return " $ranked ORDER BY gamets_truncated DESC,rowid DESC LIMIT 1";
-        if (!$hybrid) return " $ranked ORDER BY rank_all DESC,rank_any DESC,gamets_truncated DESC,rowid DESC LIMIT 50";
+        if (!$hybrid) return " $ranked ORDER BY rank_any DESC,rank_all DESC,gamets_truncated DESC,rowid DESC LIMIT 50";
         return ", ranked_memory_candidates AS MATERIALIZED ($ranked)
             (SELECT * FROM ranked_memory_candidates WHERE distance IS NOT NULL
                 ORDER BY mixed_distance ASC,distance ASC,gamets_truncated DESC,rowid DESC LIMIT 50)
             UNION ALL
             (SELECT * FROM ranked_memory_candidates WHERE distance IS NULL AND rank_any>0
-                ORDER BY rank_all DESC,rank_any DESC,gamets_truncated DESC,rowid DESC LIMIT 50)";
+                ORDER BY rank_any DESC,rank_all DESC,gamets_truncated DESC,rowid DESC LIMIT 50)";
     }
 
     /** The native memory recall statement (:floor, :any, :all, :vector) after the visible batch CTE. */
@@ -532,9 +535,9 @@ final class MemoryHistorySql
             WHERE s.status='active'
         ), recall_candidates AS (
             SELECT s.id AS rowid,s.summary,s.summary_revision,s.gamets_truncated,'dialogue'::text AS classifier,'native'::text AS memory_source,
-                COALESCE(ts_rank(s.native_vec,q.any_query),0) AS rank_any,
+                COALESCE(ts_rank_cd(s.native_vec,q.any_query,32),0) AS rank_any,
                 COALESCE(ts_rank(s.native_vec,q.all_query),0) AS rank_all,
-                s.embedding <-> q.search_vector AS distance
+                NULLIF(s.embedding <=> q.search_vector,'NaN'::float8) AS distance
             FROM visible_summaries s CROSS JOIN recall_query q
             WHERE (q.floor<=0 OR s.gamets_truncated<q.floor)
                 ".($recent || $hybrid ? '' : "AND NOT (s.native_vec @@ to_tsquery('english'::regconfig,'Reminiscence'))")."
@@ -556,8 +559,9 @@ final class MemoryHistorySql
         ), diary_ranked AS (
             SELECT rowid,summary_revision,summary,gamets_truncated,'diary'::text AS classifier,
                 'native_diary'::text AS memory_source,
-                ts_rank(document,to_tsquery('english'::regconfig,$2)) AS rank_any,
-                ts_rank(document,to_tsquery('english'::regconfig,$3)) AS rank_all,embedding <-> $4::public.vector AS distance
+                ts_rank_cd(document,to_tsquery('english'::regconfig,$2),32) AS rank_any,
+                ts_rank(document,to_tsquery('english'::regconfig,$3)) AS rank_all,
+                NULLIF(embedding <=> $4::public.vector,'NaN'::float8) AS distance
             FROM diary_search WHERE gamets_truncated IS NOT NULL AND ($1::bigint<=0 OR gamets_truncated<$1)
                 AND (($4::public.vector IS NOT NULL AND embedding IS NOT NULL)
                     OR (embedding IS NULL AND document @@ to_tsquery('english'::regconfig,$2))

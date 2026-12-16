@@ -29,11 +29,28 @@ after it remain valid, but recall and new middle-term digests leave it out. Lega
 rows too. The admin surface is `POST /api/v1/edit/memory-edits` (loopback, same-origin and an `X-Synth-Request` header)
 and the Memories page (`/ui/?section=roleplay&tab=memory`), where Forget and Restore replace Delete.
 
+## Native recall
+
+The embedding worker uses the summary's existing `#Tags:` block once, as a `Tags:` line with readable names
+(`#DiamondCity` becomes `Diamond City`). Untagged text stays unchanged. The original summary hash covers the tags
+when attaching a missing vector. Stored vectors stay in place. Diary vectors retain their content-only hash.
+
+On an eligible v2 turn, `MemoryRecall` searches the bound player line or owned rechat origin without a MiniMe
+trigger. An empty line or absent game clock skips the automatic offer. The existing reader, save, revision and
+diary checks run before ranking. The search uses at most one embedding per phase, 32 terms, 50 hybrid and
+50 text-only candidates, and offers at most one memory outside recent history.
+
+A hybrid score is 70% nonnegative cosine similarity and 30% normalized text rank. The minimum is 0.45 before
+the reply and 0.65 when the existing post-reply search uses the line and reply together. Without a usable
+vector, text rank alone must reach 0.55. Each cutoff rises by 0.01 at 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89
+game days. If nothing passes before the reply, the best hybrid match can still qualify at 0.30 plus the same
+age increase with a lead of at least 0.08 over the next hybrid match.
+
 ## TurnPostRequest
 
 `TurnPostRequest::run()` runs after a legacy turn's reply was sent, formerly `processor/postrequest.php`: the MiniMe
 topic of what was said, the post-reply memory search, and the scene classifier's genre for the speaker. Output it prints
-is discarded when the reply was already emitted. Moved unchanged (R07b).
+is discarded when the reply was already emitted.
 
 ## DiaryBook
 

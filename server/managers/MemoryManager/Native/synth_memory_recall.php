@@ -42,7 +42,7 @@ function synth_memory_rank_text_candidates(array $rows, bool $hybrid=false): arr
             }
         }
         $semanticOrder=$hybrid && ($a['distance'] ?? null)!==null;
-        foreach ($semanticOrder ? ['gamets_truncated','rowid'] : ['rank_all','rank_any','gamets_truncated','rowid'] as $key) {
+        foreach ($semanticOrder ? ['gamets_truncated','rowid'] : ['rank_any','rank_all','gamets_truncated','rowid'] as $key) {
             $order=$b[$key]<=>$a[$key];if ($order!==0) return $order;
         }
         return strcmp($a['memory_source'],$b['memory_source']);
@@ -86,19 +86,27 @@ function synth_memory_recall($db, string $actor, array $terms, int $timeFloor = 
     if (!$recent && $embedding === null && $normalized === []) return [];
     $vector = $embedding === null ? null : synth_memory_vector_json($embedding);
     return $db->withNativeRequestLock(static function($connection,array $event) use ($db,$actor,$normalized,$timeFloor,$vector,$recent) {
-        $query = \Synth\Core\DbManager\Dao\MemoryHistorySql::recallQuery(synth_memory_visible_batch_cte($db,$event,$actor),$vector!==null,$recent);
-        $rows = synth_memory_dao_call('Unable to read native memory',
-            static fn() => \Synth\Core\DbManager\Dao\MemorySummaryDao::current($db)->recallCandidates($query,$timeFloor,implode(' | ',$normalized),implode(' & ',$normalized),$vector));
+        if ($event !== (\Synth\Bootstrap::requestEvent()['json'] ?? null)) return [];
+        $responseRole=synth_protocol_owned_response_role();
+        // An empty actor otherwise defaults to the snapshot target, whose summaries are private.
+        $rows=[];
+        if ($responseRole==='npc' && trim($actor)!=='') {
+            $query = \Synth\Core\DbManager\Dao\MemoryHistorySql::recallQuery(synth_memory_visible_batch_cte($db,$event,$actor),$vector!==null,$recent);
+            $rows = synth_memory_dao_call('Unable to read native memory',
+                static fn() => \Synth\Core\DbManager\Dao\MemorySummaryDao::current($db)->recallCandidates($query,$timeFloor,implode(' | ',$normalized),implode(' & ',$normalized),$vector));
+        } elseif ($responseRole!=='narrator' || $recent) {
+            return [];
+        }
         // Diary reflections are separate evidence, not short-term dialogue summaries or fabricated vectors.
         if (!$recent) {
             $readers=[];
-            if (trim($actor)==='' && (\Synth\Bootstrap::config('SYNTH_NAME') ?? '')==='The Narrator') {
+            if ($responseRole==='narrator') {
                 $readerId=\Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->scopeReaderIdentityId(synth_protocol_history_cte($db,$event,'',null,true));
                 if ($readerId>0) {
                     $readers[]=[$readerId,'narrator',false];
                     if (!filter_var(\Synth\Bootstrap::config('NARRATOR_ONLY_DIARY_ACCESS') ?? false,FILTER_VALIDATE_BOOLEAN)) $readers[]=[0,'npc',true];
                 }
-            } elseif (trim($actor)!=='') {
+            } else {
                 $readerId=\Synth\Core\DbManager\Dao\HistoryEventDao::current($db)->scopeReaderIdentityId(synth_protocol_history_cte($db,$event,$actor));
                 if ($readerId>0) $readers[]=[$readerId,'npc',false];
             }

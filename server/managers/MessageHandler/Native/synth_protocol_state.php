@@ -317,7 +317,7 @@ function synth_protocol_history_cte($db, array $event, string $actor = '', ?int 
     }
     if ($narratorJournals) {
         if ($actor!=='' || $relationshipReaderIdentityId!==null || $playerPerspective
-            || empty(\Synth\Bootstrap::claimedRequest()) || (\Synth\Bootstrap::config('SYNTH_NAME') ?? '')!=='The Narrator'
+            || empty(\Synth\Bootstrap::claimedRequest()) || synth_protocol_owned_response_role()!=='narrator'
             || filter_var(\Synth\Bootstrap::config('NARRATOR_ONLY_DIARY_ACCESS') ?? false,FILTER_VALIDATE_BOOLEAN)) {
             throw new InvalidArgumentException('Narrator journal reader required');
         }
