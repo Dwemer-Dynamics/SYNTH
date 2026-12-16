@@ -1,5 +1,5 @@
 /**
- * Global Settings (templates/settings.twig): the declared general settings in chevo's five categories. Reads
+ * Global Settings (templates/settings.twig): the declared general settings grouped by category. Reads
  * GET /api/v1/edit/config/_schema (types, options, global-only) and GET /api/v1/edit/config (values), plus the LLM
  * connectors for the connector choices. Every change is a draft until Save All, which sends one
  * PATCH /api/v1/edit/config/{key} {value} per changed setting ({purpose: SynthUi.api.EDIT}); the server validates each
@@ -51,11 +51,13 @@ SynthUi.page('settings', ctx => {
                 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'HIDE_AMBIENT_COMBAT', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED', 'NPC_PERCEPTION_ENABLED', 'PROMPT_TIMESTAMP']],
             ['Context Selections', 'The sections of the system prompt. Unticked sections are left out for every NPC.', [CONTEXT]],
         ],
-        'world': [
+        'lore': [
             ['World Knowledge', 'Commonwealth lore NPCs may know, matched to the conversation.', ['WORLDKNOWLEDGE_INFINIUM',
                 ['WORLDKNOWLEDGE_AMOUNT', {values: ['1', '2', '3']}], ['WORLDKNOWLEDGE_RESULT_LIMIT', {values: ['1', '2', '3', '4', '5']}],
                 'LOCATION_WORLDKNOWLEDGE', 'RACE_WORLDKNOWLEDGE', 'FACTION_WORLDKNOWLEDGE', 'WORLDKNOWLEDGE_EXTRACTOR_FALLBACK',
                 ['WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', {min: 250, max: 3000}]]],
+        ],
+        'world': [
             ['Filters & Blacklists', 'Places, items and event types NPCs never hear about. One value per comma.', ['LOCATION_BLACKLIST',
                 'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER']],
             ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
@@ -139,11 +141,12 @@ SynthUi.page('settings', ctx => {
         }
     });
 
-    const tabs = [...root.querySelectorAll('[data-tabs] [role="tab"]')];
+    const allTabs = [...root.querySelectorAll('[data-tabs] [role="tab"]')];
     const panelsBox = $('[data-panels]');
     const saveAll = $('[data-save-all]');
     const discard = $('[data-discard]');
     const statusLine = $('[data-status]');
+    let tabs = [];
     const rows = [];
     let busy = false;
 
@@ -164,8 +167,10 @@ SynthUi.page('settings', ctx => {
     };
     const release = guard(() => dirtyRows().length > 0);
 
-    const activate = (key, focus = false) => {
-        const known = tabs.some(tab => tab.dataset.tab === key) ? key : tabs[0].dataset.tab;
+    const activate = (key, focus = false, hash = '') => {
+        if (!tabs.length) return;
+        const known = tabs.some(tab => tab.dataset.tab === key) ? key :
+            tabs.find(tab => tab.dataset.tab === 'prompt-rechat')?.dataset.tab || tabs[0].dataset.tab;
         for (const tab of tabs) {
             const on = tab.dataset.tab === known;
             tab.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -175,16 +180,86 @@ SynthUi.page('settings', ctx => {
         for (const panel of panelsBox.children) panel.hidden = panel.dataset.category !== known;
         const address = new URL(window.location.href);
         address.searchParams.set('settings_tab', known);
+        if (hash || address.hash.startsWith('#setting-global-')) address.hash = hash;
         history.replaceState(history.state, '', address);
     };
-    tabs.forEach((tab, index) => {
-        tab.addEventListener('click', () => activate(tab.dataset.tab));
-        tab.addEventListener('keydown', event => {
-            const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
-            if (!step) return;
+    // Index only rendered editors. Never include saved values, drafts or connector choices.
+    const catalog = [];
+    const searchOpen = $('[data-search-open]');
+    const dialog = $('[data-search]');
+    const field = dialog.querySelector('input');
+    const list = dialog.querySelector('[role=listbox]');
+    let matches = [];
+    let active = -1;
+
+    const reveal = item => {
+        activate(item.category, false, '#' + item.id);
+        item.node.scrollIntoView({block: 'center'});
+        item.node.querySelector('input:enabled, select:enabled, textarea:enabled').focus({preventScroll: true});
+    };
+    const followBookmark = () => {
+        const item = catalog.find(entry => '#' + entry.id === location.hash);
+        if (item) reveal(item);
+        else activate(new URLSearchParams(location.search).get('settings_tab'));
+    };
+    const highlight = index => {
+        if (!matches.length) return;
+        list.children[active]?.setAttribute('aria-selected', 'false');
+        active = (index + matches.length) % matches.length;
+        const option = list.children[active];
+        option.setAttribute('aria-selected', 'true');
+        field.setAttribute('aria-activedescendant', option.id);
+        option.scrollIntoView({block: 'nearest'});
+    };
+    const findSettings = () => {
+        const terms = field.value.toLowerCase().split(/\s+/).filter(Boolean);
+        matches = catalog.filter(item => terms.every(term => item.text.includes(term)));
+        field.removeAttribute('aria-activedescendant');
+        active = -1;
+        list.replaceChildren(...matches.map((item, index) => {
+            const address = new URL(location.href);
+            address.searchParams.set('settings_tab', item.category);
+            address.hash = item.id;
+            return h('a', {id: 'st-result-' + index, href: address.href, role: 'option', tabindex: -1, 'data-index': index},
+                h('strong', {text: item.label}), h('span', {class: 'synth-muted', text: item.where}));
+        }));
+        dialog.querySelector('[role=status]').textContent = matches.length
+            ? matches.length + ' found. Use ↑ and ↓ to choose, Enter to open.' : 'No matching settings.';
+        highlight(0);
+    };
+    const openSearch = () => {
+        field.value = '';
+        dialog.showModal();
+        findSettings();
+    };
+    searchOpen.addEventListener('click', openSearch);
+    document.addEventListener('keydown', event => {
+        if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || event.altKey || event.shiftKey ||
+            searchOpen.disabled || document.querySelector('dialog[open]')) return;
+        event.preventDefault();
+        openSearch();
+    }, {signal});
+    field.addEventListener('input', findSettings);
+    field.addEventListener('keydown', event => {
+        if (event.isComposing) return;
+        if (event.key === 'Escape') {
             event.preventDefault();
-            activate(tabs[(index + step + tabs.length) % tabs.length].dataset.tab, true);
-        });
+            dialog.close();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            highlight(active + (event.key === 'ArrowDown' ? 1 : -1));
+        } else if (event.key === 'Enter' && matches[active]) {
+            event.preventDefault();
+            dialog.close();
+            reveal(matches[active]);
+        }
+    });
+    list.addEventListener('click', event => {
+        const option = event.target.closest('[role=option]');
+        if (!option || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        dialog.close();
+        reveal(matches[Number(option.dataset.index)]);
     });
 
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
@@ -251,7 +326,7 @@ SynthUi.page('settings', ctx => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         for (const [category, cards] of Object.entries(LAYOUT)) {
-            const tab = tabs.find(item => item.dataset.tab === category);
+            const tab = allTabs.find(item => item.dataset.tab === category);
             const panel = h('div', {class: 'st-panel', id: 'st-panel-' + category, role: 'tabpanel', 'aria-labelledby': tab.id, 'data-category': category, hidden: true});
             for (const [title, note, keys] of cards) {
                 const list = h('div', {class: 'st-rows'});
@@ -275,15 +350,35 @@ SynthUi.page('settings', ctx => {
                     made.write(valueOf[key]?.value ?? definition.default);
                     const row = {key, category, node, read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
                     rows.push(row);
+                    if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
+                        const label = labels[key] || key;
+                        const where = tab.firstChild.textContent + ' › ' + title;
+                        const text = [label, key, where, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
+                        catalog.push({id, category, node, label, where, text});
+                    }
                     list.append(node);
                 }
                 if (list.children.length) panel.append(h('section', {class: 'synth-card st-card'}, h('h2', {text: title}), h('p', {class: 'synth-muted st-note', text: note}), list));
             }
-            panelsBox.append(panel);
+            tab.hidden = !panel.children.length;
+            if (!tab.hidden) panelsBox.append(panel);
         }
         panelsBox.addEventListener('input', refresh);
         panelsBox.addEventListener('change', refresh);
-        activate(new URLSearchParams(window.location.search).get('settings_tab') || 'prompt-rechat');
+        tabs = allTabs.filter(tab => !tab.hidden);
+        if (!tabs.length) status(statusLine, 'No settings are available.', 'error');
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => activate(tab.dataset.tab));
+            tab.addEventListener('keydown', event => {
+                const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+                if (!step) return;
+                event.preventDefault();
+                activate(tabs[(index + step + tabs.length) % tabs.length].dataset.tab, true);
+            });
+        });
+        searchOpen.disabled = !catalog.length;
+        followBookmark();
+        window.addEventListener('hashchange', followBookmark, {signal});
         refresh();
     };
 
