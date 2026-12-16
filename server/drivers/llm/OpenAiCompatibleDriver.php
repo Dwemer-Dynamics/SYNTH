@@ -75,11 +75,18 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
     // Check every recognized error location before a malformed response can trigger fallback.
     public static function assertStreamAccess(mixed $chunk): void
     {
-        $choices = $chunk->choices ?? null;
-        $choice = is_array($choices) ? ($choices[0] ?? null) : null;
-        foreach ([$chunk, $chunk->usage ?? null, $choice, $choice->delta ?? null, $choice->message ?? null] as $part) {
+        foreach ([$chunk, $chunk->usage ?? null] as $part) {
             if (in_array($part->error->code ?? null, [401, 403, '401', '403'], true)) {
                 throw new \DomainException('provider_access_denied');
+            }
+        }
+        $choices = $chunk->choices ?? null;
+        if (!is_array($choices)) return;
+        foreach ($choices as $choice) {
+            foreach ([$choice, $choice->delta ?? null, $choice->message ?? null] as $part) {
+                if (in_array($part->error->code ?? null, [401, 403, '401', '403'], true)) {
+                    throw new \DomainException('provider_access_denied');
+                }
             }
         }
     }

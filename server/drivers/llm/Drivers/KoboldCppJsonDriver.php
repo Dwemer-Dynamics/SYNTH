@@ -5,6 +5,7 @@ namespace Synth\Drivers\Llm\Drivers;
 use InvalidArgumentException;
 use LengthException;
 use Logger;
+use Synth\Drivers\Llm\OpenAiCompatibleDriver;
 use Synth\Drivers\Llm\Response\CumulativeMessage;
 use Synth\Drivers\Llm\Response\JsonReplyStream;
 use RuntimeException;
@@ -20,6 +21,7 @@ class KoboldCppJsonDriver
     public $primary_handler;
     private ?JsonReplyStream $replyStream = null;
     private bool $sawStop = false;
+    private bool $errorEvent = false;
 
     public $name;
 
@@ -111,6 +113,7 @@ class KoboldCppJsonDriver
         $this->_jsonBuffer = $this->_extractedbuffer = '';
         $this->_commandBuffer = [];
         $this->sawStop = false;
+        $this->errorEvent = false;
     }
 
     public function open(&$inputContextData, $customParms)
@@ -376,9 +379,20 @@ class KoboldCppJsonDriver
         $done = synth_provider_eof($stream);
         if ($line === false && !$done) return -1;
         $frame = trim((string)$line, " \t\r\n");
+        // An error event may carry an access denial on its following data line.
+        if (preg_match('/^event:\s*error$/i', $frame)) {
+            $this->errorEvent = true;
+            if ($done) return -1;
+            $this->_ignoreRest = false;
+            return '';
+        }
+        if ($this->errorEvent && ($frame === '' || $done && !str_starts_with($frame, 'data:'))) return -1;
         if ($frame !== '' && !str_starts_with($frame, ':') && !preg_match('/^event:\s*message$/', $frame)) {
-            if ($this->sawStop || !str_starts_with($frame, 'data:')) return -1;
-            $data = json_decode(substr($frame, 5), true);
+            if (!str_starts_with($frame, 'data:')) return -1;
+            $payload = json_decode(substr($frame, 5));
+            OpenAiCompatibleDriver::assertStreamAccess($payload);
+            if ($this->sawStop || $this->errorEvent || !is_object($payload)) return -1;
+            $data = (array) $payload;
             $token = $data['token'] ?? null;
             $reason = $data['finish_reason'] ?? null;
             if (isset($data['error']) || !is_string($token) || str_contains($token, "\0")

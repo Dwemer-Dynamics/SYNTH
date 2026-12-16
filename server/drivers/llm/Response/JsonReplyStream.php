@@ -103,9 +103,14 @@ final class JsonReplyStream
             $body = trim(substr($body, 3, -3));
             if (strncasecmp($body, 'json', 4) === 0) $body = substr($body, 4);
         }
-        $reply = json_decode($body, true);
-        if (is_array($reply) && array_is_list($reply) && count($reply) === 1) $reply = $reply[0];
-        if (!is_array($reply) || array_is_list($reply) || isset($reply['error'])) return null;
+        // Keep objects distinct from lists until the envelope and its message have been checked.
+        $decoded = json_decode($body);
+        if (is_array($decoded) && count($decoded) === 1) $decoded = $decoded[0];
+        if (!is_object($decoded) || isset($decoded->error) || is_object($decoded->message ?? null)) return null;
+        $reply = (array) $decoded;
+        foreach (array_keys($reply) as $key) {
+            if (is_int($key)) return null;
+        }
         foreach (['action', 'listener', 'target', 'mood', 'lang'] as $field) {
             if (isset($reply[$field]) && !is_string($reply[$field])) return null;
         }
