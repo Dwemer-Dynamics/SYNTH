@@ -136,20 +136,25 @@ function synthLocalLlmCurrentSetup(): array
     return $setup;
 }
 
-// A blank key may reuse a saved credential only for its original endpoint.
-function synthLocalLlmReusableBadge(?array $existing, array $setup): ?string
+// Test and Apply must agree on whether the saved key can still be used at this endpoint.
+function synthLocalLlmSavedCredential(?array $existing, array $setup): array
 {
-    if ($existing === null || $setup['clear_api_key']) {
-        return null;
+    if ($setup['clear_api_key'] || (!isset($existing['api_key_id']) && !isset($existing['local_api_key_id']))) {
+        return [null, ''];
     }
     try {
-        if (synthLocalLlmValidateUrl(strval($existing['url'] ?? '')) !== $setup['url']) {
-            return null;
-        }
+        $sameEndpoint = synthLocalLlmValidateUrl(strval($existing['url'] ?? '')) === $setup['url'];
     } catch (InvalidArgumentException $e) {
-        return null;
+        $sameEndpoint = false;
     }
-    return \Synth\Core\Contracts\ApiKeyRef::fromAny($existing)?->toString();
+    if ($sameEndpoint && !\Synth\Core\DbManager\Connectors\LLMConnector::invalidKeyBinding($existing)) {
+        $key = \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($existing, '', $setup['url']);
+        if (trim($key) !== '' && !preg_match('/[\x00-\x1f\x7f]/', $key)) {
+            return [\Synth\Core\Contracts\ApiKeyRef::fromAny($existing)->toString(), $key];
+        }
+    }
+    if ($setup['api_key'] !== '') return [null, ''];
+    throw new InvalidArgumentException('Check the saved key and endpoint, enter a key or choose Clear saved key.');
 }
 
 // Connector, credential association, and routing must become visible together.
@@ -176,12 +181,7 @@ function synthLocalLlmApplySetup(array $raw): array
             throw new InvalidArgumentException('No default NPC or narrator profile exists. Configure a default profile first.');
         }
         $existing = synthLocalLlmManagedConnector();
-        $badgeId = synthLocalLlmReusableBadge($existing, $setup);
-        if ($badgeId === null && !$setup['clear_api_key'] && $setup['api_key'] === ''
-            && \Synth\Core\Contracts\ApiKeyRef::fromAny($existing ?? []) !== null) {
-            throw new InvalidArgumentException('The endpoint changed. Enter a key or choose Clear saved key.');
-        }
-        $savedKey = $badgeId === null ? '' : \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($existing, '', $setup['url']);
+        [$badgeId, $savedKey] = synthLocalLlmSavedCredential($existing, $setup);
         if ($setup['api_key'] !== '' && !$setup['clear_api_key']
             && !hash_equals($savedKey, $setup['api_key'])) {
             // Never overwrite a badge that another connector may share.
@@ -257,10 +257,7 @@ function synthLocalLlmTestDraft(array $raw): array
     if ($setup['clear_api_key']) {
         $setup['api_key'] = '';
     } elseif ($setup['api_key'] === '') {
-        $existing = synthLocalLlmManagedConnector();
-        if (synthLocalLlmReusableBadge($existing, $setup) !== null) {
-            $setup['api_key'] = \Synth\Core\DbManager\Connectors\ApiBadge::keyForConnector($existing, '', $setup['url']);
-        }
+        [, $setup['api_key']] = synthLocalLlmSavedCredential(synthLocalLlmManagedConnector(), $setup);
     }
     if (!function_exists('curl_init')) {
         throw new InvalidArgumentException('The PHP cURL extension is required to test a local model.');

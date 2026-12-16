@@ -152,7 +152,9 @@ final class Quickstart
             if ($sttId <= 0) {
                 throw new \RuntimeException('Could not save the selected STT connector.');
             }
-            synthSetGeneralSetting('GLOBAL_STT_CONNECTOR_ID', $sttId, synthGetSchemaDescription('GLOBAL_STT_CONNECTOR_ID'));
+            if (!synthSetGeneralSetting('GLOBAL_STT_CONNECTOR_ID', $sttId, synthGetSchemaDescription('GLOBAL_STT_CONNECTOR_ID'))) {
+                throw new \RuntimeException('Could not select the STT connector.');
+            }
         }
     }
 
