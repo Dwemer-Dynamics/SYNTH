@@ -1,7 +1,7 @@
 {#
   Playthrough > Background Life Map (/ui/?section=roleplay&tab=bglmap), chevo's Background Life map: the Commonwealth, Far
   Harbor and Nuka-World with the catalog's places, a marker per roster NPC (where the game last saw it, or its routine's
-  place), its story trip and the player, and a side panel with the chosen NPC's overview. Reads go through
+  place), its story trip and the player, and a side panel with a place picker and the chosen NPC's or place's overview. Reads go through
   /api/v1/edit/bgl/{pt}/map and /player (managers/BglManager/BglMap.php). ui/assets/bgl-map.js draws it.
 #}
 {% extends 'layouts/page.twig' %}
@@ -24,7 +24,15 @@
             <span class="bglmap-key is-trip"></span> story trip <span class="bglmap-key is-player"></span> you
             <span data-attribution></span></p>
     </div>
-    <aside class="bglmap-panel" aria-label="Roster NPCs">
+    <aside class="bglmap-panel" aria-label="Places and roster NPCs">
+        <div class="bglmap-picker">
+            <label>Places on this map and unplaced memories
+                <input type="search" data-search placeholder="Search names, tags or NPCs">
+            </label>
+            <select size="5" aria-label="Places" data-places></select>
+            <span class="synth-muted" data-count role="status"></span>
+        </div>
+        <section class="bglmap-detail" data-place-detail aria-live="polite" hidden></section>
         <ul class="bglmap-list" data-list></ul>
         <section class="bglmap-detail" data-detail aria-live="polite"></section>
     </aside>

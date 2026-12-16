@@ -12,12 +12,18 @@ final class NpcPlaceDao
     use UsesEntityManager;
 
     /** The NPC's places, oldest first, at most $limit. @return list<array<string, mixed>> */
-    public function forNpc(string $playthroughId, string $npcFormId, int $limit): array
+    public function forNpc(string $playthroughId, string $npcFormId, int $limit, ?string $npcPlugin = null): array
     {
+        $sql = 'SELECT place_name, location_form_id, location_plugin, location_name FROM public.core_npc_place
+                WHERE playthrough_id = ? AND npc_form_id = ?';
+        $params = [$playthroughId, $npcFormId];
+        if ($npcPlugin !== null) {
+            $sql .= ' AND lower(npc_plugin) = lower(?)';
+            $params[] = $npcPlugin;
+        }
+
         return array_map(self::place(...), $this->connection()->fetchAllAssociative(
-            'SELECT place_name, location_form_id, location_plugin, location_name FROM public.core_npc_place
-             WHERE playthrough_id = ? AND npc_form_id = ? ORDER BY id LIMIT ' . max(1, $limit),
-            [$playthroughId, $npcFormId]
+            $sql . ' ORDER BY id LIMIT ' . max(1, $limit), $params
         ));
     }
 
@@ -51,6 +57,7 @@ final class NpcPlaceDao
                 location_plugin, location_name, gamets)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (playthrough_id, npc_form_id, lower(place_name)) DO UPDATE SET place_name = EXCLUDED.place_name,
+                npc_plugin = EXCLUDED.npc_plugin, npc_name = EXCLUDED.npc_name,
                 location_form_id = EXCLUDED.location_form_id, location_plugin = EXCLUDED.location_plugin,
                 location_name = EXCLUDED.location_name, gamets = EXCLUDED.gamets, updated_at = now()',
             [$playthroughId, $npcFormId, $npcPlugin, $npcName, $name, $locationFormId, $locationPlugin, $locationName, $gamets]

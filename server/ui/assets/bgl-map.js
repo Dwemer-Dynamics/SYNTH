@@ -3,6 +3,8 @@
  *   GET .../bgl/{pt}/map      the playthroughs, the enrolled roster (overview), the maps, their places and the markers;
  *   GET .../bgl/{pt}/player   where the player is, asked again every 30 seconds while the page is shown;
  *   GET .../bgl/map-image/{id} the user's picture of a map, when the map lists one.
+ * The panel's place picker lists this map's discovered places and the roster's remembered places; a discovered dot opens
+ * the same place, with the roster NPCs seen, working or remembering there.
  * Game units are x east, y north; the SVG flips y. Wheel or the pinch zooms, dragging pans, Fit shows the whole map. The
  * playthrough, the map and the chosen NPC live in the address (?playthrough=, ?map=, ?npc=).
  */
@@ -17,7 +19,7 @@ SynthUi.page('bglmap', ctx => {
     const NS = 'http://www.w3.org/2000/svg';
     const CELL = 4096;
     const PLAYER_SECONDS = 30;
-    const state = {pt: '', map: params.get('map') || '', npc: params.get('npc') || '', body: null, player: null, view: null};
+    const state = {pt: '', map: params.get('map') || '', npc: params.get('npc') || '', place: null, body: null, player: null, view: null};
 
     // An SVG element; attribute values enter as strings only.
     const s = (tag, attrs = {}, ...children) => {
@@ -66,6 +68,24 @@ SynthUi.page('bglmap', ctx => {
         meta && h('span', {class: 'synth-muted', text: ' ' + meta}), text && h('p', {text}));
     const renderDetail = () => {
         const detail = $('[data-detail]');
+        detail.hidden = !!state.place;
+        const panel = $('[data-place-detail]');
+        panel.hidden = !state.place;
+        panel.replaceChildren();
+        if (state.place) {
+            const place = state.place;
+            const back = h('button', {type: 'button', text: 'Back to roster'});
+            back.addEventListener('click', () => choose('', false));
+            panel.append(back, h('h2', {text: place.name}),
+                h('p', {text: place.discovered ? [mapName(place.map), ...place.tags].join(' · ') : 'No discovered map point'}));
+            for (const {marker, label} of place.links) {
+                const link = h('button', {type: 'button', text: marker.name});
+                link.addEventListener('click', () => choose(marker.form_id, true));
+                panel.append(h('p', {}, link, ' · ' + label));
+            }
+            if (!place.links.length) panel.append(h('p', {text: 'No roster NPC linked to this place.'}));
+            return;
+        }
         const npc = state.body.roster.npcs.find(row => row.form_id === state.npc);
         const marker = state.body.markers.find(row => row.form_id === state.npc);
         if (!npc || !marker) {
@@ -107,13 +127,76 @@ SynthUi.page('bglmap', ctx => {
         }));
     };
 
+    const search = $('[data-search]');
+    const picker = $('[data-places]');
+    let results = [];
+
+    // Keep aliases with their owner. Unresolved memories have no map and can only be opened in the panel.
+    const indexPlaces = body => {
+        const known = new Map();
+        const entries = [];
+        for (const place of body.places) {
+            if (!place.discovered) continue;
+            place.links = [];
+            entries.push(place);
+            if (place.id != null) known.set(place.id, place);
+        }
+        for (const marker of body.markers) {
+            const here = known.get(marker.place_id);
+            if (here && marker.position?.map === here.map) {
+                here.links.push({marker, label: marker.where === 'routine' ? 'By routine' : 'Last seen here'});
+            }
+            for (const memory of marker.remembered ?? []) {
+                let place = known.get(memory.place_id);
+                if (!place) {
+                    place = {name: memory.name, tags: [], links: []};
+                    entries.push(place);
+                }
+                place.links.push({marker, label: 'Remembers as ' + memory.name});
+            }
+        }
+        return entries.sort((a, b) => a.name.localeCompare(b.name));
+    };
+    const renderPlaces = () => {
+        const term = search.value.trim().toLocaleLowerCase();
+        results = state.body.entries.filter(place => (!place.map || place.map === state.map)
+            && [place.name, ...place.tags, ...place.links.map(link => link.marker.name + ' ' + link.label)]
+                .some(value => value.toLocaleLowerCase().includes(term)));
+        picker.replaceChildren(...results.map(place => h('option', {
+            text: place.name + (place.discovered ? '' : ' · ' + place.links[0].marker.name + ' (unplaced)')
+        })));
+        picker.selectedIndex = results.indexOf(state.place);
+        $('[data-count]').textContent = results.length ? results.length + (results.length === 1 ? ' place' : ' places') : 'No matching places';
+    };
+    const openPlace = place => {
+        if (!place) return;
+        state.npc = '';
+        state.place = place;
+        if (!results.includes(place)) {
+            search.value = '';
+            renderPlaces();
+        }
+        picker.selectedIndex = results.indexOf(place);
+        if (place.discovered) centre(place.x, place.y); else draw();
+        renderList();
+        renderDetail();
+        $('.bglmap-panel').scrollTop = 0;
+        remember();
+    };
+    search.addEventListener('input', renderPlaces, {signal});
+    picker.addEventListener('change', () => openPlace(results[picker.selectedIndex]), {signal});
+
     // The chosen NPC: its panel, its marker highlighted, and its map shown (centred on it) when asked.
     const choose = (formId, focus) => {
+        state.place = null;
+        picker.selectedIndex = -1;
         state.npc = formId;
         const marker = state.body.markers.find(row => row.form_id === formId);
         if (focus && marker && marker.position) {
             if (marker.position.map !== state.map) {
                 state.map = marker.position.map;
+                renderPlaces();
+                $('[data-player]').textContent = playerText();
                 state.view = null;
             }
             draw();
@@ -123,6 +206,10 @@ SynthUi.page('bglmap', ctx => {
         }
         renderList();
         renderDetail();
+        if (formId) {
+            const panel = $('.bglmap-panel');
+            panel.scrollTop += $('[data-detail]').getBoundingClientRect().top - panel.getBoundingClientRect().top;
+        }
         remember();
     };
 
@@ -183,8 +270,12 @@ SynthUi.page('bglmap', ctx => {
         const places = s('g', {});
         for (const place of state.body.places) {
             if (place.map !== map.id) continue;
-            places.append(s('circle', {class: 'bglmap-place' + (place.discovered ? ' is-discovered' : ''), cx: place.x, cy: -place.y, r: 2.5 * unit},
-                s('title', {}, place.name + (place.discovered ? '' : ' (not discovered)'))));
+            const chosen = place === state.place;
+            const dot = s('circle', {class: 'bglmap-place' + (place.discovered ? ' is-discovered' : '') + (chosen ? ' is-chosen' : ''),
+                cx: place.x, cy: -place.y, r: (chosen ? 10 : place.discovered ? 4 : 2.5) * unit, 'stroke-width': 2 * unit},
+                s('title', {}, place.discovered ? place.name : 'Undiscovered place'));
+            if (place.discovered) dot.addEventListener('click', () => openPlace(place));
+            places.append(dot);
             if (names && place.discovered) {
                 places.append(s('text', {class: 'bglmap-label', x: place.x + 4 * unit, y: -place.y + 4 * unit, 'font-size': font, 'stroke-width': 3 * unit}, place.name));
             }
@@ -247,7 +338,7 @@ SynthUi.page('bglmap', ctx => {
     }, {passive: false, signal});
     let drag = null;
     svg.addEventListener('pointerdown', event => {
-        if (!state.view || event.target.closest('.bglmap-npc, .bglmap-trip')) return;
+        if (!state.view || event.target.closest('.bglmap-npc, .bglmap-trip, .bglmap-place.is-discovered')) return;
         drag = {x: event.clientX, y: event.clientY, view: state.view};
         svg.setPointerCapture(event.pointerId);
         svg.classList.add('is-dragging');
@@ -300,6 +391,7 @@ SynthUi.page('bglmap', ctx => {
         }
         state.pt = body.playthrough_id;
         state.body = body;
+        body.entries = indexPlaces(body);
         ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
             text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · loaded' : '')})));
         ptSelect.value = state.pt;
@@ -311,11 +403,22 @@ SynthUi.page('bglmap', ctx => {
         }
         $('[data-maps]').replaceChildren(...body.maps.map(map => {
             const button = h('button', {type: 'button', 'data-map': map.id, 'aria-pressed': 'false', text: map.name});
-            button.addEventListener('click', () => { state.map = map.id; state.view = null; draw(); renderList(); remember(); });
+            button.addEventListener('click', () => {
+                state.map = map.id;
+                state.view = null;
+                state.place = null;
+                renderPlaces();
+                $('[data-player]').textContent = playerText();
+                draw();
+                renderList();
+                renderDetail();
+                remember();
+            });
             return button;
         }));
         if (!body.markers.some(marker => marker.form_id === state.npc)) state.npc = '';
         $('[data-body]').hidden = false;
+        renderPlaces();
         status(line, (body.enabled ? '' : 'Background Life is off: the map shows the last positions read. ')
             + (body.markers.length ? '' : 'No NPC is on the roster yet (Playthrough › Background Life).'));
         draw();

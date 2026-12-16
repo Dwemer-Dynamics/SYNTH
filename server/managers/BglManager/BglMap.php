@@ -14,10 +14,12 @@ namespace Synth\Managers\BglManager;
 
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\Location;
+use Synth\Core\Entities\System\NpcPlace;
 use Synth\Managers\GameRpc\NotifyGameRpcClient;
 use Synth\Managers\GameRpc\RpcBridge;
 use Synth\Managers\GameRpc\RpcLoopback;
 use Synth\Managers\LocationManager\LocationVicinity;
+use Synth\Managers\NpcTaskManager\NpcTaskActions;
 
 /** The maps, places and markers of the Background Life map page. */
 final class BglMap
@@ -64,10 +66,22 @@ final class BglMap
             }
         }
         $places = [];
+        $discovered = [];
         foreach (Location::mapPlaces(null, array_keys($byWorldspace), $playthroughId, self::MAX_PLACES) as $place) {
-            $places[] = ['map' => $byWorldspace[$place['map_worldspace_id']], 'name' => $place['name'], 'x' => $place['x'],
+            if ($place['discovered']) {
+                $discovered[strtolower($place['plugin'])][$place['baseid']] = $place['location_id'];
+            }
+            $places[] = ['id' => $place['location_id'], 'map' => $byWorldspace[$place['map_worldspace_id']], 'name' => $place['name'], 'x' => $place['x'],
                 'y' => $place['y'], 'tags' => $place['tags'], 'discovered' => $place['discovered']];
         }
+
+        // Only link to a discovered dot by exact identity. A nickname never establishes a map or a position.
+        $placeId = static function (?array $location) use ($discovered): ?int {
+            $ref = LocationVicinity::localRef(['form_id' => $location['location_form_id'] ?? $location['form_id'] ?? null,
+                'origin_plugin' => $location['location_plugin'] ?? $location['plugin'] ?? null]);
+
+            return $ref === null ? null : ($discovered[$ref[0]][$ref[1]] ?? null);
+        };
 
         $enrolled = array_values(array_filter($overview['npcs'], static fn (array $npc): bool => $npc['state'] === 'enrolled'));
         $points = [];
@@ -89,7 +103,13 @@ final class BglMap
                 $tripPoint = ($trip['with'] === null ? null : ($byName[mb_strtolower($trip['with'], 'UTF-8')] ?? null))
                     ?? self::catalogPoint($named[mb_strtolower($trip['place'], 'UTF-8')] ?? null, $byWorldspace, 'place');
             }
-            $markers[] = ['form_id' => $npc['form_id'], 'name' => $npc['name'], 'where' => $npc['where'],
+            $remembered = [];
+            foreach (NpcPlace::forNpc(null, $playthroughId, $npc['form_id'], NpcTaskActions::MAX_PLACES, $npc['plugin']) as $memory) {
+                $remembered[] = ['name' => $memory['name'], 'place_id' => $placeId($memory)];
+            }
+            $location = $npc['where'] === 'routine' ? $npc['routine']['place'] : ($npc['seen']['location'] ?? null);
+            $markers[] = ['place_id' => $placeId($location), 'remembered' => $remembered,
+                'form_id' => $npc['form_id'], 'name' => $npc['name'], 'where' => $npc['where'],
                 'dead' => $npc['seen']['dead'] ?? false, 'position' => $points[$npc['form_id']],
                 'trip' => $trip === null ? null : ['place' => $trip['place'], 'with' => $trip['with'], 'date' => $trip['date'],
                     'position' => $tripPoint === null ? null : ['map' => $tripPoint['map'], 'x' => $tripPoint['x'], 'y' => $tripPoint['y']]]];
