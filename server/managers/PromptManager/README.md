@@ -12,6 +12,20 @@ wording, and `setCustom()` stores or clears the custom wording of an existing pr
 characters). Defaults and descriptions are seeded by the server and never written here. `api/v1/prompts/texts.php` is its
 HTTP face; the reads go through the `Prompt` system class.
 
+## Dialogue prompt order
+
+On `/talk`, the single leading system message contains instructions and the profile, then quest knowledge,
+the speaker's latest diary and shared notes, then live SPECIAL, World Knowledge and the situation. Extensions
+may append sections to that message. Heard history follows unchanged, then the player's text alone. A provider
+can reuse the prefix through history when the whole system message is unchanged. Changing live context breaks
+the prefix earlier. The same messages serve local templates and fallback connectors, so keep private context
+in the leading system message and preserve the existing roles.
+
+Legacy dialogue places the character before the world clock, PipVision and World Knowledge. On dialogue events,
+`BiographyLayout` places saved fields before live SPECIAL and appearance context. Letters, thoughts and profile
+previews keep their original order. Biography hooks still run after assembly. Compact history closes the system
+message.
+
 ## TurnPromptBuilder
 
 `TurnPromptBuilder::build()` builds the system prompt of a legacy dialogue turn: the dynamic biography and
