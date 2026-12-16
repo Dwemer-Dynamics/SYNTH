@@ -2,6 +2,9 @@
 
 namespace Synth\Core\DbManager\Connectors;
 
+use Synth\Core\Contracts\ApiKeyRef;
+use Synth\Core\DbManager\Editor\ConnectorReadiness;
+
 class LLMConnector
 {
 
@@ -28,8 +31,10 @@ class LLMConnector
             $data["url"] = $normalizedUrl;
         }
 
+        if (self::usesAccountProjection($data['driver'] ?? '') && self::invalidKeyBinding($data)) throw new \DomainException('provider_key_invalid');
+
         // Rows read from the database show the key as one reference; data headed for it becomes the two typed columns.
-        return $forWrite ? \Synth\Core\Contracts\ApiKeyRef::columnsFromData($data) : \Synth\Core\Contracts\ApiKeyRef::decorateRow($data);
+        return $forWrite ? ApiKeyRef::columnsFromData($data) : ApiKeyRef::decorateRow($data);
     }
 
     private function normalizeConnectorRecords(array $rows): array
@@ -43,18 +48,175 @@ class LLMConnector
         return $rows;
     }
 
-    // The key a connector uses: the key it names (a missing or deleted one is no key, never another), else the global key of its
-    // service (openrouter, openai, google, groq, nanogpt). A SYNTH-only key is used only when the connector names it.
     private function getApiKeyForBadge($apiBadgeId, ?array $connector = null): string
     {
         $row = is_array($connector) ? $connector : [];
         if ($apiBadgeId !== null) {
             $row['api_key_id'] = $apiBadgeId;
         }
-        $service = strtolower(trim(strval($row['service'] ?? '')));
-        $label = ['openrouter' => 'OpenRouter', 'openai' => 'OpenAI', 'google' => 'Google', 'groq' => 'Groq', 'nanogpt' => 'Nano-GPT'][$service] ?? '';
-        return ApiBadge::keyForConnector($row, $label, strval($row['url'] ?? ''));
+        return ApiBadge::keyForConnector($row, self::defaultKeyLabel($row), strval($row['url'] ?? ''));
     }
+
+    // The app-managed driver keeps its original game key and discovery path.
+    public static function usesAccountProjection(string $driver): bool
+    {
+        return $driver !== 'player2json';
+    }
+
+    private const DEFAULT_MODELS = [
+        'openaijson' => 'google/gemini-2.5-flash',
+        'openrouterjson' => 'z-ai/glm-4.7',
+        'google_openaijson' => 'google/gemini-2.5-flash',
+        'groqjson' => 'llama-3.3-70b-versatile',
+    ];
+
+    private const GENERATION_TUNING = [
+        'temperature', 'max_tokens', 'presence_penalty', 'frequency_penalty', 'repetition_penalty',
+        'top_p', 'top_k', 'min_p', 'top_a', 'stop', 'reasoning_model', 'disable_model_reasoning',
+        'remove_chain_of_thought', 'ENFORCE_JSON', 'PREFILL_JSON', 'json_schema', 'MAX_TOKENS_MEMORY',
+        'rep_pen', 'newline_as_stopseq', 'use_default_badwordsids', 'eos_token', 'template', 'grammar',
+    ];
+
+    private const ROUTING_AND_EXTRAS = [
+        'extra_parameters_enabled', 'extra_parameters', 'fallback_models', 'providers_sort',
+        'providers_to_ignore', 'provider_quantizations', 'provider_max_price_input', 'provider_max_price_output',
+    ];
+
+    // Only the connector row controls routing, transport options and extra request fields.
+    private const TUNING = [
+        ...self::GENERATION_TUNING,
+        ...self::ROUTING_AND_EXTRAS,
+        'quickstart_managed', 'quickstart_server_type', 'quickstart_scope', 'quickstart_timeout',
+        'disable_streaming', 'lmstudio_compat', 'remove_action_prompt', 'block_none',
+    ];
+
+    // Profiles and NPCs can tune generation, but cannot replace a driver, its transport or the selected row.
+    public static function allowsProfileOverride(array $path): bool
+    {
+        if ($path[0] !== 'CONNECTOR') {
+            return !in_array($path[0], [
+                'CURRENT_CONNECTOR', 'SYNTH_CORE_CURRENT_CONNECTOR_DATA', 'currentConnectorData',
+                'SYNTH_CORE_CURRENT_PROFILE_DATA', 'SYNTH_REQUEST_EVENT', 'SYNTH_CHAT_ROTATION',
+                'SYNTH_PROTOCOL_REQUEST_CLAIMED', 'overrideParameters', 'mockConnectorSend', 'GLOBALS',
+            ], true);
+        }
+
+        if (isset($path[1]) && !self::usesAccountProjection($path[1])) return true;
+
+        return count($path) === 3 && \Synth\Drivers\Llm\LlmWrapper::hasLegacyConnector($path[1])
+            && in_array($path[2], self::GENERATION_TUNING, true);
+    }
+
+    private static function tuning(array $row): array
+    {
+        $raw = $row['metadata'] ?? null;
+        $metadata = is_string($raw) ? json_decode($raw, true) : $raw;
+        $settings = array_intersect_key(is_array($metadata) ? $metadata : [], array_flip(self::TUNING));
+        // Drivers copy extra parameters into the request body after setting the model and routing.
+        if (is_array($settings['extra_parameters'] ?? null)) {
+            foreach ($settings['extra_parameters'] as $key => $_) {
+                if (in_array(strtolower((string) $key), [
+                    'model', 'models', 'fallback_models', 'route', 'provider', 'service', 'driver', 'url', 'endpoint', 'headers',
+                    'authorization', 'api_key', 'api_key_id', 'local_api_key_id',
+                ], true)) {
+                    unset($settings['extra_parameters'][$key]);
+                }
+            }
+        }
+        return $settings;
+    }
+
+    // Only the saved service selects a provider default.
+    public static function defaultKeyLabel(array $row): string
+    {
+        $service = strtolower(trim(strval($row['service'] ?? '')));
+        return ['openrouter' => 'OpenRouter', 'openai' => 'OpenAI', 'google' => 'Google', 'groq' => 'Groq', 'nanogpt' => 'Nano-GPT'][$service] ?? '';
+    }
+
+    // Reject ambiguous or malformed selections before decoration can turn them into an unbound row.
+    public static function invalidKeyBinding(array $row): bool
+    {
+        $local = $row['local_api_key_id'] ?? null;
+        if ($local !== null) {
+            return isset($row['api_key_id']) || (!is_int($local) && !is_string($local))
+                || ApiKeyRef::parse('local:' . $local) === null;
+        }
+        return isset($row['api_key_id']) && ApiKeyRef::fromAny($row) === null;
+    }
+
+    public static function endpoint(array $row): string
+    {
+        return trim((string) ($row['url'] ?? ''));
+    }
+
+    public static function validEndpoint(string $url): bool
+    {
+        if (preg_match('/[\x00-\x20\x7f\\\\]/', $url) || !filter_var($url, FILTER_VALIDATE_URL)) return false;
+        $parts = parse_url($url);
+        return is_array($parts) && in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+            && !empty($parts['host']) && ($parts['port'] ?? 1) > 0
+            && !isset($parts['user']) && !isset($parts['pass']) && !isset($parts['fragment']);
+    }
+
+    // Never let an empty endpoint invoke the store's implicit provider origin.
+    private static function dispatchKey(array $row, string $url): string
+    {
+        if (!self::validEndpoint($url)) throw new \DomainException('provider_unsupported');
+        $selected = isset($row['api_key_id']);
+        $key = ApiBadge::keyForConnector($row, self::defaultKeyLabel($row), $url);
+        $required = $selected || ConnectorReadiness::keyRequired('llm', (string) ($row['driver'] ?? ''), ['url' => $url] + $row);
+        if (($required && trim($key) === '') || preg_match('/[\x00-\x1f\x7f]/', $key)) {
+            throw new \DomainException('provider_key_unavailable');
+        }
+        return $key;
+    }
+
+    // Some callers project the row after constructing the driver. Check the live settings at each send.
+    public static function assertLegacyTransport(string $driver, ?array $row, array $parameters = []): void
+    {
+        if (!self::usesAccountProjection($driver)) return;
+        $settings = \Synth\Bootstrap::config('CONNECTOR')[$driver] ?? [];
+        $url = $settings['url'] ?? '';
+        // Drivers may merge call parameters last. Only the connector can select a model or fallback route.
+        if (array_key_exists('model', $parameters)) {
+            $model = $parameters['model'];
+            if (!is_string($model) || trim($model) === '' || $model !== ($settings['model'] ?? null)
+                || $driver === 'koboldcppjson') {
+                throw new \DomainException('provider_unsupported');
+            }
+        }
+        foreach (['models', 'fallback_models', 'route', 'provider'] as $key) {
+            if (array_key_exists($key, $parameters)) throw new \DomainException('provider_unsupported');
+        }
+        if ($row === null) {
+            // Legacy config-only callers have no stored binding to resolve.
+            if (($settings['API_KEY'] ?? '') !== '') {
+                if (!is_string($url) || !self::validEndpoint($url)) throw new \DomainException('provider_unsupported');
+            }
+            return;
+        }
+
+        // Two rows can share the same endpoint, model and account but route requests differently.
+        $expected = self::tuning($row);
+        foreach (self::ROUTING_AND_EXTRAS as $field) {
+            if (array_key_exists($field, $settings) !== array_key_exists($field, $expected)
+                || ($settings[$field] ?? null) !== ($expected[$field] ?? null)) {
+                throw new \DomainException('provider_unsupported');
+            }
+        }
+        $extras = \synthGetEnabledConnectorExtraParameters($settings);
+        if (array_intersect_key($extras, array_flip(['model', 'models', 'fallback_models', 'route', 'provider']))
+            || ($row['driver'] ?? null) !== $driver || $url !== self::endpoint($row)
+            || (isset(self::DEFAULT_MODELS[$driver]) && ($settings['model'] ?? null) !== ($row['model'] ?? self::DEFAULT_MODELS[$driver]))
+            || ($driver === 'openrouterjson' && ($settings['PROVIDER'] ?? '') !== ($row['provider'] ?? ''))) {
+            throw new \DomainException('provider_unsupported');
+        }
+        if (self::invalidKeyBinding($row)) throw new \DomainException('provider_key_invalid');
+        $row = ApiKeyRef::decorateRow($row);
+        $key = self::dispatchKey($row, $url);
+        if (($settings['API_KEY'] ?? null) !== $key) throw new \DomainException('provider_key_unavailable');
+    }
+
     public function create($data)
     {
         $fields = [
@@ -219,7 +381,9 @@ class LLMConnector
         return [
             'url' => $url,
             'model' => $model,
-            'api_key' => $this->getApiKeyForBadge($row['api_key_id'] ?? null, $row),
+            'api_key' => self::usesAccountProjection($row['driver'] ?? '')
+                ? self::dispatchKey($row, $url)
+                : $this->getApiKeyForBadge($row['api_key_id'] ?? null, $row),
             'max_tokens' => intval($row['max_tokens'] ?? 1024),
             'temperature' => floatval($row['temperature'] ?? 1.0),
             'top_p' => floatval($row['top_p'] ?? 1.0),
@@ -230,14 +394,23 @@ class LLMConnector
 
     public function setOldGlobals($currentConnectorData)
     {
-        if (is_array($currentConnectorData)) {
-            $currentConnectorData = $this->normalizeConnectorRecord($currentConnectorData);
+        $currentConnectorData = $this->normalizeConnectorRecord($currentConnectorData);
+        $driver = $currentConnectorData['driver'] ?? '';
+        if (!is_string($driver) || !\Synth\Drivers\Llm\LlmWrapper::hasLegacyConnector($driver)) {
+            throw new \DomainException('provider_unsupported');
+        }
+        if (self::usesAccountProjection($driver)) {
+            $metadata = self::tuning($currentConnectorData);
+            $url = self::endpoint($currentConnectorData);
+            $apiKey = self::dispatchKey($currentConnectorData, $url);
+
+            // A new row must supply its own routes and extras.
+            foreach (self::ROUTING_AND_EXTRAS as $key) {
+                \Synth\Bootstrap::unsetPath('CONNECTOR', [$driver, $key]);
+            }
         }
 
-        if ($currentConnectorData["driver"] == "openaijson") {
-
-            $metadata = json_decode($currentConnectorData['metadata'] ?? '{}', true);
-            $metadata = is_array($metadata) ? $metadata : [];
+        if ($driver === "openaijson") {
             $quickstartManaged = filter_var($metadata['quickstart_managed'] ?? false, FILTER_VALIDATE_BOOLEAN);
             // Restore the prior request defaults after any sequence of managed connectors.
             // The next connector's explicit metadata is applied below and takes precedence.
@@ -257,10 +430,8 @@ class LLMConnector
             }
             \Synth\Bootstrap::unsetPath('CONNECTOR', ["openaijson", "quickstart_managed"]); \Synth\Bootstrap::unsetPath('CONNECTOR', ["openaijson", "quickstart_timeout"]);
 
-            $apiKey = $this->getApiKeyForBadge($currentConnectorData["api_key_id"] ?? null, $currentConnectorData);
-            // error_log("[CORE SYSTEM] Using new profile system CONNECTOR openaijson {$currentConnectorData["id"]} {$currentConnectorData["driver"]}/{$currentConnectorData["model"]}");
-            \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "url"], $currentConnectorData["url"] ?? 'https://openrouter.ai/api/v1/chat/completions');
-            \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "model"], $currentConnectorData["model"] ?? 'google/gemini-2.5-flash');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "url"], $url);
+            \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
 
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
@@ -276,30 +447,21 @@ class LLMConnector
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "PREFILL_JSON"], $currentConnectorData["prefill_json"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "API_KEY"], $apiKey);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", "json_schema"], $currentConnectorData["json_schema"] ?? false);
-
-            // Apply this connector's metadata after restoring transport defaults.
-            foreach ($metadata as $key => $value) {
-                \Synth\Bootstrap::setPath('CONNECTOR', ["openaijson", $key], $value);
-            }
-
-        } else if ($currentConnectorData["driver"] == "koboldcppjson") {
+        } else if ($driver === "koboldcppjson") {
             // Keep the selected core record authoritative; otherwise workers silently use the global fallback endpoint.
             $settings = \Synth\Bootstrap::config('CONNECTOR')['koboldcppjson'] ?? [];
-            $settings['url'] = strval($currentConnectorData['url'] ?? '');
+            $settings['url'] = $url;
             foreach (['max_tokens','temperature','top_p','top_k','min_p'] as $key) {
                 if (isset($currentConnectorData[$key])) $settings[$key] = $currentConnectorData[$key];
             }
             if (isset($currentConnectorData['repetition_penalty'])) $settings['rep_pen'] = $currentConnectorData['repetition_penalty'];
-            $settings['API_KEY'] = $this->getApiKeyForBadge($currentConnectorData['api_key_id'] ?? null, $currentConnectorData);
-            $metadata = json_decode($currentConnectorData['metadata'] ?? '{}', true);
-            \Synth\Bootstrap::setAt('CONNECTOR', 'koboldcppjson', array_replace($settings, is_array($metadata) ? $metadata : []));
+            $settings['API_KEY'] = $apiKey;
+            \Synth\Bootstrap::setAt('CONNECTOR', 'koboldcppjson', $settings);
 
-        } else if ($currentConnectorData["driver"] == "openrouterjson") {
+        } else if ($driver === "openrouterjson") {
 
-            $apiKey = $this->getApiKeyForBadge($currentConnectorData["api_key_id"] ?? null, $currentConnectorData);
-            // error_log("[CORE SYSTEM] Using new profile system CONNECTOR openaijson {$currentConnectorData["id"]} {$currentConnectorData["driver"]}/{$currentConnectorData["model"]}");
-            \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "url"], $currentConnectorData["url"] ?? 'https://openrouter.ai/api/v1/chat/completions');
-            \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "model"], $currentConnectorData["model"] ?? 'z-ai/glm-4.7');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "url"], $url);
+            \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "PROVIDER"], $currentConnectorData["provider"] ?? '');
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
@@ -315,21 +477,10 @@ class LLMConnector
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "PREFILL_JSON"], $currentConnectorData["prefill_json"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "API_KEY"], $apiKey);
             \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", "json_schema"], $currentConnectorData["json_schema"] ?? false);
+        } else if ($driver === "google_openaijson") {
 
-            // Decode metadata and extended_data if available
-            $metadata = json_decode($currentConnectorData['metadata'] ?? '{}', true);
-            if (is_array($metadata)) {
-                foreach ($metadata as $key => $value) {
-                    \Synth\Bootstrap::setPath('CONNECTOR', ["openrouterjson", $key], $value);
-                }
-            }
-
-        } else if ($currentConnectorData["driver"] == "google_openaijson") {
-
-            $apiKey = $this->getApiKeyForBadge($currentConnectorData["api_key_id"] ?? null, $currentConnectorData);
-            // error_log("[CORE SYSTEM] Using new profile system CONNECTOR openaijson {$currentConnectorData["id"]} {$currentConnectorData["driver"]}/{$currentConnectorData["model"]}");
-            \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "url"], $currentConnectorData["url"] ?? 'https://openrouter.ai/api/v1/chat/completions');
-            \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "model"], $currentConnectorData["model"] ?? 'google/gemini-2.5-flash');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "url"], $url);
+            \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "PROVIDER"], $currentConnectorData["provider"] ?? '');
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
@@ -345,21 +496,10 @@ class LLMConnector
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "PREFILL_JSON"], $currentConnectorData["prefill_json"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "API_KEY"], $apiKey);
             \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", "json_schema"], $currentConnectorData["json_schema"] ?? false);
+        } else if ($driver === "groqjson") {
 
-            // Decode metadata and extended_data if available
-            $metadata = json_decode($currentConnectorData['metadata'] ?? '{}', true);
-            if (is_array($metadata)) {
-                foreach ($metadata as $key => $value) {
-                    \Synth\Bootstrap::setPath('CONNECTOR', ["google_openaijson", $key], $value);
-                }
-            }
-
-        } else if ($currentConnectorData["driver"] == "groqjson") {
-
-            $apiKey = $this->getApiKeyForBadge($currentConnectorData["api_key_id"] ?? null, $currentConnectorData);
-            // error_log("[CORE SYSTEM] Using new profile system CONNECTOR groqjson {$currentConnectorData["id"]} {$currentConnectorData["driver"]}/{$currentConnectorData["model"]}");
-            \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "url"], $currentConnectorData["url"] ?? 'https://api.groq.com/openai/v1/chat/completions');
-            \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "model"], $currentConnectorData["model"] ?? 'llama-3.3-70b-versatile');
+            \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "url"], $url);
+            \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "model"], $currentConnectorData["model"] ?? self::DEFAULT_MODELS[$driver]);
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "reasoning_model"], $currentConnectorData["reasoning_model"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "max_tokens"], $currentConnectorData["max_tokens"] ?? '1024');
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "temperature"], $currentConnectorData["temperature"] ?? 1.0);
@@ -374,15 +514,6 @@ class LLMConnector
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "PREFILL_JSON"], $currentConnectorData["prefill_json"] ?? false);
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "API_KEY"], $apiKey);
             \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", "json_schema"], false); // Force disabled for Groq - not supported on most models
-
-            // Decode metadata and extended_data if available
-            $metadata = json_decode($currentConnectorData['metadata'] ?? '{}', true);
-            if (is_array($metadata)) {
-                foreach ($metadata as $key => $value) {
-                    \Synth\Bootstrap::setPath('CONNECTOR', ["groqjson", $key], $value);
-                }
-            }
-
         } else if ($currentConnectorData["driver"] == "player2json") {
 
             $gameKey = "SYNTH";
@@ -417,9 +548,12 @@ class LLMConnector
                     \Synth\Bootstrap::setPath('CONNECTOR', ["player2json", $key], $value);
                 }
             }
-
+            return;
         }
 
+        foreach ($metadata as $key => $value) {
+            \Synth\Bootstrap::setPath('CONNECTOR', [$driver, $key], $value);
+        }
     }
 
 

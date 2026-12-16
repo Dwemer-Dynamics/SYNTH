@@ -328,8 +328,7 @@ class CoreProfile
                 }
                 // Use isset-style check instead of empty() to properly handle boolean false values
                 // empty(false) returns true, which would skip applying false values from profile
-                if ($value !== null && $value !== '') {
-                    synthApplyOverrideValueToGlobals(strval($key), $value);
+                if ($value !== null && $value !== '' && synthApplyOverrideValueToGlobals(strval($key), $value)) {
                     \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'CORE', "PROFILE  GLOBALS[$key] = " . print_r($value, true));
                 }
             }
