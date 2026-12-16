@@ -1,5 +1,7 @@
 <?php
 
+use Synth\Managers\MemoryManager\MemoryRecall;
+
 // Moved from lib/chat_helper_functions.php: memory logging, keyword extraction and memory offers
 // The original file requires this one, so every caller is unchanged.
 
@@ -1288,7 +1290,7 @@ function synthMemorySearchInputFromRequest(array $gameRequest): string
     return trim((string)($payload['origin_line'] ?? ''));
 }
 
-function offerMemory($gameRequest)
+function offerMemory($gameRequest, ?string $reply = null)
 {
     $db = \Synth\Bootstrap::db();
 
@@ -1299,22 +1301,24 @@ function offerMemory($gameRequest)
         return "";
     }
 
-    // PostgreSQL full text Searching
-
-
-
-    $npc=\Synth\Bootstrap::config("SYNTH_NAME");
-    if ($npc=="The Narrator") { // Narrator knows all
-       $npc="";
+    $native = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
+    $now = $native ? MemoryRecall::gameTime() : $gameRequest[2];
+    $npc = (string) \Synth\Bootstrap::config("SYNTH_NAME");
+    if ($native) {
+        if ($now <= 0 || empty(\Synth\Bootstrap::claimedRequest())) return "";
+        $role = synth_protocol_owned_response_role();
+        if ($role === 'narrator') $npc = '';
+        elseif ($role !== 'npc' || trim($npc) === '') return "";
+    } elseif ($npc === 'The Narrator') {
+        $npc = '';
     }
-
-    $timeThreshold=round($gameRequest[2]-(getGametsLimitFor($npc)/0.0000024),0)-1;
-    $memorySearchInput = synthMemorySearchInputFromRequest($gameRequest);
+    $memorySearchInput = $native ? $gameRequest : synthMemorySearchInputFromRequest($gameRequest);
+    $timeThreshold=round($now-(getGametsLimitFor($npc)/0.0000024),0)-1;
 
     \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'DataSearchMemoryByVector', "Using timeThreshold $timeThreshold");
-    $contextKeywords  = implode(" ", lastKeyWordsContext(5,$npc));
-
-    if (\Synth\Bootstrap::config("FEATURES")["MEMORY_EMBEDDING"]["USE_TEXT2VEC"]) {
+    if ($native) {
+        $memories = MemoryRecall::search($memorySearchInput, $npc, (int) $timeThreshold, true, $reply);
+    } elseif (\Synth\Bootstrap::config("FEATURES")["MEMORY_EMBEDDING"]["USE_TEXT2VEC"]) {
         $localStartTime = microtime(true);
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'DataSearchMemoryByVector calling', " : " . (microtime(true) - $localStartTime) . " seconds");
         $res = DataSearchMemoryByVector($memorySearchInput, $npc, true,$timeThreshold);
@@ -1358,12 +1362,6 @@ function offerMemory($gameRequest)
                 Logger::info('[MEMORY] Primary recall produced no candidate and strict semantic fallback found no candidate');
             }
         }
-        // Native summaries remain usable through scoped text recall when vector generation is unavailable.
-        if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2
-            && empty($resFinal[0]['summary'])) {
-            $resFinal = DataSearchMemory($memorySearchInput,$npc,$timeThreshold);
-            $strictSemanticFallback = false;
-        }
         $memories = $resFinal;
 
     } else {
@@ -1377,9 +1375,12 @@ function offerMemory($gameRequest)
     }
 
     if (isset($memories[0])) {
-        Logger::trace(print_r($memories[0],true));
+        if (!$native) Logger::trace(print_r($memories[0],true));
 
-        if (($memories[0]["rank_any"]==$memories[0]["rank_all"])&&($memories[0]["rank_any"]> (0.25+$thresholdModifier) )) {
+        // Native recall already applied the phase and age cutoffs to both candidate pools.
+        if ($native) {
+            $memory = $memories[0]['summary'];
+        } else if (($memories[0]["rank_any"]==$memories[0]["rank_all"])&&($memories[0]["rank_any"]> (0.25+$thresholdModifier) )) {
 
             $memory=(isset($memories[0]["summary"])?$memories[0]["summary"]:"");
 
@@ -1414,9 +1415,9 @@ function offerMemory($gameRequest)
 
     if (!empty($memory)) {
         Logger::trace("adding date to memory <".substr($memory,0,25)."...>");
-        $hoursAgo=round(($gameRequest[2]-$memories[0]["gamets_truncated"]) * 0.0000024, 0);
-        if($hoursAgo > getGametsLimitFor(\Synth\Bootstrap::config("SYNTH_NAME"))) {
-            $daysAgo = floor(($gameRequest[2]-$memories[0]["gamets_truncated"]) * 0.0000001);
+        $hoursAgo=round(($now-$memories[0]["gamets_truncated"]) * 0.0000024, 0);
+        if($hoursAgo > getGametsLimitFor($native ? $npc : \Synth\Bootstrap::config("SYNTH_NAME"))) {
+            $daysAgo = floor(($now-$memories[0]["gamets_truncated"]) * 0.0000001);
             $fallout_date = gamets2str_format_date($memories[0]["gamets_truncated"], 'Y-m-d');
             $s_prefix = "{$daysAgo} days ago, on {$fallout_date} ... ";
         } else {

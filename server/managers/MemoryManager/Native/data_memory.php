@@ -118,7 +118,8 @@ function isIndividualMemoryEnabledForNpc($npcName)
 function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
 {
     $npcName = trim((string)$npcName);
-    if ($npcName === '' || $npcName === 'The Narrator' || $contextWindowFloor <= 0) {
+    $native = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
+    if ($npcName === '' || (!$native && $npcName === 'The Narrator') || $contextWindowFloor <= 0) {
         return [];
     }
     if (!filter_var(
@@ -132,8 +133,9 @@ function DataShortTermMemoryFor($npcName, int $contextWindowFloor): array
     }
 
     try {
-        if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
-            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,null,true);
+        if ($native) {
+            // The locked history scope selects the responder ID. The label only checks the caller.
+            $rows = synth_memory_recall(\Synth\Bootstrap::db(),$npcName,[],$contextWindowFloor,recent:true);
             $row = $rows[0] ?? [];
         } else {
             $scopeConditionSql = dataGetMemoryScopeConditionSql($npcName);
@@ -225,11 +227,10 @@ function synthNormalizeMemorySearchInput($rawstring): string
 }
 
 function DataSearchMemory($rawstring,$npcfilter,$timeThreshold=0) {
-
-    $nativeMemory = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
-    if ($nativeMemory) {
-        if (empty(\Synth\Bootstrap::claimedRequest())) return [];
-        synth_protocol_assert_request_active();
+    if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
+        return \Synth\Managers\MemoryManager\MemoryRecall::search(
+            is_array($rawstring) ? implode(' ', $rawstring) : (string) $rawstring, (string) $npcfilter, (int) $timeThreshold, false
+        );
     }
 
     //$kw=explode(" ",($rawstring));
@@ -319,9 +320,6 @@ function DataSearchMemory($rawstring,$npcfilter,$timeThreshold=0) {
 
 
 
-    if ($nativeMemory) {
-        return synth_memory_recall(\Synth\Bootstrap::db(),strval($npcfilter),[$kwStringAny ?? ''],intval($timeThreshold));
-    }
     $scopeConditionSql = dataGetMemoryScopeConditionSql($npcfilter);
     $companionConditionSql = dataGetMemoryCompanionConditionSql($npcfilter, 'A.companions', 'A.classifier');
 
@@ -354,12 +352,11 @@ function synthNormalizeTsQueryTerms(string $text): array
 }
 
 function DataSearchMemoryByVector($rawstring,$npcfilter,$useContextKw=false,$timeThreshold=0) {
-
-        $nativeMemory = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2;
-        if ($nativeMemory) {
-            if (empty(\Synth\Bootstrap::claimedRequest())) return null;
-            synth_protocol_assert_request_active();
-        }
+    if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
+        return \Synth\Managers\MemoryManager\MemoryRecall::search(
+            is_array($rawstring) ? implode(' ', $rawstring) : (string) $rawstring, (string) $npcfilter, (int) $timeThreshold, true
+        );
+    }
 
         $localStartTime=microtime(true);
         Logger::info("Using DataSearchMemoryByVector $rawstring,$npcfilter,$useContextKw=false,$timeThreshold=0");
@@ -485,13 +482,6 @@ function DataSearchMemoryByVector($rawstring,$npcfilter,$useContextKw=false,$tim
         $contextKeywords  = implode(" ", $result);
         $contextKeywords=strtr($contextKeywords,["remember"=>"","Remember"=>"","do you remember"=>""]);
 
-        if ($nativeMemory) {
-            $embedding = synth_memory_fetch_embedding($contextKeywords);
-            if ($embedding === null) return null;
-            $candidates = synth_memory_recall(\Synth\Bootstrap::db(),strval($npcfilter),[$contextKeywords],intval($timeThreshold),$embedding);
-            $candidate = synthSelectBestNativeMemoryCandidate($candidates);
-            return $candidate === null ? [] : [$candidate];
-        }
         $scopeConditionSql = dataGetMemoryScopeConditionSql($npcfilter);
         $companionConditionSql = dataGetMemoryCompanionConditionSql($npcfilter);
 

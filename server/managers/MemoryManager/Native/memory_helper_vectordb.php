@@ -197,7 +197,8 @@ function queryMemory($embeddings, $category='past dialogues', $limitNpc="")
 		$results = DataSearchMemoryByVector($rawText, $npcFilter, false, 0);
 	}
 
-	if (!is_array($results) || empty($results)) {
+	// Native vector search already considered text-only candidates in the same reader scope.
+	if ($results === null || (empty($results) && (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) !== 2)) {
 		$results = DataSearchMemory($rawText, $npcFilter);
 	}
 

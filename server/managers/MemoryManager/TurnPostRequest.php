@@ -61,12 +61,15 @@ final class TurnPostRequest
         if ($minimeEnabled) {
             if (in_array($gameRequest[0], ["inputtext", "inputtext_s"])) {
                 if (sizeof($memoryInjectionCtx) == 0 && empty(\Synth\Bootstrap::config('MEMORY_STRICT_FALLBACK_ATTEMPTED'))) {
-                    // In case main memory search didnt return resutls because minime activated and user is nt directly asking a question
                     \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'POST MEMORY SEARCH', "");
-                    \Synth\Bootstrap::set('PATCH_BYPASS_MINIME_EXTRACT', true);
-
-                    \Synth\Bootstrap::set('MEMORY_THRESHOLD_MODIFIER', 0.5);
-                    $memoryInjection                      = offerMemory($gameRequest);
+                    if ((\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? 1) === 2) {
+                        $reply = implode(' ', array_filter((array) \Synth\Managers\DialogueManager\TurnState::current()->talkedSoFar, 'is_string'));
+                        $memoryInjection = offerMemory($gameRequest, $reply);
+                    } else {
+                        \Synth\Bootstrap::set('PATCH_BYPASS_MINIME_EXTRACT', true);
+                        \Synth\Bootstrap::set('MEMORY_THRESHOLD_MODIFIER', 0.5);
+                        $memoryInjection = offerMemory($gameRequest);
+                    }
                     if ($memoryInjection) {
 
                         $gameRequestCopy    = $gameRequest;
