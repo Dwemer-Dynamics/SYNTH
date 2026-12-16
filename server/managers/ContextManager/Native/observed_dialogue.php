@@ -43,6 +43,11 @@ function synthValidateObservedDialogue($value,array $payload): array
 {
     $playthrough=strval($payload['playthrough_id'] ?? '');
     $expected=['observation_id','source','speaker','topic_info','text','witnesses'];
+    if (is_array($value) && array_key_exists('topic_kind',$value)) {
+        if (!in_array($value['topic_kind'],['combat','detection','hello','scene','misc'],true))
+            throw new DomainException('invalid_observed_dialogue');
+        $expected[]='topic_kind';
+    }
     $witnesses=is_array($value) ? ($value['witnesses'] ?? null) : null;
     $evidenceKeys=['basis','policy','frame','game_time_ticks','age_ms','scene','actors'];
     if (!is_array($value) || array_is_list($value) || array_diff(array_keys($value),$expected)!==[] || count($value)!==count($expected)
@@ -83,7 +88,8 @@ function synthPersistObservedDialogue($db,array $event): void
     $payload=$event['payload'];
     if (!isset($payload['observed_dialogue'])) return;
     if (($event['protocol_version'] ?? 1)!==2 || ($event['runtime_variant'] ?? '')!=='flat'
-        || !in_array('context.observed_dialogue',$event['capabilities'] ?? [],true))
+        || !in_array('context.observed_dialogue',$event['capabilities'] ?? [],true)
+        || (isset($payload['observed_dialogue']['topic_kind']) && !in_array('context.dialogue_topic',$event['capabilities'] ?? [],true)))
         throw new DomainException('observed_dialogue_capability_required');
     $observed=synthValidateObservedDialogue($payload['observed_dialogue'],$payload);
     $input=$observed;unset($input['witnesses']['age_ms']);

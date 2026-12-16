@@ -324,6 +324,9 @@ public:
     [[nodiscard]] bool player_confirm_ready() const noexcept {
         return player_confirm_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    [[nodiscard]] bool dialogue_topic_ready() const noexcept {
+        return observed_dialogue_ready() && dialogue_topic_negotiated_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool observed_dialogue_ready() const noexcept {
         return observed_dialogue_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -478,6 +481,7 @@ public:
             location_catalog_negotiated_.store(false, std::memory_order_release);
             runtime_actors_negotiated_.store(false, std::memory_order_release);
             location_sync_request_.store(0, std::memory_order_release);
+            dialogue_topic_negotiated_.store(false, std::memory_order_release);
             observed_dialogue_negotiated_.store(false, std::memory_order_release);
             trade_negotiated_.store(false, std::memory_order_release);
             player_confirm_negotiated_.store(false, std::memory_order_release);
@@ -579,6 +583,10 @@ public:
                 std::ranges::find(options_.capabilities,"dialogue.turn_ownership")!=options_.capabilities.end(),std::memory_order_release);
             // An older server never acknowledges ancestry, so its closed world schema never receives it.
             // Older servers and VR never acknowledge it, so no observed_dialogue key reaches a closed schema.
+            dialogue_topic_negotiated_.store(supported_init && status->code == "init_accepted" &&
+                status->observed_dialogue && status->dialogue_topic &&
+                std::ranges::find(options_.capabilities, "context.dialogue_topic") != options_.capabilities.end(),
+                std::memory_order_release);
             observed_dialogue_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->observed_dialogue &&
                 std::ranges::find(options_.capabilities,"context.observed_dialogue")!=options_.capabilities.end(),
@@ -753,6 +761,8 @@ public:
                 throw std::invalid_argument{"server did not acknowledge native player event support"};
             if (actor_events && !actor_events_ready())
                 throw std::invalid_argument{"server did not acknowledge native actor event support"};
+            if (observed_dialogue && observed_dialogue->topic_kind && !dialogue_topic_ready())
+                throw std::invalid_argument{"server did not acknowledge dialogue topic support"};
             if (observed_dialogue && !observed_dialogue_ready())
                 throw std::invalid_argument{"server did not acknowledge observed dialogue support"};
             if (reading_event && !reading_events_ready())
@@ -2309,6 +2319,7 @@ private:
     std::atomic<std::uint8_t> location_sync_request_{};
     std::mutex save_created_mutex_;
     std::atomic_bool observed_dialogue_negotiated_{};
+    std::atomic_bool dialogue_topic_negotiated_{};
     std::atomic_bool trade_negotiated_{};
     std::atomic_bool reading_events_negotiated_{};
     std::atomic_bool world_events_negotiated_{};

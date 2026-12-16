@@ -445,6 +445,7 @@ pn::NativeDialogueObservation observed_dialogue(const json::Value& v) {
     o.observation.line.topic_info_form_id = form(str(info, "form_id"));
     o.observation.line.topic_info_plugin = str(info, "origin_plugin");
     o.observation.line.text = str(v, "text");
+    if (opt(v, "topic_kind")) o.topic_kind = str(v, "topic_kind");
     const auto& w = req(v, "witnesses");
     auto& set = o.observation.witnesses;
     set.frame = u64(w, "frame");

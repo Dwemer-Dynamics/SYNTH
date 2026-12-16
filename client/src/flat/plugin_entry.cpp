@@ -1033,6 +1033,7 @@ void pump_runtime_impl() {
                         scene->player().playthrough_id()==granted->line.speaker.playthrough_id) {
                         try {
                             auto capture=std::make_shared<synth::client::DialogueObservationDelivery::Capture>();
+                            if (session->dialogue_topic_ready()) capture->topic_kind.emplace(sample.topic_kind);
                             capture->observation={serial,granted->line,{granted->scene,granted->interior,
                                 scene->frame(),scene->game_time_ticks(),granted->witnesses}};
                             capture->scene=std::make_shared<const synth::core::RuntimeSnapshot>(

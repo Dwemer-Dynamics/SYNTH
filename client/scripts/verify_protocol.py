@@ -427,6 +427,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if payload_type == "context" and "observed_dialogue" in payload:
         observed = payload["observed_dialogue"]
         evidence = observed["witnesses"]
+        if "topic_kind" in observed and "context.dialogue_topic" not in value.get("capabilities", []):
+            raise ValidationError(f"{path}: dialogue topic requires context.dialogue_topic")
         if value.get("protocol_version") != 2 or value.get("runtime_variant") != "flat" or "context.observed_dialogue" not in value.get("capabilities", []):
             raise ValidationError(f"{path}: observed dialogue requires negotiated v2 flat capability")
         key = lambda actor: (actor["form_id"].upper(), actor["origin_plugin"].lower(), actor["playthrough_id"], actor.get("display_name"))

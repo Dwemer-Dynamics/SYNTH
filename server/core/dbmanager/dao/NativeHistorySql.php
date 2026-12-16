@@ -250,7 +250,10 @@ final class NativeHistorySql
                 original.utterance_id,original.delivery_state,
                 h.id AS history_event_id,s.reader_identity_id,s.reader_player_id,ownership.speaker_identity_id,
                 receipt_speech.proof AS receipt_speech,
-                origin.context_payload->'world'->>'location' AS source_location,witness.basis AS witness_basis {$roleColumns}
+                origin.context_payload->'world'->>'location' AS source_location,witness.basis AS witness_basis,
+                CASE WHEN original.type='backgroundchat' AND witness.basis='first_observed' THEN
+                    COALESCE(h.event_payload#>>'{synth_witness_observation,input,topic_kind}','misc')
+                END AS topic_kind {$roleColumns}
             FROM $scopes s JOIN $historyEvents h
                 ON h.session_id=s.session_id AND h.generation=s.generation AND h.playthrough_id=s.playthrough_id
                 AND h.id<=s.cutoff {$sourceFilter}

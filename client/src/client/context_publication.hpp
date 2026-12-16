@@ -210,7 +210,10 @@ public:
             // Advertised only for the INI opt-in, so opt-out sessions keep the previous wire contract.
             if (companion_comments) result.push_back("dialogue.companion_combat_comments");
             // Only an audited flat sampler offers first-observed vanilla dialogue; VR never does.
-            if (observed_dialogue_available) result.push_back("context.observed_dialogue");
+            if (observed_dialogue_available) {
+                result.push_back("context.observed_dialogue");
+                result.push_back("context.dialogue_topic");
+            }
             // Reading capture is an audited flat adapter; VR never advertises it.
             if (reading_events_available) result.push_back("context.reading_events");
             // World events come from audited flat observers only; VR never advertises them.
@@ -685,7 +688,7 @@ public:
                                            snapshot.actors_observation(), snapshot.actors().size(), audience.size()), quest_events, player_event,
                                        actor_events ? std::optional{actor_events->packet(core::SnapshotClock::now())} : std::nullopt,
                                        observed_dialogue ? std::optional{protocol_native::NativeDialogueObservation{
-                                           observed_dialogue->observation, observation_age_ms(*observed_dialogue->scene)}}
+                                           observed_dialogue->observation, observation_age_ms(*observed_dialogue->scene), observed_dialogue->topic_kind}}
                                                          : std::nullopt,
                                        reading ? std::optional{protocol_native::NativeReadingEvent{
                                            reading->event, reading_age_ms(reading->event)}}

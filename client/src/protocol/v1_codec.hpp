@@ -146,6 +146,7 @@ struct NativeActorBatch {
 struct NativeDialogueObservation {
     core::DialogueObservation observation;
     std::uint64_t age_ms{};
+    std::optional<std::string> topic_kind{};
 };
 // One thing the player just read; age is observation to encoding, so a retry keeps the original capture.
 struct NativeReadingEvent {
@@ -249,7 +250,7 @@ struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Iden
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
     std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
-    bool paired_menu_routes{}; bool menu_portraits{}; };
+    bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -763,7 +764,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "paired_menu_routes", "menu_portraits", "plugin_actions", "npc_schedules"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "paired_menu_routes", "menu_portraits", "plugin_actions", "npc_schedules"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -814,6 +815,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");
         if (payload.find("menu_portraits"))
             std::get<Status>(line.payload).menu_portraits = boolean(payload, "menu_portraits");
+        if (payload.find("dialogue_topic"))
+            std::get<Status>(line.payload).dialogue_topic = boolean(payload, "dialogue_topic");
         if (payload.find("paired_menu_routes"))
             std::get<Status>(line.payload).paired_menu_routes = boolean(payload, "paired_menu_routes");
         if (payload.find("message_outbox"))
@@ -2061,7 +2064,7 @@ inline json::Value observed_dialogue_value(const NativeDialogueObservation& valu
     const auto& evidence = observed.witnesses;
     json::Value::Array witnesses;
     for (const auto& witness : evidence.actors) witnesses.emplace_back(actor(witness));
-    return json::Value{object({
+    auto result = object({
         {"observation_id", "dialogue:" + std::to_string(observed.serial)},
         {"source", "flat_subtitle_selection"},
         {"speaker", actor(observed.line.speaker)},
@@ -2075,7 +2078,15 @@ inline json::Value observed_dialogue_value(const NativeDialogueObservation& valu
                 {"cell", reference(evidence.scene.cell_form_id, evidence.scene.cell_origin_plugin)},
                 {"worldspace", evidence.interior ? json::Value{nullptr}
                     : reference(evidence.scene.worldspace_form_id, evidence.scene.worldspace_origin_plugin)}})}},
-            {"actors", std::move(witnesses)}})}}})};
+            {"actors", std::move(witnesses)}})}}});
+    if (value.topic_kind) {
+        const auto& kind = *value.topic_kind;
+        if (std::ranges::find(context.capabilities, "context.dialogue_topic") == context.capabilities.end() ||
+            (kind != "combat" && kind != "detection" && kind != "hello" && kind != "scene" && kind != "misc"))
+            throw std::invalid_argument{"invalid or unnegotiated dialogue topic"};
+        result.emplace_back("topic_kind", kind);
+    }
+    return json::Value{std::move(result)};
 }
 // Copied game text for one reading. Title and text are re-bounded on encode so no caller can widen the contract.
 inline json::Value reading_event_value(const NativeReadingEvent& value, const EventContext& context, const Identity& player) {

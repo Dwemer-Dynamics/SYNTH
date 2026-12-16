@@ -31,7 +31,7 @@ class SaveDao
         // Rows of the request's own conversation fill the limit first; the result stays newest first.
         $rank = \Synth\Managers\Conversation\ConversationManager::rankSql($this->db, $event);
         $rows = $this->db->fetchAll(synth_protocol_history_cte($this->db, $event, $targetName)
-            ." SELECT type,data,own,history_event_id,speaker_identity_id FROM (SELECT type,data,history_event_id,speaker_identity_id,CASE WHEN speaker_identity_id=reader_identity_id THEN 1 ELSE 0 END AS own
+            ." SELECT type,data,own,history_event_id,speaker_identity_id,topic_kind FROM (SELECT type,data,topic_kind,history_event_id,speaker_identity_id,CASE WHEN speaker_identity_id=reader_identity_id THEN 1 ELSE 0 END AS own
             FROM native_history WHERE ((type='inputtext' AND speaker_identity_id=reader_player_id)
                 OR (type='chat' AND speaker_identity_id IS NOT NULL AND speaker_identity_id<>reader_player_id
                     AND delivery_state IN ($states))
