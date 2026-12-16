@@ -5,9 +5,12 @@ require_once dirname(__DIR__, 3).'/lib' . '/PronunciationDictionary.php';
 // Provide Fallout pronunciations when the database has not been migrated yet.
 function synthDefaultTtsPronunciationEntries(): array
 {
-    // Split this Fallout compound only in spoken text. This grants no lore
-    // knowledge and leaves subtitles/history in their canonical spelling.
+    // Split compounds and expand titles only in speech. Keep canonical subtitles and history.
     return [
+        ['source_text' => 'Dogmeat', 'spoken_text' => 'Dog Meat', 'oghma_tags' => ''],
+        ['source_text' => 'Goodneighbor', 'spoken_text' => 'Good Neighbor', 'oghma_tags' => ''],
+        ['source_text' => 'Mr. Handy', 'spoken_text' => 'Mister Handy', 'oghma_tags' => ''],
+        ['source_text' => 'Pip-Boy', 'spoken_text' => 'Pip Boy', 'oghma_tags' => ''],
         ['source_text' => 'radroach', 'spoken_text' => 'rad roach', 'oghma_tags' => ''],
         ['source_text' => 'radroaches', 'spoken_text' => 'rad roaches', 'oghma_tags' => ''],
     ];

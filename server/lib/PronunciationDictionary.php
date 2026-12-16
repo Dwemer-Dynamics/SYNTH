@@ -10,9 +10,9 @@
  * class.
  *
  * Matching: a rule matches whole words only, ignoring case (letters, digits and "_" make up words, in any script); the
- * longest rule wins where several could match; the text is read once from left to right and replaced text is never read
- * again; the spoken text is inserted exactly as written. A custom rule beats a built-in one for the same word, and a
- * more specific rule (NPC names, races, knowledge tags) beats a less specific one.
+ * longest rule wins at a given position; the text is read once from left to right and replaced text is never read
+ * again; the spoken text is inserted exactly as written. A custom rule beats a built-in one for the same word
+ * or inside a built-in phrase. A more specific rule (NPC names, races, knowledge tags) beats a less specific one.
  */
 declare(strict_types=1);
 
@@ -20,6 +20,8 @@ namespace Synth\Lib;
 
 final class PronunciationDictionary
 {
+    private const CUSTOM_PRIORITY = 10;
+
     // Most rules a resolved list holds, rows read, and longest source and spoken texts, in bytes.
     public const MAX_RULES = 256;
     public const MAX_ROWS = 1024;
@@ -144,7 +146,7 @@ final class PronunciationDictionary
             $specificity = (self::normalizeScopeValues($row['npc_names'] ?? '') !== [] ? 1 : 0)
                 + (self::normalizeScopeValues($row['races'] ?? '') !== [] ? 1 : 0)
                 + (self::normalizeTags($row['oghma_tags'] ?? '') !== [] ? 1 : 0);
-            $priority = (self::truthy($row['is_builtin'] ?? false) ? 0 : 10) + $specificity;
+            $priority = (self::truthy($row['is_builtin'] ?? false) ? 0 : self::CUSTOM_PRIORITY) + $specificity;
             if (isset($resolved[$key]) && $resolved[$key]['priority'] > $priority) {
                 continue;
             }
@@ -153,7 +155,34 @@ final class PronunciationDictionary
         $entries = array_values($resolved);
         usort($entries, static fn(array $left, array $right): int => strlen($right['source']) <=> strlen($left['source']));
 
-        return array_slice($entries, 0, self::MAX_RULES);
+        // Reserve space for custom rules before defaults so a long phrase cannot crowd out its override.
+        $custom = array_filter($entries, static fn(array $entry): bool => $entry['priority'] >= self::CUSTOM_PRIORITY);
+        if (count($custom) >= self::MAX_RULES) {
+            return array_slice($custom, 0, self::MAX_RULES);
+        }
+
+        // Use the same word boundaries as speech. A custom "Handy" takes effect in "Mr. Handy".
+        $customPattern = $custom === [] ? null : self::wordPattern(array_column($custom, 'source'));
+        $remaining = self::MAX_RULES - count($custom);
+        foreach ($entries as $index => $entry) {
+            if (isset($custom[$index])) {
+                continue;
+            }
+            if ($remaining === 0 || ($customPattern !== null && preg_match($customPattern, $entry['source']) === 1)) {
+                unset($entries[$index]);
+            } else {
+                --$remaining;
+            }
+        }
+
+        return array_values($entries);
+    }
+
+    private static function wordPattern(array $sources): string
+    {
+        $patterns = array_map(static fn(string $source): string => preg_quote($source, '~'), $sources);
+
+        return '~(?<![\p{L}\p{N}_])(?:' . implode('|', $patterns) . ')(?![\p{L}\p{N}_])~iu';
     }
 
     /**
@@ -167,21 +196,20 @@ final class PronunciationDictionary
             return $text;
         }
         $replacements = [];
-        $patterns = [];
+        $sources = [];
         foreach ($entries as $entry) {
             $source = strval($entry['source'] ?? '');
             if ($source === '') {
                 continue;
             }
             $replacements[self::lower($source)] = strval($entry['spoken'] ?? '');
-            $patterns[] = preg_quote($source, '~');
+            $sources[] = $source;
         }
-        if ($patterns === []) {
+        if ($sources === []) {
             return $text;
         }
-        $pattern = '~(?<![\p{L}\p{N}_])(?:' . implode('|', $patterns) . ')(?![\p{L}\p{N}_])~iu';
         $replaced = preg_replace_callback(
-            $pattern,
+            self::wordPattern($sources),
             static fn(array $match): string => $replacements[self::lower(strval($match[0] ?? ''))] ?? strval($match[0] ?? ''),
             $text
         );
