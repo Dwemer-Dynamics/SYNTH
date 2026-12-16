@@ -51,6 +51,11 @@ public:
     virtual ~IHttpTransport() = default;
     [[nodiscard]] virtual HttpResult send(const HttpRequest& request,
                                           const Cancelled& cancelled) = 0;
+    // Transport eligibility only. The session must independently verify paired routes.
+    [[nodiscard]] virtual bool supports_direct_menu() const noexcept { return false; }
+    [[nodiscard]] virtual HttpResult send_direct_menu(const HttpRequest&, const Cancelled&) {
+        return {TransportFailure::protocol_error, {}};
+    }
     virtual void cancel_all() noexcept = 0;
 };
 
