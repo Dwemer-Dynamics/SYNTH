@@ -66,7 +66,7 @@ final class TurnHistoryLoader
         \Logger::phaseStart("context_world_fetch", [
             "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
         ]);
-        $contextDataWorld = DataLastInfoFor("", -2,true);
+        $contextDataWorld = DataLastInfoFor("", -2, true, false, \Synth\Bootstrap::requestEvent()['json'] ?? []);
 
         // Ensure contextDataWorld is an array
         if (!is_array($contextDataWorld)) {

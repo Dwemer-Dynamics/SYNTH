@@ -32,6 +32,16 @@ final class LocalAccess
         'HTTP_VIA',
     ];
 
+    // Native panel requests must arrive directly, without browser state or credentials.
+    public static function allowsNativePanel(array $server): bool
+    {
+        return self::allowsDevelopmentRouter($server)
+            && ($server['REQUEST_METHOD'] ?? '') === 'POST'
+            && preg_match('~^application/json(?:\s*;\s*charset=utf-8)?$~iD', $server['CONTENT_TYPE'] ?? '') === 1
+            && !array_intersect(['HTTP_ORIGIN', 'HTTP_REFERER', 'HTTP_COOKIE', 'HTTP_AUTHORIZATION',
+                'HTTP_SEC_FETCH_SITE', 'HTTP_SEC_FETCH_MODE', 'HTTP_SEC_FETCH_DEST', 'HTTP_SEC_FETCH_USER'], array_keys($server));
+    }
+
     /**
      * Returns whether the connection comes straight from this machine: a loopback peer, no forwarding header.
      *

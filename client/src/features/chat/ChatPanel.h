@@ -34,6 +34,7 @@ namespace synth {
             std::uint64_t eventId{};   // delete_line
             std::uint32_t formId{};    // continue_speaking: the window's target, 0 for the pointed NPC
             std::string   text;        // save_note
+            std::uint64_t noteSequence{};
         };
 
         struct Line {
@@ -63,6 +64,7 @@ namespace synth {
             History           history;
             std::optional<Note> note;
             std::string       message;
+            std::string       noteError;
             bool              pending{};
         };
 
@@ -88,7 +90,8 @@ namespace synth {
 
         // Any thread: answers and refusals of argGeneration; another generation's are dropped.
         void publishHistory(std::uint64_t argGeneration, History argHistory);
-        void publishNote(std::uint64_t argGeneration, Note argNote);
+        void publishNoteError(const Request& argRequest, std::string argError);
+        void publishNote(const Request& argRequest, Note argNote);
         void publishMessage(std::uint64_t argGeneration, std::string argMessage);
 
         [[nodiscard]] View view() const;
@@ -104,7 +107,8 @@ namespace synth {
         [[nodiscard]] static std::string encodeHistoryDelete(std::string_view argPlaythroughId, std::string_view argSessionId,
                                                              std::uint64_t argEventId);
         [[nodiscard]] static std::string encodeNote(std::string_view argType, std::string_view argPlaythroughId,
-                                                    std::string_view argSessionId, std::string_view argText = {});
+                                                    std::string_view argSessionId, std::uint64_t argGeneration,
+                                                    std::string_view argContextRequestId, std::string_view argText = {});
         [[nodiscard]] static std::optional<History> decodeHistory(std::string_view argBody, std::string_view argSessionId);
         // The reason a line was kept, "" when it was deleted, nullopt for a bad answer.
         [[nodiscard]] static std::optional<std::string> decodeDeleted(std::string_view argBody, std::uint64_t argEventId);
@@ -113,6 +117,7 @@ namespace synth {
     private:
         mutable std::mutex     mutex;
         std::uint64_t          generation{};
+        std::uint64_t          noteSequence{};
         std::optional<Request> waiting;
         View                   current;
         Status                 hud;

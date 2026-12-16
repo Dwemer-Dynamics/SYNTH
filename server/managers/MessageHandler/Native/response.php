@@ -565,6 +565,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
 {
     // Explicit opt-in support, bound to the admitted init; older clients keep their original acknowledgement.
     $event = $wire ?? \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    $pairedMenuRoutes = $status === 'init_accepted' && ($event['type'] ?? '') === 'init'
+        && ($event['protocol_version'] ?? null) === 2 && ($event['runtime_variant'] ?? null) === 'flat'
+        && in_array('menu.profile_scene.v1', $event['capabilities'] ?? [], true);
     $combatTargets = $status === 'init_accepted' && ($event['type'] ?? '') === 'init'
         && ($event['protocol_version'] ?? 1) === 2
         && in_array($event['runtime_variant'] ?? '', ['flat', 'vr'], true)
@@ -659,6 +662,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     }
     $body = synth_protocol_encode_response_line('response_start', synth_protocol_start_payload($wire), 'start', $wire);
     $statusPayload = ['code' => $status];
+    if ($pairedMenuRoutes) {
+        $statusPayload['paired_menu_routes'] = true;
+        if (in_array('menu.portrait.v1', $event['capabilities'], true)) $statusPayload['menu_portraits'] = true;
+    }
     if ($rechatScene) $statusPayload['rechat_scene'] = true;
     if ($ambientNpc) $statusPayload['ambient_npc'] = true;
     if ($socialTasks) $statusPayload['social_tasks'] = true;

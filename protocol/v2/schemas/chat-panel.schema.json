@@ -73,10 +73,13 @@
       }
     },
     "scene_note_request": {
-      "type": "object", "additionalProperties": false, "required": ["type", "playthrough_id", "session_id"],
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "playthrough_id", "session_id", "generation", "context_request_id"],
       "properties": {
         "type": {"enum": ["scene.note.read", "scene.note.save", "scene.note.clear"]},
         "playthrough_id": {"$ref": "#/$defs/id"}, "session_id": {"$ref": "#/$defs/id"},
+        "generation": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "context_request_id": {"$ref": "#/$defs/id"},
         "text": {"type": "string", "minLength": 1, "maxLength": 500}
       },
       "if": {"properties": {"type": {"const": "scene.note.save"}}},

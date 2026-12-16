@@ -15,9 +15,6 @@ final class ChatPanelDao
     /** The core_config_setting scope of the latest mood per NPC name. */
     private const MOOD_SCOPE = 'npc_mood';
 
-    /** The core_director_note type of the player's scene note; the prompt's live scene notes include it. */
-    public const PLAYER_NOTE_TYPE = 'player_scenenote';
-
     /** @param list<int> $ids @return array<int, string> display name per actor identity id */
     public function speakerNames(array $ids): array
     {
@@ -127,31 +124,90 @@ final class ChatPanelDao
         return is_string($stored['mood'] ?? null) ? $stored['mood'] : null;
     }
 
-    /** @return array{text: string, expires_at: int}|null the player's live scene note */
-    public function playerNote(int $now): ?array
-    {
-        $row = $this->connection()->fetchAssociative(
-            'SELECT data, localts + ttl AS expires_at FROM public.core_director_note
-              WHERE type = ? AND localts + ttl > ? ORDER BY rowid DESC LIMIT 1',
-            [self::PLAYER_NOTE_TYPE, $now]
-        );
-
-        return is_array($row) && is_string($row['data'] ?? null) ? ['text' => $row['data'], 'expires_at' => (int) $row['expires_at']] : null;
-    }
-
-    /** Replaces the player's scene note with $text for $ttl seconds, or removes it when $text is null. */
-    public function replacePlayerNote(?string $text, int $now, int $ttl): void
+    /**
+     * Hold the session binding through the panel operation. A new generation must publish its own context first,
+     * since init can leave the previous generation's playthrough id on the session.
+     * @return array{text: string, expires_at: int}|null
+     */
+    public function playerNote(string $sessionId, int $generation, string $playthroughId, string $contextRequestId,
+        int $now, bool $replace, ?string $text, int $ttl): ?array
     {
         $connection = $this->connection();
-        $this->inTransaction(static function () use ($connection, $text, $now, $ttl): void {
-            $connection->executeStatement('DELETE FROM public.core_director_note WHERE type = ?', [self::PLAYER_NOTE_TYPE]);
-            if ($text !== null) {
+        return $this->inTransaction(static function () use ($connection, $sessionId, $generation, $playthroughId,
+            $contextRequestId, $now, $replace, $text, $ttl): ?array {
+            // Order the binding check with claim, cancel and supersession on this same session.
+            $connection->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))', [$sessionId]);
+            $active = $connection->fetchOne(
+                "SELECT 1 FROM public.core_runtime_session r
+                   JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
+                    AND c.playthrough_id = r.playthrough_id
+                   JOIN public.core_protocol_event p ON p.session_id = c.session_id AND p.generation = c.generation
+                    AND p.request_id = ? AND p.event_type = 'context' AND p.canonical_event->>'protocol_version' = '2'
+                    AND p.canonical_event->>'runtime_variant' = r.runtime_variant AND p.canonical_event->>'type' = 'context'
+                    AND p.canonical_event->>'session_id' = p.session_id AND p.canonical_event->>'request_id' = p.request_id
+                    AND p.canonical_event->>'generation' = p.generation::text AND p.canonical_event->>'turn_id' = p.turn_id
+                    AND c.context_payload->>'snapshot_sequence' = c.snapshot_sequence::text
+                    AND c.history_event_id IS NOT NULL
+                    AND p.canonical_event->'payload' = c.context_payload
+                   JOIN public.core_request_execution e ON e.session_id = p.session_id AND e.request_id = p.request_id
+                    AND e.generation = p.generation AND e.turn_id = p.turn_id AND e.event_type = 'context'
+                    AND e.request_sha256 = p.event_sha256 AND e.state = 'complete'
+                  WHERE r.session_id = ? AND r.active_generation = ? AND r.playthrough_id = ? AND r.state = 'active'
+                    AND r.game = 'fo4' AND r.runtime_variant = 'flat'
+                    AND r.capabilities @> '[\"menu.profile_scene.v1\"]'::jsonb
+                    AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'
+                    AND c.context_payload->>'playthrough_id' = r.playthrough_id
+                    AND c.context_payload#>>'{player,playthrough_id}' = r.playthrough_id
+                    AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
+                        AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
+                  LIMIT 1 FOR SHARE OF r, c, p, e",
+                [$contextRequestId, $sessionId, $generation, $playthroughId]
+            );
+            if ($active === false) throw new \DomainException('session not active');
+
+            if ($replace) {
+                // Serialize clear and save across sessions even when there is no note row to lock yet.
+                $connection->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?), hashtext(?))', ['player_scene_note', $playthroughId]);
+                if ($text === null) {
+                    $connection->executeStatement('DELETE FROM public.core_player_scene_note WHERE playthrough_id = ?', [$playthroughId]);
+                    return null;
+                }
                 $connection->executeStatement(
-                    'INSERT INTO public.core_director_note (localts, ttl, type, data) VALUES (?, ?, ?, ?)',
-                    [$now, $ttl, self::PLAYER_NOTE_TYPE, $text]
+                    'INSERT INTO public.core_player_scene_note (playthrough_id, data, localts, expires_at) VALUES (?, ?, ?, ?)
+                     ON CONFLICT (playthrough_id) DO UPDATE SET data = EXCLUDED.data, localts = EXCLUDED.localts, expires_at = EXCLUDED.expires_at',
+                    [$playthroughId, $text, $now, $now + $ttl]
                 );
             }
+            $row = $connection->fetchAssociative(
+                'SELECT data, expires_at FROM public.core_player_scene_note WHERE playthrough_id = ? AND expires_at > ?',
+                [$playthroughId, $now]
+            );
+
+            return $row === false ? null : ['text' => $row['data'], 'expires_at' => (int) $row['expires_at']];
         });
+    }
+
+    /** Global director notes and only the player note owned by this exact active capture, oldest first. @return list<string> */
+    public function liveSceneNotes(int $now, string $sessionId, int $generation, int $sequence): array
+    {
+        return $this->connection()->fetchFirstColumn(
+            "SELECT data FROM (
+                SELECT data, localts, rowid FROM public.core_director_note
+                 WHERE type = 'scenenote' AND localts + ttl > ?
+                UNION ALL
+                SELECT n.data, n.localts, NULL FROM public.core_player_scene_note n
+                  JOIN public.core_runtime_context c ON c.playthrough_id = n.playthrough_id
+                  JOIN public.core_runtime_session r ON r.session_id = c.session_id AND r.active_generation = c.generation
+                   AND r.playthrough_id = c.playthrough_id AND r.state = 'active'
+                 WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ?
+                   AND c.context_payload->>'playthrough_id' = n.playthrough_id
+                   AND c.context_payload#>>'{player,playthrough_id}' = n.playthrough_id
+                   AND n.playthrough_id <> 'unknown' AND n.playthrough_id NOT LIKE 'unbound:%'
+                   AND c.history_event_id IS NOT NULL
+                   AND n.expires_at > ?
+             ) live ORDER BY localts, rowid",
+            [$now, $sessionId, $generation, $sequence, $now]
+        );
     }
 
     // True when another row references h (or the event log row only h points at), so deleting h would break that row.

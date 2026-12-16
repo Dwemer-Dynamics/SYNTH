@@ -1,5 +1,16 @@
 # SYNTH protocol v2
 
+## Paired chat menu routes
+
+A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with that listing returns
+`paired_menu_routes: true` in its status. This advertises both POST contracts under `/api/v1/dialogue/`
+(`profile` and `scene-note`). Older servers ignore the listing. Missing or false means unavailable.
+The grant belongs to that session and generation and expires on cancellation, halt or replacement.
+It conveys no permission to edit and says nothing about transport routing. Check direct transport
+eligibility and current context independently before using either route.
+Portrait reads also require the flat client to list `menu.portrait.v1` and receive `menu_portraits: true`.
+Both handlers verify the stored session listing under the current context lock.
+
 ## In-game chat panel (2026-12-11)
 
 Three small HTTP routes beside the event stream, used by the flat client's chat panel (P48). Bodies are JSON objects named
@@ -14,7 +25,9 @@ needs the active load of the named playthrough (`409 session_not_active` otherwi
   one transaction. The rest are `kept` with a reason (`not_visible`, `earlier_load`, `referenced`) or `absent`. History
   of an earlier load belongs to that save and only `save_rollback` deletes it.
 - `POST /api/v1/dialogue/scene-note`, `scene.note.read`, `scene.note.save` (`text`, 1 to 500 characters) or
-  `scene.note.clear`: one player-written note that every NPC prompt shows in `<scene_notes>` for an hour or until cleared.
+  `scene.note.clear` require a direct local JSON request with the caller's `generation` and the `context_request_id`
+  of an acknowledged context in that load. The player note appears in `<scene_notes>` for that playthrough for one hour
+  or until cleared. Global director notes are independent.
   The answer is `{"type":"scene.note","text","expires_in"}`.
 
 Continue Speaking adds nothing to the wire: the client sends the existing `external_reaction` trigger to the addressed NPC.

@@ -107,7 +107,7 @@ public:
                           trade::prompt().installed(),
                           reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
                           configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available,
-                          readable_notes_available, !PluginActions::get().declarations().empty()),
+                          readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu()),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -355,12 +355,19 @@ public:
         return context_.acknowledged_inventory_frame();
     }
 
+    // Flat menu callers retain this immutable receipt and recheck it before dispatch and settlement.
+    [[nodiscard]] SynthClient::ContextReceipt latest_context() const {
+        if (terminal_.load() || runtime_paused_.load() || cancellation_.is_cancelled() ||
+            client_.runtime_variant() != "flat") return {};
+        return client_.latest_context(cancellation_.token().generation());
+    }
+
     // Persist observations without activation or model work. Inventory reconciliation may force unchanged world context.
     [[nodiscard]] bool observe_world_context(Snapshot snapshot, bool inventory_refresh = false) {
         if (!snapshot || !context_observation_ready() ||
             snapshot->generation() != cancellation_.token().generation() ||
             !context_.world_context_needed(*snapshot, inventory_refresh)) return false;
-        return context_.observe_world(std::move(snapshot), inventory_refresh, current_turn_token());
+        return context_.observe_world(std::move(snapshot), inventory_refresh, dialogue_.observation_turn());
     }
 
     // Observed-event entry points; ObservedEventDelivery owns capture admission, cadence and receipts.
@@ -647,14 +654,23 @@ public:
                 continue_pending_.emplace(generation, request->formId);
                 return;
             }
+            const auto unavailable = [&](const char* reason) {
+                if (request->order == ChatPanel::Order::save_note || request->order == ChatPanel::Order::clear_note)
+                    panel.publishNoteError(*request, reason);
+                else panel.publishMessage(generation, reason);
+            };
             if (!client_.ready() || !runtime::social_id(playthrough_id)) {
-                panel.publishMessage(generation, "SYNTH is not connected to the server.");
+                unavailable("SYNTH is not connected to the server.");
                 return;
             }
+            const auto token = cancellation_.token();
+            const auto receipt = transport_.supports_direct_menu() && client_.paired_menu_routes_ready()
+                ? client_.latest_context(token.generation()) : SynthClient::ContextReceipt{};
             const auto submitted = network_.try_submit(
                 "network", tasks::TaskClass::background, tasks::TaskLanes::Clock::now() + std::chrono::seconds{15},
-                cancellation_.token(), [this, id = std::move(playthrough_id), generation, order = std::move(*request)](const core::CancellationToken&) {
+                token, [this, receipt, token, id = std::move(playthrough_id), generation, order = *request](const core::CancellationToken&) {
                     auto& panel = ChatPanel::get();
+                    bool handling_note = order.order == ChatPanel::Order::save_note || order.order == ChatPanel::Order::clear_note;
                     try {
                         const auto& session = client_.runtime_session_id();
                         const auto refused = [&](int status) {
@@ -669,14 +685,17 @@ public:
                             if (!kept->empty()) panel.publishMessage(generation, *kept == "earlier_load"
                                 ? "That line belongs to the loaded save, so it stays." : "That line could not be deleted: other records use it.");
                         }
-                        if (order.order == ChatPanel::Order::save_note || order.order == ChatPanel::Order::clear_note) {
-                            const auto [status, body] = client_.post_chat_panel("dialogue/scene-note",
-                                ChatPanel::encodeNote(order.order == ChatPanel::Order::save_note ? "scene.note.save" : "scene.note.clear",
-                                                      id, session, order.text));
+                        if (handling_note) {
+                            if (!receipt) return panel.publishNoteError(order, "Scene notes need an acknowledged local session.");
+                            const auto [status, body] = client_.post_scene_note(
+                                order.order == ChatPanel::Order::save_note ? "scene.note.save" : "scene.note.clear",
+                                id, generation, order.text, receipt, token);
                             const auto note = status == 200 ? ChatPanel::decodeNote(body) : std::nullopt;
-                            if (!note) return status == 400 ? panel.publishMessage(generation, "Notes are one line of up to 500 characters.")
-                                                            : refused(status);
-                            panel.publishNote(generation, *note);
+                            if (status == 400)
+                                return panel.publishNoteError(order, "Notes are one line of up to 500 characters.");
+                            if (!note || (order.order == ChatPanel::Order::clear_note) != note->text.empty())
+                                return panel.publishNoteError(order, "The scene note change was not confirmed. Refresh before trying again.");
+                            panel.publishNote(order, *note);
                             return;
                         }
                         // Refresh, and after a delete: the history, then the scene note.
@@ -684,14 +703,18 @@ public:
                         auto history = status == 200 ? ChatPanel::decodeHistory(body, session) : std::nullopt;
                         if (!history) return refused(status);
                         panel.publishHistory(generation, std::move(*history));
-                        const auto [note_status, note_body] = client_.post_chat_panel("dialogue/scene-note",
-                            ChatPanel::encodeNote("scene.note.read", id, session));
-                        if (const auto note = note_status == 200 ? ChatPanel::decodeNote(note_body) : std::nullopt) panel.publishNote(generation, *note);
+                        if (!receipt || token.is_cancelled() || !client_.paired_menu_routes_ready() || !transport_.supports_direct_menu()) return;
+                        handling_note = true;
+                        const auto [note_status, note_body] = client_.post_scene_note("scene.note.read", id, generation, {}, receipt, token);
+                        if (const auto note = note_status == 200 ? ChatPanel::decodeNote(note_body) : std::nullopt)
+                            panel.publishNote(order, *note);
+                        else panel.publishNoteError(order, "The scene note could not be refreshed.");
                     } catch (...) {
+                        if (handling_note) return panel.publishNoteError(order, "The scene note request was not confirmed.");
                         panel.publishMessage(generation, "The server did not answer. Try again.");
                     }
                 });
-            if (submitted != tasks::SubmitResult::accepted) panel.publishMessage(generation, "SYNTH is busy. Try again in a moment.");
+            if (submitted != tasks::SubmitResult::accepted) unavailable("SYNTH is busy. Try again in a moment.");
         } catch (...) {}
     }
 

@@ -1,5 +1,16 @@
 # SYNTH protocol contract
 
+## Paired chat menu routes
+
+A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with that listing returns
+`paired_menu_routes: true` in its status. This advertises both POST contracts under `/api/v1/dialogue/`
+(`profile` and `scene-note`). Older servers ignore the listing. Missing or false means unavailable.
+The grant belongs to that session and generation and expires on cancellation, halt or replacement.
+It conveys no permission to edit and says nothing about transport routing. Check direct transport
+eligibility and current context independently before using either route.
+Portrait reads also require the flat client to list `menu.portrait.v1` and receive `menu_portraits: true`.
+Both handlers verify the stored session listing under the current context lock.
+
 Optional v2 post-combat companion comments use negotiated participant evidence and
 the `companion_combat_comment` trigger. See [the feature contract](COMPANION-COMBAT-COMMENTS.md).
 The v1 contract remains unchanged.

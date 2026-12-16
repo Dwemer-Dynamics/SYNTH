@@ -671,6 +671,11 @@ manual visual-knowledge edits across saved timelines are still unfinished parity
 
 The optional `dialogue.conversation` capability (v2, with `dialogue.turn_ownership`; acknowledged by `conversation: true` on the init status) gives each conversation a client-created UUID, sent on `input_text`, `input_audio` and every `trigger` and echoed by the server on every `response_start`; the client refuses a response that echoes anything else. `ConversationContinuity` keeps it in memory: a new generation (load or reconnect), a player cell change (observed when a context is acknowledged), an explicit cancel, a halt or ten idle minutes retire it, and the next player request starts a new one. A line discarded before it started playing is reported `skipped`; one cut off after it started is `interrupted` (an older server is sent `interrupted` for both). The `CancelConversation` hotkey (`[Hotkeys]`, unbound by default, flat and VR) drops the conversation's local work like a superseding line and sends `cancel` with `scope: conversation`; `StopTalking` still halts. The v2 protocol README is the normative text.
 
+A turn cancel can revoke the completed context it names. If that receipt is still current, the
+client drops it before sending the cancel. The next eligible background observation can publish
+even in an unchanged scene, with one retry. A fresh context acknowledgement or a new generation
+ends recovery. Scene notes still require a completed context in the active load.
+
 ## Optional wake-up channel
 
 The optional v2 `notify.wake` capability, listed while `[Server] WakeChannel=true` (the default), lets the server send content-free

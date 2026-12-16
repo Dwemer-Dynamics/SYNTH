@@ -139,7 +139,8 @@ public:
                                                              bool player_confirm_available = false,
                                                              bool world_events_available = false,
                                                              bool readable_notes = false,
-                                                             bool plugin_actions = false) {
+                                                             bool plugin_actions = false,
+                                                             bool paired_menu_routes = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -160,6 +161,10 @@ public:
         if (variant == core::RuntimeVariant::flat && quest_events_available) result.push_back("context.quest_events");
         if (variant == core::RuntimeVariant::flat && actor_events_available) result.push_back("context.actor_events");
         if (variant == core::RuntimeVariant::flat) {
+            if (paired_menu_routes) {
+                result.push_back("menu.profile_scene.v1");
+                result.push_back("menu.portrait.v1");
+            }
             result.push_back("social.tasks.v1");
             result.push_back("context.location_identity");
             result.push_back("context.location_ancestry");
@@ -352,22 +357,25 @@ public:
     }
 
     // This gate is also rechecked on the worker, under the serialized context transaction.
-    [[nodiscard]] bool world_context_needed(const core::RuntimeSnapshot& snapshot, bool inventory_refresh = false) {
+    [[nodiscard]] bool world_context_needed(const core::RuntimeSnapshot& snapshot, bool inventory_refresh = false,
+                                            bool claim_refresh = false) {
         const bool wait_checkpoint=checkpoint_.due();
         if (inventory_refresh && snapshot.player().inventory_observation() == "unavailable") return false;
         const auto observed = context::world_observation(snapshot);
         const auto quests = context::quest_observation(snapshot);
-        if (!observed && !quests && !inventory_refresh && !wait_checkpoint) return false;
         std::unique_lock lock{world_context_mutex_, std::try_to_lock};
         if (!lock.owns_lock()) return false;
         if (snapshot.generation().value() == acknowledged_world_generation_ &&
             snapshot.frame() < acknowledged_world_frame_) return false;
-        return wait_checkpoint || inventory_refresh || (observed && observed != acknowledged_world_context_) ||
-               (quests && quests != acknowledged_quest_context_);
+        const bool changed = (observed && observed != acknowledged_world_context_) ||
+                             (quests && quests != acknowledged_quest_context_);
+        lock.unlock();
+        return client_.cancelled_context_refresh_due(snapshot.generation().value(), claim_refresh) ||
+               wait_checkpoint || inventory_refresh || changed;
     }
 
     // Persist observations without activation or model work. The session has already applied its
-    // admission gate and this object's world_context_needed(); `turn` is the session's current turn.
+    // admission gate and world_context_needed(). A new player turn cancels queued observations.
     [[nodiscard]] bool observe_world(Snapshot snapshot, bool inventory_refresh, core::CancellationToken turn) {
         const auto accepted = network_.try_submit("network", tasks::TaskClass::background,
             tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{request_timeout_ms()}, std::move(turn),
@@ -379,7 +387,8 @@ public:
                     const auto context_turn = client_.begin_context_turn();
                     // A normal request may have acknowledged a newer scene while this work waited.
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire) ||
-                        runtime_paused_.load(std::memory_order_acquire) || !world_context_needed(*snapshot, inventory_refresh)) return;
+                        runtime_paused_.load(std::memory_order_acquire) ||
+                        !world_context_needed(*snapshot, inventory_refresh, true)) return;
                     const auto result = publish(snapshot, std::nullopt, cancellation);
                     if (result.status == RequestStatus::complete) return;
                 } catch (const std::exception&) {}

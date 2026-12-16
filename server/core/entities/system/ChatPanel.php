@@ -41,13 +41,16 @@ final class ChatPanel
     }
 
     /** @return array{text: string, expires_at: int}|null */
-    public static function playerNote(int $now): ?array
+    public static function playerNote(object $db, string $sessionId, int $generation, string $playthroughId, string $contextRequestId,
+        int $now, bool $replace, ?string $text, int $ttl): ?array
     {
-        return ChatPanelDao::current()->playerNote($now);
+        return ChatPanelDao::current($db)->playerNote($sessionId, $generation, $playthroughId, $contextRequestId,
+            $now, $replace, $text, $ttl);
     }
 
-    public static function replacePlayerNote(?string $text, int $now, int $ttl): void
+    /** @return list<string> */
+    public static function liveSceneNotes(int $now, string $sessionId, int $generation, int $sequence): array
     {
-        ChatPanelDao::current()->replacePlayerNote($text, $now, $ttl);
+        return ChatPanelDao::current()->liveSceneNotes($now, $sessionId, $generation, $sequence);
     }
 }

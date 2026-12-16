@@ -892,7 +892,8 @@ inline void draw_chat_history(const ChatPanel::View& view, float height) {
 inline void draw_scene_note(const ChatPanel::View& view) {
     auto& panel = ChatPanel::get();
     ImGuiMCP::TextWrapped("A scene note tells every NPC what is going on right now, for example \"It is pouring with rain.\"");
-    if (!view.note) ImGuiMCP::TextDisabled("%s", view.pending ? "Loading the scene note..." : "The scene note could not be loaded.");
+    if (!view.noteError.empty()) ImGuiMCP::TextWrapped("%s", view.noteError.c_str());
+    else if (!view.note) ImGuiMCP::TextDisabled("%s", view.pending ? "Loading the scene note..." : "The scene note could not be loaded.");
     else if (view.note->text.empty()) ImGuiMCP::TextDisabled("No scene note is set.");
     else ImGuiMCP::TextWrapped("Current note (%u min left): %s", (view.note->expiresIn + 59) / 60, view.note->text.c_str());
     ImGuiMCP::SetNextItemWidth(-1.0f);

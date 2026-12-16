@@ -136,6 +136,11 @@ each day in the Fallout calendar from the `fallout_start_date` setting. Routes: 
 
 `SceneNote` serves `POST /api/v1/dialogue/scene-note` for the in-game chat panel (P48): `scene.note.read`, `scene.note.save`
 and `scene.note.clear` of one player-written note (1 to 500 characters, one line, no angle brackets). Saving replaces the
-previous note. It is stored as a `player_scenenote` director note that lives an hour, so every NPC prompt shows it in the
-`<scene_notes>` section with the rolemaster's live scene notes (`ContextHistoryDao::liveSceneNotes`). Requests need the
-active load of the named playthrough.
+previous note for that playthrough and restarts its one-hour lifetime. Clearing removes only that row. The panel locks the
+active session and checks the supplied generation and context request ID against the latest completed v2 context for that player.
+Saves and clears serialize by playthrough, including when a note does not yet exist.
+
+The ordinary dialogue pipeline supplies its session, generation and exact context sequence for the `<scene_notes>` section.
+Without a matching active capture only global rolemaster notes are visible. Version20261220120720 creates
+`core_player_scene_note` keyed by playthrough. Old unscoped `player_scenenote` director rows stay in place and are never
+assigned to a player, rendered in prompts or cleared by a legacy rollback.

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
+use Synth\Core\CharacterKey;
 use Synth\Core\Entities\Base\AbstractNpcProfileRevision;
 use Synth\Core\Entities\System\NpcProfileRevision;
 
@@ -15,6 +16,183 @@ use Synth\Core\Entities\System\NpcProfileRevision;
 final class NpcProfileRevisionDao
 {
     use UsesEntityManager;
+
+    /** Serialize with native context claims, then compare and write on the same locked NPC and profile rows. */
+    public function chatProfile(array $request): array
+    {
+        return $this->inTransaction(function () use ($request): array {
+            $db = $this->connection();
+            $db->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))', [$request['session_id']]);
+            $id = $this->sceneNpc($request);
+            if ($request['type'] === 'profile.portrait.read') {
+                // Private witness for the second check after decoding outside the transaction.
+                return $db->fetchAssociative(
+                    "SELECT id, actor_identity_id, xmin::text AS version,
+                        CASE WHEN jsonb_typeof(metadata->'portrait') = 'string'
+                            THEN left(metadata->>'portrait', 264) END AS picture,
+                        CASE WHEN jsonb_typeof(metadata->'portrait_media_id') = 'string'
+                            THEN left(metadata->>'portrait_media_id', 71) END AS media
+                     FROM public.core_npc WHERE id = ?", [$id]
+                );
+            }
+            $before = $this->menuSnapshot($id, $request);
+            if ($request['type'] === 'profile.read') {
+                return $before;
+            }
+            if ($before['locked'] || !hash_equals($before['revision'], $request['expected_revision'])) {
+                throw new \DomainException();
+            }
+            if ($request['type'] === 'profile.assign') {
+                if (!in_array($request['profile'], array_column($before['slots'], 'id'), true)) {
+                    throw new \DomainException();
+                }
+                $count = $db->executeStatement('UPDATE public.core_npc SET profile_id = ? WHERE id = ?', [$request['profile'], $id]);
+            } elseif ($request['type'] === 'profile.middle_term') {
+                $count = $db->executeStatement(
+                    "UPDATE public.core_npc SET extended_data = jsonb_set(COALESCE(extended_data, '{}'::jsonb),
+                        '{middle_term_enabled}', CAST(? AS jsonb)) WHERE id = ?
+                        AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')",
+                    [$request['enabled'] ? 'true' : 'false', $id]
+                );
+            } else {
+                throw new \InvalidArgumentException();
+            }
+            $after = $this->menuSnapshot($id, $request);
+            if ($count !== 1 || $after['revision'] === $before['revision']
+                || (isset($request['profile']) && $after['profile']['id'] !== $request['profile'])
+                || (isset($request['enabled']) && $after['middleTerm']['on'] !== $request['enabled'])) {
+                throw new \DomainException();
+            }
+
+            return $after;
+        });
+    }
+
+    /** Require a unique placed reference in the latest completed context, just as native dialogue does. */
+    private function sceneNpc(array $request): int
+    {
+        require_once dirname(__DIR__, 2).'/entities/dialogue.php';
+        $local = CharacterKey::localReference($request['form_id']);
+        if ($local === null || array_key_exists('runtime_actor_id', $request)) {
+            throw new \DomainException();
+        }
+        $db = $this->connection();
+        $actors = $db->fetchFirstColumn(
+            "SELECT a.id FROM public.core_runtime_session r
+             JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
+                AND c.playthrough_id = r.playthrough_id AND c.history_event_id IS NOT NULL
+             JOIN public.core_protocol_event p ON p.session_id = c.session_id AND p.generation = c.generation
+                AND p.request_id = ? AND p.event_type = 'context' AND p.canonical_event->>'protocol_version' = '2'
+                AND p.canonical_event->>'runtime_variant' = r.runtime_variant AND p.canonical_event->>'type' = 'context'
+                AND p.canonical_event->>'session_id' = p.session_id AND p.canonical_event->>'request_id' = p.request_id
+                AND p.canonical_event->>'generation' = p.generation::text AND p.canonical_event->>'turn_id' = p.turn_id
+                AND p.canonical_event->'payload' = c.context_payload
+             JOIN public.core_request_execution e ON e.session_id = p.session_id AND e.request_id = p.request_id
+                AND e.generation = p.generation AND e.turn_id = p.turn_id AND e.event_type = 'context'
+                AND e.request_sha256 = p.event_sha256 AND e.state = 'complete'
+             JOIN public.core_actor_identity a ON a.game = 'fo4' AND a.playthrough_id = r.playthrough_id
+                AND upper(a.full_form_id) = upper(?) AND lower(a.origin_plugin) = lower(?) AND a.id <> c.player_identity_id
+                AND (a.id = c.target_identity_id OR c.audience_identity_ids @> jsonb_build_array(a.id))
+             WHERE r.session_id = ? AND r.active_generation = ? AND r.playthrough_id = ? AND r.state = 'active'
+                AND (CAST(? AS text) <> 'profile.portrait.read' OR jsonb_exists(r.capabilities, 'menu.portrait.v1'))
+                AND r.capabilities @> '[\"menu.profile_scene.v1\"]'::jsonb
+                AND r.game = 'fo4' AND r.runtime_variant = 'flat' AND r.playthrough_id <> 'unknown'
+                AND r.playthrough_id NOT LIKE 'unbound:%' AND c.snapshot_sequence = ?
+                AND c.context_payload->>'snapshot_sequence' = c.snapshot_sequence::text
+                AND c.context_payload->>'playthrough_id' = r.playthrough_id
+                AND c.context_payload#>>'{player,playthrough_id}' = r.playthrough_id
+                AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
+                    AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
+                AND EXISTS (SELECT 1 FROM jsonb_array_elements(jsonb_build_array(c.context_payload->'target')
+                    || (c.context_payload->'audience')) actor
+                    WHERE upper(actor->>'form_id') = upper(a.full_form_id)
+                      AND lower(actor->>'origin_plugin') = lower(a.origin_plugin)
+                      AND actor->>'playthrough_id' = r.playthrough_id
+                      AND COALESCE(actor->>'reference_kind', 'placed') = 'placed'
+                      AND NOT jsonb_exists(actor, 'runtime_actor_id'))
+             FOR SHARE OF r,c,p,e,a",
+            [$request['context_request_id'], $request['form_id'], $request['origin_plugin'], $request['session_id'],
+                $request['generation'], $request['playthrough_id'], $request['type'], $request['context_sequence']]
+        );
+        if (count($actors) !== 1) {
+            throw new \DomainException();
+        }
+        $ids = $db->fetchFirstColumn(
+            "SELECT id FROM public.core_npc WHERE actor_identity_id = ? AND npc_name <> 'The Narrator'
+                AND (scope_playthrough_id IS NULL OR scope_playthrough_id = ?) FOR UPDATE",
+            [$actors[0], $request['playthrough_id']]
+        );
+        if (count($ids) !== 1) {
+            throw new \DomainException();
+        }
+
+        // A changed load order can leave an older binding even without a second NPC row.
+        $others = $db->fetchFirstColumn(
+            "SELECT full_form_id FROM public.core_actor_identity WHERE game = 'fo4'
+                AND lower(origin_plugin) = lower(?) AND playthrough_id = ? AND id <> ?",
+            [$request['origin_plugin'], $request['playthrough_id'], $actors[0]]
+        );
+        foreach ($others as $other) {
+            if (CharacterKey::localReference($other) === $local) {
+                throw new \DomainException();
+            }
+        }
+
+        return (int) $ids[0];
+    }
+
+    /** PostgreSQL tuple versions also invalidate a witness when an edit is undone before the next save. */
+    private function menuSnapshot(int $id, array $request): array
+    {
+        $db = $this->connection();
+        $npc = $db->fetchAssociative(
+            "SELECT xmin::text AS version, profile_id, lock_profile,
+                extended_data->'middle_term_enabled' AS middle
+             FROM public.core_npc WHERE id = ?", [$id]
+        );
+        $rows = $db->fetchAllAssociative(
+            "SELECT id, xmin::text AS version, left(label, 128) AS label, slot, default_npc,
+                metadata->'MIDDLE_TERM_MEMORY_ENABLED' AS middle, metadata->>'LLM_RANDOMIZER_ENABLED' AS random,
+                llm_primary_id, llm_secondary_id, llm_tertiary_id, llm_quaternary_id
+             FROM public.core_profiles WHERE slot > 0 OR id = ? OR default_npc = '1'
+             ORDER BY slot, id LIMIT 259 FOR SHARE", [$npc['profile_id']]
+        );
+        $slots = [];
+        $assigned = $default = null;
+        foreach ($rows as $row) {
+            if ((int) $row['slot'] > 0 && (int) $row['id'] > 0) {
+                $slots[] = ['id' => (int) $row['id'], 'label' => (string) $row['label']];
+            }
+            if ($npc['profile_id'] !== null && (int) $npc['profile_id'] === (int) $row['id']) {
+                $assigned = $row;
+            }
+            if ($row['default_npc'] === '1' && (!$default || (int) $row['id'] < (int) $default['id'])) {
+                $default = $row;
+            }
+        }
+        // The display default does not supply memory settings to capture or regeneration.
+        $current = $assigned ?? $default;
+        // Keep JSON null distinct from a missing override, then coerce scalars as synth_middleterm_enabled does.
+        $middle = json_decode($npc['middle'] ?? $assigned['middle'] ?? 'false', true, 512, JSON_THROW_ON_ERROR);
+        $middle = is_scalar($middle) ? strtolower(trim((string) $middle)) : '';
+        if (!$current || count($slots) > 256 || count($rows) >= 259) {
+            throw new \DomainException();
+        }
+        $connectors = $db->fetchAllAssociative(
+            "SELECT slot.role, left(c.label, 128) AS label
+             FROM (VALUES (1, 'Primary', CAST(? AS int)), (2, 'Secondary', CAST(? AS int)),
+                          (3, 'Tertiary', CAST(? AS int)), (4, 'Quaternary', CAST(? AS int))) slot(position, role, id)
+             JOIN public.core_llm_connector c ON c.id = slot.id WHERE c.label IS NOT NULL ORDER BY slot.position",
+            [$current['llm_primary_id'], $current['llm_secondary_id'], $current['llm_tertiary_id'], $current['llm_quaternary_id']]
+        );
+        $revision = hash('sha256', json_encode([$request['session_id'], $request['playthrough_id'], $request['generation'],
+            $request['form_id'], $request['origin_plugin'], $id, $npc, $rows], JSON_THROW_ON_ERROR));
+
+        return ['revision' => $revision, 'profile' => ['id' => (int) $current['id'], 'label' => (string) $current['label']],
+            'slots' => $slots, 'locked' => (int) $npc['lock_profile'] !== 0, 'connectors' => $connectors,
+            'middleTerm' => ['on' => in_array($middle, ['1', 'true', 't', 'yes', 'on'], true)],
+            'random' => ['on' => in_array(strtolower(trim($current['random'] ?? '')), ['1', 'true', 'yes', 'on'], true)]];
+    }
 
     /** One row by its primary key, or null. */
     public function find(int|string $revisionId): ?AbstractNpcProfileRevision

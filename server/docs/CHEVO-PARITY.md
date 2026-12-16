@@ -114,7 +114,7 @@ are added only where a package needs a server endpoint (for the web UI or a new 
 | `quests/*` (5: active, ai-stop, progress, vanilla-decide, watch) | `quests/active`. No progress, watch or vanilla-decide route: the client already sends quest events and journals on the v2 context, and the shadow decision runs on the server after a reply (P22). Authored quest progress is server-side, so ai-stop and progress are the AI Quest Manager's `edit/quests/{pt}` routes (P23) | P22, P23 |
 | `dialogue/` action-receipt, combat-bark, director, director-note, director-scene, director-scene-line, npc-greeting | request, spoken, cancel, observe | P06, P14, P18 |
 | `diary/*`, `context/pickup-policy` | — | P10, P15 |
-| `context/history-delete`, `dialogue/scene-note` | `context/history-delete` and `dialogue/scene-note` (the in-game chat panel); SYNTH keeps one player scene note as a director note, not a `core_scene_note` table | P48 |
+| `context/history-delete`, `dialogue/scene-note` | `context/history-delete` and `dialogue/scene-note` (the in-game chat panel). SYNTH keeps one player scene note per playthrough for one hour in `core_player_scene_note` | P48 |
 | `locations/place`, `locations/sync-status` | `locations/save`; `locations/catalog` (the Locations page's reads, P41) | P03 |
 | `vision/` background, equipment, policy, status | `vision/describe`. Background frames, the policy and status routes and the equipment report are not ported (P26: background frames would call the vision provider without a click) | P26 |
 | `npc/hypnosis`, `save/rollback-decision`, `narrator/web` | — | P18, P50, P24 |
