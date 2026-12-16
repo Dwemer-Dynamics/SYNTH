@@ -5,6 +5,15 @@
 */
 .settings-page :where(input, select, textarea), .profiles-page :where(input, select, textarea), .prompts-page :where(input, select, textarea) { box-sizing: border-box; max-width: none; }
 
+.settings-page .st-panel[hidden], .settings-page .st-tab[hidden] { display: none !important; }
+.st-navigation { display: flex; flex-wrap: wrap; align-items: start; gap: var(--synth-space-2); margin-bottom: var(--synth-space-5); }
+.st-navigation .st-tabs { margin: 0; }
+.st-search { box-sizing: border-box; max-width: calc(100vw - 2rem); }
+.st-search input { width: 100%; }
+.st-search [role="listbox"] { max-height: 45vh; overflow-y: auto; }
+.st-search [role="option"] { display: grid; padding: var(--synth-space-3); overflow-wrap: anywhere; }
+.st-search [aria-selected="true"], .settings-page .st-row:focus-within { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
+
 /* Category tabs: marked by colour and an inset underline only, so the row never moves. */
 .st-tabs { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); margin: 0 0 var(--synth-space-5); }
 .st-tab { min-height: var(--synth-control-sm); padding: 0 var(--synth-space-4); background: var(--synth-surface-1); border-color: var(--synth-border); font-weight: 600; }
@@ -80,6 +89,7 @@
 .st-dialog-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--synth-space-4); margin-bottom: var(--synth-space-4); }
 .st-dialog-head h2 { margin: 0; font-size: 1.1rem; }
 .st-pick-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--synth-space-2); max-height: 55vh; overflow-y: auto; margin-top: var(--synth-space-3); }
+.st-pick-item[hidden] { display: none; }
 .st-pick-item { display: flex; gap: var(--synth-space-2); align-items: center; }
 
 @media (max-width: 900px) {

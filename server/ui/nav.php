@@ -129,7 +129,7 @@ $navigation['diaries'] = [
 ];
 
 // The SYNTH top menus, regrouped in chevo's shape (abeiro/chevo ui/nav.php): Playthrough, World (Characters; Places &
-// Lore), Settings (Settings; AI & Voice) and Control Panel (Diagnostics; Monitoring; Data & Tools), plus Diaries, which
+// Lore), Settings (Settings; AI & Voice; Tools) and Control Panel (Diagnostics; Monitoring; Data & Tools), plus Diaries, which
 // stays a top-level menu (owner decision). The hub, Control Panel, Roleplay and Diaries lists above stay the routing
 // source; `$pick` only regroups their items by key, so each tab keeps one label,
 // icon and href. A key is looked up in the named list only, so the two `pipvision` tabs (ITT and the gallery) never
@@ -162,12 +162,11 @@ $navigation['synth'] = [
     )],
     ['key' => 'places-lore', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick('hub',
         ['worldknowledge', 'items', 'locations', 'actioncatalog'])],
-    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => array_merge(
-        $pick('settings', ['globals']),
-        $pick('hub', ['prompts', 'serverplugins', 'extensions'])
-    )],
+    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick('settings', ['globals'])],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick('hub',
         ['llm', 'ttscfg', 'xtts', 'sttcfg', 'pipvision', 'keys'])],
+    ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick('hub',
+        ['prompts', 'serverplugins', 'extensions'])],
 ];
 
 // The top bar's menus in bar order (components/top-nav.twig), each with its icon and sections.

@@ -1,6 +1,6 @@
 {#
   Settings > Global Settings (/ui/configuration?tab=settings&settings_tab=<category>), chevo's Settings page in SYNTH form:
-  the global defaults in chevo's five categories (Dialogue, Models, Memory, Context, World rules), switched in place so
+  the global defaults in the available categories, switched in place so
   drafts survive a category change. ui/assets/settings.js (SynthUi.page('settings')) reads the declared settings from
   /api/v1/edit/config (its _schema for types and options) and saves only the changed ones with Save All, one
   PATCH /api/v1/edit/config/{key} each (ConfigManager::setEditable). Leaving with unsaved changes asks first.
@@ -15,11 +15,23 @@
 {% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-global-test>Test Global Connectors</button><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Defaults for every NPC in the Commonwealth. A profile or an NPC can override most of them.', {actions_html: actions}) }}{% endblock %}
 {% block page_tabs %}
+<div class="st-navigation">
+<button type="button" data-search-open aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" disabled>Search settings <kbd>Ctrl K</kbd></button>
 <div class="st-tabs" role="tablist" aria-label="Settings categories" data-tabs>
-    {% for key, label in {'prompt-rechat': '💬 Dialogue', 'global-connectors': '🔌 Models', 'ai-memory': '🧠 Memory', 'context-knowledge': '📚 Context', 'world': '☢️ World rules'} %}
-    <button type="button" role="tab" class="st-tab" id="st-tab-{{ key }}" aria-controls="st-panel-{{ key }}" aria-selected="false" data-tab="{{ key }}">{{ label }}<span class="st-tab-count" data-count hidden></span></button>
+    {% for key, label in {'global-connectors': '🔌 Models', 'prompt-rechat': '💬 Conversations', 'context-knowledge': '📚 Knowledge', 'ai-memory': '🧠 Memory', 'world': '☢️ World', 'lore': '📜 Lore'} %}
+    <button type="button" role="tab" class="st-tab" id="st-tab-{{ key }}" aria-controls="st-panel-{{ key }}" aria-selected="false" hidden data-tab="{{ key }}">{{ label }}<span class="st-tab-count" data-count hidden></span></button>
     {% endfor %}
 </div>
+</div>
+<dialog class="st-dialog st-search" data-search aria-label="Search settings">
+    <form method="dialog" class="st-dialog-head">
+        <label for="st-query">Search editable settings</label>
+        <button type="submit">Close</button>
+    </form>
+    <input id="st-query" type="search" role="combobox" aria-controls="st-results" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false" autofocus>
+    <p class="synth-muted" role="status"></p>
+    <div id="st-results" role="listbox" aria-label="Settings"></div>
+</dialog>
 {% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
