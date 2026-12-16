@@ -87,6 +87,7 @@ if (!function_exists('synthRuntimeNeedsDbUpdates')) {
             'public.core_relationship_init_queue',
             'public.core_response_log',
             'public.core_director_note',
+            'public.core_player_scene_note',
             'public.core_speech',
             'public.core_worldknowledge_article',
             'public.core_worldknowledge_catalog',
