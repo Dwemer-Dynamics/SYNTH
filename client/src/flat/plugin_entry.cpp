@@ -443,8 +443,28 @@ void retire_session(bool discard_speech = false) noexcept {
     }
 }
 
+// Keep servicing missed clears after Halt, even when no dialogue session is running.
+void pump_head_tracking(synth::HeadTracking::Clock::time_point now,
+                        const std::optional<synth::HeadTracking::Exchange>& exchange) {
+    auto& tracking = synth::HeadTracking::get();
+    for (const auto& command : tracking.update(now, exchange)) {
+        const auto result = synth::FlatLookAt::apply(command);
+        tracking.dispatched(command, result, now);
+        if (result != synth::HeadTracking::Result::ACCEPTED &&
+            command.kind == synth::HeadTracking::Command::Kind::LOOK_AT)
+            REX::INFO("SYNTH head tracking: look-at not queued for {:08X}", command.actor.formId);
+    }
+}
+
 void invalidate_sessions(bool discard_speech = false) noexcept {
     flat_menu::close();
+    auto& tracking = synth::HeadTracking::get();
+    if (discard_speech) tracking.forgetAll();
+    else {
+        // A settings reconnect retires the generation while its actors are still live.
+        tracking.configure(false, std::chrono::seconds{0});
+        pump_head_tracking(synth::HeadTracking::Clock::now(), std::nullopt);
+    }
     cancel_control_wait();
     synth::ui::Chatbox::set_voice_session_available(false);
     synth::adapters::commonlib::FlatWaitPackage::retire();
@@ -643,12 +663,10 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
     if (facing && !paused && !facing->cancellation.is_cancelled() && facing->generation == runtime->generation().value()) {
         exchange = synth::HeadTracking::Exchange{
             {facing->speaker.form_id, facing->speaker.origin_plugin, facing->speaker.playthrough_id},
-            {facing->listener.form_id, facing->listener.origin_plugin, facing->listener.playthrough_id}};
+            {facing->listener.form_id, facing->listener.origin_plugin, facing->listener.playthrough_id},
+            facing->request_id, facing->turn_id, facing->utterance_id};
     }
-    for (const auto& command : tracking.update(now, exchange)) {
-        if (!synth::FlatLookAt::apply(command) && command.kind == synth::HeadTracking::Command::Kind::LOOK_AT)
-            REX::INFO("SYNTH head tracking: look-at not queued for {:08X}", command.actor.formId);
-    }
+    pump_head_tracking(now, exchange);
 }
 
 void pump_runtime_impl() {
@@ -712,6 +730,7 @@ void pump_runtime_impl() {
     if (menu_mode) synth::adapters::FlatPickedReference::invalidate();
     else synth::adapters::FlatPickedReference::arm();
     const auto player_in_combat = synth::adapters::commonlib::player_in_combat();
+    if (!session) pump_head_tracking(now, std::nullopt);
     // kPostLoadGame can arrive while Fallout still owns a loading/menu transition.
     // Player, cell and camera pointers are already valid then, but deep capture and
     // network-session startup must wait until ordinary gameplay has remained active.
@@ -898,7 +917,8 @@ void pump_runtime_impl() {
         pump_speech_exchange(facing_request, configuration, menu_mode || runtime_paused, now);
         session->drain_notifications(present_notification);
         if (session->halt_complete()) {
-            for (const auto& command : synth::HeadTracking::get().releaseAll()) (void)synth::FlatLookAt::apply(command);
+            synth::HeadTracking::get().configure(false, std::chrono::seconds{0});
+            pump_head_tracking(now, std::nullopt);
             retire_session();
             publish_ui_configuration();
             if (runtime) face_animation.reset(*runtime);

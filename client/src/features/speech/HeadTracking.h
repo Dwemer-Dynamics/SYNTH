@@ -39,15 +39,19 @@ namespace synth {
         struct Exchange {
             Actor speaker;
             Actor listener;
+            std::string requestId, turnId, utteranceId;
+            bool operator==(const Exchange&) const = default;
         };
 
         struct Command {
-            enum class Kind { LOOK_AT, RELEASE };
+            enum class Kind { LOOK_AT, RELEASE, CHECK_LOADED };
             Kind          kind = Kind::LOOK_AT;
             Actor         actor;
             Actor         target;
             std::int32_t  token = 0;
         };
+
+        enum class Result { ACCEPTED, REJECTED, UNAVAILABLE };
 
         // The one tracker shared by the game-thread pump and the Papyrus guard.
         static HeadTracking& get();
@@ -58,8 +62,12 @@ namespace synth {
         // Game thread, once per frame. argExchange is the pair of the line playing now, if any.
         [[nodiscard]] std::vector<Command> update(Clock::time_point argNow, const std::optional<Exchange>& argExchange);
 
-        // Releases every tracked actor at once (Halt, disabling the setting).
-        [[nodiscard]] std::vector<Command> releaseAll();
+        // Game thread, immediately after dispatch. ACCEPTED means queued, or currently loaded for a probe.
+        void dispatched(const Command& argCommand, Result argResult, Clock::time_point argNow);
+
+        // VM thread. Claim at the last check before SetLookAt and acknowledge only after ClearLookAt.
+        bool claimLook(std::uint32_t argFormId, std::int32_t argToken);
+        void cleared(std::uint32_t argFormId, std::int32_t argToken);
 
         // Forgets every tracked actor without touching it: before a load or new game, when form IDs may
         // already name other actors.
@@ -69,8 +77,8 @@ namespace synth {
         // it acts, so a late call never undoes a newer one.
         [[nodiscard]] bool isCurrent(std::uint32_t argFormId, std::int32_t argToken) const;
 
-        // Number of actors currently held, for tests and the log.
-        [[nodiscard]] std::size_t trackedCount() const noexcept { return tracked.size(); }
+        // Active turns only. Pending clears are retained separately from the active count.
+        [[nodiscard]] std::size_t trackedCount() const;
 
     private:
         struct Tracked {
@@ -78,6 +86,12 @@ namespace synth {
             Actor                            target;
             std::int32_t                     token = 0;
             std::optional<Clock::time_point> releaseAt;
+            Clock::time_point                forceAt{};
+            unsigned                         attempts = 0;
+            bool                             awaitingDispatch = false;
+            bool                             sawUnloaded = false;
+            bool                             claimPending = false;
+            bool                             owned = false;
         };
 
         // Turns argActor toward argTarget unless it already looks there, and calls off a pending release.
@@ -86,13 +100,12 @@ namespace synth {
         bool                  enabled = false;
         std::chrono::seconds  release{10};
         std::vector<Tracked>  tracked;
+        std::optional<Exchange> lastLine;
+        Clock::time_point     lineDeadline{};
         std::int32_t          nextToken = 0;
-        // Tokens of the latest command per actor, read by isCurrent from the Papyrus thread.
-        mutable std::mutex    latestMutex;
-        std::vector<std::pair<std::uint32_t, std::int32_t>> latest;
-
-        // Records argToken as the latest command for argFormId.
-        void setLatest(std::uint32_t argFormId, std::int32_t argToken);
+        // Guards the copied entries only. Never hold this across a game or VM call.
+        mutable std::mutex    mutex;
+        [[nodiscard]] std::int32_t freshToken() noexcept;
     };
 
 }
