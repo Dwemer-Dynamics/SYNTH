@@ -53,10 +53,12 @@ final class ConversationWindow
             $ticks = (int) $row['gamets'];
             $type = (string) $row['type'];
             $location = trim(preg_replace('/\s+/u', ' ', (string) ($row['source_location'] ?? '')));
-            if ($scene !== null && ($location === '' || strtolower($location) !== $scene)) {
+            // Use the same locale-aware key that qualified this group in the query.
+            $sceneKey = $row['scene_location'] ?? strtolower($location);
+            if ($scene !== null && ($sceneKey === '' || $sceneKey !== $scene)) {
                 break;
             }
-            $scene = strtolower($location);
+            $scene = $sceneKey;
             $spoken = in_array($type, self::SPOKEN, true);
             $actors = array_filter([(int) ($row['speaker_id'] ?? 0), (int) ($row['listener_id'] ?? 0)]);
             $continues = $lastSpoken !== null && $ticks - $lastSpoken < self::QUIET_TICKS

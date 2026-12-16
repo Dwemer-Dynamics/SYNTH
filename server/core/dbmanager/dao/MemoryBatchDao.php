@@ -166,7 +166,7 @@ final class MemoryBatchDao
             SELECT scene_group FROM memory_uncovered WHERE gamets<CAST(:cutoff AS bigint) GROUP BY scene_group
             HAVING count(*)>=CAST(:minimum AS integer) OR (array_agg(continuation ORDER BY gamets,ts,history_event_id))[1]=1
             ORDER BY scene_group LIMIT 1
-        ) SELECT history_event_id,type,data,gamets,source_location,speaker_id,listener_id,continuation,
+        ) SELECT history_event_id,type,data,gamets,source_location,scene_location,speaker_id,listener_id,continuation,
                 (SELECT snapshot_sequence FROM native_ancestry WHERE depth=1) AS capture_sequence
             FROM memory_uncovered
             WHERE scene_group=(SELECT scene_group FROM memory_next_group)
