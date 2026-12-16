@@ -47,6 +47,7 @@ final class Dispatcher
             $legacy(synthPlayer2HealthMarkGameActivity(...));
             $claim = synth_protocol_claim_request($app->db, $event, true);
             if (($claim['status'] ?? '') === 'replay') { synth_protocol_emit_replay($claim); return; }
+            if ($claim['status'] === 'narrator_state_changed') { $output->terminal('narrator_state_changed'); return; }
             if (($claim['status'] ?? '') === 'pending') {
                 synth_reject_json_request(409, 'An identical request is already being processed', [
                     'code' => 'request_pending', 'retryable' => true]);

@@ -141,7 +141,9 @@ public:
 
     [[nodiscard]] View view() const {
         std::scoped_lock lock{mutex_};
-        return View{ready(), talking(), turn_.has_value() && !turn_->is_cancelled(), known_.has_value(), state_};
+        const bool available = ready();
+        const bool routed = available && (talking_.load(std::memory_order_acquire) || address_.has_value());
+        return View{available, routed, turn_.has_value() && !turn_->is_cancelled(), known_.has_value(), state_};
     }
 
     // Game thread. Routing preference only; it never touches the network.
@@ -149,7 +151,7 @@ public:
         if (narrator && !ready()) { notify_("SYNTH private narrator is unavailable on this server"); return false; }
         clear_address();
         talking_.store(narrator, std::memory_order_release);
-        if (!narrator) { notify_("SYNTH is talking to NPCs"); return true; }
+        if (!narrator) { cancel_local(); notify_("SYNTH is talking to NPCs"); return true; }
         const auto selected = view().state.selected;
         notify_(selected ? "SYNTH is talking privately to " + selected->display_name
                          : "SYNTH is talking privately to the narrator; select one with /narrator select <number>");
@@ -289,7 +291,7 @@ public:
             notify_("SYNTH private narrator: that narrator is not in this save; use /narrator list");
             return false;
         }
-        if (state.selected && state.selected->definition_id == *found) cancel_local();
+        cancel_local();
         return submit_command(std::move(snapshot), protocol_native::NarratorAction::retire, *found, true);
     }
 
@@ -297,6 +299,7 @@ public:
     [[nodiscard]] bool answer_offer(Snapshot snapshot, bool accept) {
         const auto offer = view().state.offer;
         if (!offer) { notify_("SYNTH: no narrator update is waiting; send one from the server Narration page"); return false; }
+        if (accept) cancel_local();
         return submit_command(std::move(snapshot), accept ? protocol_native::NarratorAction::accept_offer
                                                            : protocol_native::NarratorAction::decline_offer, {}, false, {}, std::nullopt, offer->offer_id);
     }
@@ -434,6 +437,9 @@ private:
         std::uint64_t generation{};
         ContextBinding binding;
         protocol_native::NarratorReceipt receipt;
+        Snapshot snapshot;
+        core::CancellationToken owner;
+        std::vector<std::string> guests;
     };
 
     [[nodiscard]] bool stopped(const core::CancellationToken& cancellation) const noexcept {
@@ -513,6 +519,8 @@ private:
                         });
                     const auto mutating = action == protocol_native::NarratorAction::select || action == protocol_native::NarratorAction::bind_object ||
                         action == protocol_native::NarratorAction::retire || action == protocol_native::NarratorAction::accept_offer;
+                    if (failure_code(outcome) == "narrator_state_changed" && !stopped(cancellation))
+                        resync(context.context_binding, cancellation);
                     if (!absorb(outcome, cancellation, mutating) || stopped(cancellation)) {
                         if (!stopped(cancellation)) notify_("SYNTH private narrator: " + failure(outcome));
                         return;
@@ -624,31 +632,48 @@ private:
             if (!stopped(cancellation) && !automatic) notify_("SYNTH private narrator could not publish the scene: " + context.detail);
             return;
         }
-        auto binding = context.context_binding;
+        send_turn(snapshot, turn, context.context_binding, cancellation, {});
+    }
+
+    // Guests reuse the original turn and context. They cannot publish a new scene or supersede newer input.
+    void send_turn(const Snapshot& snapshot, const protocol_native::NarratorTurn& turn, ContextBinding binding,
+                   const core::CancellationToken& cancellation, std::vector<std::string> guests) {
+        if (stopped(cancellation)) return;
+        const bool joining = turn.kind == protocol_native::NarratorTurnKind::guest;
         binding.cancellation = cancellation;
         const auto outcome = client_.send_narrator("narrator_turn", binding, [&](const protocol_native::EventContext& event) {
             return protocol_native::encode_narrator_turn(event, turn);
         });
-        (void)absorb(outcome, cancellation, true);
+        if (!joining) (void)absorb(outcome, cancellation, true);
         if (stopped(cancellation)) return;
         const protocol_native::Line* reply_line{};
         for (const auto& line : outcome.lines)
             if (std::holds_alternative<protocol_native::NarratorReply>(line.payload)) reply_line = &line;
         if (outcome.status != RequestStatus::complete || !reply_line) {
             // An automatic cue the server skipped or could not voice stays silent; the player asked for nothing.
-            if (!automatic) notify_("SYNTH private narrator: " + failure(outcome));
+            if (!joining && turn.kind != protocol_native::NarratorTurnKind::trigger) notify_("SYNTH private narrator: " + failure(outcome));
             if (failure_code(outcome) == "narrator_state_changed" || failure_code(outcome) == "narrator_selection_changed")
-                resync(context.context_binding, cancellation);
+                resync(binding, cancellation);
             return;
         }
         const auto& reply = std::get<protocol_native::NarratorReply>(reply_line->payload);
         if (reply.narrator.definition_id != turn.definition_id) return;
+        if (joining) {
+            std::scoped_lock lock{mutex_};
+            if (state_.state_id != turn.state_id || reply.parent_state_id != turn.state_id ||
+                std::ranges::none_of(state_.definitions, [&](const auto& ref) {
+                    return ref.definition_id == turn.definition_id && ref.revision_id == reply.narrator.revision_id;
+                })) return;
+        }
         auto line = *reply_line;
         protocol_native::Dialogue dialogue{protocol_native::Narrator{"narrator", reply.narrator.display_name}, reply.text,
                                            std::nullopt, reply.speech, std::nullopt, false};
         line.payload = dialogue;
         PendingReceipt pending{line.generation, ContextBinding{line.generation, line.context_sequence, {}, outcome.turn_id},
-                               {line.request_id, reply.narrator, reply.parent_state_id, {}}};
+                               {line.request_id, reply.narrator, reply.parent_state_id, {}},
+                               !turn.object && (joining || turn.kind == protocol_native::NarratorTurnKind::typed ||
+                                   turn.kind == protocol_native::NarratorTurnKind::voice) ? snapshot : Snapshot{},
+                               cancellation, std::move(guests)};
         present_(line, dialogue, snapshot, cancellation,
             [this, pending = std::move(pending)](presentation::DialogueDelivery terminal, bool cancelled) mutable {
                 using presentation::DialogueDelivery;
@@ -663,13 +688,15 @@ private:
             });
         // Player-confirmed actions offered after the reply (narrator.actions.v1) wait for the confirm box; the player
         // decides, and nothing runs before the reply has finished playing.
-        if (act_)
+        if (!joining && act_)
             for (const auto& candidate : outcome.lines)
                 if (std::holds_alternative<protocol_native::Action>(candidate.payload)) act_(candidate, snapshot, cancellation);
     }
 
     // Network worker. Receipts are never retried; only an exact accepted completed-audio receipt raises the frontier.
     void send_receipt(const PendingReceipt& value, const core::CancellationToken& cancellation) {
+        const auto context_turn = client_.begin_context_turn();
+        if (stopped(cancellation)) return;
         auto binding = value.binding;
         binding.cancellation = cancellation;
         const auto outcome = client_.send_narrator("narrator_receipt", binding, [&](const protocol_native::EventContext& event) {
@@ -679,6 +706,28 @@ private:
         const auto accepted = outcome.status == RequestStatus::complete && status && status->code == "narrator_receipt_accepted";
         const auto spoken = accepted && status->detail == "spoken" &&
             value.receipt.outcome == protocol_native::NarratorReceiptOutcome::audio_completed;
+        if (failure_code(outcome) == "narrator_state_changed" && !stopped(cancellation)) {
+            resync(binding, cancellation);
+            return;
+        }
+        if (spoken && value.snapshot) {
+            const auto* child = std::get_if<protocol_native::NarratorState>(&outcome.lines[2].payload);
+            if (!child || child->state_id <= value.receipt.parent_state_id) return;
+            {
+                std::scoped_lock lock{mutex_};
+                if (state_.state_id != value.receipt.parent_state_id || !state_.selected || !child->selected ||
+                    state_.selected->definition_id != child->selected->definition_id ||
+                    state_.selected->revision_id != child->selected->revision_id) return;
+            }
+            if (!absorb(outcome, cancellation, true) || stopped(value.owner) || stopped(cancellation) ||
+                child->guest_id.empty() || value.guests.size() >= 2 ||
+                std::ranges::find(value.guests, child->guest_id) != value.guests.end()) return;
+            auto guests = value.guests;
+            guests.push_back(child->guest_id);
+            const protocol_native::NarratorTurn turn{protocol_native::NarratorTurnKind::guest, child->guest_id, child->state_id};
+            send_turn(value.snapshot, turn, value.binding, value.owner, std::move(guests));
+            return;
+        }
         (void)absorb(outcome, cancellation, spoken);
         if (!accepted && !stopped(cancellation) && failure_code(outcome) == "narrator_reply_stale")
             notify_("SYNTH private narrator reply was superseded and is not in the transcript");
@@ -708,6 +757,10 @@ private:
         std::optional<protocol_native::NarratorOffer> fresh_offer;
         {
             std::scoped_lock lock{mutex_};
+            // A refresh can replace the selected revision while a previous speaker is still playing.
+            if (turn_ && state_.selected && (!latest->selected ||
+                state_.selected->definition_id != latest->selected->definition_id ||
+                state_.selected->revision_id != latest->selected->revision_id)) turn_->cancel();
             // A Narration page update is announced once; the player answers with /narrator accept or decline.
             if (latest->offer && latest->offer->offer_id != announced_offer_) {
                 announced_offer_ = latest->offer->offer_id;
@@ -723,7 +776,8 @@ private:
         }
         if (changed) changed_(generation, cancellation);
         if (fresh_offer)
-            notify_("SYNTH: the Narration page sent " + fresh_offer->narrator.display_name + " revision " +
+            notify_(std::string{fresh_offer->switch_selection ? "SYNTH: switch to " : "SYNTH: update "} +
+                    fresh_offer->narrator.display_name + " revision " +
                     std::to_string(fresh_offer->narrator.revision_id) + " for this save; /narrator accept or /narrator decline");
         return true;
     }

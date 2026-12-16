@@ -48,6 +48,7 @@ $synthApiRoutes = [
     // The Narrator page's settings (R13b): read, and save under the edit API write gate.
     'narrator/settings' => [['GET', 'HEAD', 'PATCH'], 'narrator/settings.php'],
     // The Narrator page's private narrator library (R13c): the list and a save; one narrator's retirement below.
+    'narrator/private/conversation' => [['POST'], 'narrator/private.php'],
     'narrator/private' => [['GET', 'HEAD', 'POST'], 'narrator/private.php'],
     'tts/studio' => [['POST'], 'tts/studio.php'],
     'tts/voice-preview' => [['POST'], 'tts/voice-preview.php'],

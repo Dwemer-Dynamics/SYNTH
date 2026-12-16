@@ -1289,6 +1289,13 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
                 synth_audience_assert_everyone($audienceConnection, $sessionId, $generation,
                     intval($event['payload']['audience_reset_epoch']));
             }
+            // A replacement in another session must see this claim or retire the lane before we adopt the turn.
+            if ($eventType === 'narrator_turn' && !\Synth\Core\Entities\System\NarratorLaneHead::lockForTurn(
+                $db, $sessionId, $generation, $sessionRow['playthrough_id'], $event['payload']['state_id'])) {
+                // Refuse before adopting the turn or cancelling its predecessor. The client resyncs on a status line.
+                synth_protocol_transaction($db)->rollback();
+                return ['status' => 'narrator_state_changed'];
+            }
             if (synth_protocol_owns_dialogue_turn($event)) {
                 if (in_array('dialogue.turn_cancel', $event['capabilities'], true)) {
                     $sequence = intval($event['context_sequence']);
@@ -1296,6 +1303,7 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
                     if ($cancelledAnchor) throw new DomainException('turn_cancelled');
                 }
                 $continuation = $event['type'] === 'action_result'
+                    || ($event['type'] === 'narrator_turn' && $event['payload']['kind'] === 'guest')
                     || ($event['type'] === 'trigger' && $event['payload']['kind'] === 'rechat');
                 $sequence = intval($event['context_sequence']);
                 $sameOwner = ($sessionRow['active_turn_id'] ?? '') === $event['turn_id']

@@ -57,7 +57,8 @@ SynthUi.page('narrator', ctx => {
         discard.disabled = busy || count === 0;
         saveAll.textContent = count ? `Save All (${count})` : 'Save All';
     };
-    const release = guard(() => Object.keys(changes()).length > 0);
+    const guestDrafts = new Map();
+    const release = guard(() => Object.keys(changes()).length > 0 || guestDrafts.size > 0);
 
     const control = (field, value, extra, meta) => {
         const id = 'nr-' + field;
@@ -110,13 +111,15 @@ SynthUi.page('narrator', ctx => {
         const body = changes();
         if (busy || !Object.keys(body).length) return;
         if (Object.values(body).some(value => value === null)) { status(line, 'Fill in every number before saving.', 'error'); return; }
+        const submitted = rows.map(row => row.read());
         busy = true;
         refresh();
         status(line, 'Saving…');
         try {
             const answer = await api.json(url.root('/narrator/settings'), {method: 'PATCH', body, purpose: api.EDIT, signal});
             saved = answer.settings;
-            rows.forEach(row => row.write(saved[row.field]));
+            // Keep edits made while the request was in flight, including fields absent from this PATCH.
+            rows.forEach((row, i) => { if (same(row.read(), submitted[i])) row.write(saved[row.field]); });
             status(line, '');
             toast('Narration saved. The narrator uses it from its next line.');
         } catch (error) {
@@ -179,37 +182,128 @@ SynthUi.page('narrator', ctx => {
     let editingId = '';
     const privatePost = (path, body) => api.json(url.root('/narrator/private' + path),
         {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: root.dataset.csrf || ''}, signal});
+    const chooseProfile = value => {
+        const select = privateForm.elements.profile_id;
+        if (value && ![...select.options].some(option => option.value === value)) {
+            select.append(h('option', {value, text: 'Profile ' + value + ' (unavailable)', disabled: true}));
+        }
+        select.value = value;
+    };
     const editPrivate = narrator => {
         editingId = narrator ? narrator.definition_id : '';
         PRIVATE_FIELDS.forEach(field => { privateForm.elements[field].value = narrator ? narrator[field] : ''; });
-        privateForm.elements.profile_id.value = narrator && narrator.profile_id !== null ? String(narrator.profile_id) : '';
+        chooseProfile(narrator?.profile_id == null ? '' : String(narrator.profile_id));
         $('[data-private-form-title]').textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New private narrator';
         privateSave.textContent = narrator ? 'Save Revision' : 'Create Narrator';
         privateCancel.hidden = !narrator;
         if (narrator) privateForm.elements.name.focus();
     };
-    const loadPrivate = async () => {
+    const checkpoint = roster => JSON.stringify([roster.playthrough_id, roster.state_id]);
+    const choices = new Map();
+    const rosterStatus = $('[data-roster-status]');
+    let loadVersion = 0;
+    // Each playthrough saves guest choices separately from revision offers and shared narration settings.
+    const guestControls = (roster, available) => {
+        const key = checkpoint(roster);
+        const prefs = roster.conversation;
+        const draft = guestDrafts.get(key) ?? prefs;
+        const summary = h('summary', {text: 'Conversation guests'});
+        const details = h('details', {}, summary);
+        details.open = guestDrafts.has(key);
+        const form = h('form', {class: 'nr-private-form'});
+        const boxes = available.filter(item => item.definition_id !== roster.selected).map(item => {
+            const box = h('input', {type: 'checkbox', value: item.definition_id});
+            box.checked = (draft.included ?? []).includes(item.definition_id);
+            return {box, label: h('label', {class: 'st-context-option'}, box, ' ', item.name)};
+        });
+        if (!boxes.length && !draft.included?.length && !guestDrafts.has(key)) return null;
+        const chance = h('input', {type: 'number', min: 0, max: 100, step: 1});
+        chance.required = true;
+        chance.value = draft.chance ?? 15;
+        const limit = h('select', {}, h('option', {value: '1', text: '1'}), h('option', {value: '2', text: '2'}));
+        limit.value = draft.limit ?? 2;
+        const save = h('button', {type: 'submit', class: 'btn-save', text: 'Save guests'});
+        const message = h('p', {class: 'synth-status', role: 'status'});
+        const clear = h('button', {type: 'button', class: 'btn-sm', text: 'Clear all'});
+        const reset = h('button', {type: 'button', class: 'btn-sm', text: 'Reload guests'});
+        reset.addEventListener('click', () => {
+            if (guestDrafts.has(key) && !window.confirm('Discard these guest edits and reload the saved choices?')) return;
+            fields.disabled = true;
+            loadPrivate(key).finally(() => { fields.disabled = false; });
+        });
+        const fields = h('fieldset', {}, h('legend', {text: 'Invited narrators'}),
+            h('div', {class: 'nr-private-actions'}, ...boxes.map(item => item.label)),
+            h('div', {class: 'nr-private-grid'}, h('label', {}, 'Chance (%)', chance), h('label', {}, 'Max replies', limit)), h('div', {class: 'nr-private-actions'}, save, clear, reset));
+        form.append(fields, message);
+        // A different save can have a smaller roster. Preserve guests absent here unless explicitly cleared.
+        let hidden = (draft.included ?? []).filter(id => !boxes.some(item => item.box.value === id));
+        const values = () => ({revision: draft.revision, chance: chance.value, limit: Number(limit.value),
+            included: [...hidden, ...boxes.filter(item => item.box.checked).map(item => item.box.value)]});
+        const showCount = () => {
+            summary.textContent = 'Conversation guests (' + boxes.filter(item => item.box.checked).length + ' here'
+                + (hidden.length ? ', ' + hidden.length + ' inactive' : '') + ')';
+        };
+        showCount();
+        if (draft.revision !== prefs.revision || hidden.some(id => !prefs.included?.includes(id))) {
+            save.disabled = true;
+            status(message, 'Guest choices changed. Reload guests to discard these edits and see the saved choices.', 'error');
+        }
+        form.addEventListener('input', () => { guestDrafts.set(key, values()); showCount(); });
+        clear.addEventListener('click', () => {
+            hidden = [];
+            boxes.forEach(item => { item.box.checked = false; });
+            guestDrafts.set(key, values());
+            showCount();
+        });
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (save.disabled || fields.disabled) return;
+            const body = values();
+            if (body.included.length > 16) { status(message, 'Clear inactive guests before adding more.', 'error'); return; }
+            fields.disabled = true;
+            try {
+                const result = await privatePost('/conversation', {...body, chance: Number(body.chance),
+                    state_id: roster.state_id, playthrough_id: roster.playthrough_id});
+                if (!form.isConnected) return;
+                draft.revision = result.revision;
+                guestDrafts.delete(key);
+                status(message, 'Guest settings saved.');
+            } catch (error) {
+                if (error?.name === 'AbortError') return;
+                save.disabled = error.status === 409 || error.unknown;
+                status(message, save.disabled ? 'Save unconfirmed. Reload guests to check the current save and choices.' : error.message, 'error');
+            } finally {
+                fields.disabled = false;
+            }
+        });
+        details.append(form);
+        return details;
+    };
+    const loadPrivate = async discardKey => {
+        const version = ++loadVersion;
         let library;
         try {
             library = await api.json(url.root('/narrator/private'), {signal});
+            if (version !== loadVersion) return;
         } catch (error) {
-            if (error?.name === 'AbortError') return;
+            if (version !== loadVersion || error?.name === 'AbortError') return;
             privateCard.hidden = false;
             status(privateStatus, error.message || 'The private narrators could not be read.', 'error');
             return;
         }
         privateCard.hidden = false;
         if (!library.ready) {
-            $('[data-private-list]').hidden = privateForm.hidden = true;
+            $('[data-roster-list]').hidden = $('[data-private-list]').hidden = privateForm.hidden = true;
             status(privateStatus, 'Private narrator tables are not installed yet. Run the database update, then reload this page.');
             return;
         }
+        privateForm.hidden = false;
         const labels = new Map(library.profiles.map(item => [item.id, item.label || 'Profile ' + item.id]));
         const select = privateForm.elements.profile_id;
         const chosen = select.value;
-        select.replaceChildren(h('option', {value: '', text: 'Default narrator profile'}),
+        select.replaceChildren(h('option', {value: '', text: 'Server default'}),
             ...library.profiles.map(item => h('option', {value: String(item.id), text: labels.get(item.id)})));
-        select.value = chosen;
+        chooseProfile(chosen);
         status(privateStatus, library.narrators.length ? '' : 'No private narrators yet. Create one below.');
         $('[data-private-list]').hidden = library.narrators.length === 0;
         privateRows.replaceChildren(...library.narrators.map(narrator => {
@@ -233,7 +327,7 @@ SynthUi.page('narrator', ctx => {
             const history = h('details', {}, h('summary', {}, String(narrator.revision_id), ' ', h('span', {class: 'synth-muted', text: '(' + narrator.revisions + ' total)'})),
                 h('ul', {class: 'nr-private-history synth-muted'}, ...narrator.history.map(item => h('li', {text: item.revision_id + ' · ' + item.name + ' · ' + item.created_at}))));
             return h('tr', {}, h('td', {text: narrator.name}), h('td', {}, history),
-                h('td', {text: narrator.profile_id === null ? 'Default narrator profile' : (labels.get(narrator.profile_id) ?? 'Profile ' + narrator.profile_id)}),
+                h('td', {text: narrator.profile_id === null ? 'Server default' : (labels.get(narrator.profile_id) ?? 'Profile ' + narrator.profile_id)}),
                 h('td', {}, narrator.voice === '' ? h('span', {class: 'synth-muted', text: 'Profile default'}) : narrator.voice),
                 h('td', {}, h('div', {class: 'nr-private-actions'}, edit, retire)));
         }));
@@ -241,38 +335,83 @@ SynthUi.page('narrator', ctx => {
         const rosters = library.rosters ?? [];
         const latest = new Map(library.narrators.map(narrator => [narrator.definition_id, narrator.revision_id]));
         const offers = library.offers ?? {};
+        if (discardKey) guestDrafts.delete(discardKey);
+        const parked = [...guestDrafts.keys()].filter(key => !rosters.some(row => checkpoint(row) === key));
+        status(rosterStatus, parked.length ? 'Guest edits for another checkpoint are held until you return to it.' : '');
+        $('[data-discard-parked]').hidden = !parked.length;
+        $('[data-discard-parked]').onclick = () => {
+            parked.forEach(key => guestDrafts.delete(key));
+            status(rosterStatus, '');
+            $('[data-discard-parked]').hidden = true;
+        };
         $('[data-roster-empty]').hidden = rosters.length !== 0;
         $('[data-roster-list]').hidden = rosters.length === 0;
         $('[data-roster-rows]').replaceChildren(...rosters.map(roster => {
-            const waiting = offers[roster.playthrough_id];
+            const key = checkpoint(roster);
+            const bound = roster.playthrough_id && Number.isSafeInteger(roster.state_id) && roster.state_id > 0;
+            const waiting = bound && offers[roster.state_id];
+            const available = roster.applied.filter(item => latest.has(item.definition_id));
+            const actions = h('div', {class: 'nr-private-actions'});
+            const message = h('p', {class: 'synth-status', role: 'status'});
+            const offer = async (id, revision, changeSelection) => {
+                const buttons = cell.querySelectorAll(':scope > .nr-private-actions > :is(button, select), .nr-roster button');
+                buttons.forEach(button => { button.disabled = true; });
+                try {
+                    await privatePost('/' + encodeURIComponent(id) + '/offer', {playthrough_id: roster.playthrough_id,
+                        state_id: roster.state_id, revision_id: revision, switch: changeSelection});
+                    choices.delete(key);
+                    toast('Sent. Use /narrator accept or /narrator decline in game.');
+                    await loadPrivate();
+                } catch (error) {
+                    if (error?.name === 'AbortError') return;
+                    status(message, (error.message || 'Offer unconfirmed.') + ' Refresh rosters before trying again.', 'error');
+                }
+            };
+            if (bound && available.length && !waiting) {
+                const choice = h('select', {'aria-label': 'Narrator for ' + roster.playthrough_id},
+                    h('option', {value: '', text: 'Choose narrator'}),
+                    ...available.map(item => h('option', {value: item.definition_id, text: item.name + ' (rev ' + item.revision_id + ')'})));
+                const requested = choices.get(key) ?? roster.selected;
+                choice.value = available.some(item => item.definition_id === requested) ? requested : '';
+                const change = h('button', {type: 'button', class: 'btn-sm', text: 'Request switch'});
+                const refreshChoice = () => { change.disabled = !choice.value || choice.value === roster.selected; };
+                choice.addEventListener('change', () => { choices.set(key, choice.value); refreshChoice(); });
+                refreshChoice();
+                change.addEventListener('click', () => offer(choice.value,
+                    available.find(item => item.definition_id === choice.value).revision_id, true));
+                actions.append(choice, change);
+            }
+            if (Object.values(offers).some(item => item.playthrough_id === roster.playthrough_id && item !== waiting))
+                actions.append(h('span', {class: 'synth-muted', text: 'Another save has a pending offer.'}));
             const items = roster.applied.map(item => {
                 const label = item.name + ' (rev ' + item.revision_id + ')' + (item.definition_id === roster.selected ? ', selected' : '');
                 const newest = latest.get(item.definition_id);
-                if (newest === undefined || newest <= item.revision_id) return h('li', {text: label});
-                if (waiting && waiting.definition_id === item.definition_id) return h('li', {}, label, ' ', h('span', {class: 'synth-muted', text: 'rev ' + waiting.revision_id + ' waiting in game'}));
-                const send = h('button', {type: 'button', class: 'btn-sm', text: 'Send rev ' + newest + ' to game', 'aria-label': 'Send revision ' + newest + ' of ' + item.name + ' to ' + roster.playthrough_id});
-                send.addEventListener('click', async () => {
-                    send.disabled = true;
-                    try {
-                        await privatePost('/' + encodeURIComponent(item.definition_id) + '/offer', {playthrough_id: roster.playthrough_id});
-                        toast('Sent. The game asks the player to /narrator accept or /narrator decline.');
-                        await loadPrivate();
-                    } catch (error) {
-                        if (error?.name === 'AbortError') return;
-                        send.disabled = false;
-                        status(privateStatus, error.message || 'The update could not be sent.', 'error');
-                    }
-                });
+                if (waiting?.definition_id === item.definition_id) return h('li', {}, label, ' ', h('strong', {
+                    text: (waiting.switch ? 'Switch' : 'Revision ' + waiting.revision_id) + ' waiting in game'}));
+                if (!bound || waiting || newest === undefined || newest <= item.revision_id) return h('li', {text: label});
+                const send = h('button', {type: 'button', class: 'btn-sm', text: 'Send rev ' + newest + ' to game',
+                    'aria-label': 'Send revision ' + newest + ' of ' + item.name + ' to ' + roster.playthrough_id});
+                send.addEventListener('click', () => offer(item.definition_id, newest, false));
                 return h('li', {}, label, ' ', send);
             });
-            return h('tr', {}, h('td', {}, h('code', {text: roster.playthrough_id})), h('td', {text: roster.updated_at}),
-                h('td', {}, items.length === 0 ? h('span', {class: 'synth-muted', text: 'None'}) : h('ul', {class: 'nr-roster'}, ...items)));
+            const cell = h('div', {}, actions, message, items.length === 0 ? h('span', {class: 'synth-muted', text: 'None'}) : h('ul', {class: 'nr-roster'}, ...items));
+            if (!bound) status(message, 'Refresh rosters after the game reports a checkpoint.');
+            const guests = bound && roster.conversation && guestControls(roster, available);
+            if (guests) cell.append(guests);
+            return h('section', {class: 'nr-checkpoint'},
+                h('div', {class: 'nr-private-actions'}, h('strong', {text: roster.playthrough_id}),
+                    h('span', {class: 'synth-muted', text: 'Last played ' + roster.updated_at})), cell);
         }));
     };
+    $('[data-refresh-rosters]').addEventListener('click', () => loadPrivate());
     privateCancel.addEventListener('click', () => editPrivate(null));
     privateForm.addEventListener('submit', async event => {
         event.preventDefault();
         if (!privateForm.elements.name.value.trim()) { status(privateStatus, 'A narrator needs a name.', 'error'); return; }
+        if (privateForm.elements.profile_id.selectedOptions[0]?.disabled) {
+            status(privateStatus, 'Choose an available profile or Server default.', 'error');
+            return;
+        }
         const body = Object.fromEntries(PRIVATE_FIELDS.map(field => [field, privateForm.elements[field].value]));
         body.profile_id = privateForm.elements.profile_id.value === '' ? null : Number(privateForm.elements.profile_id.value);
         if (editingId) body.definition_id = editingId;

@@ -21,7 +21,7 @@ class PrivateNarratorDao
     public function lane(): ?array
     {
         $event = $this->owner->event;
-        $row = $this->one('SELECT state_id,playthrough_id FROM public.core_narrator_lane_head WHERE session_id=$1 AND generation=$2',
+        $row = $this->one('SELECT state_id,playthrough_id FROM public.core_narrator_lane_head WHERE session_id=$1 AND generation=$2 AND NOT superseded',
             [$event['session_id'], $event['generation']]);
         return $row === null ? null : ['state_id' => $row['state_id'] === null ? null : intval($row['state_id']),
             'playthrough_id' => strval($row['playthrough_id'])];
@@ -132,7 +132,7 @@ class PrivateNarratorDao
                 throw new NarratorRejected('narrator_save_definition_limit');
             $applied[$definitionId] = $revision;
             $stateId = $this->insertState($connection, $event, $head, $applied, $definitionId, $state['transcript_head'], 'select');
-            self::retireLane($connection, $event);
+            self::retireLane($connection, $event, $head);
             return $stateId;
         });
     }
@@ -149,43 +149,56 @@ class PrivateNarratorDao
             $applied = $state['applied'];
             unset($applied[$definitionId]);
             $selected = $state['selected'] === $definitionId ? null : $state['selected'];
-            self::retireLane($connection, $event);
-            // Recorded as a selection change, the cause every roster edit of a save uses.
-            return $this->insertState($connection, $event, $head, $applied, $selected, $state['transcript_head'], 'select');
+            // Take the selected definition's foreign key lock before retiring executions and pending output.
+            $stateId = $this->insertState($connection, $event, $head, $applied, $selected, $state['transcript_head'], 'select');
+            self::retireLane($connection, $event, $head);
+            return $stateId;
         });
     }
 
-    /** This lane's playthrough's newest Narration page update still waiting for an answer, with its narrator's name. */
-    public function pendingOffer(): ?array
+    /** Only show the pending update for the checkpoint carried by this response. */
+    public function pendingOffer(?int $stateId, bool $switches): ?array
     {
         $lane = $this->lane();
-        if ($lane === null) return null;
-        return $this->one("SELECT o.offer_id,o.definition_id,o.revision_id,r.name FROM public.core_narrator_offer o
+        if ($lane === null || $stateId === null || $lane['state_id'] !== $stateId) return null;
+        return $this->one("SELECT o.offer_id,o.definition_id,o.revision_id,o.switch_selection,r.name FROM public.core_narrator_offer o
             JOIN public.core_narrator_definition_revision r ON r.revision_id=o.revision_id
-            WHERE o.playthrough_id=$1 AND o.state='pending' AND o.created_at > NOW() - $2 * INTERVAL '1 minute'
-            ORDER BY o.offer_id DESC LIMIT 1", [$lane['playthrough_id'], NarratorOfferDao::LIFETIME_MINUTES]);
+            WHERE o.playthrough_id=$1 AND o.target_state_id=$3 AND (NOT o.switch_selection OR $4::boolean) AND o.state='pending' AND o.created_at > NOW() - $2 * INTERVAL '1 minute'
+            ORDER BY o.offer_id DESC LIMIT 1", [$lane['playthrough_id'], NarratorOfferDao::LIFETIME_MINUTES, $lane['state_id'], $switches ? 't' : 'f']);
     }
 
     /**
-     * The player's answer to a Narration page update. Accepting applies the offered revision to the narrator this save
-     * already has (the selection is unchanged and replies waiting on the older revision are retired); declining only
-     * records the answer. Returns the lane's state afterwards.
+     * A switch keeps the save's revision. A revision offer keeps its selection. Both require this exact state.
      */
-    public function answerOffer(int $offerId, bool $accept): ?int
+    public function answerOffer(int $offerId, bool $accept, bool $switches): ?int
     {
-        return $this->locked(function ($connection, array $event, array $head) use ($offerId, $accept): ?int {
-            $offer = $this->lockedOne($connection, "SELECT definition_id,revision_id FROM public.core_narrator_offer
-                WHERE offer_id=$1 AND playthrough_id=$2 AND state='pending' AND created_at > NOW() - $3 * INTERVAL '1 minute' FOR UPDATE",
-                [$offerId, $head['playthrough_id'], NarratorOfferDao::LIFETIME_MINUTES]);
+        return $this->locked(function ($connection, array $event, array $head) use ($offerId, $accept, $switches): ?int {
+            $offer = $this->lockedOne($connection, "SELECT definition_id,revision_id,switch_selection FROM public.core_narrator_offer
+                WHERE offer_id=$1 AND playthrough_id=$2 AND target_state_id=$4 AND (NOT switch_selection OR $5::boolean)
+                  AND state='pending' AND created_at > NOW() - $3 * INTERVAL '1 minute' FOR UPDATE",
+                [$offerId, $head['playthrough_id'], NarratorOfferDao::LIFETIME_MINUTES, $head['state_id'], $switches ? 't' : 'f']);
             if ($offer === null) throw new NarratorRejected('narrator_offer_unavailable');
             $stateId = $head['state_id'];
             if ($accept) {
                 $state = $this->state($head['state_id']);
                 if (!isset($state['applied'][$offer['definition_id']])) throw new NarratorRejected('narrator_not_applied');
                 $applied = $state['applied'];
-                $applied[$offer['definition_id']] = intval($offer['revision_id']);
-                self::retireLane($connection, $event);
-                $stateId = $this->insertState($connection, $event, $head, $applied, $state['selected'], $state['transcript_head'], 'select');
+                $id = $offer['definition_id'];
+                $selected = $state['selected'];
+                $revision = intval($offer['revision_id']);
+                $live = $this->lockedOne($connection, 'SELECT 1 FROM public.core_narrator_definition d
+                    JOIN public.core_narrator_definition_revision r USING (definition_id)
+                    WHERE d.definition_id=$1 AND d.retired_at IS NULL AND r.revision_id=$2 FOR SHARE OF d', [$id, $revision]);
+                if (!$live) throw new NarratorRejected('narrator_offer_unavailable');
+                if ($offer['switch_selection'] === 't') {
+                    if ($applied[$id] !== $revision) throw new NarratorRejected('narrator_offer_unavailable');
+                    $selected = $id;
+                } else {
+                    if ($applied[$id] >= $revision) throw new NarratorRejected('narrator_offer_unavailable');
+                    $applied[$id] = $revision;
+                }
+                $stateId = $this->insertState($connection, $event, $head, $applied, $selected, $state['transcript_head'], 'select');
+                self::retireLane($connection, $event, $head);
             }
             $answered = @pg_query_params($connection, 'UPDATE public.core_narrator_offer SET state=$2,decided_at=NOW() WHERE offer_id=$1',
                 [$offerId, $accept ? 'accepted' : 'declined']);
@@ -219,9 +232,17 @@ class PrivateNarratorDao
      */
     public function recordActionIntent(array $action, int $gamets): void
     {
-        $this->locked(function ($connection, array $event) use ($action, $gamets): void {
+        $this->db->withClaimedRequestLock($this->owner, function ($connection, array $event) use ($action, $gamets): void {
+            // Context publication locks the player before the lane. A replacement can win while we wait.
             $actorId = \synth_protocol_actor_identity_id($this->db, $action['actor']);
             $targetId = \synth_protocol_actor_identity_id($this->db, $action['target']);
+            $head = $this->lockedOne($connection, "SELECT 1 FROM public.core_narrator_lane_head h
+                JOIN public.core_narrator_pending_output p USING (session_id, generation, playthrough_id)
+                WHERE h.session_id=$1 AND h.generation=$2 AND h.playthrough_id=$3 AND NOT h.superseded
+                    AND p.request_id=$4 AND p.parent_state_id=h.state_id AND p.state='generated'
+                FOR UPDATE OF h FOR SHARE OF p",
+                [$event['session_id'], $event['generation'], $action['actor']['playthrough_id'], $event['request_id']]);
+            if (!$head) throw new \SYNTHProtocolCancelled('narrator_reply_retired');
             $arguments = json_encode($action['arguments'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
             if (!ActionIntentDao::current($this->db)->insertIntent(strval($action['action_id']), strval($action['idempotency_key']),
                 \synth_protocol_session_id($event), strval($event['request_id']), strval($event['turn_id']), intval($event['generation']),
@@ -230,14 +251,14 @@ class PrivateNarratorDao
             if (!$this->db->insert('core_context_event', ['type' => 'funccall', 'data' => $action['action_id'], 'gamets' => $gamets,
                 'ts' => time(), 'localts' => time(), 'sess' => $event['session_id'], 'people' => '']))
                 throw new \RuntimeException('Unable to persist private narrator action issuance');
-        });
+        }, 2000);
     }
 
     // Cancel Reply: every unfinished reply of this lane, and its in-flight request, is retired. State is unchanged.
     public function cancelLane(): ?int
     {
         return $this->locked(static function ($connection, array $event, array $head): ?int {
-            self::retireLane($connection, $event);
+            self::retireLane($connection, $event, $head);
             return $head['state_id'];
         });
     }
@@ -248,17 +269,22 @@ class PrivateNarratorDao
      * @return int the new state ID
      */
     public function recordInput(int $expectedState, string $definitionId, int $revisionId, string $kind, string $speaker, string $text,
-        int $editGeneration): int
+        int $editGeneration, ?array $preferences): int
     {
-        return $this->locked(function ($connection, array $event, array $head) use ($expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration): int {
-            $definition = $this->lockedOne($connection, 'SELECT edit_generation FROM public.core_narrator_definition WHERE definition_id=$1', [$definitionId]);
+        return $this->locked(function ($connection, array $event, array $head) use (
+            $expectedState, $definitionId, $revisionId, $kind, $speaker, $text, $editGeneration, $preferences
+        ): int {
+            $definition = $this->lockedOne($connection, 'SELECT edit_generation FROM public.core_narrator_definition WHERE definition_id=$1 FOR SHARE', [$definitionId]);
             if ($definition === null || intval($definition['edit_generation']) !== $editGeneration)
                 throw new NarratorRejected('narrator_definition_changed');
             if (intval($head['state_id'] ?? 0) !== $expectedState) throw new NarratorRejected('narrator_state_changed');
             $state = $this->state($head['state_id']);
             if ($state['selected'] !== $definitionId || ($state['applied'][$definitionId] ?? null) !== $revisionId)
                 throw new NarratorRejected('narrator_selection_changed');
-            self::retireLane($connection, $event);
+            // A voice transcription can outlive the player's consent. Refuse before writing input or sharing history.
+            if ($preferences !== null && !$this->canShare($connection, $event, $head, $preferences, null))
+                throw new NarratorRejected('narrator_state_changed');
+            self::retireLane($connection, $event, $head);
             $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
                 (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
                 VALUES($1,$2,'player',$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING entry_id",
@@ -266,26 +292,114 @@ class PrivateNarratorDao
                     $event['session_id'], $event['generation'], $event['request_id'], $state['persona_heads'][$definitionId] ?? null]);
             if ($entry === null) throw new \RuntimeException('Unable to record private narrator input');
             $stateId = $this->insertState($connection, $event, $head, $state['applied'], $definitionId, intval($entry['entry_id']), 'input');
-            $pending = @pg_query_params($connection, 'INSERT INTO public.core_narrator_pending_output
-                (session_id,request_id,generation,turn_id,context_sequence,playthrough_id,line_id,definition_id,revision_id,parent_state_id,input_entry_id,definition_edit_generation)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [$event['session_id'], $event['request_id'], $event['generation'],
-                $event['turn_id'], $event['context_sequence'], $head['playthrough_id'], $event['request_id'].':narrator',
-                $definitionId, $revisionId, $stateId, $entry['entry_id'], $editGeneration]);
-            if (!$pending) throw new \RuntimeException('Unable to record private narrator reply owner');
+            $this->insertPending($connection, $event, $head, $definitionId, $revisionId, $stateId, (int) $entry['entry_id'], $editGeneration);
             return $stateId;
         });
     }
 
-    // The generated reply text is stored before its line is sent. A reply retired meanwhile is a cancellation.
-    public function recordGenerated(string $text): void
+    private function insertPending($connection, array $event, array $head, string $definitionId, int $revisionId,
+        int $stateId, int $entryId, int $editGeneration): void
     {
-        $this->locked(static function ($connection, array $event) use ($text): void {
+        $pending = @pg_query_params($connection, 'INSERT INTO public.core_narrator_pending_output
+            (session_id,request_id,generation,turn_id,context_sequence,playthrough_id,line_id,definition_id,revision_id,parent_state_id,input_entry_id,definition_edit_generation)
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [$event['session_id'], $event['request_id'], $event['generation'],
+            $event['turn_id'], $event['context_sequence'], $head['playthrough_id'], $event['request_id'].':narrator',
+            $definitionId, $revisionId, $stateId, $entryId, $editGeneration]);
+        if (!$pending) throw new \RuntimeException('Unable to record private narrator reply owner');
+    }
+
+    /** Only applied, still live guests participate. A missing settings row means a solo conversation. */
+    public function conversation(string $playthrough, array $state): ?array
+    {
+        $row = $this->one('SELECT revision, preferences FROM public.core_narrator_conversation WHERE playthrough_id=$1', [$playthrough]);
+        if (!$row) return null;
+        $prefs = json_decode($row['preferences'], true, 4, JSON_THROW_ON_ERROR);
+        $guests = array_diff(array_intersect($prefs['included'], array_keys($state['applied'])), [$state['selected']]);
+        if (!$guests) return null;
+        $prefs['included'] = array_values(array_intersect($guests, array_column($this->library(), 'definition_id')));
+        return $prefs['included'] ? ['revision' => (int) $row['revision']] + $prefs : null;
+    }
+
+    // Validate the entire set whose history would be shared. Retirement can remove a guest without a settings edit.
+    private function canShare($connection, array $event, array $head, array $preferences, ?array $invite): bool
+    {
+        $included = $preferences['included'];
+        $members = @pg_query_params($connection, "SELECT d.definition_id FROM public.core_narrator_conversation c
+            JOIN public.core_narrator_definition d ON jsonb_exists(c.preferences->'included', d.definition_id)
+            WHERE c.playthrough_id=$1 AND c.revision=$2 AND d.retired_at IS NULL
+                AND d.definition_id IN (SELECT jsonb_array_elements_text($3::jsonb))
+            ORDER BY d.definition_id FOR SHARE OF c, d",
+            [$head['playthrough_id'], $preferences['revision'], json_encode($included, JSON_THROW_ON_ERROR)]);
+        if (!$members) throw new \RuntimeException('Unable to verify narrator conversation');
+        if (!$included || pg_num_rows($members) !== count($included)) return false;
+        if ($invite === null) return true;
+
+        // Request-only cancellation leaves the active turn intact. For a second guest both the selected
+        // narrator and the preceding guest must still have a successful execution and a spoken receipt.
+        $origins = @pg_query_params($connection, "SELECT e.request_id FROM public.core_request_execution e
+            JOIN public.core_narrator_pending_output p USING (session_id, request_id, generation, turn_id)
+            WHERE e.session_id=$1 AND e.generation=$2 AND e.turn_id=$3 AND e.request_id IN ($4,$5)
+                AND e.event_type='narrator_turn' AND e.state='complete' AND e.error_code IS NULL
+                AND p.context_sequence=$6 AND p.playthrough_id=$7 AND p.state='spoken'
+            ORDER BY e.request_id FOR SHARE OF e", [$event['session_id'], $event['generation'], $event['turn_id'],
+            $invite['request'], $invite['origin'], $event['context_sequence'], $head['playthrough_id']]);
+        if (!$origins) throw new \RuntimeException('Unable to verify narrator invitation');
+        return pg_num_rows($origins) === ($invite['request'] === $invite['origin'] ? 1 : 2);
+    }
+
+    /** Consume and return the invitation under the cancellation lock, without recording fictitious player input. */
+    public function claimGuest(array $state, array $revision, array $preferences): array
+    {
+        return $this->locked(function ($connection, array $event, array $head) use ($state, $revision, $preferences): array {
+            $invite = json_decode($head['invitation'] ?? 'null', true, 4, JSON_THROW_ON_ERROR);
+            $id = $revision['definition_id'];
+            if ($head['state_id'] !== $state['state_id'] || ($invite['state'] ?? null) !== $state['state_id']
+                || $invite['turn'] !== $event['turn_id'] || $invite['sequence'] !== $event['context_sequence']
+                || $invite['revision'] !== $preferences['revision'] || $invite['guests'][0] !== $id
+                || !isset($invite['request'], $invite['origin']) || !in_array($id, $preferences['included'], true)
+                || $id === $state['selected'] || ($state['applied'][$id] ?? null) !== (int) $revision['revision_id']) {
+                throw new NarratorRejected('narrator_invitation_stale');
+            }
+            $current = $this->lockedOne($connection, 'SELECT 1 FROM public.core_narrator_definition
+                WHERE definition_id=$1 AND retired_at IS NULL AND edit_generation=$2 FOR SHARE', [$id, $revision['edit_generation']]);
+            if (!$current || !$this->canShare($connection, $event, $head, $preferences, $invite))
+                throw new NarratorRejected('narrator_invitation_stale');
+            self::retireLane($connection, $event, $head);
+            $this->insertPending($connection, $event, $head, $id, (int) $revision['revision_id'], $state['state_id'],
+                $state['transcript_head'], (int) $revision['edit_generation']);
+            return $invite;
+        });
+    }
+
+    // State delivery and prompt construction run outside the claim. Recheck just before the provider boundary.
+    public function canSendHistory(array $preferences, ?array $invite): bool
+    {
+        return $this->locked(function ($connection, array $event, array $head) use ($preferences, $invite): bool {
+            return $this->canShare($connection, $event, $head, $preferences, $invite)
+                && $this->lockedOne($connection, "SELECT 1 FROM public.core_narrator_pending_output
+                    WHERE session_id=$1 AND request_id=$2 AND parent_state_id=$3 AND state='pending'",
+                    [$event['session_id'], $event['request_id'], $head['state_id']]) !== null;
+        });
+    }
+
+    // The generated reply text is stored before its line is sent. A reply retired meanwhile is a cancellation.
+    public function recordGenerated(string $text, ?array $invitation): void
+    {
+        $this->locked(static function ($connection, array $event) use ($text, $invitation): void {
             $result = @pg_query_params($connection, "UPDATE public.core_narrator_pending_output SET state='generated',text=$3,updated_at=NOW()
                 WHERE session_id=$1 AND request_id=$2 AND state='pending'
                     AND definition_edit_generation=(SELECT edit_generation FROM public.core_narrator_definition d
                         WHERE d.definition_id=core_narrator_pending_output.definition_id)", [$event['session_id'], $event['request_id'], $text]);
             if (!$result) throw new \RuntimeException('Unable to record private narrator reply');
             if (pg_affected_rows($result) !== 1) throw new \SYNTHProtocolCancelled('narrator_reply_retired');
+            if ($invitation !== null) {
+                $invitation += ['request' => $event['request_id'], 'turn' => $event['turn_id'], 'sequence' => $event['context_sequence']];
+                if (!@pg_query_params($connection, 'UPDATE public.core_narrator_lane_head h SET invitation=$3::jsonb
+                    WHERE session_id=$1 AND generation=$2 AND EXISTS (SELECT 1 FROM public.core_narrator_conversation c
+                        WHERE c.playthrough_id=h.playthrough_id AND c.revision=$4)',
+                    [$event['session_id'], $event['generation'], json_encode($invitation, JSON_THROW_ON_ERROR), $invitation['revision']]))
+                    throw new \RuntimeException('Unable to queue narrator invitation');
+            }
         });
     }
 
@@ -303,72 +417,114 @@ class PrivateNarratorDao
      * revision and parent checkpoint. The first outcome is kept and repeats replay it. Completed audio of a reply whose
      * parent is still the lane head appends it to the transcript; any other change since its input retires it, which
      * is committed and reported as "cancelled".
-     * @return array{0:string,1:?int} stored outcome and the lane's state afterwards
+     * @return array{0:string,1:?int,2?:?string} stored outcome, state and optional guest after first completed audio
      */
     public function recordReceipt(array $payload, string $outcome): array
     {
         return $this->locked(function ($connection, array $event, array $head) use ($payload, $outcome): array {
+            // Match library edits: definition, execution, then output. A later turn can own the session
+            // while the exact origin still holds replayable bytes, so ownership must not filter the lock.
+            $definition = $this->lockedOne($connection, 'SELECT edit_generation FROM public.core_narrator_definition
+                WHERE definition_id=$1 FOR SHARE', [$payload['definition_id']]);
+            $origin = $this->lockedOne($connection, "SELECT e.state,e.error_code,EXISTS (
+                    SELECT 1 FROM public.core_runtime_session r WHERE r.session_id=e.session_id AND r.state='active'
+                        AND r.active_generation=e.generation AND r.active_turn_id=e.turn_id AND r.active_turn_sequence=$4
+                ) AS active_owner FROM public.core_request_execution e
+                WHERE e.session_id=$1 AND e.request_id=$2 AND e.generation=$3 AND e.turn_id=$5 AND e.event_type='narrator_turn'
+                FOR UPDATE OF e",
+                [$event['session_id'], $payload['narrator_request_id'], $event['generation'], $event['context_sequence'], $event['turn_id']]);
             $row = $this->lockedOne($connection, 'SELECT * FROM public.core_narrator_pending_output
                 WHERE session_id=$1 AND request_id=$2 FOR UPDATE', [$event['session_id'], $payload['narrator_request_id']]);
             if ($row === null || $row['line_id'] !== $payload['line_id'] || intval($row['generation']) !== $event['generation']
+                || $row['playthrough_id'] !== $head['playthrough_id']
                 || $row['turn_id'] !== $event['turn_id'] || intval($row['context_sequence']) !== $event['context_sequence']
                 || $row['definition_id'] !== $payload['definition_id'] || intval($row['revision_id']) !== $payload['revision_id']
                 || intval($row['parent_state_id']) !== $payload['parent_state_id']) throw new NarratorRejected('receipt_owner_mismatch');
-            if ($row['state'] === $outcome) return [$outcome, $head['state_id']];
+            // A generation failure has no presentation receipt to replay.
+            if ($row['state'] === $outcome && $row['receipt_request_id'] !== null) return [$outcome, $head['state_id']];
             if ($row['state'] === 'cancelled') return ['cancelled', $head['state_id']];
             if ($row['state'] !== 'generated') throw new NarratorRejected('receipt_conflict');
-            $origin = $this->lockedOne($connection, "SELECT 1 FROM public.core_request_execution e
-                JOIN public.core_narrator_definition d ON d.definition_id=$3 AND d.edit_generation=$4
-                JOIN public.core_runtime_session r ON r.session_id=e.session_id AND r.state='active'
-                    AND r.active_generation=e.generation AND r.active_turn_id=e.turn_id AND r.active_turn_sequence=$6
-                WHERE e.session_id=$1 AND e.request_id=$2 AND e.generation=$5 AND e.event_type='narrator_turn'
-                    AND e.state='complete' AND COALESCE(e.error_code,'') NOT IN ('turn_cancelled','request_cancelled','superseded_turn')",
-                [$event['session_id'], $row['request_id'], $row['definition_id'], $row['definition_edit_generation'], $event['generation'], $row['context_sequence']]);
-            if ($origin === null) return ['cancelled', $head['state_id']];
-            $stored = $outcome;
-            if ($outcome === 'spoken') {
-                if (intval($head['state_id'] ?? 0) !== intval($row['parent_state_id'])) {
-                    $stored = 'cancelled';
-                } else {
-                    $state = $this->state($head['state_id']);
-                    $revision = $this->revision(intval($row['revision_id']));
-                    $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
-                        (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
-                        VALUES($1,$2,'narrator','reply',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING entry_id",
-                        [$row['input_entry_id'], $row['playthrough_id'], $row['definition_id'], $row['revision_id'],
-                            strval($revision['name'] ?? 'Narrator'), $row['text'], $event['session_id'], $event['generation'],
-                            $row['request_id'], $row['input_entry_id']]);
-                    if ($entry === null || $state['transcript_head'] !== intval($row['input_entry_id']))
-                        throw new \RuntimeException('Private narrator transcript branch mismatch');
-                    $this->insertState($connection, $event, $head, $state['applied'], $state['selected'], intval($entry['entry_id']), 'reply');
+            if (!$origin) throw new NarratorRejected('receipt_owner_mismatch');
+            // An early receipt cannot retire a turn still finishing under its current owner.
+            if ($origin['active_owner'] === 't' && in_array($origin['state'], ['claimed', 'streaming'], true))
+                return ['cancelled', $head['state_id']];
+            $guest = null;
+            $stale = $origin['active_owner'] !== 't' || $origin['state'] !== 'complete' || $origin['error_code'] !== null
+                || !$definition || $definition['edit_generation'] !== $row['definition_edit_generation']
+                || intval($head['state_id'] ?? 0) !== intval($row['parent_state_id']);
+            $stored = $stale ? 'cancelled' : $outcome;
+            // Keep the receipt outcome for retries, but never replay an unheard line.
+            if ($stored !== 'spoken') {
+                if ($origin['state'] !== 'cancelled') {
+                    $retired = @pg_query_params($connection, "UPDATE public.core_request_execution
+                        SET state='cancelled',response_body=NULL,error_code='request_cancelled',completed_at=NOW()
+                        WHERE session_id=$1 AND request_id=$2 AND generation=$3 AND turn_id=$4
+                            AND event_type='narrator_turn' AND state=$5",
+                        [$event['session_id'], $row['request_id'], $event['generation'], $event['turn_id'], $origin['state']]);
+                    if (!$retired || pg_affected_rows($retired) !== 1) throw new \RuntimeException('Unable to retire narrator reply');
                 }
+            } else {
+                $state = $this->state($head['state_id']);
+                $revision = $this->revision(intval($row['revision_id']));
+                $entry = $this->lockedOne($connection, "INSERT INTO public.core_narrator_transcript_entry
+                    (parent_entry_id,playthrough_id,role,kind,definition_id,revision_id,speaker_name,text,session_id,generation,request_id,parent_persona_entry_id)
+                    VALUES($1,$2,'narrator','reply',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING entry_id",
+                    [$row['input_entry_id'], $row['playthrough_id'], $row['definition_id'], $row['revision_id'],
+                        strval($revision['name'] ?? 'Narrator'), $row['text'], $event['session_id'], $event['generation'],
+                        $row['request_id'], $state['persona_heads'][$row['definition_id']] ?? null]);
+                if ($entry === null || $state['transcript_head'] !== intval($row['input_entry_id']))
+                    throw new \RuntimeException('Private narrator transcript branch mismatch');
+                $child = $this->insertState($connection, $event, $head, $state['applied'], $state['selected'],
+                    intval($entry['entry_id']), 'reply', $row['definition_id']);
             }
             $update = @pg_query_params($connection, "UPDATE public.core_narrator_pending_output SET state=$3,receipt_request_id=$4,
                 updated_at=NOW() WHERE session_id=$1 AND request_id=$2 AND state='generated'",
                 [$event['session_id'], $row['request_id'], $stored, $event['request_id']]);
             if (!$update || pg_affected_rows($update) !== 1) throw new \RuntimeException('Unable to record private narrator receipt');
+            // Only the first spoken receipt can arm this exact child. Drop an interrupted or revoked invitation.
+            $invite = json_decode($head['invitation'] ?? 'null', true, 4, JSON_THROW_ON_ERROR);
+            if (($invite['request'] ?? null) === $row['request_id']) {
+                $next = null;
+                if ($stored === 'spoken' && isset($invite['origin']) && $this->canShare($connection, $event, $head,
+                    ['included' => [$invite['guests'][0]], 'revision' => $invite['revision']], $invite)) {
+                    $invite['state'] = $child;
+                    $guest = $invite['guests'][0];
+                    $next = json_encode($invite, JSON_THROW_ON_ERROR);
+                }
+                if (!@pg_query_params($connection, 'UPDATE public.core_narrator_lane_head SET invitation=$3::jsonb
+                    WHERE session_id=$1 AND generation=$2', [$event['session_id'], $event['generation'], $next]))
+                    throw new \RuntimeException('Unable to update narrator invitation');
+            }
             $after = $this->lockedOne($connection, 'SELECT state_id FROM public.core_narrator_lane_head WHERE session_id=$1 AND generation=$2',
                 [$event['session_id'], $event['generation']]);
-            return [$stored, $after['state_id'] === null ? null : intval($after['state_id'])];
+            return [$stored, $after['state_id'] === null ? null : intval($after['state_id']), $guest];
         });
     }
 
-    // Retire this lane's unfinished replies and stop their in-flight requests, except the caller's own.
-    private static function retireLane($connection, array $event): void
+    // Stop in-flight turns and revoke replay of unheard replies, except the caller's own.
+    private static function retireLane($connection, array $event, array $head): void
     {
-        $params = [$event['session_id'], $event['generation'], $event['request_id']];
-        if (!@pg_query_params($connection, "UPDATE public.core_narrator_pending_output SET state='cancelled',updated_at=NOW()
-                WHERE session_id=$1 AND generation=$2 AND request_id<>$3 AND state IN ('pending','generated')", $params)
-            || !@pg_query_params($connection, "UPDATE public.core_request_execution SET state='cancelled',response_body=NULL,
-                error_code='request_cancelled',completed_at=NOW() WHERE session_id=$1 AND generation=$2 AND request_id<>$3
-                AND event_type='narrator_turn' AND state IN ('claimed','streaming')", $params))
+        if ($head['invitation'] !== null && !@pg_query_params($connection, 'UPDATE public.core_narrator_lane_head SET invitation=NULL
+            WHERE session_id=$1 AND generation=$2 AND invitation IS NOT NULL', [$event['session_id'], $event['generation']]))
+            throw new \RuntimeException('Unable to retire narrator invitation');
+        $params = [$event['session_id'], $event['generation'], $event['request_id'], $head['playthrough_id']];
+        // Match definition edits, which cancel executions before pending output.
+        if (!@pg_query_params($connection, "UPDATE public.core_request_execution e SET state='cancelled',response_body=NULL,
+                error_code='request_cancelled',completed_at=NOW() WHERE e.session_id=$1 AND e.generation=$2 AND e.request_id<>$3
+                AND e.event_type='narrator_turn' AND (e.state IN ('claimed','streaming') OR (e.state IN ('complete','failed') AND EXISTS (
+                    SELECT 1 FROM public.core_narrator_pending_output p
+                    WHERE p.session_id=e.session_id AND p.generation=e.generation AND p.request_id=e.request_id
+                        AND p.turn_id=e.turn_id AND p.playthrough_id=$4 AND p.state IN ('pending','generated','cancelled')
+                )))", $params)
+            || !@pg_query_params($connection, "UPDATE public.core_narrator_pending_output SET state='cancelled',updated_at=NOW()
+                WHERE session_id=$1 AND generation=$2 AND request_id<>$3 AND playthrough_id=$4 AND state IN ('pending','generated')", $params))
             throw new \RuntimeException('Unable to retire private narrator replies');
     }
 
-    private function insertState($connection, array $event, array $head, array $applied, ?string $selected, ?int $transcriptHead, string $cause): int
+    private function insertState($connection, array $event, array $head, array $applied, ?string $selected, ?int $transcriptHead, string $cause, ?string $speaker = null): int
     {
         $personaHeads = $this->state($head['state_id'])['persona_heads'];
-        if ($selected !== null && in_array($cause, ['input', 'reply'], true)) $personaHeads[$selected] = $transcriptHead;
+        if ($selected !== null && in_array($cause, ['input', 'reply'], true)) $personaHeads[$speaker ?? $selected] = $transcriptHead;
         $row = $this->lockedOne($connection, 'INSERT INTO public.core_narrator_state
             (parent_state_id,playthrough_id,applied_revisions,selected_definition_id,transcript_head_entry_id,cause,session_id,generation,request_id,persona_heads)
             VALUES($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10::jsonb) RETURNING state_id', [$head['state_id'], $head['playthrough_id'],
@@ -385,9 +541,10 @@ class PrivateNarratorDao
     private function locked(callable $operation)
     {
         return $this->db->withClaimedRequestLock($this->owner, function ($connection, array $event) use ($operation) {
-            $head = $this->lockedOne($connection, 'SELECT state_id,playthrough_id FROM public.core_narrator_lane_head
+            $head = $this->lockedOne($connection, 'SELECT state_id,playthrough_id,invitation,superseded FROM public.core_narrator_lane_head
                 WHERE session_id=$1 AND generation=$2 FOR UPDATE', [$event['session_id'], $event['generation']]);
             if ($head === null) throw new NarratorRejected('narrator_state_unavailable');
+            if ($head['superseded'] === 't') throw new \SYNTHProtocolCancelled('narrator_reply_retired');
             $head['state_id'] = $head['state_id'] === null ? null : intval($head['state_id']);
             return $operation($connection, $event, $head);
         }, 2000);

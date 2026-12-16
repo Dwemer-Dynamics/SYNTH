@@ -169,6 +169,7 @@
             "typed",
             "voice",
             "scene",
+            "guest",
             "trigger"
           ]
         },
@@ -241,7 +242,7 @@
           "if": {
             "properties": {
               "kind": {
-                "const": "scene"
+                "enum": ["guest", "scene"]
               }
             }
           },
@@ -261,6 +262,10 @@
               ]
             }
           }
+        },
+        {
+          "if": {"properties": {"kind": {"const": "guest"}}},
+          "then": {"properties": {"state_id": {"minimum": 1}}}
         },
         {
           "if": {
@@ -510,6 +515,7 @@
             ]
           }
         },
+        "guest_id": {"$ref": "#/$defs/definition_id"},
         "offer": {
           "$ref": "#/$defs/offer"
         }
@@ -666,6 +672,7 @@
         "display_name"
       ],
       "properties": {
+        "switch_selection": {"const": true},
         "offer_id": {
           "$ref": "#/$defs/record_id"
         },

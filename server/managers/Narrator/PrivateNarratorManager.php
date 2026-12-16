@@ -29,6 +29,7 @@ final class PrivateNarratorManager
     private array $settings = [];
     // The client negotiated narrator.offers.v1, so its states carry the playthrough's pending Narration page update.
     private bool $offers = false;
+    private bool $conversation = false;
 
     /**
      * @param \Closure(array):string $transcribe uploaded push-to-talk media to text through the configured STT
@@ -41,6 +42,7 @@ final class PrivateNarratorManager
     public function handle(array $event): void
     {
         try {
+            $this->conversation = in_array(PrivateNarratorProtocol::CONVERSATION_CAPABILITY, $event['capabilities'] ?? [], true);
             $this->offers = in_array(PrivateNarratorProtocol::OFFERS_CAPABILITY, $event['capabilities'] ?? [], true);
             if (in_array(PrivateNarratorProtocol::TRIGGER_CAPABILITY, $event['capabilities'] ?? [], true)) {
                 $this->settings = NarratorSettings::read();
@@ -65,8 +67,8 @@ final class PrivateNarratorManager
         $stateId = match ($payload['action']) {
             'select' => $this->narrators->select($payload['definition_id']),
             'retire' => $this->narrators->retireFromSave($payload['definition_id']),
-            'accept_offer' => $this->narrators->answerOffer($payload['offer_id'], true),
-            'decline_offer' => $this->narrators->answerOffer($payload['offer_id'], false),
+            'accept_offer' => $this->narrators->answerOffer($payload['offer_id'], true, $this->conversation),
+            'decline_offer' => $this->narrators->answerOffer($payload['offer_id'], false, $this->conversation),
             'cancel' => $this->narrators->cancelLane(),
             default => $this->lane()['state_id'],
         };
@@ -82,8 +84,13 @@ final class PrivateNarratorManager
         $state = $this->narrators->state($lane['state_id']);
         if (intval($lane['state_id'] ?? 0) !== $payload['state_id']) throw new NarratorRejected('narrator_state_changed');
         if ($state['selected'] === null) throw new NarratorRejected('narrator_not_selected');
-        if ($state['selected'] !== $payload['definition_id']) throw new NarratorRejected('narrator_selection_changed');
-        $revision = $this->narrators->revision($state['applied'][$state['selected']]);
+        $speaker = $payload['definition_id'];
+        $joining = $payload['kind'] === 'guest';
+        if (!$joining && $state['selected'] !== $speaker) throw new NarratorRejected('narrator_selection_changed');
+        $prefs = $this->conversation && count($state['applied']) > 1 && in_array($payload['kind'], ['typed', 'voice', 'guest'], true)
+            ? $this->narrators->conversation($lane['playthrough_id'], $state) : null;
+        if ($joining && !in_array($speaker, $prefs['included'] ?? [], true)) throw new NarratorRejected('narrator_invitation_stale');
+        $revision = $this->narrators->revision($state['applied'][$speaker]);
         if ($revision === null) throw new NarratorRejected('narrator_definition_unknown');
         $source = $this->narrators->profile($revision['profile_id'] === null ? null : intval($revision['profile_id']));
         if ($source === null || !$this->llm->supports($source['connector'])) throw new NarratorRejected('narrator_provider_unsupported');
@@ -93,7 +100,7 @@ final class PrivateNarratorManager
         $context = ($this->context)();
         $player = trim(strval($context['player']['display_name'] ?? '')) ?: 'Player';
         // Push-to-talk carries no scene facts. Typed turns add the copied facts that exist; scene commentary needs them.
-        $scene = $payload['kind'] === 'voice' ? [] : self::sceneFacts($context);
+        $scene = $joining || $payload['kind'] === 'voice' ? [] : self::sceneFacts($context);
         if ($payload['kind'] === 'scene' && $scene === []) throw new NarratorRejected('narrator_scene_unavailable');
         // An automatic cue is admitted (switch, chance, cooldown) before anything is recorded; a refusal is silent.
         $cue = null;
@@ -111,21 +118,54 @@ final class PrivateNarratorManager
             'voice' => $this->transcribe($payload['media']),
             'scene' => 'Comment on the current scene.',
             'trigger' => $cue['label'],
+            'guest' => '',
         };
         $this->output->assertActive();
-        $history = $this->narrators->transcript($state['persona_heads'][$state['selected']] ?? null, self::PROMPT_HISTORY, $state['selected']);
-        $stateId = $this->narrators->recordInput($payload['state_id'], $state['selected'], intval($revision['revision_id']),
-            $payload['kind'], mb_substr($player, 0, 64), mb_substr($text, 0, 4096), intval($revision['edit_generation']));
+        $guests = [];
+        $invite = null;
+        if ($joining) {
+            $stateId = $state['state_id'];
+            $invite = $this->narrators->claimGuest($state, $revision, $prefs);
+            $guests = array_slice($invite['guests'], 1);
+        } else {
+            $stateId = $this->narrators->recordInput($payload['state_id'], $speaker, intval($revision['revision_id']),
+                $payload['kind'], mb_substr($player, 0, 64), mb_substr($text, 0, 4096), intval($revision['edit_generation']), $prefs);
+            if ($prefs && random_int(1, 100) <= $prefs['chance']) {
+                $guests = $prefs['included'];
+                shuffle($guests);
+                $guests = array_slice($guests, 0, $prefs['limit']);
+            }
+        }
         $this->emitState($stateId);
         try {
-            $reply = $this->generate($source['connector'], $this->messages($revision, $player, $scene, $history, $text, $payload['kind'],
-                strval($speech['LLM_LANG'] ?? ''), $cue));
+            // Share only opted-in speakers on this branch. Keep one prompt budget across all speakers.
+            if ($prefs) {
+                $members = [$state['selected'], ...$prefs['included']];
+                $history = array_filter($this->narrators->transcript($state['transcript_head'], self::PROMPT_HISTORY),
+                    static fn(array $line): bool => in_array($line['definition_id'], $members, true));
+                foreach ($history as $key => $line) {
+                    if ($line['role'] === 'narrator' && $line['definition_id'] !== $speaker) {
+                        $history[$key]['role'] = 'other';
+                        $history[$key]['text'] = $line['speaker_name'].': '.$line['text'];
+                    }
+                }
+            } else {
+                $history = $this->narrators->transcript($state['persona_heads'][$speaker] ?? null, self::PROMPT_HISTORY, $speaker);
+            }
+            $messages = $this->messages($revision, $player, $scene, $history, $text, $payload['kind'],
+                strval($speech['LLM_LANG'] ?? ''), $cue);
+            if ($prefs && !$this->narrators->canSendHistory($prefs, $invite)) {
+                $this->narrators->failPending();
+                throw new \SYNTHProtocolCancelled('narrator_invitation_stale');
+            }
+            $reply = $this->generate($source['connector'], $messages);
             $this->output->assertActive();
             $lineId = $event['request_id'].':narrator';
             $voiced = $this->speech->synthesize($name, $lineId, $reply, $speech, ['request_id' => $event['request_id'],
                 'turn_id' => $event['turn_id'], 'utterance_id' => $lineId, 'generation' => $event['generation']]);
             $this->output->assertActive();
-            $this->narrators->recordGenerated($reply);
+            $this->narrators->recordGenerated($reply, $guests ? ['guests' => $guests, 'revision' => $prefs['revision'],
+                'origin' => $invite['origin'] ?? $event['request_id']] : null);
         } catch (\SYNTHProtocolCancelled $error) { throw $error; }
         catch (\Throwable $error) {
             $this->narrators->failPending();
@@ -134,7 +174,7 @@ final class PrivateNarratorManager
             $this->output->fail('narrator_failed', $code);
             return;
         }
-        $this->output->emit('narrator_reply', 'narrator', ['narrator' => ['definition_id' => $state['selected'],
+        $this->output->emit('narrator_reply', 'narrator', ['narrator' => ['definition_id' => $speaker,
             'revision_id' => intval($revision['revision_id']), 'display_name' => $name],
             'parent_state_id' => $stateId, 'text' => $reply, 'speech' => $voiced]);
         // Only the player's own words can ask for a game action; scene, cue and object turns never offer one.
@@ -174,10 +214,11 @@ final class PrivateNarratorManager
 
     private function receipt(array $payload): void
     {
-        [$stored, $stateId] = $this->narrators->recordReceipt($payload, self::RECEIPT_STATES[$payload['outcome']]);
+        $receipt = $this->narrators->recordReceipt($payload, self::RECEIPT_STATES[$payload['outcome']]);
+        [$stored, $stateId] = $receipt;
         if ($stored === 'cancelled') throw new NarratorRejected('narrator_reply_stale');
         $this->output->emit('status', 'status', ['code' => 'narrator_receipt_accepted', 'detail' => $stored]);
-        $this->emitState($stateId);
+        $this->emitState($stateId, null, $this->conversation ? ($receipt[2] ?? null) : null);
         $this->output->complete();
     }
 
@@ -236,6 +277,7 @@ final class PrivateNarratorManager
         $messages[] = ['role' => 'user', 'content' => match ($kind) {
             'scene' => 'Comment privately on the current scene described above.',
             'trigger' => $cue['request'],
+            'guest' => 'Join this private conversation as yourself. React briefly to the last speaker. Do not speak for anyone else.',
             default => $text,
         }];
         return $messages;
@@ -254,7 +296,7 @@ final class PrivateNarratorManager
         return isset($facts['location']) || isset($facts['cell']) ? $facts : [];
     }
 
-    private function emitState(?int $stateId, ?string $cursor = null): void
+    private function emitState(?int $stateId, ?string $cursor = null, ?string $guest = null): void
     {
         $state = $this->narrators->state($stateId);
         $reference = static fn($row) => ['definition_id' => $row['definition_id'],
@@ -267,11 +309,14 @@ final class PrivateNarratorManager
             static fn($entry) => ['role' => $entry['role'], 'display_name' => mb_substr(trim($entry['speaker_name']), 0, 64),
                 'text' => mb_substr(strval($entry['text']), 0, 4096)],
             $entries)];
+        if ($guest !== null) $payload['guest_id'] = $guest;
         if ($nextCursor !== null) $payload['next_cursor'] = $nextCursor;
         if ($this->triggers !== null) $payload['triggers'] = $this->triggers;
-        if ($this->offers && ($offer = $this->narrators->pendingOffer()) !== null)
+        if ($this->offers && ($offer = $this->narrators->pendingOffer($stateId, $this->conversation)) !== null) {
             $payload['offer'] = ['offer_id' => intval($offer['offer_id']), 'definition_id' => $offer['definition_id'],
                 'revision_id' => intval($offer['revision_id']), 'display_name' => mb_substr(trim($offer['name']), 0, 64)];
+            if ($offer['switch_selection'] === 't') $payload['offer']['switch_selection'] = true;
+        }
         if ($state['selected'] !== null) {
             $revision = $this->narrators->revision($state['applied'][$state['selected']]);
             $payload['selected'] = ['definition_id' => $state['selected'], 'revision_id' => intval($revision['revision_id']),
