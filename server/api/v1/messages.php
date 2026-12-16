@@ -8,10 +8,9 @@ use Synth\Managers\MessageHandler\MessageHandler;
 
 // GET /api/v1/messages/<id>. Two kinds of id share the route:
 //
-// - A queue message id (a positive integer, from `speech.message_id`): fetches one result from core_message_queue, exactly once.
-//   The first GET of a completed message answers 200 with the stored payload and marks it delivered; every later GET answers 409
-//   {"status":"delivered"}. A message still being produced answers 409 {"status":"pending"}. A cancelled, expired or unknown id
-//   answers 404 with that status. HEAD never delivers: it answers the status code a GET would, without consuming the message.
+// - A queue message id (a positive integer): GET delivers a current result once, or until acknowledged when requested.
+//   HEAD reports the same status without consuming it. Pending and already delivered results answer 409.
+//   Cancelled, retired, expired or unknown messages answer 404.
 //   With the queue switched off (SYNTH_MESSAGE_QUEUE=0; the default is on) these ids answer 404 {"status":"unknown"}.
 // - A TTS cache key (32 hex digits): the legacy response path, the delivery state as tts_status.php answers it (GameEndpoints\TtsStatus), unchanged and
 //   repeatable, so a client that does not use the queue keeps working.
@@ -56,7 +55,7 @@ try {
     }
     $synthRow = $synthHandler->deliver($synthMessageNumber);
     if ($synthRow !== null) {
-        $synthPayload = is_string($synthRow['payload'] ?? null) ? json_decode($synthRow['payload'], true) : ($synthRow['payload'] ?? null);
+        $synthPayload = is_string($synthRow['payload'] ?? null) ? json_decode($synthRow['payload'], false, flags: JSON_THROW_ON_ERROR) : ($synthRow['payload'] ?? null);
         $synthMessageReply(200, [
             'message_id' => $synthMessageNumber,
             'message_type' => strval($synthRow['message_type']),
@@ -66,7 +65,7 @@ try {
             'status' => 'delivered',
             'completed_at' => gmdate('Y-m-d\TH:i:s\Z', intval(strtotime(strval($synthRow['completed_at'])))),
             'delivered_at' => gmdate('Y-m-d\TH:i:s\Z', intval(strtotime(strval($synthRow['delivered_at'])))),
-            'payload' => is_array($synthPayload) ? $synthPayload : new stdClass(),
+            'payload' => is_object($synthPayload) || is_array($synthPayload) ? $synthPayload : new stdClass(),
         ]);
         return;
     }

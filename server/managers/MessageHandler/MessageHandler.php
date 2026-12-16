@@ -121,11 +121,16 @@ final class MessageHandler
      *
      * @return list<array{message_id: int, message_type: string, payload: array<string,mixed>}>
      */
-    public function replay(string $sessionId, string $requestId, int $limit): array
+    public function replay(string $sessionId, string $requestId, int $generation, int $limit): array
     {
         $messages = [];
-        foreach ($this->dao->replayRequest($sessionId, $requestId, max(1, $limit)) as $row) {
-            $payload = is_string($row['payload'] ?? null) ? json_decode($row['payload'], true) : ($row['payload'] ?? null);
+        foreach ($this->dao->replayRequest($sessionId, $requestId, $generation, max(1, $limit)) as $row) {
+            $payload = $row['payload'] ?? null;
+            if (is_string($payload)) {
+                // Convert only the response line. Nested objects such as empty action arguments must stay objects.
+                $line = json_decode($payload, false, flags: JSON_THROW_ON_ERROR);
+                $payload = $line instanceof \stdClass ? get_object_vars($line) : null;
+            }
             if (is_array($payload)) {
                 $messages[] = ['message_id' => intval($row['id']), 'message_type' => strval($row['message_type']), 'payload' => $payload];
             }
@@ -152,6 +157,12 @@ final class MessageHandler
     public function status(int $id): ?string
     {
         return $this->dao->visibleStatus($id);
+    }
+
+    // A cancelled utterance does not revoke the request's reply or its other speech.
+    public function cancelSpeech(int $id): bool
+    {
+        return $this->dao->cancelSpeech($id);
     }
 
     /** Cancels the unfinished or undelivered messages of one request; returns how many. */

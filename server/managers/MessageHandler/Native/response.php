@@ -195,6 +195,8 @@ function synth_protocol_ensure_response_started(): void
     if (!empty(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_STARTED'))) {
         return;
     }
+    // A direct status can start the real response before the buffered lines are drained.
+    synth_discard_json_response_buffer();
     \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_STARTED', true);
     synth_protocol_write_response_line('response_start', synth_protocol_start_payload(), 'start');
 }
@@ -742,17 +744,12 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
 function synth_protocol_emit_ack(string $status, array $detail = []): void
 {
     synth_protocol_ndjson_headers(false);
-    $body=synth_protocol_encode_ack($status,$detail);
-    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $body);
-    echo $body;
-    $db = \Synth\Bootstrap::db() ?? null;
-    if ($db && function_exists('synth_protocol_complete_request')) {
-        synth_protocol_complete_request($db, 'complete', 'application/x-ndjson', $body);
-    }
+    synth_protocol_send_terminal('complete', synth_protocol_encode_ack($status, $detail));
 }
 
 function synth_protocol_emit_replay(array $claim): void
 {
+    synth_discard_json_response_buffer();
     $body = strval($claim['body'] ?? '');
     if ($body === '') {
         synth_reject_json_request(409, 'Completed request has no replayable response', [
@@ -768,27 +765,22 @@ function synth_protocol_emit_replay(array $claim): void
     echo $body;
 }
 
-function synth_protocol_encode_terminal_error(string $code, string $detail = '', ?array $wire = null): string
+function synth_protocol_encode_terminal_error(string $code, string $detail = '', ?array $wire = null, bool $started = false): string
 {
     $payload = ['code' => $code];
     if ($detail !== '') {
         $payload['detail'] = substr($detail, 0, 1024);
     }
-    $body = synth_protocol_encode_response_line('response_start', synth_protocol_start_payload($wire), 'start', $wire);
-    $body .= synth_protocol_encode_response_line('status', $payload, 'status', $wire);
+    $body = $started ? '' : synth_protocol_encode_response_line('response_start', synth_protocol_start_payload($wire), 'start', $wire);
+    $body .= synth_protocol_encode_response_line('status', $payload, $started ? synth_protocol_next_line_suffix('status') : 'status', $wire);
     return $body . synth_protocol_encode_response_line('response_end', ['status' => 'error'], 'end', $wire);
 }
 
 function synth_protocol_emit_terminal_error(string $code, string $detail = ''): void
 {
     synth_protocol_ndjson_headers(false);
-    $body = synth_protocol_encode_terminal_error($code, $detail);
-    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $body);
-    echo $body;
-    $db = \Synth\Bootstrap::db() ?? null;
-    if ($db && function_exists('synth_protocol_complete_request')) {
-        synth_protocol_complete_request($db, 'failed', 'application/x-ndjson', $body, $code);
-    }
+    $started = !empty(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_STARTED'));
+    synth_protocol_send_terminal('failed', synth_protocol_encode_terminal_error($code, $detail, started: $started), $code);
 }
 
 function synth_json_response_enabled(): bool
@@ -1232,6 +1224,8 @@ function synth_capture_response_output(string $chunk): string
 
 function synth_start_json_response_buffer(): void
 {
+    // The social arrival path restarts capture after admission. Do not nest two capture callbacks.
+    synth_discard_json_response_buffer();
     \Synth\Bootstrap::forget('SYNTH_NATIVE_PLAYER_TRANSCRIPT_OWNER');
     \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_EMITTED', false);
     \Synth\Bootstrap::set('SYNTH_CANONICAL_SPEECH_BUFFERED', false);
@@ -1263,98 +1257,92 @@ function synth_start_json_response_buffer(): void
     \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_BUFFER_LEVEL', ob_get_level());
 }
 
-function synth_emit_buffered_json_response(): void
+// Drop captured legacy output before sending any real response bytes, including one-shot replies and replays.
+function synth_discard_json_response_buffer(): void
 {
-    if (!synth_json_response_enabled()) {
-        return;
-    }
-    if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
-    if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
+    $level = intval(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_BUFFER_LEVEL') ?? 0);
+    if ($level < 1) return;
+    \Synth\Bootstrap::forget('SYNTH_JSON_RESPONSE_BUFFER_LEVEL');
+    while (ob_get_level() >= $level && @ob_end_clean()) {}
+}
 
-    if (synth_json_streaming_enabled()) {
-        if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) {
-            return;
-        }
+function synth_protocol_cancelled_tail(): string
+{
+    $head = !empty(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_STARTED')) ? ''
+        : synth_protocol_encode_response_line('response_start', synth_protocol_start_payload(), 'start');
+    return $head.synth_protocol_encode_response_line('response_end', ['status' => 'cancelled'], 'end');
+}
 
-        \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
-        synth_protocol_ensure_response_started();
-        synth_receipt_release_history();
-        synth_protocol_write_response_line('response_end', ['status' => 'complete'], 'end');
-        $db = \Synth\Bootstrap::db() ?? null;
-        if ($db && function_exists('synth_protocol_complete_request')) {
-            synth_protocol_complete_request(
-                $db,
-                'complete',
-                'application/x-ndjson',
-                strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '')
-            );
-            require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
-            synth_relationship_complete_inline_response($db);
-        }
-        return;
-    }
-
-    $bufferLevel = intval(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_BUFFER_LEVEL") ?? 0);
-    if ($bufferLevel > 0) {
-        while (ob_get_level() >= $bufferLevel) {
-            @ob_end_clean();
+// Send only the selected tail. A second close has no outcome or bytes of its own.
+function synth_protocol_send_terminal(string $state, string $tail, string $errorCode = ''): ?string
+{
+    if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return null;
+    synth_discard_json_response_buffer();
+    $prefix = strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '');
+    if (!empty(\Synth\Bootstrap::claimedRequest())) {
+        $db = \Synth\Bootstrap::db();
+        $event = \Synth\Bootstrap::requestEvent()['json'] ?? null;
+        if ($db && isset($event['session_id'], $event['request_id'], $event['turn_id'], $event['generation'],
+            $event['runtime_variant'], $event['protocol_version'])
+            && synth_protocol_response_context($event) === synth_protocol_response_context()) {
+            [$state, $tail] = synth_protocol_resolve_terminal($db, $event, $state, $errorCode, $prefix, $tail);
+        } else {
+            $state = 'failed';
+            $tail = synth_protocol_encode_terminal_error('backend_request_failed', started: $prefix !== '');
         }
     }
-
-    synth_emit_json_response_envelope(\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES") ?? []);
-    if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
-    synth_receipt_release_history();
-    synth_protocol_write_response_line('response_end', ['status' => 'complete'], 'end');
     \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
-    $db = \Synth\Bootstrap::db() ?? null;
-    if ($db && function_exists('synth_protocol_complete_request')) {
-        synth_protocol_complete_request(
-            $db,
-            'complete',
-            'application/x-ndjson',
-            strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? '')
-        );
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_STARTED', true);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $prefix.$tail);
+    echo $tail;
+    synth_protocol_flush_output();
+    return $state;
+}
+
+// Only the writer that actually completed this reply may run its deferred work.
+function synth_emit_buffered_json_response(): bool
+{
+    if (!synth_json_response_enabled() || !empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return false;
+    synth_protocol_assert_request_active();
+    if (synth_json_streaming_enabled()) {
+        synth_protocol_ensure_response_started();
+    } else {
+        synth_emit_json_response_envelope(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_LINES') ?? []);
+        synth_protocol_assert_request_active();
+    }
+    synth_receipt_release_history();
+    $tail = synth_protocol_encode_response_line('response_end', ['status' => 'complete'], 'end');
+    $state = synth_protocol_send_terminal('complete', $tail);
+    // Stop the success path (including deferred work). MainEntry cannot reopen the sealed response.
+    if ($state === 'cancelled') throw new SYNTHProtocolCancelled('request_cancelled');
+    if ($state === 'failed') throw new RuntimeException('Unable to complete protocol response.');
+    if ($state !== 'complete') return false;
+    if (empty(\Synth\Bootstrap::claimedRequest())) return true;
+
+    $event = \Synth\Bootstrap::requestEvent()['json'];
+    if (($event['protocol_version'] ?? 1) === 2 && !empty(\Synth\Bootstrap::config('SYNTH_RELATIONSHIP_RESPONSE_CAPTURE')['accepted'])) {
+        $db = \Synth\Bootstrap::db();
         require_once dirname(__DIR__, 3).'/managers/Relationships/Native/relationship_response.php';
+        synth_relationship_store_response($db, $event, \Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY'));
         synth_relationship_complete_inline_response($db);
     }
+    return true;
 }
 
 // Discard any captured legacy output and close an interrupted response exactly once.
 function synth_emit_cancelled_json_response(): void
 {
     if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
-    $bufferLevel = intval(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_BUFFER_LEVEL') ?? 0);
-    if ($bufferLevel > 0) {
-        while (ob_get_level() >= $bufferLevel) @ob_end_clean();
-    }
-    synth_protocol_ensure_response_started();
-    synth_protocol_write_response_line('response_end', ['status' => 'cancelled'], 'end');
-    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
+    synth_protocol_send_terminal('cancelled', synth_protocol_cancelled_tail(), 'request_cancelled');
 }
 
 // A failed context/prompt read must close the same stream, without reflecting
 // exception text or replacing an already delivered response with a second one.
-function synth_emit_failed_json_response(): void
+function synth_emit_failed_json_response(string $code = 'backend_request_failed', string $detail = ''): void
 {
     if (!empty(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED'))) return;
-    $bufferLevel = intval(\Synth\Bootstrap::config('SYNTH_JSON_RESPONSE_BUFFER_LEVEL') ?? 0);
-    if ($bufferLevel > 0) {
-        while (ob_get_level() >= $bufferLevel) @ob_end_clean();
-    }
     synth_protocol_ensure_response_started();
-    synth_protocol_write_response_line('status', ['code'=>'backend_request_failed'],
-        synth_protocol_next_line_suffix('status'));
-    synth_protocol_write_response_line('response_end', ['status'=>'error'], 'end');
-    \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
-    if (!empty(\Synth\Bootstrap::claimedRequest()) && \Synth\Bootstrap::has('db')) {
-        try {
-            synth_protocol_complete_request(\Synth\Bootstrap::db(), 'failed', 'application/x-ndjson',
-                strval(\Synth\Bootstrap::config('SYNTH_PROTOCOL_RESPONSE_BODY') ?? ''), 'backend_request_failed');
-        } catch (Throwable) {
-            // The terminal bytes have already been delivered. Never reopen them.
-            Logger::error('[request] failed response persistence unavailable');
-        }
-    }
+    synth_protocol_emit_terminal_error($code, $detail);
 }
 
 ?>

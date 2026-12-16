@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_request_execution. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Request claims, cancellation and replayable outcomes on the caller's session.
 
 declare(strict_types=1);
 
@@ -19,6 +19,33 @@ class RequestExecutionDao
     public function find(string $sessionId, string $requestId): ?AbstractRequestExecution
     {
         return $this->fresh()->find(AbstractRequestExecution::class, ['sessionId' => $sessionId, 'requestId' => $requestId]);
+    }
+
+    /** The callback reads the queue under the cancellation lock, with the effective state and active generation. */
+    public function withReplayLock(string $sessionId, string $requestId, \Closure $read): ?array
+    {
+        return $this->inTransaction(function () use ($sessionId, $requestId, $read): ?array {
+            if (!$this->lockSession($sessionId)) {
+                throw new \RuntimeException('Unable to lock the reply session.');
+            }
+            $row = $this->connection()->fetchAssociative(
+                'SELECT state, error_code, generation FROM public.core_request_execution WHERE session_id = ? AND request_id = ? FOR SHARE',
+                [$sessionId, $requestId]
+            );
+            $active = $this->connection()->fetchOne(
+                "SELECT active_generation FROM public.core_runtime_session WHERE session_id = ? AND state = 'active' FOR SHARE",
+                [$sessionId]
+            );
+            $generation = $active === false ? null : intval($active);
+            $state = $row['state'] ?? 'unknown';
+            // Completed player input stays in history even after cancellation or runtime retirement.
+            if ($row !== false && (intval($row['generation']) !== $generation
+                || in_array($row['error_code'], ['turn_cancelled', 'request_cancelled', 'superseded_turn'], true))) {
+                $state = 'cancelled';
+            }
+
+            return $read($state, $generation);
+        });
     }
 
     /**
@@ -40,26 +67,6 @@ class RequestExecutionDao
     }
 
     /**
-     * Records the first terminal outcome of a live claim (state claimed or streaming) as the replayable response; later calls
-     * change nothing. $body is the raw response bytes, an empty $errorCode stores NULL. True when the statement ran.
-     */
-    public function recordOutcome(string $sessionId, string $requestId, string $state, string $contentType, string $body, string $errorCode): bool
-    {
-        try {
-            $this->connection()->executeStatement(
-                "UPDATE public.core_request_execution
-                    SET state = ?, response_content_type = ?, response_body = decode(?, 'hex'), error_code = ?, completed_at = NOW()
-                  WHERE session_id = ? AND request_id = ? AND state IN ('claimed','streaming')",
-                [$state, $contentType, bin2hex($body), $errorCode === '' ? null : $errorCode, $sessionId, $requestId]
-            );
-        } catch (\Doctrine\DBAL\Exception $error) {
-            return false;
-        }
-
-        return true;
-    }
-
-    /**
      * Takes the session's transaction-scoped advisory lock (shared by claim, cancel, supersession and outcome); it is held until
      * the caller's open transaction ends. False when the statement fails.
      */
@@ -72,12 +79,12 @@ class RequestExecutionDao
         }
     }
 
-    /** The state and error code of one request's row, locked FOR UPDATE until the caller's open transaction ends; null when there is no row. @return array<string, mixed>|null */
+    /** Locks one outcome, including its replay bytes to verify an uncertain commit. @return array<string, mixed>|null */
     public function lockOutcomeRow(string $sessionId, string $requestId, int $generation): ?array
     {
         try {
             $row = $this->connection()->fetchAssociative(
-                'SELECT state, error_code FROM public.core_request_execution WHERE session_id = ? AND request_id = ? AND generation = ? FOR UPDATE',
+                'SELECT state, error_code, response_body FROM public.core_request_execution WHERE session_id = ? AND request_id = ? AND generation = ? FOR UPDATE',
                 [$sessionId, $requestId, $generation]
             );
         } catch (\Doctrine\DBAL\Exception $error) {
@@ -124,7 +131,7 @@ class RequestExecutionDao
     public function lockForClaim(string $sessionId, string $requestId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT request_sha256, state, response_content_type, response_body, error_code, claimed_at
+            'SELECT request_sha256, generation, state, response_content_type, response_body, error_code, claimed_at
                FROM public.core_request_execution WHERE session_id = ? AND request_id = ? FOR UPDATE',
             [$sessionId, $requestId]
         );
@@ -212,7 +219,7 @@ class RequestExecutionDao
                     response_body=NULL,error_code='turn_cancelled',
                     completed_at=CASE WHEN state='complete' AND event_type IN ('input_text','input_audio') THEN completed_at ELSE NOW() END
                 WHERE session_id = ? AND generation = ?
-                  AND state IN ('claimed','streaming','complete')
+                  AND state IN ('claimed','streaming','complete','failed')
                   AND (request_id = ? OR request_id IN (
                     SELECT request_id FROM public.core_protocol_event WHERE session_id = ?
                       AND generation = ? AND turn_id = ?
@@ -229,7 +236,7 @@ class RequestExecutionDao
                     state=CASE WHEN state='complete' AND event_type IN ('input_text','input_audio') THEN 'complete' ELSE 'cancelled' END,
                     response_body=NULL,error_code='request_cancelled',
                     completed_at=CASE WHEN state='complete' AND event_type IN ('input_text','input_audio') THEN completed_at ELSE NOW() END
-              WHERE session_id = ? AND request_id = ? AND generation = ? AND state IN ('claimed','streaming','complete')",
+              WHERE session_id = ? AND request_id = ? AND generation = ? AND state IN ('claimed','streaming','complete','failed')",
             [$sessionId, $cancelRequestId, $generation]
         );
     }
@@ -364,7 +371,7 @@ class RequestExecutionDao
                 state=CASE WHEN state='complete' AND event_type IN ('input_text','input_audio') THEN 'complete' ELSE 'cancelled' END,
                 response_body=NULL,error_code='request_cancelled',
                 completed_at=CASE WHEN state='complete' AND event_type IN ('input_text','input_audio') THEN completed_at ELSE NOW() END
-            WHERE session_id=:p1 AND generation=:p2 AND state IN ('claimed','streaming','complete')
+            WHERE session_id=:p1 AND generation=:p2 AND state IN ('claimed','streaming','complete','failed')
                 AND request_id IN ({$members}) RETURNING request_id,turn_id", $scope) ?? [];
         // A failed statement is skipped, as the legacy statements were (their failures were logged and ignored).
         $this->statementOk("UPDATE public.core_worker_job SET state='cancelled', updated_at=NOW()

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\MessageHandler;
 
 use Synth\Core\DbManager\Dao\MessageQueueDao;
+use Synth\Core\DbManager\Dao\RequestExecutionDao;
 
 /**
  * Puts the replies of dialogue turns through the durable queue for a session that negotiated `message.outbox` (owner's
@@ -63,18 +64,22 @@ final class ResponseOutbox
 
     /**
      * The `synth.message.replay.v1` document of one request: its unacknowledged reply lines, oldest first, marked delivered,
-     * and the request's state (`unknown` when this session has no such request).
+     * and the request's delivery state (`unknown` when this session has no such request).
      *
      * @return array<string,mixed>
      */
     public static function replay(?object $db, string $sessionId, string $requestId): array
     {
-        $execution = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->find($sessionId, $requestId);
-        $state = $execution === null ? 'unknown' : strval($execution->toArray()['state']);
-        $messages = (new MessageHandler(MessageQueueDao::current($db)))->replay($sessionId, $requestId, self::REPLAY_LIMIT);
-        return ['schema' => 'synth.message.replay.v1', 'session_id' => $sessionId, 'request_id' => $requestId,
-            'request_state' => in_array($state, ['claimed', 'streaming', 'complete', 'failed', 'cancelled'], true) ? $state : 'unknown',
-            'messages' => $messages];
+        return RequestExecutionDao::current($db)->withReplayLock($sessionId, $requestId,
+            static function (string $state, ?int $generation) use ($db, $sessionId, $requestId): array {
+                $messages = [];
+                if ($generation !== null && ($state === 'complete' || $state === 'failed')) {
+                    $messages = (new MessageHandler(MessageQueueDao::current($db)))->replay($sessionId, $requestId, $generation, self::REPLAY_LIMIT);
+                }
+                return ['schema' => 'synth.message.replay.v1', 'session_id' => $sessionId, 'request_id' => $requestId,
+                    'request_state' => in_array($state, ['claimed', 'streaming', 'complete', 'failed', 'cancelled'], true) ? $state : 'unknown',
+                    'messages' => $messages];
+            });
     }
 
     /** Announces a recorded reply once its outcome is committed. A failure is recorded and retried by maintenance. */
