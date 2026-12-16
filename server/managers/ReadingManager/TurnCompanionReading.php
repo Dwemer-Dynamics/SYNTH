@@ -3,6 +3,7 @@
 namespace Synth\Managers\ReadingManager;
 
 use Synth\Managers\DialogueManager\TurnContext;
+use Synth\Managers\DialogueManager\TurnResponse;
 
 // Companion reading aloud for a legacy dialogue turn: a "read me <title>", "keep reading" or "stop reading" line to the
 // addressed NPC (CompanionReading). A passage ends the turn with no model call. Moved unchanged from
@@ -32,8 +33,7 @@ final class TurnCompanionReading
             ($companionReading['commit'])();
             synth_protocol_ensure_response_started();
             synth_protocol_write_response_line('status',['code'=>'companion_reading_passage'],synth_protocol_next_line_suffix('status'));
-            synth_emit_buffered_json_response();
-            terminate();
+            TurnResponse::finishDirectReply();
         }
     }
 }

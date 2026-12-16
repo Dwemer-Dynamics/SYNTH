@@ -3,6 +3,7 @@
 namespace Synth\Managers\ActionsManager;
 
 use Synth\Managers\DialogueManager\TurnContext;
+use Synth\Managers\DialogueManager\TurnResponse;
 
 // An exact combat identification question gets a direct NPC reply and ends the turn with no model, action or rechat
 // call (Native/synth_combat_target.php). Moved unchanged from main_synth_pipeline.php (R07d).
@@ -24,8 +25,7 @@ final class TurnCombatIdentification
             synth_protocol_assert_request_active();
             synth_protocol_ensure_response_started();
             synth_protocol_write_response_line('status',['code'=>'combat_identification_complete'],synth_protocol_next_line_suffix('status'));
-            synth_emit_buffered_json_response();
-            terminate();
+            TurnResponse::finishDirectReply();
         }
     }
 }
