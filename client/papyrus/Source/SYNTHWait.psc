@@ -528,6 +528,8 @@ EndFunction
 ; Exchange-long head tracking for SYNTH speech. The native guard names the newest token per actor, so a
 ; late call never turns a head SYNTH has released or undoes a newer look.
 Bool Function CurrentLookAt(Int actorId, Int token) Global Native
+Bool Function ClaimLookAt(Int actorId, Int token) Global Native
+Function ClearedLookAt(Int actorId, Int token) Global Native
 
 Function LookAtByFormIds(Int actorId, Int targetId, Int token) Global
     If !CurrentLookAt(actorId, token)
@@ -535,8 +537,11 @@ Function LookAtByFormIds(Int actorId, Int targetId, Int token) Global
     EndIf
     Actor subject = Game.GetForm(actorId) as Actor
     ObjectReference target = Game.GetForm(targetId) as ObjectReference
-    If subject && target && subject != target && subject != Game.GetPlayer() && !subject.IsDead() && !subject.IsDisabled()
-        subject.SetLookAt(target, False)
+    If subject && target && target != subject && subject != Game.GetPlayer() && !subject.IsDead() && !subject.IsDisabled()
+        ; Form lookup and actor checks can yield to a newer command.
+        If ClaimLookAt(actorId, token)
+            subject.SetLookAt(target, False)
+        EndIf
     EndIf
 EndFunction
 
@@ -546,7 +551,10 @@ Function ClearLookAtByFormId(Int actorId, Int token) Global
     EndIf
     Actor subject = Game.GetForm(actorId) as Actor
     If subject && subject != Game.GetPlayer()
-        subject.ClearLookAt()
+        If CurrentLookAt(actorId, token)
+            subject.ClearLookAt()
+            ClearedLookAt(actorId, token)
+        EndIf
     EndIf
 EndFunction
 
@@ -588,7 +596,7 @@ Function ReturnHomeByFormIds(String ticket, Int actorId, Int markerId) Global
     If subject && home && !subject.IsInCombat()
         FinishedNpcAction(ticket, True)
         subject.PathToReference(home, 0.5)
-        subject.EvaluatePackage()
+        subject.EvaluatePackage(False)
         Return
     EndIf
     FinishedNpcAction(ticket, False)
@@ -597,7 +605,7 @@ EndFunction
 Function SleepByFormIds(String ticket, Int actorId, Int bedId) Global
     Actor subject = NpcActionSubject(ticket, actorId)
     ObjectReference bed = Game.GetForm(bedId) as ObjectReference
-    FinishedNpcAction(ticket, subject && bed && !subject.IsInCombat() && !bed.IsFurnitureInUse() && bed.Activate(subject))
+    FinishedNpcAction(ticket, subject && bed && !subject.IsInCombat() && !bed.IsFurnitureInUse(False) && bed.Activate(subject, False))
 EndFunction
 
 ; The game's own recruitment (Followers quest SetCompanion), so only an actor with the companion script can join.
@@ -605,9 +613,7 @@ Function MakeFollowerByFormId(String ticket, Int actorId) Global
     Actor subject = NpcActionSubject(ticket, actorId)
     Quest followers = Game.GetFormFromFile(0x000289E4, "Fallout4.esm") as Quest
     If subject && followers && subject.CastAs("CompanionActorScript") && !subject.IsInCombat()
-        Var[] params = new Var[1]
-        params[0] = subject
-        followers.CallFunction("SetCompanion", params)
+        subject.SetCompanion(True, True)
         FinishedNpcAction(ticket, True)
         Return
     EndIf
@@ -620,7 +626,7 @@ Function PickupByFormIds(String ticket, Int actorId, Int itemId) Global
     If subject && item && !item.IsDisabled() && !item.GetContainer() && !subject.IsInCombat()
         subject.PathToReference(item, 0.5)
         If CurrentNpcAction(ticket) && !item.GetContainer() && subject.GetDistance(item) <= 256.0
-            item.Activate(subject)
+            item.Activate(subject, False)
             FinishedNpcAction(ticket, item.GetContainer() == subject)
             Return
         EndIf

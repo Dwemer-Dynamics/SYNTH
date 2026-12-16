@@ -14,12 +14,12 @@ namespace synth {
 
     class FlatLookAt {
     public:
-        // Registers SYNTHWait.CurrentLookAt, the guard every look-at script call checks first.
+        // Registers the token guards and clear acknowledgement for SYNTHWait.
         static bool bind(RE::BSScript::IVirtualMachine& argVm);
 
         // Game thread. Verifies the actor (and the target of a look-at) is still the exact one SYNTH copied,
-        // then queues the script call. Returns false when nothing was queued.
-        static bool apply(const HeadTracking::Command& argCommand);
+        // then queues the script call. A load probe only verifies identity and 3D.
+        static HeadTracking::Result apply(const HeadTracking::Command& argCommand);
     };
 
 }
