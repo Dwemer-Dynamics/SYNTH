@@ -78,11 +78,8 @@ final class NpcAdmin
             || !in_array($extension, self::PICTURE_TYPES, true)) {
             throw new \InvalidArgumentException('Choose a picture from the image gallery.');
         }
-        $name = (string) ($row['npc_name'] ?? '');
-        $base = (string) ($row['md5'] ?? '') !== '' ? (string) $row['md5'] : ($name !== '' ? md5($name) : '');
-        if ($base === '' || preg_match('/\A[A-Za-z0-9_-]+\z/', $base) !== 1) {
-            $base = 'npc_' . $id;
-        }
+        // A display name or imported profile hash can belong to several NPCs.
+        $base = 'npc_' . $id;
         $profileDir = $root . '/data/pictures/profile';
         if (!is_dir($profileDir) && !@mkdir($profileDir, 0775, true) && !is_dir($profileDir)) {
             throw new \RuntimeException('The profile picture folder could not be created.');

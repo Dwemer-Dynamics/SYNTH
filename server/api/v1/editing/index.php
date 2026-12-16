@@ -411,6 +411,12 @@ function synthEditReadBody(): ?array
     $raw = \Synth\Lib\RequestBody::read();
     try {
         $body = is_string($raw) && $raw !== '' ? json_decode($raw, true, 32, JSON_THROW_ON_ERROR) : null;
+        // Associative decoding alone turns {} and objects with numeric keys into lists.
+        if (is_array($body) && array_key_exists('dynamic_profile_fields', $body)
+            && !is_array(json_decode($raw, false, 32, JSON_THROW_ON_ERROR)->dynamic_profile_fields ?? null)) {
+            synthApiRefuse(422, 'Dynamic profile fields must be a JSON array.', 'invalid_value');
+            return null;
+        }
     } catch (\JsonException) {
         $body = null;
     }
