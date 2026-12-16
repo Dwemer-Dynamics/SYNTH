@@ -5,6 +5,7 @@ namespace Synth\Managers\CharacterManager;
 use Synth\Core\CharacterKey;
 use Synth\Core\DbManager\Dao\CharacterDao;
 use Synth\Core\Entities\System\Profile;
+use Synth\Core\LlmDriver;
 use Synth\Core\PlacedCharacter;
 use Synth\Core\TurnRejected;
 use Synth\Core\TurnRequest;
@@ -17,7 +18,7 @@ require_once dirname(__DIR__, 2).'/core/dbmanager/dao/CharacterDao.php';
 // the profile that owns its model, backup models and voice, and its save-visible dynamic profile.
 final class CharacterManager
 {
-    public function __construct(private CharacterDao $characters) {}
+    public function __construct(private CharacterDao $characters, private object $db, private LlmDriver $llm) {}
 
     public function resolve(TurnRequest $request): PlacedCharacter
     {
@@ -48,12 +49,23 @@ final class CharacterManager
         // turn's copy; prompt head, biography, voice and connector stay base. A failed read is a backend failure.
         $saved = $this->characters->savedProfile($request->event, intval($row['identity_id']));
         if ($saved !== null) $npc = array_replace($npc, \synth_profile_fields($saved['fields']));
+        // Legacy /talk keeps the registered primary. Only negotiated input can name a global model.
+        $activeConnector = $row;
+        $choice = ChatModes::exchange($request->event, $this->db, $this->llm);
+        if ($choice !== null) {
+            $id = ChatModes::connector($profile, $choice, $this->db);
+            // ChatModes already applied Standard inheritance. Even a matching primary may have disappeared.
+            $activeConnector = $id === null ? null : $this->characters->connector($id);
+            if ($activeConnector === null) throw new TurnRejected('llm_connector_unavailable');
+        }
         // The profile's opted-in backup connectors; one removed since it was chosen is simply skipped.
         $fallbacks = [];
-        foreach (Profile::dialogueFallbackConnectorIds($profile) as $connectorId) {
+        $fallbackProfile = $profile;
+        if ($choice !== null) $fallbackProfile['llm_primary_id'] = $activeConnector['id'];
+        foreach (Profile::dialogueFallbackConnectorIds($fallbackProfile) as $connectorId) {
             $connector = $this->characters->connector($connectorId);
             if ($connector !== null) $fallbacks[] = $connector;
         }
-        return new PlacedCharacter($key, $target, intval($row['identity_id']), $npc, $profile, $row, $fallbacks);
+        return new PlacedCharacter($key, $target, intval($row['identity_id']), $npc, $profile, $activeConnector, $fallbacks);
     }
 }

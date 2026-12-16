@@ -17,6 +17,7 @@ final class TurnProfileLoader
     {
         $db = $turn->db;
         $gameRequest = &$turn->gameRequest;
+        $choice = ChatModes::exchange(\Synth\Bootstrap::requestEvent()['json'] ?? []);
         $path = dirname(__DIR__, 2).DIRECTORY_SEPARATOR;
 
         if (!empty(\Synth\Bootstrap::config('SYNTH_AMBIENT_NPC_EXCHANGE'))) {
@@ -85,6 +86,10 @@ final class TurnProfileLoader
                     $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
                     $currentConnectorData = $connector->getById($connectorId);
 
+                    if (!$currentConnectorData) {
+                        self::refuseUnconfiguredSlot($currentProfileData, $connectorSlot, null);
+                        throw new \DomainException('provider_unsupported');
+                    }
                     $connector->setOldGlobals($currentConnectorData);
                     $profile->setOldGlobals($currentProfileData);
 
@@ -197,7 +202,9 @@ final class TurnProfileLoader
                         $connectorSlot = (isset($result['value']) && $result['value'] >= 1 && $result['value'] <= 4)
                             ? (int)$result['value']
                             : 1;
-                        $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
+                        $connectorId = !$isNarratorScopedRequest && $choice !== null
+                            ? ChatModes::legacyConnector($currentProfileData, $choice)
+                            : \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
                         $currentConnectorData = $connector->getById($connectorId);
                         \Logger::phaseEnd("profile_connector_select", [
                             "slot" => $connectorSlot,
@@ -217,6 +224,7 @@ final class TurnProfileLoader
                                 error_log("[CORE SYSTEM] Loaded fallback profile '{$currentProfileData["label"]}' for unknown profile hash");
                             }
                         } else {
+                            self::refuseUnconfiguredSlot($currentProfileData, $connectorSlot, $isNarratorScopedRequest ? null : $choice);
                             \Logger::error("[CORE SYSTEM] Fallback profile loaded but no connector found for slot {$connectorSlot}");
                         }
                     } else {
@@ -272,9 +280,13 @@ final class TurnProfileLoader
                     ]);
                     $connector=new \Synth\Core\DbManager\Connectors\LLMConnector();
 
-                    // Use randomizer to determine which connector slot to use
-                    $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster);
-                    $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
+                    if ($choice === null) {
+                        $connectorSlot = \LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster);
+                        $connectorId = \LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot);
+                    } else {
+                        $connectorSlot = \Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot'];
+                        $connectorId = ChatModes::legacyConnector($currentProfileData, $choice);
+                    }
 
                     $currentConnectorData = $connector->getById($connectorId);
                     \Logger::phaseEnd("profile_connector_select", [
@@ -285,6 +297,10 @@ final class TurnProfileLoader
                     ], "info");
 
 
+                    if (!$currentConnectorData) {
+                        self::refuseUnconfiguredSlot($currentProfileData, $connectorSlot, $choice);
+                        throw new \DomainException('provider_unsupported');
+                    }
                     $connector->setOldGlobals($currentConnectorData);
                     $profile->setOldGlobals($currentProfileData);
                     $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData, false);
@@ -347,6 +363,7 @@ final class TurnProfileLoader
 
                             error_log("[CORE SYSTEM] Using Narrator profile without explicit profile hash, profile: {$currentProfileData["label"]}");
                         } else {
+                            self::refuseUnconfiguredSlot($currentProfileData, $connectorSlot, null);
                             \Logger::error("[CORE SYSTEM] Narrator request without profile hash could not resolve connector");
                             \Synth\Bootstrap::set('USING_DEFAULT_PROFILE', true);
                         }
@@ -362,17 +379,6 @@ final class TurnProfileLoader
                 //error_log(__FILE__.". Using default profile because no active profile was resolved");
                 \Synth\Bootstrap::set('USING_DEFAULT_PROFILE', true);
             }
-        }
-
-        // A request-scoped model slot that the selected profile leaves empty is refused here, while that profile still owns the
-        // turn. The later default-profile recovery would answer with another profile's connector and speaker. A stored
-        // preference (no payload.control) keeps the first-configured-connector fallback in LLMRandomizer.
-        $requestModelSlot = \Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot'] ?? null;
-        if ($requestModelSlot !== null && !empty($currentProfileData) && empty($currentConnectorData)
-            && intval($connectorSlot ?? 0) === intval($requestModelSlot)) {
-            synth_emit_failed_json_response('model_slot_unconfigured',
-                'Model slot '.intval($requestModelSlot).' has no connector on the responding profile.');
-            exit;
         }
 
         if (\Synth\Bootstrap::has('SYNTH_CORE_CURRENT_NPC_DATA') && \Synth\Bootstrap::config("SYNTH_CORE_CURRENT_NPC_DATA") && !synth_protocol_response_is_narrator()) {
@@ -432,6 +438,20 @@ final class TurnProfileLoader
         $loaded->result = $result ?? null;
         $loaded->isNarratorScopedRequest = $isNarratorScopedRequest ?? null;
         return $loaded;
+    }
+
+    // Refuse an empty requested slot before another profile can take over. The transcript may already
+    // be streaming, so close it through the same replayable failure writer as other admitted turns.
+    private static function refuseUnconfiguredSlot($currentProfileData, $connectorSlot, ?array $choice): void
+    {
+        $requestModelSlot = \Synth\Bootstrap::requestEvent()['json']['payload']['control']['model_slot'] ?? null;
+        if ($requestModelSlot !== null && !empty($currentProfileData)
+            && intval($connectorSlot) === intval($requestModelSlot)) {
+            synth_emit_failed_json_response('model_slot_unconfigured',
+                $choice === null ? 'Model slot '.intval($requestModelSlot).' has no connector on the responding profile.'
+                    : 'Neither this chat mode nor Standard has a connector on the responding profile.');
+            exit;
+        }
     }
 
     // Queues a voice refresh for an NPC without a voice mapping (formerly processor/misc.php).

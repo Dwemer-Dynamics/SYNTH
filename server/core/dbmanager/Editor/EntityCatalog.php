@@ -27,6 +27,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Editor;
 
+use Synth\Core\Entities\Base\AbstractChatMode;
 use Synth\Core\Entities\Base\AbstractContextEvent;
 use Synth\Core\Entities\Base\AbstractFaction;
 use Synth\Core\Entities\Base\AbstractItemDescription;
@@ -139,6 +140,20 @@ final class EntityCatalog
             'description' => 'Snapshots of an NPC taken at each save, used to restore it on load.',
             'writable' => false,
             'references' => ['npc_id' => 'npc', 'profile_id' => 'profile'],
+        ],
+        'chat-mode' => [
+            'class' => AbstractChatMode::class,
+            'label' => 'Chat modes',
+            'description' => 'Named global models for NPC replies. An empty connector uses Standard.',
+            'writable' => true,
+            'generated' => ['id'],
+            'server_set' => ['mode_key'],
+            'undeletable_when' => [
+                'columns' => ['mode_key' => 'standard'],
+                'code' => 'standard_mode',
+                'message' => 'Standard cannot be deleted.',
+            ],
+            'references' => ['connector_id' => 'llm-connector'],
         ],
         'profile' => [
             'class' => AbstractProfile::class,

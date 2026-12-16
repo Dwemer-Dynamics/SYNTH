@@ -7,6 +7,7 @@ function synth_control_valid_change($setting, $value): bool
     return match ($setting) {
         'status' => $value === '',
         'mode' => in_array($value, ['STANDARD','WHISPER','CLOSE','SHOUT','NARRATOR','DIRECTOR','INJECTION_LOG','INJECTION_CHAT','CHEATMODE','AUTOCHAT'], true),
+        'model_mode' => \Synth\Managers\CharacterManager\ChatModes::validKey($value),
         'model_slot' => in_array($value, ['1','2','3','4'], true),
         'audience' => in_array($value, ['normal','everyone'], true),
         default => false,
@@ -53,12 +54,17 @@ function synth_control_apply($db, array $event, ?\PgSql\Connection $connection =
         else synth_audience_set($connection, $event['session_id'], intval($event['generation']), $value);
         return;
     }
+    if ($setting === 'model_mode') {
+        if (!\Synth\Managers\CharacterManager\ChatModes::supported($event)) throw new DomainException('invalid_control');
+        \Synth\Managers\CharacterManager\ChatModes::select(\Synth\Managers\ConfigManager\ConfigManager::forSession($db), $value, $db);
+        return;
+    }
     if ($setting === 'model_slot') {
         $column = [1=>'llm_primary_id',2=>'llm_secondary_id',3=>'llm_tertiary_id',4=>'llm_quaternary_id'][intval($value)];
         if (!\Synth\Core\DbManager\Dao\ProfileDao::current($db)->hasConnectorInSlot($column))
             throw new DomainException('model_slot_unconfigured');
     }
-    if (!\Synth\Managers\ConfigManager\ConfigManager::forSession($db)->set('conf','synth_profile_model',strval($value)))
+    if (!\Synth\Managers\ConfigManager\ConfigManager::forSession($db)->setMany('conf', ['synth_profile_model' => $value, 'synth_chat_mode' => '']))
         throw new RuntimeException('control_write_failed');
 }
 
@@ -83,12 +89,13 @@ function synth_control_audience_status($db, array $event): ?array
     });
 }
 
-// Native /talk always answers with the profile's primary (Standard, slot 1) connector and ignores the request's
+// Without a named mode, native /talk answers with the profile's primary (Standard, slot 1) connector and ignores the request's
 // model slot. Log that once each time the slot a /talk request carries changes to a non-Standard value; the last
 // seen slot is kept in conf_opts, so repeated turns on the same slot add nothing. Never affects the turn.
 function synth_control_note_talk_slot($db, array $event): void
 {
     try {
+        if (isset($event['payload']['control']['model_mode'])) return;
         $slot = $event['payload']['control']['model_slot'] ?? null;
         if (!is_int($slot) || $slot < 1 || $slot > 4) return;
         $last = \Synth\Managers\ConfigManager\ConfigManager::shared()->get('conf', 'synth_talk_slot_seen') ?? '1';

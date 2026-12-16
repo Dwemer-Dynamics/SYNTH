@@ -719,6 +719,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (isset($detail['detail']) && trim(strval($detail['detail'])) !== '') {
         $statusPayload['detail'] = substr(trim(strval($detail['detail'])), 0, 1024);
     }
+    if ($status === 'control_state' && \Synth\Managers\CharacterManager\ChatModes::supported($event)) {
+        $statusPayload['chat_modes'] = \Synth\Managers\CharacterManager\ChatModes::state();
+    }
     // Only an init or control_state of a session that negotiated Everyone carries the closed audience object.
     $audience = $detail['control_audience'] ?? null;
     if (is_array($audience) && ($status === 'control_state' || ($event['type'] ?? '') === 'init')) {

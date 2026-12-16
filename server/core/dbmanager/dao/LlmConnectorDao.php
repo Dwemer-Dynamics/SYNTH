@@ -15,6 +15,22 @@ final class LlmConnectorDao
 {
     use UsesEntityManager;
 
+    /** Ordered NPC dialogue choices. The edit API owns writes and the database clears deleted references. */
+    public function chatModes(): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT m.mode_key, m.name, m.icon, m.color, m.in_rotation, m.connector_id, c.url, c.model,
+                    c.driver, c.reasoning_model,
+                    json_build_object('quickstart_managed', c.metadata->'quickstart_managed') AS metadata
+             FROM public.core_chat_mode m LEFT JOIN public.core_llm_connector c ON c.id = m.connector_id
+             ORDER BY m.position, m.id LIMIT 8"
+        );
+        foreach ($rows as $index => $row) {
+            $rows[$index]['in_rotation'] = in_array($row['in_rotation'], [true, 1, '1', 't', 'true'], true);
+        }
+        return $rows;
+    }
+
     /** One row by id, or null. */
     public function find(int $id): ?AbstractLlmConnector
     {

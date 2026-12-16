@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\LlmConnectorDao;
+use Synth\Core\Doctrine\EntityManagerFactory;
 use Synth\Core\Entities\Base\AbstractLlmConnector;
 
 
@@ -24,6 +26,16 @@ final class LlmConnector extends AbstractLlmConnector
     public function id(): int
     {
         return $this->id;
+    }
+
+    /** Server-side routing data indexed by immutable key. Only display fields go to the game. */
+    public static function chatModes(?object $db = null): array
+    {
+        // An explicit session must win even when current() has a process-wide DAO.
+        $dao = $db === null
+            ? LlmConnectorDao::current(\Synth\Bootstrap::db())
+            : LlmConnectorDao::using(EntityManagerFactory::forSharedSession($db));
+        return array_column($dao->chatModes(), null, 'mode_key');
     }
 
     /** One connector's label, or null (Quickstart's list of the other connectors in use). */
