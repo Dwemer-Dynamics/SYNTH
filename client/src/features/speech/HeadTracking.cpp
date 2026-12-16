@@ -32,6 +32,14 @@ namespace synth {
         std::scoped_lock lock{mutex};
         std::vector<Command> out;
         bool active = false;
+        // A queued look belongs to one line. A prior claimed look may still need a delayed clear.
+        if (lastLine != argExchange) {
+            for (auto& entry : tracked) {
+                if (!entry.claimPending) continue;
+                entry.claimPending = false;
+                entry.token = 0;
+            }
+        }
         // A frame, pause or caption fallback for the same line cannot renew its hard deadline.
         if (enabled && argExchange && argExchange->speaker.formId && argExchange->listener.formId &&
             argExchange->speaker.formId != argExchange->listener.formId) {
@@ -67,6 +75,7 @@ namespace synth {
                     continue;
                 }
                 // Empty target lets a new turn supersede even a clear for the same listener.
+                it->claimPending = false;
                 it->target = {};
                 if (it->attempts == MAX_ATTEMPTS) {
                     // Only probe the exact parked actor. No further VM calls until a reload.
@@ -103,7 +112,7 @@ namespace synth {
             // A reused form ID must never inherit an earlier identity's clear.
             *found = {};
             found->actor = argActor;
-        } else if (found->target == argTarget) {
+        } else if (found->target == argTarget && (found->token || !found->releaseAt)) {
             return;
         }
         found->target = argTarget;
@@ -112,6 +121,7 @@ namespace synth {
         found->releaseAt.reset();
         found->token = freshToken();
         found->awaitingDispatch = true;
+        found->claimPending = true;
         argOut.push_back({Command::Kind::LOOK_AT, argActor, argTarget, found->token});
     }
 
@@ -122,7 +132,10 @@ namespace synth {
         if (argCommand.kind == Command::Kind::LOOK_AT) {
             // Queuing is not ownership. Only the script can claim it. Preserve any previous claim.
             found->awaitingDispatch = false;
-            if (argResult != Result::ACCEPTED) found->token = 0;
+            if (argResult != Result::ACCEPTED) {
+                found->claimPending = false;
+                found->token = 0;
+            }
         } else if (argCommand.kind == Command::Kind::CHECK_LOADED) {
             if (argResult == Result::UNAVAILABLE) found->sawUnloaded = true;
             else if (found->sawUnloaded) {
@@ -140,7 +153,8 @@ namespace synth {
     bool HeadTracking::claimLook(std::uint32_t argFormId, std::int32_t argToken) {
         std::scoped_lock lock{mutex};
         auto found = std::ranges::find(tracked, argToken, &Tracked::token);
-        if (argToken <= 0 || found == tracked.end() || found->actor.formId != argFormId || !found->target.formId) return false;
+        if (argToken <= 0 || found == tracked.end() || found->actor.formId != argFormId || !found->claimPending) return false;
+        found->claimPending = false;
         found->owned = true;
         return true;
     }

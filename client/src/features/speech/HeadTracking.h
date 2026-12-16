@@ -90,6 +90,7 @@ namespace synth {
             unsigned                         attempts = 0;
             bool                             awaitingDispatch = false;
             bool                             sawUnloaded = false;
+            bool                             claimPending = false;
             bool                             owned = false;
         };
 
