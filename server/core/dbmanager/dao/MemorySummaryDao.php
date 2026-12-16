@@ -23,22 +23,47 @@ final class MemorySummaryDao
     // a statement fails. $visibleCte is the fixed WITH list built by synth_memory_visible_batch_cte().
 
     /**
-     * Publishes a memory job's summary and marks the job ready, in one statement, only while the job still runs under its live lease
-     * for this exact request and context sequence. Returns the new summary id, or null when the lease was lost.
+     * One fenced transition and one insert for the entire answer. Return the first summary ID to the dispatcher.
+     * Each summary requires a distinct job ID. Additional results get terminal receipts, never work:
+     * only the original job owns memory_batch_id, a lease and the checkpoint. Every summary references
+     * that same frozen batch directly. A failure anywhere rolls back the ready transition and all results.
      */
-    public function publishFromJob(int $jobId, string $sessionId, string $requestId, int|string $generation, string $token, string $summary, string $contextSequence, ?string $embeddingJson): ?int
+    public function publishFromJob(int $jobId, string $sessionId, string $requestId, int|string $generation,
+        string $token, array $summaries, string $contextSequence, ?string $embeddingJson): ?int
     {
+        if (!$summaries || !array_is_list($summaries) || (count($summaries) > 1 && $embeddingJson !== null)) {
+            throw new \InvalidArgumentException('Invalid memory publication');
+        }
         $id = $this->connection()->fetchOne(
             "WITH accepted AS (
-                UPDATE public.core_worker_job SET state='ready',lease_until=NULL,updated_at=clock_timestamp()
-                WHERE id=:job AND job_type='memory' AND session_id=:session AND request_id=:request AND generation=:generation
-                    AND state='running' AND lease_token=:token AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()
-                    AND payload->>'context_sequence'=:sequence
-                RETURNING id,memory_batch_id
-             ) INSERT INTO public.core_memory_summary (batch_id,job_id,summary,embedding)
-               SELECT memory_batch_id,id,CAST(:summary AS text),CAST(:embedding AS public.vector) FROM accepted RETURNING id",
+                UPDATE public.core_worker_job j SET state='ready',lease_until=NULL,updated_at=clock_timestamp()
+                FROM public.core_memory_batch b
+                WHERE j.id=:job AND j.job_type='memory' AND j.session_id=:session AND j.request_id=:request AND j.generation=:generation
+                    AND j.state='running' AND j.lease_token=:token AND j.lease_until>clock_timestamp() AND j.deadline_at>clock_timestamp()
+                    AND j.payload->>'context_sequence'=:sequence AND b.id=j.memory_batch_id
+                    AND COALESCE(jsonb_array_length(b.input_payload->'conversation_starts'),1)=CAST(:count AS integer)
+                RETURNING j.id,j.memory_batch_id,j.session_id,j.request_id,j.turn_id,j.generation,j.actor_identity_id
+             ), entries AS (
+                SELECT summary,n FROM jsonb_array_elements_text(CAST(:summaries AS jsonb)) WITH ORDINALITY m(summary,n)
+             ), receipts AS (
+                INSERT INTO public.core_worker_job
+                    (job_type,state,session_id,request_id,turn_id,generation,actor_identity_id,payload)
+                SELECT 'memory','ready',a.session_id,a.request_id,a.turn_id,a.generation,a.actor_identity_id,
+                    jsonb_build_object('schema','synth.memory.result.v1','parent_job_id',a.id,
+                        'batch_id',a.memory_batch_id,'conversation',e.n,'context_sequence',CAST(:sequence AS bigint))
+                FROM accepted a CROSS JOIN entries e WHERE e.n>1
+                RETURNING id,(payload->>'conversation')::integer AS n
+             ), results AS (
+                SELECT id,1 AS n FROM accepted UNION ALL SELECT id,n FROM receipts
+             ), saved AS (
+                INSERT INTO public.core_memory_summary (batch_id,job_id,summary,embedding)
+                SELECT a.memory_batch_id,r.id,e.summary,CAST(:embedding AS public.vector)
+                FROM accepted a CROSS JOIN results r JOIN entries e ON e.n=r.n
+                ORDER BY e.n RETURNING id,job_id
+             ) SELECT s.id FROM saved s JOIN accepted a ON a.id=s.job_id",
             ['job' => $jobId, 'session' => $sessionId, 'request' => $requestId, 'generation' => $generation, 'token' => $token,
-                'summary' => $summary, 'sequence' => $contextSequence, 'embedding' => $embeddingJson]
+                'count' => count($summaries), 'summaries' => json_encode($summaries, JSON_THROW_ON_ERROR),
+                'sequence' => $contextSequence, 'embedding' => $embeddingJson]
         );
 
         return $id === false ? null : (int) $id;
@@ -142,14 +167,30 @@ final class MemorySummaryDao
     /**
      * Locks the given summaries and returns id, status and revision, in id order. Summaries that do not exist are absent.
      *
-     * @param list<int> $ids
+     * @param list<int|string> $ids
      * @return list<array<string, mixed>>
      */
     public function lockEditable(array $ids): array
     {
+        // Forget, restore and undo all take the publication lock before any summary row.
+        // A selection can span actors. Lock each once in numeric order, then re-read only locked owners.
+        $targets = '{' . implode(',', array_map('intval', $ids)) . '}';
+        $actors = $this->connection()->fetchFirstColumn(
+            'SELECT DISTINCT b.actor_identity_id FROM public.core_memory_summary s
+             JOIN public.core_memory_batch b ON b.id=s.batch_id
+             WHERE s.id=ANY(CAST(? AS bigint[])) ORDER BY b.actor_identity_id',
+            [$targets]
+        );
+        $batches = MemoryBatchDao::using($this->entityManager);
+        foreach ($actors as $actor) {
+            $batches->lockActorMemory($actor);
+        }
         return $this->connection()->fetchAllAssociative(
-            'SELECT id,status,revision FROM public.core_memory_summary WHERE id = ANY(CAST(? AS bigint[])) ORDER BY id FOR UPDATE',
-            ['{' . implode(',', array_map('intval', $ids)) . '}']
+            'SELECT s.id,s.status,s.revision FROM public.core_memory_summary s
+             JOIN public.core_memory_batch b ON b.id=s.batch_id
+             WHERE s.id=ANY(CAST(? AS bigint[])) AND b.actor_identity_id=ANY(CAST(? AS bigint[]))
+             ORDER BY s.id FOR UPDATE OF s',
+            [$targets, '{' . implode(',', $actors) . '}']
         );
     }
 

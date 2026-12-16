@@ -78,7 +78,9 @@ function synth_middleterm_capture($db,?int $approvalId=null): ?int
         $context=synth_protocol_current_context($db,$event);
         $identity=$context ? synth_protocol_response_actor_identity($db,$event,$context) : null;
         if (!is_array($identity) || isset($identity['kind'])) return null;
-        $actor=synth_protocol_actor_identity_id($db,$identity);$name=$identity['display_name'];
+        $actor=synth_memory_persisted_actor_id($db,$identity);
+        if ($actor===null) return null;
+        $name=$identity['display_name'];
         $npc=\Synth\Core\DbManager\Dao\NpcDao::current($db)->rowByActor($actor);
         if (!$npc) return null;
         $profile=\Synth\Core\DbManager\Dao\ProfileDao::current($db)->metadataRow(intval($npc['profile_id'] ?? 0));

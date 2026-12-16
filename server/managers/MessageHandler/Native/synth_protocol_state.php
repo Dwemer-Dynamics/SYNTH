@@ -271,21 +271,34 @@ function synth_protocol_history_cte($db, array $event, string $actor = '', ?int 
     $sequence = intval($event['context_sequence']);
     $actionReaderRejected=false;
     $sceneContext=null;
+    $rechat=synth_protocol_owns_rechat($event);
+    $action=($event['type'] ?? '')==='action_result';
+    $comment=($event['type'] ?? '')==='trigger' && isset($event['payload']['candidates']);
     if (in_array('dialogue.rechat.scene',$event['capabilities'] ?? [],true)
-        && (synth_protocol_owns_rechat($event) || ($event['type'] ?? '')==='action_result')) {
+        && ($rechat || $action)) {
         $sceneContext=synth_protocol_current_context($db,$event);
         $sequence=$sceneContext['scene_context_sequence'] ?? $sequence;
     }
-    if ((($event['type'] ?? '')==='action_result' || synth_protocol_owns_rechat($event)) && $relationshipReaderIdentityId===null
+    if (($action || $rechat || $comment) && $relationshipReaderIdentityId===null
         && !$playerPerspective && !$narratorJournals && $journalReaderIdentityId===null) {
-        // A continuation reads its responder's saved visibility, not the original target's private history.
-        $context=$sceneContext ?? synth_protocol_current_context($db,$event);
-        $responseActor=$context ? synth_protocol_response_actor_identity($db,$event,$context) : null;
+        // The scene chooses the snapshot. Only the prepared or selected responder chooses its reader.
+        if ($rechat) {
+            require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_prepare.php';
+            $selection=synth_rechat_prepared_selection($db,$event);
+            $responseActor=$selection['role']==='npc' ? $selection['identity'] : null;
+        } elseif ($comment) {
+            $picked=\Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+            $responseActor=($picked['owner'] ?? null)===$event ? $picked['identity'] : null;
+        } else {
+            $context=$sceneContext ?? synth_protocol_current_context($db,$event);
+            $responseActor=$context ? synth_protocol_response_actor_identity($db,$event,$context) : null;
+        }
         $reader=null;
         if ($responseActor!==null && ($actor==='' || strcasecmp(trim($actor),trim($responseActor['display_name']))===0)) {
             try {
-                $reader=\Synth\Core\DbManager\Dao\ActorIdentityDao::current($db)->idByIdentity(strval($responseActor['form_id']), strval($responseActor['origin_plugin']),
-                    strval($responseActor['playthrough_id']));
+                $reader=$rechat ? intval($selection['actor_identity_id'])
+                    : \Synth\Core\DbManager\Dao\ActorIdentityDao::current($db)->idByIdentity(strval($responseActor['form_id']),
+                        strval($responseActor['origin_plugin']),strval($responseActor['playthrough_id']));
             } catch (\Doctrine\DBAL\Exception $error) {
                 // The legacy fetchOne read a failed statement as no reader, which rejects the continuation's history below.
                 $reader=null;
@@ -2256,7 +2269,8 @@ function synth_protocol_current_context($db, array $event): ?array
     // A server-picked event comment speaker (synth_protocol_bind_trigger_context) is this request's target.
     $picked=\Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
     if ($context!==null && is_array($picked) && ($event['type'] ?? '')==='trigger'
-        && $picked['request_id']===($event['request_id'] ?? null)) $context['target']=$picked['identity'];
+        && $picked['request_id']===($event['request_id'] ?? null)
+        && (!isset($picked['owner']) || $picked['owner']===$event)) $context['target']=$picked['identity'];
     return $context;
 }
 
@@ -2474,7 +2488,7 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
             $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'),
             $kind==='quest_updated' ? \Synth\Managers\QuestManager\QuestCommentCandidates::informedKeys($db,$wireEvent) : null);
         if ($picked['identity']===null) {$stopReason=$picked['reason'];return false;}
-        \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$wireEvent['request_id'],'identity'=>$picked['identity']]);
+        \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$wireEvent['request_id'],'owner'=>$wireEvent,'identity'=>$picked['identity']]);
         $context=synth_protocol_current_context($db,$wireEvent);
         $target=$context['target'];
         $actorName=trim(strval($target['display_name'] ?? ''));

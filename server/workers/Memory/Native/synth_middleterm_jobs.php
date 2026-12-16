@@ -2,7 +2,7 @@
 
 require_once dirname(__DIR__, 3).'/managers/MemoryManager/Native/synth_middleterm.php';
 require_once dirname(__DIR__, 3).'/managers/MemoryManager/Native/synth_middleterm_approval.php';
-require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_worker_origin.php';
+require_once __DIR__.'/synth_memory_worker.php';
 
 // Revalidate the exact frozen source versions and prior chain while the caller owns a short request transaction.
 function synth_middleterm_validate_input($db, array $row): array
@@ -11,12 +11,12 @@ function synth_middleterm_validate_input($db, array $row): array
     $regeneration=($row['regeneration_approval_id']??null)!==null;
     $context=synth_protocol_current_context($db,$event);
     $identity=$context ? synth_protocol_response_actor_identity($db,$event,$context) : null;
-    if (($input['schema'] ?? '')!==($regeneration?'synth.middleterm.input.v2':'synth.middleterm.input.v1') || !is_array($identity)
+    if (synth_protocol_owned_response_role()!=='npc' || ($input['schema'] ?? '')!==($regeneration?'synth.middleterm.input.v2':'synth.middleterm.input.v1') || !is_array($identity)
         || (!$regeneration && array_key_exists('regeneration',$input)) || ($regeneration && !is_array($input['regeneration']??null))
         || synth_protocol_canonical_json($input['owner'] ?? [])!==synth_protocol_canonical_json($event)
         || synth_protocol_canonical_json($input['identity'] ?? [])!==synth_protocol_canonical_json($identity)
         || intval($input['actor_identity_id'] ?? 0)!==intval($row['actor_identity_id'])
-        || synth_protocol_actor_identity_id($db,$identity)!==intval($row['actor_identity_id'])
+        || synth_memory_persisted_actor_id($db,$identity)!==intval($row['actor_identity_id'])
         || $row['session_id']!==$event['session_id'] || $row['request_id']!==$event['request_id']
         || intval($row['generation'])!==$event['generation'] || intval($row['context_sequence'])!==$event['context_sequence']
         || $row['playthrough_id']!==$identity['playthrough_id'] || !is_array($input['sources'] ?? null)
@@ -103,7 +103,7 @@ function synth_middleterm_run_job($db, int $jobId, ?callable $generate=null): ?i
     if (!$db->isTransactionIdle()) throw new LogicException('Narrative worker requires an idle database connection.');
     $job=\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->middletermRunnable($jobId);
     if (!$job) return null;
-    return synth_worker_with_origin($db,$job,static function() use($db,$job,$jobId,$generate) {
+    return synth_memory_with_origin($db,$job,static function() use($db,$job,$jobId,$generate) {
         $token=bin2hex(random_bytes(16));
         $row=$db->withNativeRequestLock(static function($connection) use($db,$job,$jobId,$token) {
             $row=\Synth\Core\DbManager\Dao\MiddletermInputDao::current($db)->findRow(intval($job['middleterm_input_id']));
@@ -178,7 +178,7 @@ function synth_middleterm_dispatch($db, ?callable $generate=null): ?int
                 if (!$session->commit()) throw new RuntimeException('Unable to reserve narrative discovery.');
             } finally {$session->rollbackOpen();}
             if (!$origin) return null;
-            $jobId=synth_worker_with_origin($db,$origin,static fn()=>synth_middleterm_enqueue($db),'middleterm');
+            $jobId=synth_memory_with_origin($db,$origin,static fn()=>synth_middleterm_enqueue($db),'middleterm');
         }
         return $jobId===null ? null : synth_middleterm_run_job($db,$jobId,$generate);
     } catch (LogicException|SYNTHProtocolCancelled $error) {

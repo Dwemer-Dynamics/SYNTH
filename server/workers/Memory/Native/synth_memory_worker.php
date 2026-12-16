@@ -1,5 +1,8 @@
 <?php
 
+use Synth\Managers\MemoryManager\ConversationWindow;
+use Synth\Managers\ContextManager\EventCommentSpeaker;
+
 require_once dirname(__DIR__, 3).'/managers/ListenerManager/Native/request.php';
 require_once dirname(__DIR__, 3).'/managers/MemoryManager/Native/synth_memory.php';
 require_once dirname(__DIR__, 3).'/managers/MemoryManager/Native/synth_memory_recall.php';
@@ -13,12 +16,15 @@ function synth_memory_run_persisted_job($db, int $jobId, ?callable $generate = n
     $job = \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->persistedMemoryJobOrigin($jobId);
     if (!$job) return null;
     return synth_memory_with_origin($db,$job,static function(array $event,array $context) use ($db,$job,$jobId,$generate) {
-        $owned=$db->withNativeRequestLock(static function($connection,array $owner) use($db,$event,$job) {
+        $responder=$db->withNativeRequestLock(static function($connection,array $owner) use($db,$event,$job,$context) {
             if ($owner!==$event) throw new LogicException('Memory worker owner changed');
             $response=synth_memory_response_context($connection,$db,$event);
-            return $response!==null && intval($response['target_identity_id'])===intval($job['actor_identity_id']);
+            if (!$response || intval($response['target_identity_id'])!==intval($job['actor_identity_id'])) return null;
+            $actor=synth_protocol_response_actor_identity($db,$event,$context);
+            return $actor && synth_memory_persisted_actor_id($db,$actor)===intval($job['actor_identity_id']) ? $actor : null;
         },2000);
-        if (!$owned) return null;
+        if ($responder===null) return null;
+        $context['target']=$responder;
         return synth_memory_process_job($db,$jobId,static function(array $input) use ($db,$context,$generate) {
             return $generate !== null ? $generate($input,$context) : synth_memory_generate_summary($db,$input,$context);
         });
@@ -26,9 +32,41 @@ function synth_memory_run_persisted_job($db, int $jobId, ?callable $generate = n
 }
 
 // Dispatch and execution share the same canonical-origin validation and reversible globals binding.
-function synth_memory_with_origin($db, array $job, callable $work): ?int
+function synth_memory_with_origin($db, array $job, callable $work, string $kind = 'memory'): ?int
 {
-    return synth_worker_with_origin($db,$job,$work,'memory');
+    return synth_worker_with_origin($db,$job,static function(array $event,array $context) use ($db,$work) {
+        if ($event['type']!=='trigger' || !isset($event['payload']['candidates'])) return $work($event,$context);
+
+        // A worker has no live pick. Recover one offered NPC from the completed, route-verified comment.
+        $speaker=$db->withNativeRequestLock(static function($connection,array $owner) use ($event) {
+            if ($owner!==$event || synth_protocol_owns_rechat($event)) return null;
+            require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_history.php';
+            try {
+                // An event comment is a root, so it has no rechat chain.
+                $response=synth_rechat_history_response($connection,$event,$event['request_id'],0);
+            } catch (LogicException $error) {
+                return null;
+            }
+            if ($response['event']!==$event) return null;
+            $speaker=$response['last_npc']['speaker'] ?? null;
+            $key=$speaker===null ? null : EventCommentSpeaker::key($speaker);
+            if ($key===null || !in_array($key,EventCommentSpeaker::offeredKeys($event['payload']) ?? [],true)) return null;
+            foreach ($response['messages'] as $message) {
+                if ($message['role']==='npc' && EventCommentSpeaker::key($message['speaker'])!==$key) return null;
+            }
+            return $speaker;
+        },2000);
+        if ($speaker===null) return null;
+        $previous=\Synth\Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+        try {
+            \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$event['request_id'],'owner'=>$event,'identity'=>$speaker]);
+            $context['target']=$speaker;
+            return $work($event,$context);
+        } finally {
+            if ($previous===null) \Synth\Bootstrap::forget('SYNTH_EVENT_COMMENT_SPEAKER');
+            else \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',$previous);
+        }
+    },$kind);
 }
 
 // Keep configured summary instructions, with frozen evidence as data and no unproven global memory context.
@@ -63,6 +101,17 @@ function synth_memory_summary_prompt(array $input, array $context, string $memor
     if ($previous !== null) $prompt[] = ['role'=>'user','content'=>"#PREVIOUS MEMORY (for reference only)#\n"
         .(intval($previous['revision'] ?? 0)>0 ? "This is a user-corrected memory version, not a newly observed gameplay event.\n" : '')
         .json_encode($previous,JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n#END OF PREVIOUS MEMORY#"];
+    $starts = ConversationWindow::starts($input);
+    if ($starts) {
+        $prompt[] = ['role'=>'user','content'=>"#CHAT HISTORY#\n"
+            .ConversationWindow::history($input['events'], $starts)."\n#END OF CHAT HISTORY#"];
+        $prompt[] = ['role'=>'user','content'=>'Write one concise memory for each numbered conversation, 1 through '.count($starts)
+            .'. Keep them separate. In every summary write one short sentence, then a final line starting exactly '
+            .'with #Tags: followed by relevant hashtags. Return only JSON with escaped newlines, for example '
+            .'{"memories":[{"conversation":1,"summary":"#Summary: ...\n\n#Tags: #Name #Place"},'
+            .'{"conversation":2,"summary":"#Summary: ...\n\n#Tags: #Name #Faction"}]}'];
+        return $prompt;
+    }
     $prompt[] = ['role'=>'user','content'=>"#CHAT HISTORY#\n".json_encode($input['events'],
         JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n#END OF CHAT HISTORY#"];
     $prompt[] = ['role'=>'user','content'=>"Write an extensive memory record of these events and conversations. Use this format:\n"
@@ -96,7 +145,11 @@ function synth_memory_generate_summary($db, array $input, array $context): strin
     \Synth\Bootstrap::set('BASE_FUNCTIONS', []);
     \Synth\Bootstrap::set('SYNTH_CLIENT_CAPABILITIES', []);
     \Synth\Bootstrap::set('DIRECT_NARRATOR_DIALOGUE', false);
-    \Synth\Bootstrap::set('FORCE_MAX_TOKENS', intval(\Synth\Bootstrap::config('CONNECTOR')[$settings['driver']]['MAX_TOKENS_MEMORY'] ?? $settings['max_tokens'] ?? 1024));
+    $tokens = ConversationWindow::tokenBudget($settings);
+    if (count(ConversationWindow::starts($input)) > ConversationWindow::capacity($tokens)) {
+        throw new RuntimeException('Frozen memory window exceeds the current summary token budget');
+    }
+    \Synth\Bootstrap::set('FORCE_MAX_TOKENS', $tokens);
     $handler = $connector->getConnector($settings);
     $text = $handler->fast_request($prompt,[],'summary');
     if (!is_string($text)) throw new RuntimeException('Native summary provider returned no text');

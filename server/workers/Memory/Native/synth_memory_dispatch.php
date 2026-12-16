@@ -30,14 +30,15 @@ function synth_memory_dispatch($db, ?callable $generate = null): ?int
         // Recover due attempts first, then frozen-but-unscheduled inputs. Never endlessly recapture a covered batch.
         $candidate = $db->withNativeRequestLock(static function($connection,array $event) use ($db) {
             $jobs = \Synth\Core\DbManager\Dao\WorkerJobDao::current($db);
-            $job = synth_memory_dao_call('Unable to select memory retry',
-                static fn() => $jobs->nextRetryableMemoryJobId($event['session_id'],$event['turn_id'],$event['generation'],strval($event['context_sequence'])));
-            if ($job !== null) return ['job'=>$job];
-            $batch = synth_memory_dao_call('Unable to recover memory input',
-                static fn() => \Synth\Core\DbManager\Dao\MemoryBatchDao::current($db)->nextUnscheduledBatchId(synth_memory_visible_batch_cte($db,$event),$event['session_id'],$event['request_id']));
-            if ($batch !== null) return ['batch'=>$batch];
             $context=synth_memory_response_context($connection,$db,$event);
             if (!$context || !$context['target_identity_id']) return ['full'=>true];
+            $visible = synth_memory_visible_batch_cte($db,$event);
+            $job = synth_memory_dao_call('Unable to select memory retry',
+                static fn() => $jobs->nextRetryableMemoryJobId($visible,$event['session_id'],$event['turn_id'],$event['generation'],strval($event['context_sequence'])));
+            if ($job !== null) return ['job'=>$job];
+            $batch = synth_memory_dao_call('Unable to recover memory input',
+                static fn() => \Synth\Core\DbManager\Dao\MemoryBatchDao::current($db)->nextUnscheduledBatchId($visible,$event['session_id'],$event['request_id']));
+            if ($batch !== null) return ['batch'=>$batch];
             return ['full'=>synth_memory_dao_call('Unable to check memory capacity',
                 static fn() => $jobs->countLiveMemoryJobsForActor($context['target_identity_id']))>=2];
         },2000);

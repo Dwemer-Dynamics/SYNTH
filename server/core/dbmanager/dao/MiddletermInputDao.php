@@ -29,7 +29,8 @@ final class MiddletermInputDao
     public function lockActor(int|string $actorId): bool
     {
         try {
-            $this->connection()->fetchAssociative("SELECT pg_advisory_xact_lock(hashtextextended('synth-middleterm:'||CAST(? AS text),0))", [(string) $actorId]);
+            // Approval, regeneration and publication must see the same status changes as summary jobs.
+            MemoryBatchDao::using($this->entityManager)->lockActorMemory((int) $actorId);
         } catch (\Doctrine\DBAL\Exception $error) {
             return false;
         }
