@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Synth\Managers\CharacterManager;
 
-use Synth\Core\DbManager\Dao\RuntimeContextDao;
+use Synth\Core\Entities\System\RuntimeContext;
 
 /** Read-only editor projection of admitted snapshots. Never feeds dialogue or item actions. */
 final class NpcObservations
 {
     public static function read(int $npcId): ?array
     {
-        $rows = RuntimeContextDao::shared()->addressedSnapshots($npcId);
+        $rows = RuntimeContext::addressedSnapshots($npcId);
         if (!$rows) return null;
         $result = ['actor_id' => (string) $rows[0]['actor_id'], 'latest' => $rows[0]['received_at'], 'facts' => []];
         foreach ($rows as $index => $row) {
