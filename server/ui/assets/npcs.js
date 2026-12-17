@@ -1241,15 +1241,19 @@ SynthUi.page('npcs', ctx => {
         read();
     });
 
-    // Category junctions share one radial fan. Alternate rings keep dense sets separated.
+    // Only draw causes and topics verified on the current cursor page.
     const showTopics = (body, items, name) => {
         const label = value => value.replaceAll('_', ' ');
         const search = h('input', {type: 'search', placeholder: 'Filter this page', 'aria-label': 'Filter this page by topic, category or access', autocomplete: 'off'});
         const count = h('small', {role: 'status'});
         const list = h('div', {class: 'wk-list', role: 'group', 'aria-label': 'Topics. Use arrow keys, Home or End.'});
-        const web = h('div', {class: 'wk-web', 'aria-hidden': 'true'});
+        const web = h('div', {class: 'wk-web', role: 'group', 'aria-label': 'Access map. Use arrows to navigate and Enter to open.'});
+        const trail = h('div', {class: 'wk-tools'});
+        const initialsOf = value => value.trim().split(/[\s-]+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
+        const initials = initialsOf(name);
+        let branch, category;
         const detail = h('div', {class: 'wk-detail', role: 'status'});
-        const layout = h('div', {class: 'wk-layout'}, h('div', {}, web, detail), list);
+        const layout = h('div', {class: 'wk-layout'}, h('div', {}, trail, web, detail), list);
         body.replaceChildren(h('div', {class: 'wk-tools'}, search, count), layout);
         const entries = items.map((item, index) => ({...item, index}));
         let selected = 0;
@@ -1269,15 +1273,6 @@ SynthUi.page('npcs', ctx => {
             detail.replaceChildren();
             web.replaceChildren();
             if (!n) return;
-            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-            svg.setAttribute('viewBox', '0 0 100 100');
-            web.append(svg, h('b', {text: Array.from(name.trim())[0]?.toUpperCase() || '?'}));
-            // Keep the first and last markers on different rings in dense, odd-sized sets.
-            const slots = n > 32 ? n + n % 2 : n;
-            const point = (i, radius) => {
-                const angle = i * 2 * Math.PI / slots;
-                return [50 + radius * Math.sin(angle), 50 - radius * Math.cos(angle)];
-            };
             const rows = [];
             const select = (i, focus) => {
                 const {item, row} = rows[i];
@@ -1286,30 +1281,25 @@ SynthUi.page('npcs', ctx => {
                     const active = entry.item === item;
                     entry.row.tabIndex = active ? 0 : -1;
                     entry.row.setAttribute('aria-pressed', String(active));
-                    entry.dot.classList.toggle('active', active);
-                    entry.path.classList.toggle('active', active);
                 }
                 detail.replaceChildren(h('small', {text: label(item.category) + ' / Basic · ' + causes.get(item.cause)}), h('strong', {text: label(item.topic)}));
+                if (branch && branch !== item.cause) {
+                    branch = item.cause;
+                    category = null;
+                }
+                if (category && item.category !== category) category = null;
+                draw(item);
                 if (focus) row.focus();
                 list.scrollTop = row.offsetTop - list.clientHeight / 2;
             };
             for (const [cause, members] of groups) {
-                const hub = point(rows.length + (members.length - 1) / 2, groups.size === 1 ? 0 : 20);
-                list.append(h('small', {text: causes.get(cause)}));
+                list.append(h('small', {class: 'wk-' + cause}, h('abbr', {text: initialsOf(causes.get(cause)) + ' / '}), causes.get(cause)));
                 for (const item of members) {
                     const i = rows.length;
-                    const [x, y] = point(i, n > 32 && i % 2 ? 33 : 44);
-                    const path = document.createElementNS(svg.namespaceURI, 'path');
-                    path.setAttribute('d', 'M50 50 L' + hub.join(' ') + ' L' + x + ' ' + y);
-                    svg.append(path);
                     const number = String(i + 1).padStart(2, '0');
-                    const dot = h('span', {text: number, title: label(item.topic)});
-                    dot.style.left = x + '%';
-                    dot.style.top = y + '%';
                     const row = h('button', {type: 'button', 'aria-label': label(item.topic + ', ' + item.category) + ', basic, ' + causes.get(cause)},
                         h('span', {text: number}), label(item.topic));
-                    rows.push({item, row, dot, path});
-                    dot.onclick = () => select(i, false);
+                    rows.push({item, row});
                     row.onclick = () => select(i, true);
                     row.onkeydown = event => {
                         const next = {ArrowUp: i - 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowRight: i + 1, Home: 0, End: n - 1}[event.key];
@@ -1317,13 +1307,153 @@ SynthUi.page('npcs', ctx => {
                         event.preventDefault();
                         select((next + n) % n, true);
                     };
-                    web.append(dot);
                     list.append(row);
                 }
             }
+
+            // The active topic determines the fan window, including after list navigation.
+            const draw = active => {
+                const capacity = groups.size === 1 ? 7 : Math.floor(12 / groups.size);
+                const members = groups.get(active.cause);
+                if (members.length > capacity && members.indexOf(active) >= capacity - 1) branch = active.cause;
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                svg.setAttribute('viewBox', '0 0 100 100');
+                svg.setAttribute('aria-hidden', 'true');
+                web.replaceChildren(svg);
+                trail.replaceChildren();
+                const nodes = new Map();
+                const centre = [50, 50];
+                const point = (angle, radius) => [50 + radius * Math.sin(angle), 50 - radius * Math.cos(angle)];
+                const move = node => {
+                    for (const entry of nodes.keys()) entry.tabIndex = entry === node ? 0 : -1;
+                    node.focus();
+                };
+                // A single tab stop with sibling, parent and child movement.
+                const node = (kind, title, text, position, parent, action) => {
+                    const button = h('button', {type: 'button', class: kind, title, 'aria-label': title, tabindex: '-1', text});
+                    button.style.left = position[0] + '%';
+                    button.style.top = position[1] + '%';
+                    button.onclick = action;
+                    button.onkeydown = event => {
+                        const siblings = [...nodes.keys()].filter(other => nodes.get(other) === parent);
+                        if (event.altKey || event.ctrlKey || event.metaKey) return;
+                        const next = {
+                            Home: face, ArrowUp: parent, ArrowDown: [...nodes.keys()].find(other => nodes.get(other) === button),
+                            ArrowLeft: siblings.at(siblings.indexOf(button) - 1),
+                            ArrowRight: siblings[(siblings.indexOf(button) + 1) % siblings.length]
+                        }[event.key];
+                        if (!next) return;
+                        event.preventDefault();
+                        move(next);
+                    };
+                    nodes.set(button, parent);
+                    web.append(button);
+                    return button;
+                };
+                const open = (cause, filter, item) => {
+                    branch = cause;
+                    category = filter;
+                    select(visible.indexOf(item), false);
+                    moveToSelection();
+                };
+                const back = () => {
+                    if (category) open(branch, null, active);
+                    else if (branch) open(null, null, members[0]);
+                    else search.focus();
+                };
+                const face = node('wk-face', branch ? 'Back one level' : 'Filter this page', initials || '?', centre, null, back);
+                face.tabIndex = 0;
+                web.onkeydown = event => {
+                    if (event.key === 'Escape' && branch) {
+                        event.preventDefault();
+                        back();
+                    }
+                };
+                if (branch) {
+                    const reset = h('button', {type: 'button', text: 'All groups'});
+                    reset.onclick = () => open(null, null, members[0]);
+                    const filter = h('select', {'aria-label': 'Category in ' + causes.get(branch)},
+                        h('option', {value: '', text: 'All categories'}),
+                        [...new Set(members.map(item => item.category))].map(value => h('option', {value, text: label(value)})));
+                    filter.value = category || '';
+                    filter.onchange = () => {
+                        category = filter.value;
+                        select(visible.indexOf(members.find(item => !category || item.category === category)), false);
+                        trail.querySelector('select').focus();
+                    };
+                    trail.append(reset, h('small', {text: causes.get(branch)}), filter);
+                } else {
+                    trail.append(h('small', {text: 'Open a group / Arrows move / Enter selects'}));
+                }
+                const others = [...groups.keys()].filter(cause => cause !== branch);
+                for (const [cause, topics] of groups) {
+                    const expanded = branch === cause;
+                    const angle = expanded ? 0 : branch
+                        ? Math.PI + (others.indexOf(cause) - (others.length - 1) / 2) * Math.PI / (others.length === 4 ? 3.6 : 3)
+                        : others.indexOf(cause) * Math.PI * 2 / groups.size;
+                    const hub = point(angle, 20);
+                    const connect = (from, to, lit) => {
+                        const path = document.createElementNS(svg.namespaceURI, 'path');
+                        path.setAttribute('class', 'wk-' + cause + (lit ? ' active' : ''));
+                        path.setAttribute('d', 'M' + from.join(' ') + ' L' + to.join(' '));
+                        svg.append(path);
+                    };
+                    connect(centre, hub, cause === active.cause);
+                    const title = causes.get(cause);
+                    const group = node('wk-hub wk-' + cause, title + ', ' + topics.length + ' shown',
+                        title, hub, face, () => expanded ? back() : open(cause, null, topics[0]));
+                    group.replaceChildren(h('span', {text: title}), h('abbr', {title, text: initialsOf(title)}));
+                    group.setAttribute('aria-expanded', String(expanded));
+                    if (branch && !expanded) continue;
+
+                    const pool = category ? topics.filter(item => item.category === category) : topics;
+                    const limit = expanded ? 7 : capacity;
+                    const more = pool.length > limit;
+                    const size = more ? limit - 1 : limit;
+                    const start = expanded ? Math.floor(pool.indexOf(active) / size) * size : 0;
+                    const fan = pool.slice(start, start + size);
+                    if (more) fan.push(null);
+                    const step = Math.min(Math.PI / 6, 2 * Math.PI / (groups.size * capacity));
+                    fan.forEach((item, index) => {
+                        const theta = angle + (index - (fan.length - 1) / 2) * (expanded ? Math.PI / 6 : step);
+                        const end = point(theta, 35);
+                        connect(hub, end, item === active);
+                        if (!item) {
+                            const next = expanded ? start + size : 0;
+                            const first = start + size >= pool.length;
+                            const caption = first ? '1st' : '+' + (pool.length - start - size);
+                            node('wk-more wk-' + cause, expanded ? (first ? 'First topics' : 'Next topics') : 'Open ' + title,
+                                caption, end, group, () => open(cause, category, pool[first ? 0 : next]));
+                            return;
+                        }
+                        const i = visible.indexOf(item);
+                        const dot = node('wk-topic wk-' + cause, label(item.topic), String(i + 1).padStart(2, '0'),
+                            end, group, () => {
+                                select(i, false);
+                                moveToSelection();
+                            });
+                        // Keep the outer spoke text upright on both halves of the web.
+                        const left = end[0] < 50;
+                        dot.style.setProperty('--angle', (theta + (left ? 1 : -1) * Math.PI / 2) + 'rad');
+                        dot.append(h('span', {class: left ? 'left' : 'right', text: label(item.topic)}));
+                        dot.setAttribute('aria-pressed', String(item === active));
+                    });
+                }
+            };
+            const moveToSelection = () => {
+                const target = web.querySelector('[aria-pressed=true]');
+                web.querySelector('[tabindex="0"]').tabIndex = -1;
+                target.tabIndex = 0;
+                target.focus();
+            };
+
+
             select(Math.max(0, visible.findIndex(item => item.index === selected)), false);
         };
-        search.oninput = render;
+        search.oninput = () => {
+            branch = category = null;
+            render();
+        };
         render();
     };
 
