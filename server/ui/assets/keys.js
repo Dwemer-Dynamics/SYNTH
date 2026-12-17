@@ -48,8 +48,11 @@ SynthUi.page('keys', ctx => {
         return button;
     };
 
-    // A key typed but not saved blocks leaving the page.
-    const typed = () => [...root.querySelectorAll('input[type="password"]')].some(input => input.value !== '');
+    // Retain the original controls only while their store identity and revision still match.
+    const drafts = new Map();
+    const dirty = node => [...node.querySelectorAll('input')].some(input =>
+        input.type === 'password' ? input.value !== '' : input.value !== input.defaultValue);
+    const typed = () => dirty(addForm) || [...drafts.values()].some(dirty);
     const unguard = guard(typed);
 
     const keyPath = item => endpoint + '/' + encodeURIComponent(item.store) + '/' + encodeURIComponent(item.key_id);
@@ -71,10 +74,10 @@ SynthUi.page('keys', ctx => {
             failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
             toast(failure, {kind: 'error'});
         } finally {
+            if (!signal.aborted) await load();
             busy = false;
             root.removeAttribute('aria-busy');
         }
-        await load();
         // The fresh list rewrites the status line, so a refusal is written after it.
         if (failure) showStatus(failure, 'error');
     };
@@ -99,8 +102,20 @@ SynthUi.page('keys', ctx => {
             edit.setAttribute('aria-expanded', 'false');
             edit.focus();
         });
+        controls.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !event.isComposing) {
+                event.preventDefault();
+                cancel.click();
+            }
+        });
         return h('div', {class: summary ? 'keys-panel' : 'keys-panel keys-empty'}, h('div', {class: 'keys-summary'}, summary, edit), controls);
     };
+
+    function submitOnEnter(event) {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        if (!event.repeat) event.target.closest('.keys-row').querySelector('.btn-save').click();
+    }
 
     // The controls of one saved key: a write-only field, Save, Clear (SYNTH-only) and Delete.
     const savedControls = (item, name, label = null) => {
@@ -108,7 +123,9 @@ SynthUi.page('keys', ctx => {
         const shared = item.store === 'shared';
         const locked = shared && !storeUp;
         const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: locked});
+        secret.addEventListener('keydown', submitOnEnter);
         save.addEventListener('click', () => {
+            if (busy) return;
             const body = {};
             if (secret.value.trim() !== '') body.api_key = secret.value.trim();
             if (label && label.value.trim() !== item.label) body.label = label.value.trim();
@@ -145,7 +162,9 @@ SynthUi.page('keys', ctx => {
         const secret = secretInput('Key for ' + name, storeUp ? 'Paste a key' : 'The global key store is not available');
         secret.disabled = !storeUp;
         const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: !storeUp});
+        secret.addEventListener('keydown', submitOnEnter);
         save.addEventListener('click', () => {
+            if (busy) return;
             const key = secret.value.trim();
             if (key === '') { showStatus('Paste a key for ' + name + ' first.', 'error'); return; }
             secret.value = '';
@@ -158,6 +177,10 @@ SynthUi.page('keys', ctx => {
     const savedRow = item => {
         const label = item.store === 'local' ? h('input', {type: 'text', 'aria-label': 'Name of ' + item.label,
             value: item.label, maxlength: 200, class: 'keys-label', autocomplete: 'off'}) : null;
+        if (label) {
+            label.defaultValue = item.label;
+            label.addEventListener('keydown', submitOnEnter);
+        }
         const heading = label
             ? [h('span', {'aria-hidden': 'true', text: '🧩'}), label]
             : [h('h3', {text: item.label}), h('span', {class: 'synth-muted keys-uses', text: item.origin || item.provider || 'Global'})];
@@ -172,15 +195,29 @@ SynthUi.page('keys', ctx => {
         storeNote.textContent = storeUp ? '' : String(store?.message || 'The global key store cannot be reached, so only SYNTH-only keys work.');
         const shared = items.filter(item => item.store === 'shared');
         const used = new Set();
+        const previous = new Map(drafts);
+        drafts.clear();
+        // Never copy typed secrets into markup or attach them to a refreshed revision.
+        const retain = (item, provider, create) => {
+            const id = JSON.stringify([provider, item?.store, item?.key_id, item?.revision, item?.label,
+                item?.configured, item?.store === 'local' ? null : storeUp]);
+            const old = previous.get(id);
+            const node = old && dirty(old) ? old : create();
+            drafts.set(id, node);
+            return node;
+        };
+        const listed = item => retain(item, null, () => savedRow(item));
         for (const row of presetRows) {
             const item = shared.find(candidate => candidate.provider === row.dataset.provider && !used.has(candidate.id));
             const slot = row.querySelector('[data-keys-slot]');
             if (item) used.add(item.id);
-            slot.replaceChildren(item ? savedControls(item, row.dataset.providerLabel) : newGlobalControls(row.dataset.provider, row.dataset.providerLabel));
+            slot.replaceChildren(retain(item, row.dataset.provider, () => item
+                ? savedControls(item, row.dataset.providerLabel)
+                : newGlobalControls(row.dataset.provider, row.dataset.providerLabel)));
         }
-        otherBox.replaceChildren(...shared.filter(item => !used.has(item.id)).map(savedRow));
+        otherBox.replaceChildren(...shared.filter(item => !used.has(item.id)).map(listed));
         const local = items.filter(item => item.store === 'local');
-        localBox.replaceChildren(...local.map(savedRow));
+        localBox.replaceChildren(...local.map(listed));
         const saved = items.filter(item => item.configured).length;
         statusLine.classList.add('visually-hidden');
         ctx.status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
