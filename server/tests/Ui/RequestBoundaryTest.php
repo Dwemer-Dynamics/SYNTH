@@ -88,6 +88,21 @@ final class RequestBoundaryTest extends TestCase
         $this->assertSame('serve', $verdict[0], $path);
     }
 
+    public function testFillerRouteIsPostOnly(): void
+    {
+        // An empty POST reaches the shim but cannot consume a ticket.
+        $post = ['REQUEST_METHOD' => 'POST'];
+        foreach (['/media.php/filler/v1', '/synth/media.php/filler/v1'] as $path) {
+            $this->assertSame(['handled', 204], $this->route($path, $post));
+            foreach (['GET', 'HEAD', 'PUT', 'OPTIONS'] as $method) {
+                $this->assertSame(['handled', 404], $this->route($path, ['REQUEST_METHOD' => $method]));
+            }
+        }
+        foreach (['/media.php/filler/v1/', '/media.php/filler/v1/extra', '/media.php/filler/v2'] as $path) {
+            $this->assertSame(['handled', 404], $this->route($path, $post));
+        }
+    }
+
     #[DataProvider('deniedPaths')]
     public function testUnlistedPathIsNotFound(string $path): void
     {

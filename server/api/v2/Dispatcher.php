@@ -69,7 +69,7 @@ final class Dispatcher
                 $output->ack($event['type'].'_accepted', ['detail' => $state]);
                 return;
             }
-            if ($route === 'conversation') { require_once dirname(__DIR__, 2).'/managers/ContextManager/Native/synth_control.php'; synth_control_note_talk_slot($app->db, $event); $app->dialogue($output, $owner, $legacy)->converse($event); return; }
+            if ($route === 'conversation') { require_once dirname(__DIR__, 2).'/managers/ContextManager/Native/synth_control.php'; synth_control_note_talk_slot($app->db, $event); $app->dialogue($output, $owner, $legacy)->converse($event, $owner); return; }
             try { $state = $app->receipts($owner)->receipt($event); }
             catch (\DomainException $error) {
                 $output->terminal(in_array($error->getMessage(), ['receipt_conflict', 'receipt_owner_mismatch'], true)

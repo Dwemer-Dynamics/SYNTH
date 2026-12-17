@@ -26,7 +26,8 @@ body. The development router answers the dashboard to a direct loopback client o
 | `diary_status.php` | the client's diary status poll |
 | `tts_status.php` | the client's external TTS status poll (`?cache_key=`) |
 | `vsx.php` | the client's voice sample upload |
-| `media.php/media/<64 hex>` | the client's media upload and download; the id shape is fixed |
+| `media.php/media/<64 hex>` | GET, HEAD and PUT for media objects identified by lowercase SHA-256 |
+| `POST media.php/filler/v1` | Single-use cached speech lookup. Other methods and extra path segments return 404. |
 | `processor/npc_tts_play.php` | the client's external TTS play request |
 | `health.php` | readiness probe used by the dashboard (system health, quickstart) and the launcher |
 | `api/v1/**` -> `api/index.php` | the version one API, including the dashboard's `voice/preview.php` and `voice/samples.php` |
@@ -60,6 +61,12 @@ body. The development router answers the dashboard to a direct loopback client o
 - The `ui/tests` and `ui/core/tests` pages the dashboard opens stay, each by name. Any other file there is closed.
 
 ## Request bodies
+
+`POST media.php/filler/v1` requires `PATH_INFO=/filler/v1` and exactly 64 lowercase hexadecimal bytes
+as `application/octet-stream`. The key is the SHA-256 of the exact admitted request bytes. Only an eligible
+protocol v2 turn with `dialogue.filler.v1` can issue a single-use ticket. A hit returns a binary SF01 packet.
+Invalid bodies and misses return an empty 204. Flat and VR clients keep filler disabled.
+
 
 `api/index.php` settles the declared `Content-Length` before a handler runs: missing answers 411, above the
 limit 413, then reads are bounded through `Synth\Lib\RequestBody`.

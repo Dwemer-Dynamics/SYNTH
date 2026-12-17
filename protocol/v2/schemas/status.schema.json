@@ -39,6 +39,9 @@
     "social_tasks": {
       "type": "boolean"
     },
+    "filler_media": {
+      "const": true
+    },
     "native_turn": {
       "type": "boolean"
     },

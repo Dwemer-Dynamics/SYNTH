@@ -75,6 +75,7 @@ headers and bodies exactly as the root script had them; the domain work sits in 
 | `diary_status.php` | `DiaryStatus` | MemoryManager (`synth_diary_request_status()`) |
 | `tts_status.php` (and the cache-key form of `messages/<id>`) | `TtsStatus` | `TtsStudio\TtsStatusRead` |
 | `media.php/media/<sha256>` | `Media` | `MessageHandler\MediaObjects` |
+| `POST media.php/filler/v1` | `Media` | `CharacterManager\FillerMedia` |
 | `processor/npc_tts_play.php` | `NpcTtsPlay` | MessageHandler and TtsStudio (`synth_protocol_bind_trigger_context()`, `synth_tts_generate_for_response()`) |
 | `vsx.php` | `VoiceSample` | `TtsStudio\VoiceSampleImport` |
 | `itt.php` (and `vision/describe`) | `VisualCapture` | `VisualContext\CaptureProcessor` |

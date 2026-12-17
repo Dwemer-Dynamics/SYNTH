@@ -16,6 +16,33 @@ final class Media
 
         try {
             $method = strtoupper(strval($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+            if ($method === 'POST' && ($_SERVER['PATH_INFO'] ?? '') === '/filler/v1') {
+                header('Cache-Control: no-store');
+                header('X-Content-Type-Options: nosniff');
+                http_response_code(204);
+                if (($_SERVER['CONTENT_TYPE'] ?? '') !== 'application/octet-stream'
+                    || ($_SERVER['CONTENT_LENGTH'] ?? '') !== '64') return;
+                $key = file_get_contents('php://input', false, null, 0, 65);
+                if (!is_string($key) || !preg_match('/^[a-f0-9]{64}$/D', $key)) return;
+                // Legacy bootstrap can exit with plaintext. Discard it even on shutdown.
+                if (!ob_start(static fn(string $output): string => '')) return;
+                try {
+                    require_once $root.'/lib/runtime_bootstrap.php';
+                    require_once $root.'/managers/MessageHandler/Native/synth_protocol_state.php';
+                    synthRuntimeBootstrap($root, ['run_db_updates' => false]);
+                    $packet = \Synth\Managers\CharacterManager\FillerMedia::take($key);
+                } catch (\Throwable) {
+                    return;
+                } finally {
+                    ob_end_clean();
+                }
+                if ($packet === null) return;
+                http_response_code(200);
+                header('Content-Type: application/octet-stream');
+                header('Content-Length: '.strlen($packet));
+                echo $packet;
+                return;
+            }
             if (!in_array($method, ['GET', 'HEAD', 'PUT'], true)) {
                 header('Allow: GET, HEAD, PUT');
                 throw new \SynthMediaException(405, 'method_not_allowed', 'Media supports GET, HEAD and PUT only.');

@@ -721,6 +721,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')) $statusPayload['spectator'] = $detail['spectator'];
     if ($nativeTurn) $statusPayload['native_turn'] = true;
+    if ($nativeTurn && in_array('dialogue.filler.v1', $event['capabilities'], true)) $statusPayload['filler_media'] = true;
     if ($deliveryReceipts) $statusPayload['delivery_receipts'] = true;
     if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
     if ($actorStats) $statusPayload['actor_stats'] = true;

@@ -188,6 +188,12 @@ final class FillerVoices {
         array $recentDigests,
         callable $waiting
     ): ?string {
+        $ticket = self::snapshot($claim, $turn);
+        return $ticket ? self::readTicket($ticket, $id, $revision, $deadlineNs, $recentDigests, $waiting) : null;
+    }
+
+    // Only the admitted request can mint this internal snapshot. No cache IO on the dialogue lane.
+    public static function snapshot(\SYNTHClaimedRequest $claim, AdmittedTurn $turn): ?array {
         $event = $claim->event;
         $character = $turn->character;
         $target = $turn->request->context['target'] ?? null;
@@ -206,36 +212,53 @@ final class FillerVoices {
             if (str_starts_with(strtolower(trim($connector['driver'] ?? '')), 'player2')) return null;
         }
 
+        $settings = $turn->speech;
+        unset($settings['TTS_NPC_FALLBACK_VOICE'], $settings['SYNTH_CORE_CURRENT_NPC_DATA'], $settings['SYNTH_CORE_CURRENT_PROFILE_DATA']);
+        return [
+            'event' => array_intersect_key($event, array_flip(['session_id', 'request_id', 'turn_id', 'generation',
+                'protocol_version', 'context_sequence'])),
+            'digest' => hash('sha256', synth_protocol_canonical_json($event)),
+            'context' => hash('sha256', serialize($turn->request->context)),
+            'npc' => (int) ($character->npc['id'] ?? 0),
+            'actor' => $character->identityId,
+            'profile' => (int) $character->profile['id'],
+            'save' => $target['playthrough_id'],
+            'form' => $target['form_id'],
+            'plugin' => $target['origin_plugin'],
+            'settings' => hash('sha256', serialize($settings)),
+        ];
+    }
+
+    // Internal snapshot from snapshot() only. Never accept a client-supplied selection or owner.
+    public static function readTicket(array $ticket, int $id, int $revision, int $deadlineNs,
+                                      array $recentDigests, callable $waiting): ?string {
+        $event = $ticket['event'];
         $db = Bootstrap::db();
         if (!$db || hrtime(true) >= $deadlineNs) return null;
-        $digest = hash('sha256', synth_protocol_canonical_json($event));
-        $active = static function () use ($event, $character, $db, $waiting, $deadlineNs, $digest): bool {
+        $active = static function () use ($event, $ticket, $db, $waiting, $deadlineNs): bool {
             if (hrtime(true) >= $deadlineNs || $waiting() !== true) return false;
             $session = AiQuest::loadedSession();
             return ($session['session_id'] ?? null) === $event['session_id']
                 && (int) $session['active_generation'] === $event['generation']
-                && $session['playthrough_id'] === $character->identity['playthrough_id']
-                && RequestExecution::awaitingDirectReply($db, $event, $character->identityId, $digest)
+                && $session['playthrough_id'] === $ticket['save']
+                && RequestExecution::awaitingDirectReply($db, $event, $ticket['actor'], $ticket['digest'])
                 && hrtime(true) < $deadlineNs;
         };
-        if (!$active() || synth_protocol_original_context($db, $event) !== $turn->request->context) return null;
+        if (!$active() || hash('sha256', serialize(synth_protocol_original_context($db, $event))) !== $ticket['context']) return null;
 
-        $npc = (int) ($character->npc['id'] ?? 0);
+        $npc = $ticket['npc'];
         try {
             $bank = self::bank($npc);
         } catch (DomainException) {
             return null;
         }
         $owner = $bank['owner'];
-        $settings = $turn->speech;
-        // Mirror bank() exclusions only. Keep all resolved provider, language and delivery effects.
-        unset($settings['TTS_NPC_FALLBACK_VOICE'], $settings['SYNTH_CORE_CURRENT_NPC_DATA'], $settings['SYNTH_CORE_CURRENT_PROFILE_DATA']);
-        if ((int) $owner['actor_identity_id'] !== $character->identityId
-            || (int) $owner['profile_id'] !== (int) $character->profile['id']
-            || $owner['playthrough_id'] !== $target['playthrough_id']
-            || strcasecmp($owner['form_id'], $target['form_id']) !== 0
-            || strcasecmp($owner['origin_plugin'], $target['origin_plugin']) !== 0
-            || $settings !== $bank['settings']) return null;
+        if ((int) $owner['actor_identity_id'] !== $ticket['actor']
+            || (int) $owner['profile_id'] !== $ticket['profile']
+            || $owner['playthrough_id'] !== $ticket['save']
+            || strcasecmp($owner['form_id'], $ticket['form']) !== 0
+            || strcasecmp($owner['origin_plugin'], $ticket['plugin']) !== 0
+            || hash('sha256', serialize($bank['settings'])) !== $ticket['settings']) return null;
 
         return self::cachedLine($npc, $bank['binding'], $id, $revision, $deadlineNs, $active, $recentDigests);
     }
