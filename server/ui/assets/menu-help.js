@@ -30,7 +30,11 @@ document.addEventListener('synth:menu-help', function () {
         ['TTS Studio', 'Find voice samples and pronunciations.'],
         ['STT', 'Find speech recognition settings.'],
         ['API Keys', 'Find provider credentials settings.'],
-        ['System Health', 'Check server health.'],
+        ['Chat Modes', 'Choose the model for NPC replies.'],
+        ['Automations', 'Review routines, commitments and social visits.'],
+        ['Server Plugins', 'Browse installed server plugins.'],
+        ['Server Logs', 'Find server errors and warnings.'],
+        ['System Health', 'Check server health, version and build.'],
         ['Cost Breakdown', 'Review usage costs.'],
         ['Playthrough Manager', 'Find saved playthroughs.']
     ]);
