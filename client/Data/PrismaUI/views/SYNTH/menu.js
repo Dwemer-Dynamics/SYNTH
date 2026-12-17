@@ -49,10 +49,18 @@
         }
     }
 
+    let compactDrawers = false;
+
     // Keep viewport units in physical page coordinates. CSS handles pointer and SVG hit testing.
     function fitMenu() {
         const root = document.documentElement;
         const scale = Math.max(1, Math.min(menuScale / 100, innerWidth / 740, innerHeight / 390));
+        // Two drawers and their gaps need 520px. Show both only if the composer gets at least 480px.
+        compactDrawers = innerWidth * .96 / scale < 1000;
+        if (compactDrawers && !drawer.hidden && !advanced.hidden) {
+            if (advanced.contains(document.activeElement)) showScene(false);
+            else showAdvanced(false);
+        }
         root.classList.toggle('enlarged', scale > 1);
         if (scale === 1) {
             for (const key of ['--scale', '--wheel-scale', '--diameter']) root.style.removeProperty(key);
@@ -64,6 +72,7 @@
         root.style.setProperty('--diameter', Math.min(innerHeight * .64 * wheelScale,
             innerHeight * .70, innerWidth * .86) + 'px');
     }
+    fitMenu();
     window.addEventListener('resize', fitMenu);
 
     // Native accepts only one mutation at a time, including an undecided send.
@@ -104,6 +113,7 @@
     }
 
     function showScene(open) {
+        if (open && compactDrawers) showAdvanced(false);
         drawer.hidden = !open;
         byId('chat-scene-toggle').setAttribute('aria-expanded', String(open));
     }
@@ -185,6 +195,7 @@
     }
 
     function showAdvanced(open) {
+        if (open && compactDrawers) showScene(false);
         advanced.hidden = !open;
         byId('chat-advanced-toggle').setAttribute('aria-expanded', String(open));
         byId('chat-advanced-toggle').textContent = open ? 'Advanced ◀' : 'Advanced ▶';
