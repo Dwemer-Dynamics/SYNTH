@@ -523,8 +523,12 @@ SynthUi.page('profiles', ctx => {
     const metaDialog = $('[data-pf-meta-dialog]');
     const metaText = metaDialog.querySelector('[data-pf-meta-text]');
     const metaStatus = metaDialog.querySelector('[data-pf-meta-status]');
-    metaDialog.querySelector('[data-close]').addEventListener('click', () => metaDialog.close());
+    const metaClose = metaDialog.querySelector('[data-close]');
+    const metaSave = metaDialog.querySelector('[type="submit"]');
+    metaClose.addEventListener('click', () => metaDialog.close());
+    metaDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
     metadataButton.addEventListener('click', () => {
+        if (busy) return;
         if (!current?.profile) { toast('Choose a profile first.', {kind: 'error'}); return; }
         if (current.dirty()) { toast('Save All or discard the open changes first.', {kind: 'error'}); return; }
         metaText.value = JSON.stringify(metadataOf(current.profile), null, 2);
@@ -533,10 +537,14 @@ SynthUi.page('profiles', ctx => {
     });
     metaDialog.querySelector('[data-pf-meta-form]').addEventListener('submit', async event => {
         event.preventDefault();
+        if (busy || !metaDialog.open) return;
         let metadata;
         try { metadata = JSON.parse(metaText.value); } catch (error) { status(metaStatus, 'This is not valid JSON: ' + error.message, 'error'); return; }
         if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) { status(metaStatus, 'Metadata must be a JSON object.', 'error'); return; }
         const id = current.profile.id;
+        busy = true;
+        metaText.readOnly = metaSave.disabled = metaClose.disabled = true;
+        status(metaStatus, 'Saving…');
         try {
             const answer = await api.json(url.edit('/profile/' + id), {method: 'PATCH', body: {metadata}, purpose: api.EDIT, signal});
             profiles = profiles.map(item => (item.id === id ? answer.item : item));
@@ -546,6 +554,9 @@ SynthUi.page('profiles', ctx => {
             toast('Metadata saved.');
         } catch (error) {
             if (error?.name !== 'AbortError') status(metaStatus, error.message || 'The metadata could not be saved.', 'error');
+        } finally {
+            busy = false;
+            metaText.readOnly = metaSave.disabled = metaClose.disabled = false;
         }
     });
 
