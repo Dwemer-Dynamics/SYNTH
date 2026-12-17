@@ -24,12 +24,13 @@ load-order slot changes.
 
 **Graph.** A node is an indexed navmesh that is not deleted, with its frame and centre (rounded game units). Links are
 unique unordered pairs: first the index's adjacency, then the winning mesh's edges, then doors whose destination door is
-a portal of another indexed mesh. No link is ever invented: a door is never made two-way and a missing target is never
-dropped.
+a portal of another indexed mesh. No link is ever invented: a door is never made two-way. A mesh edge to a mesh no plugin
+defines is skipped and counted as `dangling_links`; the game's own Far Harbor and Nuka-World meshes have such edges.
 
 **Fail closed.** Only `ok` carries a graph. Otherwise the status says why: `manifest` (bad name, missing or repeated master,
 form of an unknown plugin, light id overflow), `io`, `malformed`, `unsupported` (another record version or layout),
-`limit` or `incomplete` (an index entry whose mesh is missing or in another frame, or a link to a mesh no plugin defines).
+`limit` or `incomplete` (an index entry whose mesh is missing or in another frame, an index link to a mesh no plugin
+defines, or more dangling mesh edges than 1,024 or 1% of all mesh edges).
 
 **Limits.** 254 plugins, 400 MiB per file and 1536 MiB of file and inflated record bytes in all, 16 MiB per stored and
 32 MiB per inflated record (inflated in 16 KiB steps), group depth 16, 6 million records, 32 million fields, 2 million list
@@ -39,5 +40,7 @@ of one file is held in memory at a time; `Fallout4.esm` needs about 450 MB and 1
 **Measured** on the game's own files: `Fallout4.esm` gives 7,799 nodes (7,113 exterior) in 324 frames and 10,402 links
 (8,906 from the index, 9,977 with mesh edges, 425 more from doors), 988 components, the largest of 6,407 nodes.
 `Fallout4.esm DLCRobot.esm` gives 7,823 nodes (one mesh deleted), 331 frames and 10,405 links. Far Harbor (`DLCCoast.esm`)
-and Nuka-World (`DLCNukaWorld.esm`) read as `incomplete`: their mesh edges name meshes neither file defines. Until that is
-understood, a load order with either one has no graph.
+and Nuka-World (`DLCNukaWorld.esm`) each have mesh edges to meshes no plugin defines: 32 and 112, skipped as
+`dangling_links`. `Fallout4.esm DLCCoast.esm` gives 10,390 nodes, 351 frames and 13,913 links; `Fallout4.esm
+DLCNukaWorld.esm` gives 9,683 nodes (seven meshes deleted), 362 frames and 12,356 links. The full DLC order (Robot,
+Workshop 1, Far Harbor, Workshop 2 and 3, Nuka-World) gives 12,305 nodes, 401 frames and 15,871 links, 144 dangling.
