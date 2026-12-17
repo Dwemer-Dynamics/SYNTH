@@ -54,7 +54,9 @@ inline std::mutex settings_write_mutex;
     const auto wide_section = detail::widen(section);
     const auto wide_key = detail::widen(key);
     const auto wide_value = detail::widen(value);
-    if (wide_section.empty() || wide_key.empty() || wide_value.empty()) return false;
+    // An empty endpoint explicitly selects Windows Default. Never treat failed UTF-8 conversion as a reset.
+    if (wide_section.empty() || wide_key.empty() ||
+        (wide_value.empty() && !(value.empty() && section == "OpenMic" && key == "MicrophoneDevice"))) return false;
 
     std::scoped_lock lock{detail::settings_write_mutex};
     std::error_code error;

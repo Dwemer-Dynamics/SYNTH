@@ -50,6 +50,9 @@ struct DialogueCaption final {
     // independent of delivery and receipts and never means delivered or heard.
     std::shared_ptr<std::atomic_bool> posted{std::make_shared<std::atomic_bool>(false)};
 
+    // Consumed once by the flat game thread on presentation, even if a paused caption resumes later.
+    mutable bool recent_npc_pending{};
+
     [[nodiscard]] bool scene_ready(core::SnapshotClock::time_point now) const noexcept {
         return !admission || admission->ready(now);
     }

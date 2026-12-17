@@ -21,6 +21,73 @@ class RequestExecutionDao
         return $this->fresh()->find(AbstractRequestExecution::class, ['sessionId' => $sessionId, 'requestId' => $requestId]);
     }
 
+    // Evaluate the whole reply. Actions, speech jobs and partial outbox reads need not carry the listener.
+    public function spectatorBlocksReply(string $sessionId, string $requestId, int $generation): bool
+    {
+        $route = $this->connection()->fetchAssociative(
+            "SELECT CASE WHEN e.error_code = 'spectator_withdrawn' THEN 1 ELSE 0 END AS withdrawn
+             FROM public.core_request_execution e JOIN public.core_dialogue_route r USING (session_id, request_id, generation)
+             WHERE e.session_id = ? AND e.request_id = ? AND e.generation = ?
+               AND lower(r.speaker->>'form_id') <> '0x00000014'
+               AND ((r.listener_state = 'addressed' AND lower(r.listener->>'form_id') = '0x00000014')
+                 OR (e.event_type IN ('input_text','input_audio') AND EXISTS (
+                     SELECT 1 FROM public.core_dialogue_origin_policy d
+                     WHERE d.session_id = e.session_id AND d.request_id = e.request_id AND d.execution_mode = 'DIRECTOR'
+                       AND (r.spectator_at_issue IS NOT TRUE OR r.listener_state <> 'addressed')
+                 ))
+                 OR (e.event_type = 'input_text' AND EXISTS (
+                     SELECT 1 FROM public.core_protocol_event p
+                     WHERE p.session_id = e.session_id AND p.request_id = e.request_id AND p.generation = e.generation
+                       AND p.event_sha256 = e.request_sha256 AND p.canonical_event->'payload'->>'intent' = 'conversation'
+                 ))) LIMIT 1",
+            [$sessionId, $requestId, $generation]
+        );
+        if ($route === false) return false;
+        return intval($route['withdrawn']) === 1 || $this->spectatorFenced($sessionId, $requestId, $generation);
+    }
+
+    // Compares the admission stamp with the current policy row. Revision 0 means the policy has never been enabled,
+    // so unstamped and older work keeps its ordinary path. A missing or malformed policy row fails closed.
+    // FOR SHARE orders this read before a concurrent policy edit commits.
+    public function spectatorFenced(string $sessionId, string $requestId, int $generation): bool
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT p.config_value, p.spectator_epoch::text AS epoch, p.spectator_revision::text AS revision,
+                    e.spectator_enabled::int AS admitted_on, e.spectator_epoch::text AS admitted_epoch,
+                    e.spectator_revision::text AS admitted_revision
+             FROM public.core_config_setting p
+             LEFT JOIN public.core_request_execution e ON e.session_id = ? AND e.request_id = ? AND e.generation = ?
+             WHERE p.scope = 'general' AND p.config_key = 'player.spectator' FOR SHARE OF p",
+            [$sessionId, $requestId, $generation]
+        );
+        if ($row === false || $row['revision'] === null || $row['epoch'] === null
+            || $row['config_value'] !== strval(intval($row['revision']) % 2)) return true;
+        if ($row['config_value'] === '1' || intval($row['admitted_on'] ?? 0) === 1) return true;
+        return $row['revision'] !== '0'
+            && ($row['admitted_revision'] !== $row['revision'] || $row['admitted_epoch'] !== $row['epoch']);
+    }
+
+    // Called under the session and request locks. Revoke delivery even after a later switch off.
+    // A terminal owner must still accept receipts for speech that was already heard.
+    public function withdrawSpectatorReply(string $sessionId, string $requestId, int $generation, string $state): bool
+    {
+        if (!$this->spectatorBlocksReply($sessionId, $requestId, $generation)) return false;
+        if (in_array($state, ['complete', 'failed'], true)) {
+            $this->connection()->executeStatement(
+                "UPDATE public.core_request_execution
+                 SET error_code = CASE WHEN state = 'complete' THEN 'spectator_withdrawn' ELSE error_code END,
+                     response_body = CASE WHEN state = 'failed' THEN NULL ELSE response_body END
+                 WHERE session_id = ? AND request_id = ? AND generation = ?
+                   AND ((state = 'complete' AND error_code IS DISTINCT FROM 'spectator_withdrawn')
+                     OR (state = 'failed' AND response_body IS NOT NULL))",
+                [$sessionId, $requestId, $generation]
+            );
+        } elseif (!$this->cancelRequest($sessionId, $generation, $requestId)) {
+            throw new \RuntimeException('Unable to cancel spectator delivery.');
+        }
+        return true;
+    }
+
     /** The callback reads the queue under the cancellation lock, with the effective state and active generation. */
     public function withReplayLock(string $sessionId, string $requestId, \Closure $read): ?array
     {
@@ -40,10 +107,14 @@ class RequestExecutionDao
             $state = $row['state'] ?? 'unknown';
             // Completed player input stays in history even after cancellation or runtime retirement.
             if ($row !== false && (intval($row['generation']) !== $generation
-                || in_array($row['error_code'], ['turn_cancelled', 'request_cancelled', 'superseded_turn'], true))) {
+                || in_array($row['error_code'], ['turn_cancelled', 'request_cancelled', 'superseded_turn', 'spectator_withdrawn'], true))) {
                 $state = 'cancelled';
             }
 
+            if ($generation !== null && in_array($state, ['claimed', 'streaming', 'complete', 'failed'], true)
+                && $this->withdrawSpectatorReply($sessionId, $requestId, $generation, $state)) {
+                $state = 'cancelled';
+            }
             return $read($state, $generation);
         });
     }

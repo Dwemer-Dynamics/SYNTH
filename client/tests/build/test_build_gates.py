@@ -414,9 +414,11 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("network_.shutdown(tasks::ShutdownMode::cancel_pending);", destructor)
         # The network lane, which carries receipt drains into the speech owner, is joined first.
         teardown = [destructor.index(step) for step in (
-            "request_stop();", "dialogue_.cancel_microphone();", "transport_.cancel_all();", "network_.shutdown(",
+            "request_stop();", "transport_.cancel_all();", "network_.shutdown(",
             "speech_.join_jobs();", "control_.shutdown(", "speech_.halt_playback();")]
         self.assertEqual(teardown, sorted(teardown))
+        stop = session.split("void request_stop() noexcept {", 1)[1].split("context_.stop_save_writer();", 1)[0]
+        self.assertIn("dialogue_.cancel_microphone();", stop)
         fallback = delivery.split("~SpeechDelivery() {", 1)[1].split("}", 1)[0]
         self.assertLess(fallback.index("join_jobs();"), fallback.index("halt_playback();"))
         self.assertIn("void join_jobs() noexcept { speech_.shutdown(tasks::ShutdownMode::cancel_pending); }", delivery)
@@ -578,10 +580,12 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         )]
         self.assertNotIn("Snapshot snapshot", open_mic)
         self.assertNotIn("capture_snapshot", open_mic)
-        self.assertIn("const auto event = session->pump_open_microphone(now)", entry)
-        self.assertIn("if (event != MicrophoneEvent::none)", entry)
-        self.assertIn("session->bind_voice_target(snapshot)", entry)
-        self.assertIn("session->voice_target_form_id()", entry)
+        desktop = read("src/fallout/desktop_input.hpp")
+        self.assertIn("desktop_input.pump(*runtime, session,", entry)
+        self.assertIn("const auto event = session->pump_open_microphone(now)", desktop)
+        self.assertIn("if (event != MicrophoneEvent::none)", desktop)
+        self.assertIn("session->bind_voice_target(snapshot)", desktop)
+        self.assertIn("session->voice_target_form_id()", desktop)
 
         context = read("src/client/context_publication.hpp")
         initialize = context[context.index("if (initialize_first)") : context.index(
@@ -862,7 +866,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             self.assertIn("configuration.behavior.cancel_dialogue_on_combat", combat)
             self.assertIn("session->interrupt_dialogue_for_combat();", combat)
             self.assertNotIn("session->hard_halt()", combat)
-            self.assertIn("voice_capture_down = false", combat)
+            self.assertIn("desktop_input.reset()" if lane == "flat" else "voice_capture_down = false", combat)
             binding = "hotkeys.hard_halt" if lane == "flat" else "configuration.hotkeys.hard_halt"
             manual_halt = entry.split(f"hotkey_pressed({binding})", 1)[1].split("return;", 1)[0]
             self.assertIn("session->hard_halt();", manual_halt)
@@ -904,10 +908,22 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("std::exchange(voice_target_, std::nullopt)", recording)
         self.assertIn("conversation_target(*snapshot, controls, &*retained,", recording)
         self.assertIn("const auto controls = voice_controls_", recording)
-        self.assertIn("voice_turn_};", recording)
+        self.assertIn("std::exchange(voice_turn_, {})", recording)
+        self.assertIn("selected, turn};", recording)
         self.assertNotIn("current_controls()", recording)
         for lane in ("flat", "vr"):
             entry = read(f"src/{lane}/plugin_entry.cpp")
+            if lane == "flat":
+                self.assertIn("desktop_input.finish_frame(session.get())", entry)
+                entry = read("src/fallout/desktop_input.hpp")
+                self.assertIn("session->begin_voice_capture(snapshot)", entry)
+                self.assertIn("session->bind_voice_target(snapshot)", entry)
+                self.assertIn("session->voice_target_form_id()", entry)
+                self.assertIn("game.capture_actor_snapshot(now, actor)", entry)
+                self.assertIn("session.get() != owner || game.generation() != generation", entry)
+                self.assertIn("if (!snapshot || !current()) return {};", entry)
+                self.assertIn("if (session) session->cancel_voice_capture();", entry)
+                continue
             self.assertIn("session->begin_voice_capture(snapshot)", entry)
             self.assertIn("session->bind_voice_target(snapshot)", entry)
             self.assertIn("session->voice_target_form_id()", entry)
@@ -1540,7 +1556,7 @@ class WaitPackageGates(unittest.TestCase):
         self.assertIn('Register(binding.framework_id, 0, detail::on_hotkey)', menu)
         host = read('src/flat/plugin_entry.cpp')
         hotkey = host.split('hotkey_pressed(hotkeys.talk_to_npc)', 1)[1].split('hotkey_pressed(hotkeys.synth_control)', 1)[0]
-        self.assertLess(hotkey.index('MenuFramework::available()'), hotkey.index('clipboard_text()'))
+        self.assertLess(hotkey.index('MenuFramework::available()'), hotkey.index('clipboard_text('))
         retirement = host.split('void retire_session(', 1)[1].split('void invalidate_sessions(', 1)[0]
         for reset in ('control_target.reset()', 'deferred_control_action.reset()', 'control_status_revision = 0'):
             self.assertIn(reset, retirement)
@@ -1551,7 +1567,9 @@ class WaitPackageGates(unittest.TestCase):
         self.assertNotIn('push_notification', method)
         self.assertIn('speech_.set_paused', method)
         self.assertIn('cancel_voice_capture()', method)
-        self.assertIn('void cancel_voice_capture() { dialogue_.cancel_voice_capture(); }', session)
+        cancel = session.split('void cancel_voice_capture() {', 1)[1].split('}', 1)[0]
+        for step in ('private_voice_state_.reset()', 'set_open_mic_duck(false)', 'dialogue_.cancel_voice_capture()'):
+            self.assertIn(step, cancel)
         cancellation = read('src/client/player_dialogue.hpp').split('void cancel_voice_capture()', 1)[1].split('void bind_voice_target(', 1)[0]
         for operation in ('microphone_.cancel()', 'open_mic_voice_detected_ = false',
                           'voice_target_.reset()', 'external_owner_.end("")'):

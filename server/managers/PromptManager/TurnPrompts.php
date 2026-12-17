@@ -25,6 +25,7 @@ final class TurnPrompts
             "type" => $gameRequest[0] ?? "",
             "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
         ]);
+        \Synth\Managers\ContextManager\Spectator::begin($turn->db);
         self::load($gameRequest, $currentNpcData, $turn->startTime);
         $gameRequest[0] = strtolower($gameRequest[0]); // one more time in case it was changed by an extension
         \Logger::phaseEnd("prompt_includes", [
@@ -71,11 +72,12 @@ final class TurnPrompts
         // Prompt values depend on the active actor, request and capability set. Rebuild
         // them for every pipeline invocation, including long-lived workers and tests.
         $TEMPLATE_ACTION = self::dialogueTemplate($gameRequest);
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn()) $TEMPLATE_ACTION = "";
         self::table($gameRequest, $currentNpcData, $TEMPLATE_ACTION);
 
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'prompt.includes', "TRACE:\t".__LINE__. "\t".__FILE__.":\t".(microtime(true) - $promptIncludesStartTime));
 
-        \Synth\Bootstrap::set('PROMPT_HEAD', !empty(\Synth\Bootstrap::config('PROMPT_HEAD')) ? \Synth\Bootstrap::config("PROMPT_HEAD") : ("Let\'s roleplay in the Universe of Fallout. I\'m " . \Synth\Bootstrap::config('PLAYER_NAME') . " "));
+        \Synth\Bootstrap::set('PROMPT_HEAD', !empty(\Synth\Bootstrap::config('PROMPT_HEAD')) ? \Synth\Bootstrap::config("PROMPT_HEAD") : (\Synth\Managers\ContextManager\Spectator::npcTurn() ? "Roleplay in the Fallout universe." : ("Let\'s roleplay in the Universe of Fallout. I\'m " . \Synth\Bootstrap::config('PLAYER_NAME') . " ")));
 
         /*
          * Info gathering to mangle function definitions. This will enforce some parameters to be fixed-
@@ -85,14 +87,16 @@ final class TurnPrompts
         $FUNCTION_PARM_MOVETO=DataPosibleMoveToTargets();		// Move_To is actor-only; locations should use TravelTo.
         if (!isset($FUNCTION_PARM_MOVETO))
             $FUNCTION_PARM_MOVETO=[];
-        $FUNCTION_PARM_MOVETO[]=\Synth\Bootstrap::config("PLAYER_NAME");
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn()) $FUNCTION_PARM_MOVETO = \Synth\Managers\ContextManager\Spectator::npcNames($FUNCTION_PARM_MOVETO);
+        else $FUNCTION_PARM_MOVETO[]=\Synth\Bootstrap::config("PLAYER_NAME");
         \Synth\Bootstrap::set('FUNCTION_PARM_MOVETO', $FUNCTION_PARM_MOVETO);
 
 
         $FUNCTION_PARM_INSPECT=DataPosibleInspectTargets();	// To avoid moving to non existant target, lets limit available targets to the real ones in function definition
         if (!isset($FUNCTION_PARM_INSPECT))
             $FUNCTION_PARM_INSPECT=[];
-        $FUNCTION_PARM_INSPECT[]=\Synth\Bootstrap::config("PLAYER_NAME");
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn()) $FUNCTION_PARM_INSPECT = \Synth\Managers\ContextManager\Spectator::npcNames($FUNCTION_PARM_INSPECT);
+        else $FUNCTION_PARM_INSPECT[]=\Synth\Bootstrap::config("PLAYER_NAME");
         \Synth\Bootstrap::set('FUNCTION_PARM_INSPECT', $FUNCTION_PARM_INSPECT);
 
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'prompt.includes', "TRACE:\t".__LINE__. "\t".__FILE__.":\t".(microtime(true) - $promptIncludesStartTime));
@@ -482,7 +486,7 @@ final class TurnPrompts
             ],
             "continue"=>[
                 "cue"=>synthLoadManagedContinueCuePrompts("continue"),
-                "player_request"=>[(\Synth\Bootstrap::config('PLAYER_NAME') . " gestures for " . \Synth\Bootstrap::config('SYNTH_NAME') . " to continue.")]
+                "player_request"=>\Synth\Managers\ContextManager\Spectator::npcTurn() ? [] : [(\Synth\Bootstrap::config('PLAYER_NAME') . " gestures for " . \Synth\Bootstrap::config('SYNTH_NAME') . " to continue.")]
             ],
             // Database Prompt (Diary)
             "diary"=>[

@@ -34,7 +34,7 @@ SynthUi.page('settings', ctx => {
             ['Global Connectors', 'The language models behind background tasks. Dialogue models are chosen per profile.', [
                 'JEV_ACTIONS_ENABLED', 'CORE_CONNECTOR_DECISION', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE',
                 'TWO_STEP_ACTIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP', ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000}],
-                'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
+                'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_DIARY', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
                 'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR',
                 'RELATIONSHIP_SYSTEM_ENABLED', 'RELLLM_CONNECTOR', 'NEVER_CLEAR_RELATIONSHIP_DATA',
                 'WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM']],
@@ -65,7 +65,7 @@ SynthUi.page('settings', ctx => {
                 ['BGL_TRACK_MINUTES', {min: 1, max: 60}], 'BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
                 ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10}],
                 ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120}], 'BGL_LIFE_CONNECTOR', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}],
-                'BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
+                'BGL_LETTER_ROUTES', 'BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
                 ['BGL_CAPS_MAX', {min: 100, max: 20000}], ['BGL_TRADES_PER_DAY', {min: 1, max: 10}],
                 ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}]]],
         ],

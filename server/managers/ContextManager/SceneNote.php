@@ -57,7 +57,7 @@ final class SceneNote
         return ['type' => 'scene.note', 'text' => $note['text'] ?? null, 'expires_in' => $note === null ? 0 : max(0, $note['expires_at'] - $now)];
     }
 
-    // Only an admitted v2 turn names a frozen capture. Unbound callers still see global director notes.
+    // Only an admitted v2 turn names a frozen capture. Global notes have no verifiable cast while spectating.
     public static function promptSection(array $event, int $now): string
     {
         $session = $event['session_id'] ?? null;
@@ -65,7 +65,8 @@ final class SceneNote
         $sequence = $event['context_sequence'] ?? null;
         $bound = ($event['protocol_version'] ?? null) === 2 && is_string($session) && preg_match(self::ID_PATTERN, $session) === 1
             && is_int($generation) && $generation > 0 && is_int($sequence) && $sequence > 0;
-        $notes = ChatPanel::liveSceneNotes($now, $bound ? $session : '', $bound ? $generation : 0, $bound ? $sequence : 0);
+        $notes = ChatPanel::liveSceneNotes($now, $bound ? $session : '', $bound ? $generation : 0, $bound ? $sequence : 0,
+            !Spectator::npcTurn() && !Spectator::enabled(\Synth\Bootstrap::db()));
 
         return $notes === [] ? '' : "\n<scene_notes>\n# SCENE NOTES \n## ".implode('.', $notes).'</scene_notes>';
     }

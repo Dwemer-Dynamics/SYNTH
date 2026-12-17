@@ -42,7 +42,7 @@ final class DialogueRouteDao
 
     /**
      * Stores a route, or replays an identical one. Parameters, in order: session id, request id, line id, line sha256,
-     * generation, context sequence, speaker JSON, listener state, listener JSON, utterance id. Returns the line id row; []
+     * generation, context sequence, speaker JSON, listener state, listener JSON, utterance id, spectator flag. Returns the line id row; []
      * when an existing route conflicts; null when the statement fails.
      *
      * @return array<string, mixed>|null
@@ -50,14 +50,15 @@ final class DialogueRouteDao
     public function persist(array $parameters): ?array
     {
         return $this->rowOrNull("INSERT INTO public.core_dialogue_route
-                (session_id,request_id,line_id,line_sha256,generation,context_sequence,speaker,listener_state,listener,utterance_id)
-                VALUES(:p1,:p2,:p3,:p4,:p5,:p6,:p7::jsonb,:p8,:p9::jsonb,:p10)
+                (session_id,request_id,line_id,line_sha256,generation,context_sequence,speaker,listener_state,listener,utterance_id,spectator_at_issue)
+                VALUES(:p1,:p2,:p3,:p4,:p5,:p6,:p7::jsonb,:p8,:p9::jsonb,:p10,:p11::boolean)
                 ON CONFLICT(session_id,request_id,line_id) DO UPDATE SET line_sha256=EXCLUDED.line_sha256
                 WHERE core_dialogue_route.line_sha256=EXCLUDED.line_sha256
                     AND core_dialogue_route.generation=EXCLUDED.generation AND core_dialogue_route.context_sequence=EXCLUDED.context_sequence
                     AND core_dialogue_route.speaker=EXCLUDED.speaker AND core_dialogue_route.listener_state=EXCLUDED.listener_state
                     AND core_dialogue_route.listener IS NOT DISTINCT FROM EXCLUDED.listener
                     AND core_dialogue_route.utterance_id IS NOT DISTINCT FROM EXCLUDED.utterance_id
+                    AND core_dialogue_route.spectator_at_issue=EXCLUDED.spectator_at_issue
                 RETURNING line_id", $parameters);
     }
 

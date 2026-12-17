@@ -53,6 +53,8 @@ std::optional<core::SceneIdentity> scene_id;
 std::string runtime_id, token, startup_nonce;
 std::uint64_t serial{};
 bool listening{}, focused{};
+// Survives close(): the menu closes before the game thread can run the page's action.
+std::optional<MenuRequest> host_request;
 
 // Preserve the profile-filtered publication order, including same-name actors.
 void start_portraits(bool group) {
@@ -149,7 +151,8 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
     if (!available() || !views.IsValid(view)) return false;
     if (!focused) {
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
-        Codec::Permissions allowed{.chat = true, .send = true};
+        Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
+                                   .continue_speaking = true, .halt = true};
         if (auto receipt = owner.menu_receipt(target.session); Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = allowed.read_history = true;
             // Menu capabilities apply to the whole group. Never offer a profile
@@ -182,6 +185,11 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
     if (!views.HasFocus(view)) return false;
     const auto previous = codec.opening();
     const auto event = codec.command(*scene, raw);
+    using Host = Codec::HostAction;
+    using Kind = MenuRequest::Kind;
+    if (event.host != Host::none)
+        host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
+                                   event.host == Host::continue_speaking ? Kind::continue_speaking : Kind::halt, target};
     if (event.closed) return false;
     for (const auto& message : event.receive) if (!publish(epoch, message)) return false;
     if (!view || epoch != serial) return true;
@@ -221,6 +229,8 @@ void set_scale(std::uint32_t percent) noexcept {
 }
 
 bool active() noexcept { return view != 0; }
+
+std::optional<MenuRequest> take_request() noexcept { return std::exchange(host_request, std::nullopt); }
 
 bool captures_input() noexcept {
     return active() || !foreground() || (available() && provider.HasAnyActiveFocus());

@@ -216,6 +216,7 @@ if (!\Synth\Bootstrap::has('CURRENT_CONNECTOR') || (!\Synth\Drivers\Llm\LlmWrapp
             // Format action string
             $action = make_replacements("$noteContent");
 
+            if (\Synth\Managers\ContextManager\Spectator::enabled(\Synth\Bootstrap::db())) exit(1);
             // Insert into database
             (new \Synth\Core\DbManager\Dao\RolemasterDao(\Synth\Bootstrap::db()))->addSceneNote(300, $action);
         }

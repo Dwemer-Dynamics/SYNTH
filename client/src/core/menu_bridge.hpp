@@ -117,6 +117,9 @@ public:
         return true;
     }
 
+    // The wheel's own actions apply only while its recipient is still the same actor in the same scene.
+    [[nodiscard]] bool wheel(const RuntimeSnapshot& now, Opening page) { return !chat_ && current(now, page, 1); }
+
     // Refresh only rows that still resolve to their original actor.
     [[nodiscard]] bool refresh(const RuntimeSnapshot& now, Opening page, std::uint32_t row) {
         return chat_ && current(now, page, row);

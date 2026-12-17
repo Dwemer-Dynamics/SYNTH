@@ -47,7 +47,8 @@ function synth_diary_lock_binding($db, array $binding): array
 }
 
 // Admission resolves only explicitly requested, snapshot-visible NPCs; it never registers a new actor by name.
-function synth_diary_npc_binding($db, array $event, array $identity): array
+// Only batch admission may skip an ineligible wait NPC. Existing jobs must fail closed on revalidation.
+function synth_diary_npc_binding($db, array $event, array $identity, bool $skipIneligibleWait=false): ?array
 {
     if (($event['protocol_version'] ?? null)!==2 || ($event['type'] ?? '')!=='diary_request'
         || !synth_diary_reason_allowed($event)
@@ -55,6 +56,23 @@ function synth_diary_npc_binding($db, array $event, array $identity): array
     $requested=false;
     foreach ($event['payload']['actors'] ?? [] as $actor) if (synth_protocol_canonical_json($actor)===synth_protocol_canonical_json($identity)) $requested=true;
     if (!$requested) throw new LogicException('Diary actor not requested.');
+    if ($event['payload']['reason']==='wait') {
+        $context=synth_protocol_original_context($db,$event);
+        $states=$context['payload']['actor_states'] ?? [];
+        $matches=[];
+        foreach (is_array($states) ? $states : [] as $state) {
+            $actor=$state['actor'] ?? null;
+            if (!is_array($actor) || ($actor['playthrough_id'] ?? null)!==$identity['playthrough_id']
+                || strcasecmp($actor['form_id'] ?? '',$identity['form_id'])!==0
+                || strcasecmp($actor['origin_plugin'] ?? '',$identity['origin_plugin'])!==0) continue;
+            $matches[]=$state;
+        }
+        if (count($matches)!==1 || ($matches[0]['teammate'] ?? null)!==true
+            || ($matches[0]['actor']['display_name'] ?? null)!==($identity['display_name'] ?? null)) {
+            if ($skipIneligibleWait) return null;
+            throw new LogicException('Wait diary requires a unique acknowledged teammate.');
+        }
+    }
     $bindings=synth_profile_refresh_bindings($db,array_replace($event,['payload'=>['actors'=>[$identity],'include_narrator'=>false]]));
     if (count($bindings)!==1) throw new LogicException('Diary actor has no unique existing profile.');
     $name=array_key_first($bindings);
@@ -83,6 +101,37 @@ function synth_diary_player_owned_binding($db,array $event,string $role): array
     if ($actor<1) throw new LogicException('Diary player identity unavailable.');
     return ['actor_identity_id'=>$actor,'identity'=>$context['player'],
         'name'=>$role==='narrator' ? 'The Narrator' : $context['player']['display_name'],$role=>true];
+}
+
+// Rebuild from the wire request, then compare the entire acknowledged binding, including typed references.
+function synth_diary_revalidate_binding($db,array $event,array $input,string $role): array
+{
+    if ($role==='npc') {
+        if (array_key_exists('requested_identity',$input)) {
+            $requested=$input['requested_identity'];
+        } else {
+            // Older inputs froze only the snapshot identity. Recover the unique original request using profile lookup rules.
+            $identity=$input['binding']['identity'] ?? [];
+            $requested=null;
+            foreach ($event['payload']['actors'] as $actor) {
+                if ($actor['playthrough_id']!==($identity['playthrough_id'] ?? null)
+                    || strcasecmp($actor['form_id'],$identity['form_id'] ?? '')!==0
+                    || strcasecmp($actor['origin_plugin'],$identity['origin_plugin'] ?? '')!==0
+                    || ($actor['display_name'] ?? null)!==($identity['display_name'] ?? null)) continue;
+                if ($requested!==null) throw new LogicException('Ambiguous diary request actor.');
+                $requested=$actor;
+            }
+        }
+        if (!is_array($requested)) throw new LogicException('Diary request actor unavailable.');
+        $binding=synth_diary_npc_binding($db,$event,$requested);
+    } else {
+        $binding=synth_diary_player_owned_binding($db,$event,$role);
+    }
+    if ($binding['actor_identity_id']!==($input['actor_identity_id'] ?? null)
+        || synth_protocol_canonical_json($binding)!==synth_protocol_canonical_json($input['binding'])) {
+        throw new LogicException('Diary actor binding changed.');
+    }
+    return $binding;
 }
 
 // Candidate results must retain their original owner, every visible source and a complete accepted prior chain.
@@ -214,6 +263,7 @@ function synth_diary_capture_character($db, ?array $identity, string $prompt, ?i
             'prior_revision'=>$prior['revision'] ?? null,'prior_diary'=>$prior,'profile_revision'=>$profileState['revision'] ?? null,
             'prompt'=>$prompt,'connector_id'=>$connectorId,'connector'=>$selection['connector'],'character_name'=>$characterName,
             'max_tokens'=>$maxTokens,'history_limit'=>$historyLimit,'prompt_head'=>$promptHead];
+        if (!$playerOwned) $input['requested_identity']=$identity;
         if ($event['payload']['reason']!=='manual') $input['automation']=$automation;
         $replace=['#SYNTH_NAME#'=>$characterName,'#PLAYER_NAME#'=>$input['context']['player']['display_name'],
             '{$GLOBALS["SYNTH_NAME"]}'=>$characterName,'{$GLOBALS["PLAYER_NAME"]}'=>$input['context']['player']['display_name']];
@@ -265,8 +315,7 @@ function synth_diary_publish_character($db, int $inputId, array $value, ?string 
         if (!$row || ($expectedInputHash!==null && !hash_equals($expectedInputHash,$row['input_sha256']))) throw new LogicException('Diary input unavailable.');
         $input=json_decode($row['input_payload'],true,flags:JSON_THROW_ON_ERROR);
         if (synth_protocol_canonical_json($input['owner'])!==synth_protocol_canonical_json($event)) throw new LogicException('Diary publication owner mismatch.');
-        $binding=$playerOwned ? synth_diary_player_owned_binding($db,$event,$role) : synth_diary_npc_binding($db,$event,$input['binding']['identity']);
-        if (synth_protocol_canonical_json($binding)!==synth_protocol_canonical_json($input['binding'])) throw new LogicException('Diary actor link changed.');
+        $binding=synth_diary_revalidate_binding($db,$event,$input,$role);
         synth_diary_lock_binding($db,$binding);
         $resultJson=json_encode($value,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         $results=\Synth\Core\DbManager\Dao\DiaryResultDao::current($db);

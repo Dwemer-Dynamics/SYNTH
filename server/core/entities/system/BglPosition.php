@@ -17,4 +17,10 @@ final class BglPosition
     {
         BglPositionDao::current($db)->add($playthroughId, $npcFormId, $gamets, $sample, $keep);
     }
+
+    /** @return array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string}|null */
+    public static function newest(?object $db, string $playthroughId, string $npcFormId): ?array
+    {
+        return BglPositionDao::current($db)->newest($playthroughId, $npcFormId);
+    }
 }

@@ -7,6 +7,7 @@ namespace Synth\Managers\ConfigManager;
 use InvalidArgumentException;
 use Synth\Core\DbManager\Dao\ConfigSettingDao;
 use Synth\Core\Doctrine\EntityManagerFactory;
+use Synth\Core\Entities\System\LlmConnector;
 
 require_once dirname(__DIR__, 2) . '/core/dbmanager/dao/ConfigSettingDao.php';
 require_once dirname(__DIR__, 2) . '/core/dbmanager/EntityManagerFactory.php';
@@ -290,6 +291,10 @@ class ConfigManager
             throw new InvalidArgumentException('This setting is read-only.');
         }
         $normalised = $this->normaliseValue($definition, $value);
+        if ($key === 'CORE_CONNECTOR_DIARY' && ($normalised < 0 || $normalised > 2147483647
+            || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
+            throw new InvalidArgumentException('Choose an existing diary model or None.');
+        }
         if (!$this->set(self::EDITABLE_SCOPE, $key, $normalised, $definition['description'] === '' ? null : $definition['description'])) {
             throw new \RuntimeException('The setting could not be stored.');
         }

@@ -2,6 +2,7 @@
 
 namespace Synth\Managers\ContextManager;
 
+use Synth\Managers\DialogueManager\SpectatorAdmission;
 use Synth\Managers\DialogueManager\TurnContext;
 
 // The turn's execution mode, formerly processor/synth_modes.php: the stored or requested mode for player input (a native
@@ -55,31 +56,33 @@ use Synth\Managers\DialogueManager\TurnContext;
 final class TurnExecutionMode
 {
     // $receivedData is the request's raw input (the pipeline's $receivedData).
-    public static function apply(TurnContext $turn, $receivedData): void
+    public static function apply(TurnContext $turn, $receivedData, ?SpectatorAdmission $admission = null): void
     {
         $db = $turn->db;
         $gameRequest = &$turn->gameRequest;
-
-        $EXECUTION_MODE_=['value' => \Synth\Managers\ConfigManager\ConfigManager::shared()->get('conf', 'synth_mode')];
-        $EXECUTION_MODE=isset($EXECUTION_MODE_["value"])?$EXECUTION_MODE_["value"]:"STANDARD";
-
-        $EXECUTION_MODE=strtoupper($EXECUTION_MODE);
 
         // Native turns carry their admission-time selection. Never re-read mutable UI state mid-response.
         $nativeControl = \Synth\Bootstrap::requestEvent()['json']['payload']['control'] ?? null;
         $nativeInput = (\Synth\Bootstrap::requestEvent()['json']['protocol_version'] ?? null) === 2
             && in_array(\Synth\Bootstrap::requestEvent()['json']['type'] ?? '', ['input_text','input_audio'], true);
-        if ($nativeInput) $EXECUTION_MODE = is_array($nativeControl) ? $nativeControl['mode'] : 'STANDARD';
+        // A spectator exception belongs to this turn, even if settings change during transcription.
+        $EXECUTION_MODE = $admission?->admittedMode ?? ($nativeInput
+            ? ($nativeControl['mode'] ?? 'STANDARD')
+            : strtoupper(\Synth\Managers\ConfigManager\ConfigManager::shared()->get('conf', 'synth_mode') ?? 'STANDARD'));
         // AUTOCHAT is an explicit native per-turn selection; a global value written by a native control is never inherited
         // by legacy input, which would reach the unowned player_rewrite.php subprocess.
-        elseif ($EXECUTION_MODE === 'AUTOCHAT') $EXECUTION_MODE = 'STANDARD';
+        if (!$nativeInput && $EXECUTION_MODE === 'AUTOCHAT') $EXECUTION_MODE = 'STANDARD';
 
         if (!in_array($gameRequest[0],["inputtext","inputtext_s","narrator_inputtext"])) {
             $EXECUTION_MODE="STANDARD";
-        } else {
+        } elseif ($admission?->admittedMode === null) {
+            // Raw text and embedded JSON cannot override an admitted exception or write a global mode.
             $REQUESTED_EXECUTION_MODE = self::extractRequestedMode($gameRequest, $receivedData ?? '');
             if ($REQUESTED_EXECUTION_MODE !== '') {
                 $EXECUTION_MODE = $REQUESTED_EXECUTION_MODE;
+                if (!$nativeInput && $EXECUTION_MODE === 'DIRECTOR' && Spectator::enabled($db)) {
+                    throw new \SYNTHProtocolCancelled('request_cancelled');
+                }
                 if (!$nativeInput) self::writeGlobal($db, $EXECUTION_MODE);
             }
         }
@@ -106,7 +109,17 @@ final class TurnExecutionMode
 
         } else if ($EXECUTION_MODE=="DIRECTOR") {
 
+            // A spectator exemption cannot cross a mode change or authorize an unowned legacy worker.
+            $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+            $on = Spectator::enabled($db);
+            if (($admission?->admittedMode === 'DIRECTOR' && !$on)
+                || ($on && (!$nativeInput || ($nativeControl['mode'] ?? '') !== 'DIRECTOR'
+                    || !\synth_protocol_owns_dialogue_turn($event) || ($event['context_sequence'] ?? 0) < 1
+                    || !in_array('dialogue.listener_identity', $event['capabilities'] ?? [], true)))) {
+                throw new \SYNTHProtocolCancelled('request_cancelled');
+            }
             if ($nativeInput) {
+                \Synth\Bootstrap::set('SYNTH_DIRECTOR_SPECTATOR', $on);
                 // Reuse the owned structured response/action pipeline, not the legacy process/global command queue.
                 $instruction = self::extractPlayerText($gameRequest, $receivedData ?? '');
                 $gameRequest[0] = 'cheatmode';
@@ -128,6 +141,7 @@ final class TurnExecutionMode
             }
 
             self::notify("Director mode instruction received.");
+            if (Spectator::enabled($db)) throw new \SYNTHProtocolCancelled('request_cancelled');
             self::runServiceManager(["rolemaster", "instruction", $instruction, "notify"], $output, $returnCode);
             self::flushQueuedRolecommands();
             if (intval($returnCode ?? 0) !== 0) {
@@ -393,6 +407,7 @@ final class TurnExecutionMode
 
         $rows = DataDequeue(time() + 1);
         foreach ($rows as $row) {
+            if (Spectator::enabled(\Synth\Bootstrap::db())) return;
             $command = trim((string)($row["action"] ?? ""));
             if ($command === '') {
                 continue;

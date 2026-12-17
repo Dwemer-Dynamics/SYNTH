@@ -35,9 +35,8 @@ visibility against the selected save frontier. An explicitly observed audience N
 its own saved state without requiring a selected target; ordinary history remains target-scoped.
 
 Schema 20260905026 connects manual NPC generation to durable diary jobs. Admission uses
-the linked profile's diary connector (including the existing forced-Player2 policy), not
-the dynamic-profile or conversation connector. A missing diary connector returns disabled;
-manual requests are independent of the automatic-diary toggle. Diary instruction, character
+forced Player2, the linked profile's diary connector or the optional global diary model, in that order.
+No selection returns disabled. Manual requests are independent of the automatic-diary toggle. Diary instruction, character
 prompt head, bounded diary history limit and connector token limit resolve before admission.
 Actual first-person messages retain the saved profile/history/prior diary and are frozen with
 the input. Source evidence is labelled as data and subjective prior reflection is separated.
@@ -84,11 +83,11 @@ managers/MemoryManager/Native/synth_diary_config.php now resolves bounded instru
 limits without loading credentials or invoking providers. Native NPC admission uses it now.
 All three native diary roles now use this resolver. Player additionally requires diary_enabled even for manual requests.
 
-| Role | Connector selection from the frozen reference |
+| Role | Connector selection at admission |
 | --- | --- |
-| NPC | Effective profile diary connector, including the existing forced-Player2 policy; no ordinary-dialogue fallback. |
+| NPC | Forced Player2, profile diary connector, then optional CORE_CONNECTOR_DIARY. No dialogue fallback. |
 | Narrator | Effective profile diary connector, then the profile's connector_id. |
-| Player | Explicit player diary_connector_id, otherwise first configured CORE_CONNECTOR_SUMMARY, CORE_CONNECTOR_PLAYER, CORE_CONNECTOR_PROFILES. If that selected core record is unavailable, use the established legacy diary-driver resolver, not another core ID. |
+| Player | Explicit player diary_connector_id, then optional CORE_CONNECTOR_DIARY. A broken diary choice stops admission. Only when both are unset, try the first configured CORE_CONNECTOR_SUMMARY, CORE_CONNECTOR_PLAYER, CORE_CONNECTOR_PROFILES and retain the legacy driver fallback. |
 
 NPC/Narrator metadata overrides global diary prompt/history and prompt head; character prompt
 head wins over profile and global values. Player uses its own diary prompt and global head/history,

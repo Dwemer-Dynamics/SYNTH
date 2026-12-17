@@ -1,0 +1,9 @@
+/* Chat Modes (templates/chat-modes.twig): one dense row per mode, inputs sized to their content. */
+.chat-modes-page .cm-table td { vertical-align: middle; }
+.chat-modes-page .cm-table input[type="text"] { width: 100%; min-width: 8rem; }
+.chat-modes-page .cm-table input[type="number"] { width: 4.5rem; }
+.chat-modes-page .cm-table select { max-width: 16rem; }
+.chat-modes-page .cm-color { display: inline-flex; align-items: center; gap: 0.35rem; }
+.chat-modes-page .cm-swatch { display: inline-block; width: 1rem; height: 1rem; border: 1px solid currentColor; border-radius: 3px; }
+.chat-modes-page .cm-actions { white-space: nowrap; }
+.chat-modes-page .cm-add input { min-width: 14rem; }

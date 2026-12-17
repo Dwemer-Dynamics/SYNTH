@@ -321,8 +321,9 @@ user request: actor \"a\" leaves the place
         
             // Format action string
             $action = make_replacements("$noteContent");
-        
+
             // Insert into database
+            if (\Synth\Managers\ContextManager\Spectator::enabled(\Synth\Bootstrap::db())) exit(1);
             (new \Synth\Core\DbManager\Dao\RolemasterDao(\Synth\Bootstrap::db()))->addSceneNote(300, $action);
         }
         

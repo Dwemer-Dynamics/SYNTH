@@ -4,6 +4,7 @@ namespace Synth\Managers\ReceiptManager;
 
 use Synth\Core\CharacterKey;
 use Synth\Core\DbManager\Dao\UtteranceDao;
+use Synth\Managers\ContextManager\Spectator;
 use Synth\Managers\SessionManager\SessionManager;
 
 require_once dirname(__DIR__, 2).'/core/entities/dialogue.php';
@@ -53,6 +54,7 @@ final class ReceiptManager
                 };
                 return ($ordinary['speaker'] === '' ? '' : $ordinary['speaker'].': ').$text.$suffix;
             } : null;
-        return $this->utterances->recordReceipt($receipt, $character, $characterId, $state, $heard);
+        return $this->utterances->recordReceipt($receipt, $character, $characterId, $state, $heard,
+            static fn(object $db, array $request): bool => Spectator::protects($db, $request));
     }
 }

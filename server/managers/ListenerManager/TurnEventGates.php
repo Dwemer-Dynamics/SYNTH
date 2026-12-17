@@ -94,6 +94,10 @@ final class TurnEventGates
             } elseif (!empty(\Synth\Bootstrap::config('NARRATOR_BORED_EVENT_ACTIVE'))) {
                 \Logger::info("[NARRATOR_BORED] Using narrator bored flow");
             } elseif ((\Synth\Bootstrap::has('BORED_EVENT_SERVERSIDE')&&(\Synth\Bootstrap::config("BORED_EVENT_SERVERSIDE")))) {
+                if (\Synth\Managers\ContextManager\Spectator::enabled($turn->db)) {
+                    terminate();
+                    return;
+                }
                 $boredPayload = json_decode((string)($gameRequest[3] ?? ''), true);
                 $boredPayload = is_array($boredPayload) ? $boredPayload : [];
                 $boredSeedActor = trim((string)($boredPayload['actor_name'] ?? $boredPayload['speaker'] ?? ''));

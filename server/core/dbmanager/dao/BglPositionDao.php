@@ -44,4 +44,25 @@ final class BglPositionDao
             );
         });
     }
+
+    /**
+     * The NPC's newest sample: whether it is in an interior, its coordinates and its cell and worldspace, or null.
+     *
+     * @return array{interior: bool, x: float, y: float, z: float, cell_form_id: ?string, cell_plugin: ?string, worldspace_form_id: ?string, worldspace_plugin: ?string}|null
+     */
+    public function newest(string $playthroughId, string $npcFormId): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT interior, x, y, z, cell_form_id, cell_plugin, worldspace_form_id, worldspace_plugin FROM public.core_bgl_position
+              WHERE playthrough_id = ? AND npc_form_id = ? ORDER BY id DESC LIMIT 1',
+            [$playthroughId, $npcFormId]
+        );
+        if (!is_array($row)) {
+            return null;
+        }
+
+        return ['interior' => $row['interior'] === true || $row['interior'] === 't', 'x' => (float) $row['x'], 'y' => (float) $row['y'],
+            'z' => (float) $row['z'], 'cell_form_id' => $row['cell_form_id'], 'cell_plugin' => $row['cell_plugin'],
+            'worldspace_form_id' => $row['worldspace_form_id'], 'worldspace_plugin' => $row['worldspace_plugin']];
+    }
 }

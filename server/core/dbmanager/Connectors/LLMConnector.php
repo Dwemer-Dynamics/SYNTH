@@ -159,11 +159,12 @@ class LLMConnector
     }
 
     // Never let an empty endpoint invoke the store's implicit provider origin.
-    private static function dispatchKey(array $row, string $url): string
+    private static function dispatchKey(array $row, string $url, ?array &$account = null): string
     {
+        $account = null;
         if (!self::validEndpoint($url)) throw new \DomainException('provider_unsupported');
         $selected = isset($row['api_key_id']);
-        $key = ApiBadge::keyForConnector($row, self::defaultKeyLabel($row), $url);
+        $key = ApiBadge::keyForConnector($row, self::defaultKeyLabel($row), $url, account: $account);
         $required = $selected || ConnectorReadiness::keyRequired('llm', (string) ($row['driver'] ?? ''), ['url' => $url] + $row);
         if (($required && trim($key) === '') || preg_match('/[\x00-\x1f\x7f]/', $key)) {
             throw new \DomainException('provider_key_unavailable');
@@ -392,8 +393,41 @@ class LLMConnector
         ];
     }
 
+    // Project the exact row in isolation. Never inherit a previous actor's routing metadata, extras or credentials.
+    public function diarySettings(array $row, ?array &$account): array
+    {
+        $driver = $row['driver'];
+        $had = \Synth\Bootstrap::exists('CONNECTOR');
+        $previous = \Synth\Bootstrap::config('CONNECTOR');
+        $defaults = self::$quickstartTransportDefaults;
+        try {
+            self::$quickstartTransportDefaults = null;
+            \Synth\Bootstrap::set('CONNECTOR', []);
+            $this->project($row, $account);
+            $settings = \Synth\Bootstrap::config('CONNECTOR')[$driver];
+            unset($settings['fallback_models']);
+            if (trim((string) ($settings['API_KEY'] ?? '')) === '') {
+                if (($settings['API_KEY'] ?? '') !== '' || ConnectorReadiness::keyRequired('llm', $driver, $row)) {
+                    throw new \DomainException('provider_key_unavailable');
+                }
+                $account = null;
+            }
+            return $settings;
+        } finally {
+            self::$quickstartTransportDefaults = $defaults;
+            if ($had) \Synth\Bootstrap::set('CONNECTOR', $previous);
+            else \Synth\Bootstrap::forget('CONNECTOR');
+        }
+    }
+
     public function setOldGlobals($currentConnectorData)
     {
+        $this->project($currentConnectorData);
+    }
+
+    private function project($currentConnectorData, ?array &$account = null)
+    {
+        $account = null;
         $currentConnectorData = $this->normalizeConnectorRecord($currentConnectorData);
         $driver = $currentConnectorData['driver'] ?? '';
         if (!is_string($driver) || !\Synth\Drivers\Llm\LlmWrapper::hasLegacyConnector($driver)) {
@@ -402,7 +436,7 @@ class LLMConnector
         if (self::usesAccountProjection($driver)) {
             $metadata = self::tuning($currentConnectorData);
             $url = self::endpoint($currentConnectorData);
-            $apiKey = self::dispatchKey($currentConnectorData, $url);
+            $apiKey = self::dispatchKey($currentConnectorData, $url, $account);
 
             // A new row must supply its own routes and extras.
             foreach (self::ROUTING_AND_EXTRAS as $key) {
@@ -518,7 +552,8 @@ class LLMConnector
 
             $gameKey = "SYNTH";
             if (!empty($currentConnectorData["api_key_id"])) {
-                $apiKey = $this->getApiKeyForBadge($currentConnectorData["api_key_id"] ?? null, $currentConnectorData);
+                $apiKey = ApiBadge::keyForConnector($currentConnectorData, self::defaultKeyLabel($currentConnectorData),
+                    strval($currentConnectorData['url'] ?? ''), account: $account);
                 if (!empty($apiKey)) {
                     $gameKey = $apiKey;
                 }

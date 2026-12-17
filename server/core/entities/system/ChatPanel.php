@@ -49,8 +49,8 @@ final class ChatPanel
     }
 
     /** @return list<string> */
-    public static function liveSceneNotes(int $now, string $sessionId, int $generation, int $sequence): array
+    public static function liveSceneNotes(int $now, string $sessionId, int $generation, int $sequence, bool $includeGlobal = true): array
     {
-        return ChatPanelDao::current()->liveSceneNotes($now, $sessionId, $generation, $sequence);
+        return ChatPanelDao::current()->liveSceneNotes($now, $sessionId, $generation, $sequence, $includeGlobal);
     }
 }

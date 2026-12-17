@@ -193,21 +193,26 @@ final class ApiBadgeDao
      * ''. An empty $endpoint means the provider's own API ($providerLabel's fixed origin). Azure, Replicate and DeepL keys have a
      * placeholder origin (their endpoint varies) and are not pinned. A SYNTH-only key has no pinned origin and is returned as is.
      */
-    public function secretForEndpoint(ApiKeyRef $ref, string $endpoint, string $providerLabel = '', bool $requireOrigin = false, bool $requireProvider = false): string
+    public function secretForEndpoint(ApiKeyRef $ref, string $endpoint, string $providerLabel = '', bool $requireOrigin = false, bool $requireProvider = false, ?array &$account = null): string
     {
+        $account = null;
         $row = $this->row($ref);
         if ($row === null) return '';
         // Local model setup must not inherit variable-endpoint exceptions for unrelated services.
-        if (!$ref->isShared()) return $row['secret'];
-        if ($requireProvider && $row['provider'] !== SharedApiKeyStore::providerForLabel($providerLabel)) return '';
-        if (!$requireOrigin && in_array($row['provider'], ['azure', 'replicate', 'deepl'], true)) return $row['secret'];
-        if ($requireOrigin && trim($endpoint) === '') return '';
-        $target = trim($endpoint) === '' ? (SharedApiKeyStore::ORIGINS[SharedApiKeyStore::providerForLabel($providerLabel) ?? $row['provider']] ?? null)
-            : SharedApiKeyStore::originOfUrl($endpoint);
-        if ($target === null || $target !== $row['origin']) {
-            self::note('API key not sent: the endpoint origin does not match the key\'s origin');
-            return '';
+        if ($ref->isShared()) {
+            if ($requireProvider && $row['provider'] !== SharedApiKeyStore::providerForLabel($providerLabel)) return '';
+            if ($requireOrigin || !in_array($row['provider'], ['azure', 'replicate', 'deepl'], true)) {
+                if ($requireOrigin && trim($endpoint) === '') return '';
+                $target = trim($endpoint) === '' ? (SharedApiKeyStore::ORIGINS[SharedApiKeyStore::providerForLabel($providerLabel) ?? $row['provider']] ?? null)
+                    : SharedApiKeyStore::originOfUrl($endpoint);
+                if ($target === null || $target !== $row['origin']) {
+                    self::note('API key not sent: the endpoint origin does not match the key\'s origin');
+                    return '';
+                }
+            }
         }
+        // The identity and credential must describe the very same read. Local keys have no revision column.
+        $account = ['ref' => $row['id'], 'revision' => (string) ($row['row_version'] ?? $row['revision'])];
         return $row['secret'];
     }
 
@@ -327,12 +332,12 @@ final class ApiBadgeDao
                 'revision' => $key['revision'], 'secret' => $key['secret']];
         }
         try {
-            $key = $this->connection()->executeQuery('SELECT id, label, api_key FROM core_api_badge WHERE id = ?', [(int) $ref->id()])->fetchAssociative();
+            $key = $this->connection()->executeQuery('SELECT id, label, api_key, xmin::text AS row_version FROM core_api_badge WHERE id = ?', [(int) $ref->id()])->fetchAssociative();
         } catch (\Doctrine\DBAL\Exception|\Doctrine\DBAL\Driver\Exception $error) {
             return null;
         }
         return is_array($key) ? ['id' => $ref->toString(), 'store' => ApiKeyRef::LOCAL, 'label' => (string) $key['label'], 'provider' => '', 'origin' => '',
-            'revision' => '0', 'secret' => (string) $key['api_key']] : null;
+            'revision' => '0', 'row_version' => $key['row_version'], 'secret' => (string) $key['api_key']] : null;
     }
 
     /** The ApiBadge of a raw row. */
