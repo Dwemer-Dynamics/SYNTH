@@ -1,7 +1,7 @@
 {#
   The SYNTH top bar of layouts/shell.twig: the brand image and SYNTH wordmark (SYNTH Home), the menus of nav.menus in ui/nav.php
   in bar order (Playthrough, Diaries, World, Settings, Control Panel; a menu of several sections shows them side by side),
-  the "Pages" menu of narrow screens and the DwemerDistro Home link. Each menu is a <details>; top-nav.js keeps one
+  the "Pages" menu of narrow screens. Each menu is a <details>; top-nav.js keeps one
   open at a time and closes it on Escape, an outside click or a chosen page. A double-click on a named menu's title
   (.synth-top-title) opens its first page; "Pages" has no such title. Below 1000px the menus fold into the one "Pages" menu.
   The page's menu (nav_menu) and tab (nav_current) are marked by class and aria-current only, so nothing moves.
@@ -34,7 +34,6 @@
 {% endfor %}
         </div>
     </details>
-    <a class="synth-top-link synth-top-out" href="{{ nav.distro_home|default('/Dwemer-Dashboard/index.php')|e }}">DwemerDistro Home<span aria-hidden="true"> ↗</span></a>
 </nav></div>
 
 {% macro menu(menu, current, on, base, panel_class) %}
