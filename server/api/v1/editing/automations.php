@@ -11,6 +11,8 @@ if (!isset($route, $method) || $route !== 'edit/automations') {
     return;
 }
 
+require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
+
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 if (PHP_SAPI !== 'cli' && synthManagementRequestRefusal($_SERVER, 'browser') !== null) {
