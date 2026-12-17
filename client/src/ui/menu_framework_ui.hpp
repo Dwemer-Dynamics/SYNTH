@@ -1252,7 +1252,7 @@ inline void __stdcall render_chatbox() {
 // that frame iterates it. Hotkey registry work is intentionally absent here;
 // it happens only from an explicit Controls-page edit. The permanent, guarded
 // listener also avoids unregistering from inside the framework traversal.
-// Status HUD (P48): one passive line in the top-left corner while a game is loaded, drawn from the status the game thread
+// Status HUD (P48): a passive card below any visible Recent Context while a game is loaded, drawn from the status the game thread
 // publishes each frame. It takes no input and no focus. The Status HUD hotkey hides and shows it.
 inline std::atomic<bool> status_hud_visible{true};
 inline bool status_hud_requested = false;  // render thread only
@@ -1264,10 +1264,12 @@ inline void __stdcall render_status_hud() {
     const auto status = ChatPanel::get().status();
     if (!status.session) return;
     const auto* viewport = ImGuiMCP::GetMainViewport();
-    if (!viewport) return;
-    if (show_recent && viewport->WorkSize.x > 0 && viewport->WorkSize.y > 0) {
+    if (!viewport || !(viewport->WorkSize.x > 0 && viewport->WorkSize.y > 0)) return;
+    float top = viewport->WorkSize.y * 0.10f;
+    if (show_recent) {
         const auto lines = ChatPanel::get().recent();
         if (lines.front()) {
+            top += std::min(300.0f, viewport->WorkSize.y * 0.32f) + 14.0f;
             ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - 16.0f,
                                                         viewport->WorkPos.y + 16.0f},
                                        ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{1.0f, 0.0f});
@@ -1285,18 +1287,68 @@ inline void __stdcall render_status_hud() {
         }
     }
     if (!show_status) return;
-    ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + 16.0f, viewport->WorkPos.y + 16.0f}, ImGuiMCP::ImGuiCond_Always,
-                               ImGuiMCP::ImVec2{0.0f, 0.0f});
-    ImGuiMCP::SetNextWindowBgAlpha(0.45f);
+
+    const float font = ImGuiMCP::GetFontSize();
+    const float width = std::clamp(font * 16.0f, 208.0f, 280.0f);
+    if (!(font > 0 && width + 20.0f <= viewport->WorkSize.x && top + 5 * font + 48.0f <= viewport->WorkSize.y)) return;
+    const auto measure = [](const char* text) {
+        ImGuiMCP::ImVec2 size{};
+        ImGuiMCP::CalcTextSize(&size, text, nullptr, false, -1.0f);
+        return size.x;
+    };
+    const auto pending = std::to_string(status.pending);
+    const auto queued = std::to_string(status.queued);
+    const float value_width = width - 26.0f - std::max({measure("Speaking"), measure("Pending"), measure("Queued")});
+    if (value_width < std::max({measure("..."), measure(pending.c_str()), measure(queued.c_str())}) ||
+        measure("Not connected") > width - 20.0f) return;
+
+    // Keep the caption on one row. Bound work and trim only at UTF-8 character boundaries.
+    auto speaker = status.speaker.empty() ? std::string{"-"} : status.speaker.substr(0, 96);
+    for (auto& ch : speaker) {
+        if (static_cast<unsigned char>(ch) < 32) ch = ' ';
+    }
+    if (status.speaker.size() > speaker.size() || measure(speaker.c_str()) > value_width) {
+        auto end = speaker.size();
+        const float limit = value_width - measure("...");
+        while (end > 0) {
+            while (end > 0 && (static_cast<unsigned char>(status.speaker[end]) & 0xc0) == 0x80) --end;
+            speaker.resize(end);
+            if (measure(speaker.c_str()) <= limit) break;
+            --end;
+        }
+        speaker.resize(end);
+        speaker += "...";
+    }
+
+    ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - 20.0f, viewport->WorkPos.y + top},
+                               ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{1.0f, 0.0f});
+    ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{width, 0.0f}, ImGuiMCP::ImGuiCond_Always);
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowPadding, ImGuiMCP::ImVec2{10.0f, 9.0f});
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_ItemSpacing, ImGuiMCP::ImVec2{6.0f, 5.0f});
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowRounding, 3.0f);
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_WindowBg, ImGuiMCP::ImVec4{0.0f, 0.0f, 0.0f, 0.60f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.95f, 0.94f, 0.91f, 1.0f});
     if (ImGuiMCP::Begin("##SYNTH.StatusHud", nullptr,
                         ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
                             ImGuiMCP::ImGuiWindowFlags_AlwaysAutoResize | ImGuiMCP::ImGuiWindowFlags_NoSavedSettings |
                             ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing | ImGuiMCP::ImGuiWindowFlags_NoNav)) {
-        const auto line = ChatPanel::statusLine(status);
-        if (status.connected) ImGuiMCP::TextUnformatted(line.c_str());
-        else ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.45f, 0.35f, 1.0f}, "%s", line.c_str());
+        ImGuiMCP::TextUnformatted("SYNTH");
+        const auto accent = ImGuiMCP::ImVec4{0.65f, 0.85f, 0.68f, 1.0f};
+        if (status.connected) ImGuiMCP::TextColored(accent, "Connected");
+        else ImGuiMCP::TextColored(ImGuiMCP::ImVec4{1.0f, 0.45f, 0.35f, 1.0f}, "Not connected");
+        ImGuiMCP::Separator();
+        const auto fact = [&](const char* label, const char* value) {
+            ImGuiMCP::TextColored(ImGuiMCP::ImVec4{0.73f, 0.73f, 0.74f, 1.0f}, "%s", label);
+            ImGuiMCP::SameLine(width - 10.0f - measure(value));
+            ImGuiMCP::TextUnformatted(value);
+        };
+        fact("Speaking", speaker.c_str());
+        fact("Pending", pending.c_str());
+        fact("Queued", queued.c_str());
     }
     ImGuiMCP::End();
+    ImGuiMCP::PopStyleColor(2);
+    ImGuiMCP::PopStyleVar(3);
 }
 
 inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type type) {
@@ -1477,7 +1529,7 @@ public:
 // installed, or when SYNTH was built without its consumer header.
 class MenuFramework final {
 public:
-    // Game thread: the Status HUD hotkey (P48) hides or shows the status line. Not saved: the next game launch shows it.
+    // Game thread: the Status HUD hotkey (P48) hides or shows the status card. Not saved: the next game launch shows it.
     static void toggle_status_hud() noexcept {
 #if SYNTH_HAS_MENU_FRAMEWORK
         detail::status_hud_visible.store(!detail::status_hud_visible.load(std::memory_order_relaxed), std::memory_order_relaxed);

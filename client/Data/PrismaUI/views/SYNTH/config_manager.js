@@ -21,7 +21,7 @@
                     ["Hotkeys.WriteDiary", "Write NPC Diary", "keybind", "Point at an NPC and press once to request a diary entry. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.CancelConversation", "Cancel Conversation", "keybind", "Stop the current conversation: pending replies are dropped, a line being spoken is cut off, and the next thing you say starts a new conversation. Unlike Halt AI Actions it keeps SYNTH running. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.ContinueSpeaking", "Continue Speaking", "keybind", "Ask the NPC you are talking to (the one in your crosshair) to keep talking. Works once the current reply has finished. The chatbox has the same button. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Show or hide SYNTH's status line: server connection, who is speaking, replies being written and requests waiting. Shown by default; in VR the key shows the line once. Unbound by default.", 0.0, 255.0, 1.0]
+                    ["Hotkeys.ChatStatus", "Status HUD", "keybind", "Show or hide the SYNTH status card with connection, speaker, pending replies and requests waiting. Visible by default. In VR the key shows a one-time message. Unbound by default.", 0.0, 255.0, 1.0]
                 ]
             }
         ],
