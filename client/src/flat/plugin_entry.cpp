@@ -82,6 +82,8 @@ std::uint64_t actor_event_binding_losses{};
 // Game-pump-owned residency for the first-observed vanilla dialogue sampler; re-armed per session and generation.
 synth::core::DialogueResidencyTracker vanilla_dialogue_tracker;
 const void* vanilla_dialogue_session{};
+// The session's writer epoch authorizes access to the active save, including after reconnect.
+std::uint64_t session_save_epoch{};
 std::uint64_t vanilla_dialogue_generation{}, vanilla_dialogue_epoch{}, vanilla_dialogue_losses{};
 // Game-pump-owned: what the player read recently (repeat reads are not new news) and what could not be kept.
 synth::core::ReadingRecents reading_recents;
@@ -399,6 +401,7 @@ void retire_session(bool discard_speech = false) noexcept {
     pending_note_reads.retire(session->unconfirmed_note_read());
     if (runtime && !session->stop_local_speech(*runtime, discard_speech))
         REX::WARN("SYNTH speech: local ownership cleanup failed during retirement");
+    session_save_epoch = 0;
     session->request_stop();
     log_conversation_trace();
     if (session_host) {
@@ -506,6 +509,7 @@ void adopt_session_result(synth::core::SnapshotClock::time_point now) {
         return;
     }
 
+    session_save_epoch = result->save_epoch;
     session = std::move(result->session);
     synth::ui::Chatbox::set_voice_session_available(true);
     if (local_configuration) {
@@ -1020,7 +1024,9 @@ void pump_runtime_impl() {
             using Status=synth::adapters::FlatVanillaDialogue::Status;
             if (sample.status==Status::absent) vanilla_dialogue_tracker.absent(owner);
             else if (sample.status==Status::excluded) vanilla_dialogue_tracker.excluded(owner);
-            else if (sample.status==Status::present && vanilla_dialogue_tracker.present(owner,sample.line) && sample.eligible) {
+            else if (sample.status==Status::present && vanilla_dialogue_tracker.present(owner,sample.line) &&
+                     sample.eligible &&
+                     synth::adapters::commonlib::save_context_store.vanilla_dialogue(session_save_epoch).value_or(false)) {
                 const auto serial=session->next_observed_dialogue_serial();
                 bool accepted=false;
                 if (session->observed_dialogue_capture_ready()) {
@@ -1328,7 +1334,15 @@ void pump_runtime_impl() {
                 for (const auto& option : model_names) pickers.models.push_back({option.value, option.label, {}});
                 pickers.model = model;
             }
-            if (const auto change = flat_menu::take_control()) {
+            const auto change = flat_menu::take_control();
+            if (session->observed_dialogue_ready()) {
+                std::optional<bool> requested;
+                if (change && change->setting == "vanillaDialogue" && !controls.pending)
+                    requested = change->value == "on";
+                pickers.vanilla_dialogue =
+                    synth::adapters::commonlib::save_context_store.vanilla_dialogue(session_save_epoch, requested);
+            }
+            if (change && change->setting != "vanillaDialogue") {
                 bool sent;
                 if (change->setting == "mode") {
                     sent = session->request_control("mode", change->value);

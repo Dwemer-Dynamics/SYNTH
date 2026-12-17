@@ -33,9 +33,10 @@ public:
         std::string mode, model, status;
         std::vector<Option> modes, models;
         bool pending{};
+        std::optional<bool> vanilla_dialogue{};
         bool operator==(const Controls&) const = default;
     };
-    // A picker choice for the host: setting is "mode" or "model", value one the host offered.
+    // Picker choices use offered values. The capture switch maps a strict boolean to on/off.
     struct ControlChange { std::string setting, value; };
     struct Row {
         std::uint32_t form{};
@@ -216,11 +217,18 @@ public:
         // One change at a time, and only to a value the host offered in its latest publication.
         if (action == "controlSet" && allowed_.controls) {
             const auto setting = field(*data, "setting");
-            const auto value = field(*data, "value");
-            const auto* offered = setting == "mode" ? &controls_.modes : setting == "model" ? &controls_.models : nullptr;
-            if (count != 9 || !controls_ready_ || controls_.pending || !offered ||
-                !std::ranges::contains(*offered, value, &Option::value) ||
-                value == (setting == "mode" ? controls_.mode : controls_.model)) return {};
+            if (count != 9 || !controls_ready_ || controls_.pending) return {};
+            auto value = field(*data, "value");
+            if (setting == "vanillaDialogue") {
+                const auto* raw = data->find("value");
+                const auto* enabled = raw ? std::get_if<bool>(&raw->storage()) : nullptr;
+                if (!enabled || !controls_.vanilla_dialogue || *enabled == *controls_.vanilla_dialogue) return {};
+                value = *enabled ? "on" : "off";
+            } else {
+                const auto* offered = setting == "mode" ? &controls_.modes : setting == "model" ? &controls_.models : nullptr;
+                if (!offered || !std::ranges::contains(*offered, value, &Option::value) ||
+                    value == (setting == "mode" ? controls_.mode : controls_.model)) return {};
+            }
             if (!bridge_.refresh(now, opening_, 1)) return revoke();
             control_request_ = request;
             controls_.pending = true;
@@ -472,6 +480,7 @@ private:
             return rows;
         };
         return message("chatSetControls", {{"mode", controls_.mode}, {"model", controls_.model},
+            {"vanillaDialogue", controls_.vanilla_dialogue ? Value{*controls_.vanilla_dialogue} : Value{}},
             {"controlRequest", control_request_}, {"status", controls_.status}, {"pending", controls_.pending},
             {"modes", list(controls_.modes)}, {"models", list(controls_.models)}});
     }

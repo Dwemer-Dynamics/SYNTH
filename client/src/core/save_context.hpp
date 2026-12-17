@@ -107,6 +107,10 @@ using PlaythroughOwner = std::array<std::uint8_t, 129>;
     return std::string(owner.begin(), owner.begin() + 36);
 }
 
+// Optional flat co-save record, independent of the SCTX wire format.
+inline constexpr std::uint32_t vanilla_dialogue_record_type = 0x56444C47; // VDLG
+inline constexpr std::uint32_t vanilla_dialogue_record_version = 1;
+
 // Version 2 SCTX: lane, UUID, anchor flag and an optional exact saved checkpoint owned by that UUID.
 inline constexpr std::uint32_t legacy_saved_context_record_version = 1;
 using SavedRecordBytes = std::array<std::uint8_t, 18 + std::tuple_size_v<SavedContextBytes>>;
@@ -212,8 +216,8 @@ public:
 
         [[nodiscard]] bool open() const noexcept { return store_ != nullptr; }
 
-        void stage(LoadedIdentity status, std::optional<SavedRecord> record) {
-            if (auto* store = std::exchange(store_, nullptr)) store->stage(ticket_, status, std::move(record));
+        void stage(LoadedIdentity status, std::optional<SavedRecord> record, bool vanilla_dialogue = true) {
+            if (auto* store = std::exchange(store_, nullptr)) store->stage(ticket_, status, std::move(record), vanilla_dialogue);
         }
 
     private:
@@ -276,6 +280,7 @@ public:
             if (cause == LoadedIdentity::restored && staged_.record) {
                 // decode_saved_record already proved the UUID and that any anchor belongs to it.
                 commit_locked(staged_.record->uuid, staged_.record->anchor);
+                vanilla_dialogue_ = staged_.vanilla_dialogue;
                 staged_ = {};
                 return {IdentityResolution::restored, LoadedIdentity::restored};
             }
@@ -364,11 +369,25 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool flat() const noexcept { return lane_ == RuntimeVariant::flat; }
+
+    // Only the current writer can inspect or change the world's choice. Rebinding leaves it intact.
+    [[nodiscard]] std::optional<bool> vanilla_dialogue(std::uint64_t epoch, std::optional<bool> change = {}) {
+        std::scoped_lock lock{mutex_};
+        if (!flat() || !bound_ || epoch != epoch_) return std::nullopt;
+        if (change) vanilla_dialogue_ = *change;
+        return vanilla_dialogue_;
+    }
+
     // The identity persists on every normal save, with or without a session, network or ACK.
-    [[nodiscard]] std::optional<SavedRecordBytes> for_save() const {
+    [[nodiscard]] std::optional<SavedRecordBytes> for_save(std::optional<std::uint8_t>* dialogue = nullptr) const {
         SavedRecord record{lane_};
         {
             std::scoped_lock lock{mutex_};
+            if (dialogue) {
+                dialogue->reset();
+                if (identity_ && flat()) *dialogue = static_cast<std::uint8_t>(vanilla_dialogue_);
+            }
             if (!identity_) return std::nullopt;
             record.uuid = *identity_;
             record.anchor = latest_;
@@ -381,18 +400,19 @@ private:
     struct Staged final {
         LoadedIdentity status{LoadedIdentity::missing};
         std::optional<SavedRecord> record;
+        bool vanilla_dialogue{true};
     };
 
     // Only the exact transaction a callback entered accepts its outcome; a reader from an earlier load cannot
     // stage into a later one, and nothing stages once PostLoadGame consumed the load.
-    void stage(std::uint64_t ticket, LoadedIdentity status, std::optional<SavedRecord> record) {
+    void stage(std::uint64_t ticket, LoadedIdentity status, std::optional<SavedRecord> record, bool vanilla_dialogue) {
         if (record && record->lane != lane_) status = LoadedIdentity::wrong_lane;
         if (status != LoadedIdentity::restored) record.reset();
         else if (!record) status = LoadedIdentity::malformed;
         std::scoped_lock lock{mutex_};
         if (transaction_ != Transaction::loading || ticket != ticket_) return;
         --reading_;
-        staged_ = {status, std::move(record)};
+        staged_ = {status, std::move(record), vanilla_dialogue};
     }
 
     void revoke_locked() noexcept {
@@ -400,6 +420,7 @@ private:
         ++serial_;
         bound_ = false;
         identity_.reset();
+        vanilla_dialogue_ = true;
         owner_ = {};
         latest_.reset();
         transaction_ = Transaction::none;
@@ -449,6 +470,7 @@ private:
     std::uint64_t tickets_{};
     std::uint64_t ticket_{};
     bool bound_{};
+    bool vanilla_dialogue_{true};
     bool contradicted_{};
     Transaction transaction_{Transaction::none};
     Staged staged_;
@@ -461,8 +483,9 @@ private:
 
 // Interface-shaped helpers allow hostile/truncated co-save records to be tested without Fallout.
 template <class Serialization>
-bool write_saved_context(const Serialization& serialization, const SaveContextStore& store) {
-    const auto bytes = store.for_save();
+bool write_saved_context(const Serialization& serialization, const SaveContextStore& store,
+                         std::optional<std::uint8_t>* dialogue = nullptr) {
+    const auto bytes = store.for_save(dialogue);
     return !bytes || serialization.WriteRecord(saved_context_record_type, saved_context_record_version,
                                                bytes->data(), static_cast<std::uint32_t>(bytes->size()));
 }
@@ -482,9 +505,22 @@ void read_saved_context(const Serialization& serialization, SaveContextStore& st
     std::optional<SavedRecord> restored;
     auto status = LoadedIdentity::missing;
     std::uint32_t type{}, version{}, length{};
+    bool dialogue_seen{}, vanilla_dialogue{true};
     unsigned record = 0;
     for (; record < 64; ++record) {
         if (!serialization.GetNextRecordInfo(type, version, length)) break;
+        if (type == vanilla_dialogue_record_type && store.flat()) {
+            // Missing, malformed or repeated VDLG defaults on without poisoning the identity claim.
+            vanilla_dialogue = true;
+            if (!std::exchange(dialogue_seen, true) && version == vanilla_dialogue_record_version && length == 1) {
+                std::uint8_t value{};
+                try {
+                    if (serialization.ReadRecordData(&value, length) == length && value <= 1)
+                        vanilla_dialogue = value != 0;
+                } catch (...) {}
+            }
+            continue;
+        }
         if (type != saved_context_record_type) { other(serialization, type, version, length); continue; }
         if (status != LoadedIdentity::missing) { status = LoadedIdentity::duplicate; break; }
         status = LoadedIdentity::malformed;
@@ -500,7 +536,7 @@ void read_saved_context(const Serialization& serialization, SaveContextStore& st
     // Too many records, duplicates, legacy, unknown versions and malformed records leave no inferred identity.
     if (record == 64) status = LoadedIdentity::malformed;
     if (status != LoadedIdentity::restored) restored.reset();
-    callback.stage(status, std::move(restored));
+    callback.stage(status, std::move(restored), vanilla_dialogue);
 }
 
 } // namespace synth::core

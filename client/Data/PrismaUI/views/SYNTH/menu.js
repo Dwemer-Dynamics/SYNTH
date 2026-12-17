@@ -203,6 +203,8 @@
         byId('query').hidden = true;
         disarmHalt();
         byId('chat-controls').hidden = true;
+        byId('chat-vanilla-dialogue').hidden = true;
+        byId('chat-vanilla-dialogue').onclick = null;
         showAdvanced(false);
     }
 
@@ -394,6 +396,14 @@
         if (data.model === '') model.prepend(Object.assign(new Option('Model Slot', ''), {disabled: true}));
         model.value = data.model;
         model.onchange = () => setControl('model', model.value);
+        const vanilla = byId('chat-vanilla-dialogue');
+        vanilla.hidden = typeof data.vanillaDialogue !== 'boolean';
+        vanilla.onclick = null;
+        if (!vanilla.hidden) {
+            vanilla.setAttribute('aria-checked', String(data.vanillaDialogue));
+            vanilla.textContent = 'Vanilla Dialogue: ' + (data.vanillaDialogue ? 'On' : 'Off');
+            vanilla.onclick = () => setControl('vanillaDialogue', !data.vanillaDialogue);
+        }
         byId('controls-status').textContent = busy ? 'Saving…' : typeof data.status === 'string' ? data.status : '';
         byId('chat-controls').hidden = false;
         syncControls();
