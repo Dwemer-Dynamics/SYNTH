@@ -5,7 +5,7 @@
   two things and nothing else:
 
   1. The page gutters and top spacing. The frame carries them, so every page's content starts at the same place:
-     10% from each side on desktop, 4% below 1200px and 10px at 760px and below, and 10px below the bar. The frame
+     3% on the dashboard and 10px at 760px and below, and 10px below the frame edge. The frame
      is main.synth-page-frame in shell.twig (body.synth-shell was the classic pages' body, R13d). A page drawn without the
      menu (a popup tool or partial load, body.synth-embedded) keeps only a 10px edge. Page
      roots add no horizontal padding, side margin, centring or max-width of their own.
@@ -40,18 +40,50 @@ html body.synth-shell {
     padding-top: calc(var(--synth-bar-height, 64px) + var(--synth-page-top)) !important;
 }
 body.synth-shell-twig {
-    margin: 0;
-    padding-top: var(--synth-bar-height, 64px);
-}
-body.synth-shell-twig main.synth-page-frame {
-    padding-top: var(--synth-page-top);
-}
-body.synth-shell-twig > .synth-subnav-frame {
+    --synth-page-gutter: 3%;
     box-sizing: border-box;
-    padding: var(--synth-page-top) max(10px, var(--synth-page-gutter)) 0;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    margin: 0;
+    padding: var(--synth-bar-height) 10px 8px;
 }
-body.synth-shell-twig > .synth-subnav-frame + main.synth-page-frame {
-    padding-top: 0;
+@media (max-width: 760px) {
+    body.synth-shell-twig { --synth-page-gutter: 10px; }
+}
+.synth-skip-link {
+    position: fixed;
+    top: -100px;
+    left: 10px;
+    z-index: 1100;
+    padding: 8px 12px;
+    background: var(--synth-surface-1);
+    color: var(--synth-accent);
+}
+.synth-skip-link:focus { top: 6px; }
+body.synth-shell-twig > .synth-subnav-frame { flex: none; min-width: 0; }
+body.synth-shell-twig main.synth-page-frame {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+    padding-top: var(--synth-page-top);
+    margin: 2px;
+    box-shadow: 0 0 0 2px var(--synth-border);
+    border-radius: 8px;
+}
+@media (max-height: 800px) {
+    body.synth-shell-twig main.synth-page-frame { min-height: 420px; }
+}
+body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
+    margin: 0;
+    box-shadow: none;
+    border-radius: 0;
+}
+/* Live log polling reads window.scrollY to hold new entries while reading older ones. */
+body.synth-shell-twig main.synth-page-frame:has(.server-logs-page) {
+    flex: 1 0 auto;
+    overflow: visible;
 }
 
 /* A page drawn without the menu (popup tool, partial load): only a small edge here. */
