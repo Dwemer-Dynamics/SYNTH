@@ -168,6 +168,7 @@ public:
                 result.push_back("menu.profile_scene.v1");
                 result.push_back("menu.portrait.v1");
                 result.push_back("menu.profile_edit.v1");
+                result.push_back("menu.profile_bgl.v1");
             }
             result.push_back("social.tasks.v1");
             result.push_back("context.location_identity");
@@ -249,6 +250,8 @@ public:
         if (runtime_actors) result.push_back("identity.runtime_actors");
         // Actions other plugins registered through the public mod API (flat and VR); their declarations ride in the init.
         if (plugin_actions) result.push_back("action.plugin");
+        // Spectator policy sync (flat and VR): the server binds it only once the policy has left revision 0 (SpectatorSync).
+        result.push_back("dialogue.spectator.v1");
         if (variant == core::RuntimeVariant::vr) {
             result.push_back("runtime.hmd_pose");
             result.push_back("runtime.controller_pose");

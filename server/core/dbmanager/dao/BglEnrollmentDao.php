@@ -60,44 +60,89 @@ final class BglEnrollmentDao
     public function enroll(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $reason,
         int $gamets, int $max, bool $manual): bool
     {
-        return (bool) $this->inTransaction(fn (): bool => $this->enrollInTransaction($playthroughId, $npcFormId, $npcPlugin,
-            $npcName, $reason, $gamets, $max, $manual));
+        return (bool) $this->inTransaction(function () use ($playthroughId, $npcFormId, $npcPlugin, $npcName, $reason,
+            $gamets, $max, $manual): bool {
+            $this->lockRoster($playthroughId);
+            $member = $this->membership($playthroughId, $npcFormId, $npcPlugin);
+
+            return $member !== null && $this->enrollInTransaction($playthroughId, $npcFormId, $npcPlugin, $npcName,
+                $reason, $gamets, $max, $manual, $member);
+        });
     }
 
-    /** enroll() inside the caller's transaction, for a write that already holds one (the in-game Profile). */
-    public function enrollInTransaction(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
-        string $reason, int $gamets, int $max, bool $manual): bool
+    /** Serialize all membership writers, including the absence check for a first enrolment. */
+    public function lockRoster(string $playthroughId): void
     {
-        $connection = $this->connection();
-        $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-roster:' || ?, 0))", [$playthroughId]);
-        $state = $connection->fetchOne(
-            'SELECT state FROM public.core_bgl_enrollment WHERE playthrough_id = ? AND npc_form_id = ?',
-            [$playthroughId, $npcFormId]
+        $this->connection()->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-roster:' || ?, 0))",
+            [$playthroughId]);
+    }
+
+    /** A conflicting plugin owns the unique slot (null), or we have an absent, enrolled or removed membership.
+     * @return array{state: string, version: ?string}|null
+     */
+    public function membership(string $playthroughId, string $npcFormId, string $npcPlugin): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            'SELECT CASE WHEN lower(npc_plugin) = lower(?) THEN state END AS state, updated_at::text AS version
+               FROM public.core_bgl_enrollment WHERE playthrough_id = ? AND npc_form_id = ?',
+            [$npcPlugin, $playthroughId, $npcFormId]
         );
-        if ($state === 'enrolled') {
+        if ($row === false) {
+            return ['state' => 'absent', 'version' => null];
+        }
+
+        return $row['state'] === null ? null : $row;
+    }
+
+    /** Caller holds the roster lock and supplies the membership read under it. Tracking never changes updated_at. */
+    public function enrollInTransaction(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
+        string $reason, int $gamets, int $max, bool $manual, array $member): bool
+    {
+        if ($member['state'] === 'enrolled') {
             return true;
         }
-        if (($state !== false && !$manual) || $this->enrolledCount($playthroughId) >= $max) {
+        if (($member['state'] !== 'absent' && !$manual) || $this->enrolledCount($playthroughId) >= $max) {
             return false;
         }
-        $connection->executeStatement(
+        if ($member['state'] === 'removed') {
+            return $this->connection()->executeStatement(
+                "UPDATE public.core_bgl_enrollment SET state = 'enrolled', reason = ?, npc_name = ?, gamets = ?,
+                    track_misses = 0, next_track_at = NULL,
+                    updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
+                  WHERE playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?)
+                    AND state = 'removed' AND updated_at = CAST(? AS timestamptz)",
+                [$reason, $npcName, $gamets, $playthroughId, $npcFormId, $npcPlugin, $member['version']]
+            ) === 1;
+        }
+
+        return $this->connection()->executeStatement(
             "INSERT INTO public.core_bgl_enrollment (playthrough_id, npc_form_id, npc_plugin, npc_name, state, reason, gamets)
              VALUES (?, ?, ?, ?, 'enrolled', ?, ?)
-             ON CONFLICT (playthrough_id, npc_form_id) DO UPDATE SET state = 'enrolled', reason = EXCLUDED.reason,
-                npc_plugin = EXCLUDED.npc_plugin, npc_name = EXCLUDED.npc_name, gamets = EXCLUDED.gamets,
-                track_misses = 0, next_track_at = NULL, updated_at = now()",
+             ON CONFLICT (playthrough_id, npc_form_id) DO NOTHING",
             [$playthroughId, $npcFormId, $npcPlugin, $npcName, $reason, $gamets]
-        );
-
-        return true;
+        ) === 1;
     }
 
-    public function remove(string $playthroughId, string $npcFormId, int $gamets): bool
+    public function remove(string $playthroughId, string $npcFormId, string $npcPlugin, int $gamets): bool
     {
-        return $this->connection()->executeStatement(
-            "UPDATE public.core_bgl_enrollment SET state = 'removed', gamets = ?, updated_at = now()
-              WHERE playthrough_id = ? AND npc_form_id = ? AND state = 'enrolled'",
-            [$gamets, $playthroughId, $npcFormId]
+        return (bool) $this->inTransaction(function () use ($playthroughId, $npcFormId, $npcPlugin, $gamets): bool {
+            $this->lockRoster($playthroughId);
+            $member = $this->membership($playthroughId, $npcFormId, $npcPlugin);
+
+            return $member !== null && $this->removeInTransaction($playthroughId, $npcFormId, $npcPlugin, $gamets, $member);
+        });
+    }
+
+    /** Compare against the same locked membership used for the Profile revision or dashboard removal. */
+    public function removeInTransaction(string $playthroughId, string $npcFormId, string $npcPlugin, int $gamets,
+        array $member): bool
+    {
+        return $member['state'] === 'enrolled' && $this->connection()->executeStatement(
+            "UPDATE public.core_bgl_enrollment SET state = 'removed', gamets = ?,
+                updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
+              WHERE playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?)
+                AND state = 'enrolled' AND updated_at = CAST(? AS timestamptz)",
+            [$gamets, $playthroughId, $npcFormId, $npcPlugin, $member['version']]
         ) === 1;
     }
 
@@ -229,7 +274,8 @@ final class BglEnrollmentDao
                    FROM public.core_actor_identity a
                   WHERE a.playthrough_id = :playthrough AND ' . self::identityPlaced() . "
                     AND NOT EXISTS (SELECT 1 FROM public.core_bgl_enrollment e WHERE e.playthrough_id = :playthrough
-                                     AND e.npc_form_id = " . self::IDENTITY_FORM . " AND e.state = 'enrolled')
+                                     AND e.npc_form_id = " . self::IDENTITY_FORM . " AND (e.state = 'enrolled'
+                                         OR lower(e.npc_plugin) <> lower(a.origin_plugin)))
                   ORDER BY lower(btrim(a.display_name)), a.id LIMIT :limit",
                 ['playthrough' => $playthroughId, 'limit' => max(1, $limit)],
                 ['limit' => ParameterType::INTEGER]
@@ -291,6 +337,7 @@ final class BglEnrollmentDao
     private static function identityPlaced(): string
     {
         return "a.game = 'fo4' AND " . self::IDENTITY_FORM . ' ' . sprintf(self::PLACED, self::IDENTITY_FORM)
+            . ' AND length(a.origin_plugin) BETWEEN 5 AND 255'
             . ' AND length(btrim(COALESCE(a.display_name, \'\'))) BETWEEN 1 AND 128';
     }
 

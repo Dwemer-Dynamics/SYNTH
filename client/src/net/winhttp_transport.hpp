@@ -232,7 +232,7 @@ public:
         const bool diary = request.target == "/api/v1/diary/page";
         if ((!profile && !diary && request.target != "/api/v1/dialogue/scene-note") ||
             request.method != HttpMethod::post || request.content_type != "application/json" ||
-            request.accept != "application/json" || request.body.empty() || request.body.size() > (diary ? 1024U : 4096U) ||
+            request.accept != "application/json" || request.body.empty() || request.body.size() > (diary ? 1024U : profile ? 20480U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
             !request.maximum_response_bytes || request.maximum_response_bytes > (diary ? 512U * 1024U : profile ? 131072U : 16384U) ||
             !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
@@ -262,6 +262,8 @@ private:
             headers += L"Content-Type: " + detail::utf8_to_wide(request.content_type) + L"\r\n";
         if (!request.accept.empty())
             headers += L"Accept: " + detail::utf8_to_wide(request.accept) + L"\r\n";
+        if (!request.binding.empty())
+            headers += L"X-SYNTH-Binding: " + detail::utf8_to_wide(request.binding) + L"\r\n";
         // The read buffer outlives AsyncRequest even on cancellation or exceptions.
         std::array<char, 64U * 1024U> buffer;
         // A fresh direct session cannot inherit state from ordinary proxied requests.
@@ -379,7 +381,8 @@ private:
 
     void validate_request(const HttpRequest& request) const {
         if (request.timeout_ms == 0 || request.maximum_response_bytes == 0
-            || request.target.empty() || request.target.front() != '/') {
+            || request.target.empty() || request.target.front() != '/'
+            || request.binding.find_first_not_of("0123456789abcdef") != std::string::npos) {
             throw std::invalid_argument{"invalid WinHTTP request"};
         }
     }

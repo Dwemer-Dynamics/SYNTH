@@ -190,6 +190,10 @@ def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
         return PROTOCOL / "v2/schemas/message-replay.schema.json"
     if value.get("schema") == "synth.message.ack.v1":
         return PROTOCOL / "v2/schemas/message-ack.schema.json"
+    if value.get("schema") == "synth.spectator.sync.v1":
+        return PROTOCOL / "v2/schemas/spectator-sync.schema.json"
+    if value.get("schema") == "synth.spectator.state.v1":
+        return PROTOCOL / "v2/schemas/spectator-state.schema.json"
     if value.get("schema") == "synth.visual_context.capture.v2":
         return PROTOCOL / "v2/schemas/visual-context-capture.schema.json"
     if value.get("schema") == "synth.event.v2":
@@ -227,6 +231,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         "synth.rpc.v1",
         "synth.message.v1",
         "synth.message.ack.v1",
+        "synth.spectator.sync.v1",
+        "synth.spectator.state.v1",
     }:
         return
     catalog_path = V1 / "schemas/payloads.schema.json"
@@ -267,6 +273,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         payload_schema["properties"] = dict(payload_schema["properties"])
         payload_schema["properties"]["native_turn"] = {"const": True}
         payload_schema["properties"]["receipt_required"] = {"const": True}
+        # Spectator (dialogue.spectator.v1): an NPC line addressed to the player, with its request's admitted policy revision.
+        payload_schema["properties"]["player_directed"] = {"const": True}
+        payload_schema["properties"]["spectator_revision"] = {"$ref": "../../v2/schemas/spectator-sync.schema.json#/$defs/revision"}
     if value.get("schema") == "synth.event.v2" and payload_type == "context":
         catalog_path = PROTOCOL / "v2/schemas/context.schema.json"
         payload_schema = load_json(catalog_path)
@@ -344,6 +353,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "save_rollback_offered":
         offer_path = PROTOCOL / "v2/schemas/save-rollback.schema.json"
         validate(parse_json(payload.get("detail", "")), {"$ref": "#/$defs/offer"}, offer_path, f"{path}:payload.detail")
+    if payload_type == "dialogue" and payload.get("player_directed") is True and not payload.get("speaker", {}).get("form_id"):
+        raise ValidationError(f"{path}: a player-directed marker requires an identified NPC speaker")
     if payload_type == "dialogue" and payload.get("receipt_required") is True:
         if "native_turn" in payload or not payload.get("speaker", {}).get("form_id") or value.get("context_sequence", 0) < 1:
             raise ValidationError(f"{path}: ordinary receipt marker requires a bound NPC dialogue line")

@@ -116,6 +116,36 @@ final class SpectatorPolicyDao
         return ['policy' => $policy, 'binding' => $binding];
     }
 
+    /** One init's grant: bound only once the policy has left revision 0, so a never-enabled policy changes no wire. */
+    public function grant(string $session, int $generation): ?array
+    {
+        return $this->inTransaction(function () use ($session, $generation): ?array {
+            $this->lockOwner($session, $generation);
+            return $this->snapshot()['revision'] === '0' ? null : $this->bind($session, $generation);
+        });
+    }
+
+    /** sync() in its own transaction, for the sync endpoint. */
+    public function syncOwner(string $session, int $generation, #[\SensitiveParameter] string $binding, string $epoch,
+        ?string $applied): array
+    {
+        return $this->inTransaction(fn (): array => $this->sync($session, $generation, $binding, $epoch, $applied));
+    }
+
+    /** The admitted revision of a request of a session bound in that generation and epoch; null when not negotiated. */
+    public function boundAdmission(string $session, string $request, int $generation): ?string
+    {
+        $revision = $this->connection()->fetchOne(
+            'SELECT e.spectator_revision::text FROM public.core_request_execution e
+             JOIN public.core_runtime_session s ON s.session_id = e.session_id AND s.spectator_generation = e.generation
+               AND s.spectator_epoch = e.spectator_epoch AND s.spectator_verifier IS NOT NULL
+             WHERE e.session_id = ? AND e.request_id = ? AND e.generation = ? AND e.spectator_revision IS NOT NULL',
+            [$session, $request, $generation]
+        );
+
+        return is_string($revision) ? $revision : null;
+    }
+
     /** Read-only polling leaves confirmation unchanged. A late ACK never advances or regresses it. */
     public function sync(string $session, int $generation, #[\SensitiveParameter] string $binding, string $epoch, ?string $applied = null): array
     {

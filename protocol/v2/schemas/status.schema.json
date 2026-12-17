@@ -146,6 +146,31 @@
         }
       }
     },
+    "spectator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch",
+        "revision",
+        "enabled",
+        "binding"
+      ],
+      "properties": {
+        "epoch": {
+          "$ref": "spectator-sync.schema.json#/$defs/epoch"
+        },
+        "revision": {
+          "$ref": "spectator-sync.schema.json#/$defs/revision"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "binding": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
     "chat_modes": {
       "type": "object", "additionalProperties": false, "required": ["selected", "items"],
       "properties": {

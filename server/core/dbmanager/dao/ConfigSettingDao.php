@@ -309,6 +309,9 @@ final class ConfigSettingDao
      */
     public function deleteByPrefixes(string $scope, array $prefixes): bool
     {
+        if (str_contains($scope, "\0")) {
+            return false;
+        }
         if ($prefixes === []) {
             return true;
         }

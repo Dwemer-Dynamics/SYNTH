@@ -44,6 +44,8 @@ struct SessionOptions final {
     std::function<void(std::uint16_t)> notify_wake_changed;
     // Called after an init with the game RPC token the server granted, or an empty string when it granted none.
     std::function<void(const std::string&)> rpc_game_changed;
+    // Called after every init with its generation and the Spectator grant (dialogue.spectator.v1), or nullopt for none.
+    std::function<void(std::uint64_t, std::optional<protocol_native::SpectatorGrant>)> spectator_changed;
 };
 
 // Immutable acknowledgement owned by a turn, never inferred from the latest client state.
@@ -55,6 +57,8 @@ struct ContextBinding final {
     std::string context_request_id;
     // Streaming admission requires an owner-scoped rollback of pending speech.
     std::function<void()> invalidate_response;
+    // The turn owner `cancellation` descends from: the same token, unless Spectator gave the reply its own child (SpectatorSync).
+    core::CancellationToken owner;
 };
 
 struct InterruptedTurn final {
@@ -620,6 +624,11 @@ public:
             if (options_.rpc_game_changed) options_.rpc_game_changed(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && std::ranges::find(options_.capabilities,"rpc.game")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->rpc_game_token : std::string{});
+            // Spectator: only an accepted v2 init that listed dialogue.spectator.v1 can carry the binding.
+            if (options_.spectator_changed) options_.spectator_changed(generation, framed_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->spectator &&
+                std::ranges::find(options_.capabilities,"dialogue.spectator.v1")!=options_.capabilities.end()
+                ? status->spectator : std::nullopt);
             // Only a server that runs the channel acknowledges it, and only to a client that opted in and listed it.
             set_notify_wake_port(supported_init && status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
                 std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->notify_wake_port : 0);
@@ -1117,19 +1126,19 @@ public:
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
+        const bool profile = route == "dialogue/profile";
         const bool diary = route == "diary/page";
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if ((diary || route == "dialogue/profile" || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if ((diary || profile || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (diary ? 1024U : 4096U) ||
-                (!diary && route != "dialogue/profile" && route != "dialogue/scene-note"))) return {409, {}};
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (diary ? 1024U : profile ? 20480U : 4096U) ||
+                (!diary && !profile && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!diary && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
-            const bool profile = route == "dialogue/profile";
             const bool direct = diary || profile || route == "dialogue/scene-note";
             if (direct && (!paired_menu_routes_ready() || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
@@ -1831,6 +1840,28 @@ public:
     [[nodiscard]] bool ready() const noexcept {
         std::scoped_lock lock{state_mutex_};
         return initialized_ && !halted_.load(std::memory_order_acquire);
+    }
+
+    // dialogue.spectator.v1: one policy read that also acknowledges `applied` (POST /api/v1/spectator/sync). nullopt when the
+    // request failed or the server refused the binding; the caller retries with backoff and never assumes the policy is off.
+    [[nodiscard]] std::optional<protocol_native::SpectatorState> spectator_sync(std::uint64_t generation, const std::string& binding,
+        const std::string& epoch, std::uint64_t applied, const Cancelled& cancelled) {
+        try {
+            const auto result = transport_.send(HttpRequest{
+                .method = HttpMethod::post,
+                .target = "/api/v1/spectator/sync",
+                .content_type = "application/json",
+                .body = protocol_native::encode_spectator_sync(options_.runtime_session_id, generation, epoch, applied),
+                .timeout_ms = 4'000,
+                .accept = "application/json",
+                .maximum_response_bytes = 4U * 1024U,
+                .binding = binding,
+            }, [this, &cancelled] { return halted_.load(std::memory_order_acquire) || (cancelled && cancelled()); });
+            if (!result.delivered() || result.response.status != 200) return std::nullopt;
+            return protocol_native::decode_spectator_state(result.response.body);
+        } catch (const std::exception&) {
+            return std::nullopt;
+        }
     }
 
 private:

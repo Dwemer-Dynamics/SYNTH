@@ -140,6 +140,7 @@ struct PendingPipVision final {
 std::optional<PendingPipVision> pip_vision_pending;
 // The flat menu's Activate, New portrait, Continue Speaking or Stop, run once on the first menu-free pump after it closed.
 std::optional<synth::adapters::flat_menu::MenuRequest> menu_request;
+std::optional<std::uint64_t> menu_picker_refusal;  // the control revision a flat chat picker change was refused at
 synth::adapters::FlatCapturePresentation pip_vision_presentation;
 void drop_pip_vision_capture() noexcept {
     pip_vision_presentation.end();
@@ -870,10 +871,10 @@ void pump_runtime_impl() {
             runtime->generation().value(), playback_frame, runtime_paused || menu_mode, now);
         dialogue_subtitles.present(configuration.behavior.show_subtitles ? caption : nullptr);
         if (caption && configuration.behavior.show_subtitles && caption->recent_npc_pending &&
-            synth::ui::Chatbox::available() &&
             !caption->cancellation.is_cancelled() && !caption->scene_rejected()) {
             caption->recent_npc_pending = false;
-            synth::ChatPanel::get().addRecent(caption->generation, false, caption->speaker, caption->text);
+            synth::ChatPanel::get().addRecent(caption->generation, false, caption->speaker, caption->text,
+                                               caption->cancellation);
         }
         const auto facing_request = playback_frame ? playback_frame->facing : caption ? caption->facing : nullptr;
         if (const auto result = speech_facing.pump(facing_request, *runtime)) {
@@ -1044,7 +1045,7 @@ void pump_runtime_impl() {
                     }
                 }
                 if (!accepted) ++vanilla_dialogue_losses;
-                else if (synth::ui::Chatbox::available())
+                else
                     synth::ChatPanel::get().addRecent(generation.value(), true, sample.line.speaker.display_name, sample.line.text);
                 REX::INFO("SYNTH vanilla dialogue: first observation {} speaker {:08X} info {:08X} admitted {} losses {}",
                     serial,sample.line.speaker.form_id,sample.line.topic_info_form_id,accepted,vanilla_dialogue_losses);
@@ -1297,7 +1298,14 @@ void pump_runtime_impl() {
                 return runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form);
             },
             [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text) {
-                return session->submit_text(std::move(scene), std::move(text), &recipient);
+                const auto current = session->control_state();
+                if (current.pending || current.everyone || current.selection.mode == "NARRATOR" ||
+                    current.selection.mode == "INJECTION_LOG") return false;
+                // Typed admission retains the opening controls. Refresh only those fields on the same actor.
+                auto draft = recipient;
+                draft.conversation_mode = current.selection.mode;
+                draft.conversation_model_slot = current.selection.model_slot;
+                return session->submit_text(std::move(scene), std::move(text), &draft);
             });
         if (session.get() != menu_owner || runtime->generation() != menu_generation) return;
         if (was_open && !flat_menu::active())
@@ -1305,6 +1313,39 @@ void pump_runtime_impl() {
         if (fallback && !synth::ui::Chatbox::request_open(std::move(fallback->target), std::move(fallback->nearby)))
             present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
         if (auto request = flat_menu::take_request()) menu_request = std::move(request);
+        // The flat chat's Speech, Mode and Model pickers mirror SYNTH Control: the same acknowledged state and requests.
+        // Narrator and Injection Log address no NPC, so the targeted chat does not offer them.
+        if (flat_menu::active()) {
+            synth::client::MenuBridgeCodec::Controls pickers{controls.selection.mode, {}, controls.status, {}, {}, controls.pending};
+            for (const auto& option : synth::ui::chat_modes)
+                if (std::string_view{option.value} != "NARRATOR" && std::string_view{option.value} != "INJECTION_LOG")
+                    pickers.modes.push_back({option.value, option.label, option.group});
+            if (controls.chat_modes) {
+                for (const auto& item : controls.chat_modes->items) pickers.models.push_back({item.key, item.name, {}});
+                pickers.models.push_back({"rotate", "Rotate", {}});
+                pickers.model = controls.selection.model_mode;
+            } else {
+                for (const auto& option : model_names) pickers.models.push_back({option.value, option.label, {}});
+                pickers.model = model;
+            }
+            if (const auto change = flat_menu::take_control()) {
+                bool sent;
+                if (change->setting == "mode") {
+                    sent = session->request_control("mode", change->value);
+                } else if (controls.chat_modes) {
+                    sent = session->request_control("model_mode", change->value);
+                } else {
+                    const auto found = std::ranges::find(model_names, change->value, &synth::ui::ControlOption::value);
+                    sent = found != std::end(model_names) &&
+                           session->request_control("model_slot", std::to_string(found - std::begin(model_names) + 1));
+                }
+                if (!sent) menu_picker_refusal = controls.revision;
+                pickers.pending = sent || controls.pending;
+            }
+            // A refusal stays visible until the control state moves on.
+            if (menu_picker_refusal == controls.revision) pickers.status = "Server settings are busy or unavailable; try again";
+            flat_menu::publish_controls(std::move(pickers));
+        }
         const bool menu_input = was_open || flat_menu::captures_input();
         const auto* external_owner = session.get();
         const auto external_generation = runtime->generation();
@@ -1401,10 +1442,21 @@ void pump_runtime_impl() {
         if (menu_request && !menu_input) {
             menu_action = std::exchange(menu_request, std::nullopt);
             if (menu_action->target.session.is_cancelled() || menu_action->target.session.generation() != runtime->generation() ||
-                (regular_dialogue_blocked && (menu_action->kind == MenuKind::activate || menu_action->kind == MenuKind::portrait)))
+                (regular_dialogue_blocked && menu_action->kind != MenuKind::halt && menu_action->kind != MenuKind::continue_speaking))
                 menu_action.reset();
         }
         const auto menu_kind = [&](MenuKind kind) { return menu_action && menu_action->kind == kind; };
+        // Wait Here and Release Wait reuse SYNTH Control's deferred wait, with the flat menu's recipient as its target.
+        if (menu_kind(MenuKind::wait_here) || menu_kind(MenuKind::release_wait)) {
+            if (deferred_control_action || pending_control_wait) {
+                present_notification("SYNTH: an NPC wait action is already queued");
+            } else {
+                control_target = menu_action->target;
+                deferred_control_action = synth::ui::ControlRequest{runtime->generation().value(),
+                    menu_kind(MenuKind::wait_here) ? synth::ui::ControlAction::wait_here : synth::ui::ControlAction::release_wait,
+                    menu_action->target.display_name};
+            }
+        }
         if (session && (hotkey_pressed(hotkeys.hard_halt) || menu_kind(MenuKind::halt))) {
             cancel_control_wait();
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
@@ -1499,19 +1551,23 @@ void pump_runtime_impl() {
                 !refusal.empty()) present_notification("SYNTH: " + refusal);
         }
         if (hotkey_pressed(hotkeys.chat_status)) synth::ui::MenuFramework::toggle_status_hud();
-        const auto wheel_portrait = menu_kind(MenuKind::portrait);
+        // The wheel's New portrait and the chat's Soulgaze buttons take the same PipVision pictures as the hotkey.
+        const char* menu_vision = menu_kind(MenuKind::portrait) ? "npc_portrait" :
+                                  menu_kind(MenuKind::vision_store) ? "store_only" :
+                                  menu_kind(MenuKind::vision_describe) ? "describe" : nullptr;
         const auto pip_vision = desktop_input.pip_vision(hotkeys.pip_vision, regular_dialogue_blocked);
         std::optional<std::string> pip_vision_mode;
         std::optional<flat_menu::Target> pip_vision_retained;
-        if (wheel_portrait && pip_vision_pending) present_notification("SYNTH PipVision capture is still processing");
+        if (menu_vision && pip_vision_pending) present_notification("SYNTH PipVision capture is still processing");
         if (pip_vision_pending && pip_vision_pending->frames == 0) {
             pip_vision_mode = std::move(pip_vision_pending->mode);
             pip_vision_retained = std::move(pip_vision_pending->retained);
             pip_vision_pending.reset();
         } else if (!pip_vision_pending && !regular_dialogue_blocked &&
-                   (wheel_portrait || pip_vision != synth::input::PressGestureEvent::none)) {
-            if (wheel_portrait) pip_vision_retained = menu_action->target;
-            const std::string mode = wheel_portrait || pip_vision == synth::input::PressGestureEvent::double_tap
+                   (menu_vision || pip_vision != synth::input::PressGestureEvent::none)) {
+            if (menu_kind(MenuKind::portrait)) pip_vision_retained = menu_action->target;
+            const std::string mode = menu_vision ? menu_vision
+                                     : pip_vision == synth::input::PressGestureEvent::double_tap
                                          ? "npc_portrait"
                                          : pip_vision == synth::input::PressGestureEvent::hold
                                                ? "describe"

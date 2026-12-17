@@ -67,7 +67,7 @@ $synthApiBodyLimits = [
     'context/history' => 1024,               // a history.read request
     'context/history-delete' => 1024,        // a history.delete request: at most 50 ids
     'diary/page' => 1024,
-    'dialogue/profile' => 4096,
+    'dialogue/profile' => 20480,
     'dialogue/scene-note' => 4096,           // a scene.note request: a note of at most 500 characters
     'npc/view' => 1024,                      // an npc.view.read request
     'vision/describe' => 1048576,            // a visual-context event; the image itself goes to media.php
@@ -82,6 +82,7 @@ $synthApiBodyLimits = [
     'library/items/import' => 8388608 + 65536,
     'library/worldknowledge/import' => 8388608 + 65536,
     'messages/ack' => 16384,                 // a synth.message.ack.v1 document: at most 64 request and 64 message ids
+    'spectator/sync' => 1024,                // a synth.spectator.sync.v1 document
 ];
 // An extension route takes a small JSON object (api/v1/ext.php); a DELETE without a body is fine.
 if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && str_starts_with($route, 'ext/')) {
@@ -106,8 +107,8 @@ if ($method === 'POST' && isset($synthApiBodyLimits[$route])) {
     \Synth\Lib\RequestBody::limit($synthApiBodyLimits[$route]);
 }
 
-// Keep private scene notes, profile edits and acknowledgements out of extension filters.
-if (in_array($route, ['dialogue/scene-note', 'dialogue/profile', 'diary/page'], true)) {
+// Keep private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
+if (in_array($route, ['dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

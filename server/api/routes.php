@@ -33,6 +33,8 @@ $synthApiRoutes = [
     'user/input' => [['POST'], 'user/input.php'],
     'save/created' => [['POST'], 'save/created.php'],
     'save/loaded' => [['POST'], 'save/loaded.php'],
+    // Spectator policy sync and acknowledgement (dialogue.spectator.v1, managers/ContextManager/Spectator).
+    'spectator/sync' => [['POST'], 'spectator/sync.php'],
     'speech/transcribe' => [['POST'], 'speech/transcribe.php'],
     'vision/describe' => [['POST'], 'vision/describe.php'],
     'plugins/manifest' => [['POST'], 'plugins/manifest.php'],

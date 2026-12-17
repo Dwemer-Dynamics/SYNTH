@@ -16,7 +16,7 @@ declare(strict_types=1);
  * - GET  edit/bgl/map-image/{id}  the user's own picture of a map (data/bgl-maps, resources/bgl-maps/README.md); 404 without one.
  * - POST edit/bgl/{pt}/enroll   body {"identity_id": N}: puts that NPC of the playthrough on the roster (also one the
  *        player removed). 409 roster_full when the roster holds BGL_ROSTER_MAX NPCs.
- * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........"}: takes the NPC off the roster; automatic enrolment never
+ * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........", "plugin": "Example.esm"}: takes the NPC off the roster; automatic enrolment never
  *        adds it back.
  * - POST edit/bgl/{pt}/letter   body {"form_id": "0x........", "body": "..."}: the player's letter to an enrolled NPC
  *        (BglLetters::write, 1 to 2000 characters); answers its letter_id and travel_hours. 409 letter_pending while the NPC has
@@ -113,7 +113,8 @@ if (!isset($route, $method)) {
         $formId = is_array($body) && is_string($body['form_id'] ?? null) && preg_match('/\A0x[0-9A-F]{8}\z/', $body['form_id']) === 1;
         $valid = is_array($body) && match ($operation) {
             'enroll' => count($body) === 1 && is_int($body['identity_id'] ?? null) && $body['identity_id'] >= 1,
-            'remove' => count($body) === 1 && $formId,
+            'remove' => count($body) === 2 && $formId && is_string($body['plugin'] ?? null)
+                && preg_match('/\A[^\x00]{5,255}\z/u', $body['plugin']) === 1,
             'letter' => count($body) === 2 && $formId && is_string($body['body'] ?? null),
             'rules' => count($body) === 4 && $formId && is_string($body['drive'] ?? null) && is_string($body['job'] ?? null)
                 && is_string($body['merchant'] ?? null),
@@ -121,7 +122,7 @@ if (!isset($route, $method)) {
         if (!$valid) {
             synthApiRefuse(400, match ($operation) {
                 'enroll' => 'The body must be {"identity_id": N}.',
-                'remove' => 'The body must be {"form_id": "0x........"}.',
+                'remove' => 'The body must be {"form_id": "0x........", "plugin": "Example.esm"}.',
                 'letter' => 'The body must be {"form_id": "0x........", "body": "..."}.',
                 'rules' => 'The body must be {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}.',
             }, 'bad_body');
@@ -215,7 +216,7 @@ if (!isset($route, $method)) {
             synthApiSend(200, ['ok' => true] + $outcome);
             return;
         }
-        synthApiSend(200, ['ok' => true, 'removed' => BglRoster::remove($pt, $body['form_id'])]);
+        synthApiSend(200, ['ok' => true, 'removed' => BglRoster::remove($pt, $body['form_id'], $body['plugin'])]);
     } catch (\Throwable $error) {
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'edit', 'background life roster request failed: ' . get_class($error));
         synthApiRefuse(500, 'The Background Life request could not complete. A change may or may not have been stored.', 'edit_failed');

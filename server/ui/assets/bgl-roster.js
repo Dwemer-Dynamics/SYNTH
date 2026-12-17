@@ -3,7 +3,7 @@
  *   GET  .../bgl/{pt}          the playthroughs, the chosen one's roster (removed NPCs too, each enrolled NPC with its
  *                              newest thoughts, diary entries and letters), the NPCs that may be added and the settings;
  *   POST .../bgl/{pt}/enroll   {identity_id}: adds that NPC (also one removed before);
- *   POST .../bgl/{pt}/remove   {form_id}: takes it off; automatic enrolment never adds it back;
+ *   POST .../bgl/{pt}/remove   {form_id, plugin}: takes it off; automatic enrolment never adds it back;
  *   POST .../bgl/{pt}/letter   {form_id, body}: the player's letter to an enrolled NPC;
  *   POST .../bgl/{pt}/rules    {form_id, drive, job, merchant}: the NPC's drive mode, job and shop.
  * The playthrough lives in the address (?playthrough=).
@@ -130,11 +130,14 @@ SynthUi.page('bgl', ctx => {
                 button.disabled = true;
                 try {
                     if (removed) {
-                        const pick = body.pickable.find(row => row.form_id === npc.form_id);
+                        const pick = body.pickable.find(row => row.form_id === npc.form_id
+                            && row.plugin.toLowerCase() === npc.plugin.toLowerCase());
                         if (!pick) throw new Error('That NPC is no longer in this playthrough.');
                         await api.json(base() + '/enroll', {method: 'POST', body: {identity_id: pick.id}, purpose: api.EDIT, signal});
                     } else {
-                        await api.json(base() + '/remove', {method: 'POST', body: {form_id: npc.form_id}, purpose: api.EDIT, signal});
+                        const result = await api.json(base() + '/remove', {method: 'POST',
+                            body: {form_id: npc.form_id, plugin: npc.plugin}, purpose: api.EDIT, signal});
+                        if (!result.removed) throw new Error('The roster changed. Reload and try again.');
                     }
                     toast(removed ? npc.name + ' is back on the roster.' : npc.name + ' was removed.');
                     await load();

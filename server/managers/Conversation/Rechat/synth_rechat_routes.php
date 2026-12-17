@@ -453,6 +453,8 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             }
         }
         $wire=synth_rechat_listener_wire($event,$line,$route,$wire);
+        $wire=\Synth\Managers\ContextManager\Spectator::markPlayerDirected($db,$event,$wire,
+            $speakerKey!==null && $speakerKey!==synth_rechat_actor_key($context['player'] ?? []),$route,$metadata);
         $utterance=synth_rechat_route_utterance($line,$metadata);
         if ($utterance!==null) {
             $existing=\Synth\Core\DbManager\Dao\DialogueRouteDao::current()->forUtterance($event['session_id'],$event['request_id'],$utterance);

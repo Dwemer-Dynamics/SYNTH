@@ -111,9 +111,10 @@ final class BglRoster
     }
 
     /** Takes an NPC off the roster; it stays off until the player adds it again. Returns whether it was on it. */
-    public static function remove(string $playthroughId, string $npcFormId): bool
+    public static function remove(string $playthroughId, string $npcFormId, string $npcPlugin): bool
     {
-        return BglEnrollment::remove(null, $playthroughId, $npcFormId, BglEnrollment::newestGamets(null, null, $playthroughId) ?? 0);
+        return BglEnrollment::remove(null, $playthroughId, $npcFormId, $npcPlugin,
+            BglEnrollment::newestGamets(null, null, $playthroughId) ?? 0);
     }
 
     /**

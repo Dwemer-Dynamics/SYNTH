@@ -31,9 +31,9 @@ final class BglEnrollment
             $manual);
     }
 
-    public static function remove(?object $db, string $playthroughId, string $npcFormId, int $gamets): bool
+    public static function remove(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, int $gamets): bool
     {
-        return BglEnrollmentDao::current($db)->remove($playthroughId, $npcFormId, $gamets);
+        return BglEnrollmentDao::current($db)->remove($playthroughId, $npcFormId, $npcPlugin, $gamets);
     }
 
     /** @return list<array{npc_form_id: string, npc_plugin: string}> */
