@@ -64,7 +64,7 @@
     <div class="hd-card-body">
         <div class="hd-numbers hd-chronicle">
             <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
-            <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>LLM requests (24h)</span><span class="hd-number-note" data-llm-note></span></button>
+            <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests (24h)</span><span class="hd-number-note" data-llm-note></span></button>
             <div class="hd-number"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span></div>
             <div class="hd-number"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></div>
         </div>
@@ -84,14 +84,19 @@
     </section>
 </div>
 
-<div class="hd-grid hd-grid-even">
+<div class="hd-grid hd-grid-stats">
     <section class="hd-card" aria-labelledby="home-stats-heading">
         <div class="hd-card-head"><h2 id="home-stats-heading">Fallout stats</h2></div>
         <div class="hd-card-body" data-home-stats><p class="synth-muted">Loading…</p></div>
     </section>
     <section class="hd-card" aria-labelledby="home-words-heading">
-        <div class="hd-card-head"><h2 id="home-words-heading">Most used words</h2><span class="synth-muted" data-word-count aria-live="polite"></span></div>
-        <div class="hd-card-body" data-home-words><p class="synth-muted">Loading…</p></div>
+        <div class="hd-card-head"><h2 id="home-words-heading">Most used words</h2></div>
+        <div class="hd-card-body">
+            <div class="hd-cloud">
+                <div data-word-count aria-live="polite"></div>
+                <div data-home-words><p class="synth-muted">Loading…</p></div>
+            </div>
+        </div>
     </section>
 </div>
 
