@@ -257,6 +257,8 @@ body .synth-settings-nav .tab-label { font-family: Arial, sans-serif; letter-spa
 /* Keep the extra SYNTH destinations in the same two rows as the category and tool groups. */
 @media (min-width: 901px) {
     .synth-settings-nav .tab-group { padding-inline: 6px; }
+    body .synth-subnav [data-category="characters"] .tab-label,
+    body .synth-subnav [data-category="places-lore"] .tab-label,
     body .synth-subnav [data-category="diagnostics"] .tab-label,
     body .synth-subnav [data-category="data-tools"] .tab-label { font-family: Arial, sans-serif; letter-spacing: normal; }
     body .synth-subnav [data-category="diagnostics"] .tab-button { padding-inline: 5px; font-size: 13px; gap: 5px; }
@@ -266,7 +268,7 @@ body .synth-settings-nav .tab-label { font-family: Arial, sans-serif; letter-spa
        labels can use both lines of a button without losing any destinations. */
     .synth-subnav [data-category="playthrough"] { min-width: min(100%, 1354px); justify-content: center; }
     .synth-subnav [data-category="characters"] { min-width: 641px; justify-content: center; }
-    body .synth-subnav [data-category="playthrough"] .tab-label { font: 12px/1.08 Arial, sans-serif; letter-spacing: normal; white-space: normal; min-width: min-content; max-width: 66px; text-align: center; }
+    body .synth-subnav [data-category="playthrough"] .tab-label { font: 12px/1.08 Arial, sans-serif; letter-spacing: normal; white-space: normal; min-width: min-content; max-width: 48px; text-align: center; }
     body .synth-subnav [data-category="playthrough"] .tab-button { padding: 2px; font-size: 12px; gap: 2px; }
     body .synth-settings-nav .tab-button { padding-inline: 12px; gap: 7px; }
     body .synth-settings-nav .tab-group:not([data-category="settings"]) .tab-button { padding-inline: 2px; font-size: 12px; gap: 3px; }
