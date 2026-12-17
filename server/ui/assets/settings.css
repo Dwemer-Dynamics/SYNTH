@@ -22,9 +22,16 @@
 .st-tab-count { margin-left: var(--synth-space-1); color: var(--synth-accent); }
 
 .st-panel { display: flex; flex-direction: column; gap: var(--synth-space-5); }
+.settings-page .st-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2); }
+.settings-page .st-jumps button { max-width: 100%; white-space: normal; }
+.settings-page .st-more summary { cursor: pointer; padding-block: var(--synth-space-3); }
+.settings-page :is(.st-more summary, .st-jumps button, .st-card h2):focus-visible { outline: 2px solid var(--synth-accent); }
+.settings-page :is(.st-card, .st-context-group, .st-row input, .st-row select, .st-row textarea) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.settings-page .st-row textarea { width: 100%; }
+.settings-page .st-card { overflow-wrap: anywhere; }
 .st-card h2 { margin: 0; color: var(--synth-accent); font-size: 1.1rem; }
 .st-note { margin: var(--synth-space-1) 0 var(--synth-space-4); font-size: .85rem; }
-.st-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--synth-space-4) var(--synth-space-6); }
+.st-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--synth-space-4) var(--synth-space-6); }
 .st-row { display: flex; flex-direction: column; gap: var(--synth-space-2); min-width: 0; padding: var(--synth-space-3); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
 .st-row.is-wide { grid-column: 1 / -1; }
 .st-row.is-dirty { border-color: var(--synth-accent); }
@@ -35,7 +42,7 @@
 .st-help { margin: 0; color: var(--synth-text-muted); font-size: .78rem; overflow-wrap: anywhere; }
 .st-row-error { margin: 0; color: #ffb0b0; font-size: .82rem; }
 .synth-shell-twig .st-switch { display: flex; align-items: center; gap: var(--synth-space-2); margin: 0; }
-.st-context { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--synth-space-4); }
+.st-context { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--synth-space-4); }
 .st-context-group { margin: 0; }
 .synth-shell-twig .st-context-option { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--synth-space-2); margin: var(--synth-space-2) 0; }
 .st-context-option .st-help { grid-column: 2; }
