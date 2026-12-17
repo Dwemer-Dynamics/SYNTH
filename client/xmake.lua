@@ -129,6 +129,9 @@ for _, suite in ipairs(test_suites) do
         on_run(function(target)
             if suite.name == "protocol-native" or suite.name == "wire-golden" then
                 os.execv(target:targetfile(), {os.projectdir()})
+            elseif suite.name == "fake-server" then
+                -- Relative source paths in this suite resolve fixtures from the repository root.
+                os.execv(target:targetfile(), {}, {curdir = path.directory(os.projectdir())})
             else
                 os.execv(target:targetfile())
             end
