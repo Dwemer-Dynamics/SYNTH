@@ -45,7 +45,7 @@ class FactionDao
                   AND s.capabilities @> '["context.actor_factions","context.loaded_plugins"]'::jsonb
                   AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer
                       WHERE newer.session_id=c.session_id AND newer.generation=c.generation
-                        AND newer.snapshot_sequence>c.snapshot_sequence)
+                        AND newer.playthrough_id=c.playthrough_id AND newer.snapshot_sequence>c.snapshot_sequence)
             ), owners AS (
                 SELECT lower(p->>'plugin_name') AS plugin,p->>'formid_prefix' AS prefix
                 FROM capture CROSS JOIN LATERAL jsonb_array_elements(init#>'{payload,plugins}') p

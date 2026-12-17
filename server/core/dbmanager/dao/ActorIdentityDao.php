@@ -74,7 +74,9 @@ class ActorIdentityDao
     public function lockedFactionMetadata(int $id): ?array {
         $row = $this->connection()->fetchAssociative(
             "SELECT metadata->'factions' AS factions, metadata->'faction_observation' AS observation,
-                    metadata->'faction_completeness' AS completeness
+                    metadata->'faction_completeness' AS completeness,
+                    metadata#>>'{base_identity,form_id}' AS base_form_id,
+                    metadata#>>'{base_identity,origin_plugin}' AS base_origin_plugin
              FROM public.core_actor_identity WHERE id = ? FOR UPDATE", [$id]
         );
         return isset($row['factions'], $row['observation'], $row['completeness']) ? $row : null;
