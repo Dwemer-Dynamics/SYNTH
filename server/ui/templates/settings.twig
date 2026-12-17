@@ -11,20 +11,9 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'settings', class: 'settings-page', title: 'Settings'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=pages-1">{% endblock %}
 {% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-preset-toggle aria-expanded="false" aria-controls="st-presets">Presets</button><button type="button" data-global-test>Test Global Connectors</button><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Global defaults for every NPC. Profiles and NPCs can change some of them', {actions_html: actions}) }}{% endblock %}
-{% block page_tabs %}
-<dialog class="st-search" data-search aria-label="Search settings">
-    <form method="dialog" class="st-search-field">
-        <span aria-hidden="true">🔎</span>
-        <input id="st-query" type="search" role="combobox" aria-label="Search editable settings" placeholder="Search settings…" aria-controls="st-results" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false" autofocus>
-        <button type="submit" aria-label="Close search">Esc</button>
-    </form>
-    <div id="st-results" role="listbox" aria-label="Settings"></div>
-    <p class="synth-muted" role="status"></p>
-</dialog>
-{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <div class="st-find" data-find>
@@ -70,4 +59,4 @@
     {% include 'components/menu-help.twig' %}
 </template>
 <script src="{{ ui_base_path }}/assets/menu-help.js" defer></script>
-<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=pages-1" defer></script>{% endblock %}

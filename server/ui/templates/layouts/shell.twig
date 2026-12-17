@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="{{ app_base_path }}/ui/css/navbar.css">
     <link rel="stylesheet" href="{{ ui_base_path }}/assets/top-nav.css">
     <link rel="stylesheet" href="{{ ui_base_path }}/assets/app.css">
+    {% if nav_menu|default(null) == 'settings' %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings-search.css">{% endif %}
     {% block styles %}{% endblock %}
     {# Last, so the shared page gutters and header bar win over page styles. #}
     <link rel="stylesheet" href="{{ ui_base_path }}/assets/page-shell.css">
@@ -42,6 +43,7 @@
 {% for lib in ['dom', 'url', 'api', 'guard', 'toast', 'page'] %}
 <script src="{{ ui_base_path }}/assets/lib/{{ lib }}.js" defer></script>
 {% endfor %}
+{% if nav_menu|default(null) == 'settings' %}<script src="{{ ui_base_path }}/assets/settings-search.js" defer></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

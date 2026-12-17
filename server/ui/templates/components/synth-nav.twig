@@ -29,12 +29,20 @@
     {% endfor %}
     </div>
     {% set search %}<span class="tab-icon" aria-hidden="true">🔎</span><span class="tab-label">Search</span><kbd>Ctrl K</kbd>{% endset %}
-    {% if nav_current|default(null) == 'globals' %}
     <button type="button" class="tab-button" data-search-open aria-label="Search settings" aria-keyshortcuts="Control+K Meta+K" disabled>{{ search }}</button>
-    {% else %}
-    <a class="tab-button" href="{{ ui_base_path }}/configuration?tab=settings#search-settings" aria-label="Search settings"><span class="tab-icon" aria-hidden="true">🔎</span><span class="tab-label">Search</span></a>
-    {% endif %}
 </nav>
+<dialog class="st-nav-search" data-search aria-label="Search settings">
+    <div class="st-nav-search-field">
+        <span aria-hidden="true">🔎</span>
+        <input id="st-query" type="search" role="combobox" aria-label="Search settings and pages" placeholder="Search settings and pages…" aria-controls="st-results" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false" autofocus>
+        <button type="button" aria-label="Close search">Esc</button>
+    </div>
+    <div id="st-results" role="listbox" aria-label="Results"></div>
+    <div class="st-nav-search-footer">
+        <p class="synth-muted" role="status"></p>
+        <a data-catalog hidden>Search editable settings</a>
+    </div>
+</dialog>
 {% else %}
 {{ ui.section_tabs(row_groups, nav_current|default(null), {base: ui_base_path, label: 'Pages in this section', class: 'synth-subnav'}) }}
 {% endif %}

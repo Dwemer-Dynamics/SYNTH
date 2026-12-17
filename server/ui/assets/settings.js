@@ -261,9 +261,6 @@ SynthUi.page('settings', ctx => {
     };
     // Index only rendered editors. Never include saved values, drafts or connector choices.
     const catalog = [];
-    const searchOpen = document.querySelector('.synth-settings-nav [data-search-open]');
-    const dialog = $('[data-search]');
-
     const reveal = item => {
         activate(item.category, false, item.id ? '#' + item.id : '');
         const details = item.node.closest('.st-more');
@@ -277,22 +274,21 @@ SynthUi.page('settings', ctx => {
         if (item) reveal(item);
         else activate(new URLSearchParams(location.search).get('settings_tab'));
     };
-    // The inline finder and modal share the editor catalog, with independent keyboard selection.
-    const bindFinder = (box, inline) => {
+    // The inline finder shares the editor catalog with the navigation dialog.
+    const bindFinder = box => {
         const field = box.querySelector('input');
         const list = box.querySelector('[role=listbox]');
         let matches = [];
         let active = -1;
         const close = () => {
-            if (!inline) return dialog.close();
             field.value = '';
             field.setAttribute('aria-expanded', 'false');
             field.removeAttribute('aria-activedescendant');
             list.hidden = true;
             box.querySelector('[role=status]').textContent = '';
         };
-        if (inline) list.addEventListener('mousedown', event => event.preventDefault());
-        if (inline) box.addEventListener('focusout', event => {
+        list.addEventListener('mousedown', event => event.preventDefault());
+        box.addEventListener('focusout', event => {
             if (!box.contains(event.relatedTarget)) close();
         });
         const highlight = index => {
@@ -305,11 +301,9 @@ SynthUi.page('settings', ctx => {
             option.scrollIntoView({block: 'nearest'});
         };
         const findSettings = () => {
-            if (inline) {
-                if (!field.value.trim()) return close();
-                field.setAttribute('aria-expanded', 'true');
-                list.hidden = false;
-            }
+            if (!field.value.trim()) return close();
+            field.setAttribute('aria-expanded', 'true');
+            list.hidden = false;
             const terms = field.value.toLowerCase().split(/\s+/).filter(Boolean);
             matches = catalog.filter(item => terms.every(term => item.text.includes(term)));
             field.removeAttribute('aria-activedescendant');
@@ -328,7 +322,7 @@ SynthUi.page('settings', ctx => {
         field.addEventListener('input', findSettings);
         field.addEventListener('keydown', event => {
             if (event.isComposing) return;
-            if (inline && list.hidden) return;
+            if (list.hidden) return;
             if (event.key === 'Escape') {
                 event.preventDefault();
                 close();
@@ -348,23 +342,8 @@ SynthUi.page('settings', ctx => {
             close();
             reveal(matches[Number(option.dataset.index)]);
         });
-
-        return findSettings;
     };
-    bindFinder($('[data-find]'), true);
-    const findSettings = bindFinder(dialog, false);
-    const openSearch = () => {
-        dialog.querySelector('input').value = '';
-        dialog.showModal();
-        findSettings();
-    };
-    searchOpen.addEventListener('click', openSearch, {signal});
-    document.addEventListener('keydown', event => {
-        if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || event.altKey || event.shiftKey ||
-            searchOpen.disabled || document.querySelector('dialog[open]')) return;
-        event.preventDefault();
-        openSearch();
-    }, {signal});
+    bindFinder($('[data-find]'));
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
     const controlFor = (definition, extra, id, connectors) => {
         const type = String(definition.type || 'string');
@@ -550,11 +529,11 @@ SynthUi.page('settings', ctx => {
                 activate(tabs[(index + step + tabs.length) % tabs.length].dataset.tab, true);
             });
         });
-        searchOpen.disabled = !catalog.length;
+        SynthUi.settingsSearch?.attach(catalog, reveal);
         $('#st-find-input').disabled = !catalog.length;
         const searchRequested = location.hash === '#search-settings';
         followBookmark();
-        if (searchRequested && catalog.length) openSearch();
+        if (searchRequested && catalog.length) SynthUi.settingsSearch?.open();
         window.addEventListener('hashchange', followBookmark, {signal});
         refresh();
     };

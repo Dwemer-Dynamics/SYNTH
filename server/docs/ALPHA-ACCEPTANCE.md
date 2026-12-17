@@ -1120,3 +1120,8 @@ See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
       deleted another row for 8 malformed forms. Browser click-through of Delete is not checked.
 - [ ] Custom-key create computes its id in PHP (`max(100, highest id + 1)`); concurrent creates are unchecked.
 - [ ] Real provider keys, the installed runtime, hosted CI (Actions disabled), deploy and in-game use: none claimed.
+
+## Settings page search
+
+- [ ] Open search on Profiles and Settings with Ctrl+K or Command+K. Check arrows, Enter, Escape,
+      focus return and narrow screens. Cancel navigation with an unsaved draft and verify it survives.

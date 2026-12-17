@@ -304,3 +304,10 @@ connector test tools.
 Check a new or changed page at 1920px and 390px wide (`tools/ui-browser-check.mjs`):
 the header sits 10% from each side on desktop, and nothing scrolls sideways on a
 phone.
+
+## Settings page search
+
+The Settings menu owns a search dialog shared by its pages. The compact menu supplies page labels,
+groups and destinations. Skip disabled and hidden links. The Settings editor supplies its own row
+catalog and reveals matches locally. Other pages link to the editor through the first available
+Settings section with the search-settings fragment. Opening search makes no additional requests.
