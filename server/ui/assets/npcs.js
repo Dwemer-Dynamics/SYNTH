@@ -416,6 +416,7 @@ SynthUi.page('npcs', ctx => {
         });
         panelsBox.querySelectorAll('[role="tabpanel"]').forEach(panel => { panel.hidden = panel.dataset.panel !== key; });
         try { window.localStorage.setItem('synth.npcs.tab', key); } catch { /* storage blocked: General next time */ }
+        if (key === 'info') loadObservations();
         if (key === 'history') loadHistory();
         if (key === 'relationships') loadRelationships();
     };
@@ -462,6 +463,39 @@ SynthUi.page('npcs', ctx => {
         return {controls, panels, overrides};
     };
 
+    // Refresh on each visit. A save, another visit or a different editor invalidates the pending read.
+    const loadObservations = async () => {
+        const current = editor;
+        const {record, panels} = current;
+        const box = panels.info.querySelector('[data-observations]');
+        if (!box) return;
+        const body = h('div', {text: 'Reading observations…'});
+        box.replaceChildren(h('h3', {class: 'npcs-subhead', text: 'Last observed in game'}), body);
+        try {
+            const {observation} = await api.json(url.edit('/npc/' + record.id + '/observations'), {signal});
+            if (current !== editor || !body.isConnected) return;
+            if (!observation || observation.actor_id !== String(record.actor_identity_id)) {
+                body.textContent = 'No matching direct conversation in the latest load.';
+                return;
+            }
+            const stamp = at => new Date(at).toLocaleString();
+            const facts = Object.entries(observation.facts);
+            const rows = facts.map(([label, fact]) => [
+                h('dt', {text: label}),
+                h('dd', {}, label === 'Items' && fact.value.includes(' × ')
+                    ? h('details', {}, h('summary', {text: 'Show items'}), h('pre', {class: 'npcs-json', text: fact.value}))
+                    : h('span', {text: fact.value}),
+                !fact.earlier ? null : h('small', {class: 'synth-muted', text: ' · Earlier reading ' + stamp(fact.earlier)}))
+            ]);
+            body.replaceChildren(
+                h('p', {class: 'synth-muted', text: 'Latest addressed snapshot ' + stamp(observation.latest)
+                    + '. Based on up to eight snapshots from this load. Missing readings are unknown.'}),
+                h('dl', {class: 'npcs-info'}, rows));
+        } catch (error) {
+            if (error?.name !== 'AbortError') body.textContent = 'Game observations unavailable.';
+        }
+    };
+
     const fillInfo = () => {
         const {record, panels} = editor;
         const rows = [['NPC id', record.id], ['Actor identity', record.actor_identity_id], ['Playthrough scope', record.scope_playthrough_id],
@@ -473,6 +507,7 @@ SynthUi.page('npcs', ctx => {
                 h('p', {class: 'synth-muted', text: 'Set by the game registration path; read only. Metadata and extended data hold the overrides set on General.'}),
                 h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', 'data-npc-metadata': '', text: JSON.stringify(record.metadata ?? null, null, 2)})),
                 h('details', {}, h('summary', {text: 'Extended data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)}))),
+            record.id && record.actor_identity_id ? h('section', {class: 'npcs-section', 'data-observations': ''}) : null,
             record.id ? diaryConsent(Number(record.id)) : null);
     };
 
@@ -1176,6 +1211,7 @@ SynthUi.page('npcs', ctx => {
             editor.historyLoaded = false;
             fillForm();
             fillInfo();
+            if (!editor.panels.info.hidden) loadObservations();
             const settings = await api.json(url.edit('/npc/' + editor.id + '/settings'), {signal}).catch(() => null);
             if (editor !== current) return;
             if (settings?.settings) editor.settings = {...settings.settings, relationships: settings.relationships};
