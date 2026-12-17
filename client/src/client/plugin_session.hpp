@@ -119,6 +119,7 @@ public:
                       .spectator_changed = [this](std::uint64_t generation, std::optional<protocol_native::SpectatorGrant> grant) {
                           spectator_.grant(generation, std::move(grant));
                       },
+                      .begin_reply = [this](const core::CancellationToken& owner) { return spectator_.begin_reply(owner); },
                   }},
           cancellation_{generation},
           network_({tasks::LaneConfig{"network", configuration_.limits.max_pending_requests, 1, 3}}, 2),
@@ -1862,7 +1863,8 @@ private:
                      const std::shared_ptr<RechatPrefetch>& prefetch = {}, bool combat_bark = false,
                      std::optional<core::SnapshotClock::time_point> companion_start_by = std::nullopt) {
         // A bound Spectator session runs each reply under its own child token; the owner keeps turn and rollback identity.
-        const auto cancellation = spectator_.reply_token(line, owner);
+        const auto& cancellation = line.reply_token;
+        if (!cancellation.same_owner(owner) && !cancellation.child_of(owner)) return;
         if (cancellation.is_cancelled() || !snapshot || line.generation != snapshot->generation().value() || line.context_sequence == 0
             || terminal_.load(std::memory_order_acquire)) return;
         trace_->record(diagnostics::ConversationStage::line_applied,line.generation,line.context_sequence,line.request_id,line.line_id);

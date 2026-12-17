@@ -1,15 +1,15 @@
 // Spectator policy sync and reply withdrawal (dialogue.spectator.v1, protocol/v2/README.md "Spectator policy sync").
 //
-// Inert unless the init granted a binding at a policy revision above 0: reply_token() then returns its owner unchanged,
+// Inert unless the init granted a binding at a policy revision above 0: the reply keeps its owner unchanged,
 // pump() returns at once and nothing is sent. The server grants nothing while the policy has never been enabled.
 //
-// Bound, every reply works under a child of its owner token, made at its first line. A reply turns sensitive at its
+// Bound, every reply works under a child of its owner token, made before send. A reply turns sensitive at its
 // first player-directed line, which names the revision its request was admitted under. Once a newer revision is applied,
 // cancelling that child stops the reply's captions, queued and playing clips, prepared media, continuations and actions
 // through their own cleanup. The owner token, the turn and every other reply stay untouched. Words already heard, and
 // effects that started first, stay as they are.
 //
-// Threads. reply_token() runs on the line callback's worker; pump() runs on the game thread and is the barrier where a
+// Threads. The response observer runs on the request worker; pump() runs on the game thread and is the barrier where a
 // fetched revision is applied, before speech and actions are pumped. One sync request at a time runs on the network
 // lane: a read every few seconds that also acknowledges the applied revision. A revision is acknowledged only after the
 // barrier applied it. A failed read backs off and keeps the last applied revision; it never assumes the policy is off.
@@ -24,7 +24,6 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
-#include <iterator>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -75,8 +74,7 @@ public:
         if (generation != session_.generation().value()) return;
         ++connection_;
         invalidate_poll();
-        for (const auto& reply : replies_)
-            if (reply.admitted) reply.source->cancel();
+        for (const auto& reply : replies_) reply.source->cancel();
         replies_.clear();
         fetched_.reset();
         failures_ = 0;
@@ -87,30 +85,34 @@ public:
         next_sync_ = Clock::now();
     }
 
-    // The token a reply's work runs under. Unbound, or for another generation, it is the owner itself.
-    [[nodiscard]] core::CancellationToken reply_token(const protocol_native::Line& line, const core::CancellationToken& owner) {
+    // The observer holds a token until delivery finishes. A refused or swept child stays cancelled
+    // for the rest of this response even if another request immediately reuses its tracking slot.
+    [[nodiscard]] ReplyObserver begin_reply(const core::CancellationToken& owner) {
         std::scoped_lock lock{mutex_};
-        if (!grant_ || session_.is_cancelled() || line.generation != generation_ || line.request_id.empty() || owner.is_cancelled()) return owner;
-        auto reply = std::ranges::find_if(replies_, [&](const Reply& value) { return value.request_id == line.request_id; });
-        if (reply == replies_.end()) {
-            std::erase_if(replies_, [](const Reply& value) { return value.source->is_cancelled(); });
-            if (replies_.size() >= 64) {
-                // An unmarked reply can become sensitive on a later line. Never detach live work.
-                // The mutex serializes token issuance. Reject a new ID if all slots are still in use.
-                const auto idle = std::ranges::find_if(replies_, [](const Reply& value) {
-                    return !value.source->has_observers();
-                });
-                if (idle == replies_.end()) return {};
-                replies_.erase(idle);
+        if (!grant_ || owner.is_cancelled()) return {};
+        if (session_.is_cancelled() || owner.generation() != session_.generation())
+            return [](const auto&) { return core::CancellationToken{}; };
+        auto source = std::make_shared<core::CancellationSource>(owner);
+        return [this, connection = connection_, source, token = source->token()](const protocol_native::Line& line) {
+            const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload);
+            if (!dialogue || !dialogue->spectator_revision || token.is_cancelled()) return token;
+            const auto revision = *dialogue->spectator_revision;
+            std::scoped_lock lock{mutex_};
+            if (connection != connection_ || session_.is_cancelled() || revision < applied_) {
+                source->cancel();
+                return token;
             }
-            replies_.push_back(Reply{line.request_id, std::make_shared<core::CancellationSource>(owner), std::nullopt});
-            reply = std::prev(replies_.end());
-        }
-        if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload); dialogue && dialogue->spectator_revision)
-            reply->admitted = std::min(reply->admitted.value_or(*dialogue->spectator_revision), *dialogue->spectator_revision);
-        // A line that arrives after the barrier is checked here, under the same lock, so it cannot escape the sweep.
-        if (reply->admitted && *reply->admitted < applied_) reply->source->cancel();
-        return reply->source->token();
+            // Only marked responses need a sweep slot. Unmarked work already shares this child
+            // and can be withdrawn on a late marker, even when every slot is occupied.
+            std::erase_if(replies_, [](const Reply& reply) {
+                return reply.source->is_cancelled() || !reply.source->has_observers();
+            });
+            const auto reply = std::ranges::find(replies_, source, &Reply::source);
+            if (reply != replies_.end()) reply->admitted = std::min(reply->admitted, revision);
+            else if (replies_.size() < 64) replies_.push_back({source, revision});
+            else source->cancel();
+            return token;
+        };
     }
 
     // Game thread, before speech and actions are pumped: applies a fetched revision, then schedules its acknowledgement.
@@ -121,7 +123,7 @@ public:
         if (fetched_ && *fetched_ > applied_) {
             applied_ = *fetched_;
             for (const auto& reply : replies_)
-                if (reply.admitted && *reply.admitted < applied_) reply.source->cancel();
+                if (reply.admitted < applied_) reply.source->cancel();
             next_sync_ = now;
         }
         fetched_.reset();
@@ -173,10 +175,8 @@ private:
     }
 
     struct Reply final {
-        std::string request_id;
         std::shared_ptr<core::CancellationSource> source;
-        // The lowest admission revision named by the reply's player-directed lines; empty while it has none.
-        std::optional<std::uint64_t> admitted;
+        std::uint64_t admitted;
     };
 
     SynthClient& client_;

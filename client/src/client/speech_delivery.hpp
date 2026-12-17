@@ -263,7 +263,7 @@ public:
     void prepare_rechat_media(const protocol_native::Line& line, const std::shared_ptr<RechatPrefetch>& prefetch) {
         const auto speech = *std::get<protocol_native::Dialogue>(line.payload).speech;
         const auto deadline = tasks::TaskLanes::Clock::now() + std::chrono::milliseconds{speech.deadline_ms};
-        const auto accepted = speech_.try_submit("speech", tasks::TaskClass::current_turn, deadline, prefetch->token(),
+        const auto accepted = speech_.try_submit("speech", tasks::TaskClass::current_turn, deadline, line.reply_token,
             tasks::TaskLanes::track_activity(speech_jobs_, [this, line, speech, deadline, prefetch](const core::CancellationToken& token) {
                 RechatPrefetch::MediaBytes bytes;
                 try { bytes = prepare_speech_media(line, speech, token, deadline); }

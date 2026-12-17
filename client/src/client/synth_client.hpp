@@ -31,6 +31,8 @@
 
 namespace synth::client {
 
+using ReplyObserver = std::function<core::CancellationToken(const protocol_native::Line&)>;
+
 struct SessionOptions final {
     std::string runtime_session_id;
     std::string runtime_variant;
@@ -47,6 +49,7 @@ struct SessionOptions final {
     std::function<void(const std::string&)> rpc_game_changed;
     // Publish the init grant or revoke it on failed init, reconnect and retirement.
     std::function<void(std::uint64_t, std::optional<protocol_native::SpectatorGrant>)> spectator_changed;
+    std::function<ReplyObserver(const core::CancellationToken&)> begin_reply;
 };
 
 // Immutable acknowledgement owned by a turn, never inferred from the latest client state.
@@ -2001,6 +2004,8 @@ private:
             .lines = {},
             .context_binding = binding,
         };
+        // One owner spans the stream, outbox recovery and terminal callback pass, including early exits.
+        const auto observe = callback && options_.begin_reply ? options_.begin_reply(binding.cancellation) : ReplyObserver{};
         bool started{};
         bool ended{};
         bool received_chunks{};
@@ -2112,6 +2117,8 @@ private:
                             : end->status == "cancelled" ? RequestStatus::cancelled : RequestStatus::server_failure;
                         if (end->status != "complete") outcome.detail = "server response " + end->status;
                     }
+                    // Observe even lines a feature filters out, before releasing any deferred actions.
+                    line.reply_token = observe ? observe(line) : binding.cancellation;
                     outcome.lines.push_back(std::move(line));
                     // Actions and continuation controls remain behind valid terminal completion.
                     if (incremental && replay_end != "error" &&
