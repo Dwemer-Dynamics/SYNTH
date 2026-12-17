@@ -19,28 +19,30 @@
 <p class="synth-status" data-status role="status" tabindex="-1">Reading the gallery…</p>
 <div class="gallery-grid" data-grid></div>
 <dialog class="control-dialog gallery-viewer" data-viewer aria-labelledby="gallery-title">
-    <div class="control-dialog-head">
-        <h2 id="gallery-title" class="control-dialog-title" data-viewer-title>Picture</h2>
-        <div class="control-dialog-actions"><a class="button" data-download download>Download</a><button type="button" class="danger" data-delete>Delete</button><button type="button" data-close>Close</button></div>
-    </div>
-    <div class="gallery-view" data-view></div>
-    <details class="gallery-reimagine" data-reimagine>
-        <summary>Reimagine (paid provider call)</summary>
-        <p class="synth-muted">Sends this picture to the provider and saves its answer as a new picture. Each press is billed to your provider account; the key comes from API Keys.</p>
-        <label>Hint (optional)<textarea rows="2" maxlength="1000" data-hint placeholder="For example: keep the Vault-Tec jumpsuit, night lighting."></textarea></label>
-        <div class="synth-toolbar">
-            <button type="button" data-provider="gpt" title="Key labelled openai">GPT Reimagine</button>
-            <button type="button" data-provider="replicate" title="Key labelled replicate">Replicate Reimagine</button>
-            <button type="button" data-provider="openrouter" title="Key labelled openrouter">OpenRouter Reimagine</button>
+    <div class="gallery-view" data-view tabindex="-1" autofocus></div>
+    <div class="gallery-side">
+        <div class="control-dialog-head">
+            <h2 id="gallery-title" class="control-dialog-title" data-viewer-title>Picture</h2>
+            <div class="control-dialog-actions"><a class="button" data-download download>Download</a><button type="button" class="danger" data-delete>Delete</button><button type="button" data-close>Close</button></div>
         </div>
-    </details>
-    <details class="gallery-reimagine" data-animate>
-        <summary>Animate (paid provider calls)</summary>
-        <p class="synth-muted">Makes a short video (about 7 seconds) of this picture and saves it in the gallery. OpenRouter writes the directions and Replicate makes the video; each press is billed to both accounts and can take several minutes. Keys labelled openrouter and replicate come from API Keys.</p>
-        <label>Movement (optional)<textarea rows="2" maxlength="1000" data-animate-hint placeholder="For example: she checks her pistol, then looks up slowly."></textarea></label>
-        <div class="synth-toolbar"><button type="button" data-animate-run title="Keys labelled openrouter and replicate">Animate</button></div>
-    </details>
-    <p class="synth-status" data-viewer-status role="status"></p>
+        <details class="gallery-reimagine" data-reimagine>
+            <summary>Reimagine (paid provider call)</summary>
+            <p class="synth-muted">Sends this picture to the provider and saves its answer as a new picture. Each press is billed to your provider account; the key comes from API Keys.</p>
+            <label>Hint (optional)<textarea rows="2" maxlength="1000" data-hint placeholder="For example: keep the Vault-Tec jumpsuit, night lighting."></textarea></label>
+            <div class="synth-toolbar">
+                <button type="button" data-provider="gpt" title="Key labelled openai">GPT Reimagine</button>
+                <button type="button" data-provider="replicate" title="Key labelled replicate">Replicate Reimagine</button>
+                <button type="button" data-provider="openrouter" title="Key labelled openrouter">OpenRouter Reimagine</button>
+            </div>
+        </details>
+        <details class="gallery-reimagine" data-animate>
+            <summary>Animate (paid provider calls)</summary>
+            <p class="synth-muted">Makes a short video (about 7 seconds) of this picture and saves it in the gallery. OpenRouter writes the directions and Replicate makes the video; each press is billed to both accounts and can take several minutes. Keys labelled openrouter and replicate come from API Keys.</p>
+            <label>Movement (optional)<textarea rows="2" maxlength="1000" data-animate-hint placeholder="For example: she checks her pistol, then looks up slowly."></textarea></label>
+            <div class="synth-toolbar"><button type="button" data-animate-run title="Keys labelled openrouter and replicate">Animate</button></div>
+        </details>
+        <p class="synth-status" data-viewer-status role="status"></p>
+    </div>
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
