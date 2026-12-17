@@ -56,6 +56,17 @@ target's assignment or default and slotted choices. It accepts no actor selectio
 Apply migration 54 before enabling Globals saves. Drain outstanding requests before switching versions
 or restoring a database. Refresh existing drafts after upgrade. Downgrade revokes session edit grants and retains the empty table.
 
+Migration 58 adds a nullable `favorite_nonce` to `core_native_globals_edit`. It leaves switch grants
+intact and does not enable favorite editing in the flat menu. Drain requests and stop affected workers
+before changing versions. Run bootstrap as the table owner and verify migration 58 and the new column.
+Allow for table lock waits. Review [receipt recovery](SCHEMA-MIGRATIONS.md#native-globals-receipts)
+before replay. A recorded bootstrap preserves receipts. Revoke them separately after a restore.
+
+To return to 57, use the new runner to revert to `Version20261229180000` before restoring the previous
+code. The previous runner rejects both the newer ledger and the extra column. This step drops only
+the favorite receipt column. Verify its absence, the retained switch grants and a successful bootstrap
+with the previous runner before restarting.
+
 For the [Profiles fixture](PROTOCOL.md#flat-profiles-edit-fixture), drain writers before
 cutover. Install and verify migration `Version20261229170000` and `core_native_profiles_edit`
 before enabling the server handler, then the matching client marker. Reopen and reread.

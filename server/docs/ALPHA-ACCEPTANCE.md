@@ -7,6 +7,14 @@
 
 ## Common favorites
 
+- [ ] Upgrade a populated 57. Verify 58 preserves the switch draft and grants no favorite edits.
+- [ ] Seed a receipt. Check recorded bootstrap preserves it and a missing final record or lost ledger
+      clears it. Verify receipt revocation separately after restoring a backup.
+- [ ] Exercise inherited tables, partitions, triggers, rules and a changed switch default. Confirm
+      bootstrap, replay and downgrade refuse drift without changing rows, child columns or ledger.
+- [ ] Revert to 57 with the new runner. Verify the previous runner starts, the draft still saves
+      and reapplying 58 leaves no receipts.
+
 - [ ] Check default order, remove all stars and reopen. Check a stale second editor gets 409.
 - [ ] Verify stars leave pending settings, presets and native switch values unchanged.
 - [ ] Change stars on the dashboard with a flat switch draft open. Confirm the draft still saves,
