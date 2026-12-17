@@ -32,6 +32,11 @@ final class Automation {
         return AutomationDao::shared()->drop($load, $id, $revision);
     }
 
+    /** Remove only the saved activity identified by the confirmation digest. */
+    public static function cancelRoutine(array $load, string $id, string $revision): bool {
+        return AutomationDao::shared()->cancelRoutine($load, $id, $revision);
+    }
+
     /** Keep social visits on the same player and snapshot. */
     public static function visits(object $db, array $load, array $context): array {
         return AutomationDao::current($db)->visits($db, $load, (int) $context['snapshot_sequence'], $context['player']);

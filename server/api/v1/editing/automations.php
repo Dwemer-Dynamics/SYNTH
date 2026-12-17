@@ -1,6 +1,6 @@
 <?php
 
-/** Inspect automations or drop one confirmed commitment. */
+/** Inspect automations or withdraw one confirmed commitment or routine. */
 
 declare(strict_types=1);
 
@@ -54,12 +54,12 @@ if ($write) {
     $body = is_string($raw) ? json_decode($raw, true, 4) : null;
     // All four fields are simple strings. Extra separators would hide duplicate keys.
     if (!is_array($body) || count($body) !== 4 || strlen($raw) > $limit || substr_count($raw, ':') !== 4
-        || ($body['confirm'] ?? null) !== 'DROP'
+        || !in_array($body['confirm'] ?? null, ['DROP', 'CANCEL_ROUTINE'], true)
         || !is_string($body['id'] ?? null) || preg_match('/^[1-9][0-9]{0,18}$/D', $body['id']) !== 1
         || (string) (int) $body['id'] !== $body['id']
         || !is_string($body['load'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['load']) !== 1
         || !is_string($body['revision'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['revision']) !== 1) {
-        synthApiRefuse(400, 'Confirm one open commitment.', 'bad_body');
+        synthApiRefuse(400, 'Confirm one open commitment or daily routine.', 'bad_body');
         return;
     }
 }
@@ -69,6 +69,14 @@ try {
     $db = \Synth\Bootstrap::db();
     \Synth\Core\DbManager\Database::boot($db);
     if ($write) {
+        if ($body['confirm'] === 'CANCEL_ROUTINE') {
+            if (!Automations::cancelRoutine($body)) {
+                synthApiRefuse(409, 'Could not verify the loaded game and routine. Refresh and try again.', 'stale_routine');
+                return;
+            }
+            synthApiSend(200, ['ok' => true, 'cancelled' => true]);
+            return;
+        }
         if (!Automations::drop($body)) {
             synthApiRefuse(409, 'Could not verify the loaded game and commitment. Refresh and try again.', 'stale_commitment');
             return;
