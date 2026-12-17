@@ -1,5 +1,12 @@
 # SYNTH server developer handoff
 
+## Faction export storage
+
+Migration 53 must be installed before catalogue reads. The [faction manager](../managers/FactionManager/README.md#native-catalogue-batches)
+validates batches through the system FactionExport class. FactionExportDao appends aliases under
+the session lock, then the shared load lock, with both held through commit. FactionDao still
+combines eligible evidence for the editor and prompts. Export rows confer no membership or rank.
+
 ## Stream usage
 
 See [request logging](LLM-REQUEST-LOG.md) for the policy marker and historical limits.

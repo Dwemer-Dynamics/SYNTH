@@ -376,7 +376,7 @@ final class SchemaMigrations
             if ($target === 'latest') {
                 $this->verifyHistoryStorage();
                 require_once __DIR__.'/SchemaCheck.php';
-                SchemaCheck::verifyFactionStorage($this->connection);
+                SchemaCheck::verifyFactionStorage($this->connection, includeExport: true);
                 $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');
                 if (!SchemaCheck::checkpointGuardValid($this->connection)) {
                     throw new \RuntimeException('Server checkpoint storage guard does not match its migration.');

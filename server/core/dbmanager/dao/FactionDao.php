@@ -13,14 +13,7 @@ use Synth\Core\Entities\Base\AbstractFaction;
 class FactionDao
 {
     use UsesEntityManager;
-
-    // Order all init event IDs and commits against faction reads. Use the two-key namespace,
-    // separate from session locks. The following statement gets a fresh READ COMMITTED snapshot.
-    public function lockFactionLoad(bool $init): void {
-        $this->connection()->fetchOne($init
-            ? 'SELECT pg_advisory_xact_lock(1178682196, 1)'
-            : 'SELECT pg_advisory_xact_lock_shared(1178682196, 1)');
-    }
+    use UsesFactionLoad;
 
     /**
      * Called inside the context claim while the session is locked. Read the admitted snapshot
@@ -208,6 +201,7 @@ class FactionDao
                 WHERE EXISTS (SELECT 1 FROM requested r
                     WHERE lower(r.plugin)=lower(w.plugin) AND r.local_formid=w.local_formid)
             SQL;
+        $currentInit = self::CURRENT_INIT;
         $records = $world . <<<SQL
             , requested AS (
                 SELECT * FROM jsonb_to_recordset(CAST(? AS jsonb))
@@ -234,6 +228,11 @@ class FactionDao
                 UNION ALL
                 SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,NULL
                 FROM public.core_faction_observation w $worldScope
+                UNION ALL
+                SELECT w.plugin,w.local_formid,w.game_name,NULL,NULL,w.editor_id,NULL
+                FROM public.core_faction_export w
+                JOIN ($currentInit) active ON active.event_sha256=w.init_sha256
+                $worldScope
                 UNION ALL
                 SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,id FROM observed
                 UNION ALL
@@ -292,9 +291,12 @@ class FactionDao
         return $this->inTransaction(function () use ($select): int {
             $db = $this->connection();
             $db->executeStatement("SET LOCAL lock_timeout = '2s'");
+            $this->lockFactionLoad(false);
+            $db->fetchOne(self::CURRENT_INIT . ' FOR SHARE OF s,e');
             $db->executeStatement('LOCK TABLE public.core_faction_override IN SHARE ROW EXCLUSIVE MODE');
             $db->executeStatement('LOCK TABLE public.core_plugins, public.core_faction, public.core_actor_identity,
-                public.core_item_description, public.core_item_description_custom, public.core_faction_observation IN SHARE MODE');
+                public.core_item_description, public.core_item_description_custom, public.core_faction_observation,
+                public.core_faction_export IN SHARE MODE');
             [$rows, $changes] = $select($this->catalogue());
             $payload = [];
             foreach ($rows as $row) {
