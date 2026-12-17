@@ -42,6 +42,7 @@
 
 #include "ui/prompt_layout.hpp"
 #include <atomic>
+#include <string>
 #endif
 
 namespace synth::ui::detail {
@@ -68,11 +69,14 @@ inline void __stdcall render_confirm_prompt() {
     if (begin_prompt_window("Confirm##SYNTH.Confirm", &keep_open, *viewport, scale)) {
         const auto footer = draw_prompt_body(view->body.c_str(), view->token != confirm_drawn_token,
                                              viewport->WorkSize.y, scale);
+        // A press begun on a previous offer must not activate this offer on release.
+        ImGuiMCP::PushID(std::to_string(view->token).c_str());
         // A new box starts on Cancel, so Enter or a gamepad press cannot confirm by accident.
         if (view->token != confirm_drawn_token) { ImGuiMCP::SetKeyboardFocusHere(); confirm_drawn_token = view->token; }
         if (ImGuiMCP::Button("Cancel##SYNTH.Confirm.Cancel", footer.button)) yes = false;
         if (!footer.stacked) ImGuiMCP::SameLine(0.0f, 10.0f * scale);
         if (ImGuiMCP::Button("Yes##SYNTH.Confirm.Yes", footer.button) && !yes.has_value()) yes = true;
+        ImGuiMCP::PopID();
         if (ImGuiMCP::IsWindowFocused(ImGuiMCP::ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGuiMCP::IsKeyPressed(ImGuiMCP::ImGuiKey_Escape, false)) yes = false;
     }
