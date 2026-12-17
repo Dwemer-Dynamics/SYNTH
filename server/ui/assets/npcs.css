@@ -99,3 +99,52 @@
 .npcs-page .npcs-report-body { max-height: 70vh; overflow-y: auto; }
 @media (max-width: 760px) { .npcs-page .npcs-ai-grid { grid-template-columns: 1fr; } }
 .npcs-page .npcs-consent { display: grid; gap: var(--synth-space-2); margin-top: var(--synth-space-4); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); padding: var(--synth-space-3); }
+
+/* Commonwealth terminal. The numbered switches mirror the keyboard list. */
+.npcs-page .wk {
+    width: min(850px, calc(100vw - 2rem)); box-sizing: border-box; overflow-wrap: anywhere;
+    background: #081914; color: #e0ffdf; border: 1px solid #689b76; font: 16px/1.4 Consolas, monospace;
+}
+.wk header, .wk-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.wk header > div, .wk-tools input { flex: 1 1 240px; min-width: 0; }
+.wk h2 { margin: 0; font: bold 1.65rem/1.2 Consolas, monospace; }
+.wk p { font: 15px/1.5 system-ui, sans-serif; color: #bed7c9; }
+.wk strong { color: #e0ffdf; }
+.wk small { display: block; text-transform: uppercase; letter-spacing: .1em; color: #ffcf80; font-size: 13px; }
+.wk button, .wk input[type=search] { background: #102e23; color: #d4ffce; border: 1px solid #427354; }
+.wk input[type=search]::placeholder { color: #bad6c3; }
+.wk :focus-visible { outline: 2px solid white; outline-offset: -3px; }
+.wk-layout:not([hidden]) { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-top: 14px; }
+.wk-layout > div { min-width: 0; }
+.wk-web {
+    position: relative; aspect-ratio: 1; container-type: inline-size; border: 1px solid #36654b;
+    background: repeating-radial-gradient(circle closest-side, transparent 0 19.5%, #326448 19.7% 20%),
+        repeating-linear-gradient(transparent 0 3px, #0002 3px 4px), radial-gradient(circle, #194834, #06130f 75%);
+}
+.wk-web svg { width: 100%; position: absolute; inset: 0; stroke: #5ca878; stroke-width: .32; fill: none; }
+.wk-web path.active { stroke: #ffd481; stroke-width: .8; }
+.wk-web span, .wk-web b {
+    box-sizing: border-box; position: absolute; transform: translate(-50%, -50%); border-radius: 50%; padding: 0;
+    min-height: 0; width: 7cqw; height: 7cqw; font: bold 3cqw Consolas, monospace; border: 1px solid #85e99a;
+}
+.wk-web span { display: grid; place-items: center; cursor: pointer; background: #102e23; }
+.wk-web span:hover { background: #beffb9; color: #081914; }
+.wk-web b { left: 50%; top: 50%; display: grid; place-items: center; width: 23%; height: 23%; font-size: 11cqw;
+    background: #092219; box-shadow: 0 0 0 5px #194834, 0 0 0 6px #90c695; }
+.wk-web:has(span:nth-of-type(33)) span { width: 5.8cqw; height: 5.8cqw; font-size: 2.45cqw; }
+.wk-web span.active, .wk-list button[aria-pressed=true] { background: #ffd481; color: #14231b; border-color: #ffd481; }
+.wk-web span.active { box-shadow: 0 0 15px #ffcc68aa; }
+.wk button:hover:not(:disabled) { background: #beffb9; color: #081914; }
+.wk-detail { border-left: 3px solid #ffd481; padding: 6px 12px; margin-top: 10px; background: #112e23; }
+.wk-detail strong { display: block; text-transform: capitalize; font-size: 1.15rem; }
+.wk-list { position: relative; overflow: auto; height: 0; min-height: 100%; scrollbar-color: #669778 #0c261d; }
+.wk-list small { padding: 8px; }
+.wk-list button { width: 100%; justify-content: start; text-align: left; text-transform: capitalize; border: 0;
+    border-radius: 0; border-bottom: 1px solid #081914; min-height: 38px; font-size: 15px; }
+.wk-list span { font-weight: normal; }
+@media (max-width: 720px) {
+    .wk-layout:not([hidden]) { grid-template-columns: 100%; }
+    .wk-list { height: 38vh; min-height: 0; }
+    .wk-web { max-width: 370px; margin: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .wk button, .wk input { transition: none; } }

@@ -1097,9 +1097,175 @@ SynthUi.page('npcs', ctx => {
 
     // ---- Open, save, close ----
 
+    // A separate modal keeps filtering and Enter outside the editor's save form.
+    const knowledge = h('button', {type: 'button', text: 'World Knowledge', disabled: true});
+    $('[data-editor-export]').before(knowledge);
+    let closeKnowledge = () => {};
+    knowledge.addEventListener('click', () => {
+        const current = editor;
+        const id = current?.id;
+        const eligible = () => dialog.open && editor === current && Number.isSafeInteger(id) && id > 0
+            && Number(current.record.id) === id && !current.busy && !dirty();
+        if (!eligible()) {
+            status(editorLine, 'Save or discard changes before opening World Knowledge.', 'error');
+            return;
+        }
+        const back = h('button', {type: 'button', text: '← Back to editor'});
+        const reload = h('button', {type: 'button', text: 'Reload'});
+        const body = h('div');
+        const name = current.record.npc_name || 'NPC ' + id;
+        const modal = h('dialog', {class: 'wk', 'aria-labelledby': 'wk-title'},
+            h('header', {}, h('div', {}, h('small', {text: 'Commonwealth  /  World Knowledge'}),
+                h('h2', {id: 'wk-title', text: name})), reload, back),
+            h('p', {}, h('strong', {text: 'Selected basic topics'}), ' · Partial catalog only. Reload after switching saves. Learning history is unavailable.'), body);
+        root.append(modal);
+        const life = new AbortController();
+        const options = {signal: life.signal};
+        let request;
+        const clear = () => {
+            request?.abort();
+            body.replaceChildren();
+        };
+        closeKnowledge = () => {
+            life.abort();
+            clear();
+            modal.close();
+            modal.remove();
+            closeKnowledge = () => {};
+        };
+        const read = async () => {
+            clear();
+            if (!eligible()) return closeKnowledge();
+            if (document.hidden) return;
+            const pending = new AbortController();
+            request = pending;
+            const message = h('p', {role: 'status', text: 'Reading basic topics…'});
+            body.append(message);
+            try {
+                const data = await api.json(url.edit('/npc/' + id + '/worldknowledge-map'), {signal: pending.signal});
+                if (pending.signal.aborted || request !== pending) return;
+                if (!eligible()) return closeKnowledge();
+                if (data.ok !== true || data.npc_id !== id || data.scope !== 'factory_basic_subset'
+                    || !Array.isArray(data.items) || data.items.length > 64
+                    || !data.items.every(item => item?.access === 'basic' && typeof item.topic === 'string'
+                        && item.topic.trim() && item.topic.length <= 256 && !/[\x00-\x1f\x7f]/.test(item.topic)
+                        && typeof item.category === 'string' && /^[a-z_]{1,32}$/.test(item.category))) throw new Error();
+                if (!data.items.length) message.textContent = 'No supported topics returned for this record.';
+                else showTopics(body, data.items, name);
+            } catch (error) {
+                if (pending.signal.aborted || request !== pending) return;
+                body.replaceChildren(message);
+                message.textContent = error.status === 403 ? 'Management access required.'
+                    : error.status === 404 ? 'Topics unavailable for this record or save.'
+                        : 'Could not verify basic topics. Try reloading.';
+            }
+        };
+        back.onclick = closeKnowledge;
+        reload.onclick = read;
+        modal.oncancel = event => { event.preventDefault(); closeKnowledge(); };
+        dialog.addEventListener('close', closeKnowledge, options);
+        signal.addEventListener('abort', closeKnowledge, options);
+        form.addEventListener('submit', closeKnowledge, options);
+        form.addEventListener('input', closeKnowledge, options);
+        document.addEventListener('visibilitychange', read, options);
+        window.addEventListener('pagehide', closeKnowledge, options);
+        window.addEventListener('popstate', closeKnowledge, options);
+        modal.showModal();
+        back.focus();
+        read();
+    });
+
+    // Category junctions share one radial fan. Alternate rings keep dense sets separated.
+    const showTopics = (body, items, name) => {
+        const label = value => value.replaceAll('_', ' ');
+        const search = h('input', {type: 'search', placeholder: 'Topic or category', 'aria-label': 'Filter by topic or category', autocomplete: 'off'});
+        const count = h('small', {role: 'status'});
+        const list = h('div', {class: 'wk-list', role: 'group', 'aria-label': 'Topics. Use arrow keys, Home or End.'});
+        const web = h('div', {class: 'wk-web', 'aria-hidden': 'true'});
+        const detail = h('div', {class: 'wk-detail', role: 'status'});
+        const layout = h('div', {class: 'wk-layout'}, h('div', {}, web, detail), list);
+        body.replaceChildren(h('div', {class: 'wk-tools'}, search, count), layout);
+        const entries = items.map((item, index) => ({...item, index}));
+        let selected = 0;
+        const render = () => {
+            const query = label(search.value.trim().toLowerCase());
+            const groups = new Map();
+            for (const item of entries) {
+                if (!label(item.topic + ' ' + item.category).toLowerCase().includes(query)) continue;
+                if (!groups.has(item.category)) groups.set(item.category, []);
+                groups.get(item.category).push(item);
+            }
+            const visible = [...groups.values()].flat();
+            const n = visible.length;
+            count.textContent = n ? n + ' shown' : 'No matches';
+            layout.hidden = !n;
+            list.replaceChildren();
+            detail.replaceChildren();
+            web.replaceChildren();
+            if (!n) return;
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 100 100');
+            web.append(svg, h('b', {text: Array.from(name.trim())[0]?.toUpperCase() || '?'}));
+            // Keep the first and last markers on different rings in dense, odd-sized sets.
+            const slots = n > 32 ? n + n % 2 : n;
+            const point = (i, radius) => {
+                const angle = i * 2 * Math.PI / slots;
+                return [50 + radius * Math.sin(angle), 50 - radius * Math.cos(angle)];
+            };
+            const rows = [];
+            const select = (i, focus) => {
+                const {item, row} = rows[i];
+                selected = item.index;
+                for (const entry of rows) {
+                    const active = entry.item === item;
+                    entry.row.tabIndex = active ? 0 : -1;
+                    entry.row.setAttribute('aria-pressed', String(active));
+                    entry.dot.classList.toggle('active', active);
+                    entry.path.classList.toggle('active', active);
+                }
+                detail.replaceChildren(h('small', {text: label(item.category) + ' / Basic'}), h('strong', {text: label(item.topic)}));
+                if (focus) row.focus();
+                list.scrollTop = row.offsetTop - list.clientHeight / 2;
+            };
+            for (const [category, members] of groups) {
+                const hub = point(rows.length + (members.length - 1) / 2, groups.size === 1 ? 0 : 20);
+                list.append(h('small', {text: label(category)}));
+                for (const item of members) {
+                    const i = rows.length;
+                    const [x, y] = point(i, n > 32 && i % 2 ? 33 : 44);
+                    const path = document.createElementNS(svg.namespaceURI, 'path');
+                    path.setAttribute('d', 'M50 50 L' + hub.join(' ') + ' L' + x + ' ' + y);
+                    svg.append(path);
+                    const number = String(i + 1).padStart(2, '0');
+                    const dot = h('span', {text: number, title: label(item.topic)});
+                    dot.style.left = x + '%';
+                    dot.style.top = y + '%';
+                    const row = h('button', {type: 'button', 'aria-label': label(item.topic + ', ' + category) + ', basic'},
+                        h('span', {text: number}), label(item.topic));
+                    rows.push({item, row, dot, path});
+                    dot.onclick = () => select(i, false);
+                    row.onclick = () => select(i, true);
+                    row.onkeydown = event => {
+                        const next = {ArrowUp: i - 1, ArrowLeft: i - 1, ArrowDown: i + 1, ArrowRight: i + 1, Home: 0, End: n - 1}[event.key];
+                        if (next === undefined) return;
+                        event.preventDefault();
+                        select((next + n) % n, true);
+                    };
+                    web.append(dot);
+                    list.append(row);
+                }
+            }
+            select(Math.max(0, visible.findIndex(item => item.index === selected)), false);
+        };
+        search.oninput = render;
+        render();
+    };
+
     const openEditor = async target => {
+        closeKnowledge();
         if (editor && !(await closeEditor())) return;
         const id = target === 'new' ? null : Number(target);
+        knowledge.disabled = true;
         editorTitle.textContent = id === null ? 'New NPC' : 'NPC ' + id;
         const built = buildEditor();
         editor = {id, record: {}, settings: null, busy: false, tab: 'general', historyLoaded: false, relationshipsLoaded: false, ...built};
@@ -1136,6 +1302,7 @@ SynthUi.page('npcs', ctx => {
         fillForm();
         explainOverrides();
         fillInfo();
+        knowledge.disabled = Number(editor.record.id) !== id;
         const remove = h('button', {type: 'button', class: 'danger', 'data-editor-delete': '', text: 'Delete'});
         remove.addEventListener('click', deleteNpc);
         $('.npcs-editor-actions').prepend(remove);
@@ -1260,5 +1427,5 @@ SynthUi.page('npcs', ctx => {
         if (wanted === 'new' || /^[1-9][0-9]{0,9}$/.test(wanted ?? '')) openEditor(wanted);
     })();
 
-    return () => { release(); listRequest++; editor = null; };
+    return () => { closeKnowledge(); release(); listRequest++; editor = null; };
 });
