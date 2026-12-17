@@ -46,10 +46,11 @@ SynthUi.page('descriptions', ctx => {
             {label: 'Description', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.description || ''})},
         ],
         actions: row => {
+            const locked = [row.item.baseid, row.item.plugin].some(part => !part || /[\x00-\x1f\x7f]/.test(part) || new TextEncoder().encode(part).length > 512)
+                ? 'This item key is read-only here.' : '';
             if (row.source === 'stock') {
-                return [{label: 'Edit copy', title: 'Save your own description of this item', run: () => save('Edit a copy of ' + (row.item.name || row.item.baseid), row.item, true)}];
+                return [{label: 'Edit copy', disabled: Boolean(locked), title: locked || 'Save your own description of this item', run: () => save('Edit a copy of ' + (row.item.name || row.item.baseid), row.item, true)}];
             }
-            const locked = row.item.plugin === '' ? 'A description without a plugin is read-only here.' : '';
             return [{label: 'Edit', disabled: Boolean(locked), title: locked, run: () => save('Edit ' + (row.item.name || row.item.baseid), row.item, false)},
                 {label: 'Delete', danger: true, disabled: Boolean(locked), title: locked, run: () => remove(row)}];
         },

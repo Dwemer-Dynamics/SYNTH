@@ -298,6 +298,8 @@ final class EntityEditor
 
         $conflict = '';
         if ($name === 'item-description-custom') {
+            // Validate both readback keys before an upsert can replace supplied text.
+            $this->keyCondition($name, [$insert['baseid'][0] ?? null, $insert['plugin'][0] ?? null]);
             // Edit copy expects no authored row. Only a supplied row may be consumed.
             $conflict = " ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name,"
                 . " description = EXCLUDED.description, origin = 'manual'"
