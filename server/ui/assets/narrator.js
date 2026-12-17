@@ -230,6 +230,15 @@ SynthUi.page('narrator', ctx => {
     const buttons = privateSave.parentElement;
     const saveError = h('p', {class: 'synth-status', role: 'alert', tabindex: '-1'});
     const bar = h('div', {class: 'nr-editor-bar'});
+    // Keep keyboard focus between the wrapped actions and the bottom of the dialog.
+    editor.addEventListener('focusin', ({target}) => {
+        if (bar.contains(target)) return;
+        const field = target.getBoundingClientRect();
+        const top = bar.getBoundingClientRect().bottom + 8;
+        const bottom = editor.getBoundingClientRect().bottom - 8;
+        if (field.top < top) editor.scrollTop -= top - field.top;
+        else if (field.bottom > bottom) editor.scrollTop += Math.min(field.bottom - bottom, field.top - top);
+    });
     editor.addEventListener('cancel', event => {
         event.preventDefault();
         navigate(null);
