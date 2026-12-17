@@ -208,13 +208,14 @@ final class FillerVoices {
 
         $db = Bootstrap::db();
         if (!$db || hrtime(true) >= $deadlineNs) return null;
-        $active = static function () use ($event, $character, $db, $waiting, $deadlineNs): bool {
+        $digest = hash('sha256', synth_protocol_canonical_json($event));
+        $active = static function () use ($event, $character, $db, $waiting, $deadlineNs, $digest): bool {
             if (hrtime(true) >= $deadlineNs || $waiting() !== true) return false;
             $session = AiQuest::loadedSession();
             return ($session['session_id'] ?? null) === $event['session_id']
                 && (int) $session['active_generation'] === $event['generation']
                 && $session['playthrough_id'] === $character->identity['playthrough_id']
-                && RequestExecution::awaitingDirectReply($db, $event, $character->identityId)
+                && RequestExecution::awaitingDirectReply($db, $event, $character->identityId, $digest)
                 && hrtime(true) < $deadlineNs;
         };
         if (!$active() || synth_protocol_original_context($db, $event) !== $turn->request->context) return null;

@@ -22,7 +22,7 @@ class RequestExecutionDao
     }
 
     // A filler is obsolete at the first recorded line, even before TTS or text delivery.
-    public function awaitingDirectReply(array $event, int $actor): bool
+    public function awaitingDirectReply(array $event, int $actor, string $digest): bool
     {
         return $this->connection()->fetchOne(
             "SELECT 1 FROM public.core_request_execution e
@@ -39,7 +39,7 @@ class RequestExecutionDao
                                WHERE u.session_id = e.session_id AND u.generation = e.generation
                                  AND u.turn_id = e.turn_id AND u.context_sequence = r.active_turn_sequence)",
             [$event['session_id'], $event['request_id'], $event['generation'], $event['turn_id'],
-                hash('sha256', synth_protocol_canonical_json($event)), $event['context_sequence'], $actor]
+                $digest, $event['context_sequence'], $actor]
         ) !== false;
     }
 
