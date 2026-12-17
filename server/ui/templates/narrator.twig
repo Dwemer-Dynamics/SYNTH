@@ -31,9 +31,18 @@
     <h2 id="nr-private-title">Private narrators</h2>
     <p class="synth-muted st-note">Named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
     <p class="synth-status" data-private-status role="status"></p>
-    <div class="synth-table-scroll" data-private-list><table class="synth-table"><thead><tr><th scope="col">Name</th><th scope="col">Revision</th><th scope="col">Profile</th><th scope="col">Voice</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead><tbody data-private-rows></tbody></table></div>
-    <form class="nr-private-form" data-private-form novalidate>
+    <div data-private-list hidden>
+        <div class="nr-private-actions">
+            <label>Search narrators <input type="search" data-private-search placeholder="Name, ID, profile or voice"></label>
+            <span class="synth-muted" role="status" data-private-count></span>
+        </div>
+        <div class="nr-directory" data-private-rows></div>
+    </div>
+    <p class="synth-status" data-record-status role="status"></p>
+    <button type="button" data-private-new hidden>New private narrator</button>
+    <form class="nr-private-form" data-private-form hidden novalidate>
         <h3 data-private-form-title>New private narrator</h3>
+        <small class="synth-muted" data-private-id hidden></small>
         <div class="nr-private-grid">
             <label>Name <input type="text" name="name" maxlength="64" required></label>
             <label>Voice <input type="text" name="voice" maxlength="128" placeholder="Profile default"></label>
