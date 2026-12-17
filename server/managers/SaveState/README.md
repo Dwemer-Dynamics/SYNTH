@@ -46,3 +46,7 @@ The fingerprint covers every retained point for one playthrough across both lane
 read committed transaction. The comparison holds a shared table lock until transaction end and rejects
 missing or changed evidence. It says nothing about physical saves, inactivity, NPC runtime or history
 ownership beyond those two identities. No copy, restore or deletion uses it.
+
+Keep schema administration separate from checkpoint operations. The table lock blocks trigger changes,
+but an administrator can replace the trigger function while a comparison is running. The guard verifies
+its definition at inspection time and cannot establish integrity during earlier periods of schema drift.

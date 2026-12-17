@@ -98,7 +98,8 @@ final class ContextCheckpointDao {
         }
         $joins = self::EVIDENCE;
         $rows = $db->fetchFirstColumn(<<<SQL
-            SELECT to_jsonb(k)::text FROM public.core_context_checkpoint k
+            SELECT jsonb_set(to_jsonb(k), '{receipt_digest}', to_jsonb(encode(k.receipt_digest, 'hex')))::text
+            FROM public.core_context_checkpoint k
             {$joins}
             WHERE k.playthrough_id = ? AND k.history_event_id = c.history_event_id
               AND k.player_identity_id = pc.id AND k.target_identity_id = a.id AND k.event_sha256 = p.event_sha256

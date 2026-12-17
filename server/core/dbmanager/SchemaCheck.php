@@ -44,8 +44,18 @@ final class SchemaCheck
           AND NOT EXISTS (SELECT FROM pg_catalog.pg_rewrite WHERE ev_class = c.oid)
           AND NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
           AND NOT EXISTS (SELECT FROM pg_catalog.pg_constraint WHERE conrelid = c.oid AND contype = 'f')
+          AND (SELECT jsonb_object_agg(a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod))
+               FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) =
+              '{"checkpoint_id":"uuid","playthrough_id":"text","session_id":"text","generation":"bigint",
+                "snapshot_sequence":"bigint","history_event_id":"bigint","runtime_variant":"text",
+                "client_version":"text","runtime_version":"text","request_id":"text","event_sha256":"text",
+                "receipt_digest":"bytea","player_identity_id":"bigint","target_identity_id":"bigint"}'::jsonb
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_attrdef d JOIN pg_catalog.pg_attribute a
+                           ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = c.oid
+                           AND (a.attname <> 'checkpoint_id' OR pg_get_expr(d.adbin, d.adrelid) <> 'gen_random_uuid()'))
           AND NOT EXISTS (SELECT FROM pg_catalog.pg_attribute WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped
-                           AND (attcollation NOT IN (0, 'pg_catalog."default"'::regcollation)
+                           AND (NOT attnotnull OR atthasdef <> (attname = 'checkpoint_id')
+                                OR attcollation NOT IN (0, 'pg_catalog."default"'::regcollation)
                                 OR attgenerated <> '' OR attidentity <> '' OR atthasmissing))
           AND NOT EXISTS (SELECT FROM pg_catalog.pg_index WHERE indrelid = c.oid
                            AND NOT (indisvalid AND indisready AND indislive AND indimmediate))
