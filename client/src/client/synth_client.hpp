@@ -45,7 +45,7 @@ struct SessionOptions final {
     std::function<void(std::uint16_t)> notify_wake_changed;
     // Called after an init with the game RPC token the server granted, or an empty string when it granted none.
     std::function<void(const std::string&)> rpc_game_changed;
-    // Called after every init with its generation and the Spectator grant (dialogue.spectator.v1), or nullopt for none.
+    // Publish the init grant or revoke it on failed init, reconnect and retirement.
     std::function<void(std::uint64_t, std::optional<protocol_native::SpectatorGrant>)> spectator_changed;
 };
 
@@ -465,6 +465,7 @@ public:
                 throw std::invalid_argument{"init generation must advance"};
             }
             paired_menu_grant_.store(nullptr, std::memory_order_release);
+            if (generation_ && options_.spectator_changed) options_.spectator_changed(generation_, std::nullopt);
             generation_ = generation;
             active_turn_anchor_.reset();
             halt_attempted_ = false;
@@ -634,11 +635,6 @@ public:
             if (options_.rpc_game_changed) options_.rpc_game_changed(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && std::ranges::find(options_.capabilities,"rpc.game")!=options_.capabilities.end() &&
                 std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->rpc_game_token : std::string{});
-            // Spectator: only an accepted v2 init that listed dialogue.spectator.v1 can carry the binding.
-            if (options_.spectator_changed) options_.spectator_changed(generation, framed_init && status->code.starts_with("init_") &&
-                status->code.ends_with("_accepted") && status->spectator &&
-                std::ranges::find(options_.capabilities,"dialogue.spectator.v1")!=options_.capabilities.end()
-                ? status->spectator : std::nullopt);
             // Only a server that runs the channel acknowledges it, and only to a client that opted in and listed it.
             set_notify_wake_port(supported_init && status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
                 std::ranges::find(options_.capabilities,"notify.wake")!=options_.capabilities.end() ? status->notify_wake_port : 0);
@@ -713,6 +709,16 @@ public:
                 player_reactions_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities, "dialogue.companion_combat_comments") != options_.capabilities.end(),
                 std::memory_order_release);
+            // Grant only after the continuation contract and the init owner are both known.
+            if (options_.spectator_changed) {
+                const bool bound = framed_init && status->code.starts_with("init_") && status->code.ends_with("_accepted") &&
+                    status->spectator && !halted_.load(std::memory_order_acquire) &&
+                    (!uses_rechat_scene_contract() || rechat_scene_ready()) &&
+                    (!cancellation.generation().valid() ||
+                        (cancellation.generation().value() == generation && !cancellation.is_cancelled())) &&
+                    std::ranges::find(options_.capabilities, "dialogue.spectator.v1") != options_.capabilities.end();
+                options_.spectator_changed(generation, bound ? status->spectator : std::nullopt);
+            }
             // Publish only after all mandatory init checks, including the continuation contract.
             if (supported_init && status->paired_menu_routes && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && (!uses_rechat_scene_contract() || rechat_scene_ready()) &&
@@ -1876,6 +1882,7 @@ public:
         {
             std::scoped_lock state_lock{state_mutex_};
             if (generation_ == 0 || halt_attempted_) return std::nullopt;
+            if (options_.spectator_changed) options_.spectator_changed(generation_, std::nullopt);
             halt_attempted_ = true;
             request_id = next_id("halt");
             turn_id = next_id("turn");
