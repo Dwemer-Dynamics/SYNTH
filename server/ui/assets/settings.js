@@ -328,7 +328,7 @@ SynthUi.page('settings', ctx => {
             for (const [bucket, list] of Object.entries(boxes)) {
                 // An absent bucket inherits defaults. A present invalid selection must not enable nearby details.
                 const value = stored[bucket];
-                let on = Array.isArray(value) ? value.map(String) : (defaults[bucket] || []);
+                let on = Array.isArray(value) ? value : (defaults[bucket] || []);
                 if ((bucket === 'enabled_sections' || bucket === 'enabled_nearby_actor_subsections')
                     && Object.hasOwn(stored, bucket)) {
                     on = value && typeof value === 'object' ? Object.values(value) : [];
