@@ -232,7 +232,7 @@ final class MemoryHistorySql
     /** The derived memory batches whose every source is visible in $historyCte (native_memory_batches and its helpers). */
     public static function visibleBatches(string $historyCte): string
     {
-        return $historyCte.", native_memory_visible_sources AS MATERIALIZED (
+        return self::batchDependencies($historyCte.", native_memory_visible_sources AS MATERIALIZED (
             SELECT DISTINCT history_event_id,gamets,type,data FROM native_history
             WHERE COALESCE(delivery_state,'spoken') IN ('emitted','spoken','presented')
         ), native_memory_owned_batches AS MATERIALIZED (
@@ -261,14 +261,80 @@ final class MemoryHistorySql
             WHERE sources.visible_count=sources.source_count AND sources.matched_count=sources.source_count
                 AND sources.source_count=jsonb_array_length(b.input_payload->'events')
                 AND b.first_gamets=sources.first_gamets AND b.last_gamets=sources.last_gamets
-        ), native_memory_batch_families AS MATERIALIZED (
+        ) ");
+    }
+
+    /** Check each batch against its own saved reader, then check inherited evidence against the pending save. */
+    public static function embeddingBatches(string $pendingCte): string
+    {
+        return self::batchDependencies($pendingCte.", embedding_lineage(batch_id,source_id) AS (
+            SELECT batch_id,batch_id FROM pending
+            UNION
+            SELECT chain.batch_id,prior.batch_id FROM embedding_lineage chain
+            JOIN public.core_memory_batch_summary_source d ON d.batch_id=chain.source_id
+            JOIN public.core_memory_summary prior ON prior.id=d.summary_id
+            JOIN public.core_memory_batch parent ON parent.id=prior.batch_id
+            JOIN public.core_memory_batch owner ON owner.id=chain.batch_id
+                AND parent.actor_identity_id=owner.actor_identity_id AND parent.playthrough_id=owner.playthrough_id
+        ), embedding_roots AS (
+            -- Include all replacements of each required source so an older version cannot become latest by omission.
+            SELECT DISTINCT COALESCE(r.root_batch_id,chain.source_id) AS id FROM embedding_lineage chain
+            LEFT JOIN public.core_memory_batch_rebuild r ON r.batch_id=chain.source_id
+        ), embedding_family AS (
+            SELECT id FROM embedding_roots
+            UNION SELECT r.batch_id FROM public.core_memory_batch_rebuild r JOIN embedding_roots root ON root.id=r.root_batch_id
+        ), embedding_batches AS MATERIALIZED (
+            SELECT b.*,r.runtime_variant FROM embedding_family f JOIN public.core_memory_batch b ON b.id=f.id
+            JOIN public.core_runtime_session r ON r.session_id=b.session_id AND r.playthrough_id=b.playthrough_id
+            WHERE b.input_payload->>'schema'='synth.memory.input.v1'
+        ) ".NativeHistorySql::embeddingSources().", embedding_evidence AS MATERIALIZED (
+            -- Keep missing and invisible links in the denominator. A later cutoff cannot authorize a different batch.
+            SELECT d.batch_id,h.session_id,h.generation,h.reader_player_id,max(h.history_event_id) AS last_event,
+                min(h.gamets) AS first_gamets,max(h.gamets) AS last_gamets,count(*) AS sources,
+                count(*) FILTER (WHERE frozen.event->'history_event_id'=to_jsonb(h.history_event_id)
+                    AND frozen.event->'type'=to_jsonb(h.type)
+                    AND COALESCE(h.delivery_state,'spoken') IN ('emitted','spoken','presented')
+                    AND frozen.event->>'data'=btrim(h.data,E' \\t\\n\\r'||chr(11))
+                    AND jsonb_typeof(frozen.event->'gamets')='number'
+                    AND frozen.event->>'gamets'=h.gamets::text) AS matched
+            FROM embedding_batches b JOIN public.core_memory_batch_source d ON d.batch_id=b.id
+            LEFT JOIN native_history h ON h.batch_id=d.batch_id AND h.history_event_id=d.history_event_id
+            CROSS JOIN LATERAL (SELECT b.input_payload->'events'->(d.position-1) AS event) frozen
+            GROUP BY d.batch_id,h.session_id,h.generation,h.reader_player_id
+        ), native_memory_direct_batches AS MATERIALIZED (
+            SELECT b.* FROM embedding_batches b JOIN (
+                SELECT batch_id,sum(sources) AS sources,min(first_gamets) AS first_gamets,max(last_gamets) AS last_gamets
+                FROM embedding_evidence GROUP BY batch_id HAVING bool_and(sources=matched)
+            ) evidence ON evidence.batch_id=b.id
+            WHERE evidence.sources=CASE WHEN jsonb_typeof(b.input_payload->'events')='array'
+                THEN jsonb_array_length(b.input_payload->'events') END
+                AND evidence.first_gamets=b.first_gamets AND evidence.last_gamets=b.last_gamets
+        ) ", true).", eligible AS (
+            -- All priors passed insertion-time visibility for the same actor. Their events must also
+            -- fit the pending save, even when a sibling branch has the same actor and runtime.
+            SELECT p.id FROM pending p JOIN native_memory_batches b ON b.id=p.batch_id
+            WHERE NOT EXISTS (
+                SELECT 1 FROM embedding_lineage chain JOIN embedding_evidence e ON e.batch_id=chain.source_id
+                WHERE chain.batch_id=b.id AND chain.source_id<>b.id AND NOT EXISTS (
+                    SELECT 1 FROM embedding_scopes s WHERE s.batch_id=b.id AND s.reader_identity_id=b.actor_identity_id
+                        AND s.reader_player_id=e.reader_player_id AND s.session_id=e.session_id AND s.generation=e.generation
+                        AND s.playthrough_id=b.playthrough_id AND s.cutoff>=e.last_event))
+        ) ";
+    }
+
+    // Historical readers retain forgotten evidence. A new vector also requires active priors in the same lane.
+    private static function batchDependencies(string $directBatches, bool $embedding=false): string
+    {
+        $sameLane=$embedding ? ' AND original.runtime_variant=b.runtime_variant' : '';
+        $activePrior=$embedding ? " AND s.status='active' AND parent.runtime_variant=b.runtime_variant" : '';
+        return $directBatches.", native_memory_batch_families AS MATERIALIZED (
             SELECT b.id,b.id AS root_id FROM native_memory_direct_batches b
             WHERE NOT EXISTS (SELECT 1 FROM public.core_memory_batch_rebuild rebuild WHERE rebuild.batch_id=b.id)
             UNION ALL
             SELECT b.id,rebuild.root_batch_id FROM public.core_memory_batch_rebuild rebuild
             JOIN native_memory_direct_batches b ON b.id=rebuild.batch_id
             JOIN native_memory_direct_batches original ON original.id=rebuild.root_batch_id
-            WHERE original.actor_identity_id=b.actor_identity_id
+            WHERE original.actor_identity_id=b.actor_identity_id{$sameLane}
                 AND original.playthrough_id=b.playthrough_id AND original.first_gamets=b.first_gamets
                 AND original.last_gamets=b.last_gamets AND original.packed_message=b.packed_message
                 AND original.input_payload->'events'=b.input_payload->'events'
@@ -302,7 +368,7 @@ final class MemoryHistorySql
             JOIN native_memory_latest_batches latest ON latest.root_id=family.root_id
             LEFT JOIN public.core_memory_summary_revision frozen ON frozen.summary_id=s.id AND frozen.revision=d.summary_revision
             JOIN native_memory_direct_batches parent ON parent.id=s.batch_id
-            WHERE parent.actor_identity_id=b.actor_identity_id AND parent.playthrough_id=b.playthrough_id
+            WHERE parent.actor_identity_id=b.actor_identity_id AND parent.playthrough_id=b.playthrough_id{$activePrior}
                 AND parent.last_gamets<b.first_gamets
                 AND b.input_payload->'previous_summary'->>'id'=s.id::text
                 AND ((NOT jsonb_exists(b.input_payload->'previous_summary','revision') AND d.summary_revision=0)
