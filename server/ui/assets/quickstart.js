@@ -17,12 +17,22 @@ SynthUi.page('quickstart', ctx => {
         if (!service.value) select.prepend(h('option', {value: '', text: 'Keep current setting'}));
         select.value = service.value;
     };
-    const provider = $('[data-provider]');
+    const providers = root.querySelectorAll('[data-provider]');
+    let provider = $('[data-provider="keep"]');
+    const summarize = () => {
+        $('[data-choice]').textContent = $('[data-player2]').checked ? 'Player2 override on' : 'Player2 override off';
+        for (const [kind, target] of [['tts', 'voice'], ['stt', 'listen']]) {
+            const select = form.elements[kind];
+            $('[data-' + target + ']').textContent = kind.toUpperCase() + ': ' + (select.selectedOptions[0]?.textContent || 'Current');
+        }
+    };
     const player2 = () => {
         const on = $('[data-player2]').checked;
         $('[data-llm-default]').hidden = on;
         $('[data-llm-player2]').hidden = !on;
-        const choice = provider.value;
+        const choice = provider.dataset.provider;
+        $('[data-heading]').textContent = on && choice !== 'local' ? 'Player2' : provider.querySelector('strong').textContent;
+        summarize();
         $('[data-openrouter]').hidden = on || choice !== 'openrouter';
         $('[data-nanogpt]').hidden = on || choice !== 'nanogpt';
         $('[data-local]').hidden = choice !== 'local';
@@ -33,7 +43,14 @@ SynthUi.page('quickstart', ctx => {
             local: 'Use Apply local model below to save routing immediately.',
         }[choice];
     };
-    provider.addEventListener('change', player2);
+    providers.forEach(button => button.addEventListener('click', () => {
+        provider.setAttribute('aria-pressed', 'false');
+        provider = button;
+        provider.setAttribute('aria-pressed', 'true');
+        player2();
+    }));
+    $('[data-tts]').addEventListener('change', summarize);
+    $('[data-stt]').addEventListener('change', summarize);
     const deepgram = () => { $('[data-deepgram]').hidden = $('[data-stt]').value !== 'deepgram'; };
 
     // Inspect amplitude only. Release the microphone on navigation, backgrounding or timeout.
