@@ -1,7 +1,8 @@
 // Bind one disconnected Director handshake to the selection that scheduled it.
 #pragma once
 
-#include "core/cancellation.hpp"
+#include "client/synth_client.hpp"
+#include "integration/prompt_target.hpp"
 #include "protocol/v1_codec.hpp"
 
 #include <atomic>
@@ -12,6 +13,8 @@
 #include <string>
 #include <variant>
 #include <vector>
+
+namespace synth::client { class SpectatorSync; class PluginSession; }
 
 namespace synth::client::director {
 
@@ -25,13 +28,6 @@ struct Selection {
     std::variant<std::string, protocol_native::Media> input;
     std::uint64_t modelSlot{1};
     std::string modelMode;
-};
-
-struct Fence {
-    std::uint64_t connection{}, grantSerial{}, applied{}, selectionSerial{};
-    std::string epoch, binding;
-    // Every acknowledged field belongs to the same selection.
-    bool operator==(const Fence& argOther) const = default;
 };
 
 struct Post {
@@ -50,19 +46,6 @@ struct Admission {
     bool replay{};
 };
 
-// Mirror acknowledged state under this mutex. Clear ready during sync, failure or disconnect.
-// Rotate serials even on identical replacements. Never reuse a selection serial.
-struct Live {
-    std::mutex mutex;
-    Fence fence;
-    core::CancellationToken session, turn, grant;
-    std::string sessionId, variant;
-    std::vector<std::string> capabilities;
-    Selection selection;
-    bool ready{}, receiptsAcknowledged{};
-    std::uint64_t consumed{};
-};
-
 class DirectorSceneRequest final {
     using Clock = std::chrono::steady_clock;
 public:
@@ -70,25 +53,42 @@ public:
     using Finish = std::function<Reply(Stopped)>;
     using Begin = std::function<Finish(Post)>;
 
-    // Pass the fence copied with the input at scheduling time. Never reread it on worker entry.
-    // A replacement before construction leaves this request permanently invalid.
-    DirectorSceneRequest(Live& argLive, Fence argExpected, std::optional<std::string> argAudio, Clock::time_point argDeadline);
+    // A delayed loss notification retires only this selection, never its turn or successor.
+    void cancel();
+
     DirectorSceneRequest(const DirectorSceneRequest&) = delete;
     DirectorSceneRequest& operator=(const DirectorSceneRequest&) = delete;
 
     // Begin accepts the immutable POST under the lock without blocking or calling back.
     // Finish runs unlocked and must poll stopped before deferred work. Neither callback may escape.
-    [[nodiscard]] std::optional<Admission> run(const core::GenerationClock& argGenerations,
-                                               const Begin& argBegin) const noexcept;
+    [[nodiscard]] std::optional<Admission> run(const Begin& argBegin) const noexcept;
 
 private:
-    Live& owner;
+    friend class synth::client::PluginSession;
+    using Targets = std::vector<integration::PromptTarget>;
+    static std::unique_ptr<DirectorSceneRequest> replace(
+        SpectatorSync& argOwner, core::CancellationToken argTurn, SynthClient::ContextReceipt argReceipt,
+        const Targets& argSelected, const Targets& argEligible, const protocol_native::ControlSelection& argControls,
+        std::variant<std::string, protocol_native::Media> argInput, std::optional<std::string> argAudio,
+        Clock::time_point argDeadline);
+
+    DirectorSceneRequest(SpectatorSync& argOwner, SynthClient::ContextReceipt argReceipt, Selection argSelection,
+                         std::optional<std::string> argAudio, Clock::time_point argDeadline);
+    // Both the receipt and Spectator are locked. Session joins its workers before destruction.
+    [[nodiscard]] bool current() const;
+
+    SpectatorSync& owner;
+    const SynthClient::ContextReceipt receipt;
     mutable std::atomic_flag started{};
-    const Fence capturedFence;
-    core::CancellationToken capturedTurn, capturedGrant;
-    Selection capturedSelection;
+    struct Fence {
+        std::uint64_t connection{}, grantSerial{}, applied{}, selectionSerial{};
+        std::string epoch, binding;
+    } capturedFence;
+    const core::CancellationToken capturedTurn;
+    core::CancellationToken capturedGrant;
+    const Selection capturedSelection;
     const std::optional<std::string> audio;
-    const Clock::time_point deadline;
+    Clock::time_point deadline;
 };
 
 } // namespace synth::client::director

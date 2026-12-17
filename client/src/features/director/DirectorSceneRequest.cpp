@@ -1,7 +1,9 @@
 // Validate and encode a Director selection, then check both replies against its owner.
 #include "features/director/DirectorSceneRequest.h"
+#include "client/spectator_sync.hpp"
 #include "media_fetch/media_fetch.hpp"
 
+#include <cstdio>
 #include <set>
 #include <span>
 
@@ -108,38 +110,106 @@ std::string digest(std::string_view argEvent) {
 }
 } // namespace
 
-// Copy acknowledged state only if the original worker still owns this exact selection.
-// Keep the tokens empty on rejection so a later change cannot revive the request.
-DirectorSceneRequest::DirectorSceneRequest(Live& argLive, Fence argExpected,
-                                           std::optional<std::string> argAudio, Clock::time_point argDeadline)
-    : owner(argLive), capturedFence(std::move(argExpected)), audio(std::move(argAudio)), deadline(argDeadline) {
-    std::scoped_lock lock{argLive.mutex};
-    if (!argLive.ready || !argLive.receiptsAcknowledged || !capturedFence.selectionSerial ||
-        capturedFence != argLive.fence || capturedFence.selectionSerial <= argLive.consumed) return;
-    capturedTurn = argLive.turn;
-    capturedGrant = argLive.grant;
-    capturedSelection = argLive.selection;
+DirectorSceneRequest::DirectorSceneRequest(SpectatorSync& argOwner, SynthClient::ContextReceipt argReceipt,
+                                           Selection argSelection, std::optional<std::string> argAudio,
+                                           Clock::time_point argDeadline)
+    : owner(argOwner), receipt(std::move(argReceipt)), capturedTurn(receipt->turn_owner),
+      capturedSelection(std::move(argSelection)), audio(std::move(argAudio)), deadline(argDeadline) {}
+
+void DirectorSceneRequest::cancel() {
+    std::scoped_lock lock{owner.mutex_};
+    if (owner.director_selection_ == capturedFence.selectionSerial) ++owner.director_selection_;
 }
 
-// Validate copied input off-lock, then claim the serial once under the ownership lock.
-// Recheck ownership around each exchange and before returning the admission.
-std::optional<Admission> DirectorSceneRequest::run(const core::GenerationClock& argGenerations,
-                                                   const Begin& argBegin) const noexcept {
+// Only PluginSession can replace a selection. Bind the exact ACK, never the latest available
+// context or an ID supplied by a worker. Lock client state before Spectator, as init does.
+std::unique_ptr<DirectorSceneRequest> DirectorSceneRequest::replace(
+    SpectatorSync& argOwner, core::CancellationToken argTurn, SynthClient::ContextReceipt argReceipt,
+    const Targets& argSelected, const Targets& argEligible, const protocol_native::ControlSelection& argControls,
+    std::variant<std::string, protocol_native::Media> argInput, std::optional<std::string> argAudio,
+    Clock::time_point argDeadline) {
+    auto& client = argOwner.client_;
+    std::unique_lock state{client.state_mutex_, std::try_to_lock};
+    std::scoped_lock receiptLock{client.context_receipt_mutex_};
+    std::scoped_lock lock{argOwner.mutex_};
+    if (!argReceipt || argReceipt != client.published_context_ || argReceipt->sequence != client.context_sequence_ ||
+        client.halted_.load() ||
+        !argTurn.same_owner(argReceipt->turn_owner) || !argTurn.child_of(argOwner.session_) ||
+        argTurn.is_cancelled() || argTurn.generation() != argReceipt->generation) return {};
+
+    // A real change spends the previous selection even if the replacement loses its cast.
+    const auto serial = ++argOwner.director_selection_;
+    if (!state || !client.initialized_ || argReceipt->generation.value() != client.generation_) return {};
+    auto grant = argOwner.acknowledged_locked();
+    if (!grant || argTurn.same_owner(grant->grant) || argSelected.size() < 2 || argSelected.size() > 6 ||
+        argControls.mode != "DIRECTOR" || argControls.audience != protocol_native::AudienceIntent::normal ||
+        !argControls.mood.key().empty() || !client.delivery_receipts_ready()) return {};
+    argDeadline = (std::min)(argDeadline, argOwner.next_sync_);
+    if (Clock::now() >= argDeadline) return {};
+
+    std::vector<Actor> cast;
+    for (const auto& target : argSelected) {
+        if (!target.session.same_owner(argOwner.session_) || !target.form_id || !target.base_form_id ||
+            target.base_origin_plugin.empty() || target.playthrough_id != argReceipt->playthrough_id ||
+            target.conversation_mode != argControls.mode || target.conversation_model_slot != argControls.model_slot ||
+            std::ranges::count_if(argEligible, [&](const auto& argFresh) {
+                return argFresh.session.same_owner(target.session) && argFresh.form_id == target.form_id &&
+                    argFresh.base_form_id == target.base_form_id && argFresh.origin_plugin == target.origin_plugin &&
+                    argFresh.base_origin_plugin == target.base_origin_plugin && argFresh.playthrough_id == target.playthrough_id &&
+                    argFresh.conversation_mode == target.conversation_mode &&
+                    argFresh.conversation_model_slot == target.conversation_model_slot;
+            }) != 1) return {};
+        char form[11]{}, base[11]{};
+        std::snprintf(form, sizeof(form), "0x%08X", target.form_id);
+        std::snprintf(base, sizeof(base), "0x%08X", target.base_form_id);
+        if (std::ranges::count_if(argReceipt->director_actors, [&](const auto& argActor) {
+                return argActor.form_id == form && argActor.origin_plugin == target.origin_plugin &&
+                    argActor.base_form_id == base && argActor.base_origin_plugin == target.base_origin_plugin;
+            }) != 1 || std::ranges::any_of(cast, [&](const Actor& argActor) { return argActor.formId == form; }))
+            return {};
+        cast.push_back({form, target.origin_plugin, target.playthrough_id});
+    }
+
+    auto context = client.context(client.next_id("director"), argReceipt->turn_id,
+                                  {client.generation_, argReceipt->sequence, argTurn});
+    Selection selection{std::move(context), std::move(cast), std::move(argInput),
+                        argControls.model_slot, argControls.model_mode};
+    std::unique_ptr<DirectorSceneRequest> request{new DirectorSceneRequest(
+        argOwner, std::move(argReceipt), std::move(selection), std::move(argAudio), argDeadline)};
+    request->capturedFence = {grant->connection, grant->grant_serial, grant->applied, serial,
+                              std::move(grant->epoch), std::move(grant->binding)};
+    request->capturedGrant = grant->grant;
+    if (!request->current()) return {};
+    return request;
+}
+
+bool DirectorSceneRequest::current() const {
+    const auto& f = capturedFence;
+    const auto& ctx = capturedSelection.context;
+    const auto& client = owner.client_;
+    return !client.halted_.load() && receipt == client.published_context_ &&
+        receipt->sequence == client.context_sequence_ &&
+        f.selectionSerial == owner.director_selection_ &&
+        owner.acknowledged_ && owner.grant_ && owner.poll_ && owner.poll_->token().same_owner(capturedGrant) &&
+        owner.connection_ == f.connection && owner.grant_serial_ == f.grantSerial && owner.applied_ == f.applied &&
+        owner.grant_->epoch == f.epoch && owner.grant_->binding == f.binding &&
+        capturedTurn.child_of(owner.session_) && capturedGrant.child_of(owner.session_) &&
+        !capturedGrant.same_owner(capturedTurn) && !capturedTurn.is_cancelled() && !capturedGrant.is_cancelled() &&
+        ctx.generation == owner.generation_ && ctx.generation == capturedTurn.generation().value() &&
+        client.delivery_receipts_ready() && client.runtime_session_id() == ctx.session_id &&
+        client.runtime_variant() == ctx.runtime_variant && client.client_version() == ctx.client_version &&
+        client.runtime_version() == ctx.runtime_version && client.matches_capabilities(ctx.capabilities);
+}
+
+// One noncopyable request owns each serial. Recheck after encoding and transport cleanup.
+std::optional<Admission> DirectorSceneRequest::run(const Begin& argBegin) const noexcept {
     if (started.test_and_set() || !argBegin) return {};
     try {
         const auto& ctx = capturedSelection.context;
         const auto& f = capturedFence;
-        const auto current = [&] {
-            return owner.ready && owner.receiptsAcknowledged && !capturedGrant.same_owner(capturedTurn) &&
-                f == owner.fence && owner.turn.same_owner(capturedTurn) &&
-                owner.grant.same_owner(capturedGrant) && capturedTurn.child_of(owner.session) && capturedGrant.child_of(owner.session) &&
-                capturedTurn.is_current(argGenerations) && !capturedGrant.is_cancelled() &&
-                ctx.generation == capturedTurn.generation().value() && owner.sessionId == ctx.session_id &&
-                owner.variant == ctx.runtime_variant && owner.capabilities == ctx.capabilities;
-        };
         {
-            std::scoped_lock lock{owner.mutex};
-            if (!current() || !f.connection || !f.grantSerial || f.selectionSerial <= owner.consumed ||
+            std::scoped_lock lock{owner.client_.context_receipt_mutex_, owner.mutex_};
+            if (!current() || !f.selectionSerial || !f.connection || !f.grantSerial ||
                 !(f.applied & 1U) || f.applied > 999'999'999'999'999'999ULL ||
                 !media_fetch::is_sha256(f.binding) || Clock::now() >= deadline) return {};
         }
@@ -158,9 +228,8 @@ std::optional<Admission> DirectorSceneRequest::run(const core::GenerationClock& 
         }
 
         {
-            std::scoped_lock lock{owner.mutex};
-            if (!current() || f.selectionSerial <= owner.consumed || Clock::now() >= deadline) return {};
-            owner.consumed = f.selectionSerial;
+            std::scoped_lock lock{owner.client_.context_receipt_mutex_, owner.mutex_};
+            if (!current() || Clock::now() >= deadline) return {};
         }
         unsigned char random[16]{};
         if (BCryptGenRandom(nullptr, random, 16, 2) != 0) return {};
@@ -180,18 +249,21 @@ std::optional<Admission> DirectorSceneRequest::run(const core::GenerationClock& 
         const auto exchange = [&](Post argPost) -> std::optional<std::string> {
             const auto limit = argPost.deadline;
             const auto valid = [&] {
-                return current() && owner.consumed == f.selectionSerial && Clock::now() < limit;
+                return current() && Clock::now() < limit;
             };
-            std::unique_lock lock{owner.mutex};
+            std::unique_lock receiptLock{owner.client_.context_receipt_mutex_};
+            std::unique_lock lock{owner.mutex_};
             if (!valid()) return {};
             auto finish = argBegin(std::move(argPost));
             lock.unlock();
+            receiptLock.unlock();
             const Reply reply = finish([&] {
-                std::scoped_lock guard{owner.mutex};
+                std::scoped_lock guard{owner.client_.context_receipt_mutex_, owner.mutex_};
                 return !valid();
             });
             // Transport cleanup may take the ownership mutex or invalidate the selection.
             finish = nullptr;
+            receiptLock.lock();
             lock.lock();
             if (!valid() || reply.status != 200 || reply.body.size() > Post::RESPONSE_LIMIT) return {};
             return reply.body;
@@ -203,8 +275,8 @@ std::optional<Admission> DirectorSceneRequest::run(const core::GenerationClock& 
         const auto reply = exchange({"/api/v1/director/scene/submit",
             media ? "application/octet-stream" : "application/json", f.binding, std::move(body), fresh});
         if (!reply || (*reply != prefix + "true}" && *reply != prefix + "false}")) return {};
-        std::scoped_lock lock{owner.mutex};
-        if (!current() || owner.consumed != f.selectionSerial || Clock::now() >= fresh) return {};
+        std::scoped_lock lock{owner.client_.context_receipt_mutex_, owner.mutex_};
+        if (!current() || Clock::now() >= fresh) return {};
         return Admission{scene, *reply == prefix + "true}"};
     } catch (...) {
         return {};

@@ -25,6 +25,7 @@
 #include "client/diary_requests.hpp"
 #include "client/location_catalog_sync.hpp"
 #include "client/spectator_sync.hpp"
+#include "features/director/DirectorSceneRequest.h"
 #include "client/visual_capture.hpp"
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
@@ -1777,6 +1778,21 @@ public:
     }
 
 private:
+    // Disconnected game-thread entry. Only a synchronous selection change may issue a request.
+    // The existing player turn must already own its acknowledged context. Never sample it on a worker.
+    [[nodiscard]] std::unique_ptr<director::DirectorSceneRequest> change_director_selection(
+        const Snapshot& snapshot, const SynthClient::ContextReceipt& receipt,
+        const std::vector<integration::PromptTarget>& selected,
+        std::variant<std::string, protocol_native::Media> input, std::optional<std::string> audio,
+        std::chrono::steady_clock::time_point deadline) {
+        const auto turn = current_turn_token();
+        auto eligible = prepare_chat_targets(snapshot);
+        if (!snapshot || (snapshot->variant() == core::RuntimeVariant::vr ? "vr" : "flat") != client_.runtime_variant())
+            eligible.clear();
+        return director::DirectorSceneRequest::replace(spectator_, turn, receipt, selected, eligible,
+            current_controls()(), std::move(input), std::move(audio), deadline);
+    }
+
     [[nodiscard]] core::CancellationToken current_turn_token() { return dialogue_.current_turn(); }
 
     // Freeze at push-to-talk or open-mic speech admission, before upload and context publication.
