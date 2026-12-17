@@ -30,10 +30,7 @@ function synthInstallFalloutContentPack(object $db,string $root,bool $fillExisti
                     $row['npc_name'],$reference,$row['plugin'],$mappingId,$row['display_name'],(bool)$row['is_nonverbal_creature']))
                     throw new RuntimeException('Unable to import NPC stable mapping');
         }
-        foreach ($pack['items'] as $row) {
-            if (!\Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)->insertIfMissing($row['plugin'],$row['baseid'],$row['name'],$row['description']))
-                throw new RuntimeException('Unable to import item description');
-        }
+        \Synth\Core\Entities\System\ItemDescription::seedStock($db, $pack['items']);
         if ($fillExistingProfiles) {
             $names=array_column($pack['npcs'],'npc_name');
             $profiles=\Synth\Core\DbManager\Dao\NpcDao::current($db)->lockUnlockedProfilesWithOrigin();

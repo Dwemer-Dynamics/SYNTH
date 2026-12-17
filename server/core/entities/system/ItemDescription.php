@@ -13,6 +13,12 @@ final class ItemDescription extends AbstractItemDescription
 {
     use CopiesMappedEntity;
 
+    /** Refresh stock using the content pack transaction and its existing connection. */
+    public static function seedStock(object $db, array $items): void
+    {
+        (new \Synth\Core\DbManager\Dao\WorldknowledgeInstallDao($db))->seedItemDescriptions($items);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractItemDescription $mapped): self
     {
