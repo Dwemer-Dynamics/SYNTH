@@ -273,6 +273,7 @@ if (!function_exists('synthPrettySettingLabel')) {
 
         $customLabels = [
             'CORE_CONNECTOR_PLAYER' => 'Player Respeech',
+            'CORE_CONNECTOR_DIARY' => 'Diary model',
             'CORE_CONNECTOR_SUMMARY' => 'Summaries',
             'CORE_CONNECTOR_MEDIUMTERM' => 'Middle Term Memory',
             'CORE_CONNECTOR_SCENECLASSIFIER' => 'Scene Classifier',
@@ -437,6 +438,7 @@ if (!function_exists('synthGetGlobalOnlySettingIds')) {
         return [
             'GLOBAL_STT_CONNECTOR_ID',
             'GLOBAL_ITT_CONNECTOR_ID',
+            'CORE_CONNECTOR_DIARY',
             'NEVER_CLEAR_RELATIONSHIP_DATA',
             'PROMPT_CONTEXT_OPTIONS',
             'PIPVISION_IMAGE_QUALITY',

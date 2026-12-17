@@ -858,11 +858,11 @@ final class JsonSchemaCatalogTest extends TestCase
         $this->assertSame(3,$fallback['connector_id']);$this->assertSame('CORE_CONNECTOR_PLAYER',$fallback['connector_source']);
         $fallback=synth_diary_resolve_settings('player',[],[],array_replace($environment,['CORE_CONNECTOR_SUMMARY'=>'','CORE_CONNECTOR_PLAYER'=>'']),$lookup,$legacy);
         $this->assertSame(4,$fallback['connector_id']);$this->assertSame('CORE_CONNECTOR_PROFILES',$fallback['connector_source']);
-        $calls=[];$missing=$resolve('player',['diary_connector_id'=>999]);
+        $calls=[];
+        try { $resolve('player',['diary_connector_id'=>999]);$this->fail('Missing player diary connector accepted.'); }
+        catch (LogicException $error) { $this->assertSame('Diary connector unavailable.',$error->getMessage()); }
         $this->assertSame([999],$calls,'A broken explicit player connector must not silently select another core connector.');
-        $this->assertNull($missing['connector_id']);$this->assertSame('openrouterjson',$missing['connector_driver']);
-        $this->assertSame('legacy_diary',$missing['connector_source']);$this->assertSame(2048,$missing['max_tokens']);
-        $this->assertSame(1,$legacyCalls);
+        $this->assertSame(0,$legacyCalls,'A broken explicit player connector must not switch to a legacy driver.');
         $this->assertNull(synth_diary_resolve_settings('player',[],[],[],$lookup,static fn()=>null));
         foreach (['npc','narrator'] as $role) {
             try { $resolve($role,[],array_replace($profile,['diary_connector_id'=>999]));$this->fail('Missing configured connector accepted.'); }

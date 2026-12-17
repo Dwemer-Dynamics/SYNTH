@@ -53,12 +53,14 @@ final class ContextHistoryDao
     {$parts['remove_books']} {$parts['sql_filter']} {$parts['ext_sql_filter1']}
     ".($parts['actor_filter'] ? "
     AND (
-     people like '%|$actorEscaped|%'
-     or people like '$actorEscaped'
-     or people like '%|$actorEscaped (busy)|%'
-     or people like '%|$actorEscaped (hostile)|%'
-     or people like '%|$actorEscaped (in combat)|%'
-     or people like '%|$actorEscaped (restrained)|%'
+     (strpos('$actorEscaped', '|') = 0 AND '$actorEscaped' <> '' AND (
+       people = '$actorEscaped'
+       or strpos(people, '|$actorEscaped|') > 0
+       or strpos(people, '|$actorEscaped (busy)|') > 0
+       or strpos(people, '|$actorEscaped (hostile)|') > 0
+       or strpos(people, '|$actorEscaped (in combat)|') > 0
+       or strpos(people, '|$actorEscaped (restrained)|') > 0
+     ))
      or type='info_timeforward'
     )" : " ").
     //((false)?" and gamets>".($currentGameTs-(60*60*60*60)):"").
