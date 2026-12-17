@@ -48,6 +48,7 @@
 #include "integration/prompt_target.hpp"
 #include "fallout/game_thread_dispatcher.hpp"
 #include "net/game_rpc_reads.hpp"
+#include "net/position_snapshot.hpp"
 #include "targeting/targeting.hpp"
 #include "core/task_lanes.hpp"
 #include "voice/voice_sample_worker.hpp"
@@ -267,6 +268,11 @@ public:
     // Flat and VR answer the same read-only methods (net/game_rpc_reads.hpp): game reads run on the game thread through
     // the dispatcher and wait at most the request's deadline; game.state reads the last frame's probe without waiting.
     void on_rpc_game(const std::string& token) {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+        // Revoke queued work before joining the previous channel, even for a reused token.
+        const auto binding = ++snapshot_binding_;
+        notify_channel_.set_rpc(std::nullopt);
+#endif
         if (token.empty() || !configuration_.server.wake_channel || !configuration_.server.game_rpc) {
             notify_channel_.set_rpc(std::nullopt);
             return;
@@ -295,7 +301,13 @@ public:
                                         {client_.runtime_session_id(), std::move(reader), &game_state_,
                                          [this] { return client_.quest_tracking_ready(); },
                                          variant == core::RuntimeVariant::flat, std::move(positions),
-                                         variant == core::RuntimeVariant::flat})
+                                         variant == core::RuntimeVariant::flat,
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+                                         [this, binding](const json::Value& params, std::chrono::milliseconds deadline) {
+                                             return position_snapshot(params, deadline, binding);
+                                         },
+#endif
+                                        })
                 .handler()});
     }
 
@@ -622,6 +634,28 @@ public:
             client_.runtime_variant() != "flat") return {};
         return client_.latest_context(cancellation_.token().generation());
     }
+
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    // Only the adopted session can publish. An odd epoch admits reads until the next withdrawal.
+    void publish_snapshot_reader(bool available) noexcept {
+        if (bool(snapshot_epoch_.load() & 1) != available) ++snapshot_epoch_;
+    }
+
+    [[nodiscard]] transport::RpcResult position_snapshot(const json::Value& params, std::chrono::milliseconds deadline,
+                                                         std::uint64_t binding) {
+        const auto epoch = snapshot_epoch_.load();
+        const auto stopped = [this, binding, epoch] {
+            return !(epoch & 1) || snapshot_epoch_.load() != epoch || snapshot_binding_.load() != binding ||
+                   terminal_.load() || runtime_paused() || halting_.load() || rpc_reads_stopping_.load();
+        };
+        return transport::position_snapshot(params, deadline, dispatcher_, cancellation_.token(), [this, stopped] {
+            if (stopped() || !context_.save_bound() || !context_.save_writer_current()) return SynthClient::ContextReceipt{};
+            auto ack = latest_context();
+            if (!ack || ack->session_id != client_.runtime_session_id()) return SynthClient::ContextReceipt{};
+            return ack;
+        }, stopped);
+    }
+#endif
 
     // Persist observations without activation or model work. Inventory reconciliation may force unchanged world context.
     [[nodiscard]] bool observe_world_context(Snapshot snapshot, bool inventory_refresh = false) {
@@ -2153,6 +2187,10 @@ private:
     SynthClient client_;
     // Read by game RPC handlers on the channel thread; declared before notify_channel_ so they outlive it.
     transport::GameStateProbe game_state_;
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    std::atomic_uint64_t snapshot_epoch_{};
+    std::atomic_uint64_t snapshot_binding_{};
+#endif
     std::atomic_bool rpc_reads_stopping_{false};
     // Optional wake-up channel (Server.WakeChannel). Declared after client_ so it stops first; it only signals
     // client_.wake_signal() and polling works unchanged without it.

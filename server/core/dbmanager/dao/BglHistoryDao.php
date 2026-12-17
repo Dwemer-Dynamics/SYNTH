@@ -48,6 +48,79 @@ final class BglHistoryDao
         });
     }
 
+    // Only inside nativePage. Count receipts before narrowing to the selected sample, and samples
+    // before testing their location. An additional answer without a location still creates ambiguity.
+    public function recordedVisit(array $input, string $form): ?array {
+        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+            WITH receipt AS (
+                SELECT c.session_id, c.generation, c.playthrough_id, c.snapshot_sequence, c.history_event_id,
+                       c.player_identity_id, c.context_payload, p.request_id, p.event_sha256, count(*) OVER () AS matches
+                  FROM public.core_runtime_context c
+                  JOIN public.core_protocol_event p ON p.session_id = c.session_id AND p.generation = c.generation
+                       AND p.event_type = 'context' AND p.canonical_event->'payload' = c.context_payload
+                  JOIN public.core_request_execution x ON x.session_id = p.session_id AND x.generation = p.generation
+                       AND x.request_id = p.request_id AND x.turn_id = p.turn_id AND x.event_type = 'context'
+                       AND x.request_sha256 = p.event_sha256 AND x.state = 'complete'
+                 WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ? AND c.playthrough_id = ?
+                   AND p.canonical_event->'protocol_version' = '2'::jsonb
+                   AND p.canonical_event->'generation' = to_jsonb(c.generation)
+                   AND c.context_payload->'snapshot_sequence' = to_jsonb(c.snapshot_sequence)
+            )
+            SELECT e.id, e.updated_at::text AS revision, e.npc_form_id, e.npc_plugin, e.snapshot_actor_identity_id,
+                   r.player_identity_id, r.event_sha256, r.history_event_id,
+                   r.context_payload#>>'{world,location_ref,form_id}' AS form,
+                   r.context_payload#>>'{world,location_ref,origin_plugin}' AS plugin,
+                   s.sample->'form_id' = to_jsonb(e.npc_form_id) AND s.sample->'origin_plugin' = to_jsonb(e.npc_plugin)
+                   AND jsonb_typeof(s.sample#>'{location,plugin}') = 'string'
+                   AND s.sample#>'{location,form_id}' = r.context_payload#>'{world,location_ref,form_id}'
+                   AND s.sample#>'{location,plugin}' = r.context_payload#>'{world,location_ref,origin_plugin}' AS visited
+              FROM receipt r
+              JOIN public.core_bgl_enrollment e ON e.playthrough_id = r.playthrough_id AND e.state = 'enrolled'
+                   AND e.npc_form_id = ? AND e.npc_form_id ~ '^0x(?!FF|00000014|00000000)[0-9A-F]{8}$'
+              JOIN public.core_bgl_position_snapshot s ON s.session_id = r.session_id AND s.generation = r.generation
+                   AND s.playthrough_id = r.playthrough_id AND s.context_request_id = r.request_id
+                   AND s.context_sequence = r.snapshot_sequence AND s.history_event_id = r.history_event_id
+                   AND s.context_event_sha256 = r.event_sha256 AND s.player_identity_id = r.player_identity_id
+                   AND s.actor_identity_id = e.snapshot_actor_identity_id AND s.enrollment_id = e.id
+                   AND s.enrollment_revision = e.updated_at AND s.npc_form_id = e.npc_form_id AND s.npc_plugin = e.npc_plugin
+             WHERE r.matches = 1 AND r.request_id = ? AND r.history_event_id >= 0 AND r.snapshot_sequence > 0
+               AND r.context_payload#>>'{player,form_id}' = '0x00000014'
+               AND r.context_payload#>>'{player,origin_plugin}' = 'Fallout4.esm'
+               AND NOT EXISTS (
+                   SELECT 1 FROM (VALUES (r.player_identity_id, '0x00000014', 'Fallout4.esm'),
+                       (s.actor_identity_id, e.npc_form_id, e.npc_plugin)) AS owner(id, form, plugin)
+                   WHERE (SELECT count(*) = 1 AND min(a.id) = owner.id AND min(a.full_form_id) = owner.form
+                                  AND min(a.origin_plugin) = owner.plugin
+                            FROM public.core_actor_identity a
+                           WHERE a.game = 'fo4' AND a.playthrough_id = r.playthrough_id
+                             AND upper(a.full_form_id) = upper(owner.form)) IS NOT TRUE
+               )
+             LIMIT 2
+            SQL, [$input['session_id'], $input['generation'], $input['context_sequence'], $input['playthrough_id'],
+                $form, $input['context_request_id']]);
+
+        return count($rows) === 1 && in_array($rows[0]['visited'], [true, 't', '1', 1], true) ? $rows[0] : null;
+    }
+
+    // Count every catalog match before checking whether the unique entry is a mapped game place.
+    // A second world with the same identity disqualifies the place even outside the ranked map list.
+    public function recordedCatalogPlace(string $plugin, int $baseId): ?array {
+        $rows = $this->connection()->fetchAllAssociative(
+            "SELECT l.name, CASE WHEN l.kind = 'game' AND map_x IS NOT NULL AND map_y IS NOT NULL
+                     AND l.plugin = ? AND NOT EXISTS (
+                         SELECT 1 FROM public.core_worldspace other
+                          WHERE lower(other.plugin) = lower(w.plugin) AND lower(other.editor_id) = lower(w.editor_id)
+                            AND other.worldspace_id <> w.worldspace_id
+                     ) THEN w.worldspace_id END AS world
+               FROM public.core_location l
+               LEFT JOIN public.core_worldspace w ON w.worldspace_id = l.map_worldspace_id
+              WHERE lower(l.plugin) = ? AND l.baseid = ? LIMIT 2",
+            [$plugin, $plugin, $baseId]
+        );
+
+        return count($rows) === 1 && $rows[0]['world'] !== null ? $rows[0] : null;
+    }
+
     // Join the acknowledged audience by ordinal. Count conflicting forms before matching plugins.
     public function observations(array $input): array
     {

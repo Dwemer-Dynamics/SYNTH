@@ -38,6 +38,10 @@ final class NotifyGameRpcClient implements GameRpcClient
                 throw new GameTimeoutException('The dialogue game-read budget is exhausted.');
             }
         }
+        if ($method === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT && ($clean['session_id'] !== $this->sessionId
+            || !RpcBridge::snapshotFits($clean, $timeout))) {
+            throw new GameRpcException('Snapshot does not fit the bound transport.');
+        }
         $collect = RpcLoopback::startPost('/rpc/call', ['session_id' => $this->sessionId, 'method' => $method, 'params' => (object) $clean,
             'timeout_ms' => $timeout], $timeout / 1000 + 0.75, $this->deadline);
 

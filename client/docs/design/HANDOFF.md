@@ -25,6 +25,9 @@ The flat menu requires both dashboard and Background Life access for its two bro
 The client selects a fixed page from the active tab and sends no actor data to the browser.
 Each opening owns its read and cancels outstanding work when the player leaves.
 
+The [private position fixture](BACKGROUND-LIFE.md#private-position-fixture) stays disabled in normal flat
+and VR builds. Ordinary flat tracking uses `actors.positions`. No snapshot data reaches the menu or map.
+
 ## Flat desktop input
 
 `DesktopInput` owns keyboard edges and checks focus. `PlayerDialogue` owns the recording.

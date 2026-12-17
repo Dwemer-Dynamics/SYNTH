@@ -84,7 +84,7 @@ final class BglRoster
         foreach ($sources as $reason => $candidates) {
             foreach ($added < $room ? $candidates($room - $added) : [] as $npc) {
                 if (BglEnrollment::enroll(null, $playthroughId, $npc['form_id'], $npc['plugin'], $npc['name'], $reason, $gamets,
-                    $max, false)) {
+                    $max, false, $npc['id'] ?? null)) {
                     $added++;
                     \Logger::info("[bgl] {$npc['name']} ({$npc['form_id']}) joined Background Life ({$reason}).");
                 }
@@ -107,7 +107,7 @@ final class BglRoster
         $gamets = BglEnrollment::newestGamets(null, null, $playthroughId) ?? 0;
 
         return BglEnrollment::enroll(null, $playthroughId, $npc['form_id'], $npc['plugin'], $npc['name'], 'manual', $gamets,
-            self::rosterMax(), true) ? 'enrolled' : 'full';
+            self::rosterMax(), true, $identityId) ? 'enrolled' : 'full';
     }
 
     /** Takes an NPC off the roster; it stays off until the player adds it again. Returns whether it was on it. */

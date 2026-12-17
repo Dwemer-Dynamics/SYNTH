@@ -25,10 +25,10 @@ final class BglEnrollment
     }
 
     public static function enroll(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
-        string $reason, int $gamets, int $max, bool $manual): bool
+        string $reason, int $gamets, int $max, bool $manual, ?int $expectedIdentityId = null): bool
     {
         return BglEnrollmentDao::current($db)->enroll($playthroughId, $npcFormId, $npcPlugin, $npcName, $reason, $gamets, $max,
-            $manual);
+            $manual, $expectedIdentityId);
     }
 
     public static function remove(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, int $gamets): bool
@@ -60,7 +60,7 @@ final class BglEnrollment
         return BglEnrollmentDao::current($db)->companionCandidates($sessionId, $playthroughId, $contexts, $limit);
     }
 
-    /** @return list<array{form_id: string, plugin: string, name: string}> */
+    /** @return list<array{id: int, form_id: string, plugin: string, name: string}> */
     public static function metCandidates(?object $db, string $playthroughId, int $minLines, int $limit): array
     {
         return BglEnrollmentDao::current($db)->metCandidates($playthroughId, $minLines, $limit);
@@ -72,7 +72,7 @@ final class BglEnrollment
         return BglEnrollmentDao::current($db)->pickable($playthroughId, $limit);
     }
 
-    /** @return array{form_id: string, plugin: string, name: string}|null */
+    /** @return array{id: int, form_id: string, plugin: string, name: string}|null */
     public static function identity(?object $db, string $playthroughId, int $identityId): ?array
     {
         return BglEnrollmentDao::current($db)->identity($playthroughId, $identityId);

@@ -116,7 +116,7 @@ final class SchemaCheck
     /** State exactly what a match proves. Printed with every report. */
     public const LIMITS = [
         'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Extra objects are generally allowed. Faction observation and export storage rejects extra columns, constraints and indexes.',
-        'Checks the combined_descriptions view definition only. Except for the checkpoint guard, does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
+        'Checks the combined_descriptions view definition only. Except for the checkpoint and Background Life snapshot guards, does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
         'For public.core_director_audio_attempt, public.core_faction_observation and public.core_faction_export, user triggers and rewrite rules are rejected even when disabled.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
         'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
@@ -341,6 +341,15 @@ final class SchemaCheck
                                     AND indexrelid = to_regclass('public.core_faction_latest_init')
                                     AND indisvalid AND indisready AND indislive)
                          ) THEN 'UNSAFE FACTION STORAGE'
+                        WHEN table_schema = 'public' AND table_name = 'core_bgl_position_snapshot'
+                         AND NOT EXISTS (
+                             SELECT FROM pg_class c
+                              WHERE c.oid = to_regclass('public.core_bgl_position_snapshot')
+                                AND c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c.relispartition
+                                AND NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
+                                AND NOT EXISTS (SELECT FROM pg_index WHERE indrelid = c.oid
+                                                AND NOT (indisvalid AND indisready AND indislive AND indimmediate))
+                         ) THEN 'UNSAFE SNAPSHOT STORAGE'
                         WHEN table_schema = 'public' AND table_name = 'core_context_checkpoint'
                          AND NOT EXISTS ({$checkpointGuard}) THEN 'UNSAFE CHECKPOINT STORAGE'
                         WHEN table_schema = 'public' AND table_name = 'core_director_audio_attempt'
@@ -393,6 +402,39 @@ final class SchemaCheck
                              encode(sha256(convert_to(pg_get_viewdef(c.oid, false), 'UTF8')), 'hex'))
               FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
              WHERE n.nspname = 'synth' AND c.relname = 'combined_descriptions' AND c.relkind = 'v'
+            UNION ALL
+            -- Freeze event masks, UPDATE columns, row timing, target functions and enabled state.
+            SELECT concat_ws('|', 'trigger', 'public', c.relname, t.tgname, t.tgenabled, t.tgtype,
+                             pg_get_triggerdef(t.oid, false))
+              FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+             WHERE c.relnamespace = 'public'::regnamespace AND c.relname IN ('core_actor_identity', 'core_bgl_enrollment')
+               AND NOT t.tgisinternal AND t.tgfoid = to_regprocedure('public.' || quote_ident(t.tgname) || '()')
+               AND t.tgname IN ('guard_bgl_identity_write', 'bind_bgl_snapshot_owner')
+            UNION ALL
+            -- Include signatures, execution attributes and exact bodies. Reject overloads and foreign owners.
+            SELECT concat_ws('|', 'function', 'public', p.proname, 'definition',
+                             count(*) OVER (PARTITION BY p.proname), p.proowner = c.relowner,
+                             CASE WHEN p.prokind = 'f' THEN encode(sha256(convert_to(pg_get_functiondef(p.oid), 'UTF8')), 'hex') END)
+              FROM pg_proc p JOIN pg_class c ON c.oid = to_regclass('public.core_bgl_position_snapshot')
+             WHERE p.pronamespace = 'public'::regnamespace
+               AND p.proname IN ('bgl_form_key', 'guard_bgl_identity_write', 'bgl_snapshot_owner', 'bind_bgl_snapshot_owner')
+            UNION ALL
+            -- Ordinary column inventory omits identity, generation and missing-value flags.
+            SELECT concat_ws('|', 'guard', 'public', c.relname, 'snapshot', c.relowner = s.relowner,
+                             c.relkind, c.relpersistence, c.relrowsecurity, c.relforcerowsecurity,
+                             (SELECT count(*) FROM pg_trigger WHERE tgrelid = c.oid AND NOT tgisinternal),
+                             (SELECT count(*) FROM pg_rewrite WHERE ev_class = c.oid),
+                             (SELECT count(*) FROM pg_constraint WHERE conrelid = c.oid AND c.oid = s.oid),
+                             (SELECT count(*) FROM pg_index WHERE indrelid = c.oid AND c.oid = s.oid),
+                             count(*), bool_and(a.attgenerated = '' AND NOT a.atthasmissing
+                                 AND a.attidentity::text = CASE WHEN c.oid = s.oid AND a.attname = 'id' THEN 'a' ELSE '' END
+                                 AND a.attcollation IN (0, 'pg_catalog."default"'::regcollation)))
+              FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+              JOIN pg_class s ON s.oid = to_regclass('public.core_bgl_position_snapshot')
+             WHERE c.relnamespace = 'public'::regnamespace AND a.attnum > 0 AND NOT a.attisdropped
+               AND (c.oid = s.oid OR (c.relname = 'core_bgl_enrollment' AND a.attname = 'snapshot_actor_identity_id')
+                    OR (c.relname = 'core_actor_identity' AND a.attname IN ('game', 'full_form_id', 'origin_plugin', 'playthrough_id')))
+             GROUP BY c.oid, s.oid
             UNION ALL
             SELECT concat_ws('|', 'typmod', n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod))
               FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace

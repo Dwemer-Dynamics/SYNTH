@@ -1,5 +1,9 @@
 # SYNTH protocol contract
 
+The [v2 game RPC contract](../../protocol/v2/README.md#game-rpc-over-the-wake-up-channel-2026-11-20)
+reserves `actors.positions.snapshot` for a private flat fixture. Require explicit advertisement in the bound
+session. Never substitute `actors.positions`. Normal flat and VR sessions omit the method.
+
 ## Flat Profiles edit fixture
 
 The existing direct flat POST to `/api/v1/settings/profiles` reads `settings.profiles.v1`.

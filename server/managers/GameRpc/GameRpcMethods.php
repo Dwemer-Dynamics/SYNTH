@@ -21,8 +21,10 @@ final class GameRpcMethods
     public const ACTOR_PERCEPTION = 'actor.perception';
     public const ACTORS_POSITIONS = 'actors.positions';
     public const BGL_LETTER_DELIVER = 'bgl.letter.deliver';
+    public const ACTORS_POSITIONS_SNAPSHOT = 'actors.positions.snapshot';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
-        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER];
+        self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
+        self::ACTORS_POSITIONS_SNAPSHOT];
     /** Most NPCs one actors.positions call may name. */
     public const MAX_POSITION_ACTORS = 20;
     /** Longest texts of a bgl.letter.deliver call, in characters; the body also stays within MAX_LETTER_BYTES. */
@@ -59,6 +61,37 @@ final class GameRpcMethods
             }
 
             return $clean;
+        }
+        if ($method === self::ACTORS_POSITIONS_SNAPSHOT) {
+            foreach (['generation', 'context_sequence'] as $key) {
+                if (!is_int($params[$key] ?? null) || $params[$key] < 1 || $params[$key] > 9007199254740991) {
+                    return null;
+                }
+            }
+            foreach (['request_id', 'session_id', 'context_request_id', 'playthrough_id'] as $key) {
+                if (!is_string($params[$key] ?? null) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $params[$key])) {
+                    return null;
+                }
+            }
+            if (count($params) !== 7 || $params['playthrough_id'] === 'unknown' || str_starts_with($params['playthrough_id'], 'unbound:')) {
+                return null;
+            }
+            $legacy = self::cleanParams(self::ACTORS_POSITIONS, ['actors' => $params['actors'] ?? null,
+                'playthrough_id' => $params['playthrough_id']]);
+            if ($legacy === null) {
+                return null;
+            }
+            $seen = [];
+            foreach ($legacy['actors'] as $actor) {
+                $form = $actor['form_id'];
+                if (isset($seen[$form]) || str_starts_with($form, '0xFF') || in_array($form, ['0x00000000', '0x00000014'], true)
+                    || !preg_match('/^[^\x00-\x1f\x7f]+$/uD', $actor['origin_plugin'])) {
+                    return null;
+                }
+                $seen[$form] = true;
+            }
+
+            return $params;
         }
         if ($method === self::ACTORS_POSITIONS) {
             $actors = $params['actors'] ?? null;

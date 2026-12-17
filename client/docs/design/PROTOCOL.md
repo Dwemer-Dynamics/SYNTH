@@ -1,5 +1,9 @@
 # SYNTH protocol v1
 
+The [v2 game RPC contract](../../../protocol/v2/README.md#game-rpc-over-the-wake-up-channel-2026-11-20)
+reserves `actors.positions.snapshot` for a private flat fixture. Require explicit advertisement in the bound
+session. Never substitute `actors.positions`. Normal flat and VR sessions omit the method.
+
 Optional v2 post-combat companion comments use negotiated participant evidence and
 the `companion_combat_comment` trigger. See [the feature contract](COMPANION-COMBAT-COMMENTS.md).
 The v1 contract remains unchanged.

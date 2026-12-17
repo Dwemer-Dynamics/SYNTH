@@ -21,6 +21,21 @@ The flat client retains the actor handle and history revision for this opening. 
 a displayed slot. Closing the menu or changing the loaded context retires outstanding reads.
 The VR client does not offer this page.
 
+## Private position fixture
+
+Only a flat test build with `SYNTH_WITH_F4SE`, no `SYNTH_WITH_F4SEVR` and `SYNTH_FLAT_POSITION_FIXTURE=1`
+registers `actors.positions.snapshot`. Normal flat and VR builds recognize the wire spelling but omit it from
+`session.info` and return `method_unavailable`. The fixture still needs the granted game RPC channel.
+Listing the method does not open reads. The active session admits them only on stable world frames outside
+menus, chat and control. Withdrawal invalidates queued work even if the same session resumes.
+
+The game thread checks the session, generation, playthrough and latest acknowledged context request and sequence.
+A transition or newer pending context invalidates the read. Ask for 1–20 distinct placed NPC references.
+Exclude zero, the player and dynamic FF forms. Match the reference file's plugin exactly (up to 255 UTF-8 bytes).
+Legacy reads can fall back to the base plugin and accept the player. Neither behavior applies here.
+Each target must yield one sample or one missing index. Never truncate. The complete request must fit 1,024 bytes
+and the reply 16,384 bytes. No sample clock, visible pin or permission to disclose a place follows from this read.
+
 ## Game call `actors.positions` (flat only)
 
 The server's `bgl-track` worker asks for at most 20 roster NPCs at a time over the game RPC channel

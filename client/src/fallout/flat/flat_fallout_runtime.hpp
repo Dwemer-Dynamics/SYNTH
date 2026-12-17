@@ -74,7 +74,16 @@ public:
         assert_game_thread();
         return positions_ ? positions_(targets) : std::nullopt;
     }
+    void set_position_snapshot_pump(PositionsPump read) {
+        assert_game_thread();
+        position_snapshot_ = std::move(read);
+    }
+    [[nodiscard]] std::optional<BglPositions::Read> read_position_snapshot(std::span<const BglPositions::Target> targets) override {
+        assert_game_thread();
+        return position_snapshot_ ? position_snapshot_(targets) : std::nullopt;
+    }
 private:
+    PositionsPump position_snapshot_;
     RadioCapturePump radio_capture_;
     RadioActionPump radio_action_;
     CatalogListPump catalog_list_;

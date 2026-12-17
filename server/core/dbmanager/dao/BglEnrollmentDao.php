@@ -58,15 +58,15 @@ final class BglEnrollmentDao
      * so two writers never pass the cap together.
      */
     public function enroll(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $reason,
-        int $gamets, int $max, bool $manual): bool
+        int $gamets, int $max, bool $manual, ?int $expectedIdentityId = null): bool
     {
         return (bool) $this->inTransaction(function () use ($playthroughId, $npcFormId, $npcPlugin, $npcName, $reason,
-            $gamets, $max, $manual): bool {
+            $gamets, $max, $manual, $expectedIdentityId): bool {
             $this->lockRoster($playthroughId);
             $member = $this->membership($playthroughId, $npcFormId, $npcPlugin);
 
             return $member !== null && $this->enrollInTransaction($playthroughId, $npcFormId, $npcPlugin, $npcName,
-                $reason, $gamets, $max, $manual, $member);
+                $reason, $gamets, $max, $manual, $member, $expectedIdentityId);
         });
     }
 
@@ -94,9 +94,9 @@ final class BglEnrollmentDao
         return $row['state'] === null ? null : $row;
     }
 
-    /** Caller holds the roster lock and supplies the membership read under it. Tracking never changes updated_at. */
+    /** Caller holds the roster lock and supplies the membership read under it. The trigger verifies the supplied ID on a grant. */
     public function enrollInTransaction(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
-        string $reason, int $gamets, int $max, bool $manual, array $member): bool
+        string $reason, int $gamets, int $max, bool $manual, array $member, ?int $expectedIdentityId = null): bool
     {
         if ($member['state'] === 'enrolled') {
             return true;
@@ -107,19 +107,21 @@ final class BglEnrollmentDao
         if ($member['state'] === 'removed') {
             return $this->connection()->executeStatement(
                 "UPDATE public.core_bgl_enrollment SET state = 'enrolled', reason = ?, npc_name = ?, gamets = ?,
-                    track_misses = 0, next_track_at = NULL,
+                    npc_plugin = ?, snapshot_actor_identity_id = ?, track_misses = 0, next_track_at = NULL,
                     updated_at = greatest(clock_timestamp(), updated_at + interval '1 microsecond')
                   WHERE playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?)
                     AND state = 'removed' AND updated_at = CAST(? AS timestamptz)",
-                [$reason, $npcName, $gamets, $playthroughId, $npcFormId, $npcPlugin, $member['version']]
+                [$reason, $npcName, $gamets, $npcPlugin, $expectedIdentityId, $playthroughId, $npcFormId,
+                    $npcPlugin, $member['version']]
             ) === 1;
         }
 
         return $this->connection()->executeStatement(
-            "INSERT INTO public.core_bgl_enrollment (playthrough_id, npc_form_id, npc_plugin, npc_name, state, reason, gamets)
-             VALUES (?, ?, ?, ?, 'enrolled', ?, ?)
+            "INSERT INTO public.core_bgl_enrollment
+                (playthrough_id, npc_form_id, npc_plugin, npc_name, state, reason, gamets, snapshot_actor_identity_id)
+             VALUES (?, ?, ?, ?, 'enrolled', ?, ?, ?)
              ON CONFLICT (playthrough_id, npc_form_id) DO NOTHING",
-            [$playthroughId, $npcFormId, $npcPlugin, $npcName, $reason, $gamets]
+            [$playthroughId, $npcFormId, $npcPlugin, $npcName, $reason, $gamets, $expectedIdentityId]
         ) === 1;
     }
 
@@ -233,14 +235,14 @@ final class BglEnrollmentDao
      * $minLines delivered replies (history 'chat' rows) in the playthrough, with no roster row yet. Most lines first. The
      * history is read through the playthrough's sessions, so only its own rows are scanned.
      *
-     * @return list<array{form_id: string, plugin: string, name: string}>
+     * @return list<array{id: int, form_id: string, plugin: string, name: string}>
      */
     public function metCandidates(string $playthroughId, int $minLines, int $limit): array
     {
         $formId = self::IDENTITY_FORM;
 
         return $this->candidates(
-            "SELECT {$formId} AS form_id, a.origin_plugin AS plugin, btrim(a.display_name) AS name
+            "SELECT a.id, {$formId} AS form_id, a.origin_plugin AS plugin, btrim(a.display_name) AS name
                FROM public.core_history_event h
                JOIN public.core_runtime_context c ON c.session_id = h.session_id AND c.generation = h.generation
                 AND c.snapshot_sequence = h.context_sequence AND c.playthrough_id = h.playthrough_id
@@ -285,7 +287,7 @@ final class BglEnrollmentDao
     /**
      * One placed, named NPC of the playthrough by its actor identity id, or null.
      *
-     * @return array{form_id: string, plugin: string, name: string}|null
+     * @return array{id: int, form_id: string, plugin: string, name: string}|null
      */
     public function identity(string $playthroughId, int $identityId): ?array
     {
@@ -296,7 +298,7 @@ final class BglEnrollmentDao
             ['id' => ParameterType::INTEGER]
         );
 
-        return is_array($row) ? ['form_id' => (string) $row['form_id'], 'plugin' => (string) $row['plugin'],
+        return is_array($row) ? ['id' => $identityId, 'form_id' => (string) $row['form_id'], 'plugin' => (string) $row['plugin'],
             'name' => (string) $row['name']] : null;
     }
 
@@ -341,10 +343,12 @@ final class BglEnrollmentDao
             . ' AND length(btrim(COALESCE(a.display_name, \'\'))) BETWEEN 1 AND 128';
     }
 
-    /** @return list<array{form_id: string, plugin: string, name: string}> */
+    /** @return list<array{id?: int, form_id: string, plugin: string, name: string}> */
     private function candidates(string $sql, array $params, array $types): array
     {
-        return array_map(static fn (array $row): array => ['form_id' => (string) $row['form_id'],
+        return array_map(static fn (array $row): array => [
+            ...isset($row['id']) ? ['id' => (int) $row['id']] : [],
+            'form_id' => (string) $row['form_id'],
             'plugin' => (string) $row['plugin'], 'name' => (string) $row['name']],
             $this->connection()->fetchAllAssociative($sql, $params, $types));
     }

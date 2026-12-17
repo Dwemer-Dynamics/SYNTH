@@ -127,6 +127,28 @@ most a day; a later sample clears the wait.
 A sample is raw: `loaded` (near the player), `interior`, `dead`, the coordinates, and the cell, worldspace (exteriors only)
 and location the game names. An unloaded persistent NPC keeps the cell and coordinates the game last gave it.
 
+### Position snapshots (inactive)
+
+The worker and map still use ordinary positions. No worker calls the snapshot readers. Legacy samples lack a
+verified enrollment and context receipt. Never copy them into `core_bgl_position_snapshot` or use them as fallback.
+
+Only a new enrollment or a return from removed can bind the selected actor ID. At `READ COMMITTED`, one Fallout
+identity must own the form across all plugins in this playthrough, with the exact form, plugin spelling and selected ID.
+Busy, ambiguous or stale ownership can leave an ordinary member unbound. Existing members and old-writer re-enrollments
+need explicit removal and verified re-enrollment. Repeated enrollment and tracking updates cannot grant access.
+Never backfill. Finish identity writes before granting. The form lock lasts until transaction end and a later identity
+insert can deadlock with a concurrent writer. Revisit lock order or whole-transaction retry before mixing these writes.
+
+`BglTracker::snapshot` requires advertised support and checks the current player, completed context and all grants
+before dispatch and again before storage. The full encoded request must fit 1,024 bytes. Only `nextSnapshotBatch`
+can select a fitting leading group and return the unsent tail. It never skips an oversized first actor. A stale
+receipt, changed membership or incomplete reply invalidates the batch. Missing indexes supply no sample.
+
+`BglRecordedPlace` can return only a catalog name for a matching player visit in that receipt and a unique place
+in an unambiguous enabled map. Identical restored evidence cannot distinguish two openings by itself. No route or
+menu exposes this read. A future caller must verify the live opening and roster selection, negotiate disclosure
+and discard stale results. Stored samples add no visible map pins.
+
 ### Where the NPC is now
 
 `BglRoster::overview()` gives each NPC a `where`:

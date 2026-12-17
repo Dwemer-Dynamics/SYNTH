@@ -182,12 +182,17 @@ final class BglMap
      * @return list<array{id: string, name: string, plugin: string, worldspace_id: ?int, places: int,
      *     bounds: array{x0: float, y0: float, x1: float, y1: float}, image: ?array{nw: array{0: float, 1: float}, se: array{0: float, 1: float}}}>
      */
-    public static function maps(): array
-    {
+    public static function maps(bool $recordedPlace = false): array {
         $catalog = Location::mapWorldspaces(null);
         $maps = [];
-        foreach (self::manifests(self::shippedDirectory()) as $id => $manifest) {
-            $user = self::manifests(self::userDirectory())[$id] ?? [];
+        // Recorded places require current visibility and an exact world, even in a reused PHP process.
+        $users = self::manifests(self::userDirectory(), $recordedPlace);
+        $shipped = self::manifests(self::shippedDirectory(), $recordedPlace);
+        if ($users === null || $shipped === null) {
+            return [];
+        }
+        foreach ($shipped as $id => $manifest) {
+            $user = $users[$id] ?? [];
             if (($user['enabled'] ?? true) === false) {
                 continue;
             }
@@ -195,6 +200,9 @@ final class BglMap
             $rows = array_values(array_filter($catalog, static fn (array $row): bool => $row['plugin'] === $plugin));
             $exact = array_values(array_filter($rows, static fn (array $row): bool
                 => strcasecmp((string) $row['editor_id'], $manifest['worldspace']['editor_id']) === 0));
+            if ($recordedPlace && (count($exact) !== 1 || $manifest['worldspace']['editor_id'] === '')) {
+                continue;
+            }
             $row = $exact[0] ?? $rows[0] ?? null;
             $cells = $manifest['cells'];
             $margin = self::MARGIN_CELLS * self::CELL;
@@ -246,18 +254,37 @@ final class BglMap
      * manifests need `name`, `worldspace.plugin`, `worldspace.editor_id` and `cells`; a user manifest only carries `enabled` and
      * `image`.
      *
-     * @return array<string, array<string, mixed>>
+     * @return array<string, array<string, mixed>>|null A strict refresh with incomplete visibility withholds all maps.
      */
-    private static function manifests(string $directory): array
-    {
+    private static function manifests(string $directory, bool $refresh = false): ?array {
         static $read = [];
-        if (isset($read[$directory])) {
+        if (!$refresh && isset($read[$directory])) {
             return $read[$directory];
         }
         $shipped = $directory === self::shippedDirectory();
         $manifests = [];
-        foreach (array_slice(glob($directory . '/*.json') ?: [], 0, 16) as $path) {
+        if ($refresh) {
+            clearstatcache(true, $directory);
+            // The optional override folder may be absent. Never treat a failed scan as a missing override.
+            if (!$shipped && !file_exists($directory) && !is_link($directory) && is_executable(dirname($directory))) {
+                return [];
+            }
+            if (!is_dir($directory)) {
+                return null;
+            }
+        }
+        $paths = glob($directory . '/*.json', $refresh ? GLOB_ERR : 0);
+        if ($refresh && ($paths === false || count($paths) > 16)) {
+            return null;
+        }
+        foreach (array_slice($paths ?: [], 0, 16) as $path) {
             $id = basename($path, '.json');
+            if ($refresh) {
+                clearstatcache(true, $path);
+                if (!is_file($path) || !is_readable($path)) {
+                    return null;
+                }
+            }
             $size = @filesize($path);
             if (preg_match(self::ID, $id) !== 1 || $size === false || $size > self::MAX_MANIFEST_BYTES) {
                 continue;
@@ -274,6 +301,11 @@ final class BglMap
             if ($clean !== null) {
                 $manifests[$id] = $clean;
             }
+        }
+
+        // A skipped disable must not become an implicit enable. Leave the ordinary page cache alone.
+        if ($refresh) {
+            return count($manifests) === count($paths) ? $manifests : null;
         }
 
         return $read[$directory] = $manifests;

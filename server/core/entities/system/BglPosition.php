@@ -12,6 +12,17 @@ use Synth\Core\DbManager\Dao\BglPositionDao;
 /** The raw position samples of roster NPCs, a bounded number each. */
 final class BglPosition
 {
+    /** Bind this read to the current receipt and roster. */
+    public static function pin(string $session, string $playthrough, array $actors): array {
+        return BglPositionDao::current()->pin($session, $playthrough, $actors);
+    }
+
+    /** Publish only while the entire original selection remains eligible. */
+    public static function retain(string $session, string $playthrough, array $actors, array $pin, string $request,
+        array $samples, int $keep): void {
+        BglPositionDao::current()->retain($session, $playthrough, $actors, $pin, $request, $samples, $keep);
+    }
+
     /** @param array<string, mixed> $sample one sample checked by BglTracker */
     public static function add(?object $db, string $playthroughId, string $npcFormId, int $gamets, array $sample, int $keep): void
     {

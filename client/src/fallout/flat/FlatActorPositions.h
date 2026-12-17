@@ -17,6 +17,9 @@ namespace synth {
         // Game thread. Each target is looked up by its run-time form ID and must be an actor defined by its plugin; one
         // that is not is listed as missing. Nothing when the playthrough identity is not ready.
         [[nodiscard]] static std::optional<BglPositions::Read> read(std::span<const BglPositions::Target> argTargets);
+
+        // Game thread only. Require the placed reference's own file and a stable playthrough.
+        [[nodiscard]] static std::optional<BglPositions::Read> snapshot(std::span<const BglPositions::Target> targets);
     };
 
 }

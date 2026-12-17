@@ -312,6 +312,9 @@ void bind_runtime_to_game_thread() {
                                         synth::adapters::commonlib::FlatLocationCatalog::read);
     runtime->set_perception_pump(synth::FlatPerceptionScan::scan);
     runtime->set_positions_pump(synth::FlatActorPositions::read);
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    runtime->set_position_snapshot_pump(synth::FlatActorPositions::snapshot);
+#endif
     dispatcher = std::make_unique<synth::runtime::GameThreadDispatcher>(*runtime, 256);
     REX::INFO("SYNTH runtime: bound adapter to Fallout main thread");
 }
@@ -373,6 +376,9 @@ void log_conversation_trace() noexcept {
 // Session teardown cancels WinHTTP and joins task workers, so hand ownership to
 // the coordinator instead of performing that work inside the main-thread pump.
 void retire_session(bool discard_speech = false) noexcept {
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    if (session) session->publish_snapshot_reader(false);
+#endif
     desktop_input.reset();
     flat_menu::close();
     cancel_control_wait();
@@ -693,6 +699,9 @@ void pump_runtime_impl() {
         if (flat_menu::startup_active()) flat_menu::close();
     }
 #endif
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    if (session && lifecycle.state() != synth::adapters::LifecycleState::ready) session->publish_snapshot_reader(false);
+#endif
     if (lifecycle.state() != synth::adapters::LifecycleState::ready) {
         dialogue_subtitles.present({});
         synth::integration::external_requests.set_available(false);
@@ -710,6 +719,12 @@ void pump_runtime_impl() {
     } else {
         synth::adapters::FlatReadableNotes::invalidate();
     }
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    // The ordinary pause flags update after dispatcher drain. Check this frame before any read.
+    if (session) session->publish_snapshot_reader(now >= runtime_ready_after && world_ready &&
+        !synth::adapters::commonlib::menu_mode_active() && !synth::ui::Chatbox::is_open() &&
+        !synth::ui::ControlMenu::is_open());
+#endif
     if (now < runtime_ready_after || !world_ready) {
         flat_menu::close();
         dialogue_subtitles.present({});
