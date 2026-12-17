@@ -66,11 +66,13 @@ SynthUi.page('keys', ctx => {
         busy = true;
         root.setAttribute('aria-busy', 'true');
         let failure = '';
+        let refusal = null;
         try {
             await api.json(target, {...options, purpose: api.EDIT, signal});
             toast(done);
         } catch (error) {
             if (error?.name === 'AbortError') return;
+            refusal = error;
             failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
             toast(failure, {kind: 'error'});
         } finally {
@@ -80,6 +82,7 @@ SynthUi.page('keys', ctx => {
         }
         // The fresh list rewrites the status line, so a refusal is written after it.
         if (failure) showStatus(failure, 'error');
+        return refusal;
     };
 
     // Reveal shared writes only on request. Cancelling clears the draft and returns keyboard focus.
@@ -112,8 +115,8 @@ SynthUi.page('keys', ctx => {
     };
 
     // Match the local store's exact label comparison. The server still checks concurrent changes.
-    function invalidName(input) {
-        const taken = [...localBox.querySelectorAll('.keys-label')].some(other =>
+    function invalidName(input, duplicate = false) {
+        const taken = duplicate || [...localBox.querySelectorAll('.keys-label')].some(other =>
             other !== input && other.defaultValue === input.value.trim());
         if (taken || !input.value.trim()) {
             clearNameError(input);
@@ -156,15 +159,19 @@ SynthUi.page('keys', ctx => {
         const locked = shared && !storeUp;
         const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: locked});
         secret.addEventListener('keydown', submitOnEnter);
-        save.addEventListener('click', () => {
+        save.addEventListener('click', async () => {
             if (busy || (label && invalidName(label))) return;
             const body = {};
             if (secret.value.trim() !== '') body.api_key = secret.value.trim();
             if (label && label.value.trim() !== item.label) body.label = label.value.trim();
             if (!Object.keys(body).length) { showStatus('Nothing to save: the field is blank, so the saved key is kept.'); return; }
             if (shared) body.expected_revision = item.revision;
-            secret.value = '';
-            write(keyPath(item), {method: 'PATCH', body}, name + ' saved.');
+            const submitted = secret.value;
+            if (shared) secret.value = '';
+            const error = await write(keyPath(item), {method: 'PATCH', body}, name + ' saved.');
+            if (!label || signal.aborted || !label.isConnected) return;
+            if (!error && secret.value === submitted) secret.value = '';
+            if (error?.code === 'duplicate' && label.value.trim() === body.label) invalidName(label, true);
         });
         const buttons = [save];
         if (!shared && item.configured) {
