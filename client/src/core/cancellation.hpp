@@ -78,6 +78,9 @@ public:
 
     void cancel() noexcept { state_->cancelled.store(true, std::memory_order_release); }
 
+    // Call only while new token issuance is serialized. Descendants also retain their parent's state.
+    [[nodiscard]] bool has_observers() const noexcept { return state_.use_count() > 1; }
+
     // Recognize speculative descendants without granting ownership to a sibling or the session ancestor.
     [[nodiscard]] bool contains(const CancellationToken& token) const noexcept {
         for (auto state = token.state_; state; state = state->parent) {

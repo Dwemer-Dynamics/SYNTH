@@ -95,14 +95,13 @@ public:
         if (reply == replies_.end()) {
             std::erase_if(replies_, [](const Reply& value) { return value.source->is_cancelled(); });
             if (replies_.size() >= 64) {
-                // Keep marked work revocable. If every slot is marked, stop only the oldest child.
-                const auto unmarked = std::ranges::find_if(replies_, [](const Reply& value) { return !value.admitted; });
-                if (unmarked != replies_.end()) {
-                    replies_.erase(unmarked);
-                } else {
-                    replies_.front().source->cancel();
-                    replies_.pop_front();
-                }
+                // An unmarked reply can become sensitive on a later line. Never detach live work.
+                // The mutex serializes token issuance. Reject a new ID if all slots are still in use.
+                const auto idle = std::ranges::find_if(replies_, [](const Reply& value) {
+                    return !value.source->has_observers();
+                });
+                if (idle == replies_.end()) return {};
+                replies_.erase(idle);
             }
             replies_.push_back(Reply{line.request_id, std::make_shared<core::CancellationSource>(owner), std::nullopt});
             reply = std::prev(replies_.end());
