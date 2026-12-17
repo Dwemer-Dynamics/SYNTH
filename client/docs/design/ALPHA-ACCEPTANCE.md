@@ -6,6 +6,11 @@ See [SPEECH-POLISH.md](SPEECH-POLISH.md).
 
 - [ ] Automated: config and audio suites, build gates, both DLLs built; `SYNTHWait.pex` compiled with
   `CurrentLookAt`, `LookAtByFormIds` and `ClearLookAtByFormId` and the package audited.
+- [ ] Flat, hold shortcuts across menus, Alt-Tab, blocked dialogue, rebind and load. Require a fresh
+  press. Check clipboard fallback, manual activation and PipVision for delayed actions.
+- [ ] Flat, interrupt recording with a skipped update, a one-second stall, cancellation, halt or
+  focus loss. Confirm no submission. Hold and release Talk during Open Mic and check for one
+  recording at the silence boundary. Change private narrator mid-take and confirm refusal.
 - [ ] Flat in game, picker: choose a second microphone; Hold to Talk and Open Mic record from it;
   unplug it and confirm nothing records from another device; Windows Default works again.
 - [ ] Flat in game, barge-in: `BargeInConfirmMs=400`, `BargeInDuckPercent=35`; a cough during an NPC line

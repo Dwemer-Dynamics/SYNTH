@@ -238,7 +238,6 @@ public:
         rpc_reads_stopping_.store(true, std::memory_order_release); // A game read waiting on the channel thread gives up at once.
         notify_channel_.shutdown();
         request_stop();
-        dialogue_.cancel_microphone();
         transport_.cancel_all();
         network_.shutdown(tasks::ShutdownMode::cancel_pending);
         locations_.shutdown(tasks::ShutdownMode::cancel_pending);
@@ -403,6 +402,7 @@ public:
     void request_stop() noexcept {
         trace_->record(diagnostics::ConversationStage::session_retired,cancellation_.token().generation().value());
         terminal_.store(true, std::memory_order_release);
+        dialogue_.cancel_microphone();
         context_.stop_save_writer();
         cancellation_.cancel();
         social_.reset();
@@ -1255,14 +1255,22 @@ public:
         push_notification("SYNTH Auto Chat: the selected NPC left the conversation; the reply was cancelled");
     }
 
+    using CaptureOwner = PlayerDialogue::CaptureOwner;
+    [[nodiscard]] CaptureOwner capture_owner() const noexcept { return dialogue_.capture_owner(); }
+
     [[nodiscard]] bool begin_voice_capture(const Snapshot& snapshot) {
+        if (dialogue_.recording()) return false;
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
         return dialogue_.begin_voice_capture(snapshot,
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire),
             [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }, [this] { mark_activity(); }, current_controls());
     }
 
-    void cancel_voice_capture() { dialogue_.cancel_voice_capture(); }
+    void cancel_voice_capture() {
+        private_voice_state_.reset();
+        set_open_mic_duck(false);
+        dialogue_.cancel_voice_capture();
+    }
 
     // Called once on the game thread at speech admission, never from the microphone worker.
     void bind_voice_target(const Snapshot& snapshot) {
@@ -1274,13 +1282,14 @@ public:
         return dialogue_.voice_target_form_id();
     }
 
-    [[nodiscard]] bool end_voice_capture(Snapshot snapshot) {
-        auto voice = dialogue_.end_voice_capture(snapshot, [this] {
-            return runtime_paused_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire);
+    [[nodiscard]] bool end_voice_capture(Snapshot snapshot, const std::function<bool()>& current = {}) {
+        const auto expected = std::exchange(private_voice_state_, std::nullopt);
+        auto voice = dialogue_.end_voice_capture(snapshot, [this, &current] {
+            return runtime_paused_.load(std::memory_order_acquire) || terminal_.load(std::memory_order_acquire) ||
+                   (current && !current());
         });
         if (!voice) return false;
-        if (private_voice_state_) {
-            const auto expected = std::exchange(private_voice_state_, std::nullopt);
+        if (expected) {
             if (!narrator_.talking() || narrator_.view().state.state_id != *expected) {
                 push_notification("Private narrator changed during recording; try again");
                 return false;
@@ -1293,6 +1302,7 @@ public:
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
+        if (current && !current()) return false;
         if (!requests_.submit_voice(std::move(snapshot), std::move(voice->wave), target, controls, deadline, voice->turn))
             return false;
         if (voice->target) dialogue_.watch_autochat(*admitted, target, controls, voice->turn);
@@ -1475,9 +1485,10 @@ private:
     }
 
 public:
-    [[nodiscard]] static std::optional<std::string> clipboard_text() {
-        if (!OpenClipboard(nullptr)) return std::nullopt;
+    [[nodiscard]] static std::optional<std::string> clipboard_text(const std::function<bool()>& current = {}) {
+        if ((current && !current()) || !OpenClipboard(nullptr)) return std::nullopt;
         struct ClipboardClose final { ~ClipboardClose() { CloseClipboard(); } } close;
+        if (current && !current()) return std::nullopt;
         const auto handle = GetClipboardData(CF_UNICODETEXT);
         if (handle == nullptr) return std::nullopt;
         const auto* wide = static_cast<const wchar_t*>(GlobalLock(handle));
