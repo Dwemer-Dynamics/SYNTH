@@ -661,11 +661,13 @@ void pump_runtime_impl() {
     reload_settings_if_changed(synth::core::SnapshotClock::now(), false);
 #if defined(SYNTH_PRISMA_F4)
     // Before a save, only the title menu owns this binding. Never capture a world or start a session here.
+    flat_menu::collect_startup_probe();
     static synth::input::DesktopInput title_input;
     const auto title = [] {
         using namespace std::literals;
         auto* ui = RE::UI::GetSingleton();
-        return ui && ui->GetMenuOpen("MainMenu"sv) && !ui->GetMenuOpen("LoadingMenu"sv);
+        return ui && ui->GetMenuOpen("MainMenu"sv) && !ui->GetMenuOpen("LoadingMenu"sv) &&
+            !ui->GetMenuOpen("Console"sv) && !ui->GetMenuOpen("MessageBoxMenu"sv);
     };
     if (lifecycle.state() == synth::adapters::LifecycleState::loaded && local_configuration &&
         local_configuration->runtime.enabled && local_configuration->hotkeys.synth_control &&

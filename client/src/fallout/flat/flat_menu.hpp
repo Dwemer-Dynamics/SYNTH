@@ -34,6 +34,7 @@ struct MenuRequest {
 bool open_startup(core::RuntimeGeneration);
 void pump_startup(core::RuntimeGeneration, const config::ServerConfig&);
 bool startup_active() noexcept;
+void collect_startup_probe() noexcept;
 void stop_startup_probe() noexcept;
 void set_scale(std::uint32_t percent) noexcept;
 bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&);

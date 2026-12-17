@@ -141,7 +141,11 @@ public:
         if (stopping_.load(std::memory_order_acquire) || !notice_.probe_due(now)) return;
         if (worker_.joinable()) worker_.join(); // The previous probe finished: probe_due() was false until then.
         notice_.probe_started();
-        worker_ = std::thread{[this] { probe(); }};
+        finished_.store(false, std::memory_order_release);
+        worker_ = std::thread{[this] {
+            probe();
+            finished_.store(true, std::memory_order_release);
+        }};
     }
 
     void game_loaded(Clock::time_point now) { notice_.game_loaded(now); }
@@ -157,9 +161,17 @@ public:
         for (const auto& notice : notices) present(notice);
     }
 
+    // Retire an optional view without waiting for its transport on the game thread.
+    void request_stop() noexcept {
+        if (!stopping_.exchange(true, std::memory_order_acq_rel)) transport_->cancel_all();
+    }
+
+    [[nodiscard]] bool retired() const noexcept {
+        return stopping_.load(std::memory_order_acquire) && finished_.load(std::memory_order_acquire);
+    }
+
     void stop() noexcept {
-        stopping_.store(true, std::memory_order_release);
-        transport_->cancel_all();
+        request_stop();
         if (worker_.joinable()) worker_.join();
     }
 
@@ -194,6 +206,7 @@ private:
     ConnectionNotice notice_;
     std::uint32_t probe_timeout_ms_;
     std::atomic_bool stopping_{};
+    std::atomic_bool finished_{true};
     std::thread worker_;
     std::mutex queue_mutex_;
     std::vector<std::string> queue_;

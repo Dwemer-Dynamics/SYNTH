@@ -289,6 +289,7 @@ bool captures_input() noexcept {
 void close() noexcept {
     const auto old = std::exchange(view, 0);
     if (!old && !recipient && !startup_generation) return;
+    if (startup_generation && startup_probe) startup_probe->request_stop();
     startup_generation.reset();
     check_requested = state_dirty = false;
     {
@@ -335,6 +336,10 @@ static bool create_view() {
     }
     views.Hide(view);
     return true;
+}
+
+void collect_startup_probe() noexcept {
+    if (startup_probe && startup_probe->retired()) startup_probe.reset();
 }
 
 void stop_startup_probe() noexcept { startup_probe.reset(); }
