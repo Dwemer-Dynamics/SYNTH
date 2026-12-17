@@ -192,7 +192,11 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
     if (event.host != Host::none)
         host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
                                    event.host == Host::continue_speaking ? Kind::continue_speaking : Kind::halt, target};
-    if (event.control) control_change = event.control;
+    if (event.control) {
+        control_change = event.control;
+        // Even a repeated refusal must settle this request when the published selection is unchanged.
+        controls_sent.reset();
+    }
     if (event.closed) return false;
     for (const auto& message : event.receive) if (!publish(epoch, message)) return false;
     if (!view || epoch != serial) return true;

@@ -1298,7 +1298,14 @@ void pump_runtime_impl() {
                 return runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form);
             },
             [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text) {
-                return session->submit_text(std::move(scene), std::move(text), &recipient);
+                const auto current = session->control_state();
+                if (current.pending || current.everyone || current.selection.mode == "NARRATOR" ||
+                    current.selection.mode == "INJECTION_LOG") return false;
+                // Typed admission retains the opening controls. Refresh only those fields on the same actor.
+                auto draft = recipient;
+                draft.conversation_mode = current.selection.mode;
+                draft.conversation_model_slot = current.selection.model_slot;
+                return session->submit_text(std::move(scene), std::move(text), &draft);
             });
         if (session.get() != menu_owner || runtime->generation() != menu_generation) return;
         if (was_open && !flat_menu::active())
@@ -1333,7 +1340,7 @@ void pump_runtime_impl() {
                            session->request_control("model_slot", std::to_string(found - std::begin(model_names) + 1));
                 }
                 if (!sent) menu_picker_refusal = controls.revision;
-                pickers.pending = sent;
+                pickers.pending = sent || controls.pending;
             }
             // A refusal stays visible until the control state moves on.
             if (menu_picker_refusal == controls.revision) pickers.status = "Server settings are busy or unavailable; try again";

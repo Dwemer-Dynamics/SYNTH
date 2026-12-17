@@ -23,6 +23,7 @@
     let selected = null;
     let pendingProfile = 0;
     let pendingSend = 0;
+    let controlRequest = 0, controlTimer, controlsBusy = false;
     let pendingNote = 0;
     let revision = '';
     let writing = false;
@@ -68,7 +69,8 @@
     // Native accepts only one mutation at a time, including an undecided send.
     function syncControls() {
         const busy = savingNote || !!pendingSend;
-        message.disabled = byId('send').disabled = busy;
+        message.disabled = busy;
+        byId('send').disabled = busy || controlsBusy;
         note.disabled = busy || !!pendingNote;
         note.readOnly = !can('standingNoteSave');
         byId('save').disabled = note.disabled || note.readOnly;
@@ -159,6 +161,9 @@
     }
 
     function reset() {
+        clearTimeout(controlTimer);
+        controlRequest = 0;
+        controlsBusy = false;
         clearTimeout(noteTimer);
         clearPortraits();
         closeProfile();
@@ -309,17 +314,37 @@
     // Speech is the four conversation modes; Mode lists the rest. Both send the same control as SYNTH Control.
     const speech = {STANDARD: 'Normal', WHISPER: 'Whisper', CLOSE: 'Close', SHOUT: 'Shout'};
 
+    // Query once after the host's 15-second deadline. Never replay a change or infer success from silence.
+    function awaitControls() {
+        controlsBusy = true;
+        syncControls();
+        clearTimeout(controlTimer);
+        controlTimer = setTimeout(() => {
+            byId('controls-status').textContent = 'Settings unconfirmed. Reopen chat if this persists.';
+            controlRequest = ++request;
+            command('controlQuery', {}, controlRequest);
+        }, 17000);
+    }
+
     function setControl(setting, value) {
+        if (controlsBusy || disconnected || pendingSend) return;
+        controlRequest = ++request;
+        awaitControls();
         byId('chat-controls').querySelectorAll('button,select').forEach(node => { node.disabled = true; });
         byId('controls-status').textContent = 'Saving…';
-        command('controlSet', {setting, value});
+        command('controlSet', {setting, value}, controlRequest);
     }
 
     function showControls(data) {
         const valid = list => Array.isArray(list) && list.length <= 32 &&
             list.every(row => typeof row?.value === 'string' && typeof row.label === 'string');
         if (!can('controlSet') || !valid(data.modes) || !valid(data.models) || typeof data.mode !== 'string') return;
-        const busy = data.pending === true;
+        if (data.controlRequest !== controlRequest || typeof data.pending !== 'boolean') return;
+        const busy = data.pending;
+        clearTimeout(controlTimer);
+        controlsBusy = busy;
+        syncControls();
+        if (busy) awaitControls();
         const buttons = byId('chat-speech');
         buttons.replaceChildren();
         for (const value of Object.keys(speech)) {
@@ -345,6 +370,7 @@
         mode.onchange = () => setControl('mode', mode.value || 'STANDARD');
         const model = byId('chat-model');
         model.replaceChildren(...data.models.map(row => new Option(row.label, row.value)));
+        if (data.model === '') model.prepend(Object.assign(new Option('Model Slot', ''), {disabled: true}));
         model.value = data.model;
         model.disabled = busy || !data.models.length;
         model.onchange = () => setControl('model', model.value);
@@ -354,6 +380,7 @@
 
     function showChat(data, intent) {
         chat.hidden = false;
+        if (can('controlSet')) awaitControls();
         byId('recipient').textContent = data.name;
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');
@@ -518,7 +545,7 @@
     }
 
     function send() {
-        if (!session || savingNote || pendingSend || !can('send') || !message.value.trim()) return;
+        if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') || !message.value.trim()) return;
         if (new TextEncoder().encode(message.value).length > 4096) {
             byId('send-status').textContent = 'Message too long. Shorten it and try again.';
             return;

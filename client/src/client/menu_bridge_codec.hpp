@@ -123,7 +123,7 @@ public:
         group_.clear();
         chat_ = editable_ = note_ready_ = controls_ready_ = false;
         controls_ = {};
-        send_ = note_ = profile_ = 0;
+        control_request_ = send_ = note_ = profile_ = 0;
         decision_.clear();
         if (destroy) {
             page_.clear();
@@ -202,6 +202,12 @@ public:
                 event.host = action == "chatContinue" ? HostAction::continue_speaking : HostAction::halt;
             return event;
         }
+        // last_ seals a missing picker command before we return the current selection.
+        if (action == "controlQuery" && allowed_.controls && controls_ready_ && count == 7) {
+            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            control_request_ = request;
+            return {{}, {controls_message()}};
+        }
         // One change at a time, and only to a value the host offered in its latest publication.
         if (action == "controlSet" && allowed_.controls) {
             const auto setting = field(*data, "setting");
@@ -211,6 +217,7 @@ public:
                 !std::ranges::contains(*offered, value, &Option::value) ||
                 value == (setting == "mode" ? controls_.mode : controls_.model)) return {};
             if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            control_request_ = request;
             controls_.pending = true;
             Event event;
             event.control = ControlChange{setting, value};
@@ -223,6 +230,8 @@ public:
         cmd.request = request;
         cmd.row = static_cast<std::uint32_t>(row);
         if (action == "send" && allowed_.send && row == 1 && count == 9) {
+            if (allowed_.controls && (!controls_ready_ || controls_.pending))
+                return {{}, {send_result(request, "refused")}};
             if (send_ && decision_.empty()) return {};
             cmd.action = Action::send;
             cmd.text = field(*data, "text");
@@ -411,7 +420,7 @@ private:
             return rows;
         };
         return message("chatSetControls", {{"mode", controls_.mode}, {"model", controls_.model},
-            {"status", controls_.status}, {"pending", controls_.pending},
+            {"controlRequest", control_request_}, {"status", controls_.status}, {"pending", controls_.pending},
             {"modes", list(controls_.modes)}, {"models", list(controls_.models)}});
     }
 
@@ -459,7 +468,7 @@ private:
     Array group_;
     std::string page_, token_, name_, decision_;
     std::string chat_parent_;
-    Id last_{}, send_{}, note_{}, profile_{};
+    Id last_{}, control_request_{}, send_{}, note_{}, profile_{};
     bool chat_{}, editable_{}, note_ready_{}, controls_ready_{};
     Controls controls_;
 };
