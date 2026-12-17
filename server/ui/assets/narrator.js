@@ -207,7 +207,7 @@ SynthUi.page('narrator', ctx => {
     search.addEventListener('input', filterDirectory);
     // Fragment history can restore an older definition URL while the same editor stays mounted.
     window.addEventListener('popstate', () => {
-        if (!baseline || privateForm.hidden) return;
+        if (!baseline) return;
         const current = new URL(location.href);
         if (editingId) current.searchParams.set('narrator_definition', editingId);
         else current.searchParams.delete('narrator_definition');
