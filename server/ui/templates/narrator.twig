@@ -9,38 +9,26 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'narrator', class: 'settings-page narrator-page', title: 'Narration'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<a class="button" href="#private-narrators">Private narrators</a><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'The narrator: when it speaks, who it is, and how narration text is handled.', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <p class="synth-status" data-status role="status">Loading the narrator…</p>
-<div data-panels></div>
-<section class="synth-card st-card" aria-labelledby="nr-prompts-title" data-prompts hidden>
-    <h2 id="nr-prompts-title">Narration prompts</h2>
-    <p class="synth-muted st-note">The prompt texts narration uses. Each opens in the Prompts Manager.</p>
-    <ul class="nr-links" data-prompt-links></ul>
-</section>
-<section class="synth-card st-card" aria-labelledby="nr-actions-title" data-actions hidden>
-    <h2 id="nr-actions-title">Narrator actions</h2>
-    <p class="synth-muted st-note">Actions the narrator may be offered. Switching one off removes it for everyone who is offered it.</p>
-    <p class="synth-status" data-actions-status role="status"></p>
-    <div class="synth-table-scroll"><table class="synth-table"><thead><tr><th scope="col">Action</th><th scope="col">Code</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Switch</span></th></tr></thead><tbody data-action-rows></tbody></table></div>
-</section>
-<section class="synth-card st-card" id="private-narrators" aria-labelledby="nr-private-title" data-private hidden>
+<section class="nr-library" id="private-narrators" aria-labelledby="nr-private-title" data-private hidden>
     <h2 id="nr-private-title">Private narrators</h2>
-    <p class="synth-muted st-note">Named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
     <p class="synth-status" data-private-status role="status"></p>
     <div data-private-list hidden>
-        <div class="nr-private-actions">
+        <div class="synth-card nr-search">
             <label>Search narrators <input type="search" data-private-search placeholder="Name, ID, profile or voice"></label>
-            <span class="synth-muted" role="status" data-private-count></span>
         </div>
+        <p class="synth-muted" role="status" data-private-count></p>
         <div class="nr-directory" data-private-rows></div>
     </div>
+    <p class="synth-muted st-note">Named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
     <p class="synth-status" data-record-status role="status"></p>
     <button type="button" data-private-new hidden>New private narrator</button>
-    <form class="nr-private-form" data-private-form hidden novalidate>
+    <form class="synth-card nr-private-form" data-private-form hidden novalidate>
         <h3 data-private-form-title>New private narrator</h3>
         <small class="synth-muted" data-private-id hidden></small>
         <div class="nr-private-grid">
@@ -54,6 +42,7 @@
         <p class="synth-muted st-note">The profile supplies the language model and text-to-speech connector. Replies need a voiced profile.</p>
         <div class="nr-private-buttons"><button type="submit" class="btn-save" data-private-save>Create Narrator</button><button type="button" data-private-cancel hidden>Cancel</button></div>
     </form>
+    <div class="synth-card nr-rosters">
     <div class="nr-private-actions"><h3>Playthrough rosters</h3><button type="button" class="btn-sm" data-refresh-rosters>Refresh rosters</button></div>
     <p class="synth-muted st-note">Use <code>/narrator select</code> or <code>/narrator retire</code> in game to change the roster. Request a switch here to keep the saved revision, or send a newer revision to keep the selection. Use <code>/narrator accept</code> or <code>/narrator decline</code> at this save checkpoint within ten minutes.</p>
     <p class="synth-muted st-note">Guests are off by default. Inviting them shares recent private conversation among the selected narrator and invited guests on this playthrough. After a typed or spoken exchange, each guest reply uses an extra model and voice request. Clear all guests and save to stop sharing.</p>
@@ -61,7 +50,23 @@
     <p class="synth-status" data-roster-status role="status"></p>
     <button type="button" class="btn-sm" data-discard-parked hidden>Discard edits for other checkpoints</button>
     <div data-roster-list hidden><div data-roster-rows></div></div>
+    </div>
 </section>
+<details class="synth-card nr-shared">
+    <summary>Shared settings, prompts and narrator actions</summary>
+<div data-panels></div>
+<section class="synth-card st-card" aria-labelledby="nr-prompts-title" data-prompts hidden>
+    <h2 id="nr-prompts-title">Narration prompts</h2>
+    <p class="synth-muted st-note">The prompt texts narration uses. Each opens in the Prompts Manager.</p>
+    <ul class="nr-links" data-prompt-links></ul>
+</section>
+<section class="synth-card st-card" aria-labelledby="nr-actions-title" data-actions hidden>
+    <h2 id="nr-actions-title">Narrator actions</h2>
+    <p class="synth-muted st-note">Actions the narrator may be offered. Switching one off removes it for everyone who is offered it.</p>
+    <p class="synth-status" data-actions-status role="status"></p>
+    <div class="synth-table-scroll"><table class="synth-table"><thead><tr><th scope="col">Action</th><th scope="col">Code</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Switch</span></th></tr></thead><tbody data-action-rows></tbody></table></div>
+</section>
+</details>
 {{ ui.toast() }}
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js" defer></script>{% endblock %}
