@@ -17,6 +17,15 @@ Send `X-SYNTH-BGL-Roster: enrollment-v1` to include `membership` and `enrollment
 Reasons are `manual`, `companion`, `met` or null. Other header values preserve the original response.
 Enrollment alone says nothing about location or recent activity.
 
+With that exact enrollment header, also send `X-SYNTH-BGL-Observation: snapshot-v1` to
+include `snapshot` on every roster row. The observation header alone has no effect.
+Older servers may return just the three identity fields or the five enrollment fields.
+All rows in one roster must have the same shape. History ignores both preferences.
+
+A null `snapshot` means the latest acknowledged context has no attributable sample.
+Otherwise its only field is `inCombat`, a boolean at capture time or null if unknown.
+The sample may be old. It cannot establish current availability, last seen or last run.
+
 History uses the actor handle from this opening and pages through the newest 100 eligible
 records, ten at a time. A changed history revision requires a fresh read. This route does
 not grant dashboard access or change enrollment, rules or activity.

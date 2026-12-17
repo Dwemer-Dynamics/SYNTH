@@ -33,7 +33,8 @@ or restoring a database. Refresh existing drafts after upgrade. Downgrade revoke
 ## Background Life in the flat menu
 
 The [roster and activity reader](../managers/BglManager/README.md#flat-game-menu) uses the latest
-completed game context. The optional enrollment header changes only the roster fields. Keep its direct local route separate from dashboard management.
+completed game context. The optional enrollment and observation headers affect roster rows only.
+A combat observation requires a unique actor match in that context and the same plugin in enrollment. Keep its direct local route separate from dashboard management.
 
 ## Background Life routine positions
 

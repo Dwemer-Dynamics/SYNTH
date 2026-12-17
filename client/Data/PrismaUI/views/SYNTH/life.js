@@ -26,6 +26,13 @@ function createLifeReader(byId, send, menu, close) {
             body.scrollTop = 0;
         }
         if (!append) page = 0;
+        // Discard observations immediately while the previous roster is inert.
+        if (keepRoster) {
+            for (const state of list.querySelectorAll('.life-state')) {
+                state.nextElementSibling.removeAttribute('aria-describedby');
+                state.remove();
+            }
+        }
         list.inert = keepRoster;
         byId('life-columns').hidden = !keepRoster;
         history.disabled = !slot;
@@ -111,7 +118,16 @@ function createLifeReader(byId, send, menu, close) {
             button.onclick = () => {
                 if (!pending && list.contains(button)) selectActor(index);
             };
-            line.append(name, form, button);
+            line.append(name, form);
+            if (row.membership === 'enrolled' && typeof row.snapshot?.inCombat === 'boolean') {
+                const state = document.createElement('span');
+                state.className = 'life-state';
+                state.id = 'life-state-' + index;
+                state.textContent = 'Combat at snapshot: ' + (row.snapshot.inCombat ? 'Yes' : 'No');
+                button.setAttribute('aria-describedby', state.id);
+                line.append(state);
+            }
+            line.append(button);
             list.append(line);
         }
     }

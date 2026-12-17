@@ -9,7 +9,9 @@ to the player (P30). There is no package watcher or co-save roster.
 
 Open Background Life to see enrolled NPCs. Choose a name and form ID to read the latest activity.
 Use the Roster and History tabs to switch views. Load more appends up to ten older entries at a time. Escape returns to the roster, then the launcher.
-Refresh reads the current view again. The menu cannot change enrollment or start an activity.
+When the latest acknowledged game snapshot includes a matching NPC and a combat flag, the roster shows
+whether the NPC was in combat at capture time. This may be an older observation. Missing observations
+leave the state blank. Refresh clears the previous observations while it reads the current view again. The menu cannot change enrollment or start an activity.
 
 The flat client retains the actor handle and history revision for this opening. The browser selects
 a displayed slot. Closing the menu or changing the loaded context retires outstanding reads.

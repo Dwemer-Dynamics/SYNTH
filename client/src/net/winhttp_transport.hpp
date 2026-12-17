@@ -263,9 +263,11 @@ private:
         std::wstring headers;
         if (direct && request.target == "/api/v1/settings/globals")
             headers += L"X-Synth-Request: edit-api\r\n";
-        // Older servers ignore the roster preference and return the original three fields.
-        if (direct && request.target == "/api/v1/bgl/page")
+        // Keep enrollment on servers that ignore the separate snapshot preference.
+        if (direct && request.target == "/api/v1/bgl/page") {
             headers += L"X-SYNTH-BGL-Roster: enrollment-v1\r\n";
+            headers += L"X-SYNTH-BGL-Observation: snapshot-v1\r\n";
+        }
         if (!request.content_type.empty())
             headers += L"Content-Type: " + detail::utf8_to_wide(request.content_type) + L"\r\n";
         if (!request.accept.empty())

@@ -26,6 +26,8 @@
 ## Flat Background Life
 
 - [ ] Open the roster at 100%, 150% and 200% menu scale. Check scrolling, focus and Escape on a short display.
+- [ ] Check both combat states and an unknown flag. Refresh and confirm previous labels disappear immediately.
+      Verify enrollment still appears on servers that support only the enrollment header.
 - [ ] Choose same-name actors by form ID, switch tabs, load more history and verify a letter containing only `0` remains visible.
       Change loads during a read and check that the stale page never appears.
 

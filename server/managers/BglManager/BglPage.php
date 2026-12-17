@@ -12,7 +12,7 @@ use Synth\Core\Entities\System\BglLife;
 final class BglPage
 {
     // A page is relative to the exact roster selection and history revision. Names never select actors.
-    public static function read(array $input, bool $enrollment = false): array
+    public static function read(array $input, bool $enrollment = false, bool $observations = false): array
     {
         $keys = array_keys($input);
         sort($keys);
@@ -39,9 +39,15 @@ final class BglPage
             }
         }
 
-        return BglHistory::nativePage($input, static function () use ($input, $enrollment): array {
+        return BglHistory::nativePage($input, static function () use ($input, $enrollment, $observations): array {
             $pt = $input['playthrough_id'];
             $roster = BglEnrollment::roster(null, $pt, false, BglRoster::MAX_LISTED + 1);
+            $samples = [];
+            if ($observations && $enrollment && $input['actor'] === '') {
+                foreach (BglHistory::observations($input) as $sample) {
+                    $samples[$sample['form']] = $sample;
+                }
+            }
             $actors = [];
             $names = [];
             $selected = null;
@@ -57,7 +63,7 @@ final class BglPage
                     $input['context_request_id'], $input['opening'], $form, $row['npc_plugin'], $name], JSON_THROW_ON_ERROR));
                 if ($input['actor'] === '') {
                     $display = ['actor' => $actor, 'form' => $form, 'name' => mb_strcut($name, 0, 192, 'UTF-8')];
-                    // Only enrollment is plugin-bound. Position samples cannot prove the actor's plugin or load.
+                    // Position samples cannot prove the actor's plugin or load.
                     if ($enrollment) {
                         if ($row['state'] !== 'enrolled') {
                             throw new \DomainException();
@@ -65,6 +71,15 @@ final class BglPage
                         $display['membership'] = $row['state'];
                         $display['enrollmentReason'] = in_array($row['reason'], ['manual', 'companion', 'met'], true)
                             ? $row['reason'] : null;
+                        if ($observations) {
+                            $sample = $samples[$form] ?? null;
+                            $display['snapshot'] = $sample && $sample['plugin'] === $row['npc_plugin']
+                                ? ['inCombat' => match ($sample['combat']) {
+                                    'true' => true,
+                                    'false' => false,
+                                    default => null,
+                                }] : null;
+                        }
                     }
                     $actors[] = $display;
                 }
