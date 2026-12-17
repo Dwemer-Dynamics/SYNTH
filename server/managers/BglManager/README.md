@@ -6,6 +6,15 @@ Background Life (BGL) lets chosen NPCs live their own day while the player is el
 NPCs, P31 drive mode, the caps economy and merchants, P32 the map page. Client side: the
 SYNTH repository's `client/docs/design/BACKGROUND-LIFE.md`.
 
+## History
+
+Open History from the map or roster. Roster links open a separate tab so an unsent letter stays in place.
+The management read at `GET /api/v1/edit/bgl/{pt}/history` accepts an optional `npc` form ID.
+Only enrolled NPCs in the chosen playthrough and records visible from its load are eligible.
+A meeting appears once and either participant can find it. The newest 100 entries are selected after
+the NPC filter. Type and text narrow that window in the browser. Letters, thoughts and diary prose
+use the roster's 600-character preview. Only Background Life sources are included.
+
 Code:
 
 - `BglRoster.php`: settings, automatic enrolment rules, the player's own enrolment and removal, and the roster as the page

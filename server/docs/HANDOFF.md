@@ -1,5 +1,9 @@
 # SYNTH server developer handoff
 
+## Background Life history
+
+See [BglManager](../managers/BglManager/README.md#history) for the history page, route and visibility rules.
+
 ## NPC perception candidate (P21)
 
 When an NPC is asked for a reply, the server asks the game (game RPC `actor.perception`, flat only) what that NPC has in

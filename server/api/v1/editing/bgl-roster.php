@@ -11,6 +11,7 @@ declare(strict_types=1);
  *        enrolled by hand and the settings that shape the roster and its inner life, drive mode and economy.
  * - GET  edit/bgl/{pt}/map      the map page (BglMap): the same playthroughs, the enrolled roster (BglRoster::overview), the
  *        maps, the catalog's places on them and a marker per NPC and story trip.
+ * - GET  edit/bgl/{pt}/history  the newest 100 visible entries, optionally narrowed to ?npc=0x........ before limiting.
  * - GET  edit/bgl/{pt}/player   where the player is (BglMap::player): asked of the running flat game, else the newest
  *        context's place. The page asks again every half minute while it is shown.
  * - GET  edit/bgl/map-image/{id}  the user's own picture of a map (data/bgl-maps, resources/bgl-maps/README.md); 404 without one.
@@ -42,6 +43,7 @@ use Synth\Managers\BglManager\BglDrive;
 use Synth\Managers\BglManager\BglEconomy;
 use Synth\Managers\BglManager\BglEncounters;
 use Synth\Managers\BglManager\BglInnerLife;
+use Synth\Managers\BglManager\BglJournal;
 use Synth\Managers\BglManager\BglLetters;
 use Synth\Managers\BglManager\BglMap;
 use Synth\Managers\BglManager\BglRoster;
@@ -65,7 +67,7 @@ if (!isset($route, $method)) {
     $count = count($parts);
     $pt = $parts[2] ?? '';
     $image = $count === 4 && $pt === 'map-image' ? $parts[3] : null;
-    $view = $image === null && $count === 4 && in_array($parts[3], ['map', 'player'], true) ? $parts[3] : null;
+    $view = $image === null && $count === 4 && in_array($parts[3], ['map', 'player', 'history'], true) ? $parts[3] : null;
     $read = $count === 3 || $view !== null || $image !== null;
     $operation = $image === null && $view === null && $count === 4 && in_array($parts[3], ['enroll', 'remove', 'letter', 'rules'], true)
         ? $parts[3] : null;
@@ -80,7 +82,14 @@ if (!isset($route, $method)) {
         synthApiRefuse(405, 'Method not allowed', 'method_not_allowed');
         return;
     }
-    if ($_GET !== []) {
+    $npc = $_GET['npc'] ?? null;
+    if ($view === 'history') {
+        if (array_diff_key($_GET, ['npc' => true]) !== [] || ($npc !== null
+            && (!is_string($npc) || preg_match('/\A0x[0-9A-F]{8}\z/', $npc) !== 1))) {
+            synthApiRefuse(400, 'Invalid history filter.', 'bad_filter');
+            return;
+        }
+    } elseif ($_GET !== []) {
         synthApiRefuse(400, 'This route accepts no query parameters.', 'unknown_parameter');
         return;
     }
@@ -156,6 +165,20 @@ if (!isset($route, $method)) {
         if ($read) {
             $loaded = AiQuest::loadedPlaythroughId();
             $chosen = in_array($pt, $known, true) ? $pt : (in_array($loaded, $known, true) ? $loaded : ($known[0] ?? null));
+            if ($view === 'history') {
+                if ($pt !== 'current' && !in_array($pt, $known, true)) {
+                    synthApiRefuse(404, 'The playthrough was not found.', 'unknown_playthrough');
+                    return;
+                }
+                $history = $chosen === null ? ['roster' => [], 'entries' => []] : BglJournal::view($chosen, $npc);
+                if ($history === null) {
+                    synthApiRefuse(404, 'NPC is not on this roster.', 'unknown_npc');
+                    return;
+                }
+                synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs,
+                    'loaded_playthrough_id' => $loaded, 'playthrough_id' => $chosen] + $history);
+                return;
+            }
             if ($view === 'map') {
                 $roster = $chosen === null ? null : BglRoster::overview($chosen, false);
                 synthApiSend(200, ['ok' => true, 'playthroughs' => $playthroughs, 'loaded_playthrough_id' => $loaded,

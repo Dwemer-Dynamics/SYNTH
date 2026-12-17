@@ -108,7 +108,7 @@ are added only where a package needs a server endpoint (for the web UI or a new 
 
 | chevo route group at `ceb8d16d` | Synthserver `1a7878a` | Package |
 | --- | --- | --- |
-| `bgl/*` (18) | `edit/bgl/{pt}` (roster read with each NPC's newest thoughts, diary entries and letters, the player's letters and its drive activity and purse, enrol, remove, write a letter, set drive, job and shop) for the Background Life page; `edit/bgl/{pt}/map`, `/player` and `edit/bgl/map-image/{id}` for the map page (P32); no game-facing `bgl/*` route (the game is asked over game RPC) | partial (P28–P32) |
+| `bgl/*` (18) | `edit/bgl/{pt}` (roster read with each NPC's newest thoughts, diary entries and letters, the player's letters and its drive activity and purse, enrol, remove, write a letter, set drive, job and shop) for the Background Life page, with filtered roster history at `edit/bgl/{pt}/history`; `edit/bgl/{pt}/map`, `/player` and `edit/bgl/map-image/{id}` for the map page (P32); no game-facing `bgl/*` route (the game is asked over game RPC) | partial (P28–P32) |
 | `editing/*` (26: action policy and offers, cost breakdown, database backups, event and memory edits, gallery, interact compositions, locations, narrators, NPC history, schedules and tasks, Oghma audit and updates, playthrough copies, private thought, quest authoring, reply review, server logs and assist, timelines, vision looks) | `editing/index.php` (config entity) | P09 and the owning feature package |
 | `interact/*` (5) | — | P19 |
 | `quests/*` (5: active, ai-stop, progress, vanilla-decide, watch) | `quests/active`. No progress, watch or vanilla-decide route: the client already sends quest events and journals on the v2 context, and the shadow decision runs on the server after a reply (P22). Authored quest progress is server-side, so ai-stop and progress are the AI Quest Manager's `edit/quests/{pt}` routes (P23) | P22, P23 |
@@ -171,7 +171,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | VisionManager | `VisualContext`: PipVision capture, looks (`VisionLooks`, `core_vision_look`), gallery actions. No background vision | partial (P26) |
 | ReplyReview | Response viewer and replay CLI. | partial (P37) |
 | DatabaseBackups, PlaythroughCopies | Automatic backup in `ServerStatus/Native`; playthrough snapshots in `SaveState`. | partial (P44) |
-| McpAdapter | `managers/McpAdapter`: loopback-only MCP endpoint over the edit API; 11 read (three server-log tools over `ServerLogTools`) and 4 write tools. No `journal_list` (no Background Life journal yet). | partial (P46) |
+| McpAdapter | `managers/McpAdapter`: loopback-only MCP endpoint over the edit API; 11 read (three server-log tools over `ServerLogTools`) and 4 write tools. No `journal_list` tool. | partial (P46) |
 | DialogueManager (`ResolvedGesture`) | Flat `DialogueManager.php`; no gestures. | partial (P49) |
 | Skyrim | Skyrim stats. | skipped |
 | OghmaManager | Skyrim knowledge. SYNTH has `WorldKnowledgeManager` (with `Fallout/` content packs); gameplay layer (who knows whom, facts, rumors) in `GameplayKnowledge` and `GameplayLearning` (P25). | SYNTH-specific |
