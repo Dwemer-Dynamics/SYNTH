@@ -308,14 +308,25 @@ private:
                               std::chrono::milliseconds{speech.deadline_ms},
             caption && caption->admission && caption->admission->start_by
                 ? *caption->admission->start_by : tasks::TaskLanes::Clock::time_point::max());
+        // The lane silently drops expired tasks. Keep the media deadline inside the FIFO caption owner.
         const auto accepted = speech_.try_submit(
-            "speech", tasks::TaskClass::current_turn, deadline, cancellation,
+            "speech", tasks::TaskClass::current_turn, tasks::TaskLanes::Deadline::max(), cancellation,
             tasks::TaskLanes::track_activity(speech_jobs_,
             [this, line, dialogue, snapshot, deadline, caption, prefetch](const core::CancellationToken& cancellation) {
+                if (stopped(cancellation) || session_.is_cancelled() ||
+                    line.generation != cancellation.generation().value() || line.generation != session_.generation().value()) return;
+                if (caption && caption->scene_rejected()) {
+                    caption->mark_delivery(presentation::DialogueDelivery::discarded);
+                    return;
+                }
                 try {
-                    // Preparation is ahead of this task on the same single-worker FIFO lane.
-                    const auto prepared = prefetch ? prefetch->prepared_media(line.line_id) : std::nullopt;
-                    auto bytes = prepared ? *prepared : prepare_speech_media(line, *dialogue.speech, cancellation, deadline);
+                    std::optional<RechatPrefetch::MediaBytes> prepared;
+                    RechatPrefetch::MediaBytes bytes;
+                    if (tasks::TaskLanes::Clock::now() < deadline) {
+                        // An engaged null pointer means preparation failed. Do not fetch the result again.
+                        if (prefetch) prepared = prefetch->prepared_media(line.line_id);
+                        bytes = prepared ? *prepared : prepare_speech_media(line, *dialogue.speech, cancellation, deadline);
+                    }
                     if (stopped(cancellation)) return;
                     if (tasks::TaskLanes::Clock::now() >= deadline || !bytes) {
                         if (caption && caption->admission && caption->admission->start_by &&
@@ -365,12 +376,14 @@ private:
             if (outcome.status == RequestStatus::complete && outcome.value) {
                 const auto& result = *outcome.value;
                 if (outcome.http_status == 200) {
-                    // Taken: with message.outbox the server repeats it until this acknowledgement goes out.
-                    client_.note_message_received(speech.message_id);
-                    // Stale and failed both end in the caller's single media_failed and the text-only caption.
-                    if (protocol_native::judge_queued_speech(result, client_.runtime_session_id(), line.generation,
-                                                             speech.cache_key) != protocol_native::QueuedSpeechVerdict::ready)
-                        return false;
+                    // Cache keys can repeat across requests. Only consume this request's terminal result.
+                    const auto verdict = protocol_native::judge_queued_speech(
+                        result, client_.runtime_session_id(), line.generation, speech.cache_key);
+                    if (verdict == protocol_native::QueuedSpeechVerdict::stale || result.request_id != line.request_id ||
+                        stopped(cancellation) || session_.is_cancelled() || line.generation != session_.generation().value() ||
+                        line.generation != cancellation.generation().value()) return false;
+                    if (!client_.take_speech_message(result.message_id, cancellation, deadline)) return false;
+                    if (verdict == protocol_native::QueuedSpeechVerdict::failed) return false;
                     speech.status = "ready";
                     speech.media = result.payload->media;
                     return true;
