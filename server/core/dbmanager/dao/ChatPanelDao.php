@@ -305,11 +305,6 @@ final class ChatPanelDao
                 $request['offer_request_id'] ?? $request['request_id'], $request['context_request_id'],
                 $request['form_id'], $request['origin_plugin'], $owner, $lines, $rows], JSON_THROW_ON_ERROR));
             if ($offer === null) {
-                // Only a fresh offer reopens confirmation. Spend transactions never wait for the session.
-                $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtext('recent:spend'), hashtext(?))", [$sessionId]);
-                $connection->executeStatement(
-                    "DELETE FROM public.core_config_setting WHERE scope = 'recent_history_spent' AND config_key = ?",
-                    [$sessionId]);
                 $token = bin2hex(random_bytes(32));
                 $connection->executeStatement(
                     "INSERT INTO public.core_config_setting (scope, config_key, config_value, updated_at)
@@ -317,6 +312,12 @@ final class ChatPanelDao
                             ('recent_history_claim', ?, ?, clock_timestamp() AT TIME ZONE 'UTC')
                      ON CONFLICT (scope, config_key) DO UPDATE SET config_value = EXCLUDED.config_value, updated_at = EXCLUDED.updated_at",
                     [$sessionId, hash('sha256', $token).':'.$digest, $sessionId, hash('sha256', $token)]);
+                // Rotate the spend marker only after both ticket rows are writable. A blocked
+                // replacement must leave the previous confirmation free to spend independently.
+                $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtext('recent:spend'), hashtext(?))", [$sessionId]);
+                $connection->executeStatement(
+                    "DELETE FROM public.core_config_setting WHERE scope = 'recent_history_spent' AND config_key = ?",
+                    [$sessionId]);
                 return ['status' => 'offered', 'offer' => $token, 'found' => count($ids)];
             }
             if (!hash_equals((string) $ticket['digest'], $digest)) return $refused;
