@@ -1,0 +1,239 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/history-recent-delete.schema.json",
+  "title": "SYNTH v2 recent history deletion requests and successful replies",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "playthrough_id",
+    "session_id",
+    "generation",
+    "context_request_id",
+    "context_sequence",
+    "form_id",
+    "origin_plugin",
+    "request_id",
+    "count"
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+      "maxLength": 128
+    }
+  },
+  "properties": {
+    "type": {
+      "enum": [
+        "history.recent.offer",
+        "history.recent.confirm"
+      ]
+    },
+    "playthrough_id": {
+      "$ref": "#/$defs/id"
+    },
+    "session_id": {
+      "$ref": "#/$defs/id"
+    },
+    "context_request_id": {
+      "$ref": "#/$defs/id"
+    },
+    "request_id": {
+      "$ref": "#/$defs/id"
+    },
+    "offer_request_id": {
+      "$ref": "#/$defs/id"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "context_sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "form_id": {
+      "type": "string",
+      "pattern": "^0x(?!00000000|00000014|[Ff]{2})[a-fA-F0-9]{8}$",
+      "maxLength": 10
+    },
+    "origin_plugin": {
+      "type": "string",
+      "pattern": "^[^/\\\\\\x00-\\x1f]+\\.[eE][sS][mplMPL]$",
+      "maxLength": 255
+    },
+    "count": {
+      "enum": [
+        5,
+        10,
+        20,
+        50,
+        100
+      ]
+    },
+    "offer": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64
+    },
+    "confirmed": {
+      "const": true
+    },
+    "ok": {
+      "const": true
+    },
+    "status": {
+      "enum": [
+        "offered",
+        "deleted"
+      ]
+    },
+    "found": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "deleted": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "type": {
+          "const": "history.recent.offer"
+        }
+      },
+      "maxProperties": 10
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "history.recent.confirm"
+        }
+      },
+      "maxProperties": 13,
+      "required": [
+        "confirmed",
+        "offer_request_id",
+        "offer"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "history.recent.offer"
+        },
+        "status": {
+          "const": "offered"
+        }
+      },
+      "maxProperties": 14,
+      "required": [
+        "ok",
+        "status",
+        "found",
+        "offer"
+      ]
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "history.recent.confirm"
+        },
+        "status": {
+          "const": "deleted"
+        }
+      },
+      "maxProperties": 13,
+      "required": [
+        "ok",
+        "status",
+        "deleted"
+      ]
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "count": {
+            "const": 5
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "found": {
+            "maximum": 5
+          },
+          "deleted": {
+            "maximum": 5
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "count": {
+            "const": 10
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "found": {
+            "maximum": 10
+          },
+          "deleted": {
+            "maximum": 10
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "count": {
+            "const": 20
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "found": {
+            "maximum": 20
+          },
+          "deleted": {
+            "maximum": 20
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "count": {
+            "const": 50
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "found": {
+            "maximum": 50
+          },
+          "deleted": {
+            "maximum": 50
+          }
+        }
+      }
+    }
+  ]
+}

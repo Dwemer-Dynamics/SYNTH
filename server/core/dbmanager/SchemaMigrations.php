@@ -13,6 +13,8 @@ use Doctrine\Migrations\Version\Version;
 use Synth\Migrations\Version20261117000000 as LegacyBaseline;
 use Synth\Migrations\Version20261208130000 as DiaryConsent;
 use Synth\Migrations\Version20261221110000 as EditorMemory;
+use Synth\Migrations\Version20261228110000 as HistoryWriters;
+use Synth\Migrations\Version20261228120000 as GameRemoval;
 
 // The one owner of versioned schema changes. tools/bootstrap-database.php comes here. It uses its own
 // transaction-capable PostgreSQL connection, never the shared-session read adapter (which refuses transactions
@@ -276,6 +278,17 @@ final class SchemaMigrations
         if (array_key_last($entries) !== 'Version20261221110000' || count(array_column($entries, 'structure')) !== count($entries)) {
             throw new \RuntimeException('Missing structure evidence for editor schema recovery.');
         }
+        // A ledger rollback can retain the newer removal constraint. Verify the whole replacement
+        // before accepting it here. Doctrine must still replay the writer guards and archive migration.
+        $db->executeStatement('LOCK TABLE public.core_event_removal IN SHARE MODE');
+        if ($db->fetchOne("SELECT 1 FROM pg_attribute WHERE attrelid = 'public.core_event_removal'::regclass
+                AND attname IN ('game_archive', 'invalidated_at') AND NOT attisdropped")) {
+            $archive = $manifest['migrations']['Version20261228120000'] ?? [];
+            if (($archive['structure']['entries'] ?? null) !== 3) {
+                throw new \RuntimeException('Missing game archive recovery evidence.');
+            }
+            $entries['Version20261228120000'] = $archive;
+        }
         $recorded = $this->recordedVersions();
         $missing = array_diff($check->expectedStructure(['migrations' => $entries]), $check->liveStructure($db));
         $problems = [];
@@ -360,8 +373,39 @@ final class SchemaMigrations
             $plan = $factory->getMigrationPlanCalculator()->getPlanUntilVersion($version);
             // All-or-nothing: the plan and its version records commit together or not at all.
             $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(true));
+            if ($target === 'latest') $this->verifyHistoryStorage();
         });
         return $this->recordedVersions();
+    }
+
+    // Retained ledger entries can skip trigger installation. Verify all guards before committing the ledger.
+    private function verifyHistoryStorage(): void
+    {
+        $this->connection->executeStatement('LOCK TABLE public.core_history_event, public.core_runtime_context,
+            public.core_runtime_session, public.core_event_removal IN ROW EXCLUSIVE MODE');
+        $body = explode('$guard$', HistoryWriters::statements()[0])[1];
+        $restore = explode('$guard$', GameRemoval::RESTORE_GUARD)[1];
+        if ((int) $this->connection->fetchOne(<<<'SQL'
+            SELECT count(*) FROM pg_class c
+             WHERE c.oid IN ('public.core_history_event'::regclass, 'public.core_runtime_context'::regclass,
+                             'public.core_runtime_session'::regclass, 'public.core_event_removal'::regclass)
+               AND c.relkind = 'r' AND c.relpersistence = 'p'
+               AND EXISTS (
+                   SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+                    WHERE t.tgrelid = c.oid AND t.tgqual IS NULL AND t.tgattr = ''::int2vector
+                      AND t.tgenabled IN ('O', 'A') AND t.tgnargs = 0
+                      AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+                      AND CASE WHEN c.oid = 'public.core_event_removal'::regclass THEN
+                          t.tgname = 'synth_game_restore_guard' AND t.tgtype = 19
+                          AND p.oid = to_regprocedure('public.synth_game_restore_guard()') AND p.prosrc = ?
+                      ELSE
+                          t.tgname = 'synth_recent_history_writer' AND t.tgtype = 31
+                          AND p.oid = to_regprocedure('public.synth_recent_history_writer()') AND p.prosrc = ?
+                      END
+               )
+            SQL, [$restore, $body]) !== 4) {
+            throw new \RuntimeException('Recent history requires durable tables and writer and restore guards.');
+        }
     }
 
     private function metadataTableExists(): bool

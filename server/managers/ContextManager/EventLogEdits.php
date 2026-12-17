@@ -87,8 +87,12 @@ final class EventLogEdits
             throw new EventEditRefused(EventEditRefused::INVALID, 'Name the delete to undo.');
         }
         $result = EventRemoval::restore($removalId);
+        if ($result['found'] < 0) {
+            throw new EventEditRefused(EventEditRefused::CONFLICT, 'The scene changed or an ID is in use. No lines were restored.');
+        }
         if ($result['found'] === 0) {
             throw match (EventRemoval::refusal($removalId)) {
+                'invalidated' => new EventEditRefused(EventEditRefused::CONFLICT, 'A save rollback closed this undo.'),
                 'restored' => new EventEditRefused(EventEditRefused::ALREADY_UNDONE, 'This delete was already undone.'),
                 'expired' => new EventEditRefused(EventEditRefused::ALREADY_UNDONE, 'This delete is older than 30 days and can no longer be undone.'),
                 default => new EventEditRefused(EventEditRefused::NOT_FOUND, 'No such delete.'),

@@ -27,6 +27,13 @@ class AbstractEventRemoval
     #[ORM\Column(name: 'event_rows', type: 'json', options: ['jsonb' => true])]
     protected array $eventRows;
 
+    // Private restore material. Never include the paired payload in toArray().
+    #[ORM\Column(name: 'game_archive', type: 'json', nullable: true, options: ['jsonb' => true])]
+    protected ?array $gameArchive = null;
+
+    #[ORM\Column(name: 'invalidated_at', type: PreciseDateTimeType::NAME, nullable: true)]
+    protected ?DateTimeImmutable $invalidatedAt = null;
+
     #[ORM\Id]
     #[ORM\Column(type: 'bigint')]
     protected int|string $id;

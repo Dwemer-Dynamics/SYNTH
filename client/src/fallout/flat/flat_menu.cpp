@@ -142,6 +142,102 @@ bool focus_view() {
     return true;
 }
 
+// One game-thread selection. Request numbers correlate UI transitions only.
+// The acknowledged receipt, revocable child and one-use preview never cross the bridge.
+struct SavedSelection {
+    enum class Phase { selected, offering, showing, armed, submitting };
+    Phase phase{Phase::selected};
+    std::uint64_t opening, request, count;
+    core::CancellationSource child;
+    client::SynthClient::ContextReceipt receipt;
+    client::SynthClient::RecentPreview preview;
+    std::shared_ptr<client::PluginSession::SavedWork> job;
+    Clock::time_point expires{};
+
+    SavedSelection(const Target& target, const Codec::SavedAction& action)
+        : opening(codec.opening().serial), request(action.request), count(action.count), child(target.session) {}
+    ~SavedSelection() { child.cancel(); }
+};
+std::optional<SavedSelection> saved;
+
+std::string saved_step(client::PluginSession& owner, const Target& target, const core::RuntimeSnapshot& scene,
+                       const Codec::SavedAction* action = nullptr) {
+    using Phase = SavedSelection::Phase;
+    if (action && action->action == "savedCancel") {
+        saved.reset();
+        return {};
+    }
+    const bool select = action && action->action == "savedSelect";
+    if (action && saved && saved->phase == Phase::submitting) return {};
+    if (select) saved.emplace(target, *action);
+    if (!saved) return action ? codec.saved_state(action->request, "unavailable") : std::string{};
+    auto& state = *saved;
+    const auto finish = [&](const char* status) {
+        const auto request = action ? action->request : state.request;
+        saved.reset();
+        return codec.saved_state(request, status);
+    };
+    const auto stopped = [&] {
+        return finish(state.phase == Phase::submitting ? "uncertain" : "unavailable");
+    };
+    const auto current = owner.saved_receipt(target.session);
+    // Never dispatch or display while the publication lock is busy.
+    if (!current && !action && (state.phase == Phase::selected || Clock::now() < state.expires)) return {};
+    if (select && current) state.receipt = *current;
+    const auto& receipt = state.receipt;
+    const auto form = target.form_id;
+    if (!focused || !codec.saved_editable() || state.opening != codec.opening().serial ||
+        !state.child.token().child_of(target.session) || state.child.is_cancelled() ||
+        !current || *current != receipt || !Panels::matches(receipt, scene) ||
+        !receipt->target || receipt->target->first != core::runtime_form_text(form) ||
+        receipt->target->second != target.origin_plugin || !form || form == 0x14 || form == scene.player().form_id() ||
+        !Panels::placed(receipt, {form, target.base_form_id, target.origin_plugin, target.base_origin_plugin, {}}) ||
+        target.display_name == "Unknown" || target.display_name == "unknown" ||
+        target.display_name.find_first_not_of(" \t\r\n") == std::string::npos ||
+        std::ranges::count(scene.actors(), target.display_name, &core::ActorSnapshot::name) != 1 ||
+        !std::ranges::any_of(scene.actors(), [&](const auto& actor) {
+            return target.matches(actor) && actor.name() == target.display_name && actor.alive() && !actor.disabled();
+        })) return stopped();
+    if (select) return codec.saved_state(state.request, "selected");
+    const auto now = Clock::now();
+    if (state.phase != Phase::selected && now >= state.expires) return stopped();
+    if (action) {
+        if (action->previous != state.request || state.job) return stopped();
+        state.request = action->request;
+        if (action->action == "savedShown" && state.phase == Phase::showing) {
+            state.phase = Phase::armed;
+            state.expires = now + std::chrono::seconds{4};
+            return codec.saved_state(state.request, "armed");
+        }
+        const bool confirm = action->action == "savedDelete" && state.phase == Phase::armed && state.preview;
+        if (!confirm && !(action->action == "savedOffer" && state.phase == Phase::selected)) return stopped();
+        auto job = std::make_shared<client::PluginSession::SavedWork>();
+        job->session = target.session;
+        job->child = state.child.token();
+        job->receipt = receipt;
+        job->count = state.count;
+        job->name = target.display_name;
+        job->deadline = confirm ? state.expires : now + std::chrono::seconds{4};
+        job->preview = std::move(state.preview);
+        state.phase = confirm ? Phase::submitting : Phase::offering;
+        state.expires = now + std::chrono::seconds{confirm ? 26 : 17};
+        state.job = job;
+        if (!owner.queue_saved(job)) return stopped();
+        return {};
+    }
+    if (!state.job || !state.job->done.load(std::memory_order_acquire)) return {};
+    auto job = std::move(state.job);
+    if (state.phase == Phase::submitting)
+        return finish(!job->deleted ? "uncertain" : job->refreshed ? "deleted" : "refreshFailed");
+    if (!job->preview || job->preview->count != state.count || !job->preview->found ||
+        job->preview->found > state.count) return stopped();
+    state.preview = std::move(job->preview);
+    // Bound delivery separately. The page also enforces four seconds from display.
+    state.phase = Phase::showing;
+    state.expires = now + std::chrono::seconds{4};
+    return codec.saved_state(state.request, "preview", state.preview->found);
+}
+
 // Capture again before focus or dispatch, retaining the hotkey recipient even when
 // the pick disappears. Capture and admission can re-enter session retirement.
 bool handle(client::PluginSession* owner, const std::string& raw, Capture capture, Submit submit) {
@@ -216,6 +312,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!views.HasFocus(view)) return false;
     const auto previous = codec.opening();
     const auto event = codec.command(*scene, raw);
+    if (event.saved) {
+        const auto reply = saved_step(*owner, target, *scene, &*event.saved);
+        return reply.empty() || publish(epoch, reply);
+    }
     using Host = Codec::HostAction;
     using Kind = MenuRequest::Kind;
     if (event.host != Host::none)
@@ -307,6 +407,7 @@ void close() noexcept {
     portraits.close();
     portrait_receipt.reset();
     panels.close(codec);
+    saved.reset();
     recipient.reset();
     control_change.reset();
     controls_sent.reset();
@@ -476,6 +577,18 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         } catch (...) {
             return failure();
         }
+    }
+    if (saved && focused && recipient && owner) {
+        try {
+            const auto epoch = serial;
+            const auto target = *recipient;
+            auto scene = capture(target.form_id);
+            if (!view || serial != epoch) return {};
+            if (!scene || !foreground() || !views.HasFocus(view)) return failure();
+            const auto reply = saved_step(*owner, target, *scene);
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
     }
     // Poll even on idle frames. Capture can retire this session and destroy the view.
     if (focused && recipient && panels.due()) {

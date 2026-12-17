@@ -7,6 +7,7 @@
 #include "features/chat/ChatPanel.h"
 #include "core/cancellation.hpp"
 #include "protocol/v1_codec.hpp"
+#include "protocol/recent_history.hpp"
 #include "net/notify_wake.hpp"
 #include "features/plugins/PluginActions.h"
 
@@ -141,6 +142,7 @@ public:
         std::uint64_t sequence;
         std::optional<core::SceneIdentity> scene;
         std::vector<ContextActor> actors;
+        std::optional<std::pair<std::string, std::string>> target{};
     };
     using ContextReceipt = std::shared_ptr<const AcknowledgedContext>;
 
@@ -888,8 +890,11 @@ public:
                 }
             }
             pending = std::make_shared<const AcknowledgedContext>(AcknowledgedContext{
-                runtime_session_id(), std::move(playthrough_id), request_id, core::RuntimeGeneration::from_value(generation),
-                sequence, negotiated_world ? negotiated_world->scene : std::nullopt, std::move(actors)});
+                runtime_session_id(), playthrough_id, request_id, core::RuntimeGeneration::from_value(generation),
+                sequence, negotiated_world ? negotiated_world->scene : std::nullopt, std::move(actors),
+                typed_target && typed_target->playthrough_id == playthrough_id &&
+                    typed_target->runtime_actor_id.empty()
+                    ? std::make_optional(std::pair{typed_target->form_id, typed_target->origin_plugin}) : std::nullopt});
             std::scoped_lock lock{state_mutex_};
             if (!halted_.load() && !(cancellation.generation().valid() && cancellation.is_cancelled()))
                 published_context_ = pending;
@@ -1099,6 +1104,36 @@ public:
         if (!initialized_ || halted_.load() || generation.value() != generation_ ||
             !published_context_ || published_context_->sequence != context_sequence_) return ContextReceipt{};
         return published_context_;
+    }
+
+    // Network worker only. The opening owns a fresh child of the session token. Cancel it on
+    // close, permission loss or selection change, including a return to the same count.
+    class RecentOffer final {
+        friend class SynthClient;
+        ContextReceipt receipt_;
+        core::CancellationToken opening_;
+        std::string request_;
+        mutable std::string ticket_;
+        std::chrono::steady_clock::time_point expires_;
+        RecentOffer() = default;
+    public:
+        RecentOffer(const RecentOffer&) = delete;
+        std::uint64_t count{}, found{};
+    };
+    using RecentPreview = std::shared_ptr<const RecentOffer>;
+
+    [[nodiscard]] RecentPreview offer_recent(ContextReceipt receipt, core::CancellationToken opening,
+                                            std::uint64_t count, bool edit_allowed) {
+        return recent_request(std::move(receipt), opening, count, edit_allowed, {});
+    }
+
+    // Only a new affirmative gesture may pass confirmed=true. False or ambiguous delivery
+    // requires discarding the preview and refreshing history. Never resend a confirmation.
+    [[nodiscard]] bool confirm_recent(ContextReceipt receipt, core::CancellationToken opening,
+                                      RecentPreview preview, bool edit_allowed, bool confirmed) {
+        if (!preview) return false;
+        const auto count = preview->count;
+        return bool(recent_request(std::move(receipt), opening, count, edit_allowed && confirmed, std::move(preview)));
     }
 
     [[nodiscard]] DiaryOpening diary_opening(ContextReceipt receipt) const {
@@ -2394,6 +2429,96 @@ private:
     std::atomic_bool event_comments_negotiated_{};
     struct MenuGrant { core::CancellationToken token; bool portraits; };
     std::atomic<std::shared_ptr<const MenuGrant>> paired_menu_grant_{};
+    // A weak slot binds this exact in-memory preview to one init grant. Dropping the last
+    // preview releases its secret. No raw-body entry point is added to post_chat_panel.
+    std::atomic_flag recent_busy_{};
+    std::weak_ptr<const RecentOffer> recent_offer_;
+    std::weak_ptr<const MenuGrant> recent_grant_;
+
+    [[nodiscard]] RecentPreview recent_request(ContextReceipt receipt, core::CancellationToken opening,
+                                               std::uint64_t count, bool allowed, RecentPreview prior) {
+        if (recent_busy_.test_and_set()) return {};
+        struct Release {
+            std::atomic_flag& busy;
+            ~Release() { busy.clear(); }
+        } release{recent_busy_};
+        const auto grant = paired_menu_grant_.load();
+        if (prior && recent_offer_.lock() != prior) return {};
+        std::string ticket;
+        if (auto old = recent_offer_.lock()) ticket.swap(old->ticket_);
+        recent_offer_.reset();
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        if (!allowed || !receipt || !grant || !opening.child_of(grant->token) ||
+            std::ranges::find(options_.capabilities, "control.menu") == options_.capabilities.end() ||
+            (prior && (recent_grant_.lock() != grant || prior->receipt_ != receipt ||
+                       !prior->opening_.same_owner(opening) || start >= prior->expires_))) return {};
+        const auto stopped = [&] {
+            return halted_.load() || opening.is_cancelled() || paired_menu_grant_.load() != grant ||
+                !transport_.supports_direct_menu() || (prior && Clock::now() >= prior->expires_);
+        };
+        const auto current = [&] {
+            return initialized_ && receipt == published_context_ && receipt->sequence == context_sequence_ &&
+                receipt->session_id == runtime_session_id() && receipt->generation.value() == generation_ &&
+                opening.generation() == receipt->generation && !stopped();
+        };
+        // The receipt can retire during direct connection setup. Never wait on client state in a transport callback.
+        const auto dispatch_stopped = [&] {
+            std::unique_lock lock{state_mutex_, std::try_to_lock};
+            return !lock.owns_lock() || !current();
+        };
+        try {
+            std::string request;
+            {
+                std::scoped_lock lock{state_mutex_};
+                if (!current()) return {};
+                request = next_id("recent");
+            }
+            const auto expected = protocol_native::recent_history::owner(*receipt, request, count, bool(prior));
+            const auto challenge = protocol_native::recent_history::nonce();
+            HttpRequest probe{.method = HttpMethod::post, .target = "/api/v1/context/history-recent-delete",
+                .content_type = "application/json", .body = json::write(json::Value{protocol_native::object({
+                    {"type", "history.recent.probe"}, {"version", std::uint64_t{1}}, {"nonce", challenge}})}),
+                .timeout_ms = 3000, .accept = "application/json", .maximum_response_bytes = 256};
+            const auto support = transport_.send_direct_menu(probe, dispatch_stopped);
+            if (!support.delivered() || support.response.status != 200 || stopped() ||
+                !protocol_native::recent_history::supported(support.response.body, challenge)) return {};
+            auto fields = expected;
+            if (prior) {
+                if (request == prior->request_) return {};
+                fields.emplace_back("offer_request_id", prior->request_);
+                fields.emplace_back("offer", std::move(ticket));
+                fields.emplace_back("confirmed", true);
+            }
+            HttpRequest post{.method = HttpMethod::post, .target = "/api/v1/context/history-recent-delete",
+                .content_type = "application/json", .body = json::write(json::Value{std::move(fields)}),
+                .timeout_ms = 8000, .accept = "application/json", .maximum_response_bytes = 2048};
+            {
+                std::scoped_lock lock{state_mutex_};
+                if (post.body.size() > 2048 || !current()) return {};
+            }
+            const auto response = transport_.send_direct_menu(post, dispatch_stopped);
+            if (!response.delivered() || response.response.status != 200 || stopped()) return {};
+            auto result = protocol_native::recent_history::decode(response.response.body, expected, prior ? prior->found : 0);
+            std::scoped_lock lock{state_mutex_};
+            if (!current()) return {};
+            if (prior) return prior;
+            auto preview = std::shared_ptr<RecentOffer>{new RecentOffer};
+            preview->receipt_ = receipt;
+            preview->opening_ = opening;
+            preview->request_ = std::move(request);
+            preview->ticket_ = std::move(result.ticket);
+            preview->expires_ = start + std::chrono::minutes{2};
+            if (Clock::now() >= preview->expires_) return {};
+            preview->count = count;
+            preview->found = result.lines;
+            recent_grant_ = grant;
+            recent_offer_ = preview;
+            return preview;
+        } catch (const std::exception&) {
+            return {};
+        }
+    }
     std::atomic_bool message_outbox_negotiated_{};
     // Acknowledgements waiting for the next flush: whole replies by request id, speech results by message id.
     std::mutex ack_mutex_;

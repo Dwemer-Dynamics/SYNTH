@@ -46,12 +46,17 @@ public:
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
     enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait };
+    struct SavedAction {
+        std::string action;
+        Id request{}, previous{}, count{};
+    };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
         std::vector<std::string> receive;
         bool closed{};
         HostAction host{};
         std::optional<ControlChange> control;
+        std::optional<SavedAction> saved{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -225,6 +230,19 @@ public:
             if (auto pickers = controls_message(); !pickers.empty()) event.receive.push_back(std::move(pickers));
             return event;
         }
+        if (action == "savedSelect" || action == "savedCancel" || action == "savedOffer" ||
+            action == "savedShown" || action == "savedDelete") {
+            const auto selection = number(*data, "count");
+            const auto previous = number(*data, "previous");
+            if (action == "savedSelect") {
+                if (count != 8 || (selection != 5 && selection != 10 && selection != 20 &&
+                    selection != 50 && selection != 100)) return {};
+            } else if (action == "savedCancel" ? count != 7 : count != 8 || !previous) return {};
+            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            Event event{};
+            event.saved = SavedAction{action, request, previous, selection};
+            return event;
+        }
         // Continue needs the recipient still present. Stop is honoured even when the scene has changed.
         if ((action == "chatContinue" && allowed_.continue_speaking) || (action == "chatHalt" && allowed_.halt)) {
             if (count != 7 || (action == "chatContinue" && send_ && decision_.empty())) return {};
@@ -390,6 +408,15 @@ public:
         if (outcome == Bridge::Outcome::drop || cmd.request != profile_) return {};
         editable_ = outcome == Bridge::Outcome::apply && data && !data->locked;
         return outcome == Bridge::Outcome::apply ? reply : failure(cmd);
+    }
+
+    [[nodiscard]] bool saved_editable() const {
+        return chat_ && !group_.empty() && allowed_.send && allowed_.controls && controls_ready_ &&
+            !controls_.pending && !(send_ && decision_.empty());
+    }
+
+    [[nodiscard]] std::string saved_state(Id request, const char* status, Id found = 0) const {
+        return message("savedState", {{"request", request}, {"status", status}, {"found", found}});
     }
 
     // The focused chat mirrors this load's display buffer, including withdrawals and deletion.

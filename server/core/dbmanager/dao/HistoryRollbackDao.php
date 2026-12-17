@@ -553,6 +553,18 @@ final class HistoryRollbackDao
                 throw new \RuntimeException('Save rollback history changed during deletion');
             }
 
+            // Deleted pairs are absent from the rollback selection. Retire pending game undos under the same save lock.
+            $missed = $connection->fetchOne(
+                "WITH pending AS MATERIALIZED (SELECT id FROM public.core_event_removal
+                 WHERE channel = 'game' AND restored_at IS NULL AND invalidated_at IS NULL
+                   AND game_archive#>>'{0,history,playthrough_id}' = ? FOR UPDATE),
+                 retired AS (UPDATE public.core_event_removal SET invalidated_at = clock_timestamp()
+                     WHERE id IN (SELECT id FROM pending) RETURNING invalidated_at)
+                 SELECT (SELECT count(*) FROM pending) - count(invalidated_at) FROM retired", [$playthroughId]);
+            if ($missed === false || (int) $missed !== 0) {
+                throw new \RuntimeException('Game history undo invalidation failed');
+            }
+
             return ['status' => 'deleted', 'deleted' => $deleted];
         });
     }

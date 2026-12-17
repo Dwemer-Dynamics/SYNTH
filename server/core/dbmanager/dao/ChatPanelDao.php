@@ -83,24 +83,7 @@ final class ChatPanelDao
             // Match the editor's session then save lock order. A name alone cannot identify the reader.
             $connection->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))', [$sessionId]);
             $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$playthroughId]);
-            $actor = (int) ($context['target_identity_id'] ?? 0);
-            if ($actor < 1 || !$connection->fetchOne(
-                "SELECT 1 FROM public.core_runtime_session r
-                   JOIN public.core_runtime_context c USING (session_id, playthrough_id)
-                  WHERE r.session_id = ? AND r.playthrough_id = ? AND r.state = 'active'
-                    AND r.active_generation = ? AND c.generation = r.active_generation
-                    AND c.snapshot_sequence = ? AND c.target_identity_id = ? AND c.player_identity_id = ?
-                    AND c.context_payload->'target'->>'display_name' = ?
-                    AND c.history_event_id = ? AND r.runtime_variant = ?
-                    AND NOT EXISTS (SELECT FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
-                        AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
-                  FOR SHARE OF r, c",
-                [$sessionId, $playthroughId, $generation, $context['snapshot_sequence'], $actor, $context['player_identity_id'],
-                    $context['target'], $context['history_event_id'], $context['runtime_variant']]
-            )) throw new \DomainException('session not active');
-            if (!self::truthy($connection->fetchOne("SELECT pg_try_advisory_xact_lock(hashtextextended('synth-memory:' || ?, 0))", [$actor]))) {
-                throw new \RuntimeException('history reader busy');
-            }
+            $this->lockReader($sessionId, $generation, $playthroughId, $context);
 
             // Pin both FK parents before taking the dependency snapshot. A publisher may have committed while we waited.
             $keys = ['ids' => self::idArray($ids), 'playthrough' => $playthroughId];
@@ -133,6 +116,296 @@ final class ChatPanelDao
 
         return ['deleted' => $sorted['deletable'], 'kept' => $sorted['kept'], 'absent' => $sorted['absent']];
     }
+
+    private function lockReader(string $sessionId, int $generation, string $playthroughId, ?array $context): void
+    {
+        $connection = $this->connection();
+        $actor = (int) ($context['target_identity_id'] ?? 0);
+        if ($actor < 1 || !$connection->fetchOne(
+            "SELECT 1 FROM public.core_runtime_session r
+               JOIN public.core_runtime_context c USING (session_id, playthrough_id)
+              WHERE r.session_id = ? AND r.playthrough_id = ? AND r.state = 'active'
+                AND r.active_generation = ? AND c.generation = r.active_generation
+                AND c.snapshot_sequence = ? AND c.target_identity_id = ? AND c.player_identity_id = ?
+                AND c.context_payload->'target'->>'display_name' = ?
+                AND c.history_event_id = ? AND r.runtime_variant = ?
+                AND NOT EXISTS (SELECT FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
+                    AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
+              FOR SHARE OF r, c",
+            [$sessionId, $playthroughId, $generation, $context['snapshot_sequence'], $actor, $context['player_identity_id'],
+                $context['target'], $context['history_event_id'], $context['runtime_variant']]
+        )) throw new \DomainException('session not active');
+        if (!self::truthy($connection->fetchOne("SELECT pg_try_advisory_xact_lock(hashtextextended('synth-memory:' || ?, 0))", [$actor]))) {
+            throw new \RuntimeException('history reader busy');
+        }
+    }
+
+    /** Spend the ticket before attempting deletion. A failed delete cannot reopen a spent confirmation. */
+    public function recentDelete(array $request, \Closure $read): array
+    {
+        $connection = $this->connection();
+        $sessionId = $request['session_id'];
+        $generation = $request['generation'];
+        $playthroughId = $request['playthrough_id'];
+        $count = $request['count'];
+        $offer = $request['offer'] ?? null;
+        $refused = ['status' => 'stale'];
+        if ($offer !== null) {
+            // Spend once in an independent commit. The offer and claim may both be locked.
+            $key = [$sessionId, hash('sha256', $offer)];
+            try {
+                $claimed = $this->inTransaction(static function () use ($connection, $key) {
+                    $connection->executeStatement("SET LOCAL lock_timeout = '1s'");
+                    // Serialize only with offer rotation. Session contention must not prevent spending.
+                    $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtext('recent:spend'), hashtext(?))", [$key[0]]);
+                    return $connection->fetchOne(
+                        "INSERT INTO public.core_config_setting (scope, config_key, config_value, updated_at)
+                         SELECT 'recent_history_spent', config_key, config_value, clock_timestamp() AT TIME ZONE 'UTC'
+                           FROM public.core_config_setting WHERE scope = 'recent_history_claim'
+                            AND config_key = ? AND config_value = ?
+                         ON CONFLICT (scope, config_key) DO NOTHING RETURNING 1", $key);
+                });
+            } catch (\Throwable) {
+                // One independent revocation attempt only. Never resume deletion on this path.
+                try {
+                    $revoked = $this->inTransaction(static function () use ($connection, $key) {
+                        $connection->executeStatement("SET LOCAL lock_timeout = '1s'");
+                        return $connection->fetchOne(
+                            "DELETE FROM public.core_config_setting WHERE scope = 'recent_history_offer'
+                                AND config_key = ? AND split_part(config_value, ':', 1) = ? RETURNING 1", $key);
+                    });
+                    if ($revoked) return ['status' => 'confirmation_consumed'];
+                } catch (\Throwable) {
+                    // Neither independent commit was acknowledged.
+                }
+                return ['status' => 'claim_uncertain'];
+            }
+            if (!$claimed) return $refused;
+        }
+
+        $work = function () use ($connection, $sessionId, $generation, $playthroughId, $count,
+            $offer, $read, $request, $refused): array {
+            $connection->executeStatement("SET LOCAL lock_timeout = '2s'");
+            $connection->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))', [$sessionId]);
+            $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$playthroughId]);
+            if ($offer !== null) {
+                // A new offer may have superseded this claim while we waited for the session.
+                $ticket = $connection->fetchAssociative(
+                    "DELETE FROM public.core_config_setting WHERE scope = 'recent_history_offer' AND config_key = ?
+                        AND split_part(config_value, ':', 1) = ?
+                        AND updated_at BETWEEN (clock_timestamp() AT TIME ZONE 'UTC') - INTERVAL '2 minutes'
+                                           AND (clock_timestamp() AT TIME ZONE 'UTC')
+                     RETURNING split_part(config_value, ':', 2) AS digest, updated_at AS issued",
+                    [$sessionId, hash('sha256', $offer)]);
+                if (!$ticket) return $refused;
+                if (!$connection->fetchOne(
+                    "DELETE FROM public.core_config_setting WHERE scope = 'recent_history_claim'
+                        AND config_key = ? AND config_value = ? RETURNING 1", [$sessionId, hash('sha256', $offer)])) {
+                    throw new \RuntimeException('Claim was not removed');
+                }
+            }
+            self::lockRecentWriters($connection, $playthroughId, $sessionId);
+
+            // Require the completed native scene receipt and its exact placed target on both actions.
+            $owner = $connection->fetchAssociative(
+                "SELECT r.xmin AS owner_version, p.xmin AS receipt_version, e.xmin AS execution_version FROM public.core_runtime_session r
+                   JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
+                    AND c.playthrough_id = r.playthrough_id
+                   JOIN public.core_protocol_event p ON p.session_id = c.session_id AND p.generation = c.generation
+                    AND p.request_id = ? AND p.event_type = 'context' AND p.canonical_event->>'protocol_version' = '2'
+                    AND p.canonical_event->>'runtime_variant' = r.runtime_variant AND p.canonical_event->>'type' = 'context'
+                    AND p.canonical_event->>'session_id' = p.session_id AND p.canonical_event->>'request_id' = p.request_id
+                    AND p.canonical_event->>'generation' = p.generation::text AND p.canonical_event->>'turn_id' = p.turn_id
+                    AND c.context_payload->>'snapshot_sequence' = c.snapshot_sequence::text
+                    AND c.history_event_id IS NOT NULL
+                    AND p.canonical_event->'payload' = c.context_payload
+                   JOIN public.core_request_execution e ON e.session_id = p.session_id AND e.request_id = p.request_id
+                    AND e.generation = p.generation AND e.turn_id = p.turn_id AND e.event_type = 'context'
+                    AND e.request_sha256 = p.event_sha256 AND e.state = 'complete'
+                   JOIN public.core_actor_identity pc ON pc.id = c.player_identity_id AND pc.playthrough_id = r.playthrough_id
+                    AND upper(c.context_payload#>>'{player,form_id}') = upper(pc.full_form_id)
+                    AND lower(c.context_payload#>>'{player,origin_plugin}') = lower(pc.origin_plugin)
+                   JOIN public.core_actor_identity a ON a.id = c.target_identity_id AND a.playthrough_id = r.playthrough_id
+                    AND upper(a.full_form_id) = upper(?) AND lower(a.origin_plugin) = lower(?)
+                    AND upper(c.context_payload#>>'{target,form_id}') = upper(a.full_form_id)
+                    AND lower(c.context_payload#>>'{target,origin_plugin}') = lower(a.origin_plugin)
+                    AND c.context_payload#>>'{target,playthrough_id}' = r.playthrough_id
+                    AND COALESCE(c.context_payload#>>'{target,reference_kind}', 'placed') = 'placed'
+                    AND NOT jsonb_exists(c.context_payload->'target', 'runtime_actor_id')
+                  WHERE c.snapshot_sequence = ? AND r.active_turn_id IS NULL
+                    AND r.session_id = ? AND r.active_generation = ? AND r.playthrough_id = ? AND r.state = 'active'
+                    AND r.game = 'fo4' AND r.runtime_variant = 'flat'
+                    AND r.capabilities @> '[\"menu.profile_scene.v1\",\"control.menu\"]'::jsonb
+                    AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'
+                    AND c.context_payload->>'playthrough_id' = r.playthrough_id
+                    AND c.context_payload#>>'{player,playthrough_id}' = r.playthrough_id
+                    AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
+                        AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
+                  LIMIT 1 FOR SHARE OF r, c, p, e, a, pc",
+                [$request['context_request_id'], $request['form_id'], $request['origin_plugin'], $request['context_sequence'],
+                    $sessionId, $generation, $playthroughId]
+            );
+            if (!$owner) throw new \DomainException('session not active');
+
+            [$active, $context, $lines] = $read();
+            if ($active !== $generation || !$context || !$lines) return $refused;
+            $this->lockReader($sessionId, $generation, $playthroughId, $context);
+            $ids = array_column($lines, 'id');
+            if (in_array('other', array_column($lines, 'role'), true)
+                || count(array_unique($ids)) !== count($lines) || in_array(false, array_column($lines, 'deletable'), true)) {
+                return ['status' => 'protected'];
+            }
+
+            // Ordinary unscoped publications only. An extra hearer list, witness proof, a private marker or a
+            // mismatched log row must never be treated as a plain conversation line. Do not follow dependencies.
+            $rows = $connection->fetchAllAssociative(
+                "SELECT h.id, e.rowid, h.xmin AS history_version, e.xmin AS log_version,
+                        ingress.xmin AS input_version, execution.xmin AS execution_version,
+                        reader.xmin AS snapshot_version, origin.xmin AS origin_version,
+                        encode(sha256(convert_to(h.event_payload::text, 'UTF8')), 'hex') AS content
+                   FROM public.core_history_event h JOIN public.core_context_event e ON e.rowid = h.eventlog_rowid
+                   JOIN public.core_runtime_context reader USING (session_id, generation, playthrough_id)
+                   JOIN public.core_runtime_context origin USING (session_id, generation, playthrough_id)
+                   JOIN public.core_runtime_session runtime ON runtime.session_id = h.session_id AND runtime.active_turn_id IS NULL
+                   JOIN public.core_protocol_event ingress ON ingress.session_id = h.session_id AND ingress.generation = h.generation
+                    AND ingress.request_id = h.request_id AND ingress.event_type IN ('input_text', 'input_audio')
+                    AND ingress.canonical_event->>'protocol_version' = '2' AND ingress.canonical_event->>'runtime_variant' = runtime.runtime_variant
+                    AND ingress.canonical_event->>'generation' = h.generation::text AND ingress.canonical_event->>'session_id' = h.session_id
+                    AND ingress.canonical_event->>'request_id' = h.request_id AND ingress.canonical_event->>'turn_id' = ingress.turn_id
+                    AND ingress.canonical_event->>'type' = ingress.event_type AND ingress.canonical_event->>'context_sequence' = h.context_sequence::text
+                    AND jsonb_typeof(ingress.canonical_event->'payload') = 'object'
+                    AND (NOT jsonb_exists(ingress.canonical_event->'payload', 'control')
+                        OR ingress.canonical_event#>>'{payload,control,mode}' = 'STANDARD')
+                   JOIN public.core_request_execution execution ON execution.session_id = ingress.session_id
+                    AND execution.generation = ingress.generation AND execution.request_id = ingress.request_id
+                    AND execution.turn_id = ingress.turn_id AND execution.event_type = ingress.event_type
+                    AND execution.request_sha256 = ingress.event_sha256 AND execution.state = 'complete'
+                   JOIN public.core_actor_identity target ON target.id = reader.target_identity_id AND target.playthrough_id = h.playthrough_id
+                   JOIN public.core_actor_identity player ON player.id = reader.player_identity_id AND player.playthrough_id = h.playthrough_id
+                  WHERE reader.snapshot_sequence = ? AND origin.snapshot_sequence = h.context_sequence
+                    AND origin.target_identity_id = target.id AND player.id <> target.id AND origin.player_identity_id = player.id
+                    AND h.id = ANY(CAST(? AS bigint[])) AND h.session_id = ? AND h.generation = ? AND h.playthrough_id = ?
+                    AND e.synth_session_id = h.session_id AND e.synth_generation = h.generation
+                    AND e.synth_context_sequence = h.context_sequence AND e.synth_request_id = h.request_id
+                    AND h.scene_context_sequence IS NULL AND h.event_payload = to_jsonb(e)
+                    AND ((e.type = 'inputtext' AND e.delivery_state = 'received')
+                        OR (e.type = 'chat' AND e.delivery_state IN ('spoken', 'presented')))
+                  ORDER BY h.id FOR UPDATE OF h, e FOR SHARE OF reader, origin, target, player, ingress, execution",
+                [$context['snapshot_sequence'], self::idArray($ids), $sessionId, $generation, $playthroughId]);
+            if (array_map('intval', array_column($rows, 'id')) !== $ids || $connection->fetchOne(
+                "SELECT 1 FROM public.core_runtime_context WHERE playthrough_id = ?
+                    AND context_payload#>>'{loaded_context,session_id}' = ?
+                    AND context_payload#>>'{loaded_context,generation}' = ? LIMIT 1",
+                [$playthroughId, $sessionId, (string) $generation])) return ['status' => 'protected'];
+
+            // A dependency may have committed while the parent locks were being acquired.
+            $safe = $this->classify($sessionId, $generation, $playthroughId, $ids, true);
+            if (count($safe['deletable']) !== count($ids)) return ['status' => 'protected'];
+            $digest = hash('sha256', json_encode([$playthroughId, $sessionId, $generation, $context, $count,
+                $request['offer_request_id'] ?? $request['request_id'], $request['context_request_id'],
+                $request['form_id'], $request['origin_plugin'], $owner, $lines, $rows], JSON_THROW_ON_ERROR));
+            if ($offer === null) {
+                $token = bin2hex(random_bytes(32));
+                $connection->executeStatement(
+                    "INSERT INTO public.core_config_setting (scope, config_key, config_value, updated_at)
+                     VALUES ('recent_history_offer', ?, ?, clock_timestamp() AT TIME ZONE 'UTC'),
+                            ('recent_history_claim', ?, ?, clock_timestamp() AT TIME ZONE 'UTC')
+                     ON CONFLICT (scope, config_key) DO UPDATE SET config_value = EXCLUDED.config_value, updated_at = EXCLUDED.updated_at",
+                    [$sessionId, hash('sha256', $token).':'.$digest, $sessionId, hash('sha256', $token)]);
+                // Rotate the spend marker only after both ticket rows are writable. A blocked
+                // replacement must leave the previous confirmation free to spend independently.
+                $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtext('recent:spend'), hashtext(?))", [$sessionId]);
+                $connection->executeStatement(
+                    "DELETE FROM public.core_config_setting WHERE scope = 'recent_history_spent' AND config_key = ?",
+                    [$sessionId]);
+                return ['status' => 'offered', 'offer' => $token, 'found' => count($ids)];
+            }
+            if (!hash_equals((string) $ticket['digest'], $digest)) return $refused;
+            EventRemovalDao::archiveGame($connection, $ids, $request['context_sequence'], $request['context_request_id']);
+            $deleted = $connection->executeStatement(
+                'DELETE FROM public.core_history_event WHERE id = ANY(CAST(? AS bigint[]))', [self::idArray($ids)]);
+            $logs = $connection->executeStatement(
+                'DELETE FROM public.core_context_event WHERE rowid = ANY(CAST(? AS bigint[]))',
+                [self::idArray(array_column($rows, 'rowid'))]);
+            if ((int) $deleted !== count($ids) || (int) $logs !== count($ids)) {
+                throw new \RuntimeException('recent history deletion incomplete');
+            }
+            // A row wait or slow DELETE must not extend the preview lifetime.
+            if (!$connection->fetchOne(
+                "SELECT 1 WHERE CAST(? AS timestamp) > (clock_timestamp() AT TIME ZONE 'UTC') - INTERVAL '2 minutes'",
+                [$ticket['issued']])) {
+                throw new \DomainException('Confirmation expired');
+            }
+            return ['status' => 'deleted', 'deleted' => count($ids)];
+        };
+
+        try {
+            return $this->inTransaction($work);
+        } catch (\DomainException $error) {
+            throw $error;
+        } catch (\Throwable $error) {
+            if ($offer === null) throw $error;
+            return ['status' => 'confirmation_consumed'];
+        }
+    }
+
+    /** Offers, confirmations and Events undo hold the session and rollback locks before entering here. */
+    public static function lockRecentWriters(\Doctrine\DBAL\Connection $connection, string $playthroughId, string $sessionId): void
+    {
+        // Fence phantoms before taking a fresh READ COMMITTED snapshot. Writers share these keys.
+        $connection->executeStatement('LOCK TABLE public.core_history_event, public.core_runtime_context, public.core_runtime_session IN ROW EXCLUSIVE MODE');
+        if ((int) $connection->fetchOne(
+            "SELECT count(*) FROM pg_trigger WHERE tgname = 'synth_recent_history_writer'
+               AND tgrelid IN ('public.core_history_event'::regclass, 'public.core_runtime_context'::regclass, 'public.core_runtime_session'::regclass)
+               AND tgtype = 31 AND tgqual IS NULL AND tgattr = ''::int2vector
+               AND tgenabled IN ('O', 'A') AND tgfoid = 'public.synth_recent_history_writer()'::regprocedure
+               AND current_setting('transaction_isolation') = 'read committed'
+               AND current_setting('session_replication_role') = 'origin'") !== 3) {
+            throw new \RuntimeException('Recent history writer guard unavailable');
+        }
+        $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('recent:save:' || ?, 0))", [$playthroughId]);
+        $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('recent:session:' || ?, 0))", [$sessionId]);
+
+        // Init is claimed with the session upsert. Pin the parents before reading init receipts
+        // to exclude concurrent FK inserts. Refuse a busy row instead of waiting on a writer
+        // that may itself be waiting for the save guard.
+        $connection->fetchFirstColumn(
+            'SELECT session_id FROM public.core_runtime_session WHERE playthrough_id = ? ORDER BY session_id FOR UPDATE NOWAIT',
+            [$playthroughId]);
+        if (!$connection->fetchOne(self::RECENT_OWNER.' FOR SHARE OF p, e',
+            ['save_id' => $playthroughId, 'owner_id' => $sessionId])) {
+            throw new \DomainException('session not active');
+        }
+    }
+
+    // Init IDs order loads across sessions. Include retired loads and prior bindings in the
+    // ranking so a halt or rebind cannot promote an older reader. Never rank by last activity.
+    // The archive list uses the same predicate. Mutations also lock the winning receipt.
+    public const RECENT_OWNER = <<<'SQL'
+        WITH bound AS (
+            SELECT session_id, active_generation AS generation FROM public.core_runtime_session WHERE playthrough_id = :save_id
+            UNION
+            SELECT session_id, generation FROM public.core_runtime_context WHERE playthrough_id = :save_id
+        ), loads AS (
+            SELECT b.session_id, b.generation, max(p.id) AS init_id, count(p.id) AS receipts
+              FROM bound b LEFT JOIN public.core_protocol_event p
+                ON p.session_id = b.session_id AND p.generation = b.generation AND p.event_type = 'init'
+             GROUP BY b.session_id, b.generation
+        )
+        SELECT 1 FROM loads l
+          JOIN public.core_runtime_session r ON r.session_id = l.session_id AND r.active_generation = l.generation
+          JOIN public.core_protocol_event p ON p.id = l.init_id
+          JOIN public.core_request_execution e ON e.session_id = p.session_id AND e.request_id = p.request_id
+           AND e.generation = p.generation AND e.turn_id = p.turn_id AND e.event_type = 'init'
+           AND e.request_sha256 = p.event_sha256 AND e.state = 'complete'
+         WHERE l.session_id = :owner_id AND r.playthrough_id = :save_id AND r.state = 'active' AND r.game = 'fo4'
+           AND l.init_id = (SELECT max(init_id) FROM loads)
+           AND NOT EXISTS (SELECT FROM loads WHERE receipts <> 1)
+           AND p.canonical_event->>'protocol_version' = '2' AND p.canonical_event->>'type' = 'init'
+           AND p.canonical_event->>'session_id' = r.session_id AND p.canonical_event->>'runtime_variant' = r.runtime_variant
+           AND p.canonical_event->>'generation' = r.active_generation::text
+           AND p.canonical_event->>'request_id' = p.request_id AND p.canonical_event->>'turn_id' = p.turn_id
+        SQL;
 
     /** Stores the latest mood of the NPC named $name, bound to the load it was spoken in. */
     public function recordMood(string $sessionId, int $generation, string $name, string $mood): void
