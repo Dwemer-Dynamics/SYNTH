@@ -68,9 +68,11 @@ SynthUi.page('roleplay-pipvision', ctx => {
     });
     form.addEventListener('submit', event => event.preventDefault());
 
+    let captureSession = 0;
     let current = null;
     let opener = null;
     const open = (item, from) => {
+        captureSession++;
         current = item;
         opener = from;
         dialog.querySelector('[data-dialog-title]').textContent = subject(item);
@@ -159,12 +161,24 @@ SynthUi.page('roleplay-pipvision', ctx => {
     for (const button of dialog.querySelectorAll('[data-action]')) {
         button.addEventListener('click', async () => {
             if (!current) return;
+            const session = captureSession;
+            const capture = current;
+            const active = () => dialog.open && session === captureSession;
+            const reportFailure = message => {
+                status(dialogStatus, message, 'error');
+                if (document.activeElement === document.body || document.activeElement === button) {
+                    dialogStatus.tabIndex = -1;
+                    dialogStatus.focus();
+                    dialogStatus.scrollIntoView({block: 'nearest'});
+                }
+            };
             const action = button.dataset.action;
             const body = {};
             if (action !== 'place-look') {
                 const id = await npcId().catch(() => null);
+                if (!active()) return;
                 if (id === null) {
-                    status(dialogStatus, 'Pick the person in the picture from the NPC list first.', 'error');
+                    reportFailure('Pick the person in the picture from the NPC list first.');
                     return;
                 }
                 body.npc_id = id;
@@ -174,13 +188,14 @@ SynthUi.page('roleplay-pipvision', ctx => {
             status(dialogStatus, ACTIONS[action].busy);
             button.disabled = true;
             try {
-                const answer = await api.json(url.edit('/pipvision/' + current.id + '/' + action), {method: 'POST', body, purpose: api.EDIT, signal});
-                status(dialogStatus, action === 'appearance' ? answer.description ?? '' : '');
-                if (action === 'place-look') current.locked = true;
+                const answer = await api.json(url.edit('/pipvision/' + capture.id + '/' + action), {method: 'POST', body, purpose: api.EDIT, signal});
                 looks = null;
+                if (!active()) return;
+                status(dialogStatus, action === 'appearance' ? answer.description ?? '' : '');
+                if (action === 'place-look') capture.locked = true;
                 toast(ACTIONS[action].done(answer));
             } catch (error) {
-                if (error?.name !== 'AbortError') status(dialogStatus, error.message || 'That did not work.', 'error');
+                if (active() && error?.name !== 'AbortError') reportFailure(error.message || 'That did not work.');
             } finally {
                 button.disabled = false;
             }
