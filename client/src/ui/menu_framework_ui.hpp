@@ -20,7 +20,7 @@
 //
 // Hotkey registry ownership. That registry is framework-owned and not
 // internally synchronized. Registration happens during F4SE kPostLoad, and a
-// binding is queried or changed only inside the framework-rendered Hotkeys page
+// binding is queried or changed only inside the framework-rendered Controls page
 // as a direct result of a selection. Neither the gameplay pump nor the
 // per-frame render lifecycle walks the registry.
 //
@@ -120,6 +120,11 @@
 #include <vector>
 #endif
 
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+#include "fallout/flat/prisma_settings_host.hpp"
+#include "fallout/flat/prisma_settings_store.hpp"
+#endif
+
 namespace synth::ui {
 
 using ConfigSnapshot = std::shared_ptr<const config::Config>;
@@ -130,7 +135,7 @@ struct ChatboxSubmission final {
     std::uint64_t draft_revision{};
 };
 
-// What the Tools page has asked the game thread to do about voice imports. The
+// What the Status page has asked the game thread to do about voice imports. The
 // render thread only ever names one of these; every filesystem, network and
 // game step the request implies belongs to the thread that takes it.
 enum class VoiceAction : unsigned char {
@@ -352,7 +357,7 @@ private:
 
 inline ChatboxBridge chatbox{};
 
-// Engine-free hand-off for the Tools page's voice-import controls, built like
+// Engine-free hand-off for the Status page's voice-import controls, built like
 // `ChatboxBridge`: no `RE::*` object, no F4SE handle and no session, so flat and
 // VR share it and it compiles with neither the framework nor the game present.
 //
@@ -692,6 +697,12 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
         if (ImGuiMCP::IsItemHovered()) ImGuiMCP::SetTooltip("Restore %s from SYNTH.ini", setting.label);
         ImGuiMCP::SameLine();
     }
+    // Reserve room for the label after the control and the Default button before it.
+    if (setting.kind != SettingKind::toggle && setting.kind != SettingKind::action) {
+        ImGuiMCP::ImVec2 available{};
+        ImGuiMCP::GetContentRegionAvail(&available);
+        ImGuiMCP::SetNextItemWidth(available.x * 0.36f);
+    }
     if (setting.kind == SettingKind::microphone) {
         draw_microphone(setting, configuration, defaults ? &*defaults : nullptr);
         return;
@@ -768,23 +779,47 @@ inline void draw_page(const Page& page) {
                                   last_write_error.c_str());
         }
     }
-    for (const auto& setting : page.settings) {
+    const auto draw_rows = [&](std::span<const Setting> rows) {
+        for (const auto& setting : rows) {
 #if !defined(SYNTH_PRISMA_F4) || defined(SYNTH_WITH_F4SEVR)
-        if (setting.section == "Menu" && setting.key == "UiScale") continue;
+            if (setting.section == "Menu" && setting.key == "UiScale") continue;
 #endif
-        ImGuiMCP::PushID(setting.label);
-        try {
-            draw_setting(setting, *configuration);
-        } catch (const std::exception&) {
-            // A catalog row with no configuration backing must not take down the
-            // renderer; skip it and keep the rest of the page usable.
-            ImGuiMCP::TextDisabled("%s (unavailable)", setting.label);
+            ImGuiMCP::PushID(setting.label);
+            try {
+                draw_setting(setting, *configuration);
+            } catch (const std::exception&) {
+                // A catalog row with no configuration backing must not take down the
+                // renderer; skip it and keep the rest of the page usable.
+                ImGuiMCP::TextDisabled("%s (unavailable)", setting.label);
+            }
+            ImGuiMCP::PopID();
         }
-        ImGuiMCP::PopID();
+    };
+
+    // Stack both sections in the parent on narrow panels or with large framework text.
+    ImGuiMCP::ImVec2 area{};
+    ImGuiMCP::GetContentRegionAvail(&area);
+    const auto line = ImGuiMCP::GetTextLineHeightWithSpacing();
+    if (!page.right_heading.empty() && area.x >= 58.0f * line && area.y >= 8.0f * line) {
+        for (std::size_t i = 0; i < page.settings.size(); ++i) {
+            const auto& row = page.settings[i];
+            if (row.kind != SettingKind::section || row.label != page.right_heading) continue;
+            ImGuiMCP::PushID(page.title);
+            if (ImGuiMCP::BeginChild("Left", ImGuiMCP::ImVec2{(area.x - line) * 0.5f, 0.0f}))
+                draw_rows(page.settings.first(i));
+            ImGuiMCP::EndChild();
+            ImGuiMCP::SameLine();
+            if (ImGuiMCP::BeginChild("Right", ImGuiMCP::ImVec2{0.0f, 0.0f}))
+                draw_rows(page.settings.subspan(i));
+            ImGuiMCP::EndChild();
+            ImGuiMCP::PopID();
+            return;
+        }
     }
+    draw_rows(page.settings);
 }
 
-// The Tools page's voice-import controls. Render thread only, and deliberately
+// The Status page's voice-import controls. Render thread only, and deliberately
 // the cheapest possible callback: each button stores one action on the bridge
 // and the status line is a copy of what the game thread last published. Nothing
 // here opens a file, sends a request, touches a `RE::*` object or writes the
@@ -820,16 +855,18 @@ inline void draw_voice_import_controls() {
     }
 }
 
-inline void __stdcall render_hotkeys() { draw_page(pages[0]); }
-inline void __stdcall render_auto_activate() { draw_page(pages[1]); }
-inline void __stdcall render_hearing() { draw_page(pages[2]); }
-inline void __stdcall render_behavior() { draw_page(pages[3]); }
-inline void __stdcall render_sound() { draw_page(pages[4]); }
+inline void __stdcall render_controls() { draw_page(pages[0]); }
+inline void __stdcall render_voice() { draw_page(pages[1]); }
+inline void __stdcall render_dialogue() { draw_page(pages[2]); }
+inline void __stdcall render_activation() { draw_page(pages[3]); }
+inline void __stdcall render_world() { draw_page(pages[4]); }
 
-// `draw_page` returns early before a configuration is published; the controls
-// still draw, because queueing an action needs no settings and the status line
-// is the one place the player can see what an earlier press did.
-inline void __stdcall render_tools() {
+// Keep the import queue and its progress available even before settings are published.
+inline void __stdcall render_status() {
+    const auto status = ChatPanel::get().status();
+    ImGuiMCP::SeparatorText("Status When Read");
+    if (status.session) ImGuiMCP::TextWrapped("%s", ChatPanel::statusLine(status).c_str());
+    else ImGuiMCP::TextDisabled("No active session.");
     draw_page(pages[5]);
     draw_voice_import_controls();
 }
@@ -1213,7 +1250,7 @@ inline void __stdcall render_chatbox() {
 // for the framework's window registry. AddWindow mutates that registry, so
 // SYNTH's window is created on this lifecycle after renderer startup and before
 // that frame iterates it. Hotkey registry work is intentionally absent here;
-// it happens only from an explicit Hotkeys-page edit. The permanent, guarded
+// it happens only from an explicit Controls-page edit. The permanent, guarded
 // listener also avoids unregistering from inside the framework traversal.
 // Status HUD (P48): one passive line in the top-left corner while a game is loaded, drawn from the status the game thread
 // publishes each frame. It takes no input and no focus. The Status HUD hotkey hides and shows it.
@@ -1264,15 +1301,20 @@ inline void __stdcall render_status_hud() {
 
 inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type type) {
     if (type != F4SEMenuFramework::Events::kBeforeRender) return;
+    // Sample on the framework thread before any queued settings write can run.
+    const bool blocked = F4SEMenuFramework::IsAnyBlockingWindowOpened();
+    framework_input_captured.store(blocked, std::memory_order_relaxed);
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+    if (adapters::mcm::owner.load() == adapters::mcm::Owner::render) {
+        if (blocked) adapters::mcm::revoke();
+        else adapters::mcm::dispatch<adapters::PrismaSettingsStore>();
+    }
+#endif
     if (!status_hud_requested) {
         // One attempt, on the thread that owns the framework's registries, like the windows below.
         status_hud_requested = true;
         (void)F4SEMenuFramework::AddHudElement(render_status_hud);  // lives as long as the process
     }
-    // Republish what the gameplay thread would otherwise have asked the
-    // framework for. This is the only thread allowed to ask.
-    framework_input_captured.store(F4SEMenuFramework::IsAnyBlockingWindowOpened(),
-                                   std::memory_order_relaxed);
     if (!chatbox_window_requested) {
         // Exactly one attempt. This fires every frame, so retrying would keep
         // mutating the framework's window registry, and keep writing the log,
@@ -1408,7 +1450,7 @@ public:
 #endif
     }
 
-    // Voice import, Tools page. The render thread queues a request; the game
+    // Voice import, Status page. The render thread queues a request; the game
     // thread takes it and owns every filesystem, network and game step it
     // implies. Both entry points are unconditional: the bridge behind them is
     // plain C++ with no framework, F4SE or `RE::*` type in it, so flat and VR
@@ -1424,7 +1466,7 @@ public:
         detail::voice_import.set_available(available);
     }
 
-    // Game thread: publish the line the Tools page shows. Not `noexcept`: it
+    // Game thread: publish the line the Status page shows. Not `noexcept`: it
     // takes the bridge's mutex and owns a string.
     static void publish_voice_status(std::string status) {
         detail::voice_import.publish_status(std::move(status));
@@ -1458,17 +1500,28 @@ public:
     // once every plugin has finished loading, so registering earlier silently
     // does nothing when SYNTH sorts first in plugins.txt.
     static void register_surface() noexcept {
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+        namespace mcm = adapters::mcm;
+        if (mcm::owner.load() != mcm::Owner::unavailable) return;
+        if (!available()) {
+            mcm::worker = [](PTP_CALLBACK_INSTANCE, void*) noexcept {
+                mcm::dispatch<adapters::PrismaSettingsStore>();
+            };
+            mcm::owner.store(mcm::Owner::pool);
+            return;
+        }
+#endif
 #if SYNTH_HAS_MENU_FRAMEWORK
         static bool registered = false;
         if (registered || !F4SEMenuFramework::IsInstalled()) return;
         try {
             F4SEMenuFramework::SetSection("SYNTH");
-            F4SEMenuFramework::AddSectionItem("Hotkeys", detail::render_hotkeys);
-            F4SEMenuFramework::AddSectionItem("NPC Activation", detail::render_auto_activate);
-            F4SEMenuFramework::AddSectionItem("Hearing & Awareness", detail::render_hearing);
-            F4SEMenuFramework::AddSectionItem("Behavior", detail::render_behavior);
-            F4SEMenuFramework::AddSectionItem("Sound", detail::render_sound);
-            F4SEMenuFramework::AddSectionItem("Tools", detail::render_tools);
+            F4SEMenuFramework::AddSectionItem(pages[0].title, detail::render_controls);
+            F4SEMenuFramework::AddSectionItem(pages[1].title, detail::render_voice);
+            F4SEMenuFramework::AddSectionItem(pages[2].title, detail::render_dialogue);
+            F4SEMenuFramework::AddSectionItem(pages[3].title, detail::render_activation);
+            F4SEMenuFramework::AddSectionItem(pages[4].title, detail::render_world);
+            F4SEMenuFramework::AddSectionItem(pages[5].title, detail::render_status);
 
             // Defer SYNTH's windows - the chatbox and the control menu - to the
             // framework's render lifecycle. Both block game input while open so
@@ -1478,15 +1531,28 @@ public:
             detail::chatbox_lifecycle_listener =
                 F4SEMenuFramework::Events::Register(detail::on_framework_lifecycle);
 
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+            bool bindings_ready = true;
+#endif
             // Publish every SYNTH hotkey into the framework-wide registry for
             // conflict detection. The framework keeps its persisted value; an
-            // edit on SYNTH's Hotkeys page updates both it and SYNTH_custom.ini.
+            // edit on SYNTH's Controls page updates both it and SYNTH_custom.ini.
             // The runtime itself always reads SYNTH's configuration.
             for (const auto& binding : hotkey_bindings) {
                 // Registration is for conflict detection only. The game-thread
                 // poll owns every dispatch, including capture-before-pause targeting.
-                (void)F4SEMenuFramework::Hotkeys::Register(binding.framework_id, 0, detail::on_hotkey);
+                [[maybe_unused]] const auto handle =
+                    F4SEMenuFramework::Hotkeys::Register(binding.framework_id, 0, detail::on_hotkey);
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+                if (handle < 0) bindings_ready = false;
+#endif
             }
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+            if (detail::chatbox_lifecycle_listener >= 0) {
+                mcm::registry_ready = bindings_ready;
+                mcm::owner.store(mcm::Owner::render);
+            }
+#endif
             // A presenter now exists, so the flat client may offer confirmed sales (the window follows on the lifecycle).
             trade::prompt().set_installed(true);
             // The same presenter lets the flat client offer player-confirmed actions (action.player_confirm).

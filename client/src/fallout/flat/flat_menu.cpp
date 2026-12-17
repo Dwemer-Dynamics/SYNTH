@@ -1,6 +1,7 @@
 #include "fallout/flat/flat_menu.hpp"
 
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+#include "fallout/flat/prisma_settings_host.hpp"
 #include "client/menu_panels.hpp"
 #include "client/menu_diary.hpp"
 #include "client/connection_notice.hpp"
@@ -13,6 +14,7 @@
 #include <mutex>
 
 namespace synth::adapters::flat_menu {
+static bool create_view();
 namespace {
 namespace api = PRISMA_UI_FLAT_API;
 using Codec = client::MenuBridgeCodec;
@@ -47,6 +49,11 @@ bool queue_portrait(Owner& owner, std::shared_ptr<Portraits::Work> work) {
 
 Clock::time_point deadline{};
 std::optional<Target> recipient;
+std::optional<core::CancellationToken> settings_session;
+std::uint64_t settings_revision{};
+Clock::time_point settings_timeout{};
+bool settings_inbox{}, edit_queued{}; // protected by gate
+PrismaView settings_dom{};
 std::optional<core::RuntimeGeneration> startup_generation;
 std::unique_ptr<client::ConnectionMonitor> startup_probe;
 config::ServerConfig probe_config;
@@ -93,17 +100,26 @@ std::mutex gate;
 std::deque<Event> events;
 bool receiving{}, overflow{};
 
-void enqueue(PrismaView dom, const char* text) noexcept {
+void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     std::scoped_lock lock{gate};
     if (!receiving || overflow) return;
-    const auto size = text ? strnlen(text, 32769) : 0;
-    if (events.size() >= 16 || size > 32768) {
+    if (!dom && settings != settings_inbox) return;
+    const auto limit = settings ? mcm::Bridge::maximum_command : std::size_t{32768};
+    const auto size = text ? strnlen(text, limit + 1) : 0;
+    if (settings && !size) return;
+    if (dom && settings_dom && dom != settings_dom) return;
+    if (dom && dom == settings_dom) mcm::revoke(); // a second DOM retires any live editor
+    const bool edit = settings && !std::string_view{text, size}.starts_with(R"({"type":"mcmProbe",)");
+    if (events.size() >= 16 || size > limit || (edit && edit_queued)) {
+        if (settings_inbox) mcm::revoke();
         overflow = true;
         return;
     }
     try {
+        if (edit) edit_queued = true;
         events.push_back({dom, text ? std::string{text, size} : std::string{}});
     } catch (...) {
+        if (settings_inbox) mcm::revoke();
         overflow = true;
     }
 }
@@ -284,7 +300,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!focused) {
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
         Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
-                                   .continue_speaking = true, .halt = true, .controls = true, .advanced = true, .dashboard = true};
+                                   .continue_speaking = true, .halt = true, .controls = true, .advanced = true, .dashboard = true,
+                                   .settings = mcm::owner.load() != mcm::Owner::unavailable};
         if (auto receipt = owner->menu_receipt(target.session); Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = true;
             // Menu capabilities apply to the whole group. Never offer a profile
@@ -327,6 +344,14 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.diary) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         return diary.start(*owner, *event.diary, target.session.generation().value());
+    }
+    if (event.settings) {
+        // Release the wheel, its actor and all receipts before creating the local document.
+        const auto session = target.session;
+        close();
+        if (epoch != serial || session.is_cancelled() || !foreground() || !available() || captures_input()) return true;
+        settings_session = session;
+        return create_view();
     }
     if (event.saved) {
         const auto reply = saved_step(*owner, target, *scene, &*event.saved);
@@ -399,7 +424,7 @@ std::optional<core::CancellationToken> chat_session() noexcept {
 
 // Game thread. Publish only a changed state; the chat opening sends the latest one itself.
 void publish_controls(Codec::Controls state) {
-    if (!focused || !view || state == controls_sent) return;
+    if (settings_session || !focused || !view || state == controls_sent) return;
     controls_sent = state;
     const auto epoch = serial;
     if (const auto message = codec.controls(std::move(state)); !message.empty()) (void)publish(epoch, message);
@@ -413,7 +438,13 @@ bool captures_input() noexcept {
 
 void close() noexcept {
     const auto old = std::exchange(view, 0);
-    if (!old && !recipient && !startup_generation) return;
+    if (!old && !recipient && !startup_generation && !settings_session) return;
+    if (settings_session) {
+        mcm::revoke();
+        settings_session.reset();
+        settings_revision = 0;
+        settings_timeout = {};
+    }
     if (startup_generation && startup_probe) startup_probe->request_stop();
     startup_generation.reset();
     check_requested = state_dirty = false;
@@ -449,17 +480,30 @@ void close() noexcept {
 }
 
 static bool create_view() {
+    if (serial == UINT64_MAX) {
+        close();
+        return false;
+    }
     token = std::to_string(++serial);
     deadline = Clock::now() + std::chrono::seconds{5};
     {
         std::scoped_lock lock{gate};
+        settings_dom = 0;
+        settings_inbox = settings_session.has_value();
+        edit_queued = false;
         receiving = true;
         overflow = false;
     }
-    view = views.CreateView(startup_generation ? "SYNTH/startup.html" : "SYNTH/index.html", [](PrismaView id) { enqueue(id, nullptr); });
+    const auto path = settings_session ? "SYNTH/config_manager.html" :
+        startup_generation ? "SYNTH/startup.html" : "SYNTH/index.html";
+    view = views.CreateView(path, [](PrismaView id) { enqueue(id, nullptr); });
     if (!view) {
         close();
         return false;
+    }
+    if (settings_session) {
+        std::scoped_lock lock{gate};
+        settings_dom = view;
     }
     views.Hide(view);
     return true;
@@ -542,10 +586,80 @@ static bool update_connection(const config::ServerConfig& server) {
     return publish(serial, codec.startup_state(token, connection, published_scale));
 }
 
+// A challenge before focus proves the listener is bound. Later echoes also prove
+// the page accepted the last full snapshot, including its opening and revision.
+static bool pump_settings() {
+    const auto now = Clock::now();
+    // Expired challenges and edits cannot be renewed by a late reply or queued command.
+    if ((!expected_echo.empty() && now >= deadline) ||
+        (settings_timeout != Clock::time_point{} && now >= settings_timeout)) return false;
+    const mcm::Page page{serial, settings_session->generation().value()};
+    Event event;
+    {
+        std::scoped_lock lock{gate};
+        if (overflow) return false;
+        if (!events.empty()) {
+            event = std::move(events.front());
+            events.pop_front();
+            if (!event.dom && !event.command.starts_with(R"({"type":"mcmProbe",)")) edit_queued = false;
+        }
+    }
+    if (event.dom) {
+        if (event.dom != view) return true;
+        if (listening) return false;
+        listening = true;
+        interop.RegisterJSListener(view, mcm::Bridge::listener, [](const char* text) { enqueue(0, text, true); });
+        next_probe = now;
+    } else if (!event.command.empty() && event.command == expected_echo) {
+        expected_echo.clear();
+        next_probe = now + std::chrono::seconds{1};
+        if (!focused) {
+            if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady ||
+                !focus_view() || !settings_session || serial != page.opening || settings_session->is_cancelled()) return false;
+            settings_timeout = now + std::chrono::seconds{5};
+            mcm::begin(page, *settings_session, settings_timeout);
+        }
+    } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
+        settings_timeout = now + std::chrono::seconds{5};
+        if (!expected_echo.empty() && deadline < settings_timeout) settings_timeout = deadline;
+        if (!settings_revision || !mcm::submit(page, std::move(event.command), settings_timeout)) return false;
+    }
+    if (!listening) return true;
+    if (!settings_session || serial != page.opening || settings_session->is_cancelled() ||
+        !foreground() || !available() || !views.IsValid(view) || (focused && !views.HasFocus(view))) return false;
+    const auto health = views.GetViewHealth(view);
+    if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return false;
+    if (focused) {
+        if (mcm::live() != page) return false;
+        if (expected_echo.empty()) {
+            if (auto reply = mcm::take(page)) {
+                settings_timeout = {};
+                if (reply->empty()) return mcm::live() == page; // ignore malformed or replayed events
+                ++settings_revision;
+                next_probe = now;
+                interop.InteropCall(view, mcm::Bridge::receiver, reply->c_str());
+                return true;
+            }
+        }
+        if (!settings_revision) return true;
+    }
+    if (!expected_echo.empty()) return true;
+    if (now >= next_probe) {
+        expected_echo = R"({"type":"mcmProbe","opening":")" + token +
+            R"(","generation":")" + std::to_string(page.generation) +
+            R"(","revision":")" + std::to_string(settings_revision) +
+            R"(","nonce":")" + std::to_string(++probe_id) + R"("})";
+        deadline = now + std::chrono::seconds{5};
+        interop.InteropCall(view, mcm::Bridge::receiver, expected_echo.c_str());
+    }
+    return true;
+}
+
 static std::optional<Fallback> pump_view(client::PluginSession* owner, core::RuntimeGeneration generation,
     bool blocked, Capture capture, Submit submit, const config::ServerConfig* server) {
     if (!active()) return {};
-    if (blocked || !foreground() || (startup_generation ?
+    if (blocked || !foreground() || (settings_session ?
+        (!owner || generation != settings_session->generation() || settings_session->is_cancelled()) : startup_generation ?
         (!server || generation != *startup_generation) :
         (!owner || !recipient || generation != recipient->session.generation() || recipient->session.is_cancelled()))) {
         close();
@@ -567,6 +681,14 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     const auto health = views.GetViewHealth(view);
     if (health >= api::ViewHealth::kLoadFailed || (!focused && Clock::now() >= deadline) ||
         (focused && health < api::ViewHealth::kDomReady)) return failure();
+    if (settings_session) {
+        const auto epoch = serial;
+        try {
+            if (pump_settings()) return {};
+        } catch (...) {}
+        if (epoch == serial) close();
+        return {};
+    }
     // InteropCall has no delivery result. Require a round trip even on an idle page.
     if (focused) {
         const auto now = Clock::now();

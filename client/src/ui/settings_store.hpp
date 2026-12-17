@@ -30,7 +30,8 @@ namespace detail {
 
 // Serialises writes from the render thread (settings pages) against writes from
 // the game thread (re-arming the Tools control).
-inline std::mutex settings_write_mutex;
+// Prisma holds this across comparison, write_setting and readback on the same thread.
+inline std::recursive_mutex settings_write_mutex;
 
 [[nodiscard]] inline std::wstring widen(std::string_view value) {
     if (value.empty()) return {};

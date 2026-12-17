@@ -23,7 +23,7 @@ public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
-        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{};
+        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
@@ -64,6 +64,7 @@ public:
         std::optional<ControlChange> control;
         std::optional<SavedAction> saved{};
         std::optional<DiaryAction> diary{};
+        bool settings{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -215,6 +216,12 @@ public:
         chat_parent_.clear();
         if (action == "close" && count == 7) return revoke();
         if (!chat_) {
+            if (action == "settings" && count == 7 && allowed_.settings) {
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                auto event = revoke();
+                event.settings = true;
+                return event;
+            }
             if (action == "diaryRead" || action == "diaryBack") {
                 if (!allowed_.player_diary && !allowed_.narrator_diary) return {};
                 const auto role = field(*data, "role");
@@ -531,6 +538,7 @@ private:
         Array result;
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
+        if (!chat_ && allowed_.settings) result.emplace_back("settings");
         if (allowed_.chat) result.emplace_back("chat");
         // Keep the launcher within the capability limit. Chat publishes its own complete grants.
         if (!chat_ && allowed_.dashboard) {
