@@ -14,7 +14,7 @@ so the [preview](../managers/PromptManager/README.md) excludes recorded counts.
 ## Background Life in the flat menu
 
 The [roster and activity reader](../managers/BglManager/README.md#flat-game-menu) uses the latest
-completed game context. Keep its direct local route separate from dashboard management.
+completed game context. The optional enrollment header changes only the roster fields. Keep its direct local route separate from dashboard management.
 
 ## Background Life routine positions
 

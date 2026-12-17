@@ -8,7 +8,7 @@ to the player (P30). There is no package watcher or co-save roster.
 ## Flat menu
 
 Open Background Life to see enrolled NPCs. Choose a name and form ID to read the latest activity.
-Older and Newer move ten entries at a time. Escape returns to the roster, then the launcher.
+Use the Roster and History tabs to switch views. Load more appends up to ten older entries at a time. Escape returns to the roster, then the launcher.
 Refresh reads the current view again. The menu cannot change enrollment or start an activity.
 
 The flat client retains the actor handle and history revision for this opening. The browser selects

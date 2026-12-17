@@ -3,6 +3,7 @@
 ## Flat Background Life
 
 The [roster and history menu](BACKGROUND-LIFE.md#flat-menu) retains actor handles in the client.
+The roster can display enrollment reasons from compatible servers. History appends pages for the selected actor.
 Each opening owns its read and cancels outstanding work when the player leaves.
 
 ## Flat desktop input

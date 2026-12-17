@@ -41,7 +41,8 @@ See `managers/ContextManager/README.md` ("NpcPerception").
 
 ## Background Life history
 
-- [ ] On flat, select two enrolled NPCs with the same name by form ID. Check the latest, older and newer entries for each.
+- [ ] On flat, select two enrolled NPCs with the same name by form ID. Append older entries for each and refresh to see the latest.
+- [ ] Compare legacy roster rows with enrollment enabled. Unknown reasons must remain unspecified.
 - [ ] Change saves during a read and verify that a late response cannot populate the new opening.
       Check Escape and retry with an empty roster and confirm VR has no new shortcut.
 

@@ -45,20 +45,28 @@
     <section hidden id="life-panel" role="dialog" aria-modal="true" aria-labelledby="life-title">
         <header>
             <h2 id="life-title">Background Life</h2>
+            <div role="tablist" aria-label="Background Life">
+                <button id="life-roster" role="tab" aria-controls="life-content" aria-selected="true">Roster</button>
+                <button id="life-history" role="tab" aria-controls="life-content" aria-selected="false" tabindex="-1" disabled>History</button>
+            </div>
+            <button id="life-refresh">↻ Refresh</button>
             <button id="life-back">Menu</button>
-            <button id="life-refresh">Refresh</button>
-            <button id="life-close">Close</button>
+            <button id="life-close" aria-label="Close">×</button>
         </header>
-        <div id="life-body" tabindex="0" aria-label="Background Life entries">
-            <h3 id="life-actor"></h3>
-            <p id="life-status" role="status"></p>
-            <div id="life-list"></div>
-            <button id="life-retry" hidden>Retry from latest</button>
+        <p id="life-summary"></p>
+        <div id="life-content" role="tabpanel" aria-labelledby="life-roster">
+            <div id="life-heading">
+                <label for="life-actor" hidden>NPC</label>
+                <select id="life-actor" hidden></select>
+                <p id="life-status" role="status"></p>
+                <button id="life-retry" hidden>Retry</button>
+            </div>
+            <div id="life-columns" hidden><span>NPC</span><span>Form ID</span></div>
+            <div id="life-body" tabindex="0" aria-label="Background Life entries">
+                <div id="life-list"></div>
+                <button id="life-older" hidden>Load more</button>
+            </div>
         </div>
-        <footer>
-            <button id="life-newer" hidden>Newer</button>
-            <button id="life-older" hidden>Older</button>
-        </footer>
     </section>
     <main id="master-modal" class="panel" aria-labelledby="master-menu-title" hidden>
         <header>

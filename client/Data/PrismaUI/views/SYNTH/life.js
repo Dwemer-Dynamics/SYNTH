@@ -1,96 +1,190 @@
-// The host owns identity and cursors. Each opening presents only its latest requested page.
+// The host owns actor slots and the revision cursor for each opening.
 function createLifeReader(byId, send, menu, close) {
     'use strict';
     const panel = byId('life-panel'), body = byId('life-body'), list = byId('life-list');
-    const back = byId('life-back'), refresh = byId('life-refresh'), retry = byId('life-retry');
-    const newer = byId('life-newer'), older = byId('life-older'), status = byId('life-status');
-    const actor = byId('life-actor');
-    let pending = 0, slot = 0, restore = 0;
+    const roster = byId('life-roster'), history = byId('life-history'), actor = byId('life-actor');
+    const refresh = byId('life-refresh'), retry = byId('life-retry'), older = byId('life-older');
+    const status = byId('life-status'), back = byId('life-back');
+    const summary = byId('life-summary');
+    let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
     function clear() {
         panel.hidden = true;
         list.replaceChildren();
-        actor.textContent = status.textContent = '';
-        pending = slot = restore = 0;
+        actor.replaceChildren();
+        summary.textContent = status.textContent = selectedForm = '';
+        pending = slot = page = 0;
+        restoreRow = false;
     }
 
+    // Keep only same-roster refreshes and confirmed earlier pages visible during a read.
     function read(direction) {
-        list.replaceChildren();
-        retry.hidden = newer.hidden = older.hidden = true;
+        const append = direction === 'older';
+        const keepRoster = !slot && actor.length > 0;
+        if (!append && !keepRoster) {
+            list.replaceChildren();
+            body.scrollTop = 0;
+        }
+        if (!append) page = 0;
+        list.inert = keepRoster;
+        byId('life-columns').hidden = !keepRoster;
+        history.disabled = !slot;
+        actor.hidden = actor.labels[0].hidden = !slot;
+        for (const tab of [roster, history]) {
+            const active = tab === (slot ? history : roster);
+            tab.setAttribute('aria-selected', String(active));
+            tab.tabIndex = active ? 0 : -1;
+            if (active) byId('life-content').setAttribute('aria-labelledby', tab.id);
+        }
+        if (retry === document.activeElement) refresh.focus();
+        if (older === document.activeElement) body.focus({preventScroll: true});
+        retry.hidden = true;
+        older.hidden = !append;
+        older.disabled = append;
+        summary.textContent = slot ? 'Recent history · ' + actor.value + ' · Up to 100 entries' : 'Enrolled NPCs';
         status.textContent = 'Loading…';
-        back.textContent = slot ? 'Roster' : 'Menu';
-        body.scrollTop = 0;
-        back.focus();
         pending = send(direction, slot);
     }
 
     function latest() { read(slot ? 'latest' : 'roster'); }
 
+    function selectActor(index) {
+        actor.selectedIndex = index;
+        selectedForm = actor.value;
+        slot = index + 1;
+        if (document.activeElement !== actor) history.focus();
+        latest();
+    }
+
+    roster.onclick = () => {
+        if (!slot) return;
+        slot = 0;
+        actor.replaceChildren();
+        roster.focus();
+        latest();
+    };
+    history.onclick = () => {
+        if (!slot && !pending && actor.length) selectActor(actor.selectedIndex);
+    };
+    actor.onchange = () => {
+        if (slot && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
+    };
     back.onclick = () => {
-        if (slot) {
-            restore = slot;
-            slot = 0;
-            actor.textContent = '';
-            latest();
-        } else {
-            clear();
-            menu();
-            send('back');
-        }
+        clear();
+        menu();
+        send('back');
     };
     byId('life-close').onclick = close;
     refresh.onclick = retry.onclick = latest;
-    newer.onclick = () => read('newer');
-    older.onclick = () => read('older');
+    older.onclick = () => {
+        if (!pending && !older.hidden) read('older');
+    };
+
+    // These reasons describe enrollment at the time it happened, not current NPC behavior.
+    const reasons = new Map([
+        ['manual', 'Manual'],
+        ['companion', 'Automatic · Companion at enrollment'],
+        ['met', 'Automatic · Chat threshold reached']
+    ]);
+
+    function renderRoster(rows) {
+        list.replaceChildren();
+        actor.replaceChildren();
+        history.disabled = !rows.length;
+        status.textContent = rows.length ? '' : 'No NPCs enrolled.';
+        byId('life-columns').hidden = !rows.length;
+        for (const [index, row] of rows.entries()) {
+            actor.add(new Option(row.name + ' · ' + row.form, row.form));
+            if (row.form === selectedForm) actor.selectedIndex = index;
+            const line = document.createElement('div'), name = document.createElement('strong');
+            const form = document.createElement('span'), button = document.createElement('button');
+            name.textContent = row.name;
+            if (row.membership === 'enrolled' && (row.enrollmentReason === null || reasons.has(row.enrollmentReason))) {
+                const membership = document.createElement('small');
+                const reason = reasons.get(row.enrollmentReason);
+                membership.textContent = reason ? 'Enrolled · ' + reason : 'Enrolled';
+                name.append(membership);
+            }
+            form.textContent = row.form;
+            button.textContent = 'History';
+            button.setAttribute('aria-label', 'History for ' + actor.options[index].text);
+            button.onclick = () => {
+                if (!pending && list.contains(button)) selectActor(index);
+            };
+            line.append(name, form, button);
+            list.append(line);
+        }
+    }
+
+    function appendEntry(row) {
+        const item = document.createElement('article'), kind = document.createElement('span');
+        const date = document.createElement('time'), title = document.createElement('strong');
+        const text = document.createElement('p');
+        kind.textContent = row.kind;
+        date.textContent = row.date;
+        title.textContent = row.title;
+        text.textContent = row.text;
+        item.append(kind, date, title, text);
+        list.append(item);
+    }
 
     function receive(data) {
         if (panel.hidden || !pending || pending !== data.request || slot !== data.slot) return;
         pending = 0;
-        if (!data.ok) {
+        list.inert = false;
+        older.hidden = true;
+        older.disabled = false;
+        // An accepted page consumes the native cursor. Never infer identity from matching text.
+        const size = Array.isArray(data.rows) ? data.rows.length : -1;
+        const invalid = slot ? data.pageIndex !== page || page > 9 || size > 10 ||
+            (page > 0 && !size) || (data.more && (page === 9 || size !== 10)) : size > 200;
+        if (!data.ok || size < 0 || invalid) {
+            list.replaceChildren();
+            byId('life-columns').hidden = true;
+            if (!slot) actor.replaceChildren();
             status.textContent = 'Could not load Background Life. Refresh the roster if enrollment changed.';
             retry.hidden = false;
-            retry.focus();
             return;
         }
-        status.textContent = slot ? (data.rows.length ? 'Recent history · Page ' + (data.pageIndex + 1) +
-            ' · Up to 100 entries' : 'No history yet.') : (data.rows.length ? 'Enrolled NPCs' : 'No NPCs enrolled.');
-        for (const [index, row] of data.rows.entries()) {
-            if (!slot) {
-                const button = document.createElement('button');
-                button.textContent = row.name + ' · ' + row.form;
-                button.onclick = () => {
-                    if (!list.contains(button)) return;
-                    actor.textContent = button.textContent;
-                    slot = index + 1;
-                    latest();
-                };
-                list.append(button);
-            } else {
-                const item = document.createElement('article');
-                const title = document.createElement('strong'), text = document.createElement('p');
-                title.textContent = [row.date, row.kind, row.title].filter(Boolean).join(' · ');
-                text.textContent = row.text;
-                item.append(title, text);
-                list.append(item);
-            }
+        if (!slot) {
+            renderRoster(data.rows);
+            if (restoreRow && document.activeElement === roster && actor.value === selectedForm)
+                list.children[actor.selectedIndex]?.querySelector('button').focus();
+            restoreRow = false;
+            return;
         }
-        newer.hidden = !slot || !data.pageIndex;
-        older.hidden = !slot || !data.more;
-        (slot ? body : list.children[restore - 1] || list.firstElementChild || back).focus();
-        restore = 0;
+        data.rows.forEach(appendEntry);
+        page++;
+        const count = list.childElementCount;
+        status.textContent = count ? count + (count === 1 ? ' entry' : ' entries') + ', newest first' : 'No history yet.';
+        older.hidden = !data.more;
     }
+
+    // Reflow after a scale change can move a focused row or Load more outside the scrollport.
+    if (window.ResizeObserver) new ResizeObserver(() => {
+        const focused = document.activeElement;
+        if (body.contains(focused) && focused !== body) focused.scrollIntoView({block: 'nearest'});
+    }).observe(list);
 
     function key(event) {
         if (event.key === 'Escape') {
             event.preventDefault();
-            if (!event.repeat) back.click();
+            if (!event.repeat) {
+                restoreRow = !!slot;
+                (slot ? roster : back).click();
+            }
+        } else if ((event.target === roster || event.target === history) &&
+            ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+            event.preventDefault();
+            (slot ? roster : history).click();
         } else if (event.key === 'Tab') {
             event.preventDefault();
-            const items = [...panel.querySelectorAll('button, [tabindex]')].filter(item => !item.hidden);
+            const items = [...panel.querySelectorAll('button, select, [tabindex]')].filter(item =>
+                item.tabIndex >= 0 && !item.disabled && !item.closest('[hidden], [inert]'));
             const index = items.indexOf(document.activeElement);
             items[(index + items.length + (event.shiftKey ? -1 : 1)) % items.length].focus();
         } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
     }
 
-    return {open() { clear(); panel.hidden = false; latest(); }, clear, receive, key, active: () => !panel.hidden};
+    return {open() { clear(); panel.hidden = false; latest(); roster.focus(); }, clear, receive, key, active: () => !panel.hidden};
 }

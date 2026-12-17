@@ -42,17 +42,29 @@ BglPage BglPage::decode(std::string_view argBody, const json::Value& argExpected
         (result.more && (rows.size() != 10 || page == 9)))
         throw std::invalid_argument{"invalid Background Life window"};
     std::set<std::string> forms, handles;
+    // Enforce one row shape per response. Older servers return only identity fields.
+    const bool enrollment = roster && !rows.empty() && rows.front().find("membership");
     for (const auto& row : rows) {
         if (roster) {
             const auto actor = text(row, "actor", 64);
             const auto form = text(row, "form", 10);
             const auto name = text(row, "name", 192);
-            if (row.as_object().size() != 3 || !digest(actor) || name.empty() || !form.starts_with("0x") ||
+            if (row.as_object().size() != (enrollment ? 5U : 3U) || !digest(actor) || name.empty() || !form.starts_with("0x") ||
                 form.size() != 10 || form == "0x00000000" || form.find_first_not_of("0123456789ABCDEF", 2) != std::string::npos ||
                 !forms.insert(form).second || !handles.insert(actor).second)
                 throw std::invalid_argument{"invalid Background Life actor"};
             result.actors.push_back(actor);
-            result.rows.emplace_back(json::Value::Object{{"name", name}, {"form", form}});
+            json::Value::Object display{{"name", name}, {"form", form}};
+            if (enrollment) {
+                const auto& reason = field(row, "enrollmentReason");
+                if (text(row, "membership", 8) != "enrolled" ||
+                    (!reason.is_null() && reason.as_string() != "manual" &&
+                     reason.as_string() != "companion" && reason.as_string() != "met"))
+                    throw std::invalid_argument{"invalid Background Life enrollment"};
+                display.emplace_back("membership", "enrolled");
+                display.emplace_back("enrollmentReason", reason);
+            }
+            result.rows.emplace_back(std::move(display));
         } else {
             if (row.as_object().size() != 4 || text(row, "kind", 64).empty())
                 throw std::invalid_argument{"invalid Background Life entry"};

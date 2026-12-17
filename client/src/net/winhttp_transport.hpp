@@ -259,6 +259,9 @@ private:
                             : request.method == HttpMethod::post ? L"POST" : L"PUT";
         const auto target = target_for(request.target);
         std::wstring headers;
+        // Older servers ignore the roster preference and return the original three fields.
+        if (direct && request.target == "/api/v1/bgl/page")
+            headers += L"X-SYNTH-BGL-Roster: enrollment-v1\r\n";
         if (!request.content_type.empty())
             headers += L"Content-Type: " + detail::utf8_to_wide(request.content_type) + L"\r\n";
         if (!request.accept.empty())
