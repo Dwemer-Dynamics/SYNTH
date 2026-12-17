@@ -136,33 +136,56 @@ SynthUi.page('home', ctx => {
     const showLlm = () => {
         const [key, label] = PERIODS[period];
         const c = llmCounts?.[key];
-        const valid = Number.isSafeInteger(c?.total) && Number.isSafeInteger(c?.success) && c.success >= 0 && c.success <= c.total;
         $('[data-llm-label]').textContent = `AI requests (${label})`;
-        $('[data-llm-value]').textContent = valid && c.total ? `${Math.round(c.success * 100 / c.total)}%` : '–';
-        $('[data-llm-note]').textContent = !valid ? 'Unavailable' : c.total ? `${number(c.success)} of ${number(c.total)} answered` : 'None recorded';
+        $('[data-llm-value]').textContent = c?.total ? `${Math.round(c.success * 100 / c.total)}%` : '–';
+        $('[data-llm-note]').textContent = !c ? 'Unavailable' : c.total ? `${number(c.success)} of ${number(c.total)} answered` : 'None recorded';
     };
     $('[data-llm-cycle]').addEventListener('click', () => { period = (period + 1) % PERIODS.length; showLlm(); });
 
-    const loadSummary = async () => {
+    // Share one in-flight read with startup. A retry owns only the request tile.
+    const refresh = $('[data-llm-refresh]');
+    const requestStatus = $('[data-llm-status]');
+    const loadSummary = async (manual = false) => {
+        if (signal.aborted || refresh.disabled) return;
+        refresh.disabled = true;
+        if (manual) status(requestStatus, 'Refreshing request counts…');
         const line = $('[data-summary-status]');
         let data;
         try {
             data = await api.json(url.root('/home/summary'), {signal});
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            status(line, error.message || 'The dashboard figures could not be read.', 'error');
-            $('[data-home-dialogue]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
-            $('[data-home-quests]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
-            $('[data-home-words]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
-            $('[data-home-stats]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
-            tile('game', 'warn', 'Unknown');
-            return;
+            if (signal.aborted) return;
+            if (!manual) {
+                status(line, error.message || 'The dashboard figures could not be read.', 'error');
+                $('[data-home-dialogue]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
+                $('[data-home-quests]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
+                $('[data-home-words]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
+                $('[data-home-stats]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
+                tile('game', 'warn', 'Unknown');
+            }
+        } finally {
+            if (!signal.aborted) refresh.disabled = false;
         }
+        if (signal.aborted) return;
+
+        // Replace all four periods together so cycling never mixes reads.
+        const counts = data?.llm_requests;
+        if (PERIODS.every(([key]) => {
+            const c = counts?.[key];
+            return Number.isSafeInteger(c?.total) && Number.isSafeInteger(c?.success) && c.success >= 0 && c.success <= c.total;
+        })) {
+            llmCounts = counts;
+            $('[data-llm-cycle]').disabled = false;
+            status(requestStatus, manual ? 'Request counts refreshed.' : '');
+        } else {
+            status(requestStatus, llmCounts ? 'Request counts not refreshed. Showing previous counts. Try again.'
+                : 'Request counts unavailable. Refresh request counts to retry.', 'error');
+        }
+        showLlm();
+        if (manual || !data) return;
+
         status(line, '');
         for (const key of ['events', 'locations', 'mods']) $(`[data-count="${key}"]`).textContent = number(data[key]);
-        llmCounts = data.llm_requests ?? null;
-        $('[data-llm-cycle]').disabled = false;
-        showLlm();
 
         const world = data.world ?? {};
         $('[data-home-gametime]').textContent = gameTime(world.game_time);
@@ -280,6 +303,7 @@ SynthUi.page('home', ctx => {
         }
     });
 
+    refresh.addEventListener('click', () => loadSummary(true));
     const settle = promise => promise.catch(error => { if (error?.name !== 'AbortError') throw error; });
     [loadHealth(), loadConnectors(), loadPlaythrough(), loadSummary()].forEach(settle);
 });
