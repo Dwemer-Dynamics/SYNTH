@@ -216,13 +216,40 @@ final class DirectorScene
     // The server supplies the capture lifetime. Commands are internal positional lists, never wire objects.
     public static function transition(object $db, array $owner, string $id, int $maxAgeSeconds, array $command): ?array
     {
+        return self::reduce($db, $owner, $id, $maxAgeSeconds, $command, null, null);
+    }
+
+    // The caller owns the exact claimed execution, stable scene ID and transaction. No delivery on replay.
+    public static function submit(object $db, array $owner, string $id, int $maxAgeSeconds,
+        DirectorSubmission $input, #[\SensitiveParameter] string $binding): ?array
+    {
+        if (!preg_match('/^[0-9a-f]{64}$/D', $binding)
+            || ($owner['request_sha256'] ?? null) !== $input->digest
+            || ($owner['spectator_epoch'] ?? null) !== $input->epoch
+            || ($owner['spectator_revision'] ?? null) !== $input->revision) return null;
+        return self::reduce($db, $owner, $id, $maxAgeSeconds, [], $input, hash('sha256', $binding));
+    }
+
+    private static function reduce(object $db, array $owner, string $id, int $maxAgeSeconds, array $command,
+        ?DirectorSubmission $input, ?string $verifier): ?array
+    {
         ksort($owner);
-        return DirectorSceneRecord::transition($db, $owner, $id, static function (?array $journal, array $proof, array $rows) use ($owner, $maxAgeSeconds, $command): array {
-            $live = DirectorSceneSnapshot::fromLocked($owner, $proof, $rows, $maxAgeSeconds);
+        return DirectorSceneRecord::transition($db, $owner, $id, static function (?array $journal, array $proof, array $rows) use ($owner, $maxAgeSeconds, $command, $input, $verifier): array {
+            $admission = ['operation' => 'synth.director.scene.submit.v1',
+                'binding_stamp' => hash('sha256', $proof['spectator_verifier']),
+                'capture' => [$proof['context_request_id'], $proof['context_turn_id'], $proof['context_sha256']],
+                'actors' => array_map('intval', array_column($rows, 'actor_identity_id')),
+                'lifetime' => $maxAgeSeconds];
+            if ($journal !== null && ($journal['admission'] ?? null) !== $admission) return [$journal, null, true];
+            if ($input !== null && (!hash_equals($proof['spectator_verifier'], $verifier)
+                || !hash_equals($owner['request_sha256'], hash('sha256', \synth_protocol_canonical_json($input->event))))) {
+                return [$journal, null, false];
+            }
+            $live = DirectorSceneSnapshot::submission($owner, $proof, $rows, $maxAgeSeconds);
             if ($live === null) return [$journal, null, true];
             if ($journal === null) {
-                if (array_keys($command) !== [0, 1] || $command[0] !== 'plan') throw new DomainException('director_missing');
-                $scene = self::plan($live, $command[1]);
+                if ($input === null || $proof['execution_state'] !== 'claimed') return [null, null, false];
+                $scene = self::admit($live, 2, 6);
                 if ($scene->owner !== $owner) throw new DomainException('director_owner');
                 // Replay admission from the selected cast alone. Inventory, coordinates and other
                 // transient state are neither eligibility evidence nor part of the scene identity.
@@ -244,13 +271,25 @@ final class DirectorScene
                             array_flip(['actor','alive','disabled','life_state','conversation_held','posture']));
                     }
                 }
-                $journal = ['version' => 1, 'owner' => $owner, 'context' => $context,
-                    'selected' => $selected, 'plan' => $command[1], 'events' => []];
+                $journal = ['version' => 2, 'owner' => $owner, 'admission' => $admission, 'context' => $context,
+                    'selected' => $selected, 'plan' => null, 'events' => []];
                 return [$journal, ['replay' => false, 'outcome' => true], false];
             }
-            if (array_keys($journal) !== ['version','owner','context','selected','plan','events']
-                || $journal['version'] !== 1 || !is_array($journal['events']) || !array_is_list($journal['events'])
+            if (array_keys($journal) !== ['version','owner','admission','context','selected','plan','events']
+                || $journal['version'] !== 2 || !is_array($journal['events']) || !array_is_list($journal['events'])
                 || count($journal['events']) > 15) throw new DomainException('director_journal');
+
+            if ($input !== null) return [$journal, ['replay' => true, 'outcome' => true], false];
+            if ($journal['plan'] === null) {
+                if ($command === ['cancel']) return [$journal, null, true];
+                if (array_keys($command) !== [0, 1] || $command[0] !== 'plan' || $journal['events'] !== []) {
+                    throw new DomainException('director_missing');
+                }
+                $scene = self::plan($live, $command[1]);
+                if ($scene->owner !== $owner) throw new DomainException('director_owner');
+                $journal['plan'] = $command[1];
+                return [$journal, ['replay' => false, 'outcome' => true], false];
+            }
 
             // Replay only successful operations. Recompute every outcome, including consumed offers and pending line.
             $seed = ['active' => true, 'negotiated' => true, 'owner' => $owner,

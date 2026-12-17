@@ -5,11 +5,30 @@ declare(strict_types=1);
 namespace Synth\Core\Entities\System;
 
 use Closure;
+use Doctrine\ORM\EntityManager;
 use DomainException;
 use Synth\Core\DbManager\Dao\DirectorSceneDao;
 
 final class DirectorSceneRecord
 {
+    public static function requireIdle(EntityManager $em): void
+    {
+        DirectorSceneDao::using($em)->requireIdle();
+    }
+
+    public static function withAudioOwner(EntityManager $em, string $session, string $request, Closure $work): ?array
+    {
+        return DirectorSceneDao::using($em)->withAudioOwner($session, $request, $work);
+    }
+
+    // Null refuses, false reserves new work and true permits only a journal replay.
+    public static function claim(EntityManager $em, array $owner, string $type, string $canonical,
+        string $verifier, string $policy, ?string $text,
+        bool $trial, ?string $attempt): ?bool
+    {
+        return DirectorSceneDao::using($em)->claim($owner, $type, $canonical, $verifier, $policy, $text, $trial, $attempt);
+    }
+
     // Only the trusted scene manager supplies the reducer. It must not deliver or retain mutable state.
     public static function transition(object $db, array $owner, string $scene, Closure $advance): ?array
     {
@@ -30,6 +49,9 @@ final class DirectorSceneRecord
         }
         ksort($owner);
 
+        if ($db instanceof EntityManager) {
+            return DirectorSceneDao::using($db)->transition($db->getConnection(), $owner, $scene, $advance);
+        }
         return DirectorSceneDao::current($db)->transition($db, $owner, $scene, $advance);
     }
 }
