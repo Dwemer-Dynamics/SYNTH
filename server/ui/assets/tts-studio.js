@@ -358,7 +358,7 @@ SynthUi.page('tts-studio', ctx => {
                     }, 'Remove the provider\'s copy; the local sample stays', 'btn-danger'));
                 }
                 if (clone) actions.push(action('Forget', () => run('forget', voice), 'Drop the saved clone ID; nothing is deleted at ' + label));
-                return h('tr', {}, h('th', {scope: 'row'}, h('code', {text: voice})), h('td', {text: local.has(voice) ? 'Yes' : '-'}),
+                return h('tr', {}, h('th', {scope: 'row'}, h('code', {text: voice})), h('td', {text: local.has(voice) ? 'Local sample' : 'No local sample'}),
                     h('td', {class: has === true ? 'tts-on' : has === false ? 'tts-off' : 'synth-muted', text: where}),
                     h('td', {}, h('div', {class: 'tts-row-actions'}, ...actions)));
             }) : [h('tr', {}, h('td', {colspan: 4, class: 'synth-muted', text: 'No voice samples yet. Upload some below.'}))]));
@@ -449,11 +449,15 @@ SynthUi.page('tts-studio', ctx => {
             if (cloud) await load(); else render();
         };
 
+        const badges = root.querySelectorAll('.tts-studio-tabs [aria-current] [data-provider-status], [data-check-status]');
+        const showCheck = value => { badges.forEach(badge => { badge.textContent = value; }); };
         buttons.check.addEventListener('click', async () => {
             setBusy(true);
+            showCheck('Checking');
             say('Checking ' + label + '…');
             try {
                 const answer = await post('check');
+                showCheck(answer.connected === false ? 'Not connected' : answer.connected ? 'Connected' : 'Checked');
                 if (answer.remote) view.remote = new Set(answer.remote);
                 if (languagePick && answer.libraries?.length) {
                     languagePick.replaceChildren(...answer.libraries.map(library => h('option', {value: library.id,
@@ -464,6 +468,7 @@ SynthUi.page('tts-studio', ctx => {
                 say((answer.connected === false ? 'Not connected. ' : answer.connected ? 'Connected. ' : '') + (answer.mode ? 'Mode: ' + answer.mode + '. ' : '')
                     + (answer.detail || ''), answer.connected === false ? 'error' : undefined);
             } catch (error) {
+                showCheck('Check failed');
                 if (!quiet(error)) say(error.message, 'error');
             } finally {
                 setBusy(false);
@@ -506,8 +511,8 @@ SynthUi.page('tts-studio', ctx => {
         });
         pick.replaceChildren(...(connectors.length ? connectors.map(connector => h('option', {value: String(connector.id), text: connectorName(connector)}))
             : [h('option', {value: '', text: 'No ' + label + ' connector'})]));
-        pick.addEventListener('change', () => { view.connectorId = Number(pick.value) || null; view.speakers = null; view.remote = null; load(); });
-        languagePick?.addEventListener('change', () => { view.language = languagePick.value; view.speakers = null; load(); });
+        pick.addEventListener('change', () => { showCheck('Not checked'); view.connectorId = Number(pick.value) || null; view.speakers = null; view.remote = null; load(); });
+        languagePick?.addEventListener('change', () => { showCheck('Not checked'); view.language = languagePick.value; view.speakers = null; load(); });
 
         mountUpload(root.querySelector('[data-upload-slot]'), async (stored, send) => {
             await load();
@@ -528,12 +533,12 @@ SynthUi.page('tts-studio', ctx => {
         try {
             connectors = await loadConnectors();
         } catch (error) {
-            if (!quiet(error)) body.replaceChildren(h('tr', {}, h('td', {colspan: 5, class: 'synth-muted', text: 'TTS connectors could not be read: ' + error.message})));
+            if (!quiet(error)) body.replaceChildren(h('p', {class: 'synth-muted', text: 'TTS connectors could not be read: ' + error.message}));
             return unguard;
         }
         const metadataOf = record => (record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata) ? record.metadata : {});
         const textOf = value => (typeof value === 'string' ? value : '');
-        const row = connector => {
+        const fallbackCard = connector => {
             const metadata = metadataOf(connector);
             const field = (name, placeholder) => h('input', {type: 'text', maxlength: 128, autocomplete: 'off', spellcheck: 'false', placeholder,
                 value: textOf(metadata[name]), 'aria-label': connectorName(connector) + ' ' + name.replace('_', ' ')});
@@ -558,7 +563,7 @@ SynthUi.page('tts-studio', ctx => {
                     const answer = await api.json(url.edit('/tts-connector/' + connector.id), {method: 'PATCH', body: {metadata: next}, purpose: api.EDIT, signal});
                     Object.assign(connector, answer.item || {metadata: next});
                     dirty.delete(connector.id);
-                    tr.replaceWith(row(connector));
+                    card.replaceWith(fallbackCard(connector));
                     toast('Saved the fallback voices of ' + connectorName(connector) + '.');
                 } catch (error) {
                     if (quiet(error)) return;
@@ -566,12 +571,13 @@ SynthUi.page('tts-studio', ctx => {
                     status(statusLine, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
                 }
             });
-            const tr = h('tr', {}, h('th', {scope: 'row', text: connectorName(connector)}), h('td', {text: connector.driver || '-'}),
-                h('td', {}, male), h('td', {}, female), h('td', {}, save));
-            return tr;
+            const card = h('section', {class: 'tts-fallback-card'},
+                h('h3', {text: connectorName(connector)}), h('p', {class: 'synth-muted', text: connector.driver || '-'}),
+                h('div', {class: 'tts-genders'}, h('label', {}, 'Male fallback', male), h('label', {}, 'Female fallback', female)), save);
+            return card;
         };
-        body.replaceChildren(...(connectors.length ? connectors.map(row)
-            : [h('tr', {}, h('td', {colspan: 5, class: 'synth-muted', text: 'No TTS connector is saved yet. Add one under TTS.'}))]));
+        body.replaceChildren(...(connectors.length ? connectors.map(fallbackCard)
+            : [h('p', {class: 'synth-muted', text: 'No TTS connector is saved yet. Add one under TTS.'})]));
         return unguard;
     };
 
