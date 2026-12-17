@@ -1,0 +1,97 @@
+#pragma once
+
+#if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
+#include "fallout/native_microphone.hpp"
+#include "ui/prisma_settings.hpp"
+#include "ui/settings_store.hpp"
+
+namespace synth::adapters {
+
+// Include after the framework consumer header. Instantiate only on its render owner.
+// With no registered framework the INI remains authoritative for all eleven keys.
+class PrismaSettingsStore final {
+public:
+    explicit PrismaSettingsStore(bool registry_ready) : registry_ready_(registry_ready) {}
+
+    [[nodiscard]] auto lock() const {
+        return std::unique_lock<std::recursive_mutex>{ui::detail::settings_write_mutex};
+    }
+
+    [[nodiscard]] config::Config defaults() const {
+        return config::load(ui::settings_override_path().parent_path() / "SYNTH.ini");
+    }
+
+    [[nodiscard]] config::Config load() const {
+        const auto path = ui::settings_override_path();
+        return config::load(path.parent_path() / "SYNTH.ini", path);
+    }
+
+    [[nodiscard]] std::vector<ui::PrismaSettings::Device> devices() const {
+        std::vector<ui::PrismaSettings::Device> result;
+        for (const auto& item : input::NativeMicrophone::devices())
+            result.push_back({item.id, item.name});
+        return result;
+    }
+
+private:
+    friend class ui::PrismaSettings;
+    bool registry_ready_;
+    inline static const ui::HotkeyBinding* unresolved_{};
+
+    // Only the catalog validator can reach persistence. Registry state may differ from the INI.
+    template<class Live>
+    std::string commit(const ui::Setting& row, const std::string& text,
+                       const ui::HotkeyBinding* binding, Live valid, config::Config& current) const {
+        const auto write = [&]() -> std::string {
+            if (!valid()) return "unavailable";
+            return ui::write_setting(row.section, row.key, text) ? "" : "writeFailed";
+        };
+        const auto readback = [&](std::string error) {
+            current = load();
+            return error;
+        };
+        if (!binding) return readback(write());
+#if defined(SYNTH_HAS_MENU_FRAMEWORK) && SYNTH_HAS_MENU_FRAMEWORK
+        // Stores are per dispatch. Under settings_write_mutex, quarantine an uncertain
+        // binding across reopenings until both authorities agree without our intervention.
+        if (unresolved_) {
+            const auto row_to_check = ui::find_setting("Hotkeys", unresolved_->key);
+            if (!registry_ready_ || !F4SEMenuFramework::IsInstalled() || !row_to_check ||
+                F4SEMenuFramework::Hotkeys::GetBinding(unresolved_->framework_id) !=
+                    ui::current_value(current, *row_to_check)) return "unavailable";
+            unresolved_ = nullptr;
+        }
+        if (!F4SEMenuFramework::IsInstalled()) return registry_ready_ ? "unavailable" : readback(write());
+        if (!registry_ready_) return "unavailable";
+        const auto id = binding->framework_id;
+        const auto key = static_cast<unsigned int>(std::stoul(text));
+        if (key && F4SEMenuFramework::Hotkeys::HasConflict(key, id)) return "conflict";
+        const auto previous = F4SEMenuFramework::Hotkeys::GetBinding(id);
+        const auto original = ui::current_value(current, row);
+        if (!valid()) return "unavailable";
+
+        // Arm before mutation so even an exception during readback leaves rebinds blocked.
+        unresolved_ = binding;
+        F4SEMenuFramework::Hotkeys::SetBinding(id, key);
+        auto error = readback(F4SEMenuFramework::Hotkeys::GetBinding(id) == key
+                                  ? write() : std::string{"unavailable"});
+        const auto persisted = ui::current_value(current, row);
+        const auto actual = F4SEMenuFramework::Hotkeys::GetBinding(id);
+        if (persisted == original) {
+            // Only undo our own tentative binding. Never repair the INI or a third-party binding.
+            if (actual == key && actual != previous)
+                F4SEMenuFramework::Hotkeys::SetBinding(id, previous);
+            if (F4SEMenuFramework::Hotkeys::GetBinding(id) != previous) return "unconfirmed";
+        } else if (persisted != key || actual != key) {
+            return "unconfirmed";
+        }
+        unresolved_ = nullptr;
+        return error;
+#else
+        return registry_ready_ ? "unavailable" : readback(write());
+#endif
+    }
+};
+
+}  // namespace synth::adapters
+#endif

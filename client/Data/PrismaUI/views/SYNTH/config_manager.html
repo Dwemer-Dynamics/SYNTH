@@ -1,0 +1,34 @@
+<!doctype html>
+<html class="synth-mcm" lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SYNTH Settings</title>
+    <link rel="stylesheet" href="config_manager.css">
+    <script defer src="config_manager.js"></script>
+</head>
+<body>
+    <main id="settings-shell" class="settings-shell" aria-label="SYNTH settings">
+        <header class="panel-header">
+            <div><h1>Settings</h1></div>
+            <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
+        </header>
+        <nav class="top-tabs" role="tablist" aria-label="Settings pages">
+            <button id="tab-globals" class="top-tab" data-page="globals" type="button" role="tab" aria-selected="false" disabled title="Unavailable in this local settings view">Global Settings</button>
+            <button id="tab-profiles" class="top-tab" data-page="profiles" type="button" role="tab" aria-selected="false" disabled title="Unavailable in this local settings view" tabindex="-1">Profiles</button>
+            <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" disabled title="Unavailable in this local settings view" tabindex="-1">SYNTH NPCs</button>
+            <button id="tab-mcm" class="top-tab active" data-page="mcm" type="button" role="tab" aria-selected="true" aria-controls="mcm-page">SYNTH MCM</button>
+        </nav>
+        <div class="status-line">
+            <span id="status-line" role="status" aria-live="polite">Loading settings...</span>
+            <button id="reload-button" disabled class="button secondary compact" type="button">↻ Refresh</button>
+        </div>
+
+        <section id="mcm-page" class="page active" role="tabpanel" aria-labelledby="tab-mcm">
+            <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>
+            <div id="mcm-sections" class="settings-grid"></div>
+        </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,204 @@
+#pragma once
+
+#include "protocol/json.hpp"
+#include "ui/settings_catalog.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <vector>
+
+namespace synth::ui {
+
+// One render-owner instance per focused document. A dead opening cannot be revived.
+class PrismaSettings final {
+    using Value = json::Value;
+    using Kind = SettingKind;
+
+public:
+    static constexpr auto listener = "synthMcmCommand";
+    static constexpr auto receiver = "synthMcmReceive";
+    static constexpr std::size_t maximum_command = 4096;
+
+    struct Device { std::string id, name; };
+    struct PageToken {
+        std::uint64_t opening, generation;
+        bool operator==(const PageToken&) const = default;
+    };
+
+    explicit PrismaSettings(PageToken page) : page_(page) {}
+    PrismaSettings(const PrismaSettings&) = delete;
+    PrismaSettings& operator=(const PrismaSettings&) = delete;
+
+    void retire() noexcept { active_ = false; }
+    [[nodiscard]] bool active() const noexcept { return active_; }
+
+    // Empty input is permitted once for native initial delivery. The host drops empty JS events.
+    // live() returns the current focused document, or nullopt on loss/cancellation.
+    template<class Store, class Live>
+    [[nodiscard]] std::string dispatch(std::string_view raw, Store& store, Live live) noexcept {
+        try {
+            const auto valid = [&] {
+                if (!active_ || live() != page_) retire();
+                return active_;
+            };
+            if (!valid()) return {};
+            Value message;
+            std::uint64_t request{};
+            std::string op;
+            if (!raw.empty()) {
+                if (!revision_) return {};
+                try {
+                    message = json::parse(raw, {maximum_command, 2, 512, 1, 8});
+                } catch (const json::Error&) { return {}; }
+                const auto number = message.find("request");
+                const auto schema = message.find("schema");
+                const auto operation = message.find("op");
+                if (!schema || *schema != Value{std::uint64_t{1}} ||
+                    !matches(message, "opening", page_.opening) ||
+                    !matches(message, "generation", page_.generation) ||
+                    !number || !std::holds_alternative<std::uint64_t>(number->storage()) ||
+                    !operation || !operation->is_string() || !message.find("revision")) return {};
+                request = number->as_uint64();
+                if (request <= last_ || request > 2147483647) return {};
+                last_ = request;
+                op = operation->as_string();
+                if (op == "close" && message.as_object().size() == 6) {
+                    retire();
+                    return {};
+                }
+            } else if (revision_) return {};
+
+            auto devices = store.devices();
+            std::erase_if(devices, [](const Device& d) {
+                return d.id.empty() || d.id.size() > 256 || d.name.size() > 512 ||
+                    std::ranges::any_of(d.id, [](unsigned char c) {
+                        return c < 32 || c > 126 || c == '"' || c == ';';
+                    });
+            });
+            if (devices.size() > 32) devices.resize(32);
+            devices.insert(devices.begin(), Device{"", "Windows Default"});
+
+            // Serialize the comparison, single keyed update and readback with native writers.
+            [[maybe_unused]] auto guard = store.lock();
+            auto current = store.load();
+            std::string code;
+            if (request) {
+                if (!matches(message, "revision", revision_) || current != acknowledged_) {
+                    code = "stale";
+                } else if (op == "read" && message.as_object().size() == 6) {
+                    // Refresh the microphone picker even if the INI did not change.
+                } else {
+                    code = edit(message, op, devices, current, store, valid);
+                }
+            }
+            if (!valid()) return {};
+            acknowledged_ = current;
+            Value::Object values;
+            for (const auto& page : pages) {
+                for (const auto& row : page.settings) {
+                    if (!row.interactive()) continue;
+                    values.emplace_back(std::string{row.section} + "." + std::string{row.key}, value(current, row));
+                }
+            }
+            Value::Array choices;
+            for (auto& device : devices)
+                choices.emplace_back(Value::Object{{"id", device.id}, {"name", device.name}});
+            return json::write(Value::Object{
+                {"schema", 1}, {"opening", std::to_string(page_.opening)},
+                {"generation", std::to_string(page_.generation)}, {"request", request},
+                {"revision", std::to_string(++revision_)}, {"outcome", code.empty() ? "ok" : "error"},
+                {"code", code}, {"values", std::move(values)}, {"devices", std::move(choices)}},
+                {65536, 5, 1024, 33, 64});
+        } catch (...) {
+            // Never acknowledge an unreadable store or send exception text to the view.
+            retire();
+            return {};
+        }
+    }
+
+private:
+    static bool matches(const Value& message, const char* name, std::uint64_t expected) {
+        const auto field = message.find(name);
+        return field && field->is_string() && field->as_string() == std::to_string(expected);
+    }
+
+    static Value value(const config::Config& config, const Setting& row) {
+        if (row.kind == Kind::microphone) return config.audio.microphone_device;
+        const auto number = current_value(config, row);
+        if (row.kind == Kind::toggle || row.kind == Kind::action) return number != 0;
+        return number;
+    }
+
+    template<class Store, class Live>
+    static std::string edit(const Value& message, const std::string& op, const std::vector<Device>& devices,
+                            config::Config& current, Store& store, Live valid) {
+        const auto name = message.find("setting");
+        const auto input = message.find("value");
+        if (!name || !name->is_string() || message.as_object().size() != (op == "set" ? 8 : 7) ||
+            (op == "set") != (input != nullptr)) return "invalid";
+        const std::string_view id = name->as_string();
+        const auto dot = id.find('.');
+        if (dot == id.npos) return "invalid";
+        const auto row = find_setting(id.substr(0, dot), id.substr(dot + 1));
+        if (!row) return "invalid";
+        const auto kind = row->kind;
+        Value desired;
+        if (kind == Kind::action) {
+            if (op != "run") return "invalid";
+            if (current_value(current, *row)) return "unavailable";
+            desired = true;
+        } else if (op == "default") {
+            desired = value(store.defaults(), *row);
+        } else if (op != "set") {
+            return "invalid";
+        } else if (kind == Kind::microphone) {
+            if (!input->is_string() ||
+                std::ranges::find(devices, input->as_string(), &Device::id) == devices.end()) return "invalid";
+            desired = *input;
+        } else if (kind == Kind::toggle) {
+            if (!input->is_bool()) return "invalid";
+            desired = *input;
+        } else {
+            if (!input->is_number()) return "invalid";
+            const auto number = input->as_double();
+            if (number < row->minimum || number > row->maximum) return "invalid";
+            const auto steps = (number - row->minimum) / row->step;
+            if (kind == Kind::decimal ? std::abs(steps - std::round(steps)) > 1e-9
+                                     : steps != std::round(steps)) return "invalid";
+            // Remove floating point noise from a slider's 0.1 increments.
+            desired = kind == Kind::decimal ? std::round(number * 10) / 10 : number;
+        }
+        if (desired == value(current, *row)) return {};
+        const HotkeyBinding* binding{};
+        if (kind == Kind::keybind) {
+            for (const auto& item : hotkey_bindings) {
+                if (item.key == row->key) binding = &item;
+                else if (desired.as_double() != 0) {
+                    const auto other = find_setting("Hotkeys", item.key);
+                    if (!other) return "unavailable";
+                    if (current_value(current, *other) == desired.as_double()) return "conflict";
+                }
+            }
+            if (!binding) return "unavailable";
+        }
+        // Preserve shipped decimal precision on reset, including off-grid defaults.
+        const auto text = kind == Kind::decimal ? json::write(desired) :
+            desired.is_string() ? desired.as_string() :
+            format_value(*row, desired.is_bool() ? double(desired.as_bool()) : desired.as_double());
+        auto expected = current;
+        config::detail::apply(expected, row->section, row->key, text);
+        if (value(expected, *row) != desired) return "invalid";
+        if (!valid()) return "unavailable";
+        const auto error = store.commit(*row, text, binding, valid, current);
+        if (!error.empty()) return error;
+        return current == expected ? "" : "unconfirmed";
+    }
+
+    const PageToken page_;
+    bool active_{true};
+    std::uint64_t last_{}, revision_{};
+    config::Config acknowledged_;
+};
+
+}  // namespace synth::ui

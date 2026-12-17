@@ -258,11 +258,12 @@
         byId('npc-wheel-detail').textContent = npc?.location || '';
         byId('companion').hidden = !npc?.follower;
         wheel.querySelector('[data-slot=profile]').hidden = !can('profileRefresh');
+        wheel.querySelector('[data-slot=settings]').hidden = !can('settings');
         byId('npc-wheel-activate').hidden = !can('npcActivate');
         byId('npc-wheel-refresh').hidden = !can('npcPortrait');
         byId('shortcuts').hidden = !available;
         const help = {talk: 'Open SYNTH Chat to type a line', scene: 'Open the scene description',
-            profile: 'View the NPC profile and language model'};
+            settings: 'Edit local SYNTH settings', profile: 'View the NPC profile and language model'};
         byId('shortcuts').replaceChildren();
         for (const slot of slots) {
             if (slot.hidden || slot.dataset.slot === 'menu') continue;
@@ -330,7 +331,7 @@
     // Keep pointer help temporary so keyboard navigation restores the focused hint.
     function showHelp(node) {
         byId('hover-description').textContent = node?.closest('[data-help]')?.dataset.help ||
-            document.activeElement?.dataset.help || 'For settings, use the SYNTH control menu.';
+            document.activeElement?.dataset.help || 'Choose a shortcut or return to the NPC wheel.';
     }
     master.onmouseover = event => showHelp(event.target);
     master.onmouseleave = () => showHelp();
@@ -384,6 +385,7 @@
             const help = {
                 talk: 'Open the chat to talk with ' + name + '.',
                 scene: 'Open the scene with ' + name + '.',
+                settings: 'Edit local SYNTH settings.',
                 menu: 'Return to the SYNTH menu.',
                 profile: 'View the profile and language model for ' + name + '.'
             };
@@ -397,7 +399,7 @@
                 return;
             }
             destination = button.dataset.slot;
-            command('chat');
+            command(destination === 'settings' ? 'settings' : 'chat');
         };
     });
 

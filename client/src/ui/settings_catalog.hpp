@@ -50,6 +50,7 @@ struct Setting final {
 struct Page final {
     const char* title;
     std::span<const Setting> settings;
+    std::string_view right_heading{};  // First section in the second column when space permits.
 };
 
 // ------------------------------------------------------------ control menu ---
@@ -137,11 +138,11 @@ namespace detail {
 // visible notes say where a rebind takes effect: the framework registry only
 // mirrors SYNTH's INI for conflict checks and is never read back.
 inline constexpr Setting hotkeys_page[] = {
+    {"Chat & Tools", "", "", "", SettingKind::section},
     {"Start here: bind Chatbox or Hold to Talk, plus SYNTH Control.",
-     "Open SYNTH > Hotkeys to assign keys. All eleven start unbound. Chatbox opens text dialogue; "
+     "Open SYNTH > Controls to assign keys. All eleven start unbound. Chatbox opens text dialogue; "
      "Hold to Talk records while held. SYNTH Control chooses the chat mode and server model slot.",
      "", "", SettingKind::note},
-    {"Bindings", "", "", "", SettingKind::section},
     {"Change SYNTH keys here or in SYNTH_custom.ini.",
      "SYNTH reads its keys from SYNTH_custom.ini, and a change on this page is saved there. "
      "Editing a SYNTH entry on the menu framework's own Hotkeys page does not change the key "
@@ -152,7 +153,6 @@ inline constexpr Setting hotkeys_page[] = {
      "keys typed into SYNTH_custom.ini, and keys used by the game or other mods, may not be "
      "detected.",
      "", "", SettingKind::note},
-    {"Conversation", "", "", "", SettingKind::section},
     {"Chatbox",
      "Open text dialogue. The NPC in your crosshair is preselected, otherwise the nearest "
      "eligible NPC within hearing range; pick another nearby NPC from the To: list before "
@@ -163,7 +163,7 @@ inline constexpr Setting hotkeys_page[] = {
      "sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise "
      "the nearest eligible NPC within hearing range) and does not change while you speak. "
      "Narrator and Injection Log chat modes choose no NPC. Needs Enable Hold to Talk on the "
-     "Sound page.",
+     "Voice & Audio page.",
      "Hotkeys", "ToggleVoice", SettingKind::keybind, 0, 255, 1},
     {"Halt AI Actions",
      "Hard stop dialogue, requests, media, playback, rechat, and active actions. Unbound by default.",
@@ -172,12 +172,11 @@ inline constexpr Setting hotkeys_page[] = {
      "Open SYNTH's in-game control menu: chat mode, model slot, dynamic profiles, wait here, "
      "NPC diary, and the server dashboard. Unbound by default.",
      "Hotkeys", "SYNTHControl", SettingKind::keybind, 0, 255, 1},
-    {"Microphone", "", "", "", SettingKind::section},
     {"Open Mic Mute",
-     "Toggle open mic mute for this session without saving it. Mute Open Mic on the Sound "
+     "Toggle open mic mute for this session without saving it. Mute Open Mic on the Voice & Audio "
      "page is the saved setting. Unbound by default.",
      "Hotkeys", "OpenMicMute", SettingKind::keybind, 0, 255, 1},
-    {"NPCs", "", "", "", SettingKind::section},
+    {"NPC Controls", "", "", "", SettingKind::section},
     {"Manual AI Activate", "Activate the targeted NPC as a SYNTH AI agent. Unbound by default.",
      "Hotkeys", "ManualActivate", SettingKind::keybind, 0, 255, 1},
     {"Use PipVision",
@@ -200,80 +199,8 @@ inline constexpr Setting hotkeys_page[] = {
      "Hotkeys", "ChatStatus", SettingKind::keybind, 0, 255, 1},
 };
 
-inline constexpr Setting auto_activate_page[] = {
-    {"Activation", "", "", "", SettingKind::section},
-    {"Enable Auto Activate", "Automatically activate nearby eligible NPCs as SYNTH AI agents.",
-     "AutoActivate", "Enabled", SettingKind::toggle},
-    {"Interior Auto Activate Distance",
-     "AI actors within this distance in interiors are auto activated.",
-     "Distance", "ActivatingNpcInterior", SettingKind::integer, 200, 4000, 100},
-    {"Exterior Auto Activate Distance", "AI actors within this distance outside are auto activated.",
-     "Distance", "ActivatingNpcExterior", SettingKind::integer, 200, 6000, 100},
-    {"Policy", "", "", "", SettingKind::section},
-    {"Add Hostile NPCs", "Allow hostile NPCs to be auto activated.",
-     "AutoActivate", "AutoAddHostile", SettingKind::toggle},
-    {"Include creatures in auto-activation", "Allow creatures as well as humanoid NPCs to be auto activated.",
-     "AutoActivate", "AutoAddCreatures", SettingKind::toggle},
-};
-
-inline constexpr Setting hearing_page[] = {
-    {"Spatial Hearing", "", "", "", SettingKind::section},
-    {"Interior Spatial Hearing Distance",
-     "How far AI actors can hear spoken dialogue in interiors.",
-     "SpatialAudio", "InteriorHearingDistance", SettingKind::integer, 100, 4000, 50},
-    {"Exterior Spatial Hearing Distance", "How far AI actors can hear spoken dialogue outdoors.",
-     "SpatialAudio", "ExteriorHearingDistance", SettingKind::integer, 100, 6000, 50},
-    {"Auto Hearing Radius",
-     "Default hearing radius used by automatic listener and rechat selection.",
-     "SpatialAudio", "AutoHearingDistance", SettingKind::integer, 100, 4000, 50},
-};
-
-inline constexpr Setting behavior_page[] = {
-    {"Dialogue", "", "", "", SettingKind::section},
-    {"AI response timeout", "Maximum time to wait for an AI response, in seconds.",
-     "Behavior", "AIResponseTimeout", SettingKind::integer, 5, 180, 5},
-    {"Menu Scale (%)", "Enlarge the optional flat menu, wheel and chat where space allows. "
-     "Applies on settings reload. Set 100 to restore normal size.",
-     "Menu", "UiScale", SettingKind::integer, 100, 200, 10},
-    {"Pause Dialogue in Menus",
-     "Pause active AI dialogue audio while menus or the Pip-Boy are open.",
-     "Behavior", "PauseDialogueOnMenu", SettingKind::toggle},
-    {"Show AI Subtitles", "Display passive Fallout-style subtitles while AI audio plays.",
-     "Behavior", "ShowAISubtitles", SettingKind::toggle},
-    {"Scene Safety", "Avoid actors currently controlled by active scene or dialogue packages.",
-     "Behavior", "SceneSafety", SettingKind::toggle},
-    {"Server", "", "", "", SettingKind::section},
-    {"Server Connection Notice",
-     "Show a notice when the SYNTH server stops answering and another when it answers again.",
-     "Server", "ConnectionNotice", SettingKind::toggle},
-    {"Combat", "", "", "", SettingKind::section},
-    {"Allow Combat Dialogue", "Allow regular AI dialogue requests while the player is in combat.",
-     "Behavior", "EnableCombatDialogue", SettingKind::toggle},
-    {"Clear Dialogue Entering Combat",
-     "Cancel active AI dialogue and queued responses when combat begins.",
-     "Behavior", "CancelDialogueOnCombat", SettingKind::toggle},
-    {"Enable Combat Barks", "Allow nearby AI agents to make combat bark comments.",
-     "RpgEvents", "CombatBarksEnabled", SettingKind::toggle},
-    {"Combat Bark Cooldown", "Seconds between combat bark attempts during combat.",
-     "RpgEvents", "CombatBarkPeriodSeconds", SettingKind::integer, 5, 120, 5},
-    {"Companion Combat Comments", "After combat, let one following companion who fought nearby comment (flat).",
-     "RpgEvents", "CompanionCombatComments", SettingKind::toggle},
-    {"Dynamic Profiles", "", "", "", SettingKind::section},
-    {"Dynamic Profile Timer", "Minutes between automatic dynamic profile refreshes.",
-     "DynamicProfile", "TimerMinutes", SettingKind::integer, 5, 240, 5},
-    {"Include Narrator", "Include The Narrator in timer-triggered profile refreshes.",
-     "DynamicProfile", "IncludeNarrator", SettingKind::toggle},
-    {"Bored Events", "", "", "", SettingKind::section},
-    {"Bored Event Timer",
-     "Seconds of quiet time before SYNTH may ask a nearby managed NPC for an idle comment.",
-     "BoredEvents", "TimerSeconds", SettingKind::integer, 5, 600, 5},
-    {"End Conversation Cooldown",
-     "Seconds before an actor who ended a SYNTH conversation can be activated again.",
-     "Rechat", "EndConversationCooldown", SettingKind::integer, 0, 300, 5},
-};
-
 inline constexpr Setting sound_page[] = {
-    {"Basic", "", "", "", SettingKind::section},
+    {"Playback", "", "", "", SettingKind::section},
     {"AI Voice Volume", "Set AI NPC speech volume.",
      "Audio", "VoiceVolume", SettingKind::integer, 0, 100, 5},
     {"Narrator / Player TTS Volume",
@@ -281,13 +208,43 @@ inline constexpr Setting sound_page[] = {
      "Audio", "HeadVoiceVolume", SettingKind::integer, 0, 200, 5},
     {"Enable 3D Audio Playback", "Control player-heard spatial voice playback.",
      "Audio", "Enable3DPlayback", SettingKind::toggle},
-    {"Voice Input", "", "", "", SettingKind::section},
+    {"Pause Dialogue in Menus",
+     "Pause active AI dialogue audio while menus or the Pip-Boy are open.",
+     "Behavior", "PauseDialogueOnMenu", SettingKind::toggle},
+    {"Distance & Timing", "", "", "", SettingKind::section},
+    {"AI Voice Distance Scale", "Adjust AI NPC voice volume at distance.",
+     "Audio", "DistanceScale", SettingKind::decimal, 0.1, 20.0, 0.1},
+    {"Interior Playback Dropoff",
+     "Indoor playback dropoff aggressiveness. Lower values are less aggressive.",
+     "Audio", "PlaybackDropoffInteriorPercent", SettingKind::integer, 25, 200, 5},
+    {"Exterior Playback Dropoff",
+     "Outdoor playback dropoff aggressiveness. Lower values are less aggressive.",
+     "Audio", "PlaybackDropoffExteriorPercent", SettingKind::integer, 25, 200, 5},
+    {"3D Sound Invert Heading", "Try this if 3D audio left and right are reversed.",
+     "Audio", "InvertHeading", SettingKind::toggle},
+    {"Skip Milliseconds at Beginning", "Skip silence at the beginning of generated voice clips.",
+     "Audio", "PreClipMs", SettingKind::integer, 0, 1000, 25},
+    {"Skip Milliseconds at End", "Skip silence at the end of generated voice clips.",
+     "Audio", "PostClipMs", SettingKind::integer, 0, 1000, 25},
+    {"Voice & Face", "", "", "", SettingKind::section},
+    {"Resolution of Lip Animations", "Lower values update more often and use more CPU.",
+     "Audio", "AnimationResolution", SettingKind::integer, 50, 1500, 50},
+    {"Intensity of Lip Animations", "Lower this if mouths open too much.",
+     "Audio", "AnimationIntensity", SettingKind::decimal, 0.0, 3.0, 0.1},
+    {"Hold Head Tracking",
+     "Flat only. Keep the speaking NPC and the NPC it addresses looking at each other for the whole "
+     "exchange, not just the first line.",
+     "Audio", "HeadTracking", SettingKind::toggle},
+    {"Head Tracking Release",
+     "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.",
+     "Audio", "HeadTrackingReleaseSeconds", SettingKind::integer, 0, 60, 1},
+    {"Microphone", "", "", "", SettingKind::section},
     {"Microphone",
      "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input "
      "device in Windows sound settings. A chosen device that is unplugged is not replaced by another.",
      "OpenMic", "MicrophoneDevice", SettingKind::microphone},
     {"Enable Hold to Talk",
-     "Allow the Hold to Talk hotkey to record voice input. Set the key on the Hotkeys page.",
+     "Allow the Hold to Talk hotkey to record voice input. Set the key on the Controls page.",
      "Input", "PushToTalkEnabled", SettingKind::toggle},
     {"Enable Open Mic",
      "Listen for speech during normal gameplay. The NPC is chosen when speech starts: your "
@@ -296,7 +253,7 @@ inline constexpr Setting sound_page[] = {
      "OpenMic", "Enabled", SettingKind::toggle},
     {"Mute Open Mic",
      "Saved preference: mute open mic detection without disabling it. The Open Mic Mute "
-     "hotkey on the Hotkeys page only toggles mute for the current session; reloading "
+     "hotkey on the Controls page only toggles mute for the current session; reloading "
      "restores this saved value.",
      "OpenMic", "Muted", SettingKind::toggle},
     {"Open Mic Sensitivity",
@@ -316,14 +273,14 @@ inline constexpr Setting sound_page[] = {
      "NPC voice volume, in percent, while speech over it is being confirmed. Needs a barge-in delay. "
      "100 leaves the voice unchanged.",
      "OpenMic", "BargeInDuckPercent", SettingKind::integer, 0, 100, 5},
-    {"NPC Speech", "", "", "", SettingKind::section},
-    {"Hold Head Tracking",
-     "Flat only. Keep the speaking NPC and the NPC it addresses looking at each other for the whole "
-     "exchange, not just the first line.",
-     "Audio", "HeadTracking", SettingKind::toggle},
-    {"Head Tracking Release",
-     "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.",
-     "Audio", "HeadTrackingReleaseSeconds", SettingKind::integer, 0, 60, 1},
+};
+
+inline constexpr Setting behavior_page[] = {
+    {"Scenes", "", "", "", SettingKind::section},
+    {"Scene Safety", "Avoid actors currently controlled by active scene or dialogue packages.",
+     "Behavior", "SceneSafety", SettingKind::toggle},
+    {"AI response timeout", "Maximum time to wait for an AI response, in seconds.",
+     "Behavior", "AIResponseTimeout", SettingKind::integer, 5, 180, 5},
     {"Vanilla Voice Hold",
      "Flat only. Seconds an NPC's own game voice stays silent after its SYNTH line, so it does not "
      "bark between lines. 0 gives the voice back at once.",
@@ -331,25 +288,67 @@ inline constexpr Setting sound_page[] = {
     {"Mute Listener's Vanilla Voice",
      "Flat only. Also silence the game voice of the NPC a SYNTH line is addressed to.",
      "Audio", "MuteListenerVoice", SettingKind::toggle},
-    {"Advanced", "", "", "", SettingKind::section},
-    {"AI Voice Distance Scale", "Adjust AI NPC voice volume at distance.",
-     "Audio", "DistanceScale", SettingKind::decimal, 0.1, 20.0, 0.1},
-    {"Interior Playback Dropoff",
-     "Indoor playback dropoff aggressiveness. Lower values are less aggressive.",
-     "Audio", "PlaybackDropoffInteriorPercent", SettingKind::integer, 25, 200, 5},
-    {"Exterior Playback Dropoff",
-     "Outdoor playback dropoff aggressiveness. Lower values are less aggressive.",
-     "Audio", "PlaybackDropoffExteriorPercent", SettingKind::integer, 25, 200, 5},
-    {"3D Sound Invert Heading", "Try this if 3D audio left and right are reversed.",
-     "Audio", "InvertHeading", SettingKind::toggle},
-    {"Skip Milliseconds at Beginning", "Skip silence at the beginning of generated voice clips.",
-     "Audio", "PreClipMs", SettingKind::integer, 0, 1000, 25},
-    {"Skip Milliseconds at End", "Skip silence at the end of generated voice clips.",
-     "Audio", "PostClipMs", SettingKind::integer, 0, 1000, 25},
-    {"Resolution of Lip Animations", "Lower values update more often and use more CPU.",
-     "Audio", "AnimationResolution", SettingKind::integer, 50, 1500, 50},
-    {"Intensity of Lip Animations", "Lower this if mouths open too much.",
-     "Audio", "AnimationIntensity", SettingKind::decimal, 0.0, 3.0, 0.1},
+    {"End Conversation Cooldown",
+     "Seconds before an actor who ended a SYNTH conversation can be activated again.",
+     "Rechat", "EndConversationCooldown", SettingKind::integer, 0, 300, 5},
+    {"Combat", "", "", "", SettingKind::section},
+    {"Allow Combat Dialogue", "Allow regular AI dialogue requests while the player is in combat.",
+     "Behavior", "EnableCombatDialogue", SettingKind::toggle},
+    {"Clear Dialogue Entering Combat",
+     "Cancel active AI dialogue and queued responses when combat begins.",
+     "Behavior", "CancelDialogueOnCombat", SettingKind::toggle},
+    {"Enable Combat Barks", "Allow nearby AI agents to make combat bark comments.",
+     "RpgEvents", "CombatBarksEnabled", SettingKind::toggle},
+    {"Combat Bark Cooldown", "Seconds between combat bark attempts during combat.",
+     "RpgEvents", "CombatBarkPeriodSeconds", SettingKind::integer, 5, 120, 5},
+    {"Companion Combat Comments", "After combat, let one following companion who fought nearby comment (flat).",
+     "RpgEvents", "CompanionCombatComments", SettingKind::toggle},
+    {"HUD", "", "", "", SettingKind::section},
+    {"Show AI Subtitles", "Display passive Fallout-style subtitles while AI audio plays.",
+     "Behavior", "ShowAISubtitles", SettingKind::toggle},
+    {"Menu Scale (%)", "Enlarge the optional flat menu, wheel and chat where space allows. "
+     "Applies on settings reload. Set 100 to restore normal size.",
+     "Menu", "UiScale", SettingKind::integer, 100, 200, 10},
+    {"Server Connection Notice",
+     "Show a notice when the SYNTH server stops answering and another when it answers again.",
+     "Server", "ConnectionNotice", SettingKind::toggle},
+};
+
+inline constexpr Setting auto_activate_page[] = {
+    {"Activation", "", "", "", SettingKind::section},
+    {"Enable Auto Activate", "Automatically activate nearby eligible NPCs as SYNTH AI agents.",
+     "AutoActivate", "Enabled", SettingKind::toggle},
+    {"Interior Auto Activate Distance",
+     "AI actors within this distance in interiors are auto activated.",
+     "Distance", "ActivatingNpcInterior", SettingKind::integer, 200, 4000, 100},
+    {"Exterior Auto Activate Distance", "AI actors within this distance outside are auto activated.",
+     "Distance", "ActivatingNpcExterior", SettingKind::integer, 200, 6000, 100},
+    {"Actor categories", "", "", "", SettingKind::section},
+    {"Add Hostile NPCs", "Allow hostile NPCs to be auto activated.",
+     "AutoActivate", "AutoAddHostile", SettingKind::toggle},
+    {"Include creatures in auto-activation", "Allow creatures as well as humanoid NPCs to be auto activated.",
+     "AutoActivate", "AutoAddCreatures", SettingKind::toggle},
+};
+
+inline constexpr Setting hearing_page[] = {
+    {"Ranges", "", "", "", SettingKind::section},
+    {"Interior Spatial Hearing Distance",
+     "How far AI actors can hear spoken dialogue in interiors.",
+     "SpatialAudio", "InteriorHearingDistance", SettingKind::integer, 100, 4000, 50},
+    {"Exterior Spatial Hearing Distance", "How far AI actors can hear spoken dialogue outdoors.",
+     "SpatialAudio", "ExteriorHearingDistance", SettingKind::integer, 100, 6000, 50},
+    {"Auto Hearing Radius",
+     "Default hearing radius used by automatic listener and rechat selection.",
+     "SpatialAudio", "AutoHearingDistance", SettingKind::integer, 100, 4000, 50},
+    {"Dynamic Profiles", "", "", "", SettingKind::section},
+    {"Dynamic Profile Timer", "Minutes between automatic dynamic profile refreshes.",
+     "DynamicProfile", "TimerMinutes", SettingKind::integer, 5, 240, 5},
+    {"Include Narrator", "Include The Narrator in timer-triggered profile refreshes.",
+     "DynamicProfile", "IncludeNarrator", SettingKind::toggle},
+    {"Bored Events", "", "", "", SettingKind::section},
+    {"Bored Event Timer",
+     "Seconds of quiet time before SYNTH may ask a nearby managed NPC for an idle comment.",
+     "BoredEvents", "TimerSeconds", SettingKind::integer, 5, 600, 5},
 };
 
 inline constexpr Setting tools_page[] = {
@@ -362,12 +361,12 @@ inline constexpr Setting tools_page[] = {
 }  // namespace detail
 
 inline constexpr std::array<Page, 6> pages{{
-    {"Hotkeys", detail::hotkeys_page},
-    {"NPC Activation", detail::auto_activate_page},
-    {"Hearing & Awareness", detail::hearing_page},
-    {"Behavior", detail::behavior_page},
-    {"Sound", detail::sound_page},
-    {"Tools", detail::tools_page},
+    {"Controls", detail::hotkeys_page, "NPC Controls"},
+    {"Voice & Audio", detail::sound_page, "Voice & Face"},
+    {"Dialogue & HUD", detail::behavior_page, "HUD"},
+    {"NPC Activation", detail::auto_activate_page, "Actor categories"},
+    {"NPCs & World", detail::hearing_page, "Dynamic Profiles"},
+    {"Status", detail::tools_page},
 }};
 
 // Reads the live value of a setting out of the authoritative configuration.
