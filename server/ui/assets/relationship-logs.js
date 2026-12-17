@@ -18,7 +18,11 @@ SynthUi.page('relationship-logs', ctx => {
     form.elements.kind.value = kind;
     form.addEventListener('submit', event => { event.preventDefault(); window.location.assign(pageUrl({kind: form.elements.kind.value, offset: ''})); });
 
-    const time = value => String(value ?? '');
+    const time = value => {
+        const text = String(value ?? '');
+        const parts = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.\d+)?(?:Z|\+00:00)?$/.exec(text);
+        return parts ? [h('strong', {class: 'synth-mono', text: parts[2]}), h('div', {class: 'synth-muted', text: parts[1]})] : text;
+    };
     const change = (before, after) => {
         if (before === after || before === null || before === undefined) return h('span', {text: after ?? '—'});
         const up = typeof after === 'number' && after > before;
@@ -38,15 +42,25 @@ SynthUi.page('relationship-logs', ctx => {
             const stats = root.querySelector('[data-stats]');
             stats.replaceChildren(stat(kind ? 'Changes of this type' : 'Changes', String(data.total ?? 0)), stat('In the last hour', String(data.last_hour ?? 0)));
             stats.hidden = false;
-            root.querySelector('[data-rows]').replaceChildren(...items.map(item => h('tr', {},
-                h('td', {class: 'control-nowrap', title: 'Playthrough ' + item.playthrough_id, text: time(item.recorded_at)}),
-                h('td', {}, h('span', {class: 'synth-pill', text: item.kind === 'npc' ? 'NPC-to-NPC' : 'Evaluation'})),
-                h('td', {text: item.actor ?? ''}), h('td', {text: item.subject ?? ''}),
-                h('td', {class: 'control-nowrap'}, change(item.before_affinity, item.after_affinity)),
-                h('td', {}, change(item.before_type, item.after_type)),
-                h('td', {class: 'control-why'}, why(item)))));
+            const scope = root.querySelector('[data-scope]');
+            const playthrough = items[0]?.playthrough_id;
+            if (playthrough != null && items.every(item => item.playthrough_id === playthrough)) {
+                scope.textContent = 'Playthrough: ' + playthrough;
+                scope.hidden = false;
+            }
+            root.querySelector('[data-rows]').replaceChildren(...items.map(item => {
+                const context = why(item);
+                return h('tr', {},
+                    h('td', {title: 'Playthrough ' + item.playthrough_id}, time(item.recorded_at)),
+                    h('td', {}, h('span', {class: 'synth-pill', text: item.kind === 'npc' ? 'NPC-to-NPC' : 'Evaluation'})),
+                    h('td', {}, item.actor, item.subject ? ' → ' + item.subject : ''),
+                    h('td', {},
+                        h('div', {}, 'Affinity ', change(item.before_affinity, item.after_affinity),
+                            h('br'), 'Relationship ', change(item.before_type, item.after_type)),
+                        context.length ? h('details', {}, h('summary', {text: 'Context'}), context) : null));
+            }));
             root.querySelector('[data-region]').hidden = items.length === 0;
-            status(line, items.length ? '' : offset > 0 ? 'No changes on this page.' : 'No relationship changes have been recorded yet.');
+            status(line, items.length ? `Showing ${offset + 1}–${offset + items.length} of ${data.total ?? items.length} changes.` : offset > 0 ? 'No changes on this page.' : 'No relationship changes have been recorded yet.');
             const pager = root.querySelector('[data-pager]');
             pager.hidden = offset === 0 && (data.total ?? 0) <= LIMIT;
             const previous = pager.querySelector('[data-previous]');

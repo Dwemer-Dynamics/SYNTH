@@ -1,0 +1,53 @@
+.server-logs-page .slv { display: flex; flex-direction: column; gap: 8px; padding: 20px; }
+.server-logs-page .slv-bar { position: sticky; top: 0; z-index: 5; display: grid; gap: 12px; margin: 0 -4px; padding: 8px 4px 7px; background: var(--synth-surface-1); border-bottom: 1px solid var(--synth-border); }
+.server-logs-page .slv-row { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 10px; min-width: 0; }
+.server-logs-page .slv-row > label { display: grid; gap: 2px; min-width: 0; margin: 0; color: var(--synth-accent); font-size: 11px; font-weight: 700; line-height: 1.2; }
+.server-logs-page .control-grow { flex: 1 1 16rem; }
+.server-logs-page .slv-row :is(input:not([type=checkbox]), select, button, .button) { width: auto; min-width: 0; min-height: 32px; margin: 0; padding: 5px 8px; font-size: 12px; }
+.server-logs-page .slv-levels { gap: 6px; align-self: center; }
+.server-logs-page .slv-levels .slv-level { min-height: 28px; margin: 0; padding: 3px 10px; border: 1px solid var(--synth-border); border-radius: 999px; font-size: 12px; }
+.server-logs-page .slv-level:has(:checked) { border-color: var(--synth-accent); background: var(--synth-surface-2); }
+.server-logs-page .slv-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+.server-logs-page .slv-note { margin: 0; font-size: 12px; }
+.server-logs-page .slv-status { flex: 0 1 auto; font-size: 12px; overflow-wrap: anywhere; }
+.server-logs-page .slv-list { position: relative; container-type: inline-size; }
+.server-logs-page .slv-scroll { height: min(68dvh, 720px); min-height: 260px; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; border: 1px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-3); }
+.server-logs-page .slv-new { position: absolute; top: 8px; left: 50%; z-index: 2; transform: translateX(-50%); }
+.server-logs-page .slv-lines { margin: 0; border: 0; }
+.server-logs-page .slv-line summary { display: grid; grid-template-columns: max-content 3.2em auto minmax(0, 1fr); align-items: baseline; gap: 0 10px; padding: 2px 8px 2px 10px; font: 12px/1.45 var(--synth-font-mono); cursor: pointer; }
+.server-logs-page .slv-message { grid-column: 4; }
+.server-logs-page .slv-diagnose { position: fixed; inset: 12px 12px 12px auto; z-index: 1000; width: min(420px, 100vw - 24px); height: calc(100dvh - 24px); max-height: none; margin: 0; overflow: auto; color: var(--synth-text); }
+.server-logs-page .slv-diagnose[open] { display: flex; flex-direction: column; }
+.server-logs-page .slv-diagnose > * { flex-shrink: 0; }
+.server-logs-page .slv-diagnose .slv-chat { flex: 1 0 80px; align-content: start; max-height: none; }
+.server-logs-page .slv-diagnose-title { padding-right: 44px; min-height: 36px; }
+.server-logs-page [data-close] { position: absolute; top: 10px; right: 10px; }
+@media (min-width: 1280px) {
+    .server-logs-page .slv:has(dialog[open]) { margin-right: 436px; }
+}
+@container (max-width: 760px) {
+    .server-logs-page .slv-scroll { height: 70dvh; }
+    .server-logs-page .slv-line summary { grid-template-columns: max-content max-content minmax(0, 1fr); padding: 4px 6px 4px 8px; }
+    .server-logs-page .slv-message { grid-column: 1 / -1; margin-top: 3px; }
+}
+@media (max-width: 900px) {
+    .server-logs-page .slv { padding: 14px; }
+}
+@media (max-width: 600px) {
+    .server-logs-page .slv-bar { position: static; gap: 16px; padding-block: 12px 13px; }
+    .server-logs-page .slv-row:first-child { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 12px 6px; }
+    .server-logs-page .slv-row:first-child button { padding-inline: 6px !important; font-size: 12px !important; margin-inline: 0 !important; }
+    .server-logs-page .slv-row:first-child select { font-size: 12px; padding-inline: 4px; }
+    .server-logs-page .slv-row:first-child > :first-child { grid-column: 1 / -1; }
+    .server-logs-page .control-grow { grid-column: 1 / -1; grid-row: 3; }
+    .server-logs-page .slv-row:last-child > :first-child { flex: 1 1 90px; }
+    .server-logs-page .slv-row:nth-child(2) { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+    .server-logs-page .slv-levels { flex: none; }
+    .server-logs-page .slv-scroll { height: 72dvh; min-height: 320px; }
+    .server-logs-page .slv-diagnose { inset: 0; width: 100%; max-width: none; height: 100dvh; border-radius: 0; }
+}
+@media (max-width: 365px) {
+    .server-logs-page .slv-row:first-child { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .server-logs-page .slv-row:first-child > label { grid-column: 1 / -1; }
+}
+.server-logs-page .slv-detail-hint { display: block; margin-top: 3px; }

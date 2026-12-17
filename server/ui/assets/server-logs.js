@@ -118,7 +118,10 @@ SynthUi.page('server-logs', ctx => {
                     h('span', {class: 'slv-time synth-mono', text: time(row.ts)}),
                     h('span', {class: 'slv-level-tag', text: LEVEL_SHORT[severity]}),
                     state.source ? null : h('span', {class: 'slv-source', text: labels[row.source] ?? row.source}),
-                    h('span', {class: 'slv-message', text: row.message || (row.detail ?? '').split('\n')[0] || '(no text)'})),
+                    h('span', {class: 'slv-message'},
+                        row.message || (row.detail ?? '').split('\n')[0] || '(no text)',
+                        row.request_id ? h('small', {class: 'synth-muted', text: '  Request ' + row.request_id}) : null,
+                        row.detail ? h('span', {class: 'slv-detail-hint synth-muted', text: 'Entry details'}) : null)),
                 h('div', {class: 'slv-body'},
                     h('dl', {class: 'control-summary'}, facts.map(([name, value]) => h('div', {}, h('dt', {text: name}), h('dd', {text: value})))),
                     row.detail ? h('pre', {class: 'control-pre', text: row.detail}) : null,
@@ -139,6 +142,9 @@ SynthUi.page('server-logs', ctx => {
             const items = Array.isArray(data.items) ? data.items : [];
             if (!more) {
                 list.replaceChildren();
+                timeline++;
+                held = [];
+                newButton.hidden = true;
                 tail = typeof data.tail === 'string' ? data.tail : null;
             }
             list.append(...items.map(entry));
@@ -165,8 +171,12 @@ SynthUi.page('server-logs', ctx => {
     let liveSince = 0;
     let failures = 0;
     let held = [];
-    const atTop = () => window.scrollY < list.offsetTop;
+    let timeline = 0;
+    let liveSession = 0;
+    const viewport = root.querySelector('.slv-scroll');
+    const atTop = () => viewport.scrollTop <= 0;
     const setLive = on => {
+        liveSession++;
         window.clearTimeout(liveTimer);
         liveButton.setAttribute('aria-pressed', on ? 'true' : 'false');
         liveButton.textContent = on ? 'Live: on' : 'Live: off';
@@ -181,13 +191,21 @@ SynthUi.page('server-logs', ctx => {
         trim();
         empty.hidden = list.children.length > 0;
     };
-    newButton.addEventListener('click', () => { release(); list.scrollIntoView({block: 'start'}); });
+    newButton.addEventListener('click', () => { release(); viewport.scrollTop = 0; });
     const poll = async () => {
         if (!liveSince) return;
+        const session = liveSession;
         if (Date.now() - liveSince > LIVE_LIMIT) { setLive(false); status(line, 'Live updates paused after 15 minutes. Turn Live on to continue.'); return; }
         if (document.visibilityState === 'visible' && tail && !reading) {
+            const previous = timeline;
             try {
                 const data = await api.json(query({after: tail}), {signal});
+                if (session !== liveSession) return;
+                // A full refresh supersedes any poll started on the previous timeline.
+                if (previous !== timeline) {
+                    if (liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
+                    return;
+                }
                 failures = 0;
                 if (Array.isArray(data.refresh) && data.refresh.length) { await load(false); } else {
                     tail = typeof data.tail === 'string' ? data.tail : tail;
@@ -200,15 +218,34 @@ SynthUi.page('server-logs', ctx => {
                 }
             } catch (error) {
                 if (error?.name === 'AbortError') return;
-                if (++failures >= 3) { setLive(false); status(line, 'Live updates stopped: ' + (error?.message || 'the server did not answer.'), 'error'); return; }
+                if (session !== liveSession) return;
+                if (previous === timeline && ++failures >= 3) { setLive(false); status(line, 'Live updates stopped: ' + (error?.message || 'the server did not answer.'), 'error'); return; }
             }
         }
-        if (liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
+        if (session === liveSession && liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
     };
     liveButton.addEventListener('click', () => setLive(liveButton.getAttribute('aria-pressed') !== 'true'));
 
     // ---- Diagnose ----
     const chat = root.querySelector('[data-chat]');
+    const panel = root.querySelector('#slv-panel');
+    const toggle = root.querySelector('[data-diagnose]');
+    const desktop = window.matchMedia('(min-width: 1280px)');
+    desktop.addEventListener('change', () => { if (panel.open) panel.close(); }, {signal});
+    toggle.addEventListener('click', () => {
+        if (panel.open) return panel.close();
+        if (desktop.matches) panel.show();
+        else panel.showModal();
+        toggle.setAttribute('aria-expanded', 'true');
+    });
+    panel.querySelector('[data-close]').addEventListener('click', () => panel.close());
+    panel.addEventListener('keydown', event => {
+        if (event.key === 'Escape') panel.close();
+    });
+    panel.addEventListener('close', () => {
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.focus();
+    });
     const ask = root.querySelector('[data-ask]');
     const askButton = root.querySelector('[data-ask-button]');
     const connectorLine = root.querySelector('[data-connector]');
