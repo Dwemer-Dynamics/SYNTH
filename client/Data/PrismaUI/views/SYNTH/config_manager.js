@@ -528,6 +528,7 @@
         refresh.disabled = !confirmed || expired || !!pending;
         close.disabled = !confirmed || !!pending;
         for (const tab of tabs.children) {
+            tab.disabled = !!pending && !!keyConflict;
             const active = tab.textContent === page;
             tab.classList.toggle('active', active);
             tab.setAttribute('aria-selected', String(active));
@@ -1094,7 +1095,7 @@
         confirmed = null;
     });
     window.addEventListener('keydown', event => {
-        if (event.repeat && (capture || event.key === 'Escape' ||
+        if (event.repeat && (capture || event.key === 'Escape' || (keyConflict && scan.get(event.code) === keyConflict.code) ||
             (event.key === 'Enter' && document.activeElement.closest('.mcm-confirm, [data-setting^="Hotkeys."]')))) {
             event.preventDefault();
             return;
