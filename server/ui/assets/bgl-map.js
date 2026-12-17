@@ -101,6 +101,8 @@ SynthUi.page('bglmap', ctx => {
             + (!marker.trip.position ? ' · not on a map' : '') : '';
         detail.replaceChildren(
             h('h2', {text: npc.name, tabindex: -1}),
+            h('a', {text: 'History', href: url.ui('/', {section: 'roleplay', tab: 'bglhistory',
+                playthrough: state.pt, npc: npc.form_id})}),
             h('p', {text: (REASONS[npc.reason] || npc.reason) + ' · ' + whereText(npc, marker)}),
             h('p', {class: 'synth-muted', text: 'Marker: ' + onMapText(marker) + (npc.seen ? ' · read ' + new Date(npc.seen.at).toLocaleString() : '')
                 + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
@@ -401,6 +403,12 @@ SynthUi.page('bglmap', ctx => {
             return;
         }
         state.pt = body.playthrough_id;
+        $('[data-history]').href = url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: state.pt});
+        $('[data-history]').hidden = false;
+        // Keep the selected playthrough when History is opened from the dashboard menu.
+        for (const link of document.querySelectorAll('a[href$="tab=bglhistory"]')) {
+            link.href = $('[data-history]').href;
+        }
         state.body = body;
         body.entries = indexPlaces(body);
         ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,

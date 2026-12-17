@@ -120,6 +120,7 @@ use Synth\Core\DbManager\Dao\BglEnrollmentDao;
 use Synth\Core\DbManager\Dao\BglPositionDao;
 use Synth\Core\DbManager\Dao\BglNavGraphDao;
 use Synth\Core\DbManager\Dao\BglLifeDao;
+use Synth\Core\DbManager\Dao\BglHistoryDao;
 use Synth\Core\DbManager\Dao\BglEncounterDao;
 use Synth\Core\DbManager\Dao\BglActivityDao;
 use Synth\Core\DbManager\Dao\RechatChainDao;
@@ -271,6 +272,7 @@ final class Database
         BglPositionDao::class,
         BglNavGraphDao::class,
         BglLifeDao::class,
+        BglHistoryDao::class,
         BglEncounterDao::class,
         BglActivityDao::class,
         ResponseLogDao::class,

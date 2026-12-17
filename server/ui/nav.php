@@ -115,6 +115,7 @@ $navigation['roleplay'] = [
         ['key' => 'quests', 'icon' => '🎯', 'label' => 'Active Quests', 'href' => '/configuration?tab=player#player-quests'],
         ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quest Manager', 'href' => '/?section=roleplay&tab=questgen', 'route' => true],
         ['key' => 'bgl', 'icon' => '🌆', 'label' => 'Background Life', 'href' => '/?section=roleplay&tab=bgl', 'route' => true],
+        ['key' => 'bglhistory', 'icon' => '📖', 'label' => 'Background Life History', 'href' => '/?section=roleplay&tab=bglhistory', 'route' => true],
         ['key' => 'bglmap', 'icon' => '🗺️', 'label' => 'Background Life Map', 'href' => '/?section=roleplay&tab=bglmap', 'route' => true],
     ]],
 ];
@@ -156,7 +157,7 @@ $navigation['synth'] = [
         $pick('settings', ['player']),
         $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory']),
         $pick('diaries', ['diaries', 'diaryarchive', 'diarycalendar']),
-        $pick('roleplay', ['pipvision', 'quests', 'questgen', 'bgl', 'bglmap'])
+        $pick('roleplay', ['pipvision', 'quests', 'questgen', 'bgl', 'bglmap', 'bglhistory'])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => array_merge(
         $pick('settings', ['npc', 'narrator']),

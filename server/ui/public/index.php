@@ -205,6 +205,7 @@ $sectionPages = [
         'questgen' => ['template' => 'roleplay-quests.twig', 'menu' => 'playthrough', 'tab' => 'questgen', 'no_store' => true],
         // P28: Background Life's roster, over /api/v1/edit/bgl (managers/BglManager).
         'bgl' => ['template' => 'roleplay-bgl.twig', 'menu' => 'playthrough', 'tab' => 'bgl', 'no_store' => true],
+        'bglhistory' => ['template' => 'roleplay-bgl-history.twig', 'menu' => 'playthrough', 'tab' => 'bglhistory', 'no_store' => true],
         // P32: the Background Life map, over /api/v1/edit/bgl/{pt}/map (managers/BglManager/BglMap.php).
         'bglmap' => ['template' => 'roleplay-bgl-map.twig', 'menu' => 'playthrough', 'tab' => 'bglmap', 'no_store' => true],
     ],

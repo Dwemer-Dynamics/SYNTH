@@ -153,7 +153,9 @@ SynthUi.page('bgl', ctx => {
                 h('td', {text: npc.seen ? new Date(npc.seen.at).toLocaleString() : '—'}),
                 lifeCell(npc),
                 daysCell(npc, body.settings),
-                h('td', {}, button, !removed && letterForm(npc, body.settings)));
+                h('td', {}, button, !removed && letterForm(npc, body.settings),
+                    !removed && h('a', {target: '_blank', rel: 'noopener', text: 'History',
+                        href: url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: pt, npc: npc.form_id})})));
         }));
         $('[data-caption]').textContent = 'Roster: ' + roster.enrolled + ' of ' + roster.max + ' NPCs';
         $('[data-region]').hidden = roster.npcs.length === 0;
@@ -180,6 +182,14 @@ SynthUi.page('bgl', ctx => {
             return;
         }
         pt = body.playthrough_id;
+        $('[data-history]').href = url.ui('/', {section: 'roleplay', tab: 'bglhistory', playthrough: pt});
+        $('[data-history]').hidden = false;
+        // Keep the selected playthrough when History is opened from the dashboard menu.
+        for (const link of document.querySelectorAll('a[href$="tab=bglhistory"]')) {
+            link.href = $('[data-history]').href;
+            link.target = '_blank';
+            link.rel = 'noopener';
+        }
         ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
             text: row.playthrough_id + (row.playthrough_id === body.loaded_playthrough_id ? ' · loaded' : '')})));
         ptSelect.value = pt;

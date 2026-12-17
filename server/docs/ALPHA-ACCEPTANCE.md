@@ -22,6 +22,11 @@ See `managers/ContextManager/README.md` ("NpcPerception").
   right side and at rough distances; a stored scan is reused only in the same session and for 60 seconds.
 - [ ] VR: no `actor.perception` call and no section.
 
+## Background Life history
+
+- [ ] Open History from the map and roster. Check that an unsent letter stays intact.
+- [ ] Switch playthroughs and load a different save. Check NPC, activity and text filters against eligible records.
+
 ## Background Life roster and tracking
 
 See `managers/BglManager/README.md`.

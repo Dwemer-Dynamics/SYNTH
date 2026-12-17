@@ -329,11 +329,11 @@ final class BglLifeDao
     {
         $rows = $this->connection()->fetchAllAssociative(
             self::lineage() . "
-             SELECT l.id, l.body, l.gamets, l.arrives_gamets,
-                    EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.id = l.read_run_id AND " . self::visible('r') . ") AS read
-               FROM public.core_bgl_player_letter l
-              WHERE l.playthrough_id = :playthrough AND l.npc_form_id = :npc AND " . self::visible('l') . '
-              ORDER BY l.gamets DESC, l.id DESC LIMIT :limit',
+             SELECT mail.id, mail.body, mail.gamets, mail.arrives_gamets,
+                    EXISTS (SELECT 1 FROM public.core_bgl_run r WHERE r.id = mail.read_run_id AND " . self::visible('r') . ") AS read
+               FROM public.core_bgl_player_letter mail
+              WHERE mail.playthrough_id = :playthrough AND mail.npc_form_id = :npc AND " . self::visible('mail') . '
+              ORDER BY mail.gamets DESC, mail.id DESC LIMIT :limit',
             self::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'limit' => max(1, $limit)],
             ['limit' => ParameterType::INTEGER]
         );
