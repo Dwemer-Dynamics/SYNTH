@@ -289,7 +289,7 @@
             button.append(icon, 'Diaries');
             button.dataset.help = 'Read saved diary entries';
             button.onclick = () => {
-                if (master.hidden || disconnected || pendingClose) return;
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 master.hidden = true;
                 diaries.open(books);
             };

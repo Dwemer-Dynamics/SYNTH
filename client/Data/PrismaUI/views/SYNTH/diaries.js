@@ -119,7 +119,7 @@ function createDiaryReader(byId, read, back) {
             event.preventDefault();
             if (!event.repeat) byId('diaries-close').click();
         } else if (event.key === 'Tab') {
-            const nodes = [...panel.querySelectorAll('button,[tabindex]')].filter(node => node.offsetWidth);
+            const nodes = [...panel.querySelectorAll('button,[tabindex]')].filter(node => !node.disabled && node.offsetWidth);
             const i = nodes.indexOf(document.activeElement);
             event.preventDefault();
             nodes[(i + (event.shiftKey ? -1 : 1) + nodes.length) % nodes.length]?.focus();
