@@ -9,7 +9,7 @@ use Synth\Core\Entities\System\NpcProfileRevision;
 /** Closed native menu contract. No browser session, dashboard authority or caller-selected database key. */
 final class ChatProfile
 {
-    public const TYPES = ['profile.read', 'profile.portrait.read', 'profile.assign', 'profile.middle_term'];
+    public const TYPES = ['profile.read', 'profile.portrait.read', 'profile.assign', 'profile.middle_term', 'profile.roleplay'];
 
     /** Echo only the checked correlation and actor fields. A write always returns a new authoritative snapshot. */
     public static function handle(array $input): array
@@ -51,6 +51,18 @@ final class ChatProfile
                 $keys[] = 'profile';
                 if (!is_int($input['profile'] ?? null) || $input['profile'] < 1 || $input['profile'] > 2147483647) {
                     throw new \InvalidArgumentException();
+                }
+            } elseif ($type === 'profile.roleplay') {
+                $keys[] = 'roleplay';
+                $roleplay = $input['roleplay'] ?? null;
+                if (!is_array($roleplay) || array_keys($roleplay) !== array_keys(NpcProfileRevision::ROLEPLAY)) {
+                    throw new \InvalidArgumentException();
+                }
+                foreach ($roleplay as $text) {
+                    if (!is_string($text) || str_contains($text, "\0") || !mb_check_encoding($text, 'UTF-8')
+                        || strlen($text) > NpcProfileRevision::ROLEPLAY_LIMIT) {
+                        throw new \InvalidArgumentException();
+                    }
                 }
             } else {
                 $keys[] = 'enabled';

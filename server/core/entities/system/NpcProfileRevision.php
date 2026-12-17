@@ -24,6 +24,13 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
         'speechstyle', 'goals', 'emote_moods', 'worldknowledge_tags', 'tags',
     ];
 
+    /** The roleplay text the in-game Profile edits, keyed as the page names it, with its core_npc column. */
+    public const ROLEPLAY = ['personality' => 'personality', 'background' => 'npc_static_bio', 'speech' => 'speechstyle',
+        'goals' => 'goals'];
+
+    /** UTF-8 bytes per roleplay field the in-game editor reads and writes; longer text stays a dashboard edit. */
+    public const ROLEPLAY_LIMIT = 4000;
+
     /** Who made a change: the NPC editor, a revert there, a game request, or other server work (AI Generate, templates). */
     public const SOURCES = ['web', 'revert', 'game', 'server'];
 

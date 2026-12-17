@@ -414,6 +414,19 @@
         command(action, {rid: selected.rid, revision, ...fields}, pendingProfile);
     }
 
+    // Each field is limited to 4,000 bytes, as the server checks.
+    byId('roleplay-save').onclick = () => {
+        const fields = {};
+        for (const field of byId('roleplay-section').querySelectorAll('[data-roleplay]')) {
+            if (new TextEncoder().encode(field.value).length > 4000) {
+                byId('roleplay-status').textContent = field.previousElementSibling.textContent + ' is too long.';
+                return field.focus();
+            }
+            fields[field.dataset.roleplay] = field.value;
+        }
+        if (can('profileRoleplay')) editProfile('profileRoleplay', fields);
+    };
+
     select.onchange = () => {
         const profile = Number(select.value);
         select.value = select.dataset.saved;
@@ -466,6 +479,16 @@
             connectors.append(row);
         }
         byId('connector-section').hidden = !connectors.childElementCount;
+        // Null text is longer than the in-game editor takes; it stays a dashboard edit.
+        const roleplay = data.roleplay;
+        const fields = byId('roleplay-section').querySelectorAll('[data-roleplay]');
+        byId('roleplay-section').hidden = roleplay === undefined || !can('profileRoleplay');
+        fields.forEach(field => {
+            field.value = typeof roleplay?.[field.dataset.roleplay] === 'string' ? roleplay[field.dataset.roleplay] : '';
+            field.readOnly = !roleplay;
+        });
+        byId('roleplay-save').disabled = !roleplay;
+        byId('roleplay-status').textContent = roleplay === null ? 'Too long to edit in game. Use the server dashboard.' : '';
         settings.hidden = false;
         settings.disabled = data.locked === true;
     }

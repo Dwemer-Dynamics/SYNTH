@@ -21,7 +21,7 @@ class MenuBridgeCodec final {
 public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
-        bool read_profile{}, assign{}, middle_term{}, random{};
+        bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{};
         bool activate{}, portrait{}, continue_speaking{}, halt{};
     };
     struct Row {
@@ -44,6 +44,8 @@ public:
         std::vector<Slot> slots;
         bool middle_term{}, random{}, locked{};
         std::vector<Connector> connectors;
+        // Present for a server that sends the roleplay text; null text means too long to edit in game.
+        std::optional<std::optional<Bridge::Roleplay>> roleplay;
     };
     enum class Decision { refused, accepted, not_received };
 
@@ -214,6 +216,15 @@ public:
                 if (action == "profileAssign" && count == 10 && allowed_.assign) {
                     cmd.action = Action::assign;
                     cmd.profile = number(*data, "profile");
+                } else if (action == "profileRoleplay" && count == 13 && allowed_.roleplay) {
+                    cmd.action = Action::roleplay;
+                    Bridge::Roleplay fields;
+                    for (std::size_t i = 0; i < fields.size(); ++i) {
+                        const auto* value = data->find(roleplay_keys[i]);
+                        if (!value || !value->is_string()) return {};
+                        fields[i] = value->as_string();
+                    }
+                    cmd.roleplay = std::move(fields);
                 } else if (action == "profileSetting" && count == 11) {
                     const auto setting = field(*data, "setting");
                     const auto enabled = data->find("enabled");
@@ -272,7 +283,7 @@ public:
                                              const Profile* data = nullptr) {
         const auto& cmd = ticket.command;
         if (cmd.action != Action::read_profile && cmd.action != Action::assign &&
-            cmd.action != Action::middle_term && cmd.action != Action::random) return {};
+            cmd.action != Action::middle_term && cmd.action != Action::random && cmd.action != Action::roleplay) return {};
         Bridge::Profile grant;
         std::string reply;
         if (data && cmd.opening == opening_ && cmd.request == profile_)
@@ -324,7 +335,7 @@ private:
 
     static std::optional<Value> parse(std::string_view raw) {
         try {
-            auto data = json::parse(raw, {32768, 2, 4096, 1, 11});
+            auto data = json::parse(raw, {32768, 2, 4096, 1, 13});
             if (number(data, "version") == 1) return data;
         } catch (const json::Error&) {}
         return {};
@@ -347,6 +358,7 @@ private:
             result.emplace_back("profileRefresh");
             if (allowed_.assign) result.emplace_back("profileAssign");
             if (allowed_.middle_term) result.emplace_back("middleTerm");
+            if (allowed_.roleplay) result.emplace_back("profileRoleplay");
             if (allowed_.random) result.emplace_back("random");
         }
         return result;
@@ -379,7 +391,8 @@ private:
             !data.profile.id || data.profile.id > max_id || !text(data.profile.label, 4096)) return {};
         if ((cmd.action == Action::assign && data.profile.id != cmd.profile) ||
             (cmd.action == Action::middle_term && data.middle_term != cmd.enabled) ||
-            (cmd.action == Action::random && data.random != cmd.enabled)) return {};
+            (cmd.action == Action::random && data.random != cmd.enabled) ||
+            (cmd.action == Action::roleplay && (!data.roleplay || *data.roleplay != cmd.roleplay))) return {};
         Array slots, connectors;
         grant.revision = data.revision;
         for (const auto& slot : data.slots) {
@@ -396,9 +409,20 @@ private:
             {"profile", Object{{"id", data.profile.id}, {"label", data.profile.label}}},
             {"slots", std::move(slots)}, {"connectors", std::move(connectors)},
             {"middleTerm", Object{{"on", data.middle_term}}}, {"random", Object{{"on", data.random}}}};
+        if (data.roleplay) {
+            Value roleplay{nullptr};
+            if (*data.roleplay) {
+                Object fields;
+                for (std::size_t i = 0; i < roleplay_keys.size(); ++i) fields.emplace_back(roleplay_keys[i], (**data.roleplay)[i]);
+                roleplay = std::move(fields);
+            }
+            payload.emplace_back("roleplay", std::move(roleplay));
+        }
         return message("chatSetProfile", {{"request", cmd.request}, {"rid", Id(cmd.row)},
             {"state", "ready"}, {"writing", false}, {"data", std::move(payload)}});
     }
+
+    static constexpr std::array<const char*, 4> roleplay_keys{"personality", "background", "speech", "goals"};
 
     Bridge bridge_;
     Bridge::Opening opening_{};

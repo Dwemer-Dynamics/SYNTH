@@ -6,6 +6,7 @@
 #include "features/chat/ChatPanel.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -36,7 +37,11 @@ public:
         bool operator==(const Actor&) const = default;
     };
 
-    enum class Action { invalid, send, read_note, save_note, clear_note, read_profile, assign, middle_term, random };
+    enum class Action { invalid, send, read_note, save_note, clear_note, read_profile, assign, middle_term, random, roleplay };
+
+    // Personality, background, speech style and goals: what the in-game Profile may rewrite, each up to 4,000 bytes.
+    static constexpr std::size_t roleplay_limit = 4000;
+    using Roleplay = std::array<std::string, 4>;
 
     struct Command final {
         Opening opening;
@@ -47,6 +52,7 @@ public:
         std::uint64_t profile{};
         std::optional<bool> enabled;
         std::string revision;
+        std::optional<Roleplay> roleplay;
         bool operator==(const Command&) const = default;
     };
 
@@ -129,7 +135,7 @@ public:
         last_request_ = cmd.request;
         if (!current(now, cmd.opening, cmd.row) || write_) return {};
 
-        const bool plain = !cmd.profile && !cmd.enabled && cmd.revision.empty();
+        const bool plain = !cmd.profile && !cmd.enabled && cmd.revision.empty() && !cmd.roleplay;
         const bool editing = cmd.row == profile_row_ && !profile_.revision.empty() &&
                              cmd.revision == profile_.revision && cmd.text.empty();
         switch (cmd.action) {
@@ -155,7 +161,13 @@ public:
             break;
         case Action::middle_term:
         case Action::random:
-            if (!editing || !cmd.enabled || cmd.profile) return {};
+            if (!editing || !cmd.enabled || cmd.profile || cmd.roleplay) return {};
+            break;
+        case Action::roleplay:
+            if (!editing || cmd.enabled || cmd.profile || !cmd.roleplay ||
+                std::ranges::any_of(*cmd.roleplay, [](const std::string& text) {
+                    return text.size() > roleplay_limit || text.contains('\0');
+                })) return {};
             break;
         default:
             return {};
@@ -190,7 +202,7 @@ public:
         if (!current(now, cmd.opening, cmd.row)) return Outcome::drop;
         if (!acknowledged) return Outcome::failed;
         if (cmd.action == Action::read_profile || cmd.action == Action::assign ||
-            cmd.action == Action::middle_term || cmd.action == Action::random) {
+            cmd.action == Action::middle_term || cmd.action == Action::random || cmd.action == Action::roleplay) {
             if (!valid_text(profile.revision, 256) || profile.revision == cmd.revision ||
                 profile.slots.size() > 256) return Outcome::failed;
             profile_ = std::move(profile);
