@@ -818,7 +818,7 @@ if (!function_exists('synthNormalizePromptContextOptions')) {
                 && isset($rawOptions['enabled_character_subsections'])
                 && is_array($rawOptions['enabled_character_subsections'])
             ) {
-                $characterIds = array_values(array_map('strval', $rawOptions['enabled_character_subsections']));
+                $characterIds = array_values(array_filter($rawOptions['enabled_character_subsections'], 'is_string'));
                 $rawIds = $defaultIds;
                 foreach ($appearanceSubsectionIds as $subsectionId) {
                     if (!in_array($subsectionId, $characterIds, true)) {
@@ -835,7 +835,7 @@ if (!function_exists('synthNormalizePromptContextOptions')) {
             $allowedIds = array_keys($catalog[$bucket] ?? []);
             $enabled = [];
             foreach ($rawIds as $id) {
-                $id = strval($id);
+                if (!is_string($id)) continue;
                 if ($bucket === 'enabled_sections' && $id === 'traveling_party') {
                     $id = 'adventuring_party';
                 }
