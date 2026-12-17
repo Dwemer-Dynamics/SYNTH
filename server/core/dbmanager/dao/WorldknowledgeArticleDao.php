@@ -361,19 +361,19 @@ class WorldknowledgeArticleDao
     }
 
     /** Only effective factory metadata. The manager rechecks positive classes and quest policy. */
-    public function mapCandidates(): array
+    public function mapCandidates(int $after = 0): array
     {
         return $this->connection()->fetchAllAssociative(<<<'SQL'
-            SELECT split_part(topic, ',', 1) AS topic, canonical_topic, category, knowledge_class_basic
+            SELECT entry_id, split_part(topic, ',', 1) AS topic, canonical_topic, category, knowledge_class_basic
               FROM synth.worldknowledge_effective
-             WHERE source_kind = 'factory' AND is_active
+             WHERE source_kind = 'factory' AND is_active AND entry_id > ?
                AND category IN ('concept','creature','culture','faction','flora','food_drink','history',
                                 'item','location','medicine','organization','robot','technology')
                AND octet_length(topic) BETWEEN 1 AND 256 AND octet_length(canonical_topic) BETWEEN 1 AND 128
                AND octet_length(knowledge_class_basic) <= 256
                AND knowledge_class_basic ~ '(^|,)[ ]*prewar[ ]*(,|$)'
                AND knowledge_class_basic NOT LIKE '%!%' AND topic_desc_basic ~ '[^[:space:]]'
-             ORDER BY canonical_topic COLLATE "C" LIMIT 256
-            SQL);
+             ORDER BY entry_id LIMIT 257
+            SQL, [$after]);
     }
 }

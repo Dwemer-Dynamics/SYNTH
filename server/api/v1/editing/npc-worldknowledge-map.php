@@ -33,14 +33,18 @@ if (!isset($route, $method)) {
         return;
     }
 
-    if (($_SERVER['QUERY_STRING'] ?? '') !== '' || $_GET !== []) {
-        synthApiRefuse(400, 'No query parameters allowed', 'invalid');
+    $query = $_SERVER['QUERY_STRING'] ?? '';
+    $cursor = $_GET['cursor'] ?? null;
+    if (($query !== '' || $_GET !== []) && (!is_string($cursor) || array_keys($_GET) !== ['cursor']
+        || preg_match('/^(?:0|[1-9][0-9]{0,18})\.[a-f0-9]{64}$/D', $cursor) !== 1
+        || $query !== 'cursor=' . $cursor || filter_var(explode('.', $cursor)[0], FILTER_VALIDATE_INT) === false)) {
+        synthApiRefuse(400, 'Invalid knowledge cursor', 'invalid');
         return;
     }
     try {
         synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
-        $map = NpcKnowledgeMap::read((int) $match[1]);
+        $map = NpcKnowledgeMap::read((int) $match[1], $cursor);
     } catch (Throwable) {
         synthApiRefuse(503, 'Knowledge unavailable', 'unavailable');
         return;

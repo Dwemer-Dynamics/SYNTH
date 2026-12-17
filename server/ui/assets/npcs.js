@@ -1139,6 +1139,10 @@ SynthUi.page('npcs', ctx => {
             more.querySelector('summary').focus();
         } else closeEditor();
     });
+    const causes = new Map([
+        ['common', 'Common knowledge'], ['prewar', 'Prewar access'], ['commonwealth', 'Commonwealth'],
+        ['far_harbor', 'Far Harbor'], ['nuka_world', 'Nuka-World']
+    ]);
     let closeKnowledge = () => {};
     knowledge.addEventListener('click', () => {
         const current = editor;
@@ -1156,7 +1160,7 @@ SynthUi.page('npcs', ctx => {
         const modal = h('dialog', {class: 'wk', 'aria-labelledby': 'wk-title'},
             h('header', {}, h('div', {}, h('small', {text: 'Commonwealth  /  World Knowledge'}),
                 h('h2', {id: 'wk-title', text: name})), reload, back),
-            h('p', {}, h('strong', {text: 'Selected basic topics'}), ' · Partial catalog only. Reload after switching saves. Learning history is unavailable.'), body);
+            h('p', {}, h('strong', {text: 'Selected basic topics'}), ' · Factory topics only. Other turn signals may change access. Reload after switching saves. Learning history is unavailable.'), body);
         root.append(modal);
         const life = new AbortController();
         const options = {signal: life.signal};
@@ -1172,7 +1176,8 @@ SynthUi.page('npcs', ctx => {
             modal.remove();
             closeKnowledge = () => {};
         };
-        const read = async () => {
+        const cursorPattern = /^(?:0|[1-9][0-9]{0,18})\.[a-f0-9]{64}$/;
+        const read = async (cursor = null, history = []) => {
             clear();
             if (!eligible()) return closeKnowledge();
             if (document.hidden) return;
@@ -1181,32 +1186,54 @@ SynthUi.page('npcs', ctx => {
             const message = h('p', {role: 'status', text: 'Reading basic topics…'});
             body.append(message);
             try {
-                const data = await api.json(url.edit('/npc/' + id + '/worldknowledge-map'), {signal: pending.signal});
+                const endpoint = url.edit('/npc/' + id + '/worldknowledge-map');
+                const data = await api.json(endpoint + (cursor ? '?cursor=' + cursor : ''), {signal: pending.signal});
                 if (pending.signal.aborted || request !== pending) return;
                 if (!eligible()) return closeKnowledge();
                 if (data.ok !== true || data.npc_id !== id || data.scope !== 'factory_basic_subset'
+                    || typeof data.cursor !== 'string' || !cursorPattern.test(data.cursor)
+                    || (cursor ? data.cursor !== cursor : !data.cursor.startsWith('0.'))
+                    || (data.next_cursor !== null && (typeof data.next_cursor !== 'string'
+                        || !cursorPattern.test(data.next_cursor) || data.next_cursor.slice(-64) !== data.cursor.slice(-64)
+                        || BigInt(data.next_cursor.split('.')[0]) <= BigInt(data.cursor.split('.')[0])))
                     || !Array.isArray(data.items) || data.items.length > 64
-                    || !data.items.every(item => item?.access === 'basic' && typeof item.topic === 'string'
+                    || !data.items.every(item => item?.access === 'basic' && causes.has(item.cause) && typeof item.topic === 'string'
                         && item.topic.trim() && item.topic.length <= 256 && !/[\x00-\x1f\x7f]/.test(item.topic)
                         && typeof item.category === 'string' && /^[a-z_]{1,32}$/.test(item.category))) throw new Error();
-                if (!data.items.length) message.textContent = 'No supported topics returned for this record.';
-                else showTopics(body, data.items, name);
+                if (data.items.length) showTopics(body, data.items, name);
+                else message.textContent = 'No supported topics on this page.';
+                const page = h('small', {tabindex: '-1', role: 'status', text: 'Page ' + (history.length + 1)
+                    + (data.next_cursor ? ' · More candidates to check' : ' · End of catalog')});
+                const tools = h('div', {class: 'wk-tools'}, page);
+                if (history.length) {
+                    const previous = h('button', {type: 'button', text: 'Previous page'});
+                    previous.onclick = () => read(history.at(-1), history.slice(0, -1));
+                    tools.append(previous);
+                }
+                if (data.next_cursor) {
+                    const next = h('button', {type: 'button', text: 'Next page'});
+                    next.onclick = () => read(data.next_cursor, [...history, data.cursor]);
+                    tools.append(next);
+                }
+                body.prepend(tools);
+                if (cursor) page.focus();
             } catch (error) {
                 if (pending.signal.aborted || request !== pending) return;
                 body.replaceChildren(message);
+                reload.focus();
                 message.textContent = error.status === 403 ? 'Management access required.'
-                    : error.status === 404 ? 'Topics unavailable for this record or save.'
+                    : error.status === 404 ? 'Record or save unavailable. Reload to start again.'
                         : 'Could not verify basic topics. Try reloading.';
             }
         };
         back.onclick = closeKnowledge;
-        reload.onclick = read;
+        reload.onclick = () => read();
         modal.oncancel = event => { event.preventDefault(); closeKnowledge(); };
         dialog.addEventListener('close', closeKnowledge, options);
         signal.addEventListener('abort', closeKnowledge, options);
         form.addEventListener('submit', closeKnowledge, options);
         form.addEventListener('input', closeKnowledge, options);
-        document.addEventListener('visibilitychange', read, options);
+        document.addEventListener('visibilitychange', () => read(), options);
         window.addEventListener('pagehide', closeKnowledge, options);
         window.addEventListener('popstate', closeKnowledge, options);
         modal.showModal();
@@ -1217,7 +1244,7 @@ SynthUi.page('npcs', ctx => {
     // Category junctions share one radial fan. Alternate rings keep dense sets separated.
     const showTopics = (body, items, name) => {
         const label = value => value.replaceAll('_', ' ');
-        const search = h('input', {type: 'search', placeholder: 'Topic or category', 'aria-label': 'Filter by topic or category', autocomplete: 'off'});
+        const search = h('input', {type: 'search', placeholder: 'Filter this page', 'aria-label': 'Filter this page by topic, category or access', autocomplete: 'off'});
         const count = h('small', {role: 'status'});
         const list = h('div', {class: 'wk-list', role: 'group', 'aria-label': 'Topics. Use arrow keys, Home or End.'});
         const web = h('div', {class: 'wk-web', 'aria-hidden': 'true'});
@@ -1230,9 +1257,9 @@ SynthUi.page('npcs', ctx => {
             const query = label(search.value.trim().toLowerCase());
             const groups = new Map();
             for (const item of entries) {
-                if (!label(item.topic + ' ' + item.category).toLowerCase().includes(query)) continue;
-                if (!groups.has(item.category)) groups.set(item.category, []);
-                groups.get(item.category).push(item);
+                if (!label(item.topic + ' ' + item.category + ' ' + causes.get(item.cause)).toLowerCase().includes(query)) continue;
+                if (!groups.has(item.cause)) groups.set(item.cause, []);
+                groups.get(item.cause).push(item);
             }
             const visible = [...groups.values()].flat();
             const n = visible.length;
@@ -1262,13 +1289,13 @@ SynthUi.page('npcs', ctx => {
                     entry.dot.classList.toggle('active', active);
                     entry.path.classList.toggle('active', active);
                 }
-                detail.replaceChildren(h('small', {text: label(item.category) + ' / Basic'}), h('strong', {text: label(item.topic)}));
+                detail.replaceChildren(h('small', {text: label(item.category) + ' / Basic · ' + causes.get(item.cause)}), h('strong', {text: label(item.topic)}));
                 if (focus) row.focus();
                 list.scrollTop = row.offsetTop - list.clientHeight / 2;
             };
-            for (const [category, members] of groups) {
+            for (const [cause, members] of groups) {
                 const hub = point(rows.length + (members.length - 1) / 2, groups.size === 1 ? 0 : 20);
-                list.append(h('small', {text: label(category)}));
+                list.append(h('small', {text: causes.get(cause)}));
                 for (const item of members) {
                     const i = rows.length;
                     const [x, y] = point(i, n > 32 && i % 2 ? 33 : 44);
@@ -1279,7 +1306,7 @@ SynthUi.page('npcs', ctx => {
                     const dot = h('span', {text: number, title: label(item.topic)});
                     dot.style.left = x + '%';
                     dot.style.top = y + '%';
-                    const row = h('button', {type: 'button', 'aria-label': label(item.topic + ', ' + category) + ', basic'},
+                    const row = h('button', {type: 'button', 'aria-label': label(item.topic + ', ' + item.category) + ', basic, ' + causes.get(cause)},
                         h('span', {text: number}), label(item.topic));
                     rows.push({item, row, dot, path});
                     dot.onclick = () => select(i, false);

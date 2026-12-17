@@ -14,9 +14,10 @@ final class WorldknowledgeArticle extends AbstractWorldknowledgeArticle
 {
     use CopiesMappedEntity;
 
-    public static function mapCandidates(): array
+    // One bounded window and a lookahead row in stable primary key order.
+    public static function mapCandidates(int $after = 0): array
     {
-        return WorldknowledgeArticleDao::current()->mapCandidates();
+        return WorldknowledgeArticleDao::current()->mapCandidates($after);
     }
 
     /** Copies a loaded row into an untracked system object. */
