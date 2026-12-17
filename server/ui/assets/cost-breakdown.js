@@ -160,11 +160,12 @@ SynthUi.page('cost-breakdown', ctx => {
     const validTotal = item => item !== null && typeof item === 'object' && !Array.isArray(item)
         && (item.purpose === null || typeof item.purpose === 'string')
         && decimal(item.amount) && count(item.request_count);
-    const verify = data => {
+    const verify = (data, anchor) => {
         if (data === null || typeof data !== 'object' || data.period !== period || data.timezone !== 'UTC' || data.currency !== 'USD') return false;
         const start = parseDate(data.start);
-        if (!start || isoDate(addDays(start, period === 'week' ? 7 : 1)) !== data.end_exclusive) return false;
-        if (requestedDate && (requestedDate < data.start || requestedDate >= data.end_exclusive)) return false;
+        if (!start) return false;
+        const end = addDays(start, period === 'week' ? 7 : 1);
+        if (isoDate(end) !== data.end_exclusive || anchor < start || anchor >= end) return false;
         if (period === 'week' && start.getUTCDay() !== 1) return false;
         if (!['request_count', 'missing_cost_count', 'zero_cost_count'].every(key => count(data[key]))) return false;
         if (!(data.total_amount === null || decimal(data.total_amount))) return false;
@@ -172,11 +173,12 @@ SynthUi.page('cost-breakdown', ctx => {
     };
 
     const read = async () => {
-        const query = new URLSearchParams({period});
-        if (requestedDate) query.set('date', requestedDate);
+        // Pin Today for this request even if the response crosses midnight.
+        const anchor = parseDate(requestedDate) ?? todayUtc();
+        const query = new URLSearchParams({period, date: isoDate(anchor)});
         const reply = await api.send(url.root('/control/cost-breakdown?' + query), {signal});
         if (!reply.ok) throw new CostReadError(FAILURES[reply.status] ?? `Cost totals could not be loaded (HTTP ${reply.status}).`, reply.status);
-        if (!verify(reply.data)) throw new CostReadError('The cost totals answer could not be verified.', reply.status);
+        if (!verify(reply.data, anchor)) throw new CostReadError('The cost totals answer could not be verified.', reply.status);
         return reply.data;
     };
 
