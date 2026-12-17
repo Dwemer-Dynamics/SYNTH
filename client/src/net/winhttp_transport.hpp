@@ -264,6 +264,9 @@ private:
         if (direct && (request.target == "/api/v1/settings/globals" ||
                        (profileEditNegotiated && request.target == "/api/v1/settings/profiles")))
             headers += L"X-Synth-Request: edit-api\r\n";
+        // Older servers ignore this preference. Only Globals reads may return positions.
+        if (direct && request.target == "/api/v1/settings/globals")
+            headers += L"X-SYNTH-Globals-Favorites: positions-v1\r\n";
         // Keep enrollment on servers that ignore the separate snapshot preference.
         if (direct && request.target == "/api/v1/bgl/page") {
             headers += L"X-SYNTH-BGL-Roster: enrollment-v1\r\n";

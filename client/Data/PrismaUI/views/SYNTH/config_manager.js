@@ -500,6 +500,8 @@
     const globalsTab = byId('tab-globals'), localTab = byId('tab-mcm');
     const globalPanel = byId('globals-page'), globalRows = byId('global-rows');
     const search = byId('global-search'), lifeTab = byId('global-life');
+    const commonTab = byId('global-common');
+    let common = false;
     const switches = {
         BGL_ENABLED: 'Background Life', BGL_AUTO_ENROLL: 'Automatic roster',
         BGL_ENCOUNTERS: 'Encounters', BGL_LIFE_ENABLED: 'Inner life',
@@ -546,20 +548,53 @@
         byId('global-count').textContent = !snapshot ? '' : count ? count + ' of ' + keys.length : 'No matching settings';
     }
 
-    search.oninput = filterGlobals;
-    lifeTab.onclick = () => {
-        search.value = '';
-        filterGlobals();
-        (globalRows.querySelector('button:enabled') || globalRows).focus();
+    // Search the entire draft, including switches outside Common.
+    search.oninput = () => {
+        if (!common) return filterGlobals();
+        if (search.value.trim()) {
+            common = false;
+            showGlobals();
+        }
     };
+    for (const tab of [commonTab, lifeTab]) {
+        tab.onclick = () => {
+            search.value = '';
+            common = tab === commonTab;
+            showGlobals();
+            if (commonTab.hidden) (globalRows.querySelector('button:enabled') || globalRows).focus();
+        };
+        tab.onkeydown = event => {
+            if (commonTab.hidden || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+            event.preventDefault();
+            const next = tab === commonTab ? lifeTab : commonTab;
+            next.click();
+            next.focus();
+        };
+    }
 
     function showGlobals() {
         globalRows.replaceChildren();
-        search.disabled = lifeTab.disabled = !snapshot || saving;
+        commonTab.hidden = !Array.isArray(snapshot?.favorites);
+        search.disabled = lifeTab.disabled = commonTab.disabled = !snapshot || saving;
+        const selected = common && !commonTab.hidden ? commonTab : lifeTab;
+        for (const tab of [commonTab, lifeTab]) {
+            tab.classList.toggle('active', tab === selected);
+            tab.setAttribute('aria-selected', String(tab === selected));
+        }
+        globalRows.setAttribute('aria-labelledby', selected.id);
         globalRows.tabIndex = snapshot && snapshot.editable !== true ? 0 : -1;
         globalActions();
         if (snapshot) {
-            for (const [title, group] of [['Life and roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]]) {
+            let groups = [['Life and roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]];
+            if (selected === commonTab) {
+                const intro = element('div', 'settings-section common-intro');
+                intro.append(element('span', '', 'Starred settings'), element('small', '', snapshot.favorites.length
+                    ? 'These are the switches you starred on the web Settings page. Manage your favorites there.'
+                    : 'No starred settings are available here. Choose favorites on the web Settings page.'));
+                globalRows.append(intro);
+                groups = snapshot.favorites.length ? [['Background Life', snapshot.favorites]] : [];
+            }
+            for (const [title, group] of groups) {
                 const card = element('section', 'settings-section');
                 card.append(element('h2', '', title));
                 for (const key of group) {
@@ -586,7 +621,8 @@
                 globalRows.append(card);
             }
         }
-        filterGlobals();
+        if (selected === commonTab) byId('global-count').textContent = snapshot.favorites.length + ' of ' + keys.length;
+        else filterGlobals();
     }
 
     function restoreReadFocus() {
@@ -614,7 +650,15 @@
             if (!saved) message('Global settings unavailable. Refresh or return to SYNTH MCM.', true);
             return;
         }
-        snapshot = data;
+        // Only an accepted read supplies positions. A save acknowledges the same draft owner.
+        const positions = data.favorites;
+        let favorites;
+        if (saved) favorites = snapshot.favorites;
+        else if (typeof positions === 'string' && /^[1-8]{0,8}$/.test(positions) && new Set(positions).size === positions.length) {
+            favorites = [...positions].map(position => keys[Number(position) - 1]);
+        }
+        if (!saved) common = !!favorites && !search.value.trim();
+        snapshot = { ...data, favorites };
         draft = { ...data.values };
         showGlobals();
         if (saved) {
@@ -957,6 +1001,7 @@
         clearTimeout(globalTimer);
         waiting = 0;
         snapshot = null;
+        showGlobals();
         clearTimeout(timer);
         pending = null;
         expired = true;

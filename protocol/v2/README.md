@@ -18,6 +18,15 @@ and `request_id`. A success echoes those fields with `ok=true`, eight boolean Ba
 switches in `values` and `revision` (SHA-256 of the ordered JSON values). The revision identifies
 the displayed values only. Plain reads grant no edits.
 
+The direct flat host may send `X-SYNTH-Globals-Favorites: positions-v1` on this route.
+Only a successful `settings.globals.v1` read with that exact preference may add `favorites`.
+It is a string of zero to eight distinct ASCII digits 1 through 8 in dashboard preference
+order. Positions use the one-based switch order below. An empty string means no visible
+favorites. Omission means unavailable, including older peers. Reject malformed positions.
+No extra grant, retry, request member, preference revision or write authority is involved.
+Switch saves ignore the header and never include this field. Keep the projection scoped
+to the accepted read and discard it when its owner retires.
+
 The direct flat host requests edit negotiation with X-Synth-Request: edit-api on this route alone.
 The server requires the native direct-local gate, management access, same-origin checks, all eight
 editable definitions and the latest completed flat init. A matching response can then add "edit",

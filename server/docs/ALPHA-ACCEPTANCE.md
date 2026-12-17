@@ -4,6 +4,9 @@
 
 - [ ] Check default order, remove all stars and reopen. Check a stale second editor gets 409.
 - [ ] Verify stars leave pending settings, presets and native switch values unchanged.
+- [ ] Change stars on the dashboard with a flat switch draft open. Confirm the draft still saves,
+      the save reply omits favorites and the next opted-in read reflects the new order.
+- [ ] Check plain reads retain the legacy shape and selecting positions alone grants no edits.
 
 ## Home dialogue words
 
