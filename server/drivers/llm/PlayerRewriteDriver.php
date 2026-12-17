@@ -127,8 +127,10 @@ final class PlayerRewriteDriver implements LlmDriverInterface
 
     // Delivers the whole accepted completion once, never partial deltas: truncation or cancellation discovered
     // later can no longer be undone by the caller. An uncertain outcome is a failure, not a retryable success.
-    public function stream(array $connector, array $messages, callable $onText): void
+    public function stream(array $connector, array $messages, callable $onText, ?array &$providerUsage = null): void
     {
+        // Only a completed SSE stream supplies trailer evidence.
+        $providerUsage = null;
         $transport = self::transport($connector);
         $assertActive = $this->assertActive;
         $assertActive();
@@ -171,7 +173,7 @@ final class PlayerRewriteDriver implements LlmDriverInterface
                 $nonText = false;
                 // The shared parser reads only choices[0].delta.content; tool calls or extra choices beside the
                 // text mean the reply was not spoken-only, so a completed stream carrying them is refused below.
-                OpenAiCompatibleDriver::parseSse(static function () use ($stream, &$nonText) {
+                $usage = OpenAiCompatibleDriver::parseSse(static function () use ($stream, &$nonText) {
                     $line = $stream->readLine();
                     if (is_string($line) && !$nonText) $nonText = self::sseHasNonText($line);
                     return $line;
@@ -191,6 +193,7 @@ final class PlayerRewriteDriver implements LlmDriverInterface
         if (preg_match('/[^\s\p{Z}]/u', $text) !== 1) throw new \UnexpectedValueException('provider_output_empty');
         $assertActive();
         $onText($text);
+        $providerUsage = $usage ?? null;
     }
 
     private static function sseHasNonText(string $line): bool

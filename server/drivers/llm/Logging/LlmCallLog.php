@@ -16,7 +16,7 @@ final class LlmCallLog
     /** @var list<string> */
     private array $secrets = [];
 
-    public function __construct(private readonly LlmRequestRecorder $recorder)
+    public function __construct(private readonly LlmRequestRecorder $recorder, private readonly bool $generatedText = false)
     {
     }
 
@@ -50,8 +50,13 @@ final class LlmCallLog
     }
 
     /** Ends the call. $status is completed, failed or cancelled; a call that is not open is ignored. */
-    public function end(string $status, ?string $response = null, ?\Throwable $error = null, ?string $errorMessage = null): void
-    {
+    public function end(
+        string $status,
+        ?string $response = null,
+        ?\Throwable $error = null,
+        ?string $errorMessage = null,
+        ?array $providerUsage = null,
+    ): void {
         if (!$this->open) {
             return;
         }
@@ -61,6 +66,8 @@ final class LlmCallLog
             'status' => $status,
             'duration_ms' => (int) round((microtime(true) - $this->startedAt) * 1000),
             'response' => $response,
+            'generated_text' => $this->generatedText,
+            'provider_usage' => $providerUsage,
             'http_status' => $seen['status'],
             'url' => $seen['url'],
             'request_body' => $seen['body'],
