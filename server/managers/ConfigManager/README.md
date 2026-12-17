@@ -7,16 +7,22 @@ Both native settings routes accept direct local POST requests from the flat v2 m
 The server checks ownership before and after reading. Neither route accepts arbitrary keys.
 
 - `settings/globals` reads eight Background Life switches. The display revision covers their values.
-  Only this route negotiates edits with `X-Synth-Request: edit-api`, management and same-origin
+  Globals negotiates edits with `X-Synth-Request: edit-api`, management and same-origin
   checks, editable definitions and the latest completed init. The separate edit revision binds
   the opening, publication and stored state. A save compares it under lock and writes changed
   switches together. On success the server returns the resulting values and a new edit revision.
   Each successful editable read or save replaces the session nonce in `core_native_globals_edit`.
   This invalidates older edits, including requests still in transit. A display-only read leaves the
   nonce unchanged. After an uncertain save, obtain a new editable snapshot before editing again.
-- `settings/profiles` is read-only. It resolves the unique placed target from the context and
+- `settings/profiles` remains read-only outside the fixture. It resolves the unique placed target from the context and
   lists up to 256 slotted profiles plus the current assignment or default if unslotted.
   It exposes connector presence and a backup count without returning connector records.
+
+The [Profiles fixture](../../docs/PROTOCOL.md#flat-profiles-edit-fixture) locks the current
+assignment and its slotted profile. Eligibility requires object metadata with the flag absent,
+a boolean, numeric 0 or 1, or string "0" or "1". A changed value writes string "1" for on
+or removes the key for off. Other metadata, model selection, assignment and NPC overrides
+stay untouched. All NPCs sharing the profile inherit the change unless overridden.
 
 ## Storage
 

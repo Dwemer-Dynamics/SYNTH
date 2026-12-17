@@ -10,14 +10,23 @@ use Synth\Core\Entities\System\RuntimeContext;
 final class NativeProfiles {
     /** Reject malformed owners before bootstrap. No allowed scalar contains a comma, so duplicates cannot hide. */
     public static function parse(string $body): array {
-        if (strlen($body) > 1024 || !str_starts_with(ltrim($body), '{') || substr_count($body, ',') !== 7) {
+        if (strlen($body) > 1024 || !str_starts_with(ltrim($body), '{')) {
             throw new \InvalidArgumentException();
         }
         $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
         $keys = array_keys($input);
         sort($keys);
-        if ($keys !== ['context_request_id', 'context_sequence', 'generation', 'opening', 'playthrough_id',
-            'request_id', 'session_id', 'type'] || $input['type'] !== 'settings.profiles.v1') {
+        $save = ($input['type'] ?? '') === 'settings.profiles.save.v1';
+        if ($save) {
+            if (!is_bool($input['memory'] ?? null) || !is_string($input['expected'] ?? null)
+                || !preg_match('/^[a-f0-9]{64}$/D', $input['expected'])) {
+                throw new \InvalidArgumentException();
+            }
+            $keys = array_values(array_diff($keys, ['memory', 'expected']));
+        }
+        if (substr_count($body, ',') !== ($save ? 9 : 7)
+            || $keys !== ['context_request_id', 'context_sequence', 'generation', 'opening', 'playthrough_id',
+            'request_id', 'session_id', 'type'] || (!$save && $input['type'] !== 'settings.profiles.v1')) {
             throw new \InvalidArgumentException();
         }
         foreach (['session_id', 'playthrough_id', 'context_request_id'] as $key) {
@@ -34,12 +43,21 @@ final class NativeProfiles {
     }
 
     /** Bind the read to the acknowledged flat context. Check again before releasing the snapshot. */
-    public static function read(array $input): array {
+    public static function read(array $input, bool $management = false): array {
+        $save = $input['type'] === 'settings.profiles.save.v1';
+        if (!$management && $save) {
+            throw new \DomainException();
+        }
         if (!RuntimeContext::canReadGlobals($input)) {
             throw new \DomainException();
         }
 
-        $values = \Synth\Core\Entities\System\NpcProfileRevision::inspectProfiles($input);
+        $values = \Synth\Core\Entities\System\NpcProfileRevision::inspectProfiles($input + ['management' => $management]);
+        unset($input['expected'], $input['memory']);
+        if (isset($values['edit'])) {
+            $input['edit'] = $values['edit'];
+        }
+        unset($values['edit']);
         $control = ConfigManager::shared()->getMany('conf', ['synth_profile_model', 'synth_chat_mode']);
         $slot = $control['synth_profile_model'] ?? '1';
         $values['slot'] = in_array($slot, ['1', '2', '3', '4'], true) ? (int) $slot : 1;

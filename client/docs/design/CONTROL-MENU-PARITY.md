@@ -63,6 +63,16 @@ numbers its own requests within an opening. Only the current request can publish
 - Profiles shows the published target's assignment or default, model availability and profile
   options. Browsing the roster is read-only. Neither page is available in VR.
 
+In the flat Profiles fixture, only the current, explicitly assigned slotted profile can
+offer **Middle Term Memory**. This is the shared value before NPC overrides. Saving changes
+it for every NPC using that profile unless an override applies. Browsing another card cannot
+change the assignment, model slot, connectors or NPC overrides. A fallback default, an
+unslotted assignment or a reply without edit permission stays read-only.
+
+Save waits for a matching reply with the same profile, requested value and fresh edit token.
+If confirmation fails, keep the draft locked and choose **Discard** to reread. Closing drops
+the draft but cannot cancel a committed change. Reopen and check before trying again.
+
 ### Flat NPC directory
 
 NPCs uses the paired wheel group, with the target first and up to 15 other eligible placed actors.

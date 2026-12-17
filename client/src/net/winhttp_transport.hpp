@@ -261,7 +261,8 @@ private:
                             : request.method == HttpMethod::post ? L"POST" : L"PUT";
         const auto target = target_for(request.target);
         std::wstring headers;
-        if (direct && request.target == "/api/v1/settings/globals")
+        if (direct && (request.target == "/api/v1/settings/globals" ||
+                       (profileEditNegotiated && request.target == "/api/v1/settings/profiles")))
             headers += L"X-Synth-Request: edit-api\r\n";
         // Keep enrollment on servers that ignore the separate snapshot preference.
         if (direct && request.target == "/api/v1/bgl/page") {

@@ -1,4 +1,4 @@
-// One fixed read per request. Never forward an arbitrary server field or a session id to the view.
+// One bounded operation per request. Never forward an arbitrary server field or a session id to the view.
 #pragma once
 
 #include "protocol/json.hpp"
@@ -9,6 +9,11 @@ namespace synth::client {
 
 struct NativeProfiles {
     std::uint64_t opening, generation, request;
+    std::string expected, edit;
+    std::uint64_t profile{};
+    bool memory{};
+    // Only the last acknowledged assignment can be changed.
+    [[nodiscard]] bool accept(std::string_view argCommand, const NativeProfiles* argPrevious);
     std::atomic<std::shared_ptr<const std::string>> result{};
 
     // Only the view ids cross the DOM boundary. The host supplies all session data.
@@ -16,7 +21,7 @@ struct NativeProfiles {
     // No error text, even on malformed responses.
     [[nodiscard]] std::string unavailable() const;
     // Decode a bounded answer and compare every echoed owner field before publishing a profile.
-    [[nodiscard]] std::string decode(std::string_view argBody, const json::Value::Object& argExpected) const;
+    [[nodiscard]] std::string decode(std::string_view argBody, const json::Value::Object& argExpected);
 };
 
 }  // namespace synth::client

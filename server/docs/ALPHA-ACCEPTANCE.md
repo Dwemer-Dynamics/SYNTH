@@ -6,6 +6,17 @@
 - [ ] Page through more than 50 rows. Replace the export with a shorter list and verify recovery on the first page.
 - [ ] Close during a read, reopen and check that late results are ignored. Verify refusal clears all rows.
 
+## Flat Profiles edit fixture
+
+- [ ] Verify old and new peers in both directions. Check plain reads preserve the original
+      envelope and pending grant. Deny saves without direct management permission.
+- [ ] Verify missing migration and downgrade protection. Require readable snapshots without
+      grants and no writes or fresh grants while disabled, including with a retained table.
+- [ ] Change the assignment, profile, completed init or publication between read and save.
+      Reject stale and replayed saves. Force nonce rotation failure and check atomic rollback.
+- [ ] Save on and off. Check another NPC sharing the profile and one with an explicit override.
+      Verify unrelated metadata, assignment, model selection and overrides remain unchanged.
+
 ## Flat Settings recovery
 
 - [ ] Delay a save until after a fresh editable read. Verify the earlier save is refused, even after reopening.

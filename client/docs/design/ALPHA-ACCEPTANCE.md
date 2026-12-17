@@ -1,5 +1,16 @@
 # SYNTH open-alpha acceptance
 
+## Flat Profiles edit fixture
+
+- [ ] Check unmarked and older-server reads, fallback defaults, unslotted assignments and
+      unsupported metadata. No edit control should be available. Verify VR stays unchanged.
+- [ ] With an assigned profile different from the stored model slot, toggle Middle Term Memory.
+      Check the shared-effect notice, dirty navigation guard, Discard and confirmed save on reopen.
+- [ ] Lose a save reply after commit. Verify the disabled draft, no automatic retry and a fresh
+      read on Discard. Reject wrong owners, stale tokens and mismatched readback.
+- [ ] Force close and reopen or change loads during a save. Try Globals while Profiles is pending
+      and the reverse. Require exclusion until completion and no late update to the new opening.
+
 ## Flat NPC directory
 
 - [ ] Open Settings from a paired wheel with duplicate names and more than six eligible NPCs.

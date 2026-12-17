@@ -8,6 +8,9 @@
 
 namespace synth::client {
 
+// Only paired fixtures negotiate profile edits. The host controls both the marker and the grant.
+inline constexpr bool profileEditNegotiated = false;
+
 enum class HttpMethod : unsigned char { get, post, put };
 
 struct HttpRequest final {

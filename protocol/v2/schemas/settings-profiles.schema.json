@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/settings-profiles.schema.json",
+  "title": "Flat Profiles POST bodies and successful replies",
+  "type": "object", "additionalProperties": false,
+  "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id", "context_sequence", "opening", "request_id"],
+  "properties": {
+    "type": {"enum": ["settings.profiles.v1", "settings.profiles.save.v1"]},
+    "session_id": {"$ref": "#/$defs/id"}, "playthrough_id": {"$ref": "#/$defs/id"},
+    "context_request_id": {"$ref": "#/$defs/id"}, "context_sequence": {"$ref": "#/$defs/sequence"},
+    "generation": {"$ref": "#/$defs/sequence"}, "opening": {"$ref": "#/$defs/sequence"},
+    "request_id": {"$ref": "#/$defs/sequence"}, "expected": {"$ref": "#/$defs/hash"},
+    "memory": {"type": "boolean"}, "ok": {"type": "boolean", "const": true},
+    "revision": {"$ref": "#/$defs/hash"}, "edit": {"$ref": "#/$defs/hash"},
+    "values": {
+      "type": "object", "additionalProperties": false, "required": ["assigned", "profiles", "slot", "mode"],
+      "properties": {
+        "assigned": {"type": "boolean"}, "slot": {"type": "integer", "minimum": 1, "maximum": 4},
+        "mode": {"enum": ["slots", "rotate", "named"]},
+        "profiles": {"type": "array", "minItems": 1, "maxItems": 257, "items": {"$ref": "#/$defs/profile"}}
+      }
+    }
+  },
+  "oneOf": [
+    {"properties": {"type": {"const": "settings.profiles.v1"}}, "maxProperties": 8},
+    {"properties": {"type": {"const": "settings.profiles.save.v1"}}, "required": ["expected", "memory"], "maxProperties": 10},
+    {
+      "required": ["ok", "revision", "values"],
+      "not": {"anyOf": [{"required": ["expected"]}, {"required": ["memory"]}]},
+      "if": {"properties": {"type": {"const": "settings.profiles.save.v1"}}},
+      "then": {"required": ["edit"]}
+    }
+  ],
+  "if": {"required": ["edit"]},
+  "then": {"properties": {"values": {"properties": {
+    "assigned": {"const": true},
+    "profiles": {"contains": {"properties": {"current": {"const": true}, "slot": {"minimum": 1}}}}
+  }}}},
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "hash": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "profile": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "label", "slot", "current", "default", "models", "rotation", "memory", "backups"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "label": {"type": "string", "maxLength": 128},
+        "slot": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "current": {"type": "boolean"}, "default": {"type": "boolean"},
+        "models": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "boolean"}},
+        "rotation": {"type": "boolean"}, "memory": {"type": "boolean"},
+        "backups": {"type": "integer", "minimum": 0, "maximum": 3}
+      },
+      "if": {"properties": {"slot": {"const": 0}}}, "then": {"properties": {"current": {"const": true}}}
+    }
+  }
+}

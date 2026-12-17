@@ -1,0 +1,6 @@
+column|public|core_native_profiles_edit|nonce|uuid|uuid|NO||
+column|public|core_native_profiles_edit|session_id|text|text|NO||
+constraint|public|core_native_profiles_edit|core_native_profiles_edit_pkey|p|t|PRIMARY KEY (session_id)
+constraint|public|core_native_profiles_edit|core_native_profiles_edit_session_id_fkey|f|t|FOREIGN KEY (session_id) REFERENCES core_runtime_session(session_id) ON DELETE CASCADE
+index|public|core_native_profiles_edit|core_native_profiles_edit_pkey|CREATE UNIQUE INDEX core_native_profiles_edit_pkey ON public.core_native_profiles_edit USING btree (session_id)
+table|public|core_native_profiles_edit|BASE TABLE

@@ -1,6 +1,7 @@
 // Validate a paired settings response and project only the supported profiles.
 #include <set>
 #include "features/settings/NativeProfiles.h"
+#include "net/http.hpp"
 
 namespace synth::client {
 
@@ -8,6 +9,21 @@ namespace synth::client {
 json::Value::Object NativeProfiles::owner() const {
     return {{"type", "settings.profiles.v1"}, {"opening", std::to_string(opening)},
             {"generation", std::to_string(generation)}, {"request", request}};
+}
+
+// Compare the complete command with the only allowed transition. Never take an id from script.
+bool NativeProfiles::accept(std::string_view argCommand, const NativeProfiles* argPrevious) {
+    auto command = owner();
+    if (argCommand == json::write(command)) return true;
+    if (!profileEditNegotiated || !argPrevious || argPrevious->edit.empty() || opening != argPrevious->opening ||
+        generation != argPrevious->generation || request != argPrevious->request + 1) return false;
+    command.emplace_back("base", argPrevious->request);
+    command.emplace_back("memory", !argPrevious->memory);
+    if (argCommand != json::write(command)) return false;
+    expected = argPrevious->edit;
+    profile = argPrevious->profile;
+    memory = !argPrevious->memory;
+    return true;
 }
 
 // No error text, even on malformed responses.
@@ -18,13 +34,15 @@ std::string NativeProfiles::unavailable() const {
 }
 
 // Decode a bounded answer and compare every echoed owner field before publishing a profile.
-std::string NativeProfiles::decode(std::string_view argBody, const json::Value::Object& argExpected) const {
-    const auto reply = json::parse(argBody, {524288, 6, 512, 257, 11});
+std::string NativeProfiles::decode(std::string_view argBody, const json::Value::Object& argExpected) {
+    const auto reply = json::parse(argBody, {524288, 6, 512, 257, 12});
     const auto field = [](const json::Value& argObject, std::string_view argName) -> const json::Value& {
         if (auto value = argObject.find(argName)) return *value;
         throw std::invalid_argument{"missing settings field"};
     };
-    if (reply.as_object().size() != argExpected.size() + 3 || !field(reply, "ok").as_bool())
+    const auto stamp = reply.find("edit");
+    if (stamp && !profileEditNegotiated) throw std::invalid_argument{"unexpected profile edit"};
+    if (reply.as_object().size() != argExpected.size() + (stamp ? 4 : 3) || !field(reply, "ok").as_bool())
         throw std::invalid_argument{"invalid settings reply"};
     for (const auto& [name, value] : argExpected)
         if (field(reply, name) != value) throw std::invalid_argument{"wrong settings owner"};
@@ -38,6 +56,8 @@ std::string NativeProfiles::decode(std::string_view argBody, const json::Value::
     if (slot < 1 || slot > 4 || (mode != "slots" && mode != "rotate" && mode != "named"))
         throw std::invalid_argument{"invalid profile control"};
     std::set<std::uint64_t> ids;
+    std::uint64_t assigned{};
+    bool enabled{};
     unsigned current{}, defaults{}, slotted{};
     for (const auto& row : field(values, "profiles").as_array()) {
         const auto id = field(row, "id").as_uint64();
@@ -53,6 +73,10 @@ std::string NativeProfiles::decode(std::string_view argBody, const json::Value::
             throw std::invalid_argument{"invalid profile"};
         for (const auto& model : models)
             if (!model.is_bool()) throw std::invalid_argument{"invalid model slot"};
+        if (selected && position && field(values, "assigned").as_bool()) {
+            assigned = id;
+            enabled = field(row, "memory").as_bool();
+        }
         current += selected;
         defaults += fallback;
         slotted += position != 0;
@@ -60,6 +84,15 @@ std::string NativeProfiles::decode(std::string_view argBody, const json::Value::
     if (current != 1 || defaults > 1 || slotted > 256)
         throw std::invalid_argument{"ambiguous profile"};
     auto message = owner();
+    if (stamp && (!assigned || stamp->as_string().size() != 64 ||
+        stamp->as_string().find_first_not_of("0123456789abcdef") != std::string::npos))
+        throw std::invalid_argument{"invalid profile revision"};
+    if (!expected.empty() && (!stamp || stamp->as_string() == expected || profile != assigned || memory != enabled))
+        throw std::invalid_argument{"unconfirmed profile change"};
+    edit = stamp ? stamp->as_string() : "";
+    profile = assigned;
+    memory = enabled;
+    message.emplace_back("editable", stamp != nullptr);
     message.emplace_back("ok", true);
     message.emplace_back("revision", revision);
     message.emplace_back("values", values);
