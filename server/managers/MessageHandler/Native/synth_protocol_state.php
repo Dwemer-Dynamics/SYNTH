@@ -1218,6 +1218,10 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
                 synth_protocol_transaction($db)->rollback();
                 synth_protocol_fail('stale_generation', 409, [['field' => 'generation', 'issue' => 'must_advance']]);
             }
+            // Rollback identifies the variant of earlier history through this session row.
+            if ($sessionRow && $sessionRow['runtime_variant'] !== $event['runtime_variant']) {
+                throw new DomainException('runtime_variant_mismatch');
+            }
             $playthrough = strval($sessionRow['playthrough_id'] ?? ('unbound:' . $event['runtime_variant']));
             $capabilities = json_encode($event['capabilities'], JSON_UNESCAPED_SLASHES);
             // A new generation of a negotiated session returns to Normal and advances the audience epoch, so no
@@ -1226,8 +1230,9 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
                 && $runtimeSessions->supportsAudienceReset();
             $upserted = $runtimeSessions->upsertInit($session, $playthrough, strval($event['runtime_variant']), strval($event['client_version']),
                 strval($event['runtime_version']), $generation, strval($capabilities), $audienceReset);
+            if ($upserted === null) throw new RuntimeException('Unable to initialize the runtime session.');
             if ($audienceReset) {
-                if (!is_array($upserted) || $upserted === []) throw new RuntimeException('Unable to reset the session audience.');
+                if ($upserted === []) throw new RuntimeException('Unable to reset the session audience.');
                 \Synth\Bootstrap::set('SYNTH_AUDIENCE_INIT_ACK', ['intent' => strval($upserted['audience_intent']),
                     'reset_epoch' => intval($upserted['audience_reset_epoch'])]);
             }

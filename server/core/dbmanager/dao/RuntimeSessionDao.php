@@ -54,7 +54,7 @@ class RuntimeSessionDao
     /**
      * Registers an init (or a retirement that overtook it) as the session's active generation and clears the active turn. With
      * $resetAudience it also returns the session to the Normal audience and advances the epoch, and returns
-     * ['audience_intent', 'audience_reset_epoch']; otherwise it returns [] when the statement ran. Null when the statement failed.
+     * ['audience_intent', 'audience_reset_epoch']; otherwise it returns [] on success. Null on a variant conflict or write failure.
      *
      * @return array<string, mixed>|null
      */
@@ -62,28 +62,27 @@ class RuntimeSessionDao
     {
         $audienceSql = $resetAudience ? ", audience_intent='normal',
                      audience_reset_epoch=public.core_runtime_session.audience_reset_epoch+1" : '';
-        $returning = $resetAudience ? ' RETURNING audience_intent, audience_reset_epoch' : '';
+        $returning = $resetAudience ? 'audience_intent, audience_reset_epoch' : 'session_id';
         $sql = "INSERT INTO public.core_runtime_session
                     (session_id, playthrough_id, game, runtime_variant, client_version, runtime_version,
                      active_generation, capabilities, state)
                  VALUES (?, ?, 'fo4', ?, ?, ?, ?, CAST(? AS jsonb), 'active')
                  ON CONFLICT (session_id) DO UPDATE SET
-                     game='fo4', runtime_variant=EXCLUDED.runtime_variant,
+                     game='fo4',
                      client_version=EXCLUDED.client_version, runtime_version=EXCLUDED.runtime_version,
                      spectator_epoch=NULL, spectator_generation=NULL, spectator_verifier=NULL, spectator_applied=NULL,
                      active_generation=EXCLUDED.active_generation, capabilities=EXCLUDED.capabilities,
-                     state='active', active_turn_id=NULL, active_turn_sequence=0, updated_at=NOW(){$audienceSql}{$returning}";
+                     state='active', active_turn_id=NULL, active_turn_sequence=0, updated_at=NOW(){$audienceSql}
+                 WHERE public.core_runtime_session.runtime_variant=EXCLUDED.runtime_variant
+                 RETURNING {$returning}";
         $parameters = [$sessionId, $playthroughId, $runtimeVariant, $clientVersion, $runtimeVersion, $generation, $capabilitiesJson];
-        if (!$resetAudience) {
-            return $this->tryStatement($sql, $parameters) ? [] : null;
-        }
         try {
             $row = $this->connection()->fetchAssociative($sql, $parameters);
         } catch (\Doctrine\DBAL\Exception $error) {
             return null;
         }
 
-        return $row === false ? null : $row;
+        return $row === false ? null : ($resetAudience ? $row : []);
     }
 
     /** Makes a newer turn the session's active one (only while the generation is still active). */
