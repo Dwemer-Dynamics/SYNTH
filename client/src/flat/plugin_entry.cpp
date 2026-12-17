@@ -1177,6 +1177,12 @@ void pump_runtime_impl() {
         const std::string audience{controls.everyone ? "everyone" : "normal"};
         if (controls.revision != control_status_revision && !controls.pending) {
             synth::ui::ControlMenu::publish_status(controls.selection.mode, model, controls.status, audience);
+            std::vector<synth::ui::detail::ControlMenuBridge::ModelModeOption> named;
+            if (controls.chat_modes) {
+                for (const auto& item : controls.chat_modes->items) named.push_back({item.key, item.name});
+                named.push_back({"rotate", "Rotate"});
+            }
+            synth::ui::ControlMenu::publish_model_modes(controls.selection.model_mode, std::move(named));
             control_status_revision = controls.revision;
         }
         if (synth::ui::ControlMenu::is_open()) {
@@ -1205,6 +1211,9 @@ void pump_runtime_impl() {
                     value = found == std::end(model_names) ? "" : std::to_string(found - std::begin(model_names) + 1);
                 }
                 if (value.empty() || !session->request_control(mode_change ? "mode" : "model_slot", value))
+                    synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server settings are busy or unavailable; try again");
+            } else if (request->action == synth::ui::ControlAction::model_mode) {
+                if (!controls.chat_modes || !session->request_control("model_mode", request->value))
                     synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server settings are busy or unavailable; try again");
             } else if (request->action == synth::ui::ControlAction::send_locations) {
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model, session->request_location_export(*runtime), audience);

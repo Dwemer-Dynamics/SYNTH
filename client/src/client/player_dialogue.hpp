@@ -496,7 +496,8 @@ public:
         const auto current = current_controls();
         const bool everyone = current.audience != protocol_native::AudienceIntent::normal;
         const auto controls = !everyone && retained && !retained->conversation_mode.empty()
-            ? protocol_native::ControlSelection{retained->conversation_mode, retained->conversation_model_slot}
+            ? protocol_native::ControlSelection{retained->conversation_mode, retained->conversation_model_slot, {}, 0,
+                retained->conversation_mode == "NARRATOR" ? std::string{} : current.model_mode}
             : current;
         const auto selected = conversation_target(snapshot, controls, everyone ? nullptr : retained, nullptr);
         const auto untargeted = controls.mode == "NARRATOR" || controls.mode == "INJECTION_LOG";
