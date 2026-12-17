@@ -27,10 +27,74 @@ final class SchemaCheck
     private const VERSION_TABLE = 'doctrine_migration_versions';
     private const MAX_REPORTED_CHANGES = 200;
 
+    // The same predicate protects live claims, retained ledgers and the migration's structure comparison.
+    private const CHECKPOINT_GUARD = <<<'SQL'
+        SELECT 1 FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_trigger t ON t.tgrelid = c.oid
+        JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+        WHERE c.oid = to_regclass('public.core_context_checkpoint') AND c.relkind = 'r' AND c.relpersistence = 'p'
+          AND NOT c.relrowsecurity AND NOT c.relispartition AND current_setting('session_replication_role') <> 'replica'
+          AND t.tgname = 'immutable_checkpoint' AND t.tgenabled = 'O' AND t.tgtype = 58 AND NOT t.tgisinternal
+          AND t.tgnargs = 0 AND t.tgqual IS NULL AND t.tgattr = ''::int2vector
+          AND p.oid = to_regprocedure('public.reject_checkpoint_change()')
+          AND p.prolang = (SELECT oid FROM pg_catalog.pg_language WHERE lanname = 'plpgsql')
+          AND p.prosrc = 'BEGIN RAISE EXCEPTION ''Server checkpoints are immutable''; END;'
+          AND NOT p.prosecdef AND p.proconfig IS NULL AND NOT p.proisstrict AND p.provolatile = 'v'
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid = c.oid AND oid <> t.oid)
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_rewrite WHERE ev_class = c.oid)
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_constraint WHERE conrelid = c.oid AND contype = 'f')
+          AND (SELECT jsonb_object_agg(a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod))
+               FROM pg_catalog.pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) =
+              '{"checkpoint_id":"uuid","playthrough_id":"text","session_id":"text","generation":"bigint",
+                "snapshot_sequence":"bigint","history_event_id":"bigint","runtime_variant":"text",
+                "client_version":"text","runtime_version":"text","request_id":"text","event_sha256":"text",
+                "receipt_digest":"bytea","player_identity_id":"bigint","target_identity_id":"bigint"}'::jsonb
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_attrdef d JOIN pg_catalog.pg_attribute a
+                           ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = c.oid
+                           AND (a.attname <> 'checkpoint_id' OR pg_get_expr(d.adbin, d.adrelid) <> 'gen_random_uuid()'))
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_attribute WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped
+                           AND (NOT attnotnull OR atthasdef <> (attname = 'checkpoint_id')
+                                OR attcollation NOT IN (0, 'pg_catalog."default"'::regcollation)
+                                OR attgenerated <> '' OR attidentity <> '' OR atthasmissing))
+          AND NOT EXISTS (SELECT FROM pg_catalog.pg_index WHERE indrelid = c.oid
+                           AND NOT (indisvalid AND indisready AND indislive AND indimmediate))
+          AND EXISTS (SELECT FROM pg_catalog.pg_index WHERE indrelid = c.oid AND indisprimary AND indisunique)
+          AND EXISTS (SELECT FROM pg_catalog.pg_constraint WHERE conrelid = c.oid AND contype = 'p'
+                       AND pg_get_constraintdef(oid) = 'PRIMARY KEY (checkpoint_id)')
+          AND (SELECT count(DISTINCT pg_get_constraintdef(oid)) FROM pg_catalog.pg_constraint
+               WHERE conrelid = c.oid AND contype = 'u'
+               AND pg_get_constraintdef(oid) IN ('UNIQUE (session_id, request_id)',
+                                                 'UNIQUE (session_id, generation, snapshot_sequence)')) = 2
+        SQL;
+
+    /** Call after locking checkpoint storage in a fresh read committed transaction. */
+    public static function checkpointGuardValid(Connection $db): bool
+    {
+        if (!$db->isTransactionActive() || $db->fetchOne('SHOW transaction_isolation') !== 'read committed'
+            || !$db->fetchOne(self::CHECKPOINT_GUARD)) {
+            return false;
+        }
+
+        // Match the frozen definitions and validation flags even when the migration is already recorded.
+        $lines = self::forTree()->structureLines(__DIR__ . '/migrations/Version20261229123000.structure.txt');
+        $expected = array_filter($lines, static fn (string $line): bool =>
+            str_starts_with($line, 'constraint|public|core_context_checkpoint|'));
+        $actual = $db->fetchFirstColumn(<<<'SQL'
+            SELECT concat_ws('|', 'constraint', 'public', 'core_context_checkpoint', conname, contype,
+                             CASE WHEN convalidated THEN 't' ELSE 'f' END, pg_get_constraintdef(oid))
+              FROM pg_catalog.pg_constraint WHERE conrelid = 'public.core_context_checkpoint'::regclass
+            SQL);
+        sort($expected, SORT_STRING);
+        sort($actual, SORT_STRING);
+
+        return $expected !== [] && $expected === $actual;
+    }
+
     /** State exactly what a match proves. Printed with every report. */
     public const LIMITS = [
         'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Objects the manifest does not list are allowed and only counted.',
-        'Checks the combined_descriptions view definition only. Does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
+        'Checks the combined_descriptions view definition only. Except for the checkpoint guard, does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
         'For public.core_director_audio_attempt only, user triggers and rewrite rules are rejected even when disabled.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
         'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
@@ -219,7 +283,8 @@ final class SchemaCheck
      */
     public function liveStructure(Connection $connection): array
     {
-        return array_map('strval', $connection->fetchFirstColumn(<<<'SQL'
+        $checkpointGuard = self::CHECKPOINT_GUARD;
+        return array_map('strval', $connection->fetchFirstColumn(<<<SQL
             SELECT concat_ws('|', 'table', table_schema, table_name,
                    CASE WHEN table_schema = 'public' AND table_name IN ('core_event_removal', 'core_history_event', 'core_runtime_context',
                         'core_item_description_custom', 'core_director_scene', 'core_director_audio_attempt', 'core_npc_editor_memory', 'core_dialogue_route',
@@ -228,6 +293,8 @@ final class SchemaCheck
                         AND NOT EXISTS (SELECT 1 FROM pg_class
                                          WHERE oid = to_regclass('public.' || table_name) AND relkind = 'r' AND relpersistence = 'p')
                         THEN 'NON-DURABLE'
+                        WHEN table_schema = 'public' AND table_name = 'core_context_checkpoint'
+                         AND NOT EXISTS ({$checkpointGuard}) THEN 'UNSAFE CHECKPOINT STORAGE'
                         WHEN table_schema = 'public' AND table_name = 'core_director_audio_attempt'
                          AND NOT EXISTS (
                              SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
