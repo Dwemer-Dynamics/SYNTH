@@ -231,6 +231,7 @@
     }
 
     function timeout() {
+        keyConflict = null;
         expired = true;
         pending = null;
         message('No confirmation from SYNTH. Close and reopen Settings.', true);
