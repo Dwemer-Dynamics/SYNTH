@@ -221,12 +221,24 @@ final class SchemaCheck
         return array_map('strval', $connection->fetchFirstColumn(<<<'SQL'
             SELECT concat_ws('|', 'table', table_schema, table_name,
                    CASE WHEN table_schema = 'public' AND table_name IN ('core_event_removal', 'core_history_event', 'core_runtime_context',
-                        'core_item_description_custom', 'core_director_scene', 'core_npc_editor_memory', 'core_dialogue_route',
+                        'core_item_description_custom', 'core_director_scene', 'core_director_audio_attempt', 'core_npc_editor_memory', 'core_dialogue_route',
                         'core_narrator_offer', 'core_narrator_lane_head', 'core_narrator_conversation',
                         'core_config_setting', 'core_runtime_session', 'core_request_execution')
                         AND NOT EXISTS (SELECT 1 FROM pg_class
                                          WHERE oid = to_regclass('public.' || table_name) AND relkind = 'r' AND relpersistence = 'p')
-                        THEN 'NON-DURABLE' ELSE table_type END)
+                        THEN 'NON-DURABLE'
+                        WHEN table_schema = 'public' AND table_name = 'core_director_audio_attempt'
+                         AND NOT EXISTS (
+                             SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+                              WHERE i.indrelid = to_regclass('public.core_director_audio_attempt')
+                                AND i.indisprimary AND i.indisunique AND i.indimmediate
+                                AND i.indisvalid AND i.indisready AND i.indislive
+                                AND NOT c.relrowsecurity AND NOT c.relispartition
+                                AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = c.oid AND contype = 'f')
+                                AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0
+                                                 AND NOT attisdropped AND attcollation <> 'pg_catalog."default"'::regcollation)
+                                AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
+                         ) THEN 'UNSAFE ATTEMPT STORAGE' ELSE table_type END)
               FROM information_schema.tables WHERE (table_schema IN ('synth', 'synth_meta') OR (table_schema = 'public' AND table_name LIKE 'core\_%'))
             UNION ALL
             SELECT concat_ws('|', 'column', table_schema, table_name, column_name, data_type, udt_name, is_nullable,
@@ -236,7 +248,7 @@ final class SchemaCheck
                                       OR (table_name = 'core_dialogue_route' AND column_name = 'spectator_at_issue')
                                       OR (table_name = 'core_narrator_offer' AND column_name IN ('target_state_id', 'switch_selection'))
                                       OR (table_name = 'core_narrator_lane_head' AND column_name IN ('invitation', 'superseded'))
-                                      OR table_name IN ('core_narrator_conversation', 'core_director_scene')
+                                      OR table_name IN ('core_narrator_conversation', 'core_director_scene', 'core_director_audio_attempt')
                                       OR (table_name IN ('core_config_setting', 'core_runtime_session', 'core_request_execution')
                                           AND column_name LIKE 'spectator\_%')
                                   ) AND EXISTS (
