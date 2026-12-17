@@ -20,7 +20,7 @@ class MenuBridgeCodec final {
 
 public:
     struct Permissions {
-        bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
+        bool chat{}, send{}, read_note{}, save_note{}, clear_note{}, read_history{};
         bool read_profile{}, assign{}, middle_term{}, random{};
     };
     struct Row {
@@ -104,7 +104,7 @@ public:
         name_.clear();
         group_.clear();
         chat_ = editable_ = note_ready_ = false;
-        send_ = note_ = profile_ = 0;
+        send_ = note_ = history_ = profile_ = 0;
         decision_.clear();
         if (destroy) {
             page_.clear();
@@ -177,6 +177,9 @@ public:
             cmd.text = field(*data, "text");
             send_ = request;
             decision_.clear();
+        } else if (allowed_.read_history && row == 1 && action == "historyRead" && count == 8) {
+            cmd.action = Action::read_history;
+            history_ = request;
         } else if (allowed_.read_note && row == 1 && action.starts_with("standingNote")) {
             if (action == "standingNoteRead" && count == 8) cmd.action = Action::read_note;
             else if (action == "standingNoteSave" && count == 9 && allowed_.save_note && note_ready_) {
@@ -247,6 +250,23 @@ public:
         return note_ready_ ? reply : failure(cmd);
     }
 
+    // The session's recent context, oldest first. A refusal or invalid answer reports an error once.
+    [[nodiscard]] std::string finish_history(const Snapshot& now, const Bridge::Ticket& ticket,
+                                             std::optional<ChatPanel::History> history = {}) {
+        const auto& cmd = ticket.command;
+        if (cmd.action != Action::read_history) return {};
+        std::string reply;
+        if (history && cmd.opening == opening_ && cmd.request == history_) {
+            Array lines;
+            for (const auto& line : history->lines)
+                lines.emplace_back(Object{{"speaker", line.speaker}, {"text", line.text},
+                                          {"kind", line.role == "player" ? "player" : "npc"}});
+            reply = message("chatSetHistory", {{"request", cmd.request}, {"status", "ready"}, {"lines", std::move(lines)}});
+        }
+        if (bridge_.finish(now, ticket, !reply.empty()) == Bridge::Outcome::drop || cmd.request != history_) return {};
+        return reply.empty() ? failure(cmd) : reply;
+    }
+
     // Derive bridge authorization and the visible choices from the same acknowledged data.
     [[nodiscard]] std::string finish_profile(const Snapshot& now, const Bridge::Ticket& ticket,
                                              const Profile* data = nullptr) {
@@ -314,6 +334,7 @@ private:
         Array result;
         if (allowed_.chat) result.emplace_back("chat");
         if (allowed_.send) result.emplace_back("send");
+        if (allowed_.read_history) result.emplace_back("historyRead");
         if (allowed_.read_note) {
             result.emplace_back("standingNoteRead");
             if (allowed_.save_note) result.emplace_back("standingNoteSave");
@@ -345,6 +366,8 @@ private:
     std::string failure(const Bridge::Command& cmd) const {
         if (cmd.request == note_)
             return message("chatSetStandingNote", {{"request", cmd.request}, {"status", "error"}});
+        if (cmd.request == history_)
+            return message("chatSetHistory", {{"request", cmd.request}, {"status", "error"}});
         return message("chatSetProfile", {{"request", cmd.request}, {"rid", Id(cmd.row)},
                                           {"state", "error"}, {"writing", false}});
     }
@@ -382,7 +405,7 @@ private:
     Array group_;
     std::string page_, token_, name_, decision_;
     std::string chat_parent_;
-    Id last_{}, send_{}, note_{}, profile_{};
+    Id last_{}, send_{}, note_{}, history_{}, profile_{};
     bool chat_{}, editable_{}, note_ready_{};
 };
 

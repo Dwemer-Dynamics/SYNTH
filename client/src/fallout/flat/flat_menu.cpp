@@ -151,7 +151,7 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
         Codec::Permissions allowed{.chat = true, .send = true};
         if (auto receipt = owner.menu_receipt(target.session); Panels::matches(receipt, *scene)) {
-            allowed.read_note = allowed.save_note = allowed.clear_note = true;
+            allowed.read_note = allowed.save_note = allowed.clear_note = allowed.read_history = true;
             // Menu capabilities apply to the whole group. Never offer a profile
             // for a runtime form or another row outside the acknowledged audience.
             const auto eligible = [&](const Codec::Row& row) {

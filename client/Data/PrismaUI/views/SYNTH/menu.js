@@ -24,6 +24,7 @@
     let pendingProfile = 0;
     let pendingSend = 0;
     let pendingNote = 0;
+    let pendingHistory = 0;
     let revision = '';
     let writing = false;
     let savingNote = false;
@@ -166,7 +167,10 @@
         disconnected = false;
         pendingClose = null;
         destination = '';
-        pendingSend = pendingNote = 0;
+        pendingSend = pendingNote = pendingHistory = 0;
+        byId('context-bar').hidden = true;
+        byId('context-status').textContent = '';
+        showContext(true);
         savingNote = false;
         note.dataset.saved = '';
         byId('description').classList.remove('has-note');
@@ -285,6 +289,49 @@
         showDescription(intent !== 'talk');
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
         if (can('standingNoteRead')) readNote();
+        if (can('historyRead')) {
+            byId('context-bar').hidden = false;
+            byId('context-status').textContent = 'Reading…';
+            pendingHistory = ++request;
+            command('historyRead', {rid: 1}, pendingHistory);
+        }
+    }
+
+    function showContext(open) {
+        byId('lines').classList.toggle('collapsed', !open);
+        byId('context-toggle').textContent = open ? 'Minimize' : 'Expand';
+        byId('context-toggle').setAttribute('aria-expanded', String(open));
+    }
+
+    function chatLine(speaker, text, kind) {
+        const line = document.createElement('p');
+        const name = document.createElement('strong');
+        name.textContent = speaker;
+        if (kind === 'player') line.className = 'player';
+        line.append(name, text);
+        return line;
+    }
+
+    // Earlier lines go above any line that arrived while the read was pending.
+    function showHistory(data) {
+        if (!pendingHistory || data.request !== pendingHistory) return;
+        pendingHistory = 0;
+        const lines = Array.isArray(data.lines) ? data.lines : [];
+        if (data.status !== 'ready' || lines.length > 100 ||
+            lines.some(row => typeof row?.speaker !== 'string' || typeof row.text !== 'string')) {
+            byId('context-status').textContent = 'Recent context unavailable.';
+            return;
+        }
+        byId('context-status').textContent = lines.length ? '' : 'Nothing yet.';
+        const list = byId('lines');
+        const room = Math.max(0, 100 - list.children.length);
+        const earlier = (room ? lines.slice(-room) : []).map(row => {
+            const line = chatLine(row.speaker, row.text, row.kind);
+            line.classList.add('earlier');
+            return line;
+        });
+        list.prepend(...earlier);
+        list.scrollTop = list.scrollHeight;
     }
 
     function readNote(retrying = false) {
@@ -523,15 +570,12 @@
             return showGroup(data.targets);
         case 'chatSetProfile':
             return showProfile(data);
+        case 'chatSetHistory':
+            return showHistory(data);
         case 'chatAddLine': {
             if (data.context !== session.token || typeof data.text !== 'string') return;
-            const line = document.createElement('p');
-            const speaker = document.createElement('strong');
-            speaker.textContent = data.speaker;
-            if (data.kind === 'player') line.className = 'player';
-            line.append(speaker, data.text);
             const lines = byId('lines');
-            lines.append(line);
+            lines.append(chatLine(data.speaker, data.text, data.kind));
             if (lines.children.length > 100) lines.firstChild.remove();
             lines.scrollTop = lines.scrollHeight;
             break;
@@ -580,6 +624,7 @@
         else byId('chat-target-list').scrollTop = 0;
     }
 
+    byId('context-toggle').onclick = () => showContext(byId('lines').classList.contains('collapsed'));
     byId('hide-scene').onclick = () => {
         showScene(false);
         byId('chat-scene-toggle').focus();

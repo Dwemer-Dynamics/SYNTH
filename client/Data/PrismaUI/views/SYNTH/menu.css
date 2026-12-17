@@ -297,6 +297,12 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     height: min(560px, calc(100vh - 40px));
 }
 .thread, aside { display: flex; flex-direction: column; }
+#context-bar { align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+#context-bar h2 { font-size: 0.85em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+#context-status { flex: 1; font-size: 0.8em; color: var(--muted); }
+#context-toggle { padding: 2px 8px; font-size: 0.85em; }
+#lines .earlier { opacity: 0.72; }
+#lines.collapsed .earlier { display: none; }
 .thread { width: 700px; max-width: 96vw; }
 aside { width: 300px; flex-shrink: 0; font-size: 14px; }
 aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing: .09em; text-transform: uppercase; }
