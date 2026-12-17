@@ -85,13 +85,13 @@ SynthUi.page('roleplay-events', ctx => {
     const render = list => {
         rows.replaceChildren(...list.items.map(item => h('tr', {},
             h('td', {}, validId(item.rowid) ? h('input', {type: 'checkbox', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
-            h('td', {class: 'synth-mono', text: item.rowid}),
-            h('td', {class: 'control-nowrap', text: time(item.localts)}),
-            h('td', {class: 'control-nowrap', text: gameDay(item.gamets)}),
             h('td', {}, h('span', {class: 'roleplay-type', text: item.type ?? ''})),
+            h('td', {class: 'roleplay-text', text: item.data ?? ''}),
             h('td', {class: 'roleplay-people', text: item.people ?? ''}),
+            h('td', {class: 'control-nowrap', text: gameDay(item.gamets)}),
+            h('td', {class: 'control-nowrap', text: time(item.localts)}),
             h('td', {text: item.location ?? ''}),
-            h('td', {class: 'roleplay-text', text: item.data ?? ''}))));
+            h('td', {class: 'synth-mono', text: item.rowid}))));
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
         refreshChoice();
         region.hidden = list.items.length === 0;
