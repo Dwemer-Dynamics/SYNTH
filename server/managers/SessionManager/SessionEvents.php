@@ -18,8 +18,10 @@ final class SessionEvents
             require_once dirname(__DIR__, 2).'/managers/ActionsManager/Native/synth_social_tasks.php';
             Bootstrap::set('SYNTH_SOCIAL_ACK_TASKS', synth_social_offers($db, $event));
         }
-        synth_protocol_emit_ack(($event['type'] ?? 'event').'_accepted',
-            is_array(Bootstrap::config('SYNTH_AUDIENCE_INIT_ACK') ?? null)
-                ? ['control_audience' => Bootstrap::config('SYNTH_AUDIENCE_INIT_ACK')] : []);
+        $detail = is_array(Bootstrap::config('SYNTH_AUDIENCE_INIT_ACK') ?? null)
+            ? ['control_audience' => Bootstrap::config('SYNTH_AUDIENCE_INIT_ACK')] : [];
+        $spectator = \Synth\Managers\ContextManager\Spectator::grantInit($db, $event);
+        if ($spectator !== null) $detail['spectator'] = $spectator;
+        synth_protocol_emit_ack(($event['type'] ?? 'event').'_accepted', $detail);
     }
 }

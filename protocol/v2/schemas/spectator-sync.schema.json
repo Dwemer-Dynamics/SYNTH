@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/spectator-sync.schema.json",
+  "title": "SYNTH Spectator policy sync (POST /api/v1/spectator/sync, capability dialogue.spectator.v1): the game reads the policy and, after applying a revision, acknowledges it; the binding travels in the Authorization header",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "session_id",
+    "generation",
+    "epoch"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.spectator.sync.v1"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:~-]{1,128}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "epoch": {
+      "$ref": "#/$defs/epoch"
+    },
+    "applied_revision": {
+      "$ref": "#/$defs/revision"
+    }
+  },
+  "$defs": {
+    "epoch": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,17})$"
+    }
+  }
+}

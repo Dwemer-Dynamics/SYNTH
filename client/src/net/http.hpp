@@ -18,6 +18,8 @@ struct HttpRequest final {
     std::uint32_t timeout_ms{};
     std::string accept{"application/x-ndjson"};
     std::size_t maximum_response_bytes{4U * 1024U * 1024U};
+    // A session binding (64 lowercase hex), sent as X-SYNTH-Binding; never in a body, URL or log.
+    std::string binding;
     // Called on the sending worker, never the WinHTTP callback or game thread.
     std::function<bool(std::string_view)> response_chunk;
 };
