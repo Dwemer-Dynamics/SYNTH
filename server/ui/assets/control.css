@@ -133,6 +133,10 @@
 .gallery-page .gallery-side .control-dialog-head { gap: 6px; margin: 0; }
 .gallery-page .gallery-side .synth-toolbar { flex-wrap: wrap; }
 .gallery-page .gallery-reimagine textarea { box-sizing: border-box; width: 100%; }
+@media (min-width: 761px) {
+    .gallery-page .gallery-side { max-height: 94vh; box-sizing: border-box; }
+    .gallery-page .gallery-view { min-height: min(18rem, 92vh); }
+}
 @media (max-width: 760px) {
     .gallery-page .gallery-viewer[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto max-content; }
     .gallery-page .gallery-view img, .gallery-page .gallery-view video { max-height: 50vh; }
