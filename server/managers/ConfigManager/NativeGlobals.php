@@ -55,7 +55,7 @@ final class NativeGlobals {
         return RuntimeContext::withGlobalsLock($input['session_id'], ConfigManager::EDITABLE_SCOPE, self::KEYS, static function () use ($input): array {
             $owner = $input;
             unset($owner['expected'], $owner['switches']);
-            $before = self::read($owner, true, true);
+            $before = self::snapshot($owner, true, true);
             if (!isset($before['edit']) || !hash_equals($before['edit'], $input['expected'])) {
                 throw new \DomainException();
             }
@@ -66,7 +66,7 @@ final class NativeGlobals {
                     ConfigManager::shared()->setEditable($key, $wanted[$key]);
                 }
             }
-            $after = self::read($owner, true, true);
+            $after = self::snapshot($owner, true, true);
             if ($after['values'] !== $wanted || $wanted === $before['values'] || !isset($after['edit'])) {
                 throw new \DomainException();
             }
@@ -75,7 +75,12 @@ final class NativeGlobals {
     }
 
     /** Bind the read to the acknowledged flat context. Check again before releasing the snapshot. */
-    public static function read(array $input, bool $negotiate = false, bool $lock = false): array {
+    public static function read(array $input, bool $negotiate = false): array {
+        return RuntimeContext::withGlobalsRead($input['session_id'], static fn (): array => self::snapshot($input, $negotiate, false));
+    }
+
+    /** Save already holds the exclusive session guard and additionally locks the compared rows. */
+    private static function snapshot(array $input, bool $negotiate, bool $lock): array {
         if (!RuntimeContext::canReadGlobals($input, $lock)) {
             throw new \DomainException();
         }

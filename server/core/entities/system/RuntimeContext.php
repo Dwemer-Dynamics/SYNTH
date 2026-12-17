@@ -20,6 +20,12 @@ final class RuntimeContext extends AbstractRuntimeContext
         return RuntimeContextDao::current()->canReadGlobals($request, $lock);
     }
 
+    /** Hold the session guard through both ownership checks and the complete snapshot. */
+    public static function withGlobalsRead(string $session, \Closure $work): array
+    {
+        return RuntimeContextDao::current()->withGlobalsRead($session, $work);
+    }
+
     /** Keep the active load and the compared settings stable through commit. */
     public static function withGlobalsLock(string $session, string $scope, array $keys, \Closure $work): array
     {

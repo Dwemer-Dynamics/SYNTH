@@ -14,6 +14,24 @@ class RuntimeContextDao
     use UsesEntityManager;
     use FailSoftQueries;
 
+    /** Refuse recovery while the native save owns this session, even after its HTTP caller has gone. */
+    public function withGlobalsRead(string $session, \Closure $work): array
+    {
+        $read = function () use ($session, $work): array {
+            if (!$this->connection()->fetchOne('SELECT pg_try_advisory_xact_lock_shared(hashtext(?))::int', [$session])) {
+                throw new \DomainException();
+            }
+            return $work();
+        };
+
+        // Respect a caller-owned read transaction. The shared driver tracks it outside DBAL.
+        $driver = $this->connection()->getDriver();
+        if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver && !$driver->session()->isTransactionIdle()) {
+            return $read();
+        }
+        return $this->inTransaction($read);
+    }
+
     /** Serialize the short comparison and write, including absent keys and newly arriving publications. */
     public function withGlobalsLock(string $session, string $scope, array $keys, \Closure $work): array
     {

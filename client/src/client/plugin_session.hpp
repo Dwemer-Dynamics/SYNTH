@@ -403,8 +403,9 @@ public:
     [[nodiscard]] bool submitGlobals(std::shared_ptr<NativeGlobals> argWork, SynthClient::ContextReceipt argReceipt) {
         const auto token = cancellation_.token();
         if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
-        return network_.try_submit("network", tasks::TaskClass::background,
-            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token,
+        // The game thread serializes submissions. A timeout or retired view cannot release a queued save.
+        if (globalsWrites_.load() != 0) return false;
+        tasks::TaskLanes::Task task =
             [this, argWork, argReceipt, token](const core::CancellationToken&) {
                 std::string result;
                 try {
@@ -426,7 +427,10 @@ public:
                 }
                 if (result.empty() || globalsReceipt(token) != argReceipt) result = argWork->unavailable();
                 argWork->result.store(std::make_shared<const std::string>(std::move(result)));
-            }) == tasks::SubmitResult::accepted;
+            };
+        if (!argWork->expected.empty()) task = tasks::TaskLanes::track_activity(globalsWrites_, std::move(task));
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
     }
 
     // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
@@ -2144,6 +2148,7 @@ private:
     core::CancellationSource cancellation_;
     // Game thread only. Only individually addressed, admitted player text and voice turns update this.
     std::optional<NpcEditorTarget> last_addressed_;
+    std::atomic_size_t globalsWrites_{}; // Must outlive network_ and its task captures.
     tasks::TaskLanes network_;
     protocol_native::PlayerMood player_mood_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
