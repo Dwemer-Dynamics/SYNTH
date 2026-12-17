@@ -378,6 +378,12 @@ function synthEditServeEntity(array $parts, string $method): void
             }
             return;
         }
+        $revision = null;
+        if ($entityName === 'item-description-custom' && in_array($method, ['PATCH', 'DELETE'], true)
+            && is_string($query['expected_revision'] ?? null)) {
+            $revision = $query['expected_revision'];
+            unset($query['expected_revision']);
+        }
         if ($query !== []) {
             throw EditError::invalid('A single record accepts no query parameters.', 'unknown_parameter');
         }
@@ -426,9 +432,9 @@ function synthEditServeEntity(array $parts, string $method): void
             });
             synthApiSend(200, ['ok' => true, 'item' => $item]);
         } elseif ($method === 'PATCH') {
-            synthApiSend(200, ['ok' => true, 'item' => $editor->update($entityName, $key, $values)]);
+            synthApiSend(200, ['ok' => true, 'item' => $editor->update($entityName, $key, $values, $revision)]);
         } elseif ($method === 'DELETE') {
-            $editor->delete($entityName, $key);
+            $editor->delete($entityName, $key, $revision);
             synthApiSend(200, ['ok' => true, 'deleted' => true]);
         } else {
             synthApiSend(200, ['ok' => true, 'item' => $editor->read($entityName, $key)]);
