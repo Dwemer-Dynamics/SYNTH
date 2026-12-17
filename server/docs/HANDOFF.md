@@ -1,5 +1,11 @@
 # SYNTH server developer handoff
 
+## Common favorites
+
+See [ConfigManager](../managers/ConfigManager/README.md#common-favorites). The dashboard
+preference uses the existing metadata scope. Keep it outside general settings and presets.
+Native Globals v1 remains independent.
+
 ## Home dialogue words
 
 The independent `home/dialogue-words` read uses the loaded player's saved history and frozen visibility.

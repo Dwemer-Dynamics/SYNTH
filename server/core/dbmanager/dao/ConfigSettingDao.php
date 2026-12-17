@@ -165,7 +165,7 @@ final class ConfigSettingDao
      */
     public function upsert(string $scope, string $key, string $value, ?string $description = null): bool
     {
-        if (self::reserved([$key])) {
+        if (self::reserved($scope, [$key])) {
             return false;
         }
 
@@ -189,7 +189,7 @@ final class ConfigSettingDao
      */
     public function insertIfAbsent(string $scope, string $key, string $value): bool
     {
-        if (self::reserved([$key])) {
+        if (self::reserved($scope, [$key])) {
             return false;
         }
 
@@ -214,7 +214,7 @@ final class ConfigSettingDao
      */
     public function upsertMany(string $scope, array $values): bool
     {
-        if (self::reserved(array_keys($values))) {
+        if (self::reserved($scope, array_keys($values))) {
             return false;
         }
 
@@ -243,7 +243,7 @@ final class ConfigSettingDao
     /** Removes one setting (back to its default); true when the statement ran, whether or not a row existed. */
     public function delete(string $scope, string $key): bool
     {
-        if (self::reserved([$key])) {
+        if (self::reserved($scope, [$key])) {
             return false;
         }
 
@@ -284,7 +284,7 @@ final class ConfigSettingDao
     /** Renames one setting's key within its scope; true when the statement ran, whether or not a row matched. */
     public function rename(string $scope, string $key, string $newKey): bool
     {
-        if (self::reserved([$key, $newKey])) {
+        if (self::reserved($scope, [$key, $newKey])) {
             return false;
         }
 
@@ -319,6 +319,7 @@ final class ConfigSettingDao
         $conditions = [];
         foreach ($prefixes as $prefix) {
             if (!is_string($prefix) || $prefix === '' || ($scope === 'general' && str_starts_with('player.spectator', $prefix))
+                || ($scope === 'meta' && str_starts_with('ui.favorite_settings', $prefix))
                 || str_contains($prefix, "\0")) {
                 return false;
             }
@@ -337,10 +338,15 @@ final class ConfigSettingDao
         return true;
     }
 
-    private static function reserved(array $keys): bool
-    {
+    private static function reserved(string $scope, array $keys): bool {
+        if (str_contains($scope, "\0")) {
+            return true;
+        }
+
         foreach ($keys as $key) {
-            if (trim((string) $key) === 'player.spectator' || str_contains((string) $key, "\0")) {
+            if (trim((string) $key) === 'player.spectator'
+                || ($scope === 'meta' && trim((string) $key) === 'ui.favorite_settings')
+                || str_contains((string) $key, "\0")) {
                 return true;
             }
         }
@@ -359,7 +365,7 @@ final class ConfigSettingDao
      */
     public function claimCooldown(string $scope, string $key, int $windowSeconds): bool
     {
-        if (self::reserved([$key])) {
+        if (self::reserved($scope, [$key])) {
             return false;
         }
 

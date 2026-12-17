@@ -31,6 +31,7 @@ $synthApiRoutes = [
     'dialogue/observe' => [['POST'], 'dialogue/observe.php'],
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
+    'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
     'settings/globals' => [['POST'], 'settings/globals.php'],
     'settings/profiles' => [['POST'], 'settings/profiles.php'],
     'bgl/page' => [['POST'], 'bgl/page.php'],

@@ -1,7 +1,7 @@
 /**
  * Global Settings (templates/settings.twig): the declared general settings grouped by category. Reads
  * GET /api/v1/edit/config/_schema (types, options, global-only) and GET /api/v1/edit/config (values), plus the LLM
- * connectors for the connector choices. Every change is a draft until Save All, which sends one
+ * connectors for the connector choices. Common stars save separately. Every setting value is a draft until Save All, which sends one
  * PATCH /api/v1/edit/config/{key} {value} per changed setting ({purpose: SynthUi.api.EDIT}); the server validates each
  * (ConfigManager::setEditable). A refused setting keeps its draft and says why. Categories switch in place, so drafts
  * survive; leaving the page with drafts asks first (SynthUi.guard).
@@ -188,7 +188,9 @@ SynthUi.page('settings', ctx => {
             badge.textContent = count ? ' ' + count : '';
         }
         for (const row of rows) row.node.classList.toggle('is-dirty', !same(row.read(), row.saved));
-        for (const {details, summary, editors} of disclosures) {
+        for (const {details, summary, editors: group} of disclosures) {
+            const editors = group.filter(row => row.category !== 'common');
+            details.hidden = !editors.length;
             const changed = editors.filter(row => row.node.classList.contains('is-dirty')).length;
             const invalid = editors.some(row => row.node.querySelector(':invalid, .st-row-error:not([hidden])'));
             summary.textContent = 'More settings (' + editors.length + ')' + (changed ? ' · ' + changed + ' unsaved' : '') +
@@ -411,7 +413,102 @@ SynthUi.page('settings', ctx => {
         return {control: h('div', {class: 'st-context', id}, ...groups), read, write, wide: true};
     };
 
-    const render = (definitions, values, connectors) => {
+    const favoritesUrl = url.root('/settings/favorites');
+    const favoriteSignal = () => AbortSignal.any ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : signal;
+    const validFavorites = data => data?.ok === true && typeof data.revision === 'string' &&
+        /^[a-f0-9]{64}$/.test(data.revision) && Array.isArray(data.favorites) && data.favorites.length <= 60 &&
+        data.favorites.every(key => typeof key === 'string' && /^[A-Z][A-Z0-9_]*(?:@[A-Z][A-Z0-9_]*)*$/.test(key)) &&
+        new Set(data.favorites).size === data.favorites.length && data.favorites.join(',').length <= 3840;
+
+    // Move the original editors so search, validation and Save All follow the same drafts.
+    const mountCommon = (common, saved, byKey) => {
+        const list = h('div', {class: 'st-rows'});
+        const empty = h('p', {class: 'st-note', text: 'No starred settings yet.'});
+        common.querySelector('.st-note').textContent = 'Star a setting on any tab to add it here. Unstar it to put it back.';
+        common.querySelector('.st-jumps').replaceWith(empty, list);
+        const notice = h('p', {class: 'synth-status', role: 'status', hidden: true});
+        panelsBox.before(notice);
+        const homes = new Map();
+        let pending = false;
+        const place = () => {
+            for (const [key, {row, marker, category, where, star}] of homes) {
+                const on = saved.favorites.includes(key);
+                if (!on && row.category === 'common') marker.after(row.node);
+                row.category = on ? 'common' : category;
+                row.where = on ? 'Common' : where;
+                star.textContent = on ? '★' : '☆';
+                star.title = on ? 'Remove from Common' : 'Add to Common';
+                star.setAttribute('aria-pressed', String(on));
+            }
+            let index = 0;
+            for (const key of saved.favorites) {
+                const home = homes.get(key);
+                if (!home) continue;
+                const next = list.children[index++];
+                if (next !== home.row.node) list.insertBefore(home.row.node, next || null);
+            }
+            empty.hidden = index > 0;
+            refresh();
+        };
+
+        // A lost acknowledgement may have committed. Read once and never replay the click.
+        const toggle = async (key, star) => {
+            if (pending || star.disabled || signal.aborted) return;
+            pending = true;
+            notice.hidden = true;
+            const favorite = !saved.favorites.includes(key);
+            const expected = saved.revision;
+            const next = favorite ? [...saved.favorites, key] : saved.favorites.filter(item => item !== key);
+            const focused = document.activeElement === star;
+            for (const home of homes.values()) home.star.disabled = true;
+            let locked = false;
+            try {
+                const result = await api.json(favoritesUrl, {method: 'POST', purpose: api.EDIT, signal: favoriteSignal(),
+                    body: {expected, key, favorite}});
+                if (!validFavorites(result) || result.revision === expected || !same(result.favorites, next)) throw new Error();
+                saved = result;
+            } catch (error) {
+                if (signal.aborted) return;
+                let message = 'Common could not be updated. Reload Settings before trying again.';
+                locked = true;
+                if (error.status === 403) message = 'You do not have permission to change Common.';
+                else if (error.status === 400) {
+                    locked = false;
+                    message = 'This change was refused. Check the setting and the 60-star limit.';
+                } else if (error.status !== 404) {
+                    const latest = await api.json(favoritesUrl, {signal: favoriteSignal()}).catch(() => null);
+                    if (validFavorites(latest)) {
+                        saved = latest;
+                        locked = false;
+                        message = 'Common was refreshed. Check your stars before trying again.';
+                    }
+                }
+                notice.hidden = false;
+                status(notice, message, 'error');
+            }
+            if (signal.aborted) return;
+            place();
+            pending = false;
+            for (const home of homes.values()) home.star.disabled = locked;
+            if (focused && document.activeElement === document.body) {
+                if (!locked && star.getClientRects().length) star.focus();
+                else tabs.find(tab => tab.hasAttribute('aria-current'))?.focus();
+            }
+        };
+        for (const row of catalog) {
+            if (byKey[row.key].readonly !== false) continue;
+            const marker = document.createComment('home');
+            row.node.before(marker);
+            const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
+                'aria-label': 'Show ' + row.label + ' on the Common tab'});
+            star.addEventListener('click', () => toggle(row.key, star));
+            row.node.querySelector('.st-row-head').nextElementSibling.after(star);
+            homes.set(row.key, {row, marker, category: row.category, where: row.where, star});
+        }
+        place();
+    };
+
+    const render = (definitions, values, connectors, favorites) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
         const shortcuts = h('div', {class: 'st-jumps'});
@@ -453,7 +550,7 @@ SynthUi.page('settings', ctx => {
                         const label = labels[key] || key;
                         const where = tab.querySelector('.tab-label').textContent + ' › ' + title;
                         const text = [label, key, where, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
-                        catalog.push({id, category, node, label, where, text});
+                        catalog.push(Object.assign(row, {id, label, where, text}));
                     }
                     if (MORE.has(key)) editors.push(row);
                     else list.append(node);
@@ -509,10 +606,12 @@ SynthUi.page('settings', ctx => {
             for (const link of links) if (link.dataset.settingsSection === category) link.hidden = tab.hidden;
             if (!tab.hidden) panelsBox.append(panel);
         }
+        const hasCommon = validFavorites(favorites) && allTabs.some(tab => tab.dataset.tab === 'common');
+        if (hasCommon) mountCommon(common, favorites, byKey);
         panelsBox.addEventListener('input', refresh);
         panelsBox.addEventListener('change', refresh);
         for (const link of links) {
-            if (link.dataset.settingsSection === 'common') link.hidden = !shortcuts.children.length;
+            if (link.dataset.settingsSection === 'common') link.hidden = !hasCommon && !shortcuts.children.length;
             link.addEventListener('click', event => {
                 if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
@@ -597,15 +696,16 @@ SynthUi.page('settings', ctx => {
     });
 
     (async () => {
-        let schema, values, connectors;
+        let schema, values, connectors, favorites;
         try {
-            [schema, values, connectors] = await Promise.all([
+            [schema, values, connectors, favorites] = await Promise.all([
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}).catch(error => {
                     if (error?.name === 'AbortError') throw error;
                     return {items: []};
                 }),
+                api.json(favoritesUrl, {signal: favoriteSignal()}).catch(() => null),
             ]);
         } catch (error) {
             if (error?.name !== 'AbortError') status(statusLine, error.message || 'The settings could not be read.', 'error');
@@ -613,7 +713,7 @@ SynthUi.page('settings', ctx => {
         }
         status(statusLine, '');
         render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
-            Array.isArray(connectors.items) ? connectors.items : []);
+            Array.isArray(connectors.items) ? connectors.items : [], favorites);
         loadPresets();
     })();
 

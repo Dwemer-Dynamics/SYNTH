@@ -9,6 +9,7 @@ unchanged and the client does not call these routes yet.
 | Route | Method | Delegates to | Accepted `type` |
 | --- | --- | --- | --- |
 | `health`, `health/{live,db,api-keys-configured,npcs-available,llm}` | GET | `health.php` (`?check=`) | n/a |
+| settings/favorites | GET, POST | FavoriteSettings | Dashboard stars. POST requires management access, edit-api and JSON with expected, key and favorite. 512 bytes. Stale revisions return 409. |
 | `settings/globals` | POST | `ConfigManager\NativeGlobals` (flat menu) | `settings.globals.v1` and negotiated `settings.globals.save.v1` with edit-api marker and management checks, direct local game request with a current context receipt, 1 KiB limit |
 | `settings/profiles` | POST | `ConfigManager\NativeProfiles` (flat menu, [edit fixture](../../docs/PROTOCOL.md#flat-profiles-edit-fixture)) | `settings.profiles.v1`, direct local game request with a current context receipt, 1 KiB limit |
 | `bgl/page` | POST | `BglManager\BglPage` (read-only flat roster and history) | `bgl.page.v1`, direct local game request with a current context receipt, 1 KiB limit |

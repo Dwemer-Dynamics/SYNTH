@@ -149,6 +149,7 @@ use Synth\Core\DbManager\Dao\RelationshipRevisionSourceDao;
 use Synth\Core\DbManager\Dao\RequestExecutionDao;
 use Synth\Core\DbManager\Dao\DirectorAudioAttemptDao;
 use Synth\Core\DbManager\Dao\DirectorSceneDao;
+use Synth\Core\DbManager\Dao\FavoriteSettingsDao;
 use Synth\Core\DbManager\Dao\SpectatorPolicyDao;
 use Synth\Core\DbManager\Dao\ResponseLogDao;
 use Synth\Core\DbManager\Dao\RuntimeContextDao;
@@ -212,6 +213,7 @@ final class Database
         RequestExecutionDao::class,
         DirectorAudioAttemptDao::class,
         DirectorSceneDao::class,
+        FavoriteSettingsDao::class,
         SpectatorPolicyDao::class,
         PromptDao::class,
         VisualContextDao::class,
