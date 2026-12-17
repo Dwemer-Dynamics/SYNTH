@@ -1,5 +1,11 @@
 # SYNTH server developer handoff
 
+## Saved and draft biography estimates
+
+Global Settings compares saved and draft biography choices for the last eligible speaker.
+The browser estimates the selected fields locally. Stream logs cannot establish provider usage,
+so the [preview](../managers/PromptManager/README.md) excludes recorded counts.
+
 ## Background Life routine positions
 
 See [Where the NPC is now](../managers/BglManager/README.md#where-the-npc-is-now) for actor matching and the

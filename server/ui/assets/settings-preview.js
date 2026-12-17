@@ -92,7 +92,7 @@
             output.replaceChildren();
             note.textContent = message;
         };
-        const invalidate = () => clear('Refresh for the current game and settings. Recorded tokens unavailable.');
+        const invalidate = () => clear('Refresh for the current game and settings.');
         const render = () => {
             if (!snapshot) return;
             if (baseline !== context.saved) return invalidate();
@@ -108,7 +108,7 @@
                 const size = tokens(`<${tag}>\n${text}\n</${tag}>`);
                 const saved = included(snapshot.saved, tag);
                 if (saved !== included(initial, tag)) {
-                    return clear('Saved choices changed. Recorded tokens unavailable. Your draft is still here.');
+                    return clear('Saved choices changed. Your draft is still here.');
                 }
                 const selected = included(draft, tag);
                 savedTotal += saved ? size : 0;
@@ -118,11 +118,7 @@
                     h('p', {text: `Saved ${estimate(saved)} · Draft ${estimate(selected)}`}),
                     (saved || selected) && h('pre', {text})));
             }
-            const count = snapshot.recorded;
-            const measured = Number.isSafeInteger(count) && count > 0
-                ? `Recorded full prompt for the saved turn: ${count} tokens. Includes other sections.`
-                : 'Recorded tokens unavailable. No recent turn with a matching primary connector was verified.';
-            note.textContent = `${snapshot.name} (#${snapshot.npc}) · ${snapshot.at} · Saved ~${savedTotal} tokens · Draft ~${draftTotal} tokens. ${measured}`;
+            note.textContent = `${snapshot.name} (#${snapshot.npc}) · ${snapshot.at} · Saved ~${savedTotal} tokens · Draft ~${draftTotal} tokens.`;
             output.replaceChildren(...sections);
         };
         button.addEventListener('click', async () => {
@@ -133,11 +129,11 @@
             try {
                 const {preview} = await api.json(url.root('/context/preview'), {signal});
                 if (request !== generation || signal.aborted) return;
-                if (!preview) return clear('No eligible speaker in the loaded game. Recorded tokens unavailable.');
+                if (!preview) return clear('No eligible speaker in the loaded game.');
                 snapshot = preview;
                 render();
             } catch {
-                if (request === generation) clear('Preview and recorded tokens unavailable. Try again.');
+                if (request === generation) clear('Preview unavailable. Try again.');
             }
         });
         signal.addEventListener('abort', invalidate, {once: true});

@@ -34,7 +34,6 @@ final class PromptPreview
             'name' => $row['name'],
             'sections' => $sections,
             'saved' => \synthNormalizePromptContextOptions($row['selection']),
-            'recorded' => $row['measured'] === null ? null : (int) $row['measured'],
             'at' => $row['receipt_at'],
         ];
     }
