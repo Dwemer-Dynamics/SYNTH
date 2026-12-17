@@ -48,6 +48,43 @@ final class BglHistoryDao
         });
     }
 
+    // Join the acknowledged audience by ordinal. Count conflicting forms before matching plugins.
+    public function observations(array $input): array
+    {
+        return $this->connection()->fetchAllAssociative(<<<'SQL'
+            WITH captured AS (
+                SELECT context_payload AS payload, audience_identity_ids AS ids, player_identity_id AS player
+                FROM public.core_runtime_context
+                WHERE session_id = ? AND generation = ? AND snapshot_sequence = ? AND playthrough_id = ?
+            ), members AS (
+                SELECT member, ids->(ordinal::int - 1) AS identity_id, player,
+                    count(*) OVER (PARTITION BY upper(member->>'form_id')) AS copies
+                FROM captured, jsonb_array_elements(CASE WHEN jsonb_typeof(payload->'audience') = 'array'
+                    THEN payload->'audience' END) WITH ORDINALITY AS audience(member, ordinal)
+            ), states AS (
+                SELECT state, state->'actor' AS actor,
+                    count(*) OVER (PARTITION BY upper(state#>>'{actor,form_id}')) AS copies
+                FROM captured, jsonb_array_elements(CASE WHEN jsonb_typeof(payload->'actor_states') = 'array'
+                    THEN payload->'actor_states' END) AS items(state)
+            )
+            SELECT a.full_form_id AS form, a.origin_plugin AS plugin,
+                CASE WHEN jsonb_typeof(state->'in_combat') = 'boolean' THEN state->>'in_combat' END AS combat
+            FROM members m
+            JOIN states s ON upper(actor->>'form_id') = upper(member->>'form_id')
+            JOIN public.core_actor_identity a ON upper(a.full_form_id) = upper(actor->>'form_id')
+                AND lower(a.origin_plugin) = lower(actor->>'origin_plugin')
+                AND to_jsonb(a.id) = m.identity_id AND a.id <> m.player
+            WHERE m.copies = 1 AND s.copies = 1 AND a.game = 'fo4' AND a.playthrough_id = ?
+              AND a.full_form_id ~ '^0x(?!FF|00000014|00000000)[0-9A-F]{8}$'
+              AND a.full_form_id = actor->>'form_id' AND a.full_form_id = member->>'form_id'
+              AND a.origin_plugin <> '' AND to_jsonb(a.origin_plugin) = actor->'origin_plugin'
+              AND actor->'origin_plugin' = member->'origin_plugin'
+              AND to_jsonb(a.playthrough_id) = actor->'playthrough_id'
+              AND actor->'playthrough_id' = member->'playthrough_id'
+            SQL, [$input['session_id'], $input['generation'], $input['context_sequence'],
+                $input['playthrough_id'], $input['playthrough_id']]);
+    }
+
     public function newest(string $playthrough, array $load, array $forms): array
     {
         // Resolve both sides of a meeting before limiting. A shared meeting appears once, even with both NPCs enrolled.

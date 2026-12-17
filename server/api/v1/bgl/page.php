@@ -32,7 +32,9 @@ try {
     require_once $root . '/lib/runtime_bootstrap.php';
     synthRuntimeBootstrap($root, ['run_db_updates' => false, 'rotate_logs' => false, 'load_stt_connector' => false,
         'throw_db_connection_errors' => true]);
-    synthApiSend(200, BglPage::read($input, ($_SERVER['HTTP_X_SYNTH_BGL_ROSTER'] ?? '') === 'enrollment-v1'));
+    $enrollment = ($_SERVER['HTTP_X_SYNTH_BGL_ROSTER'] ?? '') === 'enrollment-v1';
+    $observations = $enrollment && ($_SERVER['HTTP_X_SYNTH_BGL_OBSERVATION'] ?? '') === 'snapshot-v1';
+    synthApiSend(200, BglPage::read($input, $enrollment, $observations));
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid Background Life request');
 } catch (\DomainException) {

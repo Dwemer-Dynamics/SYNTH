@@ -14,6 +14,12 @@ final class BglHistory
         return BglHistoryDao::current(null)->nativePage($input, $project);
     }
 
+    // Read only inside the native page's pinned snapshot.
+    public static function observations(array $input): array
+    {
+        return BglHistoryDao::current(null)->observations($input);
+    }
+
     public static function newest(string $playthrough, array $load, array $forms): array
     {
         return BglHistoryDao::current(null)->newest($playthrough, $load, $forms);
