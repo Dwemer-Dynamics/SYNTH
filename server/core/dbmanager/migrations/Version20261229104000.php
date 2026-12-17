@@ -15,7 +15,7 @@ final class Version20261229104000 extends AbstractMigration {
         return 'Add a global TTS Studio filler library with twelve built-in lines';
     }
 
-    /** The client accepts short UTF-8 text, bounded in bytes. Only this migration marks lines as shipped. */
+    /** Studio limits each line to 64 UTF-8 bytes. Only this migration marks lines as shipped. */
     public function up(Schema $schema): void {
         // Ledger replay validates retained storage in postUp. Never reseed or advance its identity.
         if ($this->connection->fetchOne("SELECT to_regclass('public.core_tts_filler')") !== null) {
@@ -41,8 +41,7 @@ final class Version20261229104000 extends AbstractMigration {
     }
 
     // Reject extra constraints (especially cascading foreign keys) as well as missing evidence.
-    public function postUp(Schema $schema): void
-    {
+    public function postUp(Schema $schema): void {
         require_once dirname(__DIR__).'/SchemaCheck.php';
         $this->connection->executeStatement('LOCK TABLE public.core_tts_filler IN SHARE MODE');
         $check = SchemaCheck::forTree();

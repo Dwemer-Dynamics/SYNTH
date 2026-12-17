@@ -1,5 +1,6 @@
+{# Edit shared lines and preview cached NPC clips in Studio. #}
 {% extends 'layouts/tts-studio.twig' %}
-{% set page = {key: 'fillers', class: 'tts-studio-page', title: 'Filler Voices', note: 'Short hesitations for NPCs while a reply is pending.'} %}
+{% set page = {key: 'fillers', class: 'tts-studio-page', title: 'Filler Voices', note: 'Prepare and preview short NPC voice clips.'} %}
 {% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-fillers.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
@@ -10,7 +11,7 @@
         <select id="filler-npc" disabled><option value="">Choose a voice</option></select>
         <span id="filler-driver"></span>
     </div>
-    <p class="tts-hint">Requires a saved voice sample and an XTTS, Chatterbox or PocketTTS profile.</p>
+    <p class="tts-hint">Requires one local WAV named exactly for the voice ID and an XTTS, Chatterbox or PocketTTS profile.</p>
     <p role="status" id="filler-status">Loading lines…</p>
     <section class="content-section">
         <h2>Custom lines</h2>

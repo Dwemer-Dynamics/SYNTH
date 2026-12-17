@@ -23,20 +23,24 @@ final class ProfileSpeechDriver implements TtsDriverInterface
 
     public function getName(): string { return self::NAME; }
 
-    public function settings(array $npcRow, array $profile): ?array
-    {
+    // Keep queued speech resolution inside its request scope.
+    public function settings(array $npcRow, array $profile): ?array {
         return ($this->legacy)(fn() => self::profileSettings($npcRow, $profile, $this->serverConfig));
     }
 
     // TTSConnector and NpcMaster read the shared connection and voice directories from their legacy scope.
-    public static function profileSettings(array $npcRow, array $profile, array $serverConfig): ?array
-    {
+    public static function profileSettings(array $npcRow, array $profile, array $serverConfig): ?array {
         $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $connectorId = intval($profile['tts_connector_id'] ?? 0);
         $connector = $connectorId > 0 ? $tts->getById($connectorId) : null;
-        if (!is_array($connector)) return null;
+        if (!is_array($connector)) {
+            return null;
+        }
         $runtime = $tts->runtimeSettings($connector);
-        if (!in_array($runtime['TTSFUNCTION'], self::PORTABLE, true) || $runtime['provider_key'] === '') return null;
+        if (!in_array($runtime['TTSFUNCTION'], self::PORTABLE, true) || $runtime['provider_key'] === '') {
+            return null;
+        }
+        // Share profile resolution with Studio without creating a dialogue request.
         $voice = (new \Synth\Core\DbManager\Characters\NpcMaster())->resolveNpcTtsVoiceForProfile($npcRow, $profile);
         $reference = trim(strval($voice['resolved_voice_reference'] ?? $voice['resolved_voice'] ?? ''));
         $resolved = trim(strval($voice['resolved_voice'] ?? ''));
@@ -49,13 +53,20 @@ final class ProfileSpeechDriver implements TtsDriverInterface
                 \Synth\Core\DbManager\Characters\NpcMaster::ttsVoiceSettings($reference, $resolved), [$runtime['provider_key'] => true]));
         }
         foreach (['original_voice' => 'TTS_NPC_ORIGINAL_VOICE', 'fallback_voice' => 'TTS_NPC_FALLBACK_VOICE',
-            'resolved_voice' => 'TTS_NPC_RESOLVED_VOICE', 'resolved_voice_sample' => 'TTS_NPC_RESOLVED_VOICE_SAMPLE'] as $from => $to)
-            if (trim(strval($voice[$from] ?? '')) !== '') $inputs[$to] = strval($voice[$from]);
+            'resolved_voice' => 'TTS_NPC_RESOLVED_VOICE', 'resolved_voice_sample' => 'TTS_NPC_RESOLVED_VOICE_SAMPLE'] as $from => $to) {
+            if (trim(strval($voice[$from] ?? '')) !== '') {
+                $inputs[$to] = strval($voice[$from]);
+            }
+        }
         $language = $inputs['TTS'][$runtime['provider_key']]['language'] ?? '';
-        foreach (['LANG_LLM_XTTS', 'TTS_FFMPEG_FILTERS'] as $key)
-            if (array_key_exists($key, $serverConfig)) $inputs[$key] = $serverConfig[$key];
-        if (!empty($inputs['LANG_LLM_XTTS']) && is_string($language) && trim($language) !== '')
+        foreach (['LANG_LLM_XTTS', 'TTS_FFMPEG_FILTERS'] as $key) {
+            if (array_key_exists($key, $serverConfig)) {
+                $inputs[$key] = $serverConfig[$key];
+            }
+        }
+        if (!empty($inputs['LANG_LLM_XTTS']) && is_string($language) && trim($language) !== '') {
             $inputs['LLM_LANG'] = preg_replace('/[^a-z\-]/i', '', strtolower(trim($language)));
+        }
         return $inputs;
     }
 

@@ -1,3 +1,4 @@
+// Edit the shared library and request clips only for the selected Studio voice.
 SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
     const field = name => root.querySelector('#filler-' + name);
     const input = field('text');
@@ -8,6 +9,7 @@ SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
     const dirty = () => input.value !== (editing?.line ?? '');
     const release = guard(() => busy || dirty());
 
+    // Keep the original revision until the draft is saved or discarded.
     function edit(row) {
         editing = row;
         field('label').textContent = row ? 'Edit custom line' : 'New line';
@@ -17,6 +19,7 @@ SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
         input.focus();
     }
 
+    // Offer actions only for the current voice and cache state.
     function draw() {
         field('driver').textContent = bank?.driver ?? '';
         field('custom').replaceChildren();
@@ -43,10 +46,23 @@ SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
                 item.append(control);
             };
             if (bank && row.enabled) {
-                if (bank.ready.includes(row.id)) button('Preview', () => run('preview', row));
-                else button('Generate', () => {
-                    if (confirm('Generate one clip for ' + npc.selectedOptions[0].text + '? Your provider may charge for this request.')) run('generate', row);
-                });
+                const reason = bank.blocked?.[row.id];
+                if (reason) {
+                    const hint = document.createElement('span');
+                    hint.className = 'tts-error';
+                    hint.textContent = reason === 'clip_too_long'
+                        ? 'Over three seconds. Choose a shorter line.'
+                        : 'Unusable cached clip. Choose another line or voice.';
+                    item.append(hint);
+                } else if (bank.ready.includes(row.id)) {
+                    button('Preview', () => run('preview', row));
+                } else {
+                    button('Generate', () => {
+                        if (confirm('Generate one clip for ' + npc.selectedOptions[0].text + '? Your provider may charge for this request.')) {
+                            run('generate', row);
+                        }
+                    });
+                }
             }
             if (!row.shipped) {
                 button('Edit', () => {
@@ -62,6 +78,7 @@ SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
     }
 
     const post = body => api.json(endpoint, {method: 'POST', purpose: api.EDIT, headers: {'X-CSRF-Token': root.dataset.csrf}, body, signal});
+    // Serialize actions and refresh the selected voice after a change.
     async function run(action, row, value = null) {
         if (busy) return;
         const opener = document.activeElement;
@@ -105,6 +122,10 @@ SynthUi.page('fillers', ({root, api, url, signal, guard}) => {
             status.textContent = lines.filter(row => row.enabled).length + ' of ' + lines.length + ' lines enabled.'
                 + (bank ? ' ' + bank.ready.length + ' cached for this voice.' : '');
         } catch (error) {
+            if (bank && (error.code === 'clip_too_long' || error.code === 'cache_invalid')) {
+                bank.blocked = {...bank.blocked, [id]: error.code};
+                bank.ready = bank.ready.filter(key => key !== id);
+            }
             if ((actor && !bank) || action === 'inspect' || error.code === 'filler_changed' || error.code === 'cache_miss' || error.code === 'actor_missing' || error.code === 'voice_missing') {
                 bank = null;
                 npc.value = '';

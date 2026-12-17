@@ -1,5 +1,7 @@
 <?php
 
+/** Manage Studio filler lines and cached previews for a selected NPC. */
+
 declare(strict_types=1);
 
 namespace Synth\Managers\CharacterManager;
@@ -12,13 +14,11 @@ use Synth\Drivers\Tts\ProfileSpeechDriver;
 use Synth\Drivers\Tts\SpeechAudio;
 use Synth\Managers\TtsStudio\VoiceSampleStore;
 
-final class FillerVoices
-{
+final class FillerVoices {
     private const ROOT = __DIR__.'/../..';
 
     /** Only the explicit generation action may capture a speech plan or contact a driver. */
-    public static function studio(array $input): array
-    {
+    public static function studio(array $input): array {
         $action = $input['action'] ?? null;
         if ($input === []) {
             $save = AiQuest::loadedSession()['playthrough_id'] ?? '';
@@ -40,13 +40,27 @@ final class FillerVoices
         $bank = self::bank($npc);
         $lines = TtsFiller::library()['lines'];
         if ($action === 'inspect') {
-            return ['binding' => $bank['binding'], 'driver' => $bank['settings']['TTSFUNCTION'], 'lines' => $lines,
-                'ready' => array_values(array_map('intval', array_column(array_filter($lines,
-                    static fn(array $row): bool => $row['enabled'] && self::audio($bank, $row) !== null), 'id')))];
+            // A rejected file still occupies its shared speech key. Do not offer Generate again.
+            $ready = [];
+            $blocked = [];
+            foreach ($lines as $line) {
+                if (!$line['enabled']) {
+                    continue;
+                }
+                $clip = self::clip($bank, $line);
+                if (isset($clip['audio'])) {
+                    $ready[] = (int) $line['id'];
+                } elseif (isset($clip['error'])) {
+                    $blocked[$line['id']] = $clip['error'];
+                }
+            }
+            return ['binding' => $bank['binding'], 'driver' => $bank['settings']['TTSFUNCTION'],
+                'lines' => $lines, 'ready' => $ready, 'blocked' => $blocked];
         }
         $row = self::selected($bank, $lines, $input);
         if ($action === 'preview') {
-            $bytes = self::audio($bank, $row) ?? throw new DomainException('cache_miss');
+            $clip = self::clip($bank, $row);
+            $bytes = $clip['audio'] ?? throw new DomainException($clip['error'] ?? 'cache_miss');
             return ['audio' => base64_encode($bytes)];
         }
 
@@ -57,15 +71,20 @@ final class FillerVoices
             throw new DomainException('busy');
         }
         try {
-            if (self::audio($bank, $row) === null) {
+            $clip = self::clip($bank, $row);
+            if (isset($clip['error'])) {
+                throw new DomainException($clip['error']);
+            }
+            if ($clip === []) {
                 @set_time_limit(45);
                 @ini_set('default_socket_timeout', '20');
                 self::generate($bank, $row);
             }
             $fresh = self::bank($npc);
             self::selected($fresh, TtsFiller::library()['lines'], $input);
-            if (self::audio($fresh, $row) === null) {
-                throw new DomainException('clip_unusable');
+            $clip = self::clip($fresh, $row);
+            if (!isset($clip['audio'])) {
+                throw new DomainException($clip['error'] ?? 'clip_unusable');
             }
             return ['ready' => true];
         } finally {
@@ -73,15 +92,15 @@ final class FillerVoices
         }
     }
 
-    private static function fields(array $input, array $keys): void
-    {
+    /** Reject missing or unexpected fields before dispatching a Studio action. */
+    private static function fields(array $input, array $keys): void {
         if (count($input) !== count($keys) || array_diff(array_keys($input), $keys)) {
             throw new DomainException('invalid_input');
         }
     }
 
-    private static function selected(array $bank, array $lines, array $input): array
-    {
+    /** A changed voice or disabled line invalidates an open preview. */
+    private static function selected(array $bank, array $lines, array $input): array {
         if ($bank['binding'] === $input['binding']) {
             foreach ($lines as $row) {
                 if ((int) $row['id'] === $input['id'] && (int) $row['revision'] === $input['revision'] && $row['enabled']) {
@@ -92,9 +111,29 @@ final class FillerVoices
         throw new DomainException('filler_changed');
     }
 
+    /** Require one exact filename across all roots searched by the legacy voice resolver. */
+    private static function exactSample(string $voice): string {
+        $key = synth_voice_clone_normalize_key($voice);
+        $sample = null;
+        // The resolver also indexes nested WAVs and ignores case and punctuation. Reject those collisions.
+        foreach (synth_voice_clone_dirs(dirname(__DIR__, 2)) as $dir) {
+            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+            foreach ($files as $file) {
+                if (strtolower($file->getExtension()) !== 'wav' || synth_voice_clone_normalize_key($file->getFilename()) !== $key) {
+                    continue;
+                }
+                if ($sample !== null || $file->getPath() !== $dir || $file->getFilename() !== $voice.'.wav'
+                    || $file->isLink() || !$file->isFile()) {
+                    throw new DomainException('voice_missing');
+                }
+                $sample = $file->getPathname();
+            }
+        }
+        return $sample ?? throw new DomainException('voice_missing');
+    }
+
     /** Resolve locally. Only a profile-backed sample can be verified without provider discovery. */
-    public static function bank(int $npc): array
-    {
+    public static function bank(int $npc): array {
         $session = AiQuest::loadedSession();
         $save = $session['playthrough_id'] ?? '';
         $actor = $save === '' ? null : (TtsFiller::actors($save, $npc)[0] ?? null);
@@ -106,15 +145,14 @@ final class FillerVoices
             || synth_tts_is_temporary_silent_voice($actor['voiceid'])) {
             throw new DomainException('voice_missing');
         }
+        $sample = self::exactSample($actor['voiceid']);
         $profile = ['id' => $actor['profile_id'], 'tts_connector_id' => $actor['tts_connector_id']];
         $settings = ProfileSpeechDriver::profileSettings($actor, $profile, [
             'LANG_LLM_XTTS' => Bootstrap::config('LANG_LLM_XTTS') ?? false,
             'TTS_FFMPEG_FILTERS' => Bootstrap::config('TTS_FFMPEG_FILTERS') ?? [],
         ]);
-        $sample = $settings['TTS_NPC_RESOLVED_VOICE_SAMPLE'] ?? '';
         if (!in_array($settings['TTSFUNCTION'] ?? '', ['xtts-fastapi', 'pockettts', 'chatterbox'], true)
-            || $sample === '' || $sample !== ($settings['PATCH_OVERRIDE_VOICE'] ?? null)
-            || !in_array(dirname($sample), synth_voice_clone_dirs(dirname(__DIR__, 2)), true)
+            || $sample !== ($settings['TTS_NPC_RESOLVED_VOICE_SAMPLE'] ?? null) || $sample !== ($settings['PATCH_OVERRIDE_VOICE'] ?? null)
             || is_link($sample) || !is_file($sample) || !($digest = hash_file('sha256', $sample))
             || synth_tts_is_temporary_silent_voice($settings['TTS_NPC_RESOLVED_VOICE'] ?? '')
             || ($settings['TTS_NPC_RESOLVED_VOICE'] ?? '') !== $actor['voiceid']
@@ -129,26 +167,34 @@ final class FillerVoices
         return compact('owner', 'settings', 'digest', 'identity', 'binding');
     }
 
-    public static function seed(array $bank, array $row): string
-    {
+    /** Reuse a clip only for unchanged text and voice inputs. */
+    public static function seed(array $bank, array $row): string {
         return 'synth.filler.v1.'.hash('sha256', $bank['identity']."\n".$row['line']);
     }
 
     /** Only read the server-computed cache key, with the same WAV checks as speech. */
-    public static function audio(array $bank, array $row): ?string
-    {
+    private static function clip(array $bank, array $row): array {
         $path = self::ROOT.'/soundcache/'.md5(self::seed($bank, $row)).'.wav';
         clearstatcache(true, $path);
-        $info = VoiceSampleStore::wavInfo($path);
-        if (!$info || $info['data_bytes'] > 3 * $info['rate'] * $info['channels'] * intdiv($info['bits'], 8) || filesize($path) > 2097152) {
-            return null;
+        // Only a genuinely absent key permits synthesis. Studio never removes shared speech files.
+        if (!file_exists($path) && !is_link($path)) {
+            return [];
         }
-        $bytes = @file_get_contents($path, false, null, 0, 2097153);
-        return is_string($bytes) && strlen($bytes) <= 2097152 && SpeechAudio::bytesUsable($bytes) ? $bytes : null;
+        $info = VoiceSampleStore::wavInfo($path);
+        if ($info && $info['data_bytes'] > 3 * $info['rate'] * $info['channels'] * intdiv($info['bits'], 8)) {
+            return ['error' => 'clip_too_long'];
+        }
+        if ($info && filesize($path) <= 2097152) {
+            $bytes = @file_get_contents($path, false, null, 0, 2097153);
+            if (is_string($bytes) && strlen($bytes) <= 2097152 && SpeechAudio::bytesUsable($bytes)) {
+                return ['audio' => $bytes];
+            }
+        }
+        return ['error' => 'cache_invalid'];
     }
 
-    private static function generate(array $bank, array $row): void
-    {
+    /** Bind the portable speech plan to the exact sample inspected by Studio. */
+    private static function generate(array $bank, array $row): void {
         require_once self::ROOT.'/managers/TtsStudio/Native/chat_tts.php';
         $root = dirname(__DIR__, 2);
         $text = $row['line'];
@@ -163,6 +209,7 @@ final class FillerVoices
         if (!is_dir($directory) && !@mkdir($directory, 0775, true) && !is_dir($directory)) {
             throw new DomainException('clip_unusable');
         }
+        // Keep any legacy provider output out of the API response.
         ob_start();
         try {
             synth_with_tts_plan($plan, $plan['cache_seed'], $speaker, $root,

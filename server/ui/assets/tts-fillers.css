@@ -1,3 +1,4 @@
+/* Keep Studio line controls readable at narrow widths. */
 #tts-fillers { color: var(--synth-text); overflow-wrap: anywhere; }
 #tts-fillers .content-section { margin-block: 16px; padding: 16px; background: var(--synth-surface-2); border: 1px solid var(--synth-border); border-radius: 8px; }
 #tts-fillers h2 { margin: 0 0 12px; font-size: 18px; }

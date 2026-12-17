@@ -410,6 +410,8 @@ $app->get('/tts-studio', static function (ServerRequestInterface $request, Respo
 
     return $renderPage($request, $response, $studioPage);
 });
+
+// Keep the Studio form and its dashboard token out of shared caches.
 $app->get('/tts-studio/fillers', static function (ServerRequestInterface $request, ResponseInterface $response) use ($renderPage): ResponseInterface {
     return $renderPage($request, $response, ['template' => 'tts-fillers.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true]);
 });

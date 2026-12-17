@@ -1,5 +1,7 @@
 <?php
 
+/** Guard Studio library edits, voice inspection and explicit clip requests. */
+
 declare(strict_types=1);
 
 use Synth\Lib\LocalAccess;
@@ -56,10 +58,12 @@ try {
         'filler_changed' => 'The line or voice changed. Reload before trying again.',
         'duplicate_filler' => 'This line already exists.',
         'invalid_filler' => 'Use plain text with at least one letter and at most 64 UTF-8 bytes.',
-        'voice_missing' => 'Choose an NPC with a saved local sample and a supported profile connector.',
+        'voice_missing' => 'Use a supported profile and one local WAV named exactly for the voice ID. Remove ambiguous aliases.',
         'actor_missing' => 'This NPC is unavailable in the loaded save.',
         'cache_miss' => 'No usable cached clip. Check the selected voice again.',
         'clip_unusable' => 'No usable clip. Check the connector or try a shorter line.',
+        'clip_too_long' => 'Cached clip exceeds three seconds. Shorten the custom line or choose another line.',
+        'cache_invalid' => 'Cached audio is unusable. Choose another line or voice.',
         'busy' => 'Another voice request is in progress.',
     ];
     $code = isset($messages[$error->getMessage()]) ? $error->getMessage() : 'invalid_input';

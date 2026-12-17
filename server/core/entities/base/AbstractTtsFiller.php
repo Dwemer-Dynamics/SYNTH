@@ -1,5 +1,7 @@
 <?php
 
+/** Map the Studio library for read-only Doctrine queries. */
+
 declare(strict_types=1);
 
 namespace Synth\Core\Entities\Base;
@@ -9,8 +11,7 @@ use Doctrine\ORM\Mapping as ORM;
 // Studio reads scalar rows. Only the DAO's conditional statements write revisions.
 #[ORM\Entity(readOnly: true)]
 #[ORM\Table(name: 'core_tts_filler', schema: 'public')]
-class AbstractTtsFiller
-{
+class AbstractTtsFiller {
     #[ORM\Id]
     #[ORM\Column(type: 'integer')]
     protected int $id;

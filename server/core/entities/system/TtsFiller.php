@@ -1,17 +1,16 @@
 <?php
 
-/** Validate TTS Studio edits and expose only enabled filler text to dialogue. */
+/** Validate edits to the shared Studio filler library. */
 declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\TtsFillerDao;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use DomainException;
 
 final class TtsFiller {
-    public static function actors(string $save, ?int $id = null): array
-    {
+    /** Keep the picker and selected voice scoped to the same save. */
+    public static function actors(string $save, ?int $id = null): array {
         return TtsFillerDao::current()->actors($save, $id);
     }
 
@@ -35,19 +34,16 @@ final class TtsFiller {
         } elseif (!(($action === 'toggle' && is_bool($value)) || ($action === 'delete' && $value === null))) {
             throw new DomainException('invalid_input');
         }
-        try {
-            if ($action === 'add' && $id === null && $revision === null) {
-                TtsFillerDao::current()->add($value);
-                return;
-            }
-            if ($action === 'add' || !is_int($id) || $id < 1 || $id > 2147483647 || !is_int($revision) || $revision < 1 || $revision >= 2147483647) {
-                throw new DomainException('invalid_input');
-            }
-            if (!TtsFillerDao::current()->change($id, $revision, $action, $value)) {
-                throw new DomainException('filler_changed');
-            }
-        } catch (UniqueConstraintViolationException) {
-            throw new DomainException('duplicate_filler');
+        // New lines have no server identity. All other writes require the displayed revision.
+        if ($action === 'add' && $id === null && $revision === null) {
+            TtsFillerDao::current()->add($value);
+            return;
+        }
+        if ($action === 'add' || !is_int($id) || $id < 1 || $id > 2147483647 || !is_int($revision) || $revision < 1 || $revision >= 2147483647) {
+            throw new DomainException('invalid_input');
+        }
+        if (!TtsFillerDao::current()->change($id, $revision, $action, $value)) {
+            throw new DomainException('filler_changed');
         }
     }
 }
