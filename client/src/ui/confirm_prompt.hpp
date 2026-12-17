@@ -40,7 +40,7 @@
 #  pragma warning(pop)
 #endif
 
-#include <algorithm>
+#include "ui/prompt_layout.hpp"
 #include <atomic>
 #endif
 
@@ -62,28 +62,17 @@ inline void __stdcall render_confirm_prompt() {
     const auto* viewport = ImGuiMCP::GetMainViewport();
     if (!viewport || viewport->WorkSize.x <= 0.0f || viewport->WorkSize.y <= 0.0f) return;
     const auto scale = std::clamp(viewport->WorkSize.y / 1080.0f, 1.0f, 1.5f);
-    const auto width = std::min(560.0f * scale, std::max(1.0f, viewport->WorkSize.x - 48.0f));
-    ImGuiMCP::SetNextWindowPos(
-        ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f},
-        ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{0.5f, 0.5f});
-    ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{width, 0.0f}, ImGuiMCP::ImGuiCond_Always);
 
     std::optional<bool> yes;
     bool keep_open = true;
-    if (ImGuiMCP::Begin("Confirm##SYNTH.Confirm", &keep_open,
-                        ImGuiMCP::ImGuiWindowFlags_NoSavedSettings | ImGuiMCP::ImGuiWindowFlags_NoMove |
-                            ImGuiMCP::ImGuiWindowFlags_NoResize | ImGuiMCP::ImGuiWindowFlags_NoCollapse |
-                            ImGuiMCP::ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGuiMCP::SetWindowFontScale(1.25f * scale);
-        ImGuiMCP::PushTextWrapPos(0.0f);
-        ImGuiMCP::TextWrapped("%s", view->body.c_str());
-        ImGuiMCP::PopTextWrapPos();
-        ImGuiMCP::Separator();
-        if (ImGuiMCP::Button("Yes##SYNTH.Confirm.Yes")) yes = true;
-        ImGuiMCP::SameLine();
+    if (begin_prompt_window("Confirm##SYNTH.Confirm", &keep_open, *viewport, scale)) {
+        const auto footer = draw_prompt_body(view->body.c_str(), view->token != confirm_drawn_token,
+                                             viewport->WorkSize.y, scale);
         // A new box starts on Cancel, so Enter or a gamepad press cannot confirm by accident.
         if (view->token != confirm_drawn_token) { ImGuiMCP::SetKeyboardFocusHere(); confirm_drawn_token = view->token; }
-        if (ImGuiMCP::Button("Cancel##SYNTH.Confirm.Cancel")) yes = false;
+        if (ImGuiMCP::Button("Cancel##SYNTH.Confirm.Cancel", footer.button)) yes = false;
+        if (!footer.stacked) ImGuiMCP::SameLine(0.0f, 10.0f * scale);
+        if (ImGuiMCP::Button("Yes##SYNTH.Confirm.Yes", footer.button) && !yes.has_value()) yes = true;
         if (ImGuiMCP::IsWindowFocused(ImGuiMCP::ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGuiMCP::IsKeyPressed(ImGuiMCP::ImGuiKey_Escape, false)) yes = false;
     }
