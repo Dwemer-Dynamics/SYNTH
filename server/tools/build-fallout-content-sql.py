@@ -139,7 +139,30 @@ SET LOCAL standard_conforming_strings = on;
         sql+=' AND '.join(field+'='+literal(value) for field,value in predicates)+';\n'
     sql+='\n'
     sql+='INSERT INTO public.core_npc_biography_template_actor (template_name,base_plugin,base_local_formid,reference_plugin,reference_local_formid,exact_name,is_nonverbal_creature) VALUES\n'+values(map_rows)+'\nON CONFLICT DO NOTHING;\n\n'
+    for plugin, key, name, description in item_rows:
+        if plugin not in PLUGINS or not re.fullmatch(r'00[0-9A-F]{6}', key) or key == '00000000':
+            raise ValueError('Invalid stock item identity')
+        if any('$stock$' in field for field in (plugin, key, name, description)):
+            raise ValueError('Stock item contains the SQL block delimiter')
+    sql+='''DO $stock$
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'Item import requires READ COMMITTED';
+    END IF;
+LOCK TABLE public.core_item_description, public.core_item_description_custom IN SHARE ROW EXCLUSIVE MODE;
+'''
     sql+='INSERT INTO public.core_item_description (plugin,baseid,name,description) VALUES\n'+values(item_rows)+'\nON CONFLICT (plugin,baseid) DO NOTHING;\n\n'
+    # Conflict-ignore can retain a blank edit. Match only this release's exact keys and nonblank stored text.
+    sql+='DELETE FROM public.core_item_description_custom c\nUSING public.core_item_description s, (VALUES\n'
+    sql+=values([row[:2] for row in item_rows])+r'''
+) AS item(plugin, baseid)
+WHERE s.plugin = item.plugin AND s.baseid = item.baseid
+  AND c.plugin = s.plugin AND c.baseid = s.baseid AND c.origin IN ('game', 'picture')
+  AND btrim(s.description, U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000') <> '';
+END
+$stock$;
+
+'''
     metadata=[catalog_id,catalog_version,manifest['display_name'],manifest['checksum_sha256'],len(lore_rows),compact(manifest)]
     sql+='INSERT INTO public.core_worldknowledge_catalog (catalog_id,catalog_version,display_name,checksum_sha256,row_count,manifest) VALUES\n'+values([metadata])+'''
 ON CONFLICT (catalog_id,catalog_version) DO UPDATE SET
