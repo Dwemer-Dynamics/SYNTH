@@ -319,8 +319,11 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     gap: 12px;
 }
 
-#npc-wheel-sectors path { cursor: pointer; fill: transparent; stroke: #aab3b64d; }
-#npc-wheel-sectors .is-selected { fill: var(--wash); stroke: var(--accent); stroke-width: 1.2; }
+#npc-wheel-ticks { fill: none; stroke: #aab3b64d; }
+#npc-wheel-sectors { cursor: pointer; fill: transparent; stroke: transparent; }
+#npc-wheel-sectors .is-selected { stroke-width: 1.2; }
+.npc-wheel-highlight { display: none; pointer-events: none; fill: var(--wash); stroke: var(--accent); }
+.is-selected .npc-wheel-highlight { display: inline; }
 .npc-wheel-portrait { background: #39594c; }
 .npc-wheel-portrait svg { width: 100%; fill: #e4dfce; }
 #npc-wheel-chips { color: var(--accent); }
