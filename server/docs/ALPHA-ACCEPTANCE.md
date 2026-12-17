@@ -1,5 +1,13 @@
 # SYNTH server open-alpha acceptance
 
+## Faction export storage
+
+- [ ] On fresh and upgraded databases, check that Doctrine reads distinct aliases for one
+      plugin and local FormID, including empty labels. Replay the batch and expect zero inserts.
+- [ ] Verify that a secret alias restricts nearby text without replacing the member's own label.
+      Check that stale edits fail and an unnamed export can be edited without creating membership.
+- [ ] Advance the load. Reject old batches and exclude prior export evidence while retaining its rows.
+
 ## Stream usage
 
 - [ ] Replay a synthetic typed stream with different counts in generated text and the provider trailer.

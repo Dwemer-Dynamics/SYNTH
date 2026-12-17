@@ -42,3 +42,16 @@ appear nearby. Other actors' labels never supply a member's prompt text.
 One grouped read checks stored evidence for the requested keys. A profile shows up to eight
 memberships with inline descriptions. Nearby actors show up to three names each. The optional
 group descriptions section includes each displayed public key once.
+
+## Native catalogue batches
+
+FactionExport accepts up to 200 identities from one current, acknowledged v2 init.
+The caller supplies its session, generation, runtime and canonical init digest. Each record has
+plugin, formid (runtime map key), local_formid (both eight uppercase hex digits), game_name
+and editor_id. Empty labels carry no invented name. Replays return only the number of new aliases.
+A rejected batch writes nothing. There is no membership, completion marker or deletion authority.
+
+Migration 53 stores each alias by init digest, plugin, local FormID, game name and editor ID.
+All five fields identify a read-only Doctrine row. The system FactionExport class sends writes
+to FactionExportDao. Only the latest completed, active init can supply export evidence. A newer
+pending init also excludes earlier exports.
