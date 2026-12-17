@@ -22,7 +22,26 @@
             strip.scrollLeft += left - (strip.clientWidth - current.offsetWidth) / 2;
         }
     }
-    revealTab();
+    // The server sees the Player page but cannot see its Active Quests fragment.
+    var player = document.querySelector('.synth-subnav [data-tab="player"].active');
+    var quests = document.querySelector('.synth-subnav [data-tab="quests"]');
+    if (player && quests) {
+        function markPlayerSection() {
+            var selected = location.hash === quests.hash ? quests : player;
+            document.querySelectorAll('.synth-top-item, .synth-subnav .tab-button').forEach(function (link) {
+                if (link.href !== player.href && link.href !== quests.href) return;
+                var active = link.href === selected.href;
+                link.classList.toggle('active', active);
+                if (active) link.setAttribute('aria-current', 'page');
+                else link.removeAttribute('aria-current');
+            });
+            revealTab();
+        }
+        markPlayerSection();
+        window.addEventListener('hashchange', markPlayerSection);
+    } else {
+        revealTab();
+    }
     window.addEventListener('resize', revealTab);
 
     // A focused link of a scrolling row is shown whole; browsers leave a partly visible one where it is.
