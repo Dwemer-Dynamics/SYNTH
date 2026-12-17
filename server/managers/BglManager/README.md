@@ -13,6 +13,10 @@ completed context for the active flat session. It requires the menu, profile sce
 Background Life grants. A roster read returns up to 200 enrolled actors. If the roster
 exceeds that limit, the read fails instead of returning a partial list.
 
+Send `X-SYNTH-BGL-Roster: enrollment-v1` to include `membership` and `enrollmentReason` on roster rows.
+Reasons are `manual`, `companion`, `met` or null. Other header values preserve the original response.
+Enrollment alone says nothing about location or recent activity.
+
 History uses the actor handle from this opening and pages through the newest 100 eligible
 records, ten at a time. A changed history revision requires a fresh read. This route does
 not grant dashboard access or change enrollment, rules or activity.

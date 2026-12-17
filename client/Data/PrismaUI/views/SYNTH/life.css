@@ -1,40 +1,87 @@
-/* Keep long names and journal text inside the scrolling column. */
-#life-panel:not([hidden]) {
+/* Keep the frame in viewport coordinates while the menu scales its contents. */
+#life-panel {
     position: fixed;
-    inset: 5%;
+    inset: 0;
     margin: auto;
-    max-width: 54rem;
-    max-height: 46rem;
+    width: min(1180px, calc(92vw / var(--scale, 1)));
+    height: min(940px, calc(84vh / var(--scale, 1)));
+    zoom: var(--scale, 1);
     display: flex;
     flex-direction: column;
     background: #0c1212f7;
     color: #e5f6e8;
     border: 1px solid var(--accent);
-    border-radius: .5rem;
-    overflow: auto;
-    overflow-wrap: anywhere;
+    border-radius: 5px;
+    box-shadow: 0 10px 42px #0009;
+    font-size: 14px;
+    container-type: inline-size;
 }
-.enlarged #life-panel { zoom: var(--scale); }
-#life-panel header, #life-panel footer {
+#life-panel header { gap: 10px; padding: 10px 16px; flex-wrap: wrap; }
+#life-title { font-size: 1.3em; font-weight: 600; margin-right: 6px; }
+#life-panel [role=tablist] { display: flex; gap: 4px; flex: auto; }
+#life-panel [role=tab] { font: inherit; font-weight: 600; padding: 0 14px; background: none; border-color: transparent; }
+#life-panel button { color: var(--accent); min-height: 30px; }
+#life-panel [aria-selected=true] { background: var(--wash); border-color: var(--accent); }
+#life-close { font-size: 16px; padding: 0 7px; }
+#life-summary {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: .4em;
-    padding: .75em;
+    min-height: 44px;
+    padding: 6px 16px;
+    border-bottom: 1px solid var(--line);
 }
-#life-panel h2 { margin: 0 auto 0 0; font-size: 1.2em; }
-#life-panel button {
-    color: var(--accent);
-    background: #162821;
-    padding: .45em .7em;
-    border: 1px solid #568267;
-    white-space: normal;
-    text-align: left;
+#life-content { display: flex; flex-direction: column; min-height: 0; flex: auto; padding: 12px 16px; }
+#life-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-bottom: 10px; font-size: 12px; }
+#life-heading label { font-family: Arial, sans-serif; font-weight: 600; letter-spacing: .06em; }
+#life-actor { width: 220px; min-height: 28px; padding: 0 8px; font-size: 13px; }
+#life-status { flex: 1 1 140px; }
+#life-heading:has(#life-actor[hidden]):has(#life-status:empty) { padding: 0; }
+#life-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px 66px;
+    gap: 10px;
+    padding: 8px 10px;
+    background: #040507;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+#life-body { overflow: auto; min-height: 0; flex: auto; }
+#life-list[inert] { opacity: .45; }
+#life-list > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px 66px;
+    align-items: center;
+    gap: 10px;
+    border-top: 1px solid var(--line);
+    padding: 8px 10px;
+    min-height: 59px;
+}
+#life-list small { display: block; color: var(--accent); font-size: 12px; font-weight: 400; }
+#life-list button { padding: 4px 8px; font-size: 13px; }
+#life-list span, #life-list time { color: var(--muted); font-size: 12px; }
+#life-list article { padding: 10px 2px; }
+#life-list article + article { border-top: 1px solid var(--line); }
+#life-list article span {
+    display: inline-block;
+    min-width: 92px;
     max-width: 100%;
+    margin: 0 10px 4px 0;
+    border: 1px solid var(--frame);
+    border-radius: 10px;
+    padding: 1px 8px;
+    font-weight: 600;
+    text-align: center;
 }
-#life-panel button:hover, #life-panel button:focus-visible { outline: 2px solid var(--accent); }
-#life-body { padding: 1em; overflow: auto; flex: 1; min-height: 5em; }
-#life-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6em; }
-#life-list article { padding: .7em; border-left: 2px solid #568267; background: #15211e; }
+#life-list article strong { display: block; }
 #life-list p { white-space: pre-wrap; line-height: 1.45; }
-#life-status { margin: .5em 0 1em; color: var(--accent); }
+#life-older { display: block; margin: 10px auto; }
+@container (max-width: 700px) {
+    #life-summary { min-height: 36px; font-size: 12px; }
+    #life-panel header { gap: 8px; padding: 8px; }
+    #life-title { margin-right: auto; font-size: 16px; }
+    #life-panel [role=tablist] { order: 3; flex-basis: 100%; }
+    #life-panel header button { padding-inline: 6px; }
+    #life-actor { width: calc(100% - 42px); }
+    #life-status { flex-basis: 100%; }
+}

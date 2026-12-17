@@ -12,7 +12,7 @@ use Synth\Core\Entities\System\BglLife;
 final class BglPage
 {
     // A page is relative to the exact roster selection and history revision. Names never select actors.
-    public static function read(array $input): array
+    public static function read(array $input, bool $enrollment = false): array
     {
         $keys = array_keys($input);
         sort($keys);
@@ -39,7 +39,7 @@ final class BglPage
             }
         }
 
-        return BglHistory::nativePage($input, static function () use ($input): array {
+        return BglHistory::nativePage($input, static function () use ($input, $enrollment): array {
             $pt = $input['playthrough_id'];
             $roster = BglEnrollment::roster(null, $pt, false, BglRoster::MAX_LISTED + 1);
             $actors = [];
@@ -55,14 +55,31 @@ final class BglPage
                 $names[$form] = $name;
                 $actor = hash('sha256', json_encode([$pt, $input['session_id'], $input['generation'],
                     $input['context_request_id'], $input['opening'], $form, $row['npc_plugin'], $name], JSON_THROW_ON_ERROR));
-                $actors[] = ['actor' => $actor, 'form' => $form, 'name' => mb_strcut($name, 0, 192, 'UTF-8')];
+                if ($input['actor'] === '') {
+                    $display = ['actor' => $actor, 'form' => $form, 'name' => mb_strcut($name, 0, 192, 'UTF-8')];
+                    // Only enrollment is plugin-bound. Position samples cannot prove the actor's plugin or load.
+                    if ($enrollment) {
+                        if ($row['state'] !== 'enrolled') {
+                            throw new \DomainException();
+                        }
+                        $display['membership'] = $row['state'];
+                        $display['enrollmentReason'] = in_array($row['reason'], ['manual', 'companion', 'met'], true)
+                            ? $row['reason'] : null;
+                    }
+                    $actors[] = $display;
+                }
                 if ($input['actor'] === $actor) {
                     $selected = $form;
                 }
             }
             $reply = ['ok' => true, 'type' => 'bgl.page.v1.result', 'request' => $input];
             if ($input['actor'] === '') {
-                return $reply + ['rows' => $actors, 'revision' => '', 'more' => false];
+                $reply += ['rows' => $actors, 'revision' => '', 'more' => false];
+                // Match synthApiSend including its trailing newline and the native decoder's byte ceiling.
+                if (strlen(json_encode($reply, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) >= 131072) {
+                    throw new \DomainException();
+                }
+                return $reply;
             }
             $load = BglLife::load(null, $input['session_id'], $pt);
             if ($selected === null || !$load || $load['generation'] !== $input['generation']

@@ -296,19 +296,6 @@
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
         }
-        if (available && can('backgroundLife')) {
-            const button = document.createElement('button');
-            button.id = 'open-life';
-            button.className = 'setting-btn';
-            button.textContent = 'Background Life';
-            button.dataset.help = 'Read recent history for enrolled NPCs';
-            button.onclick = () => {
-                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
-                master.hidden = true;
-                life.open();
-            };
-            byId('shortcuts').append(button);
-        }
         const books = ['player', 'narrator'].filter(role => can('diary.' + role));
         if (available && books.length) {
             const button = document.createElement('button');
@@ -326,6 +313,19 @@
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 master.hidden = true;
                 diaries.open(books);
+            };
+            byId('shortcuts').append(button);
+        }
+        if (available && can('backgroundLife')) {
+            const button = document.createElement('button');
+            button.id = 'open-life';
+            button.className = 'setting-btn';
+            button.textContent = 'Background Life';
+            button.dataset.help = 'Read recent history for enrolled NPCs';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                master.hidden = true;
+                life.open();
             };
             byId('shortcuts').append(button);
         }

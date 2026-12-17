@@ -101,7 +101,7 @@
 }
 
 /* Keep the same grid positions when intervening destinations are unavailable. */
-#open-life { grid-area: 2 / 1; }
+#open-life { grid-area: 2 / 3; }
 #open-diaries { grid-area: 2 / 2; }
 #utilities-button { grid-area: 3 / 2; }
 #browser-home-button { grid-area: 3 / 3; }
@@ -201,8 +201,8 @@
 }
 #npc-wheel-menu:hover, #npc-wheel-menu:focus { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 840px) {
-    #open-life { grid-area: 2 / 2; }
     #open-diaries { grid-area: 3 / 1; }
+    #open-life { grid-area: 3 / 2; }
     #utilities-button { grid-area: 4 / 2; }
     #browser-home-button { grid-area: 5 / 1; }
     #server-plugins-button { grid-area: 5 / 2; }
@@ -211,8 +211,8 @@
     #master-modal .prisma-panels-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 500px) {
-    #open-life { grid-area: 4 / 1; }
     #open-diaries { grid-area: 5 / 1; }
+    #open-life { grid-area: 6 / 1; }
     #utilities-button { grid-area: 8 / 1; }
     #browser-home-button { grid-area: 9 / 1; }
     #server-plugins-button { grid-area: 10 / 1; }

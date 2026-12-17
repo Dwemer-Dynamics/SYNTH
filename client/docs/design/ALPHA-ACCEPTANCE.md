@@ -3,7 +3,7 @@
 ## Flat Background Life
 
 - [ ] Open the roster at 100%, 150% and 200% menu scale. Check scrolling, focus and Escape on a short display.
-- [ ] Choose same-name actors by form ID, page both ways and verify a letter containing only `0` remains visible.
+- [ ] Choose same-name actors by form ID, switch tabs, load more history and verify a letter containing only `0` remains visible.
       Change loads during a read and check that the stale page never appears.
 
 ## Speech polish
