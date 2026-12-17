@@ -72,6 +72,11 @@ SynthUi.page('profiles', ctx => {
     let globals = {}; // setting key => current global value, the starting value of a new override
     let current = null; // {profile, read(), saved, dirty()}
     let busy = false;
+    // Profile writes can replace the editor, including writes started from the picker.
+    const setBusy = locked => {
+        busy = locked;
+        for (const section of editorBox.querySelectorAll('.pf-section')) section.inert = locked;
+    };
 
     const release = guard(() => Boolean(current?.dirty()));
     const isNpcDefaults = profile => String(profile.default_npc ?? '') === '1';
@@ -187,32 +192,25 @@ SynthUi.page('profiles', ctx => {
         const remove = h('button', {type: 'button', 'data-pf-delete': true, class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
             title: protectedProfile ? 'A default profile cannot be deleted. Make another profile the default first.' : ''});
         const line = h('p', {class: 'synth-status', role: 'status'});
-        // These requests replace the editor with the confirmed profile.
-        const lockFields = locked => {
-            for (const section of [core, connectors, switches, overrides]) section.inert = locked;
-        };
         const makeDefault = (role, text) => {
             const button = h('button', {type: 'button', class: 'btn-sm', text});
             button.addEventListener('click', async () => {
                 if (busy) return;
                 if (current?.dirty()) { status(line, 'Save All or undo your changes first.', 'error'); return; }
                 const column = role === 'npc' ? 'default_npc' : 'default_narrator';
-                busy = true;
-                lockFields(true);
+                setBusy(true);
                 status(line, 'Saving…');
                 try {
                     const answer = await api.json(url.edit('/profile/' + id + '/default'), {method: 'PUT', body: {role}, purpose: api.EDIT, signal});
                     profiles = profiles.map(item => (item.id === id ? answer.item : {...item, [column]: String(item[column] ?? '') === '1' ? '0' : item[column]}));
-                    busy = false;
+                    setBusy(false);
                     current = null;
                     open(id);
                     toast(role === 'npc' ? 'New NPCs now start with this profile.' : 'The Narrator now uses this profile by default.');
                 } catch (error) {
                     if (error?.name === 'AbortError') return;
-                    busy = false;
+                    setBusy(false);
                     status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
-                } finally {
-                    lockFields(false);
                 }
             });
             return button;
@@ -344,8 +342,7 @@ SynthUi.page('profiles', ctx => {
                 empty[1].node.querySelector('input')?.focus();
                 return;
             }
-            busy = true;
-            lockFields(true);
+            setBusy(true);
             changed();
             status(line, 'Saving…');
             try {
@@ -356,32 +353,30 @@ SynthUi.page('profiles', ctx => {
                 }
                 const answer = await api.json(url.edit('/profile/' + id), {method: 'PATCH', body, purpose: api.EDIT, signal});
                 profiles = profiles.map(item => (item.id === id ? answer.item : item));
-                busy = false;
+                setBusy(false);
                 current = null;
                 open(id);
                 toast('Profile saved. NPCs using it pick up the change from their next request.');
             } catch (error) {
                 if (error?.name === 'AbortError') return;
-                busy = false;
+                setBusy(false);
                 changed();
                 status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
-            } finally {
-                lockFields(false);
             }
         });
         remove.addEventListener('click', async () => {
             if (busy || protectedProfile || !leaveCurrent() || !window.confirm(`Delete the profile “${profile.label || '#' + id}”? Reassign its NPCs to another profile first.`)) return;
-            busy = true;
+            setBusy(true);
             try {
                 await api.json(url.edit('/profile/' + id), {method: 'DELETE', purpose: api.EDIT, signal});
                 profiles = profiles.filter(item => item.id !== id);
-                busy = false;
+                setBusy(false);
                 current = null;
                 open((profiles.find(isNpcDefaults) || profiles[0])?.id);
                 toast('Profile deleted.');
             } catch (error) {
                 if (error?.name === 'AbortError') return;
-                busy = false;
+                setBusy(false);
                 status(line, error.unknown ? 'The server did not confirm the delete. Reload to see whether it happened.' : error.message, 'error');
             }
         });
@@ -430,7 +425,7 @@ SynthUi.page('profiles', ctx => {
         const file = importFile.files[0];
         importFile.value = '';
         if (!file || busy) return;
-        busy = true;
+        setBusy(true);
         status(sideStatus, 'Importing ' + file.name + '…');
         const made = [];
         const edit = (path, options) => api.json(url.edit(path), {...options, purpose: api.EDIT, signal});
@@ -472,7 +467,7 @@ SynthUi.page('profiles', ctx => {
         } catch (error) {
             if (error?.name === 'AbortError') return;
             for (const path of made.reverse()) await edit(path, {method: 'DELETE'}).catch(() => {});
-            busy = false;
+            setBusy(false);
             status(sideStatus, 'Not imported: ' + (error.message || 'the server refused it') + (made.length ? ' The connectors it had made were removed.' : ''), 'error');
         }
     });
@@ -480,20 +475,20 @@ SynthUi.page('profiles', ctx => {
     // Clone: a new profile with the same columns and metadata (not the slot or the default flags), named "(copy)".
     const cloneProfile = async profile => {
         if (busy) return;
-        busy = true;
+        setBusy(true);
         try {
             const fields = (await api.json(url.edit('/profile/_schema'), {signal})).entity.fields;
             const values = creatable(fields, profile, ['slot', 'default_npc', 'default_narrator']);
             values.label = String(profile.label || 'Profile').slice(0, 190) + ' (copy)';
             const created = (await api.json(url.edit('/profile'), {method: 'POST', body: values, purpose: api.EDIT, signal})).item;
             profiles = [...profiles, created];
-            busy = false;
+            setBusy(false);
             current = null;
             open(created.id);
             toast('Profile cloned.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
-            busy = false;
+            setBusy(false);
             toast(error.message || 'The profile could not be cloned.', {kind: 'error'});
         }
     };
@@ -542,7 +537,7 @@ SynthUi.page('profiles', ctx => {
         try { metadata = JSON.parse(metaText.value); } catch (error) { status(metaStatus, 'This is not valid JSON: ' + error.message, 'error'); return; }
         if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) { status(metaStatus, 'Metadata must be a JSON object.', 'error'); return; }
         const id = current.profile.id;
-        busy = true;
+        setBusy(true);
         metaText.readOnly = metaSave.disabled = metaClose.disabled = true;
         status(metaStatus, 'Saving…');
         try {
@@ -555,7 +550,7 @@ SynthUi.page('profiles', ctx => {
         } catch (error) {
             if (error?.name !== 'AbortError') status(metaStatus, error.message || 'The metadata could not be saved.', 'error');
         } finally {
-            busy = false;
+            setBusy(false);
             metaText.readOnly = metaSave.disabled = metaClose.disabled = false;
         }
     });
@@ -642,7 +637,7 @@ SynthUi.page('profiles', ctx => {
         const input = newForm.querySelector('input');
         const name = input.value.trim();
         if (!name || busy || !leaveCurrent()) return;
-        busy = true;
+        setBusy(true);
         status(sideStatus, 'Creating…');
         try {
             const answer = await api.json(url.edit('/profile'), {method: 'POST', body: {label: name}, purpose: api.EDIT, signal});
@@ -651,13 +646,13 @@ SynthUi.page('profiles', ctx => {
             newForm.hidden = true;
             create.setAttribute('aria-expanded', 'false');
             status(sideStatus, '');
-            busy = false;
+            setBusy(false);
             current = null;
             open(answer.item.id);
             toast('Profile created. Choose its connectors, then Save All.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
-            busy = false;
+            setBusy(false);
             status(sideStatus, error.message || 'The profile could not be created.', 'error');
         }
     });
