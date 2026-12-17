@@ -172,9 +172,11 @@ SynthUi.page('server-logs', ctx => {
     let failures = 0;
     let held = [];
     let timeline = 0;
+    let liveSession = 0;
     const viewport = root.querySelector('.slv-scroll');
     const atTop = () => viewport.scrollTop <= 0;
     const setLive = on => {
+        liveSession++;
         window.clearTimeout(liveTimer);
         liveButton.setAttribute('aria-pressed', on ? 'true' : 'false');
         liveButton.textContent = on ? 'Live: on' : 'Live: off';
@@ -192,11 +194,13 @@ SynthUi.page('server-logs', ctx => {
     newButton.addEventListener('click', () => { release(); viewport.scrollTop = 0; });
     const poll = async () => {
         if (!liveSince) return;
+        const session = liveSession;
         if (Date.now() - liveSince > LIVE_LIMIT) { setLive(false); status(line, 'Live updates paused after 15 minutes. Turn Live on to continue.'); return; }
         if (document.visibilityState === 'visible' && tail && !reading) {
             const previous = timeline;
             try {
                 const data = await api.json(query({after: tail}), {signal});
+                if (session !== liveSession) return;
                 // A full refresh supersedes any poll started on the previous timeline.
                 if (previous !== timeline) {
                     if (liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
@@ -214,10 +218,11 @@ SynthUi.page('server-logs', ctx => {
                 }
             } catch (error) {
                 if (error?.name === 'AbortError') return;
+                if (session !== liveSession) return;
                 if (previous === timeline && ++failures >= 3) { setLive(false); status(line, 'Live updates stopped: ' + (error?.message || 'the server did not answer.'), 'error'); return; }
             }
         }
-        if (liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
+        if (session === liveSession && liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
     };
     liveButton.addEventListener('click', () => setLive(liveButton.getAttribute('aria-pressed') !== 'true'));
 
