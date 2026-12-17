@@ -1056,6 +1056,9 @@ See [HANDOFF.md](HANDOFF.md#dashboard-request-safety-candidate).
 
 ## Write-only credential forms
 
+- [ ] Round-trip a masked token inside a profile metadata list with an unrelated edit. Verify persistence
+      with synthetic values, explicit null clearing and refusal of reordered or indistinguishable entries.
+
 See [HANDOFF.md](HANDOFF.md#write-only-credential-forms-candidate).
 
 - [x] `php -l` on the changed PHP files; `git diff --check`.
