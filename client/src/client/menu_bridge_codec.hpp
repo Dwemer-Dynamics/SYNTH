@@ -2,6 +2,7 @@
 
 #include "core/menu_bridge.hpp"
 #include "protocol/json.hpp"
+#include "features/diary/DiaryPage.h"
 
 #include <charconv>
 #include <string_view>
@@ -22,7 +23,8 @@ public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
-        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{};
+        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{};
+        bool player_diary{}, narrator_diary{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -45,10 +47,14 @@ public:
         std::string name, role;
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
-    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait };
+    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait, server_home, server_plugins };
     struct SavedAction {
         std::string action;
         Id request{}, previous{}, count{};
+    };
+    struct DiaryAction {
+        Id request{};
+        std::string role, direction;
     };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
@@ -57,6 +63,7 @@ public:
         HostAction host{};
         std::optional<ControlChange> control;
         std::optional<SavedAction> saved{};
+        std::optional<DiaryAction> diary{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -208,11 +215,28 @@ public:
         chat_parent_.clear();
         if (action == "close" && count == 7) return revoke();
         if (!chat_) {
-            if ((action == "npcActivate" && allowed_.activate) || (action == "npcPortrait" && allowed_.portrait)) {
+            if (action == "diaryRead" || action == "diaryBack") {
+                if (!allowed_.player_diary && !allowed_.narrator_diary) return {};
+                const auto role = field(*data, "role");
+                const auto direction = field(*data, "direction");
+                if (action == "diaryBack") {
+                    if (count != 7) return {};
+                } else if (count != 9 ||
+                    !(role == "player" ? allowed_.player_diary : role == "narrator" && allowed_.narrator_diary) ||
+                    (direction != "latest" && direction != "older" && direction != "newer")) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event result;
+                result.diary = DiaryAction{request, role, direction};
+                return result;
+            }
+            if ((action == "npcActivate" && allowed_.activate) || (action == "npcPortrait" && allowed_.portrait) ||
+                (allowed_.dashboard && (action == "browserHome" || action == "serverPlugins"))) {
                 if (count != 7) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
-                event.host = action == "npcActivate" ? HostAction::activate : HostAction::portrait;
+                if (action == "browserHome") event.host = HostAction::server_home;
+                else if (action == "serverPlugins") event.host = HostAction::server_plugins;
+                else event.host = action == "npcActivate" ? HostAction::activate : HostAction::portrait;
                 return event;
             }
             if (action != "chat" || count != 7 || !allowed_.chat) return {};
@@ -467,6 +491,17 @@ public:
 
     [[nodiscard]] Bridge::Opening opening() const { return opening_; }
 
+    // Expose directions only. Receipt, save identifiers and entry IDs stay native.
+    [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page) const {
+        Object fields{{"role", action.role}, {"request", action.request},
+                      {"status", !page ? "error" : page->id ? "ready" : "empty"}};
+        if (page && page->id) {
+            fields.insert(fields.end(), {{"date", page->date}, {"topic", page->topic}, {"content", page->content},
+                {"reason", page->reason}, {"older", page->older != 0}, {"newer", page->newer != 0}});
+        }
+        return message("diaryPage", std::move(fields));
+    }
+
 private:
     static bool text(const std::string& value, std::size_t limit) {
         return value.size() <= limit && !value.contains('\0') &&
@@ -494,7 +529,18 @@ private:
 
     Array capabilities() const {
         Array result;
+        if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
+        if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
         if (allowed_.chat) result.emplace_back("chat");
+        // Keep the launcher within the capability limit. Chat publishes its own complete grants.
+        if (!chat_ && allowed_.dashboard) {
+            if (allowed_.activate) result.emplace_back("npcActivate");
+            if (allowed_.portrait) result.emplace_back("npcPortrait");
+            if (allowed_.read_profile) result.emplace_back("profileRefresh");
+            result.emplace_back("browserHome");
+            result.emplace_back("serverPlugins");
+            return result;
+        }
         if (allowed_.send) result.emplace_back("send");
         if (allowed_.activate) result.emplace_back("npcActivate");
         if (allowed_.portrait) result.emplace_back("npcPortrait");

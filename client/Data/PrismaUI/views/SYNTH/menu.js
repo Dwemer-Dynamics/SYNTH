@@ -15,6 +15,15 @@
     const page = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
     const can = action => session.capabilities.includes(action);
+    const diaries = createDiaryReader(byId, (role, direction) => {
+        const ticket = ++request;
+        command('diaryRead', {role, direction}, ticket);
+        return ticket;
+    }, () => {
+        master.hidden = false;
+        byId('open-diaries')?.focus();
+        command('diaryBack');
+    });
     let session = null;
     let disconnected = false;
     let pendingClose = null;
@@ -105,6 +114,7 @@
             if (window.synthCommand(payload) === false) throw new Error();
             return true;
         } catch {
+            diaries.clear();
             disconnected = true;
             byId('status').textContent = 'Connection lost. Press Escape to close.';
             byId('status').hidden = false;
@@ -175,6 +185,7 @@
     }
 
     function reset() {
+        diaries.clear();
         endSaved('', false);
         savedToggle.disabled = false;
         byId('saved-tools').hidden = true;
@@ -229,7 +240,8 @@
         if (!session) return;
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
-        const transition = destination && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
+        const awaitingChat = destination && destination !== 'browserHome' && destination !== 'serverPlugins';
+        const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
         if (post(pendingClose)) reset();
@@ -249,6 +261,8 @@
         byId('npc-wheel-activate').hidden = !can('npcActivate');
         byId('npc-wheel-refresh').hidden = !can('npcPortrait');
         byId('shortcuts').hidden = !available;
+        const help = {talk: 'Open SYNTH Chat to type a line', scene: 'Open the scene description',
+            profile: 'View the NPC profile and language model'};
         byId('shortcuts').replaceChildren();
         for (const slot of slots) {
             if (slot.hidden || slot.dataset.slot === 'menu') continue;
@@ -256,18 +270,78 @@
             shortcut.removeAttribute('data-slot');
             shortcut.className = 'setting-btn';
             shortcut.removeAttribute('style');
+            if (slot.dataset.slot === 'talk') shortcut.replaceChildren(shortcut.querySelector('svg'), 'Chat');
+            shortcut.dataset.help = help[slot.dataset.slot];
             shortcut.onclick = () => slot.click();
             byId('shortcuts').append(shortcut);
         }
-        master.hidden = false;
-        (available ? byId('target') : master.querySelector('button')).focus();
+        const books = ['player', 'narrator'].filter(role => can('diary.' + role));
+        if (available && books.length) {
+            const button = document.createElement('button');
+            button.id = 'open-diaries';
+            button.className = 'setting-btn';
+            const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            icon.setAttribute('viewBox', '0 0 24 24');
+            icon.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(icon.namespaceURI, 'path');
+            path.setAttribute('d', 'M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15');
+            icon.append(path);
+            button.append(icon, 'Diaries');
+            button.dataset.help = 'Read saved diary entries';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                master.hidden = true;
+                diaries.open(books);
+            };
+            byId('shortcuts').append(button);
+        }
+        for (const [action, id, label, help, icon] of [
+            ['browserHome', 'browser-home-button', 'Server Home', 'Open Server Home in your web browser.',
+                'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
+            ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins in your web browser.',
+                'M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4']
+        ]) {
+            if (!available || !can(action)) continue;
+            const button = document.createElement('button');
+            button.id = id;
+            button.className = 'setting-btn';
+            button.dataset.help = help;
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('aria-hidden', 'true');
+            const path = document.createElementNS(svg.namespaceURI, 'path');
+            path.setAttribute('d', icon);
+            svg.append(path);
+            button.append(svg, label);
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose || !can(action)) return;
+                destination = action;
+                command(action);
+            };
+            byId('shortcuts').append(button);
+        }
+        if (available) byId('target').click();
+        else {
+            master.hidden = false;
+            master.querySelector('[data-close]').focus();
+        }
     }
+
+    // Keep pointer help temporary so keyboard navigation restores the focused hint.
+    function showHelp(node) {
+        byId('hover-description').textContent = node?.closest('[data-help]')?.dataset.help ||
+            document.activeElement?.dataset.help || 'For settings, use the SYNTH control menu.';
+    }
+    master.onmouseover = event => showHelp(event.target);
+    master.onmouseleave = () => showHelp();
+    master.addEventListener('focusin', event => showHelp(event.target));
 
     const slots = Array.from(wheel.querySelectorAll('.npc-slot'));
     let choices = [];
 
     // Draw only available actions. Each full annular sector shares its button's handler.
     byId('target').onclick = () => {
+        if (byId('target').hidden || destination || disconnected || pendingClose) return;
         master.hidden = true;
         wheel.hidden = false;
         choices = slots.filter(slot => !slot.hidden);
@@ -291,6 +365,14 @@
         choices[0].focus();
     };
 
+    // Both routes stay in the current opening. Only the native bridge can change targets.
+    byId('npc-wheel-menu').onclick = () => {
+        if (wheel.hidden || destination || disconnected || pendingClose) return;
+        wheel.hidden = true;
+        master.hidden = false;
+        byId('shortcuts').firstElementChild.focus();
+    };
+
     slots.forEach(button => {
         button.onpointerenter = () => button.focus();
         button.onfocus = () => {
@@ -311,9 +393,7 @@
         button.onclick = () => {
             if (destination) return;
             if (button.dataset.slot === 'menu') {
-                wheel.hidden = true;
-                master.hidden = false;
-                byId('target').focus();
+                byId('npc-wheel-menu').click();
                 return;
             }
             destination = button.dataset.slot;
@@ -945,6 +1025,7 @@
         if (!session || data.opening !== session.opening || data.token !== session.token ||
             data.generation !== session.generation) return;
         if (data.type === 'close') return reset();
+        if (data.type === 'diaryPage') return diaries.receive(data);
         if (data.type === 'menuScale') {
             if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&
                 data.percent % 10 === 0) {
@@ -1088,6 +1169,7 @@
 
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
+        if (diaries.active()) return diaries.key(event);
         if (!chat.hidden && dialog.hidden && !savedRequest && !pendingClose && !disconnected &&
             event.ctrlKey && !event.altKey && !event.shiftKey && ['[', ']'].includes(event.key)) {
             const toggle = byId(event.key === '[' ? 'chat-scene-toggle' : 'chat-advanced-toggle');
@@ -1100,7 +1182,16 @@
             }
             return;
         }
-        if (!wheel.hidden && ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
+        if (!master.hidden && master.contains(event.target) &&
+            ['Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+            const buttons = Array.from(master.querySelectorAll('button:enabled')).filter(node => node.offsetWidth);
+            const index = buttons.indexOf(event.target);
+            if (index < 0) return;
+            event.preventDefault();
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+                index + (event.key === 'ArrowDown' ? 1 : -1);
+            buttons[Math.max(0, Math.min(next, buttons.length - 1))].focus();
+        } else if (!wheel.hidden && ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
             event.preventDefault();
             const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
             const current = choices.findIndex(slot => slot.classList.contains('is-selected'));

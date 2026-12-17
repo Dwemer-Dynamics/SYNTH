@@ -1658,8 +1658,12 @@ public:
                               : "SYNTH open microphone unmuted");
     }
 
-    void open_control_panel() {
-        const auto target = configuration_.server.base_url + "ui/";
+    enum class DashboardPage { home, plugins };
+
+    // Only native routes may extend the validated server base. Never accept a renderer URL.
+    void open_control_panel(DashboardPage page = DashboardPage::home) {
+        const auto target = configuration_.server.base_url +
+            (page == DashboardPage::plugins ? "ui/configuration?tab=serverplugins" : "ui/");
         const auto result = reinterpret_cast<std::intptr_t>(
             ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
         push_notification(result > 32 ? "SYNTH control panel opened"

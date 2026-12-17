@@ -48,33 +48,6 @@ header, .row { display: flex; gap: 10px; align-items: center; }
 header { padding: 9px 12px; border-bottom: 1px solid var(--line); }
 header button { padding: 3px 9px; font-size: 13px; white-space: nowrap; }
 header [data-close], #hide-scene { background: none; border-color: transparent; font-size: 17px; }
-#master-modal { width: min(850px, 94vw); max-height: 92vh; overflow: auto; }
-#master-modal header { display: block; text-align: center; position: relative; padding: 16px 45px; }
-#master-modal h1 { font: bold 24px "Bahnschrift SemiCondensed", sans-serif; letter-spacing: .18em; }
-#master-modal [data-close] { position: absolute; top: 16px; right: 20px; }
-#master-menu-server.offline { color: #efb79b; }
-#master-menu-server { font-size: 14px; color: var(--accent); margin-top: 4px; }
-.choices { padding: 24px; }
-#target { width: 100%; display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 12px 14px; margin-bottom: 12px; }
-#target-name, .setting-btn svg { color: var(--accent); }
-.setting-btn svg { width: 21px; height: 21px; stroke: currentColor; stroke-width: 1.6; fill: none; }
-.menu-footer { text-align: center; padding: 12px; border-top: 1px solid var(--line); font-style: italic; }
-.prisma-panels-layout {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    width: 100%;
-}
-#master-modal .prisma-panels-layout .setting-btn {
-    display: flex;
-    align-items: center;
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 10px;
-    min-height: 54px;
-    padding: 8px 14px;
-    text-align: left;
-}
 #npc-wheel {
     position: fixed;
     top: 0;
@@ -547,11 +520,6 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     .scene-body { padding: 6px 10px; }
     #chat-target-list { max-height: 15vh; }
     #note { height: 68px; }
-    .choices { padding: 14px; }
-    #master-modal .prisma-panels-layout .setting-btn { flex-direction: column; padding: 8px; gap: 4px; }
-    #npc-wheel .npc-slot { font-size: 11px; letter-spacing: .04em; }
-    #npc-wheel .npc-slot svg { width: 20px; height: 20px; }
-    .npc-wheel-hints > span, .npc-wheel-hints > button { margin: 0 .45em; }
     #profile-panel { padding: 12px; }
     [role=switch] { width: 88px; gap: 7px; }
 }

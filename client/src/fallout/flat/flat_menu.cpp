@@ -2,6 +2,7 @@
 
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 #include "client/menu_panels.hpp"
+#include "client/menu_diary.hpp"
 #include "client/connection_notice.hpp"
 #include "net/winhttp_transport.hpp"
 #include "client/plugin_session.hpp"
@@ -26,6 +27,7 @@ Codec codec;
 std::uint32_t requested_scale{100}, published_scale{100};
 using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
+client::MenuDiary diary;
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
 Portraits portraits;
 client::SynthClient::ContextReceipt portrait_receipt;
@@ -282,7 +284,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!focused) {
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
         Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
-                                   .continue_speaking = true, .halt = true, .controls = true, .advanced = true};
+                                   .continue_speaking = true, .halt = true, .controls = true, .advanced = true, .dashboard = true};
         if (auto receipt = owner->menu_receipt(target.session); Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = true;
             // Menu capabilities apply to the whole group. Never offer a profile
@@ -301,6 +303,16 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = true;
             }
         }
+        // Control can pause dialogue. Bind the same acknowledged, save-owned receipt it reads.
+        if (const auto current = owner->diary_receipt(target.session);
+            current && Panels::matches(*current, *scene) && target.playthrough_id == (*current)->playthrough_id) {
+            const auto books = owner->diary_opening();
+            if (books.receipt == *current) {
+                diary.opening = books;
+                allowed.player_diary = books.player;
+                allowed.narrator_diary = books.narrator;
+            }
+        }
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true);
         if (state.empty()) return false;
         if (!focus_view()) return false;
@@ -312,6 +324,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!views.HasFocus(view)) return false;
     const auto previous = codec.opening();
     const auto event = codec.command(*scene, raw);
+    if (event.diary) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        return diary.start(*owner, *event.diary, target.session.generation().value());
+    }
     if (event.saved) {
         const auto reply = saved_step(*owner, target, *scene, &*event.saved);
         return reply.empty() || publish(epoch, reply);
@@ -320,6 +336,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     using Kind = MenuRequest::Kind;
     if (event.host != Host::none)
         host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
+                                   event.host == Host::server_home ? Kind::server_home :
+                                   event.host == Host::server_plugins ? Kind::server_plugins :
                                    event.host == Host::continue_speaking ? Kind::continue_speaking :
                                    event.host == Host::vision_store ? Kind::vision_store :
                                    event.host == Host::vision_describe ? Kind::vision_describe :
@@ -334,6 +352,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     for (const auto& message : event.receive) if (!publish(epoch, message)) return false;
     if (!view || epoch != serial) return true;
     if (previous != codec.opening()) {
+        diary = {};
         expected_echo.clear();
         next_probe = Clock::now();
         start_portraits(true);
@@ -407,6 +426,7 @@ void close() noexcept {
     portraits.close();
     portrait_receipt.reset();
     panels.close(codec);
+    diary = {};
     saved.reset();
     recipient.reset();
     control_change.reset();
@@ -577,6 +597,15 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         } catch (...) {
             return failure();
         }
+    }
+    if (diary.active() && focused && recipient && owner) {
+        try {
+            const auto epoch = serial;
+            std::string reply;
+            if (!diary.poll(*owner, codec, reply)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
     }
     if (saved && focused && recipient && owner) {
         try {

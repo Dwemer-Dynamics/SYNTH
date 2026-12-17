@@ -19,7 +19,7 @@ from verify_papyrus_pex import verify_bundle  # noqa: E402
 from build_gameplay import verify_plugin
 from build_wait_script import FILES as WAIT_FILES, verify_wait_bundle
 
-MENU_FILES = ("index.html", "menu.css", "menu.js", "startup.html", "startup.js")
+MENU_FILES = ("index.html", "menu.css", "master_menu.css", "diaries.css", "diaries.js", "menu.js", "startup.html", "startup.js")
 MENU_TARGET = "Data/PrismaUI_F4/views/SYNTH/"
 PAPYRUS_FILES = ('Data/Scripts/SYNTHNative.pex', 'Data/Scripts/Source/User/SYNTHNative.psc',
                  'Papyrus/build-manifest.json', 'Papyrus/SYNTHNative.flg')
