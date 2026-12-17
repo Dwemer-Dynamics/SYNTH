@@ -608,4 +608,25 @@ class NpcDao
             return false;
         }
     }
+
+    /** Only a unique Fallout actor linked to the loaded playthrough. Never resolve by label. */
+    public function knowledgeReader(int $id, string $playthrough): ?array
+    {
+        $row = $this->connection()->fetchAssociative(<<<'SQL'
+            SELECT a.id AS actor_identity_id, n.worldknowledge_tags,
+                   n.extended_data->>'baseid' AS baseid, n.extended_data->>'base_origin_plugin' AS plugin
+              FROM public.core_npc n JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+             WHERE n.id = ? AND a.game = 'fo4' AND a.playthrough_id = ?
+               AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+               AND NOT EXISTS (SELECT 1 FROM public.core_npc other
+                                WHERE other.actor_identity_id = a.id AND other.id <> n.id)
+               AND octet_length(coalesce(n.worldknowledge_tags,'')) <= 2048
+               AND NOT EXISTS (
+                   SELECT 1 FROM jsonb_object_keys(coalesce(n.metadata::jsonb,'{}'::jsonb)
+                       || coalesce(n.extended_data::jsonb,'{}'::jsonb)) k
+                    WHERE btrim(k) = 'WORLDKNOWLEDGE')
+            SQL, [$id, $playthrough]);
+
+        return $row === false ? null : $row;
+    }
 }

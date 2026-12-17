@@ -14,6 +14,11 @@ final class WorldknowledgeArticle extends AbstractWorldknowledgeArticle
 {
     use CopiesMappedEntity;
 
+    public static function mapCandidates(): array
+    {
+        return WorldknowledgeArticleDao::current()->mapCandidates();
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractWorldknowledgeArticle $mapped): self
     {
