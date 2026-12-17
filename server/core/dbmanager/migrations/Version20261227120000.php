@@ -38,7 +38,10 @@ final class Version20261227120000 extends AbstractMigration
         $check = SchemaCheck::forTree();
         $entry = $check->loadManifest()['migrations']['Version20261227120000'] ?? [];
         $expected = $check->expectedStructure(['migrations' => [$entry]]);
-        $this->abortIf($expected === [] || array_diff($expected, $check->liveStructure($this->connection)) !== [],
+        $this->abortIf($expected === [] || array_diff(
+            [...$expected, 'table|public|core_item_description_custom|BASE TABLE'],
+            $check->liveStructure($this->connection)
+        ) !== [],
             'Item description sources do not match the migration.');
     }
 
