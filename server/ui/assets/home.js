@@ -254,6 +254,7 @@ SynthUi.page('home', ctx => {
     const statsTools = $('[data-stats-tools]');
     const statsReady = statsTools && stats && statsStatus && statsAll && statsRefresh;
     if (statsReady) {
+        stats.classList.add('hd-fo-stats');
         statsTools.classList.add('hd-card-tools');
         statsTools.hidden = false;
         status(statsStatus, 'Loading…');
