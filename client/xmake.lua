@@ -123,10 +123,15 @@ for _, suite in ipairs(test_suites) do
         if is_plat("windows") then
             -- The session-level suites exceed the standard COFF section limit, as SYNTHVR does.
             add_cxxflags("/permissive-", "/EHsc", "/bigobj")
+            -- Every case runs in one main(), whose optimized frame outgrows the 1 MiB default stack.
+            add_ldflags("/STACK:8388608")
         end
         on_run(function(target)
             if suite.name == "protocol-native" or suite.name == "wire-golden" then
                 os.execv(target:targetfile(), {os.projectdir()})
+            elseif suite.name == "fake-server" then
+                -- Relative source paths in this suite resolve fixtures from the repository root.
+                os.execv(target:targetfile(), {}, {curdir = path.directory(os.projectdir())})
             else
                 os.execv(target:targetfile())
             end

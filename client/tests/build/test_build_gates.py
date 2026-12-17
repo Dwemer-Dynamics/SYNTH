@@ -35,6 +35,20 @@ def read(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
+def flat_capability_block(source: str) -> str:
+    """Stop at the matching brace even when the flat path has nested grants."""
+    body = source.split("if (variant == core::RuntimeVariant::flat) {", 1)[1]
+    depth = 1
+    for index, char in enumerate(body):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if not depth:
+                return body[:index]
+    raise AssertionError("Unclosed flat capability block")
+
+
 class BuildDefinitionTests(unittest.TestCase):
     def test_voice_import_revision_is_retired_with_the_session(self) -> None:
         host = read("src/flat/plugin_entry.cpp")
@@ -613,7 +627,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         self.assertIn("synth::ui::Chatbox::take_submission()", entry)
         self.assertNotIn("Chatbox::take_message()", entry)
         drain = entry[entry.index("if (auto submission = menu_mode ? std::nullopt : synth::ui::Chatbox::take_submission())")
-                      : entry.index("if (!session->runtime_paused() && now >= next_profile_refresh)")]
+                      : entry.index("if (!session->runtime_paused() && (profile_requested || now >= next_profile_refresh))")]
         self.assertIn("if (submission->target) {", drain)
         self.assertIn("!target.session.is_cancelled()", drain)
         self.assertIn("target.session.generation()==runtime->generation()", drain)
@@ -703,7 +717,7 @@ class MenuFrameworkSurfaceTests(unittest.TestCase):
         # Unbound is the shipped default for every hotkey.
         hotkeys = shipped.split("[Hotkeys]", 1)[1].split("[AutoActivate]", 1)[0]
         bindings = [line for line in hotkeys.splitlines() if "=" in line]
-        self.assertEqual(len(bindings), 9)
+        self.assertEqual(len(bindings), 11)
         for line in bindings:
             with self.subTest(line=line):
                 self.assertTrue(line.strip().endswith("=0"))
@@ -817,7 +831,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("return player_events_.consume_reaction(serial);", observations)
         for forbidden in (".get()", "begin_context_turn", "publish_snapshot", "RE::", "REL::"):
             self.assertNotIn(forbidden, reaction)
-        self.assertIn("activation_.select_observation_reactor(*snapshot, now)", reaction)
+        self.assertIn("activation_.select_observation_reactor(*snapshot, now,", reaction)
         self.assertIn('activation_.queue_context_trigger("player_reaction"', reaction)
         # Activation and trigger RPC state has one owner; the session keeps admission and line routing.
         triggers = read("src/client/activation_triggers.hpp")
@@ -934,7 +948,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             self.assertIn("session->cancel_voice_capture()", capture)
             self.assertIn("voice_capture_down = false", capture)
         text_admission = session.split("bool submit_text(", 1)[1].split("bool external_ready()", 1)[0]
-        self.assertIn("return queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent);", text_admission)
+        self.assertIn("if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent))", text_admission)
         self.assertIn("dialogue_.admit_text(*snapshot, std::move(text), retained, client_.native_turn_ready(),", text_admission)
         text_turn = session.split("bool queue_text_for_actor(", 1)[1].split("static std::optional<std::string> clipboard_text", 1)[0]
         self.assertLess(text_turn.index("enrich_selected_actor(snapshot, target)"), text_turn.index("requests_.submit_text("))
@@ -994,7 +1008,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
                         drain.index("speech_receipts_->settle(value, exchange.heard);"))
         ordinary = receipts.split("ordinary_speech_receipt_hook(", 1)[1].split("accepted_receipt_state(", 1)[0]
         self.assertIn("!dialogue.receipt_required", ordinary)
-        self.assertIn("if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), cancellation);", session)
+        self.assertIn("if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), owner);", session)
         # A dispatched player input raises its own possible-history frontier from the exact input outcome.
         requests = read("src/client/dialogue_requests.hpp")
         self.assertEqual(requests.count("input_outcome_(outcome);"), 2)
@@ -1035,7 +1049,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             self.assertNotIn(moved, session)
         actions = read("src/client/action_execution.hpp")
         self.assertIn('}, pending.binding, std::move(inventory), std::move(transfer),', actions)
-        self.assertIn('action.name=="give_caps_to" || action.name=="take_caps_from_player", action.name=="take_caps_from_player", action.name=="take_item_from_player", action.name=="open_inventory")', actions)
+        self.assertIn('action.name=="give_caps_to" || action.name=="take_caps_from_player", action.name=="take_caps_from_player", action.name=="take_item_from_player", action.name=="open_inventory",', actions)
         self.assertIn("route_line_(continuation, continuation_snapshot, cancellation)", actions)
         self.assertLess(session.index("    ContextPublication context_;"), session.index("    ActionExecution actions_;"))
         rechat = read("src/client/rechat_continuation.hpp")
@@ -1048,13 +1062,14 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn("rechat_.observe_speaker(line, *actor, snapshot, cancellation, caption, response_binding(line, cancellation, owner));", session)
         self.assertIn("response_binding(line, cancellation, owner)", session)
         self.assertIn("{line.generation, line.context_sequence, cancellation, line.turn_id, {},", session)
-        self.assertIn("invalidate_response(cancellation)", session)
+        self.assertIn("invalidate_response(owner)", session)
         self.assertIn("{line.request_id, line.line_id}", rechat)
         self.assertIn("client_.uses_rechat_parent_contract() ? std::optional{rechat.parent}", rechat)
-        self.assertIn('deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE"))', text_turn)
+        self.assertIn('deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line)))', text_turn)
         self.assertIn("deadline, voice->turn))", voice)
         self.assertEqual(dialogue.count("voice_turn_ = begin_turn();"), 2)
-        self.assertEqual(session.count("[this] { return begin_player_turn(); }"), 2)
+        self.assertEqual(session.count("[this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }"), 1)
+        self.assertEqual(session.count("[this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); }"), 1)
         # Rechat owns deferred prefetch delivery and the child RPC; social owns its progress response;
         # PipVision owns its capture response.
         self.assertEqual(session.count("requests_.track_response("), 0)
@@ -1119,7 +1134,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         self.assertIn('!available(*action->target)', release)
         self.assertIn('prefetch->cancel(); return;', release)
         self.assertIn("audio_.post_clip_ms, cancellation", read("src/client/speech_delivery.hpp"))
-        admission = session.split("core::CancellationToken begin_player_turn(std::string actor = {}, bool close_capture = false)", 1)[1].split(
+        admission = session.split("core::CancellationToken begin_player_turn(std::string actor = {}, bool close_capture = false,", 1)[1].split(
             "request_timeout_ms()", 1)[0]
         self.assertNotIn("transport_", admission)
         self.assertIn("dialogue_.cancel_interrupted_turn();", admission)
@@ -1130,7 +1145,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         capabilities = read("src/client/context_publication.hpp").split("static std::vector<std::string> capabilities(", 1)[1].split("return result;", 1)[0]
         self.assertIn('"dialogue.rechat.ownership"', capabilities)
         self.assertLess(capabilities.index('"dialogue.rechat.ownership"'), capabilities.index("if (variant"))
-        flat_capabilities = capabilities.split("if (variant == core::RuntimeVariant::flat) {", 1)[1].split("}", 1)[0]
+        flat_capabilities = flat_capability_block(capabilities)
         self.assertIn('"action.inventory_observation"', flat_capabilities)
         self.assertEqual(capabilities.count('"action.inventory_observation"'), 1)
         execution = read("src/client/action_execution.hpp").split("void execute_action(PendingAction pending)", 1)[1].split(
@@ -1164,7 +1179,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
 
     def test_consume_is_flat_only_and_requires_its_acknowledged_receipt_contract(self) -> None:
         capabilities = read("src/client/context_publication.hpp").split("static std::vector<std::string> capabilities(", 1)[1].split("return result;", 1)[0]
-        flat_capabilities = capabilities.split("if (variant == core::RuntimeVariant::flat) {", 1)[1].split("}", 1)[0]
+        flat_capabilities = flat_capability_block(capabilities)
         for capability in ('"action.consume"', '"action.consume_inventory"'):
             self.assertIn(capability, flat_capabilities)
             self.assertEqual(capabilities.count(capability), 1)
@@ -1533,11 +1548,19 @@ class WaitPackageGates(unittest.TestCase):
                 call = source.index(f'session->{method}(std::move(snapshot)')
                 capture = source.rindex('auto snapshot = runtime->capture_snapshot(now);', 0, call)
                 self.assertIn('const auto generation = runtime->generation();', source[capture-120:capture])
-                self.assertIn('if (session.get() != owner || runtime->generation() != generation) return;', source[capture:call])
+                # Flat PipVision also drops its HUD-hidden capture and requires the owning desktop input (#72, #163).
+                guard = 'if (session.get() != owner || runtime->generation() != generation'
+                if lane == 'flat' and method == 'submit_visual_capture':
+                    guard += ' || !desktop_input.current()) { drop_pip_vision_capture(); return; }'
+                else:
+                    guard += ') return;'
+                self.assertIn(guard, ' '.join(source[capture:call].split()))
         host = read('src/flat/plugin_entry.cpp')
         hotkey = host.split('hotkey_pressed(hotkeys.talk_to_npc)', 1)[1].split('hotkey_pressed(hotkeys.synth_control)', 1)[0]
         self.assertLess(hotkey.index('prepare_chat_target(snapshot)'), hotkey.index('Chatbox::request_open'))
-        self.assertIn('Chatbox::request_open(*target,session->prepare_chat_targets(snapshot))', hotkey)
+        # The flat menu (#138) shares the nearby list, so the chatbox receives it by move.
+        self.assertIn('auto nearby = target && !untargeted ? session->prepare_chat_targets(snapshot)', hotkey)
+        self.assertIn('Chatbox::request_open(*target, std::move(nearby))', hotkey)
         self.assertIn('target.manual_chat', host)
         self.assertIn('session->submit_text(snapshot, std::move(submission->text), &target)', host)
         self.assertIn('capture_actor_snapshot(now,target.form_id)', host)
@@ -1685,8 +1708,12 @@ class ReadableNoteGates(unittest.TestCase):
         self.assertLess(pump.index("pending_note_reads.push("), pump.index("if (now < runtime_ready_after || !world_ready) {"))
         self.assertNotIn("pending_note_reads.clear()", host)
         # Observed dialogue and readable notes stay separate positional flags through host and session construction.
-        self.assertIn("FlatVanillaDialogue::supported(),\n        synth::adapters::FlatReadableNotes::available());", host)
-        self.assertIn("request->observed_dialogue_available, request->readable_notes_available);", read("src/client/plugin_session_host.hpp"))
+        self.assertIn("FlatVanillaDialogue::supported(), synth::adapters::FlatReadingEvents::available(), "
+                      "runtime && runtime->location_catalog_available(), synth::adapters::FlatWorldEvents::available(), "
+                      "synth::adapters::FlatReadableNotes::available());", " ".join(host.split()))
+        self.assertIn("request->observed_dialogue_available, false, request->reading_events_available, "
+                      "request->location_catalog_available, request->world_events_available, request->readable_notes_available);",
+                      " ".join(read("src/client/plugin_session_host.hpp").split()))
         submit = read("src/client/plugin_session.hpp").split("[[nodiscard]] bool submit_text(Snapshot snapshot", 1)[1].split("// One-shot integrations", 1)[0]
         self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("PrivateNarrator::parse(text)"))
         self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("dialogue_.admit_text("))
