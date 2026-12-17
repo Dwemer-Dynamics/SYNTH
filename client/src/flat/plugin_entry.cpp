@@ -96,6 +96,9 @@ synth::client::PendingNoteReads pending_note_reads;
 bool runtime_disabled{};
 namespace flat_menu = synth::adapters::flat_menu;
 synth::input::DesktopInput desktop_input;
+#if defined(SYNTH_PRISMA_F4)
+synth::input::DesktopInput title_input;
+#endif
 // Set by the F4SE message callback when a save finished writing; the game-thread pump sends the signal.
 std::atomic_bool save_created_pending{};
 bool player_was_in_combat{};
@@ -565,6 +568,9 @@ void reload_settings_if_changed(synth::core::SnapshotClock::time_point now, bool
         publish_ui_configuration();
         // Treat every held key as already pressed until physically released after a rebind.
         desktop_input.reset();
+#if defined(SYNTH_PRISMA_F4)
+        title_input.reset();
+#endif
         drop_pip_vision_capture();
     }
     if (!allow_reconnect || !configuration_reconnect_pending || !session || flat_menu::active() ||
@@ -662,8 +668,7 @@ void pump_runtime_impl() {
 #if defined(SYNTH_PRISMA_F4)
     // Before a save, only the title menu owns this binding. Never capture a world or start a session here.
     flat_menu::collect_startup_probe();
-    static synth::input::DesktopInput title_input;
-    const auto title = [] {
+    const auto at_title_screen = [] {
         using namespace std::literals;
         auto* ui = RE::UI::GetSingleton();
         return ui && ui->GetMenuOpen("MainMenu"sv) && !ui->GetMenuOpen("LoadingMenu"sv) &&
@@ -671,7 +676,7 @@ void pump_runtime_impl() {
     };
     if (lifecycle.state() == synth::adapters::LifecycleState::loaded && local_configuration &&
         local_configuration->runtime.enabled && local_configuration->hotkeys.synth_control &&
-        !synth::ui::MenuFramework::input_captured() && title()) {
+        !synth::ui::MenuFramework::input_captured() && at_title_screen()) {
         if (flat_menu::startup_active()) {
             title_input.reset();
             flat_menu::pump_startup(runtime->generation(), local_configuration->server);
