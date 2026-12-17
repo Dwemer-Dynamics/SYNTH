@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_item_description (and the combined_descriptions view for the admin list). Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Reads core_item_description and authored overrides. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
 
 declare(strict_types=1);
 
@@ -14,6 +14,19 @@ use Doctrine\DBAL\Exception as DbalException;
 class ItemDescriptionDao
 {
     use UsesEntityManager;
+
+    // Names cannot establish the owner and local ID required for generated text.
+    private const NAME_CATALOGUE = <<<'SQL'
+        WITH authored AS (
+            SELECT plugin, baseid, name, description FROM public.core_item_description_custom
+            WHERE origin IN ('manual', 'import')
+        ), names AS (
+            SELECT * FROM authored
+            UNION ALL
+            SELECT i.plugin, i.baseid, i.name, i.description FROM public.core_item_description i
+            WHERE NOT EXISTS (SELECT 1 FROM authored c WHERE c.plugin = i.plugin AND c.baseid = i.baseid)
+        )
+        SQL;
 
     /** One row by its primary key, or null. */
     public function find(string $plugin, string $baseid): ?AbstractItemDescription
@@ -32,7 +45,7 @@ class ItemDescriptionDao
     {
         try {
             $row = $this->connection()->fetchAssociative(
-                'SELECT description FROM combined_descriptions WHERE LOWER(name) = LOWER(:name) LIMIT 1',
+                self::NAME_CATALOGUE . ' SELECT description FROM names WHERE LOWER(name) = LOWER(:name) LIMIT 1',
                 ['name' => $name]
             );
         } catch (\Doctrine\DBAL\Exception) {
@@ -77,10 +90,10 @@ class ItemDescriptionDao
     public function similarByName(string $name): array
     {
         return $this->connection()->fetchAllAssociative(
-            "SELECT plugin, baseid, name,
+            self::NAME_CATALOGUE . " SELECT plugin, baseid, name,
                 CASE WHEN lower(COALESCE(name, '')) = lower(?) THEN 1.0 ELSE similarity(COALESCE(name, ''), ?) END AS score,
                 CASE WHEN lower(COALESCE(name, '')) = lower(?) THEN 1 ELSE 0 END AS exact_match
-             FROM synth.combined_descriptions WHERE COALESCE(name, '') <> '' ORDER BY exact_match DESC, score DESC, name ASC LIMIT 2",
+             FROM names WHERE COALESCE(name, '') <> '' ORDER BY exact_match DESC, score DESC, name ASC LIMIT 2",
             [$name, $name, $name]
         );
     }

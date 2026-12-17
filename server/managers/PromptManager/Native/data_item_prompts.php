@@ -1,5 +1,7 @@
 <?php
 
+use Synth\Managers\LibraryManager\ItemDescriptionResolver;
+
 // Moved from lib/data_functions.php: item, inventory and equipment descriptions for prompts
 // The original file requires this one, so every caller is unchanged.
 
@@ -160,13 +162,13 @@ function synthFormatInventoryPromptLines(
         if ($getItemDescription !== null && $count <= 5 &&
             ($baseId === null || !in_array($baseId, $normalizedDescribedBaseids, true))) {
             $description = $getItemDescription($itemName, $rawBaseId !== '' ? $rawBaseId : null);
-            if ($description && $baseId !== null) {
+            if ($baseId !== null && is_string($description) && $description !== '') {
                 $describedBaseids[] = $baseId;
                 $normalizedDescribedBaseids[] = $baseId;
             }
         }
 
-        if ($descriptionsOnly && !$description) {
+        if ($descriptionsOnly && (!is_string($description) || $description === '')) {
             continue;
         }
 
@@ -177,7 +179,7 @@ function synthFormatInventoryPromptLines(
         if ($metadata) {
             $line .= ' [' . implode('; ', $metadata) . ']';
         }
-        if ($description) {
+        if (is_string($description) && $description !== '') {
             $line .= ' - ' . synthEscapePromptItemText($description);
         }
         $lines[] = $line;
@@ -206,9 +208,12 @@ function synthBuildInventoryPromptContext(
  * Lookup a description by candidate base IDs while preserving override priority.
  * Custom rows must win across all wildcard/stable candidates before seeded defaults.
  */
-function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requireDescription = false): ?array {
+function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requireDescription = false, ?string $sourceId = null): ?array {
     $db = \Synth\Bootstrap::db();
 
+    // Legacy normalization strips arbitrary characters. Only intact IDs can authorize generated text.
+    $allowGenerated = preg_match('/^(?:[^|]+\|)?(?:0x)?[0-9a-f]{8}$/iD', $sourceId ?? '') === 1;
+    $generated = null;
     $candidateRows = [];
     $pushCandidateRow = function (string $plugin, string $baseid) use (&$candidateRows): void {
         $plugin = trim($plugin);
@@ -241,8 +246,14 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
             $pluginRow = function_exists('synthGetLoadedGamePluginByName')
                 ? synthGetLoadedGamePluginByName($plugin)
                 : null;
+            // Stable syntax alone does not make a runtime alias a local ID.
+            $width = strlen($pluginRow['formid_prefix'] ?? '') === 5 ? 3 : 6;
+            $candidateRows[$parsedStable['stable_key']]['local'] = $baseid !== '00000000'
+                && str_starts_with($baseid, str_repeat('0', 8 - $width))
+                && (!str_contains($sourceId ?? '', '|') || str_starts_with($sourceId, $plugin . '|'));
             if ($pluginRow && !empty($pluginRow['formid_prefix']) && function_exists('synthComputeRuntimeFormIdFromPrefix')) {
                 $runtimeBaseid = synthComputeRuntimeFormIdFromPrefix($pluginRow['formid_prefix'], $baseid);
+                $candidateRows[$parsedStable['stable_key']]['runtime'] = $runtimeBaseid;
                 if ($runtimeBaseid !== null && $runtimeBaseid !== $baseid) {
                     $pushCandidateRow($plugin, $runtimeBaseid);
                 }
@@ -253,15 +264,57 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
     }
 
     $itemDaos = [\Synth\Core\DbManager\Dao\ItemDescriptionCustomDao::current($db), \Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)];
+    // Check generated local rows before a bare runtime alias can short-circuit owner precedence.
+    // Cache this read and keep the legacy candidate order for items without generated text.
+    if ($allowGenerated) {
+        foreach ($candidateRows as $key => $candidate) {
+            if (empty($candidate['local'])) continue;
+            $record = $itemDaos[0]->recordByKey($candidate['plugin'], $candidate['baseid']);
+            $candidateRows[$key]['custom'] = $record;
+            if (in_array($record['origin'] ?? null, ['game', 'picture'], true)) {
+                $candidateRows = [$key => $candidateRows[$key]] + $candidateRows;
+            }
+        }
+    }
     foreach ($itemDaos as $itemDao) {
         foreach ($candidateRows as $candidateRow) {
-            $record = $itemDao->recordByKey((string)$candidateRow['plugin'], (string)$candidateRow['baseid']);
+            $record = $itemDao === $itemDaos[0] && array_key_exists('custom', $candidateRow)
+                ? $candidateRow['custom']
+                : $itemDao->recordByKey($candidateRow['plugin'], $candidateRow['baseid']);
 
             if (!$record) {
                 continue;
             }
 
-            if ($requireDescription && empty($record['description'])) {
+            $origin = $record['origin'] ?? 'stock';
+            unset($record['origin']);
+            if (in_array($origin, ['game', 'picture'], true)) {
+                // Empty picture placeholders still participate in owner and alias precedence.
+                if ($allowGenerated && !empty($candidateRow['local'])) {
+                    $preferred = ItemDescriptionResolver::readMapped($candidateRow['plugin'], $candidateRow['baseid'],
+                        $candidateRow['runtime'] ?? '', $db);
+                    if ($preferred !== null) {
+                        $key = $preferred['plugin'] . '|' . $preferred['baseid'];
+                        // Strict lookups never expose wildcard or other out-of-scope rows.
+                        if (!$requireDescription || isset($candidateRows[$key])) {
+                            $originOfChoice = $preferred['origin'];
+                            unset($preferred['origin']);
+                            if (in_array($originOfChoice, ['manual', 'import', 'stock'], true)) return $preferred;
+                            $generated = $preferred;
+                        }
+                    }
+                }
+                continue;
+            }
+            if ($origin !== 'stock') {
+                // An authored blank still vetoes generated text, even when strict reads skip it.
+                $allowGenerated = false;
+                $generated = null;
+            }
+            if ($generated !== null && !preg_match('/\S/u', $record['description'] ?? '')) {
+                continue;
+            }
+            if ($requireDescription && ($record['description'] ?? '') === '') {
                 continue;
             }
 
@@ -269,11 +322,11 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
         }
     }
 
-    return null;
+    return $generated;
 }
 
 /**
- * Lookup description from the merged descriptions view using runtime, wildcard, or stable keys.
+ * Lookup description from the catalogues using runtime, wildcard, or stable keys.
  * Supports:
  * - exact runtime FormIDs (e.g. 020098A0)
  * - wildcard keys (e.g. XX0098A0, FEXXX822)
@@ -283,7 +336,7 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
  * @return array|null Array with 'baseid', 'name', and 'description' keys, or null if not found
  */
 function lookupDescriptionByFormID(string $formId): ?array {
-    return lookupDescriptionRecordByCandidates(synthBuildDescriptionBaseIdCandidates($formId));
+    return lookupDescriptionRecordByCandidates(synthBuildDescriptionBaseIdCandidates($formId), false, $formId);
 }
 
 /**
@@ -348,7 +401,7 @@ function lookupStrictDescriptionByFormID(string $formId): ?array {
         }
     }
 
-    return lookupDescriptionRecordByCandidates($candidates, true);
+    return lookupDescriptionRecordByCandidates($candidates, true, $formId);
 }
 
 /** Catalog text for a captured item, scoped to its observed origin plugin. */
@@ -364,16 +417,20 @@ function synthLookupCapturedEquipmentDescription(string $formId, string $plugin)
     }
     $localFormId = synthExtractLocalFormIdFromRuntimeFormId($formId);
     // Do not use wildcard, bare runtime-ID or name fallbacks across plugins.
-    foreach ([\Synth\Core\DbManager\Dao\ItemDescriptionCustomDao::current($db), \Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)] as $itemDao) {
-        try {
-            $description = $itemDao->descriptionByKey($plugin, $localFormId);
-        } catch (\Doctrine\DBAL\Exception|\Doctrine\DBAL\Driver\Exception $error) {
-            // A read error ends the lookup without trying the next catalogue, as the legacy query-failure check did.
-            return null;
+    try {
+        $row = \Synth\Core\DbManager\Dao\ItemDescriptionCustomDao::current($db)->requireReadableRecord($plugin, $localFormId);
+        if (in_array($row['origin'] ?? null, ['game', 'picture'], true)) {
+            $preferred = ItemDescriptionResolver::readMapped($plugin, $localFormId, strtoupper(substr($formId, 2)), $db);
+            if ($preferred === null || $preferred['plugin'] !== $plugin || $preferred['baseid'] !== $localFormId) {
+                return null;
+            }
+            return $preferred['description'];
         }
-        if ($description !== null) return $description;
+        if (($row['description'] ?? '') !== '') return $row['description'];
+        return \Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)->descriptionByKey($plugin, $localFormId);
+    } catch (\Doctrine\DBAL\Exception|\Doctrine\DBAL\Driver\Exception $error) {
+        return null;
     }
-    return null;
 }
 
 /**

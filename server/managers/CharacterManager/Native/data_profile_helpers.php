@@ -418,7 +418,7 @@ function buildDynamicBiography(array $FOLLOWER_CONF, bool $forLetter = false, bo
         // Try the shared runtime/stable/wildcard baseid resolver first if provided
         if (!empty($baseid)) {
             $record = lookupDescriptionByFormID((string) $baseid);
-            if (!empty($record['description'])) {
+            if (($record['description'] ?? '') !== '') {
                 return $record['description'];
             }
         }
@@ -509,14 +509,14 @@ function buildDynamicBiography(array $FOLLOWER_CONF, bool $forLetter = false, bo
                 // Try to add item description only if we haven't described this baseid yet
                 if (!empty($baseid) && !in_array($baseid, $describedBaseids)) {
                     $description = $getItemDescription($itemName, $baseid);
-                    if ($description) {
+                    if (is_string($description) && $description !== '') {
                         $itemLine .= " - {$description}";
                         $describedBaseids[] = $baseid; // Mark this baseid as described
                     }
                 } elseif (empty($baseid)) {
                     // No baseid, try name-based (won't dedupe without baseid)
                     $description = $getItemDescription($itemName, null);
-                    if ($description) {
+                    if (is_string($description) && $description !== '') {
                         $itemLine .= " - {$description}";
                     }
                 }
