@@ -49,14 +49,14 @@ Reading the dictionary never reseeds it. Setup preserves existing built-in
 toggles. A matching disabled, unscoped custom rule starts a missing built-in
 disabled. Enabled custom rules take precedence.
 
-Whole-term replacements change the text used for synthesis and its audio
-cache key. Subtitles and history keep the written spelling.
+The native chat path in `MemoryManager/Native/chat_memory.php` applies
+whole-term replacements before computing the audio cache key. Subtitles and
+history keep the written spelling. The separate profile speech path does
+not explicitly apply this dictionary.
 
-This respelling is a synthesis hint, not audible proof. Tato and mutfruit phonetic
-overrides remain withheld pending an observed problem and listened-to canon audio.
-Direct fixed acknowledgements do not need a radroach rewrite; ordinary generated
-NPC responses already pass through the dictionary. Optional emotional delivery
-remains a separate opt-in roadmap item.
+Confirm pronunciation by listening to the resulting audio. Tato and mutfruit
+overrides remain pending an observed problem and a reference recording.
+Optional emotional delivery remains a separate opt-in roadmap item.
 
 ## Return checks
 
