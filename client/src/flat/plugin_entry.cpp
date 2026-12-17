@@ -643,6 +643,11 @@ void pump_speech_exchange(const std::shared_ptr<const synth::runtime::RuntimeFac
     pump_head_tracking(now, exchange);
 }
 
+// Re-read after native capture or Send, which can leave a different draft pending.
+bool chat_composing() noexcept {
+    return flat_menu::active() || synth::ui::Chatbox::is_open() || synth::ui::Chatbox::has_submission();
+}
+
 void pump_runtime_impl() {
     if (pump_trace == PumpTrace::armed) {
         REX::INFO("SYNTH runtime: first post-session engine-update pump entered");
@@ -772,7 +777,7 @@ void pump_runtime_impl() {
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
             session->stop_dialogue();
         }
-        session->set_composing(flat_menu::active() || synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
+        session->set_composing(chat_composing());
         session->set_runtime_paused(runtime_paused);
         // Queued even while BookMenu pauses dialogue or the server is still connecting; delivery waits for the grant
         // and a fresh scene after the pause ends.
@@ -802,6 +807,18 @@ void pump_runtime_impl() {
                 : runtime->capture_actor_snapshot(now,actors.front().form_id);
             if (session.get() != owner || runtime->generation() != generation) return;
             session->submit_presentation_capture(caption,snapshot);
+        }
+        if (const auto admission = session->filler_capture_candidate()) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            std::shared_ptr<const synth::core::RuntimeSnapshot> live;
+            if (!menu_mode && !player_in_combat && session->filler_quiet()) {
+                try {
+                    live = runtime->capture_actor_snapshot(now, admission->scene.actors.front().form_id);
+                } catch (...) { /* Missing native evidence retires only the optional voice. */ }
+            }
+            if (session.get() != owner || runtime->generation() != generation) return;
+            session->submit_filler_capture(admission, chat_composing() ? nullptr : live);
         }
         session->pump(runtime->generation().value(), *runtime);
         // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
@@ -1460,7 +1477,7 @@ void pump_runtime_impl() {
                     else if (valid) snapshot = runtime->capture_actor_snapshot(now,target.form_id);
                     if (session.get() != owner || runtime->generation() != generation) return;
                     if (!valid || !(target.manual_chat
-                        ? session->submit_text(snapshot, std::move(submission->text), &target)
+                        ? session->submit_text(snapshot, std::move(submission->text), &target, chat_composing)
                         : session->submit_prompt(snapshot, target, std::move(submission->text)))) {
                         if (!valid || !everyone || !snapshot)
                             present_notification("SYNTH targeted prompt is no longer valid; no message was sent");
@@ -1468,11 +1485,11 @@ void pump_runtime_impl() {
                 } else {
                     auto snapshot = runtime->capture_snapshot(now);
                     if (session.get() != owner || runtime->generation() != generation) return;
-                    (void)session->submit_text(std::move(snapshot), std::move(submission->text));
+                    (void)session->submit_text(std::move(snapshot), std::move(submission->text), nullptr, chat_composing);
                 }
                 REX::INFO("SYNTH runtime: text dialogue submission returned");
             }
-            session->set_composing(synth::ui::Chatbox::is_open());
+            session->set_composing(chat_composing());
         }
         // The NPC editor's Update now (wake hint) refreshes at once and leaves the timed refresh where it was.
         const auto profile_requested = !session->runtime_paused() && session->take_profile_refresh_request();

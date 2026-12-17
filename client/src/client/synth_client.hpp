@@ -4,6 +4,7 @@
 
 #include "client/conversation_continuity.hpp"
 #include "net/http.hpp"
+#include "features/speech/FillerTurn.h"
 #include "features/chat/ChatPanel.h"
 #include "core/cancellation.hpp"
 #include "protocol/v1_codec.hpp"
@@ -50,6 +51,7 @@ struct SessionOptions final {
     // Publish the init grant or revoke it on failed init, reconnect and retirement.
     std::function<void(std::uint64_t, std::optional<protocol_native::SpectatorGrant>)> spectator_changed;
     std::function<ReplyObserver(const core::CancellationToken&)> begin_reply;
+    std::function<void(std::shared_ptr<FillerTurn>)> submit_filler{};
 };
 
 // Immutable acknowledgement owned by a turn, never inferred from the latest client state.
@@ -493,6 +495,7 @@ public:
             publication_sequence_ = 0;
             rechat_scene_negotiated_.store(false, std::memory_order_release);
             social_tasks_negotiated_.store(false, std::memory_order_release);
+            filler_negotiated_.store(false);
             native_turn_negotiated_.store(false, std::memory_order_release);
             delivery_receipts_negotiated_.store(false, std::memory_order_release);
             conversation_negotiated_.store(false, std::memory_order_release);
@@ -575,6 +578,8 @@ public:
             native_turn_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->native_turn && uses_native_turn_contract(),
                 std::memory_order_release);
+            filler_negotiated_.store(native_turn_ready() && status->filler_media &&
+                std::ranges::find(options_.capabilities, "dialogue.filler.v1") != options_.capabilities.end());
             delivery_receipts_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->delivery_receipts && uses_delivery_receipts_contract(),
                 std::memory_order_release);
@@ -1635,6 +1640,12 @@ public:
         return outcome;
     }
 
+    void pull_filler(FillerTurn& turn) {
+        turn.pull([this](HttpRequest request, const Cancelled& stopped, auto deadline) {
+            return send_speech_request(std::move(request), stopped, deadline);
+        });
+    }
+
     [[nodiscard]] HttpResult fetch_media(std::string_view media_id,
                                          const Cancelled& cancelled = {},
                                          std::chrono::steady_clock::time_point deadline =
@@ -2227,6 +2238,19 @@ private:
             }
             return false;
         };
+        // Any response, failure or early return retires only this submission's filler.
+        struct FillerScope {
+            std::shared_ptr<FillerTurn> turn;
+            void stop() const noexcept { if (turn) turn->cancel(); }
+            ~FillerScope() { stop(); }
+        } filler{};
+        if (incremental && options_.submit_filler && filler_negotiated_.load() && target == "/main.php") {
+            filler.turn = FillerTurn::prepare(body, options_.runtime_session_id, request_id, turn_id,
+                                               binding.sequence, binding.cancellation);
+            if (filler.turn) {
+                try { options_.submit_filler(filler.turn); } catch (...) { filler.stop(); }
+            }
+        }
         const auto result = transport_.send(HttpRequest{
             .method = HttpMethod::post,
             .target = std::move(target),
@@ -2236,10 +2260,12 @@ private:
             .accept = "application/x-ndjson",
             .maximum_response_bytes = options_.maximum_response_bytes,
             .response_chunk = incremental ? std::function<bool(std::string_view)>{[&](std::string_view bytes) {
+                if (!bytes.empty()) filler.stop();
                 received_chunks = true;
                 return feed(bytes);
             }} : std::function<bool(std::string_view)>{},
         }, cancelled);
+        filler.stop();
         if (cancelled()) {
             outcome.status = RequestStatus::cancelled;
             outcome.detail = "request cancelled before response delivery";
@@ -2591,6 +2617,7 @@ private:
     std::atomic_bool quest_reactions_negotiated_{};
     std::atomic_bool rechat_scene_negotiated_{};
     std::atomic_bool social_tasks_negotiated_{};
+    std::atomic_bool filler_negotiated_{};
     std::atomic_bool native_turn_negotiated_{};
     std::atomic_bool delivery_receipts_negotiated_{};
     std::atomic_bool conversation_negotiated_{};
