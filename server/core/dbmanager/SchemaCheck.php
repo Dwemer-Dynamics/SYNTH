@@ -30,7 +30,7 @@ final class SchemaCheck
     /** State exactly what a match proves. Printed with every report. */
     public const LIMITS = [
         'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Objects the manifest does not list are allowed and only counted.',
-        'Does not compare view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
+        'Checks the combined_descriptions view definition only. Does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
         'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
         'A drift report needs an authored migration and a reviewed manifest update. This tool repairs and generates nothing.',
@@ -189,6 +189,7 @@ final class SchemaCheck
             $connection->executeStatement('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
             try {
                 $connection->executeStatement('SET LOCAL search_path TO synth, synth_meta, public');
+                $connection->executeStatement('SET LOCAL quote_all_identifiers = off');
                 $connection->executeStatement("SET LOCAL statement_timeout = '30s'");
                 $connection->executeStatement("SET LOCAL lock_timeout = '2s'");
                 $major = intdiv((int) $connection->fetchOne('SHOW server_version_num'), 10000);
@@ -255,6 +256,11 @@ final class SchemaCheck
             UNION ALL
             SELECT concat_ws('|', 'index', schemaname, tablename, indexname, indexdef)
               FROM pg_indexes WHERE (schemaname IN ('synth', 'synth_meta') OR (schemaname = 'public' AND tablename LIKE 'core\_%'))
+            UNION ALL
+            SELECT concat_ws('|', 'view', n.nspname, c.relname, 'definition',
+                             encode(sha256(convert_to(pg_get_viewdef(c.oid, false), 'UTF8')), 'hex'))
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE n.nspname = 'synth' AND c.relname = 'combined_descriptions' AND c.relkind = 'v'
             UNION ALL
             SELECT concat_ws('|', 'typmod', n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod))
               FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
