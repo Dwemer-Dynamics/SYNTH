@@ -139,6 +139,7 @@
 }
 @media (max-width: 760px) {
     .gallery-page .gallery-viewer[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto max-content; }
+    .gallery-page .gallery-view { min-height: min(18rem, 50vh); }
     .gallery-page .gallery-view img, .gallery-page .gallery-view video { max-height: 50vh; }
     .gallery-page .gallery-side { overflow: visible; }
 }
