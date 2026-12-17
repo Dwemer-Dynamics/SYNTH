@@ -12,7 +12,7 @@
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'settings', class: 'settings-page', title: 'Global Settings'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
-{% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}" data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-global-test>Test Global Connectors</button><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Defaults for every NPC in the Commonwealth. A profile or an NPC can override most of them.', {actions_html: actions}) }}{% endblock %}
 {% block page_tabs %}
 <div class="st-navigation">
@@ -61,4 +61,10 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js" defer></script>{% endblock %}
+{% block scripts %}
+<template id="synth-menu-help-template">
+    <link rel="stylesheet" href="{{ ui_base_path }}/assets/menu-help.css">
+    {% include 'components/menu-help.twig' %}
+</template>
+<script src="{{ ui_base_path }}/assets/menu-help.js" defer></script>
+<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js" defer></script>{% endblock %}
