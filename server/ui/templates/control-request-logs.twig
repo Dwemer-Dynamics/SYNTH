@@ -6,28 +6,37 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'request-logs', class: 'control-view request-logs-page', title: 'Request Logs', note: 'Each request sent to a language model, with its purpose, status, tokens and payload.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/control-records.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" class="danger" data-clear-audit title="Deletes the request audit that Home's request counts read; this list is kept">Clear audit log</button>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
-<form class="control-filters" data-filters role="search" aria-label="Filter request logs">
-    <label>Purpose<select name="purpose" data-purpose><option value="">All purposes</option></select></label>
-    <label>Status<select name="status"><option value="">All</option><option value="completed">completed</option><option value="failed">failed</option><option value="running">running</option><option value="cancelled">cancelled</option></select></label>
-    <label class="control-grow">Search<input type="search" name="q" maxlength="200" placeholder="Model, driver, purpose, error or reply"></label>
-    <label>Request ID<input type="text" name="request" maxlength="200" spellcheck="false" autocomplete="off"></label>
-    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
-</form>
+<div class="record-card">
+    <div class="record-toolbar">
+        <nav aria-label="Log pages" data-pager>
+            <a class="button" data-previous hidden>Previous</a>
+            <a class="button" data-next hidden>Next</a>
+            {% for size in ['50', '100', '200'] %}
+                <a class="button" data-size="{{ size }}">Limit {{ size }}</a>
+            {% endfor %}
+            <a class="button" data-refresh>Refresh</a>
+        </nav>
+        <form class="control-filters" data-filters role="search" aria-label="Filter request logs">
+            <label>Purpose<select name="purpose" data-purpose><option value="">All purposes</option></select></label>
+            <label>Status<select name="status"><option value="">All</option><option value="completed">completed</option><option value="failed">failed</option><option value="running">running</option><option value="cancelled">cancelled</option></select></label>
+            <label>Search<input type="search" name="q" maxlength="200" placeholder="Model, driver, purpose, error or reply"></label>
+            <label>Request ID<input type="text" name="request" maxlength="200" spellcheck="false" autocomplete="off"></label>
+            <div class="control-filter-actions"><button type="submit" class="btn-sm">Apply</button><a class="button" data-clear hidden>Clear filters</a></div>
+        </form>
+    </div>
 <p class="synth-status" data-status role="status">Loading requests…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Language model requests" data-region hidden>
     <table class="synth-table control-table">
-        <thead><tr><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">Driver / Model</th><th scope="col">Purpose</th><th scope="col">Status</th><th scope="col" title="Prompt / completion / total">Tokens</th><th scope="col">Duration</th><th scope="col">Error</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+        <colgroup>{% for width in [5,11,14,9,10,15,7,7,22] %}<col style="width:{{ width }}%">{% endfor %}</colgroup>
+        <thead><tr><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">Driver / Model</th><th scope="col">Status</th><th scope="col" title="Prompt / completion / total">Tokens</th><th scope="col">Purpose / Duration</th><th scope="col">Request</th><th scope="col">Result</th><th scope="col">Error</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>
-<nav class="synth-toolbar" aria-label="Log pages" data-pager hidden>
-    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
-    <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
-</nav>
+</div>
 <dialog class="control-dialog" data-dialog aria-labelledby="request-log-title">
     <div class="control-dialog-head">
         <h2 id="request-log-title" class="control-dialog-title" data-dialog-title>Request</h2>
