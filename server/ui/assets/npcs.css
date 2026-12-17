@@ -194,7 +194,7 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 
 /* Commonwealth terminal. The numbered switches mirror the keyboard list. */
 .npcs-page .wk {
-    width: min(850px, calc(100vw - 2rem)); box-sizing: border-box; overflow-wrap: anywhere;
+    width: min(980px, calc(100vw - 2rem)); box-sizing: border-box; overflow-wrap: anywhere;
     background: #081914; color: #e0ffdf; border: 1px solid #689b76; font: 16px/1.4 Consolas, monospace;
 }
 .wk header, .wk-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -206,26 +206,69 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .wk button, .wk input[type=search] { background: #102e23; color: #d4ffce; border: 1px solid #427354; }
 .wk input[type=search]::placeholder { color: #bad6c3; }
 .wk :focus-visible { outline: 2px solid white; outline-offset: -3px; }
-.wk-layout:not([hidden]) { display: grid; grid-template-columns: 1.3fr 1fr; gap: 16px; margin-top: 14px; }
+.wk-layout:not([hidden]) { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; margin-top: 14px; }
 .wk-layout > div { min-width: 0; }
 .wk-web {
     position: relative; aspect-ratio: 1; container-type: inline-size; border: 1px solid #36654b;
     background: repeating-radial-gradient(circle closest-side, transparent 0 19.5%, #326448 19.7% 20%),
         repeating-linear-gradient(transparent 0 3px, #0002 3px 4px), radial-gradient(circle, #194834, #06130f 75%);
 }
-.wk-web svg { width: 100%; position: absolute; inset: 0; stroke: #5ca878; stroke-width: .32; fill: none; }
-.wk-web path.active { stroke: #ffd481; stroke-width: .8; }
-.wk-web span, .wk-web b {
-    box-sizing: border-box; position: absolute; transform: translate(-50%, -50%); border-radius: 50%; padding: 0;
-    min-height: 0; width: 7cqw; height: 7cqw; font: bold 3cqw Consolas, monospace; border: 1px solid #85e99a;
+.wk-tools select { max-width: 100%; width: auto !important; flex: 1 1 120px; min-width: 0; }
+.wk-layout .wk-tools { margin-bottom: 10px; }
+.wk-common { --strand: #a3edbd; }
+.wk-prewar { --strand: #ffcf80; }
+.wk-commonwealth { --strand: #78dfda; }
+.wk-far_harbor { --strand: #a8cafa; }
+.wk-nuka_world { --strand: #e3e998; }
+.wk-web svg { width: 100%; position: absolute; inset: 0; fill: none; }
+.wk-web path { stroke: var(--strand); stroke-width: .35; opacity: .65; }
+.wk-web path.active { stroke: #ffd481; stroke-width: .85; opacity: 1; }
+/* The shared theme sets geometry and colours on every button with !important. */
+.wk-web button {
+    position: absolute; box-sizing: border-box; transform: translate(-50%, -50%) !important;
+    margin: 0 !important; padding: 0 !important; min-height: 0 !important;
+    width: 9.8cqw; height: 9.8cqw; font: bold 3.3cqw/1 Consolas, monospace !important;
+    background: #102e23 !important; color: var(--strand, #e0ffdf) !important;
+    border: 1px solid currentColor !important; border-radius: 50% !important;
 }
-.wk-web span { display: grid; place-items: center; cursor: pointer; background: #102e23; }
-.wk-web span:hover { background: #beffb9; color: #081914; }
-.wk-web b { left: 50%; top: 50%; display: grid; place-items: center; width: 23%; height: 23%; font-size: 11cqw;
-    background: #092219; box-shadow: 0 0 0 5px #194834, 0 0 0 6px #90c695; }
-.wk-web:has(span:nth-of-type(33)) span { width: 5.8cqw; height: 5.8cqw; font-size: 2.45cqw; }
-.wk-web span.active, .wk-list button[aria-pressed=true] { background: #ffd481; color: #14231b; border-color: #ffd481; }
-.wk-web span.active { box-shadow: 0 0 15px #ffcc68aa; }
+.wk-web button:hover:not(:disabled) { transform: translate(-50%, -50%) !important; }
+.wk-web .wk-face {
+    width: 15cqw; height: 15cqw; font-size: 6cqw !important;
+    background: #092219 !important; box-shadow: 0 0 0 3px #194834, 0 0 0 4px #90c695 !important;
+}
+.wk-web .wk-hub {
+    width: 16cqw; height: 12cqw; border-radius: 40% !important;
+    font: bold 2.02cqw/1.1 system-ui, sans-serif !important;
+}
+.wk-web .wk-more { border-style: dashed !important; font-size: 2.9cqw !important; }
+.wk-web .wk-hub[aria-expanded=true] { box-shadow: 0 0 12px var(--strand) !important; }
+.wk-web button[aria-pressed=true], .wk-list button[aria-pressed=true] {
+    background: #ffd481 !important; color: #14231b !important; border-color: #ffd481 !important;
+}
+.wk-list small { color: var(--strand); }
+.wk-list button { white-space: normal; margin: 0 !important; background: #102e23 !important; }
+
+.wk-topic span { display: none; }
+@container (min-width: 360px) {
+    .wk-web button.wk-topic, .wk-web button.wk-topic:hover:not(:disabled) {
+        width: 6.8cqw; height: 6.8cqw; font-size: 2.6cqw !important;
+        transform: translate(-50%, -50%) rotate(var(--angle)) !important;
+    }
+    .wk-topic span {
+        display: block; position: absolute; width: 11cqw; font-size: 2.35cqw; line-height: 1.3;
+        color: var(--strand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        text-transform: capitalize; pointer-events: none;
+    }
+    .wk-topic .left { right: 108%; text-align: right; }
+    .wk-topic .right { left: 108%; text-align: left; }
+}
+
+.wk-hub abbr, .wk-list abbr { display: none; }
+@media (max-width: 720px) {
+    .wk-hub span { display: none; }
+    .wk-hub abbr, .wk-list abbr { display: inline; text-decoration: none; }
+    .wk-hub abbr { font: bold 4.3cqw/1 Consolas, monospace; }
+}
 .wk button:hover:not(:disabled) { background: #beffb9; color: #081914; }
 .wk-detail { border-left: 3px solid #ffd481; padding: 6px 12px; margin-top: 10px; background: #112e23; }
 .wk-detail strong { display: block; text-transform: capitalize; font-size: 1.15rem; }
@@ -233,10 +276,10 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .wk-list small { padding: 8px; }
 .wk-list button { width: 100%; justify-content: start; text-align: left; text-transform: capitalize; border: 0;
     border-radius: 0; border-bottom: 1px solid #081914; min-height: 38px; font-size: 15px; }
-.wk-list span { font-weight: normal; }
+.wk-list span { font-weight: normal; flex: none; }
 @media (max-width: 720px) {
     .wk-layout:not([hidden]) { grid-template-columns: 100%; }
     .wk-list { height: 38vh; min-height: 0; }
-    .wk-web { max-width: 370px; margin: auto; }
+    .wk-web { max-width: 420px; margin: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .wk button, .wk input { transition: none; } }
