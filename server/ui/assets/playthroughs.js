@@ -44,6 +44,7 @@ SynthUi.page('playthroughs', ctx => {
     // Discard late replies after another selection, a refresh or a collapse.
     async function inspect(mode) {
         const current = ++revision;
+        const paging = mode === 'more' && document.activeElement === more;
         counts.replaceChildren();
         if (mode === 'refresh') {
             picker.replaceChildren();
@@ -87,6 +88,9 @@ SynthUi.page('playthroughs', ctx => {
             if (current === revision) {
                 picker.disabled = !picker.options.length;
                 more.disabled = false;
+                if (paging && details.open && !signal.aborted && document.activeElement === document.body) {
+                    (more.hidden ? picker : more).focus();
+                }
             }
         }
     }
