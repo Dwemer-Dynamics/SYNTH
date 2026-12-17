@@ -1305,6 +1305,7 @@
             } else close();
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
+            if (!root) return;
             const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];
