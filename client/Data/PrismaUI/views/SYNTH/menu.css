@@ -358,6 +358,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #saved-tools button { padding: 3px 7px; }
 #saved-counts [aria-pressed="true"] { border-color: var(--accent); background: var(--wash); }
 #saved-warning { display: block; margin: 5px 0; overflow-wrap: anywhere; }
+/* Keep the 2px confirmation hit tests inside both buttons at 200% zoom. */
+#saved-cancel, #saved-delete { border-radius: 1px; }
 #saved-delete { margin-left: auto; }
 #saved-delete, #saved-warning { color: #e0a07a; }
 #context-bar { flex-wrap: wrap; gap: 6px; }
