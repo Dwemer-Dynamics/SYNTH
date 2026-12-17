@@ -1,0 +1,15 @@
+.knowledge-play .synth-card { padding: 16px; overflow-wrap: anywhere; }
+.knowledge-play .synth-card .synth-toolbar, .knowledge-play label { margin: 0; }
+.knowledge-play [data-scope] { color: var(--synth-accent); margin-right: auto; }
+.knowledge-play label, .knowledge-play input { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.knowledge-play details { border-top: 1px solid var(--synth-border); padding: 12px 0; }
+.knowledge-play summary { cursor: pointer; }
+.knowledge-play summary strong { color: var(--synth-accent); margin-right: 12px; }
+.knowledge-play summary small { display: block; margin: 4px 0 0 18px; }
+.knowledge-play dl { display: grid; grid-template-columns: minmax(6em, 10em) minmax(0, 1fr); gap: 6px; margin-left: 18px; }
+.knowledge-play dd { margin: 0; }
+@media (max-width: 540px) {
+    .knowledge-play dl { display: block; }
+    .knowledge-play dd { margin-bottom: 8px; }
+    .knowledge-play [data-scope] { width: 100%; }
+}

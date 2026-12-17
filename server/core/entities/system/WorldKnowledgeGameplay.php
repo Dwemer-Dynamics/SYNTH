@@ -16,6 +16,12 @@ final class WorldKnowledgeGameplay
     public const ACQUAINTANCE_RULES = ['talk', 'party', 'heard_of', 'quest'];
     public const FACT_RULES = ['crime', 'downed'];
 
+    /** A read-only management page from the sole active playthrough. */
+    public static function inspect(string $view, int $limit, int $offset): array
+    {
+        return WorldKnowledgeGameplayDao::shared()->inspect($view, $limit, $offset);
+    }
+
     /** Adds an acquaintance unless it is held already; returns whether it was new. */
     public static function addAcquaintance(?object $db, string $playthroughId, string $subjectTag, string $subjectName,
         string $readerTag, string $level, string $rule, int $gamets): bool

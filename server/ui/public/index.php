@@ -373,6 +373,12 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
     $query = $request->getQueryParams();
     $tab = $tabOf($query);
     if ($request->getUri()->getPath() === $synthUiBasePath . '/configuration') {
+        if ($tab === 'worldknowledge' && in_array($query['view'] ?? null, ['world', 'people', 'facts', 'rumors'], true)) {
+            return $renderPage($request, $response, [
+                'template' => 'worldknowledge-play.twig', 'menu' => 'world', 'tab' => 'worldknowledge',
+                'no_store' => true, 'vars' => ['knowledge_view' => $query['view']],
+            ]);
+        }
         if ($tab === 'npc' && array_key_exists('actor', $query)) {
             return $openActor($response, $query);
         }

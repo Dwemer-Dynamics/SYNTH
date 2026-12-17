@@ -6,6 +6,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'worldknowledge-audit', class: 'control-view worldknowledge-audit-page', title: 'World Knowledge Audit', note: 'Recent World Knowledge retrieval decisions: topics matched, articles shared or withheld, and fallbacks.'} %}
+{% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: 'audit'} %}{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-audit.css">{% endblock %}
 {% block page_body %}
 <div class="synth-card worldknowledge-audit-panel">

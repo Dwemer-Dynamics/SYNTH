@@ -12,6 +12,62 @@ final class WorldKnowledgeGameplayDao
 {
     use UsesEntityManager;
 
+    /** Resolve one current load and its page in one snapshot. Never fall back to the newest historical save. */
+    public function inspect(string $view, int $limit, int $offset): array
+    {
+        [$table, $fields] = match ($view) {
+            'world' => ['core_quest_milestone', 'quest_plugin, quest_form_id, quest_name, kind, stage, failed, source'],
+            'people' => ['core_worldknowledge_acquaintance', 'subject_tag, subject_name, reader_tag, level, rule'],
+            'facts', 'rumors' => ['core_worldknowledge_fact',
+                'subject_tag, subject_name, rule, fact_text, array_to_json(audience_tags) AS audience, spread'],
+        };
+        $filter = $view === 'rumors' ? " AND jsonb_array_length(spread) > 0" : '';
+        $rows = $this->connection()->fetchAllAssociative(
+            "WITH current_load AS (
+                SELECT r.playthrough_id, r.runtime_variant, c.context_payload#>>'{world,game_time_ticks}' AS ticks
+                  FROM public.core_runtime_session r JOIN public.core_runtime_context c
+                    ON c.session_id = r.session_id AND c.generation = r.active_generation
+                   AND c.playthrough_id = r.playthrough_id
+                 WHERE r.session_id = (SELECT min(session_id) FROM public.core_runtime_session
+                                        WHERE state = 'active' HAVING count(*) = 1)
+                 ORDER BY c.snapshot_sequence DESC LIMIT 1
+             )
+             SELECT s.playthrough_id, s.runtime_variant, s.ticks, page.*
+               FROM current_load s LEFT JOIN LATERAL (
+                   SELECT gamets, {$fields}, id
+                     FROM public.{$table}
+                    WHERE playthrough_id = s.playthrough_id
+                      AND gamets BETWEEN 0 AND CASE WHEN s.ticks ~ '^[0-9]{1,18}$' THEN s.ticks::bigint END
+                      {$filter}
+                    ORDER BY gamets DESC, id DESC LIMIT ? OFFSET ?
+               ) page ON true
+              ORDER BY page.gamets DESC, page.id DESC",
+            [$limit + 1, $offset]
+        );
+        $head = $rows[0] ?? null;
+        if (!$head || !preg_match('/^[0-9]{1,18}$/D', (string) $head['ticks']) || $head['playthrough_id'] === '') {
+            return ['scope' => null, 'items' => [], 'has_more' => false];
+        }
+        $items = [];
+        foreach (array_slice($rows, 0, $limit) as $row) {
+            if ($row['id'] === null) {
+                break;
+            }
+            unset($row['id'], $row['playthrough_id'], $row['runtime_variant'], $row['ticks']);
+            if (isset($row['failed'])) {
+                $row['failed'] = in_array($row['failed'], [true, 't', '1', 1], true);
+            }
+            if (isset($row['audience'])) {
+                $row['audience'] = json_decode($row['audience'], true, 8, JSON_THROW_ON_ERROR);
+                $row['spread'] = json_decode($row['spread'], true, 8, JSON_THROW_ON_ERROR);
+            }
+            $items[] = $row;
+        }
+
+        return ['scope' => ['playthrough' => $head['playthrough_id'], 'variant' => $head['runtime_variant'],
+            'ticks' => (int) $head['ticks']], 'items' => $items, 'has_more' => count($rows) > $limit];
+    }
+
     /** Adds an acquaintance unless it is held already; returns whether it was new. */
     public function addAcquaintance(string $playthroughId, string $subjectTag, string $subjectName, string $readerTag,
         string $level, string $rule, int $gamets): bool

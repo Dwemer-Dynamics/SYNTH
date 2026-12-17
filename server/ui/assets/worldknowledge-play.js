@@ -1,0 +1,94 @@
+/** Inspect stored rows only. The server resolves the current playthrough on every read. */
+SynthUi.page('worldknowledge-play', ctx => {
+    'use strict';
+    const {root, data, h, api, signal, url, status} = ctx;
+    const get = key => root.querySelector('[data-' + key + ']');
+    const records = get('records'), line = get('status'), find = get('find');
+    const next = get('next'), prev = get('prev'), refresh = get('refresh'), scope = get('scope');
+    const limit = 25;
+    let offset = 0, lastScope = '';
+    const ticks = value => 'Day ' + (Math.floor(value / 10000000) + 1) + ' · ' + String(value) + ' ticks';
+    const entry = item => {
+        const fields = h('dl');
+        const field = (name, value) => fields.append(h('dt', {class: 'synth-muted', text: name}), h('dd', {text: value}));
+        let title, note;
+        if (data.view === 'world') {
+            title = item.quest_name || item.quest_form_id;
+            note = (item.kind === 'stage' ? 'Stage ' + item.stage : item.kind) + (item.failed ? ' · Failed' : '');
+            field('Quest', item.quest_plugin + ' · ' + item.quest_form_id);
+            field('Recorded by', item.source);
+        } else if (data.view === 'people') {
+            title = item.reader_tag + ' → ' + item.subject_name;
+            note = item.level + ' · ' + item.rule.replaceAll('_', ' ');
+            field('Reader tag', item.reader_tag);
+            field('Subject tag', item.subject_tag);
+        } else {
+            title = item.fact_text;
+            note = (item.rule === 'crime' ? 'Witnessed crime' : 'Downed') + ' · ' + (item.expired ? 'Outside the 10-day window' : 'Within the 10-day window');
+            if (data.view === 'rumors') {
+                const reached = item.spread.filter(step => step.reached).length;
+                note += ' · ' + reached + ' of ' + item.spread.length + ' spread steps reached';
+            }
+            field('Subject', item.subject_name + ' · ' + item.subject_tag);
+            field('Initial audience', item.audience.join(', '));
+            if (!item.spread.length) field('Spread', 'Witnesses only');
+            for (const step of item.spread) {
+                field(step.reached ? 'Reached' : 'Scheduled', ticks(step.after) + ' · ' + step.tags.join(', '));
+            }
+        }
+        return h('details', {}, h('summary', {}, h('strong', {text: title}), note,
+            h('small', {class: 'synth-muted', text: ticks(item.gamets)})), fields);
+    };
+    function filter() {
+        const query = find.value.trim().toLowerCase();
+        let visible = 0;
+        for (const row of records.children) {
+            row.hidden = !row.textContent.toLowerCase().includes(query);
+            if (!row.hidden) visible++;
+        }
+        const count = records.childElementCount;
+        status(line, count ? 'Records ' + (offset + 1) + '–' + (offset + count) + (query ? ' · ' + visible + ' matching' : '')
+            : 'No records in this view at the loaded game time.');
+    }
+    async function load(start) {
+        const opener = document.activeElement;
+        next.disabled = prev.disabled = refresh.disabled = find.disabled = true;
+        records.replaceChildren();
+        scope.textContent = find.value = '';
+        status(line, 'Reading playthrough…');
+        try {
+            const query = new URLSearchParams({view: data.view, limit, offset: start});
+            const result = await api.json(url.root('/control/worldknowledge-play?' + query), {signal});
+            if (!result.scope) {
+                status(line, 'One active playthrough with a game clock is required. Load a save and refresh.');
+                return;
+            }
+            const {playthrough, variant, ticks: now} = result.scope;
+            const current = JSON.stringify([playthrough, variant]);
+            if (start && lastScope !== current) {
+                status(line, 'The active playthrough changed. Refresh to start again.');
+                return;
+            }
+            lastScope = current;
+            offset = start;
+            scope.textContent = playthrough + ' · ' + variant + ' · ' + ticks(now);
+            records.replaceChildren(...result.items.map(entry));
+            prev.disabled = !offset;
+            next.disabled = !result.has_more;
+            find.disabled = !result.items.length;
+            filter();
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(line, 'Playthrough records could not be read. Try refreshing.', 'error');
+        } finally {
+            refresh.disabled = false;
+            if (!signal.aborted && document.activeElement === document.body && [refresh, prev, next].includes(opener)) {
+                (opener.disabled ? refresh : opener).focus();
+            }
+        }
+    }
+    find.addEventListener('input', filter);
+    refresh.addEventListener('click', () => load(0));
+    prev.addEventListener('click', () => load(offset - limit));
+    next.addEventListener('click', () => load(offset + limit));
+    load(0);
+});
