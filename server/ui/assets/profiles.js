@@ -39,12 +39,12 @@ SynthUi.page('profiles', ctx => {
             ['LATEST_DIARY_CONTEXT_ENABLED', 'Include latest diary entry', 'Add the NPC’s newest diary entry to every reply prompt.'],
         ]],
         ['LLM', [
-            ['LLM_RANDOMIZER_ENABLED', 'LLM Randomizer', 'Rotate among the four response connectors, roughly every 2–3 replies.'],
+            ['LLM_RANDOMIZER_ENABLED', 'LLM Randomizer', 'With Model slots, vary the four response slots. With Rotate between modes, use the eligible mode picked for each exchange. Turn this off to use Standard during mode rotation.'],
             ['LLM_FALLBACK_ENABLED', 'LLM Fallback Chain', 'Retry failed, rate-limited or empty replies through the backup connectors in order.'],
         ]],
     ];
     const CONNECTORS = [
-        ['Response connectors', 'Live NPC dialogue. The game’s settings wheel picks the slot.', [
+        ['Response connectors', 'In Chat Modes, choose Model slots to use these four connectors. A named mode uses its assigned model. Standard uses this profile’s primary model when unassigned.', [
             ['llm_primary_id', 'Standard LLM', 'Normal roleplay replies; also native /talk.'],
             ['llm_secondary_id', 'Fast LLM', 'Lower latency for quick reactions.'],
             ['llm_tertiary_id', 'Powerful LLM', 'Deeper or more complex replies.'],
