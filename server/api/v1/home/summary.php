@@ -1,20 +1,20 @@
 <?php
 
 /**
- * Home's and the Player page's reads; included by routes.php. Both routes are GET or HEAD only and write nothing.
+ * Home's and the Player page's reads; included by routes.php. All routes are GET or HEAD only and write nothing.
  *
  * - GET home/summary    the dashboard figures: event count and newest event time, the five newest dialogue lines, the
  *                       latest reported world state, the quests the game reported, location and mod counts, and the
- *                       recorded LLM requests (Ok and total) over 24h, 72h, 7d and lifetime; R13e added the word cloud
- *                       (the most used words of the newest 500 dialogue lines) and the Fallout stats the game last
- *                       imported ({category: {stat: value}}, empty when no save reported them).
+ *                       recorded LLM requests (Ok and total) over 24h, 72h, 7d and lifetime, the word cloud
+ *                       (the most used words of the newest 500 dialogue lines) and shared Fallout counters with legacy and nullable values.
+ * - GET home/stats      only the nullable counters from shared settings.
  * - GET player/summary  the player's background and voice (player-scope settings), what the game last reported (stats,
  *                       inventory, equipment, skills, survival), the newest player diary entries, the
  *                       reported quests and the newest note, terminal, magazine and holotape reads.
  *
- * Neither calls a provider or the game. Gates: the dashboard's management guard (allowed host, same-origin), as the
+ * These reads use no provider or game. Gates: the dashboard's management guard (allowed host, same-origin), as the
  * edit API's reads. The answers hold private playthrough text, so they are never cached. Any query option answers
- * 400. A database failure answers 503 and logs only the exception class.
+ * 400. The handler returns 503 on database failure.
  */
 declare(strict_types=1);
 
@@ -31,6 +31,7 @@ use Synth\Core\Entities\System\LocationLegacy;
 use Synth\Core\Entities\System\Plugins;
 use Synth\Core\Entities\System\Quest;
 use Synth\Managers\ConfigManager\ConfigManager;
+use Synth\Managers\WorldKnowledgeManager\Fallout\StoredStats;
 
 if (!isset($route, $method)) {
     http_response_code(404);
@@ -52,9 +53,22 @@ if (!isset($route, $method)) {
     }
 
     try {
-        synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
+        $statsOnly = $route === 'home/stats';
+        synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), [
+            'run_db_updates' => false,
+            'load_general_settings' => !$statsOnly,
+            'load_stt_connector' => !$statsOnly,
+            'throw_db_connection_errors' => $statsOnly,
+        ]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
-        if ($route === 'home/summary') {
+        if ($statsOnly || $route === 'home/summary') {
+            $settings = ConfigManager::shared()->getMany('conf', synthFalloutStatNames());
+            $stored = StoredStats::grouped($settings);
+            if ($statsOnly) {
+                synthApiSend(200, ['ok' => true, 'scope' => 'shared_settings', 'fallout_stats_stored' => $stored]);
+                return;
+            }
+
             $answer = ContextEvent::homeSummary(5) + [
                 'quests' => Quest::activeList(6),
                 'locations' => LocationLegacy::count(),
@@ -62,9 +76,8 @@ if (!isset($route, $method)) {
                 'llm_requests' => AuditRequest::outcomeCounts(),
                 'words' => ContextEvent::dialogueWords(),
             ];
-            // The Fallout stats (conf scope, written by the game's stats import), by category. As the classic Home: none until a
-            // save reported one, then every stat with 0 for those it did not report.
-            $saved = array_filter(ConfigManager::shared()->getMany('conf', synthFalloutStatNames()), 'is_numeric');
+            // Keep the original numeric coercion and zero filling for existing Home readers.
+            $saved = array_filter($settings, 'is_numeric');
             $stats = [];
             foreach ($saved === [] ? [] : synthFalloutStatCategories() as $category => $names) {
                 foreach ($names as $name) {
@@ -72,6 +85,7 @@ if (!isset($route, $method)) {
                 }
             }
             $answer['fallout_stats'] = $stats === [] ? new \stdClass() : $stats;
+            $answer['fallout_stats_stored'] = $stored;
         } else {
             $voiceKeys = ['tts_connector_id', 'tts_voice_override', 'tts_elevenlabs_model_id', 'tts_elevenlabs_speed',
                 'tts_elevenlabs_stability', 'tts_elevenlabs_similarity_boost', 'tts_elevenlabs_style',

@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Shared Fallout counters
+
+- [ ] Compare Home summary with the standalone stats read on unchanged settings. Check empty,
+      stored zero, missing and invalid values, then update one key and verify the others persist.
+
 ## Home mods
 
 - [ ] Compare the total with the Home count using more than 250 records, including light plugins and empty prefixes.

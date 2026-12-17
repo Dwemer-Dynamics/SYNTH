@@ -9,7 +9,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'home', class: 'home-page', title: 'Home'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=stored-stats">{% endblock %}
 {% block page_head %}<h1 class="visually-hidden">SYNTH Home</h1>{% endblock %}
 {% block page_body %}
 {# Hero: who you are playing, where and when, and whether everything works. Browse saves lists saved playthroughs
@@ -92,8 +92,17 @@
 
 <div class="hd-grid hd-grid-stats">
     <section class="hd-card" aria-labelledby="home-stats-heading">
-        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout stats</h2></div>
-        <div class="hd-card-body" data-home-stats><p class="synth-muted">Loading…</p></div>
+        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout stats</h2>
+            <span data-stats-tools hidden>
+                <button type="button" class="home-textbutton" data-stats-all aria-controls="home-stats" aria-expanded="false" hidden>Show all</button>
+                <button type="button" class="hd-btn hd-btn-small" data-stats-refresh aria-label="Refresh Fallout stats">Refresh</button>
+            </span>
+        </div>
+        <div class="hd-card-body">
+            <p class="hd-fo-scope">Legacy counters shared across saves</p>
+            <p class="synth-status" data-stats-status role="status">Reload Home to read shared stats.</p>
+            <div id="home-stats" data-home-stats hidden></div>
+        </div>
     </section>
     <section class="hd-card" aria-labelledby="home-words-heading">
         <div class="hd-card-head"><h2 id="home-words-heading">Most used words</h2></div>
@@ -150,4 +159,4 @@
     </div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/home.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/home.js?v=stored-stats" defer></script>{% endblock %}

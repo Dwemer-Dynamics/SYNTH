@@ -19,6 +19,17 @@ the global `isWorldKnowledgeSettingEnabled()` and `isWorldKnowledgeEnabled()`. M
 | `Native/worldknowledge_runtime.php`, `_retrieval.php`, `_forced_context.php`, `_llm_service.php` | Effective settings, deterministic retrieval, forced context and the LLM topic extractor. | `lib/` |
 | `Fallout/fallout_content_pack.php`, `_catalog.php`, `_stats.php` | The Fallout content pack installers. | `lib/` |
 
+## Shared Fallout counters
+
+`GET /api/v1/home/stats` accepts no query options and uses the Home management guard.
+It returns `ok`, `scope` set to `shared_settings` and `fallout_stats_stored`. HEAD is also allowed.
+`Fallout/StoredStats.php` groups the catalogued `conf` keys by category and name. With at least
+one valid value, all names appear. Canonical decimal integers from 0 through 2147483647
+remain numbers. Missing and invalid entries become null. With no valid value the result is `{}`.
+
+Home summary derives this field and the existing zero-filled `fallout_stats` from one read.
+A partial update can leave earlier values in place. These settings have no capture time or save identity.
+
 ## Gameplay World Knowledge
 
 What play teaches NPCs, recorded beside the authored articles and never changing them (migration
