@@ -154,7 +154,7 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
         Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
                                    .continue_speaking = true, .halt = true};
         if (auto receipt = owner.menu_receipt(target.session); Panels::matches(receipt, *scene)) {
-            allowed.read_note = allowed.save_note = allowed.clear_note = allowed.read_history = true;
+            allowed.read_note = allowed.save_note = allowed.clear_note = true;
             // Menu capabilities apply to the whole group. Never offer a profile
             // for a runtime form or another row outside the acknowledged audience.
             const auto eligible = [&](const Codec::Row& row) {
@@ -337,6 +337,16 @@ std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGenerati
             deadline = now + std::chrono::seconds{5};
             if (!publish(epoch, ping)) return failure();
             if (!view || serial != epoch) return {};
+        }
+    }
+    if (focused) {
+        try {
+            const auto epoch = serial;
+            const auto recent = codec.recent_context();
+            if (!recent.empty() && !publish(epoch, recent)) return failure();
+            if (!view || serial != epoch) return {};
+        } catch (...) {
+            return failure();
         }
     }
     // Poll even on idle frames. Capture can retire this session and destroy the view.

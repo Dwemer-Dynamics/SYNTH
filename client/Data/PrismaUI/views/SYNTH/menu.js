@@ -24,7 +24,6 @@
     let pendingProfile = 0;
     let pendingSend = 0;
     let pendingNote = 0;
-    let pendingHistory = 0;
     let revision = '';
     let writing = false;
     let savingNote = false;
@@ -167,7 +166,7 @@
         disconnected = false;
         pendingClose = null;
         destination = '';
-        pendingSend = pendingNote = pendingHistory = 0;
+        pendingSend = pendingNote = 0;
         byId('context-bar').hidden = true;
         byId('context-status').textContent = '';
         showContext(true);
@@ -321,12 +320,7 @@
         showDescription(intent !== 'talk');
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
         if (can('standingNoteRead')) readNote();
-        if (can('historyRead')) {
-            byId('context-bar').hidden = false;
-            byId('context-status').textContent = 'Reading…';
-            pendingHistory = ++request;
-            command('historyRead', {rid: 1}, pendingHistory);
-        }
+        byId('context-bar').hidden = false;
     }
 
     function showContext(open) {
@@ -344,25 +338,25 @@
         return line;
     }
 
-    // Earlier lines go above any line that arrived while the read was pending.
-    function showHistory(data) {
-        if (!pendingHistory || data.request !== pendingHistory) return;
-        pendingHistory = 0;
-        const lines = Array.isArray(data.lines) ? data.lines : [];
-        if (data.status !== 'ready' || lines.length > 100 ||
-            lines.some(row => typeof row?.speaker !== 'string' || typeof row.text !== 'string')) {
+    // Replace only the local preview. Live lines retain their arrival order and identity.
+    function showRecent(data) {
+        const list = byId('lines');
+        list.querySelectorAll('.earlier').forEach(line => line.remove());
+        const lines = data.lines;
+        if (!Array.isArray(lines) || lines.length > 12 ||
+            lines.some(row => typeof row?.speaker !== 'string' || typeof row.text !== 'string' ||
+                typeof row.vanilla !== 'boolean')) {
             byId('context-status').textContent = 'Recent context unavailable.';
             return;
         }
-        byId('context-status').textContent = lines.length ? '' : 'Nothing yet.';
-        const list = byId('lines');
         const room = Math.max(0, 100 - list.children.length);
         const earlier = (room ? lines.slice(-room) : []).map(row => {
-            const line = chatLine(row.speaker, row.text, row.kind);
+            const line = chatLine((row.vanilla ? '[Vanilla] ' : '') + row.speaker, row.text, 'npc');
             line.classList.add('earlier');
             return line;
         });
         list.prepend(...earlier);
+        byId('context-status').textContent = list.children.length ? '' : 'Nothing yet.';
         list.scrollTop = list.scrollHeight;
     }
 
@@ -602,11 +596,12 @@
             return showGroup(data.targets);
         case 'chatSetProfile':
             return showProfile(data);
-        case 'chatSetHistory':
-            return showHistory(data);
+        case 'chatSetRecent':
+            return showRecent(data);
         case 'chatAddLine': {
             if (data.context !== session.token || typeof data.text !== 'string') return;
             const lines = byId('lines');
+            byId('context-status').textContent = '';
             lines.append(chatLine(data.speaker, data.text, data.kind));
             if (lines.children.length > 100) lines.firstChild.remove();
             lines.scrollTop = lines.scrollHeight;

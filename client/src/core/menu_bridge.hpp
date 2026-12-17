@@ -36,7 +36,7 @@ public:
         bool operator==(const Actor&) const = default;
     };
 
-    enum class Action { invalid, send, read_note, save_note, clear_note, read_profile, assign, middle_term, random, read_history };
+    enum class Action { invalid, send, read_note, save_note, clear_note, read_profile, assign, middle_term, random };
 
     struct Command final {
         Opening opening;
@@ -104,7 +104,6 @@ public:
         rows_.clear();
         last_request_ = 0;
         note_read_.reset();
-        history_read_.reset();
         profile_read_.reset();
         profile_row_ = 0;
         profile_ = {};
@@ -144,7 +143,6 @@ public:
                     static_cast<std::ptrdiff_t>(ChatPanel::NOTE_LIMIT)) return {};
             break;
         case Action::read_note:
-        case Action::read_history:
         case Action::clear_note:
             if (cmd.row != 1 || !plain || !cmd.text.empty()) return {};
             break;
@@ -170,8 +168,6 @@ public:
             profile_read_ = ticket;
         } else if (cmd.action == Action::read_note) {
             note_read_ = ticket;
-        } else if (cmd.action == Action::read_history) {
-            history_read_ = ticket;
         } else {
             if (cmd.action == Action::save_note || cmd.action == Action::clear_note) note_read_.reset();
             if (editing) profile_ = {};
@@ -188,8 +184,7 @@ public:
                                  Profile profile = {}) {
         const auto& cmd = ticket.command;
         auto& pending = cmd.action == Action::read_profile ? profile_read_ :
-                        cmd.action == Action::read_note ? note_read_ :
-                        cmd.action == Action::read_history ? history_read_ : write_;
+                        cmd.action == Action::read_note ? note_read_ : write_;
         if (pending != ticket) return Outcome::drop;
         pending.reset();
         if (!current(now, cmd.opening, cmd.row)) return Outcome::drop;
@@ -245,7 +240,7 @@ private:
     std::string playthrough_;
     SceneIdentity scene_;
     std::vector<Actor> rows_;
-    std::optional<Ticket> note_read_, history_read_, profile_read_, write_;
+    std::optional<Ticket> note_read_, profile_read_, write_;
     std::uint32_t profile_row_{};
     Profile profile_;
 };

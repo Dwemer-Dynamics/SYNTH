@@ -48,7 +48,6 @@ public:
         std::optional<Profile::Job> job;
         bool note_ok{};
         std::optional<std::string> text;
-        std::optional<ChatPanel::History> history;
         std::atomic_bool started{}, complete{};
 
         Work(const Ticket& t, Receipt r, core::CancellationToken parent)
@@ -72,10 +71,6 @@ public:
                         if (current()) return binding();
                         return {};
                     }, post);
-                } else if (current() && ticket.command.action == Action::read_history) {
-                    auto [status, response] = post("context/history",
-                        ChatPanel::encodeHistoryRead(receipt->playthrough_id, receipt->session_id));
-                    if (status == 200 && current()) history = ChatPanel::decodeHistory(response, receipt->session_id);
                 } else if (current()) {
                     const auto& cmd = ticket.command;
                     const auto type = cmd.action == Action::read_note ? "scene.note.read" :
@@ -105,18 +100,19 @@ public:
     std::string dispatch(MenuBridgeCodec& codec, Snapshot now, const Ticket& ticket,
                          core::CancellationToken parent, Receipt receipt, Submit submit) {
         const auto action = ticket.command.action;
-        const bool history = action == Action::read_history;
         const bool note = action == Action::read_note || action == Action::save_note || action == Action::clear_note;
-        auto& slot = history ? history_ : note ? note_ : profile_;
+        auto& slot = note ? note_ : profile_;
         if (slot.work) abandon(codec, slot);
         const auto grant = note ? std::exchange(note_grant_, {}) : Receipt{};
-        const auto refuse = [&] { return fail(codec, *now, ticket); };
+        const auto refuse = [&] {
+            return note ? codec.finish_note(*now, ticket, false) : codec.finish_profile(*now, ticket);
+        };
         if (!matches(receipt, *now) || receipt->playthrough_id != ticket.playthrough ||
             receipt->scene != ticket.scene || parent.is_cancelled() || parent.generation() != receipt->generation ||
-            (history ? false : note ? action != Action::read_note && grant != receipt : !placed(receipt, ticket.actor)))
+            (note ? action != Action::read_note && grant != receipt : !placed(receipt, ticket.actor)))
             return refuse();
         auto work = std::make_shared<Work>(ticket, receipt, parent);
-        if (!note && !history) {
+        if (!note) {
             auto job = profiles_.begin(ticket, work->binding(), work->cancellation.token());
             if (!job) return refuse();
             work->job.emplace(std::move(*job));
@@ -131,21 +127,19 @@ public:
     }
 
     bool due() const {
-        return ready(history_) || ready(note_) || ready(profile_);
+        return ready(note_) || ready(profile_);
     }
 
     // At most one response per fresh game-thread capture.
     std::string poll(MenuBridgeCodec& codec, const core::RuntimeSnapshot& now, const Receipt& latest) {
-        auto& slot = ready(history_) ? history_ : ready(note_) ? note_ : profile_;
+        auto& slot = ready(note_) ? note_ : profile_;
         if (!ready(slot)) return {};
         auto work = std::exchange(slot, {}).work;
         if (!work->complete.load(std::memory_order_acquire) || Clock::now() >= work->deadline ||
             work->cancellation.is_cancelled() || latest != work->receipt || !matches(latest, now)) {
             work->cancellation.cancel();
-            return fail(codec, now, work->ticket);
+            return fail(codec, now, *work);
         }
-        if (work->ticket.command.action == Action::read_history)
-            return codec.finish_history(now, work->ticket, std::move(work->history));
         if (work->job) return profiles_.finish(codec, now, std::move(*work->job), work->binding());
         auto reply = codec.finish_note(now, work->ticket, work->note_ok, std::move(work->text));
         if (work->note_ok && !reply.empty()) note_grant_ = latest;
@@ -155,7 +149,6 @@ public:
     // Called after codec.close(). Admission snapshots are solely for releasing
     // the retained write lock. Neither close nor supersession can emit data.
     void close(MenuBridgeCodec& codec) {
-        if (history_.work) abandon(codec, history_);
         if (note_.work) abandon(codec, note_);
         if (profile_.work) abandon(codec, profile_);
         note_grant_.reset();
@@ -166,7 +159,7 @@ private:
         std::shared_ptr<Work> work;
         Snapshot admission;
     };
-    Slot history_, note_, profile_;
+    Slot note_, profile_;
     Receipt note_grant_;
     Profile profiles_;
 
@@ -175,18 +168,17 @@ private:
             slot.work->cancellation.is_cancelled() || Clock::now() >= slot.work->deadline);
     }
 
-    static std::string fail(MenuBridgeCodec& codec, const core::RuntimeSnapshot& now, const Ticket& ticket) {
-        const auto action = ticket.command.action;
-        if (action == Action::read_history) return codec.finish_history(now, ticket);
+    static std::string fail(MenuBridgeCodec& codec, const core::RuntimeSnapshot& now, const Work& work) {
+        const auto action = work.ticket.command.action;
         if (action == Action::read_note || action == Action::save_note || action == Action::clear_note)
-            return codec.finish_note(now, ticket, false);
-        return codec.finish_profile(now, ticket);
+            return codec.finish_note(now, work.ticket, false);
+        return codec.finish_profile(now, work.ticket);
     }
 
     static void abandon(MenuBridgeCodec& codec, Slot& slot) {
         auto old = std::exchange(slot, {});
         old.work->cancellation.cancel();
-        (void)fail(codec, *old.admission, old.work->ticket);
+        (void)fail(codec, *old.admission, *old.work);
     }
 };
 
