@@ -24,6 +24,24 @@ SynthUi.page('connectors', ctx => {
     const presetSelect = root.querySelector('[data-cw-preset]');
     const sideStatus = root.querySelector('[data-cw-side-status]');
     const importFile = root.querySelector('[data-cw-import-file]');
+    const llm = data.tab === 'llm' && kind === 'LLM';
+    const picker = h('button', {type: 'button', class: 'cw-picker', 'aria-expanded': 'true'},
+        'Connectors', h('strong'), h('span', {'aria-hidden': 'true', text: '▾'}));
+    if (llm) {
+        const side = list.closest('.cw-side');
+        side.prepend(picker);
+        picker.addEventListener('click', () => {
+            const open = picker.getAttribute('aria-expanded') !== 'true';
+            picker.setAttribute('aria-expanded', String(open));
+            if (open) list.querySelector('.is-current')?.scrollIntoView({block: 'nearest', container: 'nearest'});
+        });
+        const search = h('button', {type: 'button', text: 'Search'});
+        filter.placeholder = 'Search connectors';
+        const row = h('div', {class: 'cw-search'});
+        filter.before(row);
+        row.append(filter, search);
+        search.addEventListener('click', () => (list.querySelector('button') || filter).focus());
+    }
     // Columns the workbench draws itself, or never writes (the key binding has its own route).
     const OWN = ['id', 'label', 'driver', 'url', 'model', 'metadata', 'api_key_id', 'local_api_key_id'];
     const READY = {configured: 'is-ok', incomplete: 'is-warning', disabled: ''};
@@ -66,6 +84,7 @@ SynthUi.page('connectors', ctx => {
             title: state ? state.message : 'Checking…'});
     };
     const renderList = () => {
+        const focused = llm && list.contains(document.activeElement) ? document.activeElement.dataset.record : null;
         const needle = filter.value.trim().toLowerCase();
         const shown = records.filter(record => !needle || [record.label, record.driver, record.model, record.url]
             .some(value => String(value ?? '').toLowerCase().includes(needle)));
@@ -75,11 +94,13 @@ SynthUi.page('connectors', ctx => {
             h('span', {class: 'cw-item-name', text: record.label || kind + ' connector ' + record.id}),
             h('span', {class: 'cw-item-meta', text: [driverOf(record.driver)?.label || record.driver, record.model].filter(Boolean).join(' · ')}),
             pill(record.id));
+            if (llm) open.dataset.record = record.id;
             open.addEventListener('click', () => select(record));
             return h('li', {}, open);
         }));
         if (!shown.length) list.replaceChildren(h('li', {class: 'synth-muted', text: records.length ? 'No connector matches the filter.' : 'No ' + kind + ' connectors yet. Choose New or start from a service.'}));
         list.removeAttribute('aria-busy');
+        if (focused) [...list.querySelectorAll('button')].find(button => button.dataset.record === focused)?.focus({preventScroll: true});
     };
 
     // Readiness of every listed connector, four requests at a time.
@@ -337,6 +358,95 @@ SynthUi.page('connectors', ctx => {
             }
         });
 
+        if (llm) {
+            const title = draft.saved ? record.label || 'LLM connector ' + record.id : 'New LLM connector';
+            picker.querySelector('strong').textContent = title;
+            picker.setAttribute('aria-expanded', 'false');
+            const heading = h('h2', {text: title, tabindex: '-1'});
+            const actions = h('div', {class: 'cw-actions'}, exportButton, cloneButton, remove);
+            const setupPanel = h('div', {id: 'cw-setup', role: 'tabpanel', 'aria-labelledby': 'cw-setup-tab'});
+            const testPanel = h('div', {id: 'cw-test-panel', tabindex: '0', role: 'tabpanel', 'aria-labelledby': 'cw-test-tab'},
+                h('p', {text: draft.saved ? 'Test the saved connector with its provider.' : 'Create this connector before testing it.'}), testButton);
+            const tabs = h('div', {class: 'cw-tabs', role: 'tablist', 'aria-label': 'Connector sections'});
+            const panels = [setupPanel, testPanel];
+            // Switch panels in place so edits survive keyboard and pointer navigation.
+            const activate = index => panels.forEach((panel, j) => {
+                panel.hidden = j !== index;
+                tabs.children[j].tabIndex = j === index ? 0 : -1;
+                tabs.children[j].setAttribute('aria-selected', String(j === index));
+            });
+            panels.forEach((panel, j) => {
+                const tab = h('button', {type: 'button', role: 'tab', id: panel.getAttribute('aria-labelledby'),
+                    'aria-controls': panel.id, text: j ? 'Test' : 'Setup'});
+                tab.addEventListener('click', () => activate(j));
+                tab.addEventListener('keydown', event => {
+                    const next = {Home: 0, End: 1, ArrowLeft: 1 - j, ArrowRight: 1 - j}[event.key];
+                    if (next === undefined) return;
+                    event.preventDefault();
+                    activate(next);
+                    tabs.children[next].focus();
+                });
+                tabs.append(tab);
+            });
+            activate(0);
+
+            // Keep the schema controls authoritative, including blank and out-of-slider values.
+            const controls = new Map(advanced.map(entry => [entry.field.name, entry.wrap]));
+            const ranges = {temperature: [0, 2, 1], presence_penalty: [-2, 2, 0], frequency_penalty: [-2, 2, 0],
+                repetition_penalty: [0, 2, 1], top_p: [0, 1, 0], top_k: [0, 100, 0], min_p: [0, 1, 0], top_a: [0, 1, 0]};
+            for (const {field, wrap, input} of advanced) {
+                const caption = field.name.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()).replaceAll('Json', 'JSON');
+                wrap.firstChild.textContent = caption;
+                if (!Object.hasOwn(ranges, field.name) || input.type !== 'number') continue;
+                const [min, max, fallback] = ranges[field.name];
+                const slider = h('input', {type: 'range', min, max, step: field.name === 'top_k' ? 1 : 0.01,
+                    value: input.value || fallback, 'aria-label': caption + ' slider'});
+                slider.addEventListener('input', () => {
+                    input.value = slider.value;
+                    input.dispatchEvent(new Event('input', {bubbles: true}));
+                });
+                input.addEventListener('input', () => { slider.value = input.value || fallback; });
+                controls.set(field.name, h('div', {class: 'cw-range'}, h('label', {for: input.id, text: caption}), slider, input));
+            }
+            const grid = h('div', {class: 'cw-grid'}, model.wrap, controls.get('max_tokens'), controls.get('temperature'),
+                urlField.wrap, h('label', {for: 'cw-driver'}, 'Driver', driverSelect), keyBox);
+            controls.delete('max_tokens');
+            controls.delete('temperature');
+            label.wrap.classList.add('cw-name');
+            model.wrap.classList.add('cw-model');
+            setupPanel.append(label.wrap, grid, providerSet, readinessBox(draft.saved ? record.id : null));
+            if (controls.size) {
+                const flags = ['reasoning_model', 'enforce_json', 'json_schema', 'prefill_json'].filter(name => controls.has(name));
+                const response = h('div', {class: 'cw-flags', role: 'group', 'aria-label': 'Response handling'}, flags.map(name => controls.get(name)));
+                flags.forEach(name => controls.delete(name));
+                const count = h('span');
+                const details = h('details', {class: 'cw-advanced'}, h('summary', {}, 'Advanced', count),
+                    flags.length ? response : null, controls.size ? h('div', {class: 'cw-grid'}, [...controls.values()]) : null);
+                const updateCount = () => {
+                    const total = advanced.filter(({field, input}) => controls.has(field.name)
+                        && Object.hasOwn(ranges, field.name) && input.value !== '').length;
+                    count.textContent = total ? total + ' sampling override' + (total === 1 ? '' : 's') + ' set' : '';
+                };
+                details.addEventListener('input', updateCount);
+                updateCount();
+                setupPanel.append(details);
+            }
+            // New exposes the existing preset picker without replacing the draft on a tab change.
+            const preset = presetSelect.closest('label');
+            const restoreFocus = root.contains(document.activeElement);
+            const state = h('span', {class: 'synth-muted', text: dirty ? 'Unsaved changes.' : 'No unsaved changes.'});
+            const markChanged = () => { if (dirty) state.textContent = 'Unsaved changes.'; };
+            setupPanel.addEventListener('input', markChanged);
+            setupPanel.addEventListener('change', markChanged);
+            if (!draft.saved) setupPanel.prepend(preset);
+            else preset.remove();
+            editor.replaceChildren(h('div', {class: 'cw-editor-head'}, heading, actions), tabs, setupPanel, testPanel,
+                h('div', {class: 'cw-foot'}, formStatus, state, save));
+            if (restoreFocus) heading.focus();
+            renderList();
+            return;
+        }
+
         editor.replaceChildren(
             h('div', {class: 'cw-editor-head'}, h('h2', {text: draft.saved ? (record.label || kind + ' connector ' + record.id) : 'New ' + kind + ' connector'}),
                 draft.saved ? h('span', {class: 'synth-muted synth-mono', text: '#' + record.id}) : null),
@@ -370,6 +480,17 @@ SynthUi.page('connectors', ctx => {
     };
     const showEmpty = () => {
         current = null;
+        if (llm) {
+            picker.querySelector('strong').textContent = 'Choose a connector';
+            picker.setAttribute('aria-expanded', 'true');
+            editor.replaceChildren(h('div', {class: 'cw-placeholder'},
+                h('strong', {text: records.length ? 'No connector selected' : 'No LLM connectors yet'}),
+                h('div', {text: 'Select a connector to edit its settings, choose New or start from a service.'})),
+                presetSelect.closest('label'));
+            dirty = false;
+            renderList();
+            return;
+        }
         dirty = false;
         editor.replaceChildren(h('p', {class: 'synth-muted', text: records.length ? 'Choose a connector to edit it.' : 'No ' + kind + ' connectors yet. Choose New, or start from a service.'}));
         renderList();
