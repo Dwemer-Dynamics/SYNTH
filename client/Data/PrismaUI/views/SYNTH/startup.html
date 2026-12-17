@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>SYNTH connection</title>
+    <link rel="stylesheet" href="menu.css">
+    <style>
+        #startup { width: min(32em, 92vw); max-height: 90vh; overflow: auto; padding: 1.4em; }
+        #startup header, #startup .row { display: flex; flex-wrap: wrap; gap: .6em; align-items: center; justify-content: space-between; }
+        #startup header { padding-bottom: .8em; border-bottom: 1px solid var(--frame); }
+        #startup h1 { font-size: 1.4em; letter-spacing: .12em; }
+        #startup h2 { color: var(--accent); margin: 1.2em 0 .5em; }
+        #startup p { margin-top: .7em; color: var(--muted); }
+        #startup code { color: #f3f0e9; }
+    </style>
+</head>
+<body>
+    <section class="panel" id="startup" aria-labelledby="startup-title" hidden>
+        <header>
+            <h1 id="startup-title">SYNTH</h1>
+            <button id="startup-close" title="Close (Esc)">Close</button>
+        </header>
+        <h2>Connection</h2>
+        <div class="row">
+            <strong id="startup-health" role="status" aria-live="polite"></strong>
+            <button id="startup-check" disabled>Check again</button>
+        </div>
+        <p>This checks whether the server responds. Load a save to start a session and use NPC controls.</p>
+        <h2>Connection settings</h2>
+        <p>Set <code>BaseUrl</code> under <code>[Server]</code> in <code>Data/F4SE/Plugins/SYNTH_custom.ini</code>.</p>
+    </section>
+    <script src="startup.js"></script>
+</body>
+</html>

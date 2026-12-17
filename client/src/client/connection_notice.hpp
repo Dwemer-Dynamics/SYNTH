@@ -97,6 +97,13 @@ public:
         reminder_due_ = down_reported_;
     }
 
+    // A one-shot title check reads the actual HTTP outcome without changing outage thresholds.
+    [[nodiscard]] std::optional<bool> last_result() const {
+        std::scoped_lock lock{mutex_};
+        if (in_flight_ || (!ever_reachable_ && !failures_)) return {};
+        return failures_ == 0;
+    }
+
     [[nodiscard]] bool down_reported() const {
         std::scoped_lock lock{mutex_};
         return down_reported_;

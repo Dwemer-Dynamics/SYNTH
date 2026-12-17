@@ -659,6 +659,28 @@ void pump_runtime_impl() {
         (synth::ui::Chatbox::is_open() || synth::ui::ControlMenu::is_open()));
     // Local options are readable even before a world/session is ready. No engine capture here.
     reload_settings_if_changed(synth::core::SnapshotClock::now(), false);
+#if defined(SYNTH_PRISMA_F4)
+    // Before a save, only the title menu owns this binding. Never capture a world or start a session here.
+    static synth::input::DesktopInput title_input;
+    const auto title = [] {
+        using namespace std::literals;
+        auto* ui = RE::UI::GetSingleton();
+        return ui && ui->GetMenuOpen("MainMenu"sv) && !ui->GetMenuOpen("LoadingMenu"sv);
+    };
+    if (lifecycle.state() == synth::adapters::LifecycleState::loaded && local_configuration &&
+        local_configuration->runtime.enabled && local_configuration->hotkeys.synth_control &&
+        !synth::ui::MenuFramework::input_captured() && title()) {
+        if (flat_menu::startup_active()) {
+            title_input.reset();
+            flat_menu::pump_startup(runtime->generation(), local_configuration->server);
+        } else if (title_input.title_control(local_configuration->hotkeys)) {
+            (void)flat_menu::open_startup(runtime->generation());
+        }
+    } else {
+        title_input.reset();
+        if (flat_menu::startup_active()) flat_menu::close();
+    }
+#endif
     if (lifecycle.state() != synth::adapters::LifecycleState::ready) {
         dialogue_subtitles.present({});
         synth::integration::external_requests.set_available(false);
@@ -1744,6 +1766,9 @@ void apply_lifecycle(LifecycleAction action) {
         break;
     case LifecycleAction::stop:
         connection_watch.stop();
+#if defined(SYNTH_PRISMA_F4)
+        flat_menu::stop_startup_probe();
+#endif
         EngineMainUpdatePump::request_stop();
         if (dispatcher != nullptr) {
             dispatcher->stop_accepting(true);

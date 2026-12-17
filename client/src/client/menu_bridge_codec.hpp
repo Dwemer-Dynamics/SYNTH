@@ -90,6 +90,30 @@ public:
         return true;
     }
 
+    // The title page never opens a MenuBridge actor session.
+    enum class Connection { checking, reachable, unreachable, unavailable };
+    enum class StartupAction { ignore, check, close };
+
+    std::string startup_state(std::string_view token, Connection state, std::uint32_t scale) const {
+        if (page_.empty() || opening_.serial || token.empty()) return {};
+        const char* status = state == Connection::reachable ? "reachable" :
+            state == Connection::unreachable ? "unreachable" :
+            state == Connection::checking ? "checking" : "unavailable";
+        return json::write(Object{{"version", 1}, {"type", "startup"}, {"page", page_},
+            {"token", std::string{token}}, {"status", status}, {"scale", static_cast<Id>(scale)}});
+    }
+
+    StartupAction startup_command(std::string_view raw, std::string_view token) {
+        auto data = parse(raw);
+        if (page_.empty() || opening_.serial || token.empty() || !data || data->as_object().size() != 5 ||
+            field(*data, "page") != page_ || field(*data, "token") != token ||
+            number(*data, "request") <= last_) return StartupAction::ignore;
+        const auto action = field(*data, "action");
+        if (action != "close" && action != "check") return StartupAction::ignore;
+        last_ = number(*data, "request");
+        return action == "close" ? StartupAction::close : StartupAction::check;
+    }
+
     // Each row must already be eligible and managed. Row one is the wheel target.
     [[nodiscard]] std::string open(const Snapshot& now, core::CancellationToken session, std::string token,
                                    std::span<const Row> rows, Permissions allowed, bool server,

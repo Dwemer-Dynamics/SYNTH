@@ -27,6 +27,15 @@ public:
         pip_held_ = false;
     }
 
+    // Title screen only. Prime edges as usual without entering the gameplay voice path.
+    bool title_control(const config::HotkeysConfig& keys) noexcept {
+        if (!poll(keys)) {
+            reset();
+            return false;
+        }
+        return pressed(keys.synth_control);
+    }
+
     // Recheck after a scene capture or clipboard read, either of which can outlast the input frame.
     [[nodiscard]] bool current() const noexcept {
         return last_poll_ != Clock::time_point{} && Clock::now() - last_poll_ < stall_timeout &&
