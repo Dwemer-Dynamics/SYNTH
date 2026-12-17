@@ -24,7 +24,12 @@ final class WorldKnowledgeGameplayDao
         $filter = $view === 'rumors' ? " AND jsonb_array_length(spread) > 0" : '';
         $rows = $this->connection()->fetchAllAssociative(
             "WITH current_load AS (
-                SELECT r.playthrough_id, r.runtime_variant, c.context_payload#>>'{world,game_time_ticks}' AS ticks
+                SELECT r.playthrough_id, r.runtime_variant,
+                       CASE WHEN jsonb_typeof(c.context_payload#>'{world,game_time_ticks}') = 'number'
+                            AND (c.context_payload#>>'{world,game_time_ticks}') ~ '^[1-9][0-9]{0,15}$'
+                            THEN CASE WHEN (c.context_payload#>>'{world,game_time_ticks}')::bigint <= 9007199254740991
+                                      THEN (c.context_payload#>>'{world,game_time_ticks}')::bigint END
+                       END AS ticks
                   FROM public.core_runtime_session r JOIN public.core_runtime_context c
                     ON c.session_id = r.session_id AND c.generation = r.active_generation
                    AND c.playthrough_id = r.playthrough_id
@@ -37,7 +42,7 @@ final class WorldKnowledgeGameplayDao
                    SELECT gamets, {$fields}, id
                      FROM public.{$table}
                     WHERE playthrough_id = s.playthrough_id
-                      AND gamets BETWEEN 0 AND CASE WHEN s.ticks ~ '^[0-9]{1,18}$' THEN s.ticks::bigint END
+                      AND gamets BETWEEN 0 AND s.ticks
                       {$filter}
                     ORDER BY gamets DESC, id DESC LIMIT ? OFFSET ?
                ) page ON true
@@ -45,7 +50,7 @@ final class WorldKnowledgeGameplayDao
             [$limit + 1, $offset]
         );
         $head = $rows[0] ?? null;
-        if (!$head || !preg_match('/^[0-9]{1,18}$/D', (string) $head['ticks']) || $head['playthrough_id'] === '') {
+        if (!$head || $head['ticks'] === null || $head['playthrough_id'] === '') {
             return ['scope' => null, 'items' => [], 'has_more' => false];
         }
         $items = [];
