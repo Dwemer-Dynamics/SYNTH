@@ -68,6 +68,7 @@ $synthApiRoutes = [
     'control/cost-breakdown' => [['GET', 'HEAD'], 'control/reads.php'],
     'control/response-queue' => [['GET', 'HEAD'], 'control/reads.php'],
     'control/relationship-logs' => [['GET', 'HEAD'], 'control/reads.php'],
+    'control/worldknowledge-play' => [['GET', 'HEAD'], 'control/reads.php'],
     'control/worldknowledge-audit' => [['GET', 'HEAD'], 'control/reads.php'],
     // Request Logs' and Relationship Logs' clean-up of the request audit (R13d).
     'control/request-audit/clear' => [['POST'], 'control/request-audit.php'],

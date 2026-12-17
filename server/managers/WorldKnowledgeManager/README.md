@@ -66,5 +66,11 @@ The quest gate applies to quest topics only, so hidden identities and quest outc
 An installed database picks the catalogue up through the Library page's catalogue sync or
 `tools/install-fallout-content.php`.
 
-**Not built.** Deaths (the client sends no death event), Background Life, books, followers joining or leaving, places found, the admin view and suppression,
+**Not built.** Deaths (the client sends no death event), Background Life, books, followers joining or leaving, places found, suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
+
+**Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors
+(facts with a spread schedule). The management read `control/worldknowledge-play` accepts view, limit and offset.
+Only one active session with a matching current-generation snapshot provides a scope. The newest snapshot sequence
+sets the time ceiling. This is stored history, including expired facts, not a prediction of prompt selection.
+The inspector never edits articles or gameplay rows. It omits meeting totals that can include later visits.

@@ -9,6 +9,7 @@
 {% extends 'layouts/library.twig' %}
 {% set page = {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Manage Fallout lore and who knows it.'} %}
 {% set library = {noun: 'articles', search_label: 'Search topics, aliases, tags and text', kind: 'worldknowledge', delete_words: 'DELETE ALL ARTICLES'} %}
+{% block page_tabs %}{% include 'worldknowledge-tabs.twig' with {knowledge_view: 'articles'} %}{% endblock %}
 {% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css">{% endblock %}
 {% block library_cards %}
 <div class="knowledge-cards" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">

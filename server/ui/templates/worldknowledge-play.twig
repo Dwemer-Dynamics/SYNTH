@@ -1,0 +1,25 @@
+{% extends 'layouts/page.twig' %}
+{% set notes = {
+    world: 'Quest milestones recorded in the current playthrough. Expand a step to inspect its source.',
+    people: 'Who knows whom, how they met and which level of lore they learned.',
+    facts: 'Recorded incidents and their original audiences. Expand an incident to inspect its spread.',
+    rumors: 'Incidents with a spread schedule. Audience tags show potential reach, not confirmed conversations.'
+} %}
+{% set page = {key: 'worldknowledge-play', class: 'knowledge-play', title: 'World Knowledge', note: notes[knowledge_view]} %}
+{% block page_attrs %} data-view="{{ knowledge_view }}"{% endblock %}
+{% block page_tabs %}{% include 'worldknowledge-tabs.twig' %}{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge-play.css">{% endblock %}
+{% block page_body %}
+<section class="synth-card" aria-label="Playthrough records">
+    <div class="synth-toolbar">
+        <strong data-scope></strong>
+        <button type="button" data-refresh>Refresh</button>
+        <label>Find on this page <input type="search" data-find maxlength="120"></label>
+        <button type="button" data-prev disabled>Newer</button>
+        <button type="button" data-next disabled>Older</button>
+    </div>
+    <p class="synth-status" data-status role="status"></p>
+    <div data-records></div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/worldknowledge-play.js" defer></script>{% endblock %}

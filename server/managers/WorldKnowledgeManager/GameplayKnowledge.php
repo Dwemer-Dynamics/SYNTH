@@ -30,6 +30,33 @@ require_once __DIR__ . '/Native/worldknowledge_runtime.php';
 
 final class GameplayKnowledge
 {
+    public const VIEWS = ['world', 'people', 'facts', 'rumors'];
+
+    /** Show stored evidence, independent of prompt selection. Only expose the expected spread fields. */
+    public static function inspect(string $view, int $limit, int $offset): array
+    {
+        $page = WorldKnowledgeGameplay::inspect($view, $limit, $offset);
+        foreach ($page['items'] as &$item) {
+            if (!isset($item['fact_text'])) {
+                continue;
+            }
+            $now = $page['scope']['ticks'];
+            $item['fact_text'] = str_replace(self::PLAYER, 'The Sole Survivor', $item['fact_text']);
+            $item['expired'] = $now - (int) $item['gamets'] > self::MAX_AGE_DAYS * self::GAMETS_PER_DAY;
+            $steps = [];
+            foreach ($item['spread'] as $step) {
+                if (is_int($step['after'] ?? null) && is_array($step['tags'] ?? null)) {
+                    $steps[] = ['after' => $step['after'], 'reached' => $step['after'] <= $now,
+                        'tags' => array_values(array_filter($step['tags'], 'is_string'))];
+                }
+            }
+            $item['spread'] = $steps;
+        }
+        unset($item);
+
+        return $page;
+    }
+
     public const SETTING = 'WORLDKNOWLEDGE_GAMEPLAY';
     /** Game time units per game day (AdventureJournal: a day is 10,000,000 units). */
     public const GAMETS_PER_DAY = 10_000_000;
