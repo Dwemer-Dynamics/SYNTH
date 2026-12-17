@@ -30,9 +30,9 @@
 </head>
 <body class="synth-ui synth-shell-twig">
 <a class="synth-skip-link" href="#main-content">Skip to content</a>
-{# Keep the router's Home and Diaries keys while presenting one Playthrough menu. #}
+{# Keep the router's keys while showing all three Roleplay sections together. #}
 {% if nav_menu|default(null) == 'home' %}{% set nav_current = 'home' %}{% endif %}
-{% if nav_menu|default(null) in ['home', 'diaries'] %}{% set nav_menu = 'playthrough' %}{% endif %}
+{% if nav_menu|default(null) in ['home', 'diaries', 'playthrough'] %}{% set nav_menu = 'world' %}{% endif %}
 {% include 'components/top-nav.twig' %}
 {% block navigation %}{% include 'components/synth-nav.twig' %}{% endblock %}
 <main class="synth-page-frame" id="main-content" tabindex="-1">
