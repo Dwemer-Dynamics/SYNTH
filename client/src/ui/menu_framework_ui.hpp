@@ -454,6 +454,7 @@ inline std::atomic<bool> framework_input_captured{false};
 // becomes a parallel settings store.
 inline std::mutex edit_mutex;
 inline std::map<std::string, double> pending_edits;
+inline std::optional<std::string> pending_microphone;
 inline std::string last_write_error;
 
 [[nodiscard]] inline std::string edit_key(const Setting& setting) {
@@ -483,7 +484,7 @@ inline void note_pending(const Setting& setting, double value) {
     pending_edits[edit_key(setting)] = value;
 }
 
-inline bool commit(const Setting& setting, double value) {
+inline bool commit(const Setting& setting, double value, bool slider_preview = false) {
     const auto identifier = edit_key(setting);
     if (write_setting(setting, value)) {
         std::scoped_lock lock{edit_mutex};
@@ -491,7 +492,8 @@ inline bool commit(const Setting& setting, double value) {
         return true;
     }
     std::scoped_lock lock{edit_mutex};
-    pending_edits.erase(identifier);
+    // Only a drag echoes an unsaved value. A failed reset must leave an earlier successful edit visible.
+    if (slider_preview) pending_edits.erase(identifier);
     last_write_error = "SYNTH could not write " + identifier + " to SYNTH_custom.ini";
     return false;
 }
@@ -574,15 +576,20 @@ inline void commit_hotkey_selection(const Setting& setting, const HotkeyBinding&
         return;
     }
 
-    note_pending(setting, selected);
-    if (!commit(setting, selected)) {
+    if (commit(setting, selected)) {
+        note_pending(setting, selected);
+    } else {
         F4SEMenuFramework::Hotkeys::SetBinding(binding.framework_id, previous);
     }
 }
 
-inline void draw_keybind(const Setting& setting, double authoritative) {
+inline void draw_keybind(const Setting& setting, double authoritative, const config::Config* defaults) {
     const auto* binding = binding_for(setting.key);
     if (binding == nullptr) return;
+    if (defaults) {
+        commit_hotkey_selection(setting, *binding, static_cast<unsigned int>(displayed(setting, authoritative)),
+                                static_cast<unsigned int>(current_value(*defaults, setting)));
+    }
     const auto code = static_cast<unsigned int>(displayed(setting, authoritative));
     const auto identifier = widget_id(setting);
 
@@ -613,18 +620,28 @@ inline bool microphone_choices_fresh{};
 
 // Microphone picker: Windows Default plus every connected recording device. The saved value is the
 // device's Windows endpoint ID; a saved device that is not connected stays selected and is named so.
-inline void draw_microphone(const Setting& setting, const config::Config& configuration) {
-    const auto& saved = configuration.audio.microphone_device;
+inline void draw_microphone(const Setting& setting, const config::Config& configuration, const config::Config* defaults) {
+    auto saved = configuration.audio.microphone_device;
+    {
+        std::scoped_lock lock{edit_mutex};
+        if (pending_microphone == saved) pending_microphone.reset();
+        if (pending_microphone) saved = *pending_microphone;
+    }
+    const auto choose = [&setting, &saved](const std::string& id) {
+        if (id == saved) return;
+        const auto written = write_setting(setting.section, setting.key, id);
+        std::scoped_lock lock{edit_mutex};
+        if (written) {
+            pending_microphone = id;
+            saved = id;
+            last_write_error.clear();
+        } else last_write_error = "SYNTH could not write " + edit_key(setting) + " to SYNTH_custom.ini";
+    };
+    if (defaults) choose(defaults->audio.microphone_device);
     std::string shown = saved.empty() ? "Windows Default" : "Saved microphone (not connected)";
     for (const auto& device : microphone_choices) {
         if (!saved.empty() && device.id == saved) shown = device.name.empty() ? device.id : device.name;
     }
-    const auto choose = [&setting, &saved](const std::string& id) {
-        if (id == saved) return;
-        std::scoped_lock lock{edit_mutex};
-        if (write_setting(setting.section, setting.key, id)) last_write_error.clear();
-        else last_write_error = "SYNTH could not write " + edit_key(setting) + " to SYNTH_custom.ini";
-    };
     const auto identifier = widget_id(setting);
     if (ImGuiMCP::BeginCombo(identifier.c_str(), shown.c_str())) {
         // Read the device list once per opening, never every frame.
@@ -661,24 +678,42 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
         break;
     }
 
+    // Read the shipped layer only on a click. Never snap a default to a slider step (e.g. 784 units).
+    std::optional<config::Config> defaults;
+    if (setting.kind != SettingKind::action) {
+        if (ImGuiMCP::SmallButton(("Default##SYNTH.Default." + edit_key(setting)).c_str())) {
+            try {
+                defaults = config::load(settings_override_path().parent_path() / "SYNTH.ini");
+            } catch (const std::exception&) {
+                std::scoped_lock lock{edit_mutex};
+                last_write_error = "SYNTH could not read defaults from SYNTH.ini";
+            }
+        }
+        if (ImGuiMCP::IsItemHovered()) ImGuiMCP::SetTooltip("Restore %s from SYNTH.ini", setting.label);
+        ImGuiMCP::SameLine();
+    }
     if (setting.kind == SettingKind::microphone) {
-        draw_microphone(setting, configuration);
+        draw_microphone(setting, configuration, defaults ? &*defaults : nullptr);
         return;
     }
     const auto authoritative = current_value(configuration, setting);
     if (setting.kind == SettingKind::keybind) {
-        draw_keybind(setting, authoritative);
+        draw_keybind(setting, authoritative, defaults ? &*defaults : nullptr);
         return;
     }
 
+    if (defaults) {
+        const auto value = current_value(*defaults, setting);
+        if (!matches(setting, displayed(setting, authoritative), value) && commit(setting, value))
+            note_pending(setting, value);
+    }
     const auto identifier = widget_id(setting);
     const auto shown = displayed(setting, authoritative);
     switch (setting.kind) {
     case SettingKind::toggle: {
         auto value = shown != 0.0;
         if (ImGuiMCP::Checkbox(identifier.c_str(), &value)) {
-            note_pending(setting, value ? 1.0 : 0.0);
-            commit(setting, value ? 1.0 : 0.0);
+            if (commit(setting, value ? 1.0 : 0.0)) note_pending(setting, value ? 1.0 : 0.0);
         }
         describe(setting);
         break;
@@ -699,7 +734,7 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
             note_pending(setting, snap(setting, value));
         }
         describe(setting);
-        if (ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value));
+        if (!defaults && ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value), true);
         break;
     }
     case SettingKind::decimal: {
@@ -709,7 +744,7 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
             note_pending(setting, snap(setting, value));
         }
         describe(setting);
-        if (ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value));
+        if (!defaults && ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value), true);
         break;
     }
     default:
@@ -853,6 +888,47 @@ inline void request_chat_panel_read() {
         chat_panel_read_revision = chatbox_draft->revision;
 }
 
+// Render-thread display preferences only. Neither changes capture, history or the game subtitle setting.
+inline bool recent_on_hud = false;
+inline bool recent_show_vanilla = false;
+
+inline void draw_recent_context(const ChatPanel::Recent& lines, bool passive) {
+    unsigned shown = 0;
+    for (const auto& line : lines) {
+        if (!line) break;
+        if (line->vanilla && !recent_show_vanilla) continue;
+        ImGuiMCP::TextWrapped("%s%s%s%s", line->vanilla ? "[Vanilla] " : "", line->speaker.c_str(),
+                              line->speaker.empty() ? "" : ": ", line->text.c_str());
+        if (++shown == 3 && passive) break;
+    }
+    if (!shown) ImGuiMCP::TextDisabled("No recent context.");
+}
+
+inline void draw_chat_shortcuts() {
+    ImGuiMCP::TextWrapped("Enter sends. Ctrl+Enter starts a new line. Escape closes the chatbox.");
+    if (!chatbox_draft->target || chatbox_draft->target->manual_chat) {
+        ImGuiMCP::Separator();
+        ImGuiMCP::TextWrapped("/narrator lists private controls. /narrator npcs returns to NPC chat.");
+        ImGuiMCP::TextWrapped("In NPC chat, /talk <message> requests conversation only when supported.");
+        ImGuiMCP::TextWrapped("/diary, /diary player and /diary narrator request diary entries.");
+    }
+    if (chatbox_draft->target) ImGuiMCP::TextWrapped("/share-note shares the last eligible note with the selected NPC.");
+    ImGuiMCP::Separator();
+    ImGuiMCP::TextDisabled("Gameplay keys outside chat. Change them under SYNTH > Hotkeys.");
+    if (const auto config = published_configuration.load()) {
+        for (const auto& setting : hotkeys_page) {
+            if (setting.kind != SettingKind::keybind) continue;
+            const auto code = static_cast<unsigned int>(current_value(*config, setting));
+            if (!code) ImGuiMCP::TextDisabled("%s: unbound", setting.label);
+#if F4SEMENUFRAMEWORK_HAS_DIK
+            else ImGuiMCP::TextWrapped("%s: %s", setting.label, key_name(code));
+#else
+            else ImGuiMCP::TextWrapped("%s: scan code %u", setting.label, code);
+#endif
+        }
+    } else ImGuiMCP::TextDisabled("Waiting for key bindings.");
+}
+
 // The History tab: the conversation with the server's current target, oldest first, Delete on the lines the server allows.
 inline void draw_chat_history(const ChatPanel::View& view, float height) {
     auto& panel = ChatPanel::get();
@@ -950,15 +1026,18 @@ inline void __stdcall render_chatbox() {
         ImGuiMCP::SetWindowFontScale(1.25f * scale);
         ImGuiMCP::PushTextWrapPos(0.0f);
         // An untargeted draft follows the current chat mode; never promise an NPC it lacks.
-        const char* target_instruction = "Choose a nearby NPC to message.";
-        if (!chatbox_draft->target) {
-            target_instruction = "No NPC is selected; this message uses the current chat mode.";
-        } else if (chatbox_draft->targets.empty()) {
-            target_instruction = "Message the NPC shown below.";
+        const auto& target = chatbox_draft->target;
+        const char* target_instruction = "No NPC selected. Using the current chat mode.";
+        if ((!target || target->manual_chat) && ChatPanel::get().status().privateChat) {
+            target_instruction = "Private chat active. Type /narrator npcs to return.";
+        } else if (target && target->manual_chat && control_menu.status().audience == "everyone") {
+            target_instruction = "Everyone active. Nearby listeners are chosen at Send.";
+        } else if (target) {
+            target_instruction = target->activation_confirmed ? "NPC registration confirmed when chat opened."
+                                                              : "NPC registration unconfirmed when chat opened.";
         }
         ImGuiMCP::TextDisabled(
             "%s Enter sends, Ctrl+Enter starts a new line, Escape closes.", target_instruction);
-        ImGuiMCP::TextDisabled("Private narrator: type /narrator for select, talk, scene, transcript and cancel controls.");
         const auto narrator_page = narrator_transcript.page();
         if (narrator_page.visible) {
             ImGuiMCP::TextWrapped("Private narrator transcript");
@@ -1010,8 +1089,10 @@ inline void __stdcall render_chatbox() {
         auto tab = 0;
         if (ImGuiMCP::BeginTabBar("##SYNTH.Chatbox.Tabs")) {
             if (ImGuiMCP::BeginTabItem("Message##SYNTH.Chatbox.Tab")) ImGuiMCP::EndTabItem();
+            if (ImGuiMCP::BeginTabItem("Recent Context##SYNTH.Chatbox.Tab")) { tab = 3; ImGuiMCP::EndTabItem(); }
             if (ImGuiMCP::BeginTabItem("History##SYNTH.Chatbox.Tab")) { tab = 1; ImGuiMCP::EndTabItem(); }
             if (ImGuiMCP::BeginTabItem("Scene note##SYNTH.Chatbox.Tab")) { tab = 2; ImGuiMCP::EndTabItem(); }
+            if (ImGuiMCP::BeginTabItem("Shortcuts##SYNTH.Chatbox.Tab")) { tab = 4; ImGuiMCP::EndTabItem(); }
             ImGuiMCP::EndTabBar();
         }
         if (tab == 1) {
@@ -1022,6 +1103,17 @@ inline void __stdcall render_chatbox() {
                                                     ImGuiMCP::GetFrameHeightWithSpacing() * 3.0f));
         } else if (tab == 2) {
             draw_scene_note(panel_view);
+        } else if (tab == 3) {
+            ImGuiMCP::Checkbox("Show on HUD##SYNTH.Chat.Recent", &recent_on_hud);
+            ImGuiMCP::SameLine();
+            ImGuiMCP::Checkbox("Show vanilla dialogue##SYNTH.Chat.Recent", &recent_show_vanilla);
+            ImGuiMCP::TextDisabled("Newest first. Display only. Capture and AI context stay unchanged.");
+            if (ImGuiMCP::BeginChild("SYNTH.Chat.Recent", ImGuiMCP::ImVec2{0.0f, 0.0f}))
+                draw_recent_context(ChatPanel::get().recent(), false);
+            ImGuiMCP::EndChild();
+        } else if (tab == 4) {
+            if (ImGuiMCP::BeginChild("SYNTH.Chat.Shortcuts", ImGuiMCP::ImVec2{0.0f, 0.0f})) draw_chat_shortcuts();
+            ImGuiMCP::EndChild();
         } else {
             if (chatbox_focus_pending) {
                 ImGuiMCP::SetKeyboardFocusHere();
@@ -1129,11 +1221,33 @@ inline std::atomic<bool> status_hud_visible{true};
 inline bool status_hud_requested = false;  // render thread only
 
 inline void __stdcall render_status_hud() {
-    if (!status_hud_visible.load(std::memory_order_relaxed)) return;
+    const bool show_status = status_hud_visible.load(std::memory_order_relaxed);
+    const bool show_recent = recent_on_hud && !chatbox.is_open() && !framework_input_captured.load(std::memory_order_relaxed);
+    if (!show_status && !show_recent) return;
     const auto status = ChatPanel::get().status();
     if (!status.session) return;
     const auto* viewport = ImGuiMCP::GetMainViewport();
     if (!viewport) return;
+    if (show_recent && viewport->WorkSize.x > 0 && viewport->WorkSize.y > 0) {
+        const auto lines = ChatPanel::get().recent();
+        if (std::ranges::any_of(lines, [](const auto& line) { return line && (!line->vanilla || recent_show_vanilla); })) {
+            ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - 16.0f,
+                                                        viewport->WorkPos.y + 16.0f},
+                                       ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{1.0f, 0.0f});
+            ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{std::min(viewport->WorkSize.x * 0.42f, 560.0f),
+                                                         std::min(viewport->WorkSize.y * 0.24f, 200.0f)}, ImGuiMCP::ImGuiCond_Always);
+            ImGuiMCP::SetNextWindowBgAlpha(0.45f);
+            if (ImGuiMCP::Begin("##SYNTH.RecentContext", nullptr,
+                                ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
+                                    ImGuiMCP::ImGuiWindowFlags_NoSavedSettings | ImGuiMCP::ImGuiWindowFlags_NoNav |
+                                    ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing)) {
+                ImGuiMCP::TextDisabled("Recent Context");
+                draw_recent_context(lines, true);
+            }
+            ImGuiMCP::End();
+        }
+    }
+    if (!show_status) return;
     ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + 16.0f, viewport->WorkPos.y + 16.0f}, ImGuiMCP::ImGuiCond_Always,
                                ImGuiMCP::ImVec2{0.0f, 0.0f});
     ImGuiMCP::SetNextWindowBgAlpha(0.45f);
@@ -1402,6 +1516,7 @@ public:
         if (dropped) {
             std::scoped_lock lock{detail::edit_mutex};
             detail::pending_edits.clear();
+            detail::pending_microphone.reset();
         }
         detail::published_configuration.store(std::move(configuration));
         // Outside that lock: with the session gone nothing is left to read a

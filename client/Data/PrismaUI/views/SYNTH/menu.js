@@ -27,7 +27,7 @@
     let revision = '';
     let writing = false;
     let savingNote = false;
-    let noteTimer, profileTimer;
+    let noteTimer, profileTimer, haltTimer;
     // Allow the native ten-second panel deadline to settle before requesting fresh state.
     const panelTimeout = 12000;
 
@@ -179,6 +179,13 @@
         byId('send-status').textContent = byId('note-status').textContent = '';
         message.disabled = byId('send').disabled = byId('send').hidden = false;
         byId('query').hidden = true;
+        disarmHalt();
+    }
+
+    function disarmHalt() {
+        clearTimeout(haltTimer);
+        byId('chat-halt').classList.remove('armed');
+        byId('chat-halt').textContent = 'Stop';
     }
 
     function close() {
@@ -202,6 +209,8 @@
         byId('npc-wheel-detail').textContent = npc?.location || '';
         byId('companion').hidden = !npc?.follower;
         wheel.querySelector('[data-slot=profile]').hidden = !can('profileRefresh');
+        byId('npc-wheel-activate').hidden = !can('npcActivate');
+        byId('npc-wheel-refresh').hidden = !can('npcPortrait');
         byId('shortcuts').hidden = !available;
         byId('shortcuts').replaceChildren();
         for (const slot of slots) {
@@ -275,10 +284,33 @@
         };
     });
 
+    // Both close the menu. Native runs the action for this NPC once the game has input again.
+    for (const [id, action, help] of [
+        ['npc-wheel-activate', 'npcActivate', 'Close the menu and have {name} start talking.'],
+        ['npc-wheel-refresh', 'npcPortrait', 'Close the menu and take a new portrait of {name}.']]) {
+        const button = byId(id);
+        button.onpointerenter = () => button.focus();
+        button.onfocus = () => {
+            choices.forEach((slot, i) => {
+                slot.classList.remove('is-selected');
+                byId('npc-wheel-sectors').children[i].classList.remove('is-selected');
+            });
+            byId('npc-wheel-title').textContent = button.textContent;
+            byId('npc-wheel-help').textContent = help.replace('{name}', byId('npc-wheel-name').textContent);
+        };
+        button.onclick = () => {
+            if (destination) return;
+            destination = action;
+            command(action);
+        };
+    }
+
     function showChat(data, intent) {
         chat.hidden = false;
         byId('recipient').textContent = data.name;
         byId('composer').hidden = !can('send');
+        byId('chat-continue').hidden = !can('chatContinue');
+        byId('chat-halt').hidden = !can('chatHalt');
         byId('description').hidden = !can('standingNoteRead');
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
         showScene(true);
@@ -597,6 +629,22 @@
     byId('save').onclick = () => changeNote(false);
     byId('clear').onclick = () => changeNote(true);
     byId('send').onclick = send;
+    // Both close the chat. Native acts once the game has input again.
+    byId('chat-continue').onclick = () => {
+        if (!pendingSend && dialog.hidden) command('chatContinue');
+    };
+    // Stop also ends NPC orders, so it needs a second press within four seconds.
+    byId('chat-halt').onclick = () => {
+        const button = byId('chat-halt');
+        if (!button.classList.contains('armed')) {
+            button.classList.add('armed');
+            button.textContent = 'Press again to stop';
+            haltTimer = setTimeout(disarmHalt, 4000);
+            return;
+        }
+        disarmHalt();
+        command('chatHalt');
+    };
     byId('query').onclick = () => {
         if (pendingSend) command('query', {}, pendingSend);
     };

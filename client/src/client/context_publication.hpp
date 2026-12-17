@@ -159,6 +159,8 @@ public:
         append_order_capabilities(result, variant, orders_available);
         append_npc_action_capabilities(result, variant);
         if (variant==core::RuntimeVariant::flat) result.push_back("action.attack");
+        // Named chat modes are chosen from the flat Control menu; VR has no picker and keeps model slots.
+        if (variant == core::RuntimeVariant::flat) result.push_back("control.chat_modes");
         if (variant == core::RuntimeVariant::flat && quest_events_available) result.push_back("context.quest_events");
         if (variant == core::RuntimeVariant::flat && actor_events_available) result.push_back("context.actor_events");
         if (variant == core::RuntimeVariant::flat) {

@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\NpcDao;
+use Synth\Core\DbManager\Dao\NpcRuntimeActorDao;
 use Synth\Core\Entities\Base\AbstractNpc;
 
 /** One row of core_npc. */
@@ -41,6 +42,23 @@ final class Npc extends AbstractNpc
     public static function namesForPlaythrough(?object $db, string $playthroughId, int $limit): array
     {
         return NpcDao::current($db)->namesForPlaythrough($playthroughId, $limit);
+    }
+
+    /** Resolve an existing editor row only. A runtime form is a hint, never a substitute for the co-save UUID. */
+    public static function editorIdForActor(object $db, string $playthrough, string $form, string $plugin, string $runtime): ?int
+    {
+        if (str_starts_with($form, '0xFF')) {
+            $mapped = NpcRuntimeActorDao::current($db)->find($playthrough, $runtime);
+            if ($mapped === null) {
+                return null;
+            }
+            $actor = NpcRuntimeActor::fromMapped($mapped);
+
+            return $actor->status() === 'active' && $actor->lastFormId() === substr($form, 2) ? $actor->characterId() : null;
+        }
+        $rows = NpcDao::current($db)->linkedToActor($form, $plugin, $playthrough);
+
+        return count($rows) === 1 ? (int) $rows[0]['id'] : null;
     }
 
     /** The whole row of one NPC, or null. @return array<string, mixed>|null */

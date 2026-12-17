@@ -25,7 +25,7 @@ function synth_diary_aggregate_status(array $states,bool $partialSupported): str
 // Accept original and current admission wording while requiring exact selected-role accounting.
 function synth_diary_admission_queued(array $ack,array $event): int
 {
-    if (!preg_match('/^Queued: ([0-9]+); disabled \((?:(?:role setting or )?no diary connector|(?:no existing profile, )?role policy, cooldown, pending result or no diary connector)\): ([0-9]+)\. Generation runs in the background\.$/D',
+    if (!preg_match('/^Queued: ([0-9]+); disabled \((?:(?:role setting or )?no diary connector|(?:no existing profile, )?role policy, cooldown, pending result(?: or no diary connector|, no diary connector or no consent))\): ([0-9]+)\. Generation runs in the background\.$/D',
         $ack['payload']['detail'] ?? '',$counts)) throw new LogicException('Diary admission receipt invalid.');
     $queued=intval($counts[1]);$disabled=intval($counts[2]);
     if ($queued+$disabled!==count($event['payload']['actors'])+intval($event['payload']['include_narrator'])+intval($event['payload']['include_player'])
@@ -61,10 +61,7 @@ function synth_diary_request_status($db): string
             }
             $role=$job['diary_role'];$playerOwned=$role!=='npc';
             synth_diary_input_connector($input);
-            $binding=$playerOwned ? synth_diary_player_owned_binding($db,$event,$role) : synth_diary_npc_binding($db,$event,$input['binding']['identity']);
-            if (synth_protocol_canonical_json($binding)!==synth_protocol_canonical_json($input['binding'])) {
-                throw new LogicException('Diary actor binding changed.');
-            }
+            $binding=synth_diary_revalidate_binding($db,$event,$input,$role);
             $state=$job['state'];
             if ($state==='ready') {
                 if ($job['valid_result']!=='t' || $job['valid_history']!=='t') throw new LogicException('Diary result integrity invalid.');

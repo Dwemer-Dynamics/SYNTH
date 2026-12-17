@@ -534,7 +534,8 @@ public:
     [[nodiscard]] std::array<std::uint64_t, 2> player_event_health() const noexcept { return observations_.player_event_health(); }
     [[nodiscard]] bool publish_player_event(Snapshot snapshot) { return observations_.publish_player_event(std::move(snapshot)); }
 
-    [[nodiscard]] bool activate_target(Snapshot snapshot, bool manual) {
+    // A retained target (the menu wheel's recipient) is activated only while it is still that actor; it never retargets.
+    [[nodiscard]] bool activate_target(Snapshot snapshot, bool manual, const integration::PromptTarget* retained = nullptr) {
         if (!snapshot || !client_.ready() || runtime_paused_.load(std::memory_order_acquire)) {
             return false;
         }
@@ -547,7 +548,7 @@ public:
                         speech_.jobs_active() || !speech_.playback_idle())) {
             return false;
         }
-        auto target = dialogue_.selected_target(*snapshot, !manual);
+        auto target = dialogue_.selected_target(*snapshot, !manual, manual ? retained : nullptr);
         if (!target) {
             if (!manual) activation_.forget_automatic_target(snapshot->variant());
             if (manual) push_notification("SYNTH could not find an eligible target to activate");
@@ -642,6 +643,25 @@ public:
 
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_control_target(const Snapshot& snapshot) {
         return server_control_.prepare_target(snapshot);
+    }
+
+    struct NpcEditorTarget final {
+        core::CancellationToken session;
+        std::uint32_t form;
+        protocol_native::Identity actor;
+    };
+
+    // Freeze the menu-open pick. An unresolved pick must never silently edit another actor.
+    [[nodiscard]] std::optional<NpcEditorTarget> prepare_editor_target(const Snapshot& snapshot) {
+        const auto token = cancellation_.token();
+        if (!snapshot || token.is_cancelled() || snapshot->generation() != token.generation() ||
+            terminal_.load(std::memory_order_acquire)) return {};
+        if (snapshot->picked_actor_form_id().value_or(0) != 0) {
+            const auto pointed = PlayerDialogue::pointed_subject(*snapshot);
+            return pointed ? editor_identity(*pointed) : std::nullopt;
+        }
+        if (!last_addressed_ || last_addressed_->actor.playthrough_id != snapshot->player().playthrough_id()) return {};
+        return last_addressed_;
     }
 
     // Network worker: the post-load sync first, then retirements, then up to 8 registration batches of 32.
@@ -780,7 +800,9 @@ public:
                                 ChatPanel::encodeHistoryDelete(id, session, order.eventId));
                             const auto kept = status == 200 ? ChatPanel::decodeDeleted(body, order.eventId) : std::nullopt;
                             if (!kept) return refused(status);
-                            if (!kept->empty()) panel.publishMessage(generation, *kept == "earlier_load"
+                            // Local captions have no history event IDs. Drop the preview on confirmed deletion.
+                            if (kept->empty()) panel.clearRecent(generation);
+                            else panel.publishMessage(generation, *kept == "earlier_load"
                                 ? "That line belongs to the loaded save, so it stays." : "That line could not be deleted: other records use it.");
                         }
                         if (handling_note) {
@@ -839,6 +861,7 @@ public:
     // Status HUD (P48), game thread: connection, the NPC speaking now, replies still being written and requests waiting.
     [[nodiscard]] ChatPanel::Status chat_status() const {
         ChatPanel::Status status{true, client_.ready() && !terminal_.load(std::memory_order_acquire), {}, requests_.responses(), 0};
+        status.privateChat = composing_.load(std::memory_order_acquire) && narrator_.talking();
         if (const auto frame = speech_.playback_frame(); frame && frame->caption) status.speaker = frame->caption->speaker;
         for (const auto& lane : network_.health().lanes) status.queued += lane.pending_background + lane.pending_current_turn;
         return status;
@@ -1313,18 +1336,26 @@ public:
             return false;
         if (voice->target) dialogue_.watch_autochat(*admitted, target, controls, voice->turn);
         dialogue_.own_external_work(actor_key(target));
+        if (voice->target && controls.audience == protocol_native::AudienceIntent::normal)
+            last_addressed_ = editor_identity(*voice->target);
         mark_activity();
         return true;
     }
 
     // Retain only identity before opening the pausing UI, never the old world snapshot.
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_chat_target(const Snapshot& snapshot) {
-        return dialogue_.prepare_chat_target(snapshot, current_controls());
+        auto target = dialogue_.prepare_chat_target(snapshot, current_controls());
+        if (target && snapshot) target->activation_confirmed = activation_.activation_confirmed(*snapshot, *target);
+        return target;
     }
 
     [[nodiscard]] std::vector<integration::PromptTarget> prepare_chat_targets(const Snapshot& snapshot) {
         if (terminal_.load(std::memory_order_acquire)) return {};
-        return dialogue_.prepare_chat_targets(snapshot, current_controls());
+        auto targets = dialogue_.prepare_chat_targets(snapshot, current_controls());
+        if (snapshot) {
+            for (auto& target : targets) target.activation_confirmed = activation_.activation_confirmed(*snapshot, target);
+        }
+        return targets;
     }
 
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text,
@@ -1363,7 +1394,11 @@ public:
         case PlayerDialogue::TextCommand::text: break;
         }
         const auto target = turn->target ? identity(*turn->target) : identity(snapshot->player());
-        return queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent);
+        if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent))
+            return false;
+        if (turn->target && turn->controls.audience == protocol_native::AudienceIntent::normal)
+            last_addressed_ = editor_identity(*turn->target);
+        return true;
     }
 
     // One-shot integrations still require a completely idle pipeline.
@@ -1410,8 +1445,10 @@ public:
         if (!actor) return {};
         const auto idle=external_ready();
         if (!dialogue_.try_allows_ask(actor_key(identity(*actor)),idle)) return {};
-        return integration::PromptTarget{cancellation_.token(),actor->form_id(),actor->base_form_id(),
+        integration::PromptTarget target{cancellation_.token(),actor->form_id(),actor->base_form_id(),
             actor->origin_plugin(),actor->base_origin_plugin(),actor->playthrough_id(),actor->name()};
+        target.activation_confirmed = activation_.activation_confirmed(*snapshot, target);
+        return target;
     }
 
     // A targeted draft cannot turn into ordinary crosshair input after load, replacement or session retirement.
@@ -1562,11 +1599,47 @@ public:
                                       : "SYNTH could not open the control panel");
     }
 
+    // The dashboard resolves the copied identity to its own numeric editor id. No name, URL or
+    // navigation command comes from the renderer, an NPC or the server.
+    void open_npc_editor(const NpcEditorTarget& target, std::string_view playthrough) {
+        const auto& actor = target.actor;
+        if (terminal_.load(std::memory_order_acquire) || target.session.is_cancelled() || cancellation_.is_cancelled() ||
+            target.session.generation() != cancellation_.token().generation() || actor.playthrough_id != playthrough ||
+            !runtime::social_id(playthrough) || !protocol_native::narrator_wire_id(actor.form_id) ||
+            (core::runtime_form_id(target.form) && (!core::parse_runtime_actor_id(actor.runtime_actor_id) ||
+                core::runtime_actor_store().id_for(target.form) != actor.runtime_actor_id))) {
+            push_notification("SYNTH NPC selection expired. Reopen SYNTH Control.");
+            return;
+        }
+        auto url = configuration_.server.base_url + "ui/configuration?tab=npc&actor=" + actor.form_id +
+                   "&playthrough=" + actor.playthrough_id;
+        if (core::runtime_form_id(target.form)) {
+            url += "&runtime=" + actor.runtime_actor_id;
+        } else {
+            url += "&plugin=";
+            constexpr char hex[] = "0123456789ABCDEF";
+            for (const unsigned char byte : actor.origin_plugin) {
+                url += '%';
+                url += hex[byte >> 4];
+                url += hex[byte & 15];
+            }
+        }
+        const auto result = reinterpret_cast<std::intptr_t>(
+            ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+        if (result <= 32) push_notification("SYNTH could not open the NPC editor");
+    }
+
     // VisualCapture owns admission, the copied payload, pixel freeze and its worker; the pointed
     // subject and the "describe" turn replacement stay here and run during this call only.
-    [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode) {
+    // A retained target (the menu wheel's recipient) is the portrait subject instead of the pointed actor.
+    [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode,
+                                             const integration::PromptTarget* retained = nullptr) {
         return vision_.submit(std::move(snapshot), std::move(interaction_mode),
-            [this](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
+            [this, retained](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
+                if (retained) {
+                    if (auto target = dialogue_.selected_target(current, false, retained)) return identity(*target);
+                    return std::nullopt;
+                }
                 if (auto target = PlayerDialogue::pointed_subject(current)) return identity(*target);
                 return std::nullopt;
             },
@@ -1772,6 +1845,19 @@ private:
         return PlayerDialogue::identity(actor);
     }
 
+    // Capture the co-save ID now, never by looking up a possibly recycled FF form at menu open.
+    [[nodiscard]] std::optional<NpcEditorTarget> editor_identity(const context::TargetContext& selected) {
+        const auto form = selected.identity().form().form_id();
+        auto actor = identity(selected);
+        if (!form || form == 0x14 || selected.generation() != cancellation_.token().generation() ||
+            !runtime::social_id(actor.playthrough_id)) return {};
+        if (core::runtime_form_id(form)) {
+            actor.runtime_actor_id = core::runtime_actor_store().id_for(form);
+            if (!core::parse_runtime_actor_id(actor.runtime_actor_id)) return {};
+        } else if (!protocol_native::narrator_plugin_name(actor.origin_plugin)) return {};
+        return NpcEditorTarget{cancellation_.token(), form, std::move(actor)};
+    }
+
     [[nodiscard]] static protocol_native::Identity identity(const context::TargetContext& actor) {
         return PlayerDialogue::identity(actor);
     }
@@ -1818,6 +1904,8 @@ private:
     transport::NotifyChannel notify_channel_{notify_transport_, client_.wake_signal(),
         [this](std::string_view message) { push_notification(std::string{message}); }};
     core::CancellationSource cancellation_;
+    // Game thread only. Only individually addressed, admitted player text and voice turns update this.
+    std::optional<NpcEditorTarget> last_addressed_;
     tasks::TaskLanes network_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
     // Borrows the client and network lane declared above; its sync tasks capture it and ~PluginSession joins the lane first.

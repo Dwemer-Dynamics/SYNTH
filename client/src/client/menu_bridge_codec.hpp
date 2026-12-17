@@ -22,15 +22,19 @@ public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{};
+        bool activate{}, portrait{}, continue_speaking{}, halt{};
     };
     struct Row {
         std::uint32_t form{};
         std::string name, role;
     };
+    // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
+    enum class HostAction { none, activate, portrait, continue_speaking, halt };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
         std::vector<std::string> receive;
         bool closed{};
+        HostAction host{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -152,6 +156,13 @@ public:
         chat_parent_.clear();
         if (action == "close" && count == 7) return revoke();
         if (!chat_) {
+            if ((action == "npcActivate" && allowed_.activate) || (action == "npcPortrait" && allowed_.portrait)) {
+                if (count != 7) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                auto event = revoke();
+                event.host = action == "npcActivate" ? HostAction::activate : HostAction::portrait;
+                return event;
+            }
             if (action != "chat" || count != 7 || !allowed_.chat) return {};
             auto next = bridge_.chat(now, opening_);
             if (!next) return revoke();
@@ -164,6 +175,15 @@ public:
             auto group = message("chatSetGroup", {{"targets", group_}});
             if (target.empty() || group.empty()) return revoke();
             return {{}, {target, group}};
+        }
+        // Continue needs the recipient still present. Stop is honoured even when the scene has changed.
+        if ((action == "chatContinue" && allowed_.continue_speaking) || (action == "chatHalt" && allowed_.halt)) {
+            if (count != 7 || (action == "chatContinue" && send_ && decision_.empty())) return {};
+            const bool present = bridge_.refresh(now, opening_, 1);
+            auto event = revoke();
+            if (present || action == "chatHalt")
+                event.host = action == "chatContinue" ? HostAction::continue_speaking : HostAction::halt;
+            return event;
         }
         const auto row = number(*data, "rid");
         if (!row || row > group_.size()) return {};
@@ -314,6 +334,10 @@ private:
         Array result;
         if (allowed_.chat) result.emplace_back("chat");
         if (allowed_.send) result.emplace_back("send");
+        if (allowed_.activate) result.emplace_back("npcActivate");
+        if (allowed_.portrait) result.emplace_back("npcPortrait");
+        if (allowed_.continue_speaking) result.emplace_back("chatContinue");
+        if (allowed_.halt) result.emplace_back("chatHalt");
         if (allowed_.read_note) {
             result.emplace_back("standingNoteRead");
             if (allowed_.save_note) result.emplace_back("standingNoteSave");

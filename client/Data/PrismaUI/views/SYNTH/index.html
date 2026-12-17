@@ -45,6 +45,10 @@
                 <h1 id="npc-wheel-name"></h1>
                 <p id="npc-wheel-detail"></p>
                 <p id="npc-wheel-chips"><span>Managed</span><span id="companion">Companion</span></p>
+                <p class="npc-wheel-actions">
+                    <button id="npc-wheel-activate" hidden>Activate</button>
+                    <button id="npc-wheel-refresh" hidden>New portrait</button>
+                </p>
             </div>
         </div>
         <div class="npc-wheel-caption" role="status" aria-live="polite">
@@ -83,6 +87,8 @@
                     <h1>SYNTH Chat</h1>
                     <span id="recipient"></span>
                     <button id="chat-scene-toggle" aria-controls="chat-scene-drawer" aria-expanded="false">◀ Scene</button>
+                    <button id="chat-continue" title="Close the chat and ask them to keep talking" hidden>Continue</button>
+                    <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC" hidden>Stop</button>
                     <button data-close aria-label="Close">×</button>
                 </header>
                 <div id="lines" role="log" aria-label="Recent context"></div>

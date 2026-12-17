@@ -46,6 +46,7 @@ public:
         bool audience_unconfirmed{};         // Everyone was requested or held but its acknowledgement was lost.
         std::uint64_t audience_reset_epoch{};
         std::string pending_audience;        // Requested audience while that change is unconfirmed.
+        std::optional<protocol_native::ChatModes> chat_modes; // Known only after a control_state that carried them.
     };
 
     struct Dependencies final {
@@ -91,6 +92,7 @@ public:
     [[nodiscard]] protocol_native::ControlSelection dialogue_selection() const {
         const auto controls = state();
         auto selection = controls.selection;
+        if (selection.mode == "NARRATOR") selection.model_mode.clear(); // The narrator never takes a named NPC mode.
         if (!controls.everyone && !(controls.pending && controls.pending_audience == "everyone")) return selection;
         if (controls.pending || controls.audience_unconfirmed || !client_.everyone_ready() || !protocol_native::everyone_audience_mode(selection.mode)) {
             selection.audience = protocol_native::AudienceIntent::everyone_unconfirmed;
@@ -173,7 +175,10 @@ public:
                             const bool negotiated = client_.everyone_ready();
                             if (negotiated && (!status->control_audience ||
                                 (status->control_audience->everyone && !protocol_native::everyone_audience_mode(mode)))) continue;
-                            updated.selection = {mode, static_cast<std::uint64_t>(slot - '0')};
+                            // Send model_mode only after this reply listed the modes; an empty key keeps the slot.
+                            updated.chat_modes = status->chat_modes;
+                            updated.selection = {mode, static_cast<std::uint64_t>(slot - '0'), {}, 0,
+                                status->chat_modes ? status->chat_modes->selected : std::string{}};
                             if (negotiated) {
                                 updated.everyone = status->control_audience->everyone;
                                 updated.audience_unconfirmed = false;
