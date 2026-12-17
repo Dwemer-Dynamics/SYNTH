@@ -1,7 +1,9 @@
+// Keep page selection and cancellation scoped to one flat menu opening.
 #include "features/bgl/MenuLife.h"
 
 namespace synth::client {
 
+// Retire only the child read so late completion cannot replace the next page.
 void MenuLife::cancel() {
     if (child) child->cancel();
     child.reset();
@@ -10,6 +12,7 @@ void MenuLife::cancel() {
 
 MenuLife::~MenuLife() { cancel(); }
 
+// Forget actor handles and paging state when returning to the launcher.
 void MenuLife::back() {
     cancel();
     actors.clear();

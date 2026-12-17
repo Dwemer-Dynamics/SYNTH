@@ -77,7 +77,7 @@ final class BglPage
             }
             $entries = [];
             foreach (BglJournal::entries($pt, $load, $names, array_slice($rows, $offset, 10)) as $entry) {
-                $text = $entry['text'] ?: implode("\n", array_map(static fn (array $line): string =>
+                $text = $entry['text'] !== '' ? $entry['text'] : implode("\n", array_map(static fn (array $line): string =>
                     $line['speaker'] . ': ' . $line['text'], $entry['lines'] ?? []));
                 $entries[] = ['kind' => mb_strcut($entry['kind'], 0, 64, 'UTF-8'), 'date' => $entry['date'] ?? '',
                     'title' => mb_strcut($entry['title'] ?? '', 0, 512, 'UTF-8'),

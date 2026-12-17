@@ -1,3 +1,4 @@
+// Validate echoed request identity and bound the roster or history data before display.
 #include "features/bgl/BglPage.h"
 
 #include <set>

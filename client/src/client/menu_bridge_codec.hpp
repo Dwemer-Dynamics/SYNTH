@@ -523,6 +523,7 @@ public:
 
     [[nodiscard]] Bridge::Opening opening() const { return opening_; }
 
+    // Echo the opening and request while keeping native actor handles out of the browser.
     std::string life_page(const BglAction& action, bool ok, Array rows, Id page, bool more) const {
         return message("bglPage", {{"request", action.request}, {"slot", action.slot}, {"ok", ok},
             {"rows", std::move(rows)}, {"pageIndex", page}, {"more", more}});

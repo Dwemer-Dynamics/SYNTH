@@ -1,5 +1,10 @@
 # SYNTH developer handoff
 
+## Flat Background Life
+
+The [roster and history menu](BACKGROUND-LIFE.md#flat-menu) retains actor handles in the client.
+Each opening owns its read and cancels outstanding work when the player leaves.
+
 ## Flat desktop input
 
 `DesktopInput` owns keyboard edges and checks focus. `PlayerDialogue` owns the recording.

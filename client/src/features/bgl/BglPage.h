@@ -14,6 +14,7 @@ struct BglRead {
     std::uint64_t opening{}, ticket{}, page{};
     std::string actor, revision;
 
+    // Bind the requested page to the exact context acknowledged for this opening.
     template<class Receipt>
     json::Value request(const Receipt& argReceipt) const {
         return json::Value::Object{{"type", "bgl.page.v1"}, {"session_id", argReceipt.session_id},
