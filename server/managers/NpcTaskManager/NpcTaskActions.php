@@ -296,14 +296,12 @@ final class NpcTaskActions
         }
         $start = intval($from) * 60;
         $end = intval($to) * 60;
-        foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) as $other) {
-            if ($other['activity'] !== $activity && NpcSchedules::overlaps($start, $end, $other['start_minute'], $other['end_minute'])) {
-                return 'the hours overlap the NPC\'s ' . $other['activity'] . ' hours';
-            }
+        if (NpcSchedule::set($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'],
+            $activity, $start, $end, $place, $overlap)) {
+            return null;
         }
 
-        return NpcSchedule::set($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'],
-            $activity, $start, $end, $place) ? null : 'the routine slot belongs to another NPC';
+        return $overlap !== null ? "the hours overlap the NPC's $overlap hours" : 'the routine slot belongs to another NPC';
     }
 
     // One receipt per chosen action, so the NPC's next prompt says whether it took effect (ContextManager/NpcActionOutcomes).
