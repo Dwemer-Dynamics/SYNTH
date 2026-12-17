@@ -18,6 +18,14 @@
 .roleplay-view .roleplay-text { min-width: 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .roleplay-view .roleplay-people { max-width: 220px; overflow-wrap: anywhere; }
 .roleplay-view .roleplay-edit-bar { margin-top: 0; }
+.roleplay-view .roleplay-event-filters { align-items: center; gap: var(--synth-space-3); margin-bottom: var(--synth-space-2); }
+.roleplay-view .roleplay-event-filters label { display: inline-flex; align-items: center; gap: var(--synth-space-2); min-width: 0; max-width: 100%; }
+.roleplay-view .roleplay-event-filters :is(input, select) { width: auto; min-width: 0; max-width: 340px; margin: 0; }
+.roleplay-view :is(.roleplay-event-filters, .roleplay-event-tools) .button { box-sizing: border-box; }
+.roleplay-view .roleplay-event-tools { justify-content: space-between; gap: var(--synth-space-3); margin: var(--synth-space-2) 0; }
+.roleplay-view .roleplay-event-tools .synth-toolbar { min-width: 0; gap: var(--synth-space-2); margin: 0; }
+.roleplay-view .roleplay-event-tools .control-inline { flex-wrap: wrap; gap: var(--synth-space-2); }
+.roleplay-view[data-page="roleplay-events"] > .synth-status { margin: var(--synth-space-1) 0; font-size: .85rem; }
 .roleplay-view .roleplay-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-4); margin: 0 0 var(--synth-space-5); padding: var(--synth-space-3) var(--synth-space-5); background: var(--synth-surface-2); border-left: 3px solid var(--synth-accent); border-radius: var(--synth-radius-sm); }
 .roleplay-view .roleplay-recent { display: grid; gap: var(--synth-space-4); margin: 0; padding: 0; list-style: none; }
 .roleplay-view .roleplay-recent > li { padding: var(--synth-space-4); background: var(--synth-surface-1); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-sm); }

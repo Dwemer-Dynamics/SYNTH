@@ -8,33 +8,35 @@
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-events', class: 'control-view roleplay-view', title: 'Event Log', note: 'Everything the server recorded in your playthrough: dialogue, combat, quests, places and finds.'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
-{% block page_tabs %}{% include 'components/roleplay-views.twig' with {view: 'events'} %}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
-<form class="control-filters" data-filters role="search" aria-label="Filter events">
+<form class="control-filters roleplay-event-filters" data-filters role="search" aria-label="Filter events">
     <label>Type<select name="type" data-type><option value="">All types</option></select></label>
-    <label class="control-grow">Search<input type="search" name="q" maxlength="200" placeholder="Text, people or location"></label>
+    <label>Search<input type="search" name="q" maxlength="200" placeholder="Text, people or location"></label>
     <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
 </form>
-<div class="synth-toolbar roleplay-edit-bar">
-    <button type="button" class="danger" data-delete-selected disabled>Delete selected</button>
-    <span class="control-inline">Delete the newest<select data-latest aria-label="How many of the newest events"><option value="5">5</option><option value="10">10</option><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select><button type="button" data-delete-latest>Delete</button></span>
-    <button type="button" class="control-push" data-hidden-open>Hidden types</button>
-    <button type="button" data-recent>Recently deleted</button>
-    <button type="button" class="danger" data-delete-all>Delete all events</button>
+{% include 'components/roleplay-views.twig' with {view: 'events'} %}
+<div class="synth-toolbar roleplay-event-tools">
+    <div class="synth-toolbar roleplay-edit-bar">
+        <button type="button" class="danger" data-delete-selected disabled>Delete selected</button>
+        <span class="control-inline">Delete the newest<select data-latest aria-label="How many of the newest events"><option value="5">5</option><option value="10">10</option><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select><button type="button" data-delete-latest>Delete</button></span>
+        <button type="button" data-hidden-open>Hidden types</button>
+        <button type="button" data-recent>Recently deleted</button>
+        <button type="button" class="danger" data-delete-all>Delete all events</button>
+    </div>
+    <nav class="synth-toolbar" aria-label="Event pages" data-pager hidden>
+        <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
+        <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
+    </nav>
 </div>
 <div class="roleplay-undo" data-undo-bar role="status" hidden><span data-undo-text></span><button type="button" class="btn-sm" data-undo>Undo</button></div>
 <p class="synth-status" data-status role="status">Loading events…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Recorded events" data-region hidden>
     <table class="synth-table control-table roleplay-events-table">
-        <thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">Game day</th><th scope="col">Type</th><th scope="col">People</th><th scope="col">Location</th><th scope="col">Text</th></tr></thead>
+        <thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th><th scope="col">Type</th><th scope="col">Text</th><th scope="col">People</th><th scope="col">Game day</th><th scope="col">Time (UTC)</th><th scope="col">Location</th><th scope="col">ID</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>
-<nav class="synth-toolbar" aria-label="Event pages" data-pager hidden>
-    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
-    <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
-</nav>
 <dialog class="control-dialog" data-recent-dialog aria-labelledby="recent-deletes-title">
     <div class="control-dialog-head">
         <h2 id="recent-deletes-title" class="control-dialog-title">Recently deleted</h2>
