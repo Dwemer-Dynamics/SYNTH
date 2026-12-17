@@ -12,6 +12,19 @@ eight-digit local FormID. Only a unique Fallout4.esm mapping in slot 00 can supp
 Movable slots need actor evidence because the world feed has no historical plugin owner.
 The editor counts distinct non-player actor identities across playthroughs.
 
+A v2 context from the latest active Fallout load can also contribute durable faction names and
+editor IDs. The validated init prefix and reported plugin must agree. Each distinct alias retains
+its first source session, generation, sequence, runtime, init digest and observation mode.
+These aliases participate in visibility and revision checks even after the actor changes.
+They contribute no members, runtime ID, market data or vendor status. This is incremental discovery.
+An absent membership does not delete a faction or certify that every loaded faction was seen.
+
+Init claims take an exclusive transaction lock before assigning their event IDs. Actor claims take
+the shared lock before reading the latest init. Only verified members reach actor and NPC metadata.
+Rejected entries make a mixed list partial. An entirely rejected list preserves the previous reading.
+Only an explicit complete empty list clears membership. Delayed NPC registration uses the locked
+actor metadata. The original context and protocol event remain unchanged.
+
 Effective and base-only samples accept complete or partial lists. Omitted completeness means
 legacy partial data. Missing or unknown observation modes and invalid or unavailable quality
 supply no memberships. Negative ranks and inconsistent stable identities are excluded.

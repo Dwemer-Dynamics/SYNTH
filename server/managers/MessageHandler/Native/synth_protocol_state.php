@@ -396,7 +396,10 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         $payload['nearby_items'] ?? [],
         $payload['points_of_interest'] ?? []
     );
-    synth_protocol_persist_actor_factions($db, $payload['actor_states'] ?? []);
+    if (!empty($payload['actor_states']) && in_array('context.actor_factions', $event['capabilities'], true)) {
+        $verified = \Synth\Core\Entities\System\Faction::observeContext($db, $sessionId, $generation, $sequence);
+        synth_protocol_persist_actor_factions($db, $verified);
+    }
     if (($event['protocol_version'] ?? 1) === 2) {
         synth_protocol_persist_quest_history($db, $event);
         synth_protocol_persist_quest_events($db, $event);
@@ -1168,6 +1171,10 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
             synth_audience_lock_gate($audienceConnection, $audienceGate);
         }
         if (!$executions->lockSession($session)) throw new RuntimeException('Unable to lock protocol claim.');
+        if ($eventType === 'init' || ($eventType === 'context' && !empty($event['payload']['actor_states'])
+            && in_array('context.actor_factions', $event['capabilities'], true))) {
+            \Synth\Core\Entities\System\Faction::lockLoad($db, $eventType === 'init');
+        }
         $existing = $executions->lockForClaim($session, $requestId);
         $sessionRow = $runtimeSessions->lockForClaim($session);
         if ($existing) {
