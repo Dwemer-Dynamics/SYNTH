@@ -22,7 +22,7 @@ public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{};
-        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{};
+        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -42,7 +42,7 @@ public:
         std::string name, role;
     };
     // A host action closes the menu; the host runs it for the menu recipient once the game has input again.
-    enum class HostAction { none, activate, portrait, continue_speaking, halt };
+    enum class HostAction { none, activate, portrait, continue_speaking, halt, vision_store, vision_describe, wait_here, release_wait };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
         std::vector<std::string> receive;
@@ -223,6 +223,18 @@ public:
             event.control = ControlChange{setting, value};
             return event;
         }
+        // The Advanced drawer. Each closes the chat; the portrait and wait actions need the recipient still present.
+        if (action == "chatAdvanced" && allowed_.advanced) {
+            const auto kind = field(*data, "kind");
+            const auto host = kind == "visionStore" ? HostAction::vision_store : kind == "visionDescribe" ? HostAction::vision_describe :
+                kind == "visionPortrait" ? HostAction::portrait : kind == "waitHere" ? HostAction::wait_here :
+                kind == "releaseWait" ? HostAction::release_wait : HostAction::none;
+            if (count != 8 || host == HostAction::none) return {};
+            const bool present = bridge_.refresh(now, opening_, 1);
+            auto event = revoke();
+            if (present || host == HostAction::vision_store || host == HostAction::vision_describe) event.host = host;
+            return event;
+        }
         const auto row = number(*data, "rid");
         if (!row || row > group_.size()) return {};
         Bridge::Command cmd{};
@@ -387,6 +399,7 @@ private:
         if (allowed_.continue_speaking) result.emplace_back("chatContinue");
         if (allowed_.halt) result.emplace_back("chatHalt");
         if (allowed_.controls) result.emplace_back("controlSet");
+        if (allowed_.advanced) result.emplace_back("chatAdvanced");
         if (allowed_.read_note) {
             result.emplace_back("standingNoteRead");
             if (allowed_.save_note) result.emplace_back("standingNoteSave");

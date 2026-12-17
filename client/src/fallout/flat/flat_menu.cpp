@@ -154,7 +154,7 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
     if (!focused) {
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
         Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
-                                   .continue_speaking = true, .halt = true, .controls = true};
+                                   .continue_speaking = true, .halt = true, .controls = true, .advanced = true};
         if (auto receipt = owner.menu_receipt(target.session); Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = true;
             // Menu capabilities apply to the whole group. Never offer a profile
@@ -191,7 +191,11 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
     using Kind = MenuRequest::Kind;
     if (event.host != Host::none)
         host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
-                                   event.host == Host::continue_speaking ? Kind::continue_speaking : Kind::halt, target};
+                                   event.host == Host::continue_speaking ? Kind::continue_speaking :
+                                   event.host == Host::vision_store ? Kind::vision_store :
+                                   event.host == Host::vision_describe ? Kind::vision_describe :
+                                   event.host == Host::wait_here ? Kind::wait_here :
+                                   event.host == Host::release_wait ? Kind::release_wait : Kind::halt, target};
     if (event.control) {
         control_change = event.control;
         // Even a repeated refusal must settle this request when the published selection is unchanged.

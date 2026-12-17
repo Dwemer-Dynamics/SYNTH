@@ -11,6 +11,32 @@ eligibility and current context independently before using either route.
 Portrait reads also require the flat client to list `menu.portrait.v1` and receive `menu_portraits: true`.
 Both handlers verify the stored session listing under the current context lock.
 
+## Spectator policy sync (2026-12-16)
+
+`dialogue.spectator.v1` is listed by every v2 client, flat and VR. It lets the game take back replies it already holds
+when the global Spectator policy (`general / player.spectator`) changes. Nothing changes on the wire while the policy has
+never been enabled (revision 0): the server grants nothing and adds no field, and the client sends no sync request.
+
+- **Grant.** Once the policy has left revision 0, an accepted init that listed the capability carries
+  `spectator: {epoch, revision, enabled, binding}` in its status. `revision` is a canonical decimal string; odd means
+  on. `binding` is 64 lowercase hex characters, fresh for this session and generation. The server keeps only its
+  hash, and the stored init reply drops the whole `spectator` object, so a replayed init grants nothing.
+- **Marked lines.** In a bound session, an NPC dialogue line addressed to the player carries `player_directed: true`
+  and `spectator_revision`, the revision its request was admitted under. The marker comes from the same listener
+  route the server persists: an explicit player listener, a `/talk` or native-turn reply, or player input with no
+  addressed NPC listener. NPC pairs, narrator and player lines are never marked.
+- **Sync.** `POST /api/v1/spectator/sync` (`schemas/spectator-sync.schema.json`, `synth.spectator.sync.v1`) with
+  `session_id`, `generation`, `epoch` and optional `applied_revision`. The binding goes in the `X-SYNTH-Binding`
+  header, never in the body. The answer is `synth.spectator.state.v1` (`schemas/spectator-state.schema.json`): the
+  current `epoch`, `revision`, `enabled`, and the last `applied_revision` accepted for this runtime (or null). Only an
+  acknowledgement of the exact current revision is accepted; a stale or repeated one changes nothing. A wrong
+  binding, retired generation, rotated epoch or future revision answers 409 `spectator_rebind_required`.
+- **Client.** The client reads every few seconds. At its next game-thread frame it applies a newer revision. It then
+  withdraws every held reply that has a player-directed line admitted under an older revision, including captions,
+  queued and playing clips, prepared media, continuations and actions. Then it acknowledges. Unrelated replies keep
+  playing. Words already heard and effects that already started are not undone. A failed sync keeps the last applied
+  revision and never assumes the policy is off.
+
 ## In-game chat panel (2026-12-11)
 
 Three small HTTP routes beside the event stream, used by the flat client's chat panel (P48). Bodies are JSON objects named

@@ -1442,10 +1442,21 @@ void pump_runtime_impl() {
         if (menu_request && !menu_input) {
             menu_action = std::exchange(menu_request, std::nullopt);
             if (menu_action->target.session.is_cancelled() || menu_action->target.session.generation() != runtime->generation() ||
-                (regular_dialogue_blocked && (menu_action->kind == MenuKind::activate || menu_action->kind == MenuKind::portrait)))
+                (regular_dialogue_blocked && menu_action->kind != MenuKind::halt && menu_action->kind != MenuKind::continue_speaking))
                 menu_action.reset();
         }
         const auto menu_kind = [&](MenuKind kind) { return menu_action && menu_action->kind == kind; };
+        // Wait Here and Release Wait reuse SYNTH Control's deferred wait, with the flat menu's recipient as its target.
+        if (menu_kind(MenuKind::wait_here) || menu_kind(MenuKind::release_wait)) {
+            if (deferred_control_action || pending_control_wait) {
+                present_notification("SYNTH: an NPC wait action is already queued");
+            } else {
+                control_target = menu_action->target;
+                deferred_control_action = synth::ui::ControlRequest{runtime->generation().value(),
+                    menu_kind(MenuKind::wait_here) ? synth::ui::ControlAction::wait_here : synth::ui::ControlAction::release_wait,
+                    menu_action->target.display_name};
+            }
+        }
         if (session && (hotkey_pressed(hotkeys.hard_halt) || menu_kind(MenuKind::halt))) {
             cancel_control_wait();
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
@@ -1540,19 +1551,23 @@ void pump_runtime_impl() {
                 !refusal.empty()) present_notification("SYNTH: " + refusal);
         }
         if (hotkey_pressed(hotkeys.chat_status)) synth::ui::MenuFramework::toggle_status_hud();
-        const auto wheel_portrait = menu_kind(MenuKind::portrait);
+        // The wheel's New portrait and the chat's Soulgaze buttons take the same PipVision pictures as the hotkey.
+        const char* menu_vision = menu_kind(MenuKind::portrait) ? "npc_portrait" :
+                                  menu_kind(MenuKind::vision_store) ? "store_only" :
+                                  menu_kind(MenuKind::vision_describe) ? "describe" : nullptr;
         const auto pip_vision = desktop_input.pip_vision(hotkeys.pip_vision, regular_dialogue_blocked);
         std::optional<std::string> pip_vision_mode;
         std::optional<flat_menu::Target> pip_vision_retained;
-        if (wheel_portrait && pip_vision_pending) present_notification("SYNTH PipVision capture is still processing");
+        if (menu_vision && pip_vision_pending) present_notification("SYNTH PipVision capture is still processing");
         if (pip_vision_pending && pip_vision_pending->frames == 0) {
             pip_vision_mode = std::move(pip_vision_pending->mode);
             pip_vision_retained = std::move(pip_vision_pending->retained);
             pip_vision_pending.reset();
         } else if (!pip_vision_pending && !regular_dialogue_blocked &&
-                   (wheel_portrait || pip_vision != synth::input::PressGestureEvent::none)) {
-            if (wheel_portrait) pip_vision_retained = menu_action->target;
-            const std::string mode = wheel_portrait || pip_vision == synth::input::PressGestureEvent::double_tap
+                   (menu_vision || pip_vision != synth::input::PressGestureEvent::none)) {
+            if (menu_kind(MenuKind::portrait)) pip_vision_retained = menu_action->target;
+            const std::string mode = menu_vision ? menu_vision
+                                     : pip_vision == synth::input::PressGestureEvent::double_tap
                                          ? "npc_portrait"
                                          : pip_vision == synth::input::PressGestureEvent::hold
                                                ? "describe"
