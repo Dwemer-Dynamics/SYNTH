@@ -13,7 +13,8 @@ SynthUi.page('automations', ctx => {
     const effect = 'The game stops scheduling this routine when it receives the updated list. '
         + 'Travel or sleep already underway may continue.';
     const phases = {waiting_departure: 'Waiting for departure', waiting_return: 'Waiting for return',
-        ready: 'Ready', travelling: 'Travelling', arrived: 'Arrived', conversing: 'Conversing'};
+        ready: 'Ready to start when both actors are available', travelling: 'Travel phase',
+        arrived: 'Arrival recorded', conversing: 'Conversation phase'};
     const pad = n => String(n).padStart(2, '0');
     const clock = minute => pad(Math.floor(minute / 60)) + ':' + pad(minute % 60);
     const stamp = value => new Date(value).toLocaleString();
@@ -37,8 +38,15 @@ SynthUi.page('automations', ctx => {
             title += ticks ? ' · Due on game day ' + Math.floor(ticks / 10000000) + ' at '
                 + clock(Math.floor(ticks % 10000000 * 1440 / 10000000)) : ' · No deadline';
         } else {
-            title = 'Visit ' + row.recipient + (row.place_name ? ' at ' + row.place_name : '')
-                + ' · ' + (row.claimed ? 'Claimed · ' : 'Last recorded · ') + (phases[row.status] || row.status);
+            // An expired lease and a previous load both leave only the recorded phase.
+            const phase = phases[row.status] || row.status;
+            let step = 'Last recorded · ' + phase;
+            if (row.claimed) {
+                if (row.status === 'travelling') step = 'Visit claimed · Awaiting arrival';
+                else if (row.status === 'arrived') step = 'Arrival recorded · Awaiting spoken confirmation';
+                else step = 'Visit claimed · ' + phase;
+            }
+            title = 'Visit ' + row.recipient + (row.place_name ? ' at ' + row.place_name : '') + ' · ' + step;
             detail = row.recipient_plugin + ' · ' + row.recipient_form_id
                 + (row.when === 'on_return' ? ' · On return' : ' · Requested immediately')
                 + ' · Revision ' + row.revision + ' · Recorded ' + stamp(row.recorded_at);
