@@ -5,29 +5,62 @@
     <title>SYNTH connection</title>
     <link rel="stylesheet" href="menu.css">
     <style>
-        #startup { width: min(32em, 92vw); max-height: 90vh; overflow: auto; padding: 1.4em; }
-        #startup header, #startup .row { display: flex; flex-wrap: wrap; gap: .6em; align-items: center; justify-content: space-between; }
-        #startup header { padding-bottom: .8em; border-bottom: 1px solid var(--frame); }
-        #startup h1 { font-size: 1.4em; letter-spacing: .12em; }
-        #startup h2 { color: var(--accent); margin: 1.2em 0 .5em; }
-        #startup p { margin-top: .7em; color: var(--muted); }
+        #startup {
+            width: min(720px, 92vw);
+            max-height: 92vh;
+            overflow: auto;
+            line-height: normal;
+            box-shadow: 0 12px 60px #0009;
+        }
+        #startup header {
+            padding: 14px 28px;
+            gap: 12px;
+            justify-content: space-between;
+            border-color: var(--line);
+        }
+        #startup h1 { font-size: 1.5em; letter-spacing: .125em; line-height: 1.5; }
+        #startup-body { padding: 22px 28px; }
+        #startup h2 { font-size: 1.3125em; margin-bottom: 10px; }
+        #startup .connection-strip {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 12px;
+            padding: 14px;
+            background: var(--wash);
+            border-left: 2px solid var(--accent);
+        }
+        #startup .connection-strip span { display: block; font-size: .875em; color: var(--accent); margin-bottom: 5px; }
+        #startup button { min-width: 124px; padding: 9px 12px; }
+        #startup #startup-close { min-width: 34px; padding: 2px; font-size: 1.4375em; }
+        #startup p { color: var(--muted); font-size: .9375em; line-height: 1.45; }
+        #startup-guide { margin: 14px 0 20px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
         #startup code { color: #f3f0e9; }
+        @media (max-width: 620px) {
+            #startup-body, #startup header { padding: 14px; }
+            #startup .connection-strip { grid-template-columns: repeat(auto-fit, minmax(min(8em, 100%), 1fr)); }
+        }
     </style>
 </head>
 <body>
     <section class="panel" id="startup" aria-labelledby="startup-title" hidden>
         <header>
             <h1 id="startup-title">SYNTH</h1>
-            <button id="startup-close" title="Close (Esc)">Close</button>
+            <button id="startup-close" aria-label="Close" title="Close (Esc)">&times;</button>
         </header>
-        <h2>Connection</h2>
-        <div class="row">
-            <strong id="startup-health" role="status" aria-live="polite"></strong>
-            <button id="startup-check" disabled>Check again</button>
+        <div id="startup-body">
+            <h2>Connection</h2>
+            <div class="connection-strip">
+                <div>
+                    <span>Server API</span>
+                    <strong id="startup-health" role="status" aria-live="polite"></strong>
+                </div>
+                <button id="startup-check" disabled>Check again</button>
+            </div>
+            <p id="startup-guide">This checks whether the server responds. Load a save to start a session and use NPC controls.</p>
+            <h2>Connection settings</h2>
+            <p>Set <code>BaseUrl</code> under <code>[Server]</code> in <code>Data/F4SE/Plugins/SYNTH_custom.ini</code>.</p>
         </div>
-        <p>This checks whether the server responds. Load a save to start a session and use NPC controls.</p>
-        <h2>Connection settings</h2>
-        <p>Set <code>BaseUrl</code> under <code>[Server]</code> in <code>Data/F4SE/Plugins/SYNTH_custom.ini</code>.</p>
     </section>
     <script src="startup.js"></script>
 </body>
