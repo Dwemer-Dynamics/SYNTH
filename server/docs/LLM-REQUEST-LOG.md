@@ -13,7 +13,12 @@ Each row also has the driver, model, connector id, turn or request id as `correl
 
 The provider URL, body and status come from the one place every provider call passes through, `drivers/llm/Native/provider_stream.php` (`LlmRequestScope`). Headers, which carry the key, are never captured. Calls outside a logged request, such as memory embeddings, are not captured.
 
-Token counts and `usage` are read from the provider body, so they are only filled for non-streamed requests. A streamed request's reply is the assembled text.
+Whole provider responses supply their own `usage` object. Typed streams keep the assembled reply separate from accounting.
+A completed typed stream can supply prompt, completion and total token counts from a validated provider trailer.
+Missing or conflicting counts stay unknown. Generated text cannot supply usage or cost.
+
+The typed request summary marks this policy with `usage_source = provider_trailer_v1` even when no counts arrived.
+Older typed rows can contain values from generated text. Do not use them to calibrate estimates.
 
 ## Safety
 

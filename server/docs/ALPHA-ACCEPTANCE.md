@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Stream usage
+
+- [ ] Replay a synthetic typed stream with different counts in generated text and the provider trailer.
+      Check that only the trailer counts appear. Repeat without a trailer and verify that counts stay unknown.
+
 ## Saved and draft biography estimates
 
 - [ ] Load the last speaker in Global Settings. Toggle a biography section and verify only the draft estimate changes.

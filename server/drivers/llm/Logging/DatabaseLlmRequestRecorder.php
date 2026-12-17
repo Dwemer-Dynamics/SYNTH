@@ -82,10 +82,14 @@ final class DatabaseLlmRequestRecorder implements LlmRequestRecorder
             }
             $content = null;
             $contentCut = false;
-            $usage = null;
+            // Typed replies contain generated text, even when the text looks like a provider envelope.
+            $generatedText = $result['generated_text'] ?? false;
+            $usage = $generatedText ? ($result['provider_usage'] ?? null) : null;
             if (isset($result['response']) && $result['response'] !== '') {
                 [$content, $contentCut] = $sanitizer->cleanText($result['response']);
-                $usage = self::usageOf($result['response']);
+                if (!$generatedText) {
+                    $usage = self::usageOf($result['response']);
+                }
             }
             $dao->finish($id, [
                 'status' => $result['status'],

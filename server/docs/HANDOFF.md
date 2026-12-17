@@ -1,9 +1,14 @@
 # SYNTH server developer handoff
 
+## Stream usage
+
+See [request logging](LLM-REQUEST-LOG.md) for the policy marker and historical limits.
+Only completed typed streams with valid provider evidence can report counts.
+
 ## Saved and draft biography estimates
 
 Global Settings compares saved and draft biography choices for the last eligible speaker.
-The browser estimates the selected fields locally. Stream logs cannot establish provider usage,
+The browser estimates the selected fields locally. Older stream logs can contain generated counts,
 so the [preview](../managers/PromptManager/README.md) excludes recorded counts.
 
 ## Background Life routine positions

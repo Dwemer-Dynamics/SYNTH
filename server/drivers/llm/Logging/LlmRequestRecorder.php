@@ -24,7 +24,7 @@ interface LlmRequestRecorder
      *
      * @param array{status: string, duration_ms?: ?int, response?: ?string, http_status?: ?int, url?: ?string,
      *     request_body?: ?string, error?: ?\Throwable, error_class?: ?string, error_message?: ?string,
-     *     secrets?: list<string>} $result
+     *     generated_text?: bool, provider_usage?: ?array<string, int>, secrets?: list<string>} $result
      */
     public function end(?int $id, array $result): void;
 }

@@ -64,21 +64,29 @@ final class LlmWrapper implements LlmDriver
         if ($driver === null) {
             throw new \DomainException('provider_unsupported');
         }
-        $log = new LlmCallLog($this->recorder ?? new DatabaseLlmRequestRecorder());
+        $log = new LlmCallLog($this->recorder ?? new DatabaseLlmRequestRecorder(), generatedText: true);
         $reply = '';
+        $providerUsage = null;
         $name = method_exists($driver, 'getName') ? (string) $driver->getName() : $driver::class;
         $log->begin('stream', $name, (string) ($connector['model'] ?? ''), isset($connector['id']) ? (int) $connector['id'] : null,
-            $this->purpose, ['call' => 'stream', 'connector' => self::connectorSummary($connector), 'messages' => $messages]);
+            $this->purpose, ['call' => 'stream', 'usage_source' => 'provider_trailer_v1',
+                'connector' => self::connectorSummary($connector), 'messages' => $messages]);
         try {
-            $driver->stream($connector, $messages, static function ($text) use ($onText, &$reply): void {
+            $deliver = static function ($text) use ($onText, &$reply): void {
                 $reply .= (string) $text;
                 $onText($text);
-            });
+            };
+            // Other drivers still implement only the three-argument text interface.
+            if ($driver instanceof OpenAiCompatibleDriver || $driver instanceof PlayerRewriteDriver) {
+                $driver->stream($connector, $messages, $deliver, $providerUsage);
+            } else {
+                $driver->stream($connector, $messages, $deliver);
+            }
         } catch (\Throwable $error) {
             $log->end(LlmCallLog::statusFor($error), $reply, $error);
             throw $error;
         }
-        $log->end('completed', $reply);
+        $log->end('completed', $reply, providerUsage: $providerUsage);
     }
 
     /**

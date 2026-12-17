@@ -27,8 +27,10 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             && trim(strval($connector['url'] ?? '')) !== '' && trim(strval($connector['model'] ?? '')) !== '';
     }
 
-    public function stream(array $connector, array $messages, callable $onText): void
+    public function stream(array $connector, array $messages, callable $onText, ?array &$providerUsage = null): void
     {
+        // Keep accounting local to this call, including when delivery re-enters the wrapper.
+        $providerUsage = null;
         if (!$this->supports($connector)) throw new \DomainException('provider_unsupported');
         $config = ($this->config)($connector);
         $headers = ['Content-Type: application/json', 'Accept: text/event-stream'];
@@ -43,7 +45,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             $status = $stream->status();
             $this->assertAuthorized($status);
             if ($stream->failed() || $status < 200 || $status > 299) throw new \RuntimeException('provider_failed');
-            self::parseSse(static function () use ($stream) {
+            $usage = self::parseSse(static function () use ($stream) {
                 $line = $stream->readLine();
                 // The same pump can buffer a complete delta and report a transfer failure.
                 if ($stream->failed() || ($line === false && !$stream->eof())) {
@@ -52,6 +54,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
                 return $line;
             }, $onText, $this->assertActive);
         } finally { $stream->close(); }
+        $providerUsage = $usage;
     }
 
     // A denied request must never move the conversation to a profile backup.
@@ -100,20 +103,24 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
     }
 
     // Plain text may end at [DONE] or stop. Usage requires a preceding stop. Keep reading to catch late errors and require clean EOF.
-    public static function parseSse(callable $readLine, callable $onText, callable $assertActive): void
+    public static function parseSse(callable $readLine, callable $onText, callable $assertActive): ?array
     {
         $terminal = null;
+        $usage = null;
         while (($line = $readLine()) !== false) {
             $assertActive();
-            $delta = self::parseSseLine($line, $terminal);
+            $delta = self::parseSseLine($line, $terminal, $usage);
             if ($delta !== '') $onText($delta);
         }
         if ($terminal === 'error') throw new \RuntimeException('provider_stream_malformed');
         if ($terminal === null) throw new \RuntimeException('provider_stream_incomplete');
+
+        // Only publish a single trailer after clean EOF. An empty array means conflicting evidence.
+        return $usage ?: null;
     }
 
     // Legacy readers share the same strict usage trailer validation.
-    public static function parseSseLine(string $line, ?string &$terminal): string
+    public static function parseSseLine(string $line, ?string &$terminal, ?array &$usageCounts = null): string
     {
         $line = trim($line, " \t\r\n");
         if (preg_match('/^event:\s*error$/i', $line)) {
@@ -148,10 +155,17 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             foreach ($counts as $count) {
                 if (!is_int($count) || $count < 0) throw new \RuntimeException('provider_stream_malformed');
             }
+            if ($usageCounts === null) {
+                $usageCounts = self::trailerCounts($data, $chunk, $counts);
+            }
             $terminal = 'usage';
             return '';
         }
         if ($terminal !== null || count($choices) !== 1) throw new \RuntimeException('provider_stream_malformed');
+        // A non-null report alongside a choice makes a later trailer ambiguous.
+        if (isset($chunk->usage) || !self::hasUniqueMembers($data, $chunk)) {
+            $usageCounts = [];
+        }
         $choice = $choices[0];
         $delta = $choice->delta ?? null;
         $reason = $choice->finish_reason ?? null;
@@ -167,5 +181,35 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
             $terminal = 'stop';
         }
         return $content;
+    }
+
+    // A duplicate member can hide a usage report even when the last value is null.
+    private static function hasUniqueMembers(string $data, \stdClass $chunk): bool
+    {
+        // json_decode collapses duplicate keys, including escaped spellings. Compare the number of
+        // object members before and after decoding, ignoring colons inside JSON strings.
+        $encoded = json_encode($chunk);
+        if ($encoded === false) {
+            return false;
+        }
+        $structure = preg_replace('/"(?:[^"\\\\]++|\\\\.)*+"/', '', [$data, $encoded]);
+        return $structure !== null && substr_count($structure[0], ':') === substr_count($structure[1], ':');
+    }
+
+    // Reject ambiguous accounting without changing delivery. Only the validated counters may be stored.
+    private static function trailerCounts(string $data, \stdClass $chunk, array $counts): ?array
+    {
+        if (max($counts) > 2147483647 || !self::hasUniqueMembers($data, $chunk)) {
+            return null;
+        }
+
+        // Do not infer a missing count from the other two.
+        $total = $counts['total_tokens'] ?? null;
+        $known = ($counts['prompt_tokens'] ?? 0) + ($counts['completion_tokens'] ?? 0);
+        if ($total !== null && ($total < $known || (count($counts) === 3 && $total !== $known))) {
+            return null;
+        }
+
+        return $counts;
     }
 }
