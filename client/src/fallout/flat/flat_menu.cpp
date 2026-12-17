@@ -616,12 +616,13 @@ static bool pump_settings() {
         if (!focused) {
             if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady ||
                 !focus_view() || !settings_session || serial != page.opening || settings_session->is_cancelled()) return false;
-            mcm::begin(page, *settings_session);
             settings_timeout = now + std::chrono::seconds{5};
+            mcm::begin(page, *settings_session, settings_timeout);
         }
     } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
-        if (!settings_revision || !mcm::submit(page, std::move(event.command))) return false;
         settings_timeout = now + std::chrono::seconds{5};
+        if (!expected_echo.empty() && deadline < settings_timeout) settings_timeout = deadline;
+        if (!settings_revision || !mcm::submit(page, std::move(event.command), settings_timeout)) return false;
     }
     if (!listening) return true;
     if (!settings_session || serial != page.opening || settings_session->is_cancelled() ||

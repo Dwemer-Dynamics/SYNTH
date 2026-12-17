@@ -5,6 +5,7 @@
 #include "ui/prisma_settings.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <utility>
 #include <windows.h>
@@ -21,6 +22,7 @@ inline std::mutex mutex;
 inline std::optional<Page> focused;
 inline core::CancellationToken session;
 inline std::optional<std::string> pending, reply;
+inline std::chrono::steady_clock::time_point pending_deadline{};
 inline bool busy{}, scheduled{};
 inline PTP_SIMPLE_CALLBACK worker{};
 
@@ -45,18 +47,20 @@ inline void revoke() noexcept {
     wake();
 }
 
-inline void begin(Page page, core::CancellationToken source) {
+inline void begin(Page page, core::CancellationToken source, std::chrono::steady_clock::time_point expires) {
     std::scoped_lock lock{mutex};
     focused = page;
     session = std::move(source);
     reply.reset();
+    pending_deadline = expires;
     pending.emplace();  // Only native initial delivery may dispatch empty input.
     wake();
 }
 
-inline bool submit(Page page, std::string raw) {
+inline bool submit(Page page, std::string raw, std::chrono::steady_clock::time_point expires) {
     std::scoped_lock lock{mutex};
     if (page != focused || session.is_cancelled() || busy || pending || reply || raw.empty()) return false;
+    pending_deadline = expires;
     pending.emplace(std::move(raw));
     wake();
     return focused.has_value();
@@ -94,12 +98,17 @@ void dispatch() noexcept {
                 return;
             }
         }
+        const auto expires = pending_deadline;
         auto raw = std::move(*pending);
         pending.reset();
         busy = true;
         lock.unlock();
         Store store{registry_ready};
-        auto data = bridge->dispatch(raw, store, live);
+        // A delayed worker must recheck this command's original deadline before each mutation.
+        auto data = bridge->dispatch(raw, store, [expires]() -> std::optional<Page> {
+            const auto page = live();
+            return std::chrono::steady_clock::now() < expires ? page : std::nullopt;
+        });
         lock.lock();
         busy = false;
         if (current == focused) {
