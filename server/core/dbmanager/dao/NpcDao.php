@@ -621,11 +621,14 @@ class NpcDao
                AND NOT EXISTS (SELECT 1 FROM public.core_npc other
                                 WHERE other.actor_identity_id = a.id AND other.id <> n.id)
                AND octet_length(coalesce(n.worldknowledge_tags,'')) <= 2048
-               AND NOT EXISTS (
-                   SELECT 1 FROM jsonb_object_keys(coalesce(n.metadata::jsonb,'{}'::jsonb)
-                       || coalesce(n.extended_data::jsonb,'{}'::jsonb)) k
-                    -- Match PHP trim on override keys. PostgreSQL jsonb excludes NUL.
-                    WHERE btrim(k, E' \t\n\r\013') = 'WORLDKNOWLEDGE')
+               AND CASE WHEN (n.metadata IS NULL OR jsonb_typeof(n.metadata::jsonb) = 'object')
+                         AND (n.extended_data IS NULL OR jsonb_typeof(n.extended_data::jsonb) = 'object')
+                   THEN NOT EXISTS (
+                       SELECT 1 FROM jsonb_object_keys(coalesce(n.metadata::jsonb,'{}'::jsonb)
+                           || coalesce(n.extended_data::jsonb,'{}'::jsonb)) k
+                        -- Match PHP trim on override keys. PostgreSQL jsonb excludes NUL.
+                        WHERE btrim(k, E' \t\n\r\013') = 'WORLDKNOWLEDGE')
+                   ELSE false END
             SQL, [$id, $playthrough]);
 
         return $row === false ? null : $row;
