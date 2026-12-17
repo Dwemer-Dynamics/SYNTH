@@ -21,9 +21,15 @@ final class RuntimeContext extends AbstractRuntimeContext
     }
 
     /** Hold the session guard through both ownership checks and the complete snapshot. */
-    public static function withGlobalsRead(string $session, \Closure $work): array
+    public static function withGlobalsRead(string $session, bool $negotiate, \Closure $work): array
     {
-        return RuntimeContextDao::current()->withGlobalsRead($session, $work);
+        return RuntimeContextDao::current()->withGlobalsRead($session, $negotiate, $work);
+    }
+
+    /** Bind a draft to one negotiation in the current session. */
+    public static function globalsOwner(string $session, bool $rotate): string
+    {
+        return RuntimeContextDao::current()->globalsOwner($session, $rotate);
     }
 
     /** Keep the active load and the compared settings stable through commit. */

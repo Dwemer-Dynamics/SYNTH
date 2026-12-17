@@ -25,6 +25,9 @@ a direct flat game request and a current completed context. Globals reads eight 
 switches and can save changed values after edit negotiation. Profiles inspects the published
 target's assignment or default and slotted choices. It accepts no actor selection or writes.
 
+Apply migration 54 before enabling Globals saves. Drain outstanding requests before switching versions
+or restoring a database. Refresh existing drafts after upgrade. Downgrade removes the session edit grants.
+
 ## Background Life in the flat menu
 
 The [roster and activity reader](../managers/BglManager/README.md#flat-game-menu) uses the latest

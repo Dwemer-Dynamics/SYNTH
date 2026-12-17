@@ -377,6 +377,16 @@ final class SchemaMigrations
                 $this->verifyHistoryStorage();
                 require_once __DIR__.'/SchemaCheck.php';
                 SchemaCheck::verifyFactionStorage($this->connection, includeExport: true);
+                // Reject incomplete ownership storage even when its version was already recorded.
+                $this->connection->executeStatement('LOCK TABLE public.core_native_globals_edit IN SHARE MODE');
+                $check = SchemaCheck::forTree();
+                $entry = $check->loadManifest()['migrations']['Version20261229150000'];
+                $expected = $check->expectedStructure(['migrations' => [$entry]]);
+                $actual = array_filter($check->liveStructure($this->connection), static fn (string $line): bool =>
+                    str_starts_with(explode('|', $line, 2)[1], 'public|core_native_globals_edit|'));
+                if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
+                    throw new \RuntimeException('Native Globals storage does not match its migration.');
+                }
                 $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');
                 if (!SchemaCheck::checkpointGuardValid($this->connection)) {
                     throw new \RuntimeException('Server checkpoint storage guard does not match its migration.');

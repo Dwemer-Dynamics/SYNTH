@@ -15,21 +15,43 @@ class RuntimeContextDao
     use FailSoftQueries;
 
     /** Refuse recovery while the native save owns this session, even after its HTTP caller has gone. */
-    public function withGlobalsRead(string $session, \Closure $work): array
+    public function withGlobalsRead(string $session, bool $negotiate, \Closure $work): array
     {
-        $read = function () use ($session, $work): array {
-            if (!$this->connection()->fetchOne('SELECT pg_try_advisory_xact_lock_shared(hashtext(?))::int', [$session])) {
+        $read = function (bool $editable) use ($session, $work): array {
+            $db = $this->connection();
+            // Only a writable management transaction can publish a new edit owner.
+            $editable = $editable && $db->fetchOne('SHOW transaction_read_only') === 'off';
+            $sql = $editable ? 'SELECT pg_try_advisory_xact_lock(hashtext(?))::int'
+                : 'SELECT pg_try_advisory_xact_lock_shared(hashtext(?))::int';
+            if (!$db->fetchOne($sql, [$session])) {
                 throw new \DomainException();
             }
-            return $work();
+            if ($editable) {
+                $db->executeStatement("SET LOCAL lock_timeout = '250ms'");
+            }
+            return $work($editable);
         };
 
-        // Respect a caller-owned read transaction. The shared driver tracks it outside DBAL.
+        // Never hand out a grant whose transaction the caller could still roll back.
         $driver = $this->connection()->getDriver();
         if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver && !$driver->session()->isTransactionIdle()) {
-            return $read();
+            return $read(false);
         }
-        return $this->inTransaction($read);
+        return $this->inTransaction(static fn (): array => $read($negotiate));
+    }
+
+    /** Under the exclusive session guard, replace the owner on negotiation and successful save only. */
+    public function globalsOwner(string $session, bool $rotate): string
+    {
+        $sql = $rotate
+            ? 'INSERT INTO public.core_native_globals_edit (session_id, nonce) VALUES (?, gen_random_uuid())
+               ON CONFLICT (session_id) DO UPDATE SET nonce=EXCLUDED.nonce RETURNING nonce'
+            : 'SELECT nonce FROM public.core_native_globals_edit WHERE session_id=? FOR UPDATE NOWAIT';
+        $owner = $this->connection()->fetchOne($sql, [$session]);
+        if (!$owner) {
+            throw new \DomainException();
+        }
+        return $owner;
     }
 
     /** Serialize the short comparison and write, including absent keys and newly arriving publications. */

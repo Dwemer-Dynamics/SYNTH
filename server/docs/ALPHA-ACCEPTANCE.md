@@ -1,5 +1,11 @@
 # SYNTH server open-alpha acceptance
 
+## Flat Settings recovery
+
+- [ ] Delay a save until after a fresh editable read. Verify the earlier save is refused, even after reopening.
+- [ ] Hold a save open. Verify recovery waits or reports contention, then shows committed values after refresh.
+- [ ] Verify a display-only read leaves the current edit revision valid.
+
 ## Faction export storage
 
 - [ ] On fresh and upgraded databases, check that Doctrine reads distinct aliases for one

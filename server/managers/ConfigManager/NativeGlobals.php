@@ -66,7 +66,7 @@ final class NativeGlobals {
                     ConfigManager::shared()->setEditable($key, $wanted[$key]);
                 }
             }
-            $after = self::snapshot($owner, true, true);
+            $after = self::snapshot($owner, true, true, rotate: true);
             if ($after['values'] !== $wanted || $wanted === $before['values'] || !isset($after['edit'])) {
                 throw new \DomainException();
             }
@@ -76,11 +76,12 @@ final class NativeGlobals {
 
     /** Bind the read to the acknowledged flat context. Check again before releasing the snapshot. */
     public static function read(array $input, bool $negotiate = false): array {
-        return RuntimeContext::withGlobalsRead($input['session_id'], static fn (): array => self::snapshot($input, $negotiate, false));
+        return RuntimeContext::withGlobalsRead($input['session_id'], $negotiate,
+            static fn (bool $editable): array => self::snapshot($input, $editable, false, rotate: true));
     }
 
     /** Save already holds the exclusive session guard and additionally locks the compared rows. */
-    private static function snapshot(array $input, bool $negotiate, bool $lock): array {
+    private static function snapshot(array $input, bool $negotiate, bool $lock, bool $rotate = false): array {
         if (!RuntimeContext::canReadGlobals($input, $lock)) {
             throw new \DomainException();
         }
@@ -106,7 +107,9 @@ final class NativeGlobals {
         }
         // Bind the comparison to stored presence as well as displayed defaults and the exact publication.
         if ($editable && $stamp !== '') {
-            $input['edit'] = hash('sha256', json_encode([$stamp, $input['opening'], $input['context_request_id'],
+            // A recovery read must retire even a save that has not reached the database yet.
+            $nonce = RuntimeContext::globalsOwner($input['session_id'], $rotate);
+            $input['edit'] = hash('sha256', json_encode([$nonce, $stamp, $input['opening'], $input['context_request_id'],
                 $input['context_sequence'], $input['playthrough_id'], $values,
                 array_map(static fn ($key) => $stored[$key] ?? null, self::KEYS)], JSON_THROW_ON_ERROR));
         }

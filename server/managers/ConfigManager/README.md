@@ -11,6 +11,9 @@ The server checks ownership before and after reading. Neither route accepts arbi
   checks, editable definitions and the latest completed init. The separate edit revision binds
   the opening, publication and stored state. A save compares it under lock and writes changed
   switches together. On success the server returns the resulting values and a new edit revision.
+  Each successful editable read or save replaces the session nonce in `core_native_globals_edit`.
+  This invalidates older edits, including requests still in transit. A display-only read leaves the
+  nonce unchanged. After an uncertain save, obtain a new editable snapshot before editing again.
 - `settings/profiles` is read-only. It resolves the unique placed target from the context and
   lists up to 256 slotted profiles plus the current assignment or default if unslotted.
   It exposes connector presence and a backup count without returning connector records.
