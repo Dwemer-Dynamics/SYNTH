@@ -453,11 +453,12 @@ SynthUi.page('tts-studio', ctx => {
         const showCheck = value => { badges.forEach(badge => { badge.textContent = value; }); };
         buttons.check.addEventListener('click', async () => {
             setBusy(true);
-            showCheck('Checking');
-            say('Checking ' + label + '…');
+            showCheck(tab === 'cartesia' ? 'Guidance only' : 'Checking');
+            say(tab === 'cartesia' ? 'Loading guidance…' : 'Checking ' + label + '…');
             try {
                 const answer = await post('check');
-                showCheck(answer.connected === false ? 'Not connected' : answer.connected ? 'Connected' : 'Checked');
+                const result = Array.isArray(answer.remote) ? 'Workspace listed' : 'Guidance only';
+                showCheck(answer.connected === false ? 'Not connected' : answer.connected === true ? 'Connected' : result);
                 if (answer.remote) view.remote = new Set(answer.remote);
                 if (languagePick && answer.libraries?.length) {
                     languagePick.replaceChildren(...answer.libraries.map(library => h('option', {value: library.id,
@@ -465,7 +466,7 @@ SynthUi.page('tts-studio', ctx => {
                     if (!answer.libraries.some(library => library.id === view.language)) languagePick.prepend(h('option', {value: view.language, text: view.language}));
                     languagePick.value = view.language;
                 }
-                say((answer.connected === false ? 'Not connected. ' : answer.connected ? 'Connected. ' : '') + (answer.mode ? 'Mode: ' + answer.mode + '. ' : '')
+                say((answer.connected === false ? 'Not connected. ' : answer.connected === true ? 'Connected. ' : '') + (answer.mode ? 'Mode: ' + answer.mode + '. ' : '')
                     + (answer.detail || ''), answer.connected === false ? 'error' : undefined);
             } catch (error) {
                 showCheck('Check failed');
@@ -511,7 +512,7 @@ SynthUi.page('tts-studio', ctx => {
         });
         pick.replaceChildren(...(connectors.length ? connectors.map(connector => h('option', {value: String(connector.id), text: connectorName(connector)}))
             : [h('option', {value: '', text: 'No ' + label + ' connector'})]));
-        pick.addEventListener('change', () => { showCheck('Not checked'); view.connectorId = Number(pick.value) || null; view.speakers = null; view.remote = null; load(); });
+        pick.addEventListener('change', () => { showCheck(tab === 'cartesia' ? 'Guidance only' : 'Not checked'); view.connectorId = Number(pick.value) || null; view.speakers = null; view.remote = null; load(); });
         languagePick?.addEventListener('change', () => { showCheck('Not checked'); view.language = languagePick.value; view.speakers = null; load(); });
 
         mountUpload(root.querySelector('[data-upload-slot]'), async (stored, send) => {

@@ -1,0 +1,37 @@
+{% extends 'layouts/page.twig' %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-navigation.css">{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{% set sections %}
+<nav class="tts-sections" aria-label="TTS sections">
+    <a href="{{ ui_base_path }}/configuration?tab=ttscfg"><span aria-hidden="true">🔌</span> Connectors</a>
+    <a href="{{ ui_base_path }}/tts-studio" aria-current="{{ page.key == 'pronunciations' ? 'true' : 'page' }}"><span aria-hidden="true">📢</span> Studio</a>
+</nav>
+{% endset %}
+{{ ui.page_head(page.title, page.note, {actions_html: sections}) }}
+{% endblock %}
+{% block page_tabs %}
+{% block studio_note %}{% endblock %}
+{% set active_tab = page.key == 'pronunciations' ? 'pronunciations' : studio_tab %}
+<nav class="tts-studio-tabs" aria-label="TTS Studio">
+    {% set badges = {samples: 'Local', fallbacks: 'Per connector', pronunciations: 'Global', higgs: 'Unavailable', cartesia: 'Guidance only'} %}
+    {% for label, keys in {
+        'Connectors': ['pockettts', 'chatterbox', 'xtts', 'higgs', 'omnivoice', 'cartesia', 'inworld'],
+        'Configuration': ['samples', 'fallbacks', 'pronunciations']
+    } %}
+    <div class="tts-tab-group" role="group" aria-label="{{ label }}">
+        <span aria-hidden="true">{{ label }}</span>
+        <div class="tts-tab-list">
+            {% for key in keys %}
+            {% for item in nav.studio[0].items|filter(item => item.key == key) %}
+            <a href="{{ ui_base_path ~ item.href }}" data-tab="{{ key }}"{% if key == active_tab %} aria-current="page"{% endif %}>
+                <span>{{ item.label }}</span>
+                <span class="tts-badge"{% if item.driver is defined %} data-provider-status{% endif %}>{{ badges[key]|default('Not checked') }}</span>
+            </a>
+            {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+</nav>
+{% endblock %}
