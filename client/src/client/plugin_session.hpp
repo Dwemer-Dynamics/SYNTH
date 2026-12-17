@@ -1,6 +1,7 @@
 #pragma once
 
 #include "client/menu_panels.hpp"
+#include "features/bgl/BglPage.h"
 
 #include "client/actor_state_combat.hpp"
 
@@ -328,6 +329,28 @@ public:
             !transport_.supports_direct_menu() || !client_.paired_menu_routes_ready() ||
             client_.runtime_variant() != "flat") return SynthClient::ContextReceipt{};
         return client_.poll_context(token.generation());
+    }
+
+    [[nodiscard]] bool background_life_allowed() const { return client_.background_life_allowed(); }
+
+    // A private child token stops this read without cancelling the conversation or another opening.
+    bool read_life(BglRead read, const std::shared_ptr<const void>& opening, core::CancellationToken child,
+                   std::function<void(std::optional<BglPage>)> publish) {
+        const auto receipt = diary_receipt(child).value_or(SynthClient::ContextReceipt{});
+        if (!receipt || receipt != opening || !background_life_allowed() || !child.child_of(cancellation_.token()))
+            return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, child,
+            [this, read = std::move(read), receipt, child, publish = std::move(publish)](const core::CancellationToken&) {
+                std::optional<BglPage> page;
+                try {
+                    const auto request = read.request(*receipt);
+                    const auto [status, body] = client_.post_chat_panel("bgl/page", json::write(request), receipt, child);
+                    if (status == 200 && !child.is_cancelled()) page = BglPage::decode(body, request);
+                } catch (const std::exception&) {}
+                if (diary_receipt(child) != receipt) page.reset();
+                publish(std::move(page));
+            }) == tasks::SubmitResult::accepted;
     }
 
     [[nodiscard]] DiaryOpening diary_opening() const {

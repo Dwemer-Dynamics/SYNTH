@@ -9,6 +9,7 @@ unchanged and the client does not call these routes yet.
 | Route | Method | Delegates to | Accepted `type` |
 | --- | --- | --- | --- |
 | `health`, `health/{live,db,api-keys-configured,npcs-available,llm}` | GET | `health.php` (`?check=`) | n/a |
+| `bgl/page` | POST | `BglManager\BglPage` (read-only flat roster and history) | `bgl.page.v1`, direct local game request with a current context receipt, 1 KiB limit |
 | `context/event` | POST | `main.php` | `context` |
 | `context/history` | POST | `SaveState\HistoryRead` (read-only) | `history.read`; each line has its `id`, `speaker` and `deletable`, and the answer the target's `mood`; body limit 1 KiB; 409 when the session is not the active load |
 | `context/history-delete` | POST | `SaveState\HistoryDelete` | `history.delete` with 1 to 50 `event_ids`; only lines of the active load no other row references; body limit 1 KiB; 409 when the session is not the active load |

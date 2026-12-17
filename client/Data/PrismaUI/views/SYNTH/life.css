@@ -1,0 +1,40 @@
+/* Keep long names and journal text inside the scrolling column. */
+#life-panel:not([hidden]) {
+    position: fixed;
+    inset: 5%;
+    margin: auto;
+    max-width: 54rem;
+    max-height: 46rem;
+    display: flex;
+    flex-direction: column;
+    background: #0c1212f7;
+    color: #e5f6e8;
+    border: 1px solid var(--accent);
+    border-radius: .5rem;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+.enlarged #life-panel { zoom: var(--scale); }
+#life-panel header, #life-panel footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .4em;
+    padding: .75em;
+}
+#life-panel h2 { margin: 0 auto 0 0; font-size: 1.2em; }
+#life-panel button {
+    color: var(--accent);
+    background: #162821;
+    padding: .45em .7em;
+    border: 1px solid #568267;
+    white-space: normal;
+    text-align: left;
+    max-width: 100%;
+}
+#life-panel button:hover, #life-panel button:focus-visible { outline: 2px solid var(--accent); }
+#life-body { padding: 1em; overflow: auto; flex: 1; min-height: 5em; }
+#life-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: .6em; }
+#life-list article { padding: .7em; border-left: 2px solid #568267; background: #15211e; }
+#life-list p { white-space: pre-wrap; line-height: 1.45; }
+#life-status { margin: .5em 0 1em; color: var(--accent); }

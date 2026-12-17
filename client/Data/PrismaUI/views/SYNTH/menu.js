@@ -17,6 +17,14 @@
     const page = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
     const can = action => session.capabilities.includes(action);
+    const life = createLifeReader(byId, (direction, slot) => {
+        const ticket = ++request;
+        command('bglRead', slot ? {direction, slot} : {direction}, ticket);
+        return ticket;
+    }, () => {
+        master.hidden = false;
+        byId('open-life')?.focus();
+    }, close);
     const diaries = createDiaryReader(byId, (role, direction) => {
         const ticket = ++request;
         command('diaryRead', {role, direction}, ticket);
@@ -121,6 +129,7 @@
             if (window.synthCommand(payload) === false) throw new Error();
             return true;
         } catch {
+            life.clear();
             diaries.clear();
             disconnected = true;
             byId('status').textContent = 'Connection lost. Press Escape to close.';
@@ -192,6 +201,7 @@
     }
 
     function reset() {
+        life.clear();
         diaries.clear();
         endSaved('', false);
         savedToggle.disabled = false;
@@ -285,6 +295,19 @@
             shortcut.onclick = () => slot.click();
             if (slot === settingsSlot) settingsShortcut = shortcut;
             else byId('shortcuts').append(shortcut);
+        }
+        if (available && can('backgroundLife')) {
+            const button = document.createElement('button');
+            button.id = 'open-life';
+            button.className = 'setting-btn';
+            button.textContent = 'Background Life';
+            button.dataset.help = 'Read recent history for enrolled NPCs';
+            button.onclick = () => {
+                if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
+                master.hidden = true;
+                life.open();
+            };
+            byId('shortcuts').append(button);
         }
         const books = ['player', 'narrator'].filter(role => can('diary.' + role));
         if (available && books.length) {
@@ -1082,6 +1105,7 @@
         if (!session || data.opening !== session.opening || data.token !== session.token ||
             data.generation !== session.generation) return;
         if (data.type === 'close') return reset();
+        if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
         if (data.type === 'menuScale') {
             if (Number.isInteger(data.percent) && data.percent >= 100 && data.percent <= 200 &&
@@ -1226,6 +1250,7 @@
 
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
+        if (life.active()) return life.key(event);
         if (diaries.active()) return diaries.key(event);
         if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key)) {
             event.preventDefault();

@@ -1174,6 +1174,14 @@ public:
         return bool(recent_request(std::move(receipt), opening, count, edit_allowed && confirmed, std::move(preview)));
     }
 
+    // Reuse the paired flat profile and enrollment grants without growing the v2 manifest.
+    [[nodiscard]] bool background_life_allowed() const {
+        return options_.runtime_variant == "flat" && options_.protocol_version == 2 &&
+            std::ranges::find(options_.capabilities, "control.menu") != options_.capabilities.end() &&
+            std::ranges::find(options_.capabilities, "menu.profile_bgl.v1") != options_.capabilities.end() &&
+            std::ranges::find(options_.capabilities, "menu.profile_scene.v1") != options_.capabilities.end();
+    }
+
     [[nodiscard]] DiaryOpening diary_opening(ContextReceipt receipt) const {
         const auto has = [&](std::string_view name) {
             return std::ranges::find(options_.capabilities, name) != options_.capabilities.end();
@@ -1205,24 +1213,25 @@ public:
         return result;
     }
 
-    // Network worker: diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
+    // Network worker: bgl/page, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
         const bool profile = route == "dialogue/profile";
-        const bool diary = route == "diary/page";
+        const bool reader = route == "diary/page" || route == "bgl/page";
+        if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if ((diary || profile || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if ((reader || profile || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (diary ? 1024U : profile ? 20480U : 4096U) ||
-                (!diary && !profile && route != "dialogue/scene-note"))) return {409, {}};
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (reader ? 1024U : profile ? 20480U : 4096U) ||
+                (!reader && !profile && route != "dialogue/scene-note"))) return {409, {}};
         }
-        if (!diary && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
+        if (!reader && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
-            const bool direct = diary || profile || route == "dialogue/scene-note";
+            const bool direct = reader || profile || route == "dialogue/scene-note";
             if (direct && (!paired_menu_routes_ready() || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
             HttpRequest request{
@@ -1232,7 +1241,7 @@ public:
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = diary ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
             const Cancelled stopped = [this, expected, token] {
                 return halted_.load(std::memory_order_acquire) || (expected && token.is_cancelled());

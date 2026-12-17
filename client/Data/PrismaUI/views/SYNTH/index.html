@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="master_menu.css">
     <link rel="stylesheet" href="diaries.css">
     <script defer src="diaries.js"></script>
+    <link rel="stylesheet" href="life.css">
+    <script defer src="life.js"></script>
     <script defer src="menu.js"></script>
 </head>
 <body>
@@ -39,6 +41,24 @@
                 </div>
             </div>
         </div>
+    </section>
+    <section hidden id="life-panel" role="dialog" aria-modal="true" aria-labelledby="life-title">
+        <header>
+            <h2 id="life-title">Background Life</h2>
+            <button id="life-back">Menu</button>
+            <button id="life-refresh">Refresh</button>
+            <button id="life-close">Close</button>
+        </header>
+        <div id="life-body" tabindex="0" aria-label="Background Life entries">
+            <h3 id="life-actor"></h3>
+            <p id="life-status" role="status"></p>
+            <div id="life-list"></div>
+            <button id="life-retry" hidden>Retry from latest</button>
+        </div>
+        <footer>
+            <button id="life-newer" hidden>Newer</button>
+            <button id="life-older" hidden>Older</button>
+        </footer>
     </section>
     <main id="master-modal" class="panel" aria-labelledby="master-menu-title" hidden>
         <header>

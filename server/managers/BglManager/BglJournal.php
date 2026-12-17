@@ -27,6 +27,12 @@ final class BglJournal
             return ['roster' => $roster, 'entries' => []];
         }
         $rows = BglHistory::newest($pt, $load, $npc === null ? array_keys($names) : [$npc]);
+        return ['roster' => $roster, 'entries' => self::entries($pt, $load, $names, $rows)];
+    }
+
+    // Use the caller's exact load for delivery states on both the dashboard and native pages.
+    public static function entries(string $pt, array $load, array $names, array $rows): array
+    {
         $letters = array_filter($rows, static fn (array $row): bool => $row['kind'] === 'letter');
         $states = BglLife::deliveryStates(null, $pt, $load, array_map('intval', array_column($letters, 'id')));
         $journal = new AdventureJournal();
@@ -66,6 +72,6 @@ final class BglJournal
             }
             $entries[] = $entry;
         }
-        return compact('roster', 'entries');
+        return $entries;
     }
 }

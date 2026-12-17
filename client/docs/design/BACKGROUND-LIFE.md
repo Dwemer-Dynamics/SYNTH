@@ -3,7 +3,17 @@
 Background Life lets chosen NPCs live their own day while the player is elsewhere (CHIM 4 parity: CHIM_4's
 `docs/design/background-life.md`, phase 1). The server keeps the roster and decides who is on it
 (`server/managers/BglManager/README.md`). The game answers where those NPCs are (P28) and shows the letters they write
-to the player (P30). There is no package watcher, no co-save roster and no in-game page.
+to the player (P30). There is no package watcher or co-save roster.
+
+## Flat menu
+
+Open Background Life to see enrolled NPCs. Choose a name and form ID to read the latest activity.
+Older and Newer move ten entries at a time. Escape returns to the roster, then the launcher.
+Refresh reads the current view again. The menu cannot change enrollment or start an activity.
+
+The flat client retains the actor handle and history revision for this opening. The browser selects
+a displayed slot. Closing the menu or changing the loaded context retires outstanding reads.
+The VR client does not offer this page.
 
 ## Game call `actors.positions` (flat only)
 

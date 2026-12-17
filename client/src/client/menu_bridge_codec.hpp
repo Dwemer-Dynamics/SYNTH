@@ -26,6 +26,7 @@ public:
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
         Id voice_ticket{};
+        bool background_life{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -57,6 +58,7 @@ public:
         Id request{};
         std::string role, direction;
     };
+    struct BglAction { Id request{}, slot{}; std::string direction; };
     struct VoiceRequest { Id ticket; bool cancel; };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
@@ -68,6 +70,7 @@ public:
         std::optional<DiaryAction> diary{};
         bool settings{};
         std::optional<VoiceRequest> voice{};
+        std::optional<BglAction> life{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -231,6 +234,18 @@ public:
                 auto event = revoke();
                 event.settings = true;
                 return event;
+            }
+            if (allowed_.background_life && action == "bglRead") {
+                const auto direction = field(*data, "direction");
+                const auto slot = number(*data, "slot");
+                if (direction == "back" || direction == "roster") {
+                    if (count != 8) return {};
+                } else if (count != 9 || !slot || slot > 200 ||
+                           (direction != "latest" && direction != "older" && direction != "newer")) return {};
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                Event result;
+                result.life = BglAction{request, slot, direction};
+                return result;
             }
             if (action == "diaryRead" || action == "diaryBack") {
                 if (!allowed_.player_diary && !allowed_.narrator_diary) return {};
@@ -508,6 +523,12 @@ public:
 
     [[nodiscard]] Bridge::Opening opening() const { return opening_; }
 
+    // Echo the opening and request while keeping native actor handles out of the browser.
+    std::string life_page(const BglAction& action, bool ok, Array rows, Id page, bool more) const {
+        return message("bglPage", {{"request", action.request}, {"slot", action.slot}, {"ok", ok},
+            {"rows", std::move(rows)}, {"pageIndex", page}, {"more", more}});
+    }
+
     // Expose directions only. Receipt, save identifiers and entry IDs stay native.
     [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page) const {
         Object fields{{"role", action.role}, {"request", action.request},
@@ -546,6 +567,7 @@ private:
 
     Array capabilities() const {
         Array result;
+        if (!chat_ && allowed_.background_life) result.emplace_back("backgroundLife");
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
         if (!chat_ && allowed_.voice_ticket) result.emplace_back("voiceUtilities");
