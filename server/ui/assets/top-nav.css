@@ -239,11 +239,3 @@ body .synth-subnav .tab-button {
     .synth-settings-nav .tab-groups .tab-group { flex: none; padding: 4px 8px; }
     .synth-settings-nav .tab-group-label { display: none; }
 }
-
-/* Extra diary and quest destinations remain reachable without pushing the dashboard down. */
-.synth-subnav [data-category="playthrough"] .tab-buttons {
-    flex-wrap: nowrap;
-    justify-content: safe center;
-    overflow-x: auto;
-    scrollbar-width: thin;
-}

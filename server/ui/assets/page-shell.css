@@ -72,6 +72,9 @@ body.synth-shell-twig main.synth-page-frame {
     box-shadow: 0 0 0 2px var(--synth-border);
     border-radius: 8px;
 }
+@media (max-height: 800px) {
+    body.synth-shell-twig main.synth-page-frame { min-height: 420px; }
+}
 body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     margin: 0;
     box-shadow: none;
