@@ -72,6 +72,31 @@ namespace synth {
         generation = argGeneration;
         waiting.reset();
         current = View{};
+        recentLines = {};
+    }
+
+    void ChatPanel::addRecent(std::uint64_t argGeneration, bool argVanilla, std::string_view argSpeaker,
+                              std::string_view argText) noexcept {
+        if (!argGeneration || argText.empty() || argText.size() > 8192 || argSpeaker.size() > 256) return;
+        try {
+            auto line = std::make_shared<const RecentLine>(RecentLine{argVanilla, std::string{argSpeaker}, std::string{argText}});
+            std::scoped_lock lock{mutex};
+            if (generation != argGeneration) return;
+            std::rotate(recentLines.rbegin(), recentLines.rbegin() + 1, recentLines.rend());
+            recentLines.front() = std::move(line);
+        } catch (...) {
+            // Optional presentation must never interrupt speech or vanilla observation.
+        }
+    }
+
+    void ChatPanel::clearRecent(std::uint64_t argGeneration) {
+        std::scoped_lock lock{mutex};
+        if (generation == argGeneration) recentLines = {};
+    }
+
+    ChatPanel::Recent ChatPanel::recent() const {
+        std::scoped_lock lock{mutex};
+        return recentLines;
     }
 
     bool ChatPanel::request(Order argOrder, std::uint64_t argEventId, std::uint32_t argFormId, std::string argText) {

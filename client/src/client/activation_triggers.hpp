@@ -203,6 +203,17 @@ public:
         return true;
     }
 
+    // A missed or evicted acknowledgement is inconclusive. Reused runtime form IDs cannot prove identity here.
+    [[nodiscard]] bool activation_confirmed(const core::RuntimeSnapshot& snapshot, const integration::PromptTarget& target) {
+        if ((target.form_id >> 24) == 0xFF || target.session.is_cancelled() ||
+            target.session.generation() != snapshot.generation()) return false;
+        const auto actor = std::ranges::find_if(snapshot.actors(), [&](const auto& value) { return target.matches(value); });
+        if (actor == snapshot.actors().end()) return false;
+        const auto key = actor_key(identity(*actor));
+        std::unique_lock lock{active_quest_actors_mutex_, std::try_to_lock};
+        return lock.owns_lock() && std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end();
+    }
+
     // end_conversation: the actor may be greeted again by a later automatic pass.
     void forget(const std::string& key) {
         std::scoped_lock lock{activation_mutex_};
