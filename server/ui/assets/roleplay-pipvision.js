@@ -214,12 +214,12 @@ SynthUi.page('roleplay-pipvision', ctx => {
         looksBox.replaceChildren(...shown.map(item => {
             const row = h('button', {type: 'button', class: 'pipvision-look' + (item.locked ? ' is-locked' : ''), 'aria-label': 'Open the look of ' + item.name},
                 h('span', {class: 'pipvision-flags'},
+                    h('span', {class: 'pipvision-kind', text: item.kind === 'npc' ? 'Person' : 'Place'}),
                     h('strong', {text: item.name}),
-                    h('span', {class: 'synth-pill', text: item.kind === 'npc' ? 'Person' : 'Place'}),
                     item.locked ? h('span', {class: 'synth-pill is-ok', text: 'Locked'}) : '',
                     item.authored ? h('span', {class: 'synth-pill', text: 'Your text'}) : ''),
-                h('span', {class: 'synth-muted', text: item.kind === 'npc' ? (item.worn ? 'Seen wearing: ' + item.worn : '') : item.worldspace}),
-                h('span', {class: 'pipvision-look-text', text: item.authored || item.description || 'No description yet.'}));
+                h('span', {class: 'pipvision-look-text', text: item.authored || item.description || 'No description yet.'}),
+                h('span', {class: 'synth-muted', text: item.kind === 'npc' ? (item.worn ? 'Seen wearing: ' + item.worn : '') : item.worldspace}));
             row.addEventListener('click', () => openLook(item, row));
             return row;
         }));
