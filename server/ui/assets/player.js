@@ -19,7 +19,15 @@ SynthUi.page('player', ctx => {
     const changes = () => Object.fromEntries(fields.filter(node => valueOf(node) !== saved[node.dataset.field])
         .map(node => [node.dataset.field, valueOf(node)]));
     const dirty = () => Object.keys(changes()).length > 0;
-    const refreshSave = () => { save.disabled = !dirty(); };
+    const previewStatus = $('[data-preview-status]');
+    let previewNeedsSave = false;
+    const refreshSave = () => {
+        save.disabled = !dirty();
+        if (save.disabled && previewNeedsSave) {
+            status(previewStatus, '');
+            previewNeedsSave = false;
+        }
+    };
     form.addEventListener('input', refreshSave);
     form.addEventListener('change', refreshSave);
     const release = guard(dirty);
@@ -34,7 +42,6 @@ SynthUi.page('player', ctx => {
         try {
             await api.json(url.root('/player/background'), {method: 'PATCH', body, purpose: api.EDIT, signal});
             saved = {...saved, ...body};
-            if (!dirty()) status($('[data-preview-status]'), '');
             status(line, 'Saved.');
             toast('Player background saved.');
         } catch (error) {
@@ -52,8 +59,13 @@ SynthUi.page('player', ctx => {
     const csrf = root.dataset.csrf || '';
     const preview = $('[data-preview]');
     preview.addEventListener('click', async () => {
-        const line = $('[data-preview-status]');
-        if (dirty()) { status(line, 'Save first: Preview speaks the saved voice.', 'error'); return; }
+        const line = previewStatus;
+        previewNeedsSave = dirty();
+        if (previewNeedsSave) {
+            status(line, 'Save first: Preview speaks the saved voice.', 'error');
+            line.scrollIntoView({block: 'nearest'});
+            return;
+        }
         preview.disabled = true;
         status(line, 'Speaking the test line…');
         try {
@@ -179,7 +191,7 @@ SynthUi.page('player', ctx => {
             h('details', {},
                 h('summary', {}, h('strong', {text: entry.topic}), h('span', {class: 'synth-muted', text: ' · ' + [when(entry.written_at), entry.location].filter(Boolean).join(' · ')})),
                 h('p', {class: 'pl-entry-text', text: entry.content})))))
-            : empty(player.diary_enabled ? 'No diary entries written yet.' : 'The player diary is off. Turn it on under Background.'));
+            : empty(player.diary_enabled ? 'No diary entries written yet.' : 'The player diary is off. Turn it on under Player Diary.'));
 
         const quests = Array.isArray(data.quests) ? data.quests : [];
         $('[data-quests]').replaceChildren(quests.length ? h('ul', {class: 'hd-quests'}, ...quests.map(q => h('li', {},
