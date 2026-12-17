@@ -602,6 +602,10 @@ public:
     [[nodiscard]] std::uint64_t dropped_conversation_traces() const noexcept { return trace_->dropped(); }
     void cancel_voice_samples() { voice_samples_.cancel(); }
     [[nodiscard]] core::CancellationToken wait_action_lifetime() { return actions_.wait_lifetime(); }
+    [[nodiscard]] voice::Progress voice_progress(const core::CancellationToken& session) const {
+        return connection_ready() ? voice_samples_.progress(session) : voice::Progress{};
+    }
+
     [[nodiscard]] std::string voice_sample_status() const { return voice_samples_.status(); }
 
     [[nodiscard]] bool social_task_capture_due(core::SnapshotClock::time_point now) { return social_.capture_due(now); }

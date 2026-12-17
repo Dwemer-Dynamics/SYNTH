@@ -78,7 +78,7 @@
 #utilities-back { height: 32px; padding-block: 0; grid-column: 2; font-size: 1.25em; letter-spacing: .16em; }
 #utilities [data-close] { justify-self: end; width: 28px; height: 28px; padding: 0; line-height: 1; }
 #utilities h2 { color: var(--accent); font-size: 1.2em; line-height: 23px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
-#utilities .tools { display: grid; gap: 12px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
+#utilities .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
 #utilities .tools > div {
     display: grid;
     grid-template-columns: minmax(125px, 1fr) minmax(0, 2fr) minmax(106px, auto);
@@ -89,7 +89,9 @@
     border-radius: 7px;
     background: #28282ca6;
 }
-/* Both commands stay available in the same action track. */
+#voice-status { overflow-wrap: anywhere; margin: 0; }
+#voice-progress { width: 100%; min-width: 0; accent-color: var(--accent); }
+#utilities .tools button:disabled { opacity: .55; }
 #utilities .tools .row { gap: 6px; min-width: 106px; }
 #utilities .tools button { flex: auto; padding: 12px 3px; font-size: 14px; line-height: 22px; white-space: nowrap; }
 #utilities .tools span { font-size: 14px; line-height: 20px; color: var(--muted); }

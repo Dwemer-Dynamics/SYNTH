@@ -5,6 +5,7 @@
     const master = byId('master-modal');
     const utilities = byId('utilities');
     let utilitiesClick;
+    let voiceRevision = 0;
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
@@ -207,6 +208,10 @@
     }
 
     function reset() {
+        voiceRevision = 0;
+        byId('voice-status').textContent = '';
+        byId('voice-progress').hidden = true;
+        byId('voice-send').disabled = byId('voice-stop').disabled = false;
         life.clear();
         diaries.clear();
         endSaved('', false);
@@ -380,6 +385,34 @@
             master.hidden = false;
             master.querySelector('[data-close]').focus();
         }
+    }
+
+    // Native Progress::Phase order. No server or worker text crosses the bridge.
+    const voicePhases = ['Unavailable', 'Ready', 'Queued', 'Finding samples', 'Importing',
+        'Stopping all voice jobs', 'Cancelled', 'Complete', 'No supported samples', 'Failed', 'Time limit reached'];
+    function voiceProgress({revision, phase, bulk, bulkPending, ready, failed, total}) {
+        if (!can('voiceUtilities') || destination || session.type !== 'masterMenuSetState' ||
+            !Number.isSafeInteger(revision) || revision <= voiceRevision ||
+            !Number.isInteger(phase) || phase < 0 || phase >= voicePhases.length ||
+            typeof bulk !== 'boolean' || typeof bulkPending !== 'boolean' ||
+            ![ready, failed, total].every(n => Number.isSafeInteger(n) && n >= 0) || ready + failed > total) return;
+        voiceRevision = revision;
+        const busy = phase >= 2 && phase <= 4;
+        const send = byId('voice-send'), stop = byId('voice-stop');
+        const focused = document.activeElement;
+        send.disabled = !phase || bulkPending;
+        stop.disabled = !busy;
+        if (!utilities.hidden && (focused === send && send.disabled ||
+            focused === stop && stop.disabled)) byId('utilities-back').focus();
+        const scope = phase < 2 || phase === 5 || phase === 6 ? '' : bulk ? 'Send All · ' : 'Automatic sample · ';
+        const counts = phase === 9 && !failed && total ? ` · Import stopped · ${ready} of ${total} ready`
+            : total ? ` · ${ready + failed} of ${total} processed · ${ready} ready · ${failed} failed` : '';
+        const queued = !bulk && bulkPending ? ' · Send All queued' : '';
+        byId('voice-status').textContent = scope + voicePhases[phase] + counts + queued;
+        const bar = byId('voice-progress');
+        bar.hidden = !total;
+        bar.max = total || 1;
+        bar.value = ready + failed;
     }
 
     byId('utilities-back').onclick = () => {
@@ -1111,6 +1144,7 @@
         if (!session || data.opening !== session.opening || data.token !== session.token ||
             data.generation !== session.generation) return;
         if (data.type === 'close') return reset();
+        if (data.type === 'voiceProgress') return voiceProgress(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'diaryPage') return diaries.receive(data);
         if (data.type === 'menuScale') {

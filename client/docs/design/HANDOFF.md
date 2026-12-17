@@ -1,5 +1,11 @@
 # SYNTH developer handoff
 
+## Flat Utilities
+
+Voice progress follows the current session and menu opening. The worker reports the current job,
+including automatic samples and a pending Send All. Only the existing ticket grants actions.
+Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
+
 ## Flat Global Settings
 
 The flat configuration menu keeps the local draft separate from two paired server pages.

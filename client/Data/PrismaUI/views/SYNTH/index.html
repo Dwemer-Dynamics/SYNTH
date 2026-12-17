@@ -95,11 +95,13 @@
                 <span>Send all voice samples from active game files to your SYNTH server.</span>
                 <div class="row">
                     <button id="voice-send" aria-label="Send all voice samples">Send All</button>
-                    <button id="voice-stop" aria-label="Stop voice import">Stop</button>
+                    <button id="voice-stop" aria-label="Stop all voice jobs">Stop</button>
                 </div>
             </div>
+            <p id="voice-status" role="status" aria-live="polite"></p>
+            <progress id="voice-progress" aria-label="Voice samples processed" hidden></progress>
         </div>
-        <footer>Both actions close this menu. Stop cancels all queued voice jobs and keeps saved samples.</footer>
+        <footer>Both actions close this menu. Stop cancels all active and queued voice jobs and keeps saved samples.</footer>
     </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
