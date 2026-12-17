@@ -71,8 +71,24 @@ final class SchemaCheck
     /** Call after locking checkpoint storage in a fresh read committed transaction. */
     public static function checkpointGuardValid(Connection $db): bool
     {
-        return $db->isTransactionActive() && $db->fetchOne('SHOW transaction_isolation') === 'read committed'
-            && (bool) $db->fetchOne(self::CHECKPOINT_GUARD);
+        if (!$db->isTransactionActive() || $db->fetchOne('SHOW transaction_isolation') !== 'read committed'
+            || !$db->fetchOne(self::CHECKPOINT_GUARD)) {
+            return false;
+        }
+
+        // Match the frozen definitions and validation flags even when the migration is already recorded.
+        $lines = self::forTree()->structureLines(__DIR__ . '/migrations/Version20261229123000.structure.txt');
+        $expected = array_filter($lines, static fn (string $line): bool =>
+            str_starts_with($line, 'constraint|public|core_context_checkpoint|'));
+        $actual = $db->fetchFirstColumn(<<<'SQL'
+            SELECT concat_ws('|', 'constraint', 'public', 'core_context_checkpoint', conname, contype,
+                             CASE WHEN convalidated THEN 't' ELSE 'f' END, pg_get_constraintdef(oid))
+              FROM pg_catalog.pg_constraint WHERE conrelid = 'public.core_context_checkpoint'::regclass
+            SQL);
+        sort($expected, SORT_STRING);
+        sort($actual, SORT_STRING);
+
+        return $expected !== [] && $expected === $actual;
     }
 
     /** State exactly what a match proves. Printed with every report. */
