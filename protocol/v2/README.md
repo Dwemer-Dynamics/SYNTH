@@ -1249,12 +1249,27 @@ no loaded plugin registered, hands the rest to the registering plugin and report
 `synth.action.result.v1`; no answer before the deadline is `timed_out`. Plugin actions have no receipt, cooldown or
 catalog row.
 
-### Flat profile inspection
+### Flat profile inspection and assigned memory flag
 
 Direct POST /api/v1/settings/profiles uses the Globals owner, direct transport, 1024-byte request,
 flat session, grants and publication checks with type settings.profiles.v1. No actor or profile input.
 Require a unique placed scene target. Success echoes the eight fields plus ok=true, revision (SHA-256
-of projected values) and values. Limit 524288 bytes. No new init flag. Failure leaves the panel empty.
+of projected values) and values. Limit 524288 bytes. No new init flag. Failed reads leave the panel empty.
+
+Edit negotiation and save are fixture-only. Keep both the direct client's Profiles marker and
+the server's management dispatch disabled outside fixtures. The eight fields are type, session_id,
+playthrough_id, generation, context_request_id, context_sequence, opening and request_id.
+Only a direct management request with X-Synth-Request: edit-api and the Globals checks may receive edit (64 lowercase
+hex characters). It binds the current completed init, publication, opening, NPC assignment and slotted
+profile row version. No edit means read only. The host keeps edit private and sends editable to the view.
+Type settings.profiles.save.v1 adds expected (the last edit) and memory (boolean) to the eight owner
+fields. Never accept a profile id or arbitrary metadata. Save updates only MIDDLE_TERM_MEMORY_ENABLED
+("1" or absent) on the shared assigned profile before NPC overrides. Never change assignment.
+A fallback default or unslotted profile cannot negotiate. Success echoes only the eight owner
+fields plus ok, revision, values and fresh edit. Confirm the same assignment and requested flag.
+On failure or timeout retain the disabled draft until Discard rereads. A lost reply may follow commit.
+Each committed editable read or save replaces the session’s previous profile edit, even across openings.
+Display-only reads leave it unchanged. Globals uses a separate edit.
 
 Values contain assigned (boolean), stored slot (1–4), mode (slots, named or rotate), profiles (1–257).
 Each profile contains positive id, label (128 characters), slot (zero for unslotted), current, default,

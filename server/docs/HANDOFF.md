@@ -25,10 +25,18 @@ Downgrade refuses populated evidence and retains empty columns for replay.
 The [paired settings routes](../managers/ConfigManager/README.md#flat-global-settings) require
 a direct flat game request and a current completed context. Globals reads eight Background Life
 switches and can save changed values after edit negotiation. Profiles inspects the published
-target's assignment or default and slotted choices. It accepts no actor selection or writes.
+target's assignment or default and slotted choices. It accepts no actor selection. Writes remain fixture-only.
 
 Apply migration 54 before enabling Globals saves. Drain outstanding requests before switching versions
 or restoring a database. Refresh existing drafts after upgrade. Downgrade revokes session edit grants and retains the empty table.
+
+For the [Profiles fixture](PROTOCOL.md#flat-profiles-edit-fixture), drain writers before
+cutover. Install and verify migration `Version20261229170000` and `core_native_profiles_edit`
+before enabling the server handler, then the matching client marker. Reopen and reread.
+For rollback, stop marked traffic, drain requests and restore the read-only handler before
+revoking grants. Restore the paired client. Revoking grants leaves saved values intact.
+While migration 56 is recorded, a running writer can negotiate new grants. After downgrade,
+the retained table alone cannot authorize edits.
 
 ## Background Life in the flat menu
 

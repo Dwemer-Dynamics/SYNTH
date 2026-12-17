@@ -106,7 +106,7 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
     /** Resolve the settings target inside the acknowledged scene. */
     public static function inspectProfiles(array $request): array
     {
-        ['active' => $active, 'default' => $default, 'rows' => $rows] =
+        ['active' => $active, 'default' => $default, 'rows' => $rows, 'edit' => $edit] =
             NpcProfileRevisionDao::current()->inspectProfiles($request);
         $profiles = [];
         foreach ($rows as $row) {
@@ -123,6 +123,6 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
                 'backups' => count(Profile::dialogueFallbackConnectorIds($row)),
             ];
         }
-        return ['assigned' => $active !== 0, 'profiles' => $profiles];
+        return ['assigned' => $active !== 0, 'profiles' => $profiles, 'edit' => $edit];
     }
 }

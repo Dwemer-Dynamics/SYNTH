@@ -61,8 +61,8 @@ std::shared_ptr<client::NativeGlobals> globals, globalsBase;
 client::SynthClient::ContextReceipt globalsReader, globalsOwner;
 std::uint64_t globalsRequest{};
 Clock::time_point globalsDeadline{};
-std::shared_ptr<client::NativeProfiles> profileInspection;
-client::SynthClient::ContextReceipt profileInspectionReader;
+std::shared_ptr<client::NativeProfiles> profileInspection, profileBase;
+client::SynthClient::ContextReceipt profileInspectionReader, profileBaseOwner;
 std::uint64_t profileInspectionRequest{};
 Clock::time_point profileInspectionDeadline{};
 Clock::time_point settings_timeout{};
@@ -504,6 +504,8 @@ void close() noexcept {
         globalsRequest = 0;
         profileInspection.reset();
         profileInspectionReader.reset();
+        profileBase.reset();
+        profileBaseOwner.reset();
         profileInspectionRequest = 0;
         settings_timeout = {};
     }
@@ -712,12 +714,17 @@ static bool pump_settings(client::PluginSession& argOwner) {
             read->opening = page.opening;
             read->generation = page.generation;
             read->request = profileInspectionRequest + 1;
-            if (event.command != json::write(read->owner())) return true;
-            ++profileInspectionRequest;
+            const auto receipt = argOwner.globalsReceipt(*settings_session);
+            // Ignore duplicates without retiring a newer request or consuming its sequence.
+            if (!read->accept(event.command, profileBase.get())) return true;
+            const bool valid = read->expected.empty() || receipt == profileBaseOwner;
+            profileBase.reset();
+            profileBaseOwner.reset();
+            profileInspectionRequest = read->request;
             profileInspection = read;
-            profileInspectionReader = argOwner.globalsReceipt(*settings_session);
+            profileInspectionReader = receipt;
             profileInspectionDeadline = now + std::chrono::seconds{9};
-            if (!profileInspectionReader || !argOwner.readProfiles(read, profileInspectionReader))
+            if (!valid || !profileInspectionReader || !argOwner.readProfiles(read, profileInspectionReader))
                 read->result.store(std::make_shared<const std::string>(read->unavailable()));
             return true;
         }
@@ -766,6 +773,10 @@ static bool pump_settings(client::PluginSession& argOwner) {
             if (now >= profileInspectionDeadline || (answer && (!profileInspectionReader || argOwner.globalsReceipt(*settings_session) != profileInspectionReader)))
                 answer = std::make_shared<const std::string>(profileInspection->unavailable());
             if (answer) {
+                if (*answer != profileInspection->unavailable() && !profileInspection->edit.empty()) {
+                    profileBase = profileInspection;
+                    profileBaseOwner = profileInspectionReader;
+                }
                 profileInspection.reset();
                 profileInspectionReader.reset();
                 interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());

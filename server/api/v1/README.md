@@ -10,7 +10,7 @@ unchanged and the client does not call these routes yet.
 | --- | --- | --- | --- |
 | `health`, `health/{live,db,api-keys-configured,npcs-available,llm}` | GET | `health.php` (`?check=`) | n/a |
 | `settings/globals` | POST | `ConfigManager\NativeGlobals` (flat menu) | `settings.globals.v1` and negotiated `settings.globals.save.v1` with edit-api marker and management checks, direct local game request with a current context receipt, 1 KiB limit |
-| `settings/profiles` | POST | `ConfigManager\NativeProfiles` (read-only flat menu) | `settings.profiles.v1`, direct local game request with a current context receipt, 1 KiB limit |
+| `settings/profiles` | POST | `ConfigManager\NativeProfiles` (flat menu, [edit fixture](../../docs/PROTOCOL.md#flat-profiles-edit-fixture)) | `settings.profiles.v1`, direct local game request with a current context receipt, 1 KiB limit |
 | `bgl/page` | POST | `BglManager\BglPage` (read-only flat roster and history) | `bgl.page.v1`, direct local game request with a current context receipt, 1 KiB limit |
 | `context/event` | POST | `main.php` | `context` |
 | `context/history` | POST | `SaveState\HistoryRead` (read-only) | `history.read`; each line has its `id`, `speaker` and `deletable`, and the answer the target's `mood`; body limit 1 KiB; 409 when the session is not the active load |

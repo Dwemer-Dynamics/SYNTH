@@ -1,5 +1,21 @@
 # SYNTH protocol contract
 
+## Flat Profiles edit fixture
+
+The existing direct flat POST to `/api/v1/settings/profiles` reads `settings.profiles.v1`.
+The [candidate exchange](../../protocol/v2/README.md#flat-profile-inspection-and-assigned-memory-flag)
+adds no init capability. Keep both changes fixture-only. The direct WinHTTP transport marks
+Profiles requests with `X-Synth-Request: edit-api`. The server handler separately negotiates
+editable reads and admits `settings.profiles.save.v1` after native, local management and
+same-origin checks. Removing the client marker alone leaves the handler able to grant edits.
+
+An older client receives the original unmarked snapshot. An older server ignores the marker,
+returns a read-only snapshot and rejects a save (400). Missing management permission denies
+saves (403). Before migration 56 or after downgrade, otherwise eligible reads remain read-only.
+Saves require the recorded migration and usable grant storage. A missing grant, stale ownership
+or a conflicting change can return 409. Treat any unconfirmed
+save, including a timeout or 503, as uncertain. Reread before another edit.
+
 ## Paired chat menu routes
 
 A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with that listing returns

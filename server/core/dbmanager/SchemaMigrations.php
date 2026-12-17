@@ -224,6 +224,22 @@ final class SchemaMigrations
             'SELECT version FROM '.self::METADATA_TABLE.' ORDER BY version'));
     }
 
+    // Call first in the runtime transaction. Check the ledger in a fresh statement after excluding
+    // migration runs, so a downgrade that just committed cannot leave us on its previous snapshot.
+    public static function pinRecordedVersion(Connection $db, string $version): bool
+    {
+        if (!$db->fetchOne("SELECT (current_setting('transaction_isolation') = 'read committed'
+                AND pg_try_advisory_xact_lock_shared(hashtextextended(?, 0)))::int", [self::LOCK_NAME])) {
+            return false;
+        }
+        if (!$db->fetchOne("SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+                WHERE n.nspname='synth_meta' AND c.relname='doctrine_migration_versions' AND c.relkind IN ('r','p')
+                  AND has_schema_privilege(n.oid,'USAGE') AND has_table_privilege(c.oid,'SELECT')")) {
+            return false;
+        }
+        return (bool) $db->fetchOne('SELECT 1 FROM '.self::METADATA_TABLE.' WHERE version=?', [$version]);
+    }
+
     public function close(): void
     {
         $this->releaseLock();
@@ -378,18 +394,24 @@ final class SchemaMigrations
                 require_once __DIR__.'/SchemaCheck.php';
                 SchemaCheck::verifyFactionStorage($this->connection, includeExport: true);
                 // Reject incomplete ownership storage even when its version was already recorded.
-                $this->connection->executeStatement('LOCK TABLE public.core_native_globals_edit IN SHARE MODE');
+                $this->connection->executeStatement(
+                    'LOCK TABLE public.core_native_globals_edit, public.core_native_profiles_edit IN SHARE MODE'
+                );
+                $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN SHARE UPDATE EXCLUSIVE MODE');
                 $check = SchemaCheck::forTree();
-                $entry = $check->loadManifest()['migrations']['Version20261229150000'];
-                $expected = $check->expectedStructure(['migrations' => [$entry]]);
-                $actual = array_filter($check->liveStructure($this->connection), static fn (string $line): bool =>
-                    str_starts_with(explode('|', $line, 2)[1], 'public|core_native_globals_edit|'));
-                if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
-                    throw new \RuntimeException('Native Globals storage does not match its migration.');
+                $migrations = $check->loadManifest()['migrations'];
+                $live = $check->liveStructure($this->connection);
+                foreach (['Globals' => 'Version20261229150000', 'Profiles' => 'Version20261229170000'] as $name => $version) {
+                    $expected = $check->expectedStructure(['migrations' => [$migrations[$version]]]);
+                    $prefix = 'public|core_native_'.strtolower($name).'_edit|';
+                    $actual = array_filter($live, static fn (string $line): bool =>
+                        str_starts_with(explode('|', $line, 2)[1], $prefix));
+                    if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
+                        throw new \RuntimeException("Native $name storage does not match its migration.");
+                    }
                 }
                 // A recorded migration skips up(). Refuse missing or altered evidence columns on every bootstrap.
-                $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN SHARE UPDATE EXCLUSIVE MODE');
-                $entry = $check->loadManifest()['migrations']['Version20261229160000'];
+                $entry = $migrations['Version20261229160000'];
                 $expected = $check->expectedStructure(['migrations' => [$entry]]);
                 // Keep pruning independent of speech history, including on a lost-ledger replay.
                 $foreignKey = $this->connection->fetchOne(<<<'SQL'
@@ -399,7 +421,7 @@ final class SchemaMigrations
                       AND a.attname IN ('prompt_call_id', 'prompt_plan_sha256')
                     LIMIT 1
                     SQL);
-                if ($foreignKey || count($expected) !== 2 || array_diff($expected, $check->liveStructure($this->connection))) {
+                if ($foreignKey || count($expected) !== 2 || array_diff($expected, $live)) {
                     throw new \RuntimeException('Dialogue call evidence does not match its migration.');
                 }
                 $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');

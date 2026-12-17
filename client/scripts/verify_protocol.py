@@ -173,11 +173,14 @@ def validate(value: Any, schema: dict[str, Any], schema_path: Path, at: str = "$
 
 
 # The in-game chat panel's HTTP bodies (P48) name themselves by `type`, not by `schema`.
+PROFILE_PANEL_TYPES = {"settings.profiles.v1", "settings.profiles.save.v1"}
 CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
                     "scene.note.clear", "scene.note"}
 
 
 def schema_for_fixture(path: Path, value: dict[str, Any]) -> Path:
+    if "schema" not in value and value.get("type") in PROFILE_PANEL_TYPES:
+        return PROTOCOL / "v2/schemas/settings-profiles.schema.json"
     if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
         return PROTOCOL / "v2/schemas/chat-panel.schema.json"
     if value.get("schema") == "synth.notify.hint.v1":
@@ -219,8 +222,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         for message in value.get("messages", []):
             validate_payloads(message["payload"], path)
         return
-    # The chat panel's bodies have no payload envelope: the schema alone covers them.
-    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES:
+    # Direct panel bodies have no payload envelope.
+    if "schema" not in value and value.get("type") in CHAT_PANEL_TYPES | PROFILE_PANEL_TYPES:
         return
     if value.get("schema") in {
         "synth.media.v1",
@@ -496,9 +499,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
 
 def verify_fixtures(version: Path = V1) -> int:
     checked = 0
-    # fixtures/notify holds wake-up hint frames and fixtures/chat the chat panel's HTTP bodies; neither is an event, so both
+    # Wake-up hints and direct chat and Profiles HTTP bodies are not events. They
     # stay out of the event fixture directories that the server's ingress tests replay.
-    extras = [version / "fixtures" / name for name in ("notify", "chat") if (version / "fixtures" / name).is_dir()]
+    extras = [version / "fixtures" / name for name in ("notify", "chat", "profiles") if (version / "fixtures" / name).is_dir()]
     valid_dirs = [version / "fixtures/valid"] + [extra / "valid" for extra in extras]
     invalid_dirs = [version / "fixtures/invalid"] + [extra / "invalid" for extra in extras]
     for path in sorted(item for directory in valid_dirs for item in directory.iterdir()):

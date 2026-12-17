@@ -183,6 +183,11 @@
     // Serialize edits against the last native readback. Never construct a local success.
     function send(op, setting, value) {
         if (!confirmed || pending || (expired && op !== 'close')) return;
+        if (op === 'close' && profileDirty) {
+            if (profileSaving || profileUncertain) return;
+            message('Save or discard your profile changes before closing.', true);
+            return;
+        }
         if (op === 'close' && !globalPanel.hidden && (saving || dirtyGlobals())) {
             message(saving ? 'Saving global settings…' : 'Save or discard your changes before closing.', true);
             return;
@@ -743,8 +748,18 @@
     const panelTabs = [globalsTab, profilesTab, npcTab, localTab];
     let profileRequest = 0, awaitingProfile = 0, profileTimer, inspection;
 
+    let profileDirty = false, profileSaving = false, profileUncertain = false, profileEditable = false;
+
+    // Keep navigation and close from dropping an unconfirmed draft.
+    function lockProfile(dirty) {
+        profileDirty = dirty;
+        refresh.disabled = globalsTab.disabled = npcTab.disabled = localTab.disabled = dirty;
+        list.querySelectorAll('button').forEach(card => card.disabled = dirty);
+    }
+
     // Viewing a card only moves the local selection. It never assigns a profile.
     function showProfile(index, focus = false) {
+        if (profileDirty) return;
         const { profiles, assigned, slot, mode } = inspection;
         const start = index - index % 4;
         const row = profiles[index];
@@ -770,6 +785,48 @@
         detail.replaceChildren(element('h2', '', (row.label || '#' + row.id) + (row.default ? ' · NPC default' : '')));
         const line = text => detail.append(element('p', '', text));
         line('Profile memory · Middle term ' + (row.memory ? 'on' : 'off') + ' before NPC overrides');
+        if (profileEditable && row.current && assigned && row.slot > 0) {
+            line('Changes affect every NPC using this profile unless the NPC has an override.');
+            const toggle = element('button', 'button secondary', 'Middle Term Memory');
+            const save = element('button', 'button', 'Save Profile');
+            const discard = element('button', 'button secondary', 'Discard');
+            toggle.id = 'profile-memory';
+            save.id = 'profile-save';
+            discard.id = 'profile-discard';
+            const update = () => {
+                toggle.setAttribute('aria-pressed', String(profileDirty ? !row.memory : row.memory));
+                toggle.textContent = 'Middle Term Memory · ' + ((profileDirty ? !row.memory : row.memory) ? 'On' : 'Off');
+                toggle.disabled = profileSaving || profileUncertain;
+                save.disabled = !profileDirty || toggle.disabled;
+                discard.disabled = !profileDirty || profileSaving;
+                back.disabled = profileDirty || !start;
+                forward.disabled = profileDirty || start + 4 >= profiles.length;
+            };
+            toggle.onclick = () => {
+                lockProfile(!profileDirty);
+                update();
+                message(profileDirty ? 'Unsaved profile change.' : 'No profile changes.');
+            };
+            discard.onclick = () => {
+                lockProfile(false);
+                if (profileUncertain) {
+                    profilesTab.focus();
+                    readProfiles();
+                } else {
+                    update();
+                    toggle.focus();
+                    message('Profile change discarded.');
+                }
+            };
+            save.onclick = () => {
+                if (!profileDirty || profileSaving || profileUncertain) return;
+                profileSaving = true;
+                update();
+                readProfiles(true);
+            };
+            detail.append(toggle, save, discard);
+            update();
+        }
         line('Model slots · 1 is primary · ' + row.models.map((on, i) => (i + 1) + (on ? ' linked' : ' empty')).join(' · '));
         line('Rotation ' + (row.rotation ? 'enabled' : 'disabled') + ' · Configured backups to primary: ' + row.backups);
         line('Stored control · ' + (mode === 'slots' ? 'Model slot ' + slot :
@@ -785,6 +842,8 @@
         back.onclick = forward.onclick = null;
         awaitingProfile = 0;
         inspection = null;
+        if (profileDirty) lockProfile(false);
+        profileSaving = profileUncertain = profileEditable = false;
         list.replaceChildren();
         detail.replaceChildren();
         byId('profile-summary').textContent = byId('profile-position').textContent = '';
@@ -794,29 +853,56 @@
     function receiveProfiles(data) {
         if (!awaitingProfile || profilesPanel.hidden || expired || data.request !== awaitingProfile ||
             data.opening !== confirmed.opening || data.generation !== confirmed.generation) return;
-        clearProfiles();
-        restoreReadFocus();
+        const wasSaving = profileSaving;
         const rows = data.values?.profiles;
+        const old = inspection?.profiles.find(row => row.current);
+        const current = Array.isArray(rows) && rows.find(row => row?.current);
+        clearTimeout(profileTimer);
+        awaitingProfile = 0;
         if (data.ok !== true || typeof data.revision !== 'string' || !/^[a-f0-9]{64}$/.test(data.revision) ||
             !Array.isArray(rows) || rows.length > 257 || !rows.every(row => row && typeof row.label === 'string' &&
                 Array.isArray(row.models) && row.models.length === 4 && row.models.every(value => typeof value === 'boolean')) ||
             rows.filter(row => row.current === true).length !== 1) {
+            if (wasSaving) return unconfirmedProfile();
+            clearProfiles();
+            restoreReadFocus();
             message('Profiles unavailable. Target a registered NPC and refresh.', true);
             return;
         }
+        if (wasSaving && (data.editable !== true || !data.values.assigned || current.id !== old.id ||
+            current.slot !== old.slot || current.memory !== !old.memory)) return unconfirmedProfile();
+        clearProfiles();
+        restoreReadFocus();
+        profileEditable = data.editable === true;
         inspection = data.values;
         showProfile(rows.findIndex(row => row.current === true));
-        message('Read only · Revision ' + data.revision.slice(0, 12));
+        if (wasSaving) byId('profile-memory')?.focus();
+        message((wasSaving ? 'Profile saved' : profileEditable ? 'Assigned profile editable' : 'Read only') +
+            ' · Revision ' + data.revision.slice(0, 12));
     }
 
-    function readProfiles() {
-        if (awaitingProfile || !confirmed || pending || expired) return;
+    // A timeout can follow commit. Keep the attempted value visible and require a fresh read.
+    function unconfirmedProfile() {
+        profileSaving = false;
+        profileUncertain = true;
+        const discard = byId('profile-discard');
+        discard.disabled = false;
+        discard.focus();
+        message('Save unconfirmed. Discard and read again before editing.', true);
+    }
+
+    function readProfiles(save = false) {
+        if (awaitingProfile || !confirmed || pending || expired || (profileDirty && !save)) return;
         restoreRefresh = document.activeElement === refresh;
-        clearProfiles();
-        message('Reading profiles…');
+        if (!save) clearProfiles();
+        message(save ? 'Saving profile…' : 'Reading profiles…');
         refresh.disabled = true;
         const command = { type: 'settings.profiles.v1', opening: confirmed.opening,
             generation: confirmed.generation, request: ++profileRequest };
+        if (save) {
+            command.base = profileRequest - 1;
+            command.memory = !inspection.profiles.find(row => row.current).memory;
+        }
         awaitingProfile = command.request;
         profileTimer = setTimeout(() => receiveProfiles(command), 10000);
         try { window.synthMcmCommand(JSON.stringify(command)); }
@@ -824,7 +910,7 @@
     }
 
     function selectPanel(target) {
-        if (dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
+        if (profileDirty || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
         hideHelp();
         if (!byId('mcm-page').hidden) localMessage = [status.textContent, status.parentElement.classList.contains('error')];
         clearTimeout(globalTimer);

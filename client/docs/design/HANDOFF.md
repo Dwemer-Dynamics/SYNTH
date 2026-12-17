@@ -8,6 +8,10 @@ Profiles inspects the published target's assignment or default and the available
 It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
 Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
 
+[Assigned profile memory](CONTROL-MENU-PARITY.md#settings-and-response-ownership) is fixture-only.
+Keep the direct Profiles WinHTTP edit marker and the server's Profiles negotiation and save
+handler out of active routing. The local menu and Globals keep their existing behavior.
+
 The flat NPCs tab reads up to 16 names from the group captured for this wheel.
 It requires the same paired context at wheel focus and Settings entry. Refresh checks
 ownership again. Reopen from a new wheel to change the group. No server request is added.
