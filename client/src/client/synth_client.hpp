@@ -242,6 +242,9 @@ public:
         };
         return options_.protocol_version == 2 && has("dialogue.everyone") && has("control.menu");
     }
+    [[nodiscard]] bool player_mood_ready() const noexcept {
+        return player_mood_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool everyone_ready() const noexcept {
         return everyone_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -478,6 +481,7 @@ public:
             actor_condition_negotiated_.store(false, std::memory_order_release);
             private_narrator_negotiated_.store(false, std::memory_order_release);
             private_narrator_object_negotiated_.store(false, std::memory_order_release);
+            player_mood_negotiated_.store(false, std::memory_order_release);
             everyone_negotiated_.store(false, std::memory_order_release);
             readable_notes_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
@@ -562,6 +566,10 @@ public:
             private_narrator_object_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->private_narrator && status->narrator_object &&
                 uses_private_narrator_object_contract(), std::memory_order_release);
+            player_mood_negotiated_.store(framed_init && status->player_mood && (supported_init || status->code == "init_accepted") &&
+                std::ranges::find(options_.capabilities, "control.menu") != options_.capabilities.end() &&
+                std::ranges::find(options_.capabilities, "control.player_mood") != options_.capabilities.end(),
+                std::memory_order_release);
             everyone_negotiated_.store(framed_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->control_audience && uses_everyone_contract(),
                 std::memory_order_release);
@@ -944,6 +952,8 @@ public:
             if (text.empty() || text.size() > 4096) throw std::invalid_argument{"dialogue text is out of bounds"};
             if (intent == protocol_native::TextIntent::conversation && !native_turn_ready())
                 throw std::invalid_argument{"the server did not accept native conversation turns"};
+            if (!selection.mood.key().empty() && !player_mood_ready())
+                throw std::invalid_argument{"the server did not acknowledge player mood"};
             if (selection.audience != protocol_native::AudienceIntent::normal && !everyone_ready())
                 throw std::invalid_argument{"the server did not acknowledge the Everyone audience"};
             request_id = next_id("text");
@@ -1332,6 +1342,8 @@ public:
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
+            if (!selection.mood.key().empty() && !player_mood_ready())
+                throw std::invalid_argument{"the server did not acknowledge player mood"};
             if (selection.audience != protocol_native::AudienceIntent::normal && !everyone_ready())
                 throw std::invalid_argument{"the server did not acknowledge the Everyone audience"};
             request_id = next_id("audio");
@@ -2416,6 +2428,7 @@ private:
     std::atomic_bool actor_condition_negotiated_{};
     std::atomic_bool private_narrator_negotiated_{};
     std::atomic_bool private_narrator_object_negotiated_{};
+    std::atomic_bool player_mood_negotiated_{};
     std::atomic_bool everyone_negotiated_{};
     std::atomic_bool readable_notes_negotiated_{};
     bool halt_attempted_{};

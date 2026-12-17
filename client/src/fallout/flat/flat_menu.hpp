@@ -43,6 +43,7 @@ bool active() noexcept;
 bool captures_input() noexcept;
 void close() noexcept;
 std::optional<MenuRequest> take_request() noexcept;
+std::optional<core::CancellationToken> chat_session() noexcept;
 // The chat pickers: publish the acknowledged control state; take the page's one pending change.
 void publish_controls(client::MenuBridgeCodec::Controls state);
 std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept;
@@ -54,6 +55,7 @@ inline bool active() noexcept { return false; }
 inline bool captures_input() noexcept { return false; }
 inline void close() noexcept {}
 inline std::optional<MenuRequest> take_request() noexcept { return {}; }
+inline std::optional<core::CancellationToken> chat_session() noexcept { return {}; }
 inline void publish_controls(client::MenuBridgeCodec::Controls) {}
 inline std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept { return {}; }
 #endif

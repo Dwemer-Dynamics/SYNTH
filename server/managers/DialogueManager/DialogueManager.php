@@ -100,7 +100,8 @@ final class DialogueManager
             // Saved read only; an unavailable or disabled diary is simply absent.
             $latestDiary = $this->context->latestDiary($request, $character);
             $timing->mark('knowledge_read');
-            $messages = $this->prompts->messages($character, $situation, $history, $request->text(),
+            $messages = $this->prompts->messages($character, $situation, $history,
+                \Synth\Managers\ContextManager\PlayerMood::promptText($request->event, $request->text()),
                 $this->context->skills($request, $character), $knowledge,
                 $quest['reports'] || $quest['participant_background'] ? \synthQuestKnowledgePrompt($quest) : '', $latestDiary,
                 $this->context->noteKnowledge($request, $character), SceneNote::promptSection($request->event, time()));

@@ -81,7 +81,7 @@
         const busy = savingNote || !!pendingSend;
         message.disabled = busy;
         byId('send').disabled = busy || controlsBusy;
-        byId('chat-controls').querySelectorAll('button,select').forEach(node => {
+        byId('chat-controls').querySelectorAll('button,select,input').forEach(node => {
             node.disabled = controlsBusy || !!pendingSend || (node.id === 'chat-model' && !node.querySelector('option:not([disabled])'));
         });
         note.disabled = busy || !!pendingNote;
@@ -176,6 +176,7 @@
 
     function reset() {
         clearTimeout(controlTimer);
+        clearMood();
         controlRequest = 0;
         controlsBusy = false;
         clearTimeout(noteTimer);
@@ -361,6 +362,75 @@
         command('controlSet', {setting, value}, controlRequest);
     }
 
+    const mood = byId('chat-mood'), editor = byId('mood-editor'), draft = byId('mood-draft');
+    const moodStatus = byId('mood-status');
+    const moods = ['neutral', 'happy', 'sad', 'angry', 'fearful', 'surprised', 'disgusted', 'calm',
+        'amused', 'proud', 'grateful', 'hopeful', 'worried', 'ashamed', 'affectionate', 'curious'];
+    let pendingMood = null;
+
+    function cancelMood() {
+        editor.hidden = true;
+        draft.value = moodStatus.textContent = '';
+    }
+
+    function clearMood() {
+        cancelMood();
+        pendingMood = null;
+        byId('mood-picker').hidden = true;
+        mood.title = '';
+        mood.replaceChildren();
+        mood.onchange = null;
+    }
+
+    function showMood(data) {
+        const custom = data.mood === 'custom' && typeof data.customMood === 'string' && data.customMood;
+        if (!custom && !moods.includes(data.mood)) return clearMood();
+        byId('mood-picker').hidden = false;
+        mood.replaceChildren(...moods.map(key => new Option(key[0].toUpperCase() + key.slice(1), key)));
+        if (custom) mood.append(new Option('Custom: ' + custom, 'custom'));
+        mood.append(new Option(custom ? 'Edit custom…' : 'Custom…', 'edit'));
+        mood.value = data.mood;
+        mood.title = custom || '';
+        if (pendingMood && !data.pending) {
+            if (pendingMood.key === data.mood && (!custom || pendingMood.text === custom)) cancelMood();
+            else moodStatus.textContent = 'Mood unchanged. Try again.';
+            pendingMood = null;
+        }
+        mood.onchange = () => {
+            const key = mood.value;
+            mood.value = data.mood;
+            if (controlsBusy || disconnected || pendingSend || key === data.mood) return;
+            if (key === 'edit') {
+                if (editor.hidden) draft.value = custom || '';
+                editor.hidden = false;
+                draft.focus();
+            } else if (moods.includes(key)) {
+                pendingMood = {key};
+                setControl('mood', key);
+            }
+        };
+    }
+
+    byId('mood-cancel').onclick = () => { cancelMood(); mood.focus(); };
+    byId('mood-use').onclick = () => {
+        if (editor.hidden || controlsBusy || disconnected || pendingSend) return;
+        const raw = draft.value, text = raw.length > 640 ? '' : raw.replace(/^ +| +$/g, '');
+        if (!text || [...raw].length > 320 || [...text].length > 80 ||
+            !/\P{White_Space}/u.test(text) || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(raw)) {
+            moodStatus.textContent = 'Describe the mood in 1–80 characters on one line.';
+            return;
+        }
+        moodStatus.textContent = '';
+        pendingMood = {key: 'custom', text};
+        setControl('customMood', raw);
+    };
+    draft.onkeydown = event => {
+        if (!event.isComposing && event.key === 'Enter') {
+            event.preventDefault();
+            if (!event.repeat) byId('mood-use').click();
+        }
+    };
+
     function showControls(data) {
         const valid = list => Array.isArray(list) && list.length <= 32 &&
             list.every(row => typeof row?.value === 'string' && typeof row.label === 'string');
@@ -369,6 +439,7 @@
         const busy = data.pending;
         clearTimeout(controlTimer);
         controlsBusy = busy;
+        showMood(data);
         if (busy) awaitControls();
         const buttons = byId('chat-speech');
         buttons.replaceChildren();
@@ -864,6 +935,7 @@
             if (event.repeat) return;
             if (disconnected || pendingClose) close();
             else if (!dialog.hidden) byId('profile-close').click();
+            else if (!editor.hidden && !controlsBusy) byId('mood-cancel').click();
             else if (!advanced.hidden) {
                 showAdvanced(false);
                 byId('chat-advanced-toggle').focus();

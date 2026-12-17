@@ -101,6 +101,13 @@
                 <output id="send-status"></output>
                 <div id="chat-controls" class="row" hidden>
                     <div id="chat-speech" class="row" role="group" aria-label="Speech"></div>
+                    <label id="mood-picker" hidden>Mood <select id="chat-mood"></select></label>
+                    <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
+                        <input id="mood-draft" aria-label="Custom mood" autocomplete="off" placeholder="e.g. tired but hopeful">
+                        <button type="button" id="mood-cancel">Cancel</button>
+                        <button type="button" id="mood-use">Use</button>
+                    </div>
+                    <output id="mood-status" role="status"></output>
                     <label>Mode <select id="chat-mode"></select></label>
                     <label>Model <select id="chat-model"></select></label>
                     <button id="chat-vanilla-dialogue" type="button" role="switch" hidden

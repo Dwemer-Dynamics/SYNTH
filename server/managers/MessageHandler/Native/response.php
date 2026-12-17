@@ -577,6 +577,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
 {
     // Explicit opt-in support, bound to the admitted init; older clients keep their original acknowledgement.
     $event = $wire ?? \Synth\Bootstrap::requestEvent()['json'] ?? [];
+    // Inventory and quest negotiation specialize the success code below.
+    $playerMood = $status === 'init_accepted' && ($event['type'] ?? '') === 'init'
+        && \Synth\Managers\ContextManager\PlayerMood::supported($event);
     $pairedMenuRoutes = $status === 'init_accepted' && ($event['type'] ?? '') === 'init'
         && ($event['protocol_version'] ?? null) === 2 && ($event['runtime_variant'] ?? null) === 'flat'
         && in_array('menu.profile_scene.v1', $event['capabilities'] ?? [], true);
@@ -733,6 +736,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($combatTargets && synth_enemy_awareness_supported($event)) $statusPayload['enemy_awareness'] = true;
     if (isset($detail['detail']) && trim(strval($detail['detail'])) !== '') {
         $statusPayload['detail'] = substr(trim(strval($detail['detail'])), 0, 1024);
+    }
+    if ($playerMood) {
+        $statusPayload['player_mood'] = true;
     }
     if ($status === 'control_state' && \Synth\Managers\CharacterManager\ChatModes::supported($event)) {
         $statusPayload['chat_modes'] = \Synth\Managers\CharacterManager\ChatModes::state();

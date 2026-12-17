@@ -264,7 +264,7 @@ struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Iden
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
     std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
-    bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; };
+    bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
 struct End { std::string status; };
 // Private narrator (narrator.private.v1): a named definition revision, never an actor identity.
@@ -844,7 +844,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "paired_menu_routes", "menu_portraits", "plugin_actions", "npc_schedules", "spectator"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "paired_menu_routes", "menu_portraits", "plugin_actions", "npc_schedules", "spectator"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -859,6 +859,19 @@ inline Line decode_line(std::string_view wire) {
             payload.find("location_ancestry") ? boolean(payload, "location_ancestry") : false,
             payload.find("private_narrator") ? boolean(payload, "private_narrator") : false,
             payload.find("observed_dialogue") ? boolean(payload, "observed_dialogue") : false};
+        if (payload.find("player_mood")) {
+            auto& status = std::get<Status>(line.payload);
+            constexpr std::string_view accepted[]{
+                "init_accepted", "init_gift_menu_inventory_accepted", "init_player_item_inventory_accepted",
+                "init_player_caps_inventory_accepted", "init_caps_inventory_accepted", "init_transfer_inventory_accepted",
+                "init_consume_inventory_accepted", "init_action_inventory_accepted", "init_inventory_512_accepted",
+                "init_actor_events_accepted", "init_player_reactions_accepted", "init_player_events_accepted",
+                "init_quest_reactions_accepted", "init_quest_events_tracking_accepted", "init_quest_events_accepted",
+                "init_quest_tracking_accepted"};
+            if (std::ranges::find(accepted, status.code) == std::end(accepted) || !boolean(payload, "player_mood"))
+                throw std::invalid_argument{"invalid player mood acknowledgement"};
+            status.player_mood = true;
+        }
         if (const auto* audience = payload.find("control_audience")) {
             closed_object(*audience, {"intent", "reset_epoch"});
             const auto intent = text(*audience, "intent");
@@ -1913,12 +1926,57 @@ inline std::string encode_init(const EventContext& context, std::string locale, 
 // visibly, and it is never encoded.
 enum class AudienceIntent : unsigned char { normal, everyone, everyone_unconfirmed };
 
+inline bool player_mood_mode(std::string_view mode) {
+    return mode == "STANDARD" || mode == "WHISPER" || mode == "CLOSE" || mode == "SHOUT";
+}
+
+// A value copy travels with each admitted turn. Empty key means neutral, even on old peers.
+class PlayerMood final {
+public:
+    [[nodiscard]] const std::string& key() const noexcept { return key_; }
+    [[nodiscard]] const std::string& custom() const noexcept { return custom_; }
+
+    [[nodiscard]] bool select(std::string_view key, std::string_view draft = {}) {
+        constexpr std::string_view listed[]{"neutral", "happy", "sad", "angry", "fearful", "surprised",
+            "disgusted", "calm", "amused", "proud", "grateful", "hopeful", "worried", "ashamed",
+            "affectionate", "curious"};
+        if (key == "custom") {
+            if (draft.size() > 1280 || !json::detail::valid_utf8(draft) || utf8_length(draft) > 320) return false;
+            const auto first = draft.find_first_not_of(' ');
+            if (first == draft.npos) return false;
+            draft = draft.substr(first, draft.find_last_not_of(' ') - first + 1);
+            if (utf8_length(draft) > 80) return false;
+            // Check Cc, Zl, Zp and Unicode whitespace after UTF-8 validation, without locale rules.
+            bool visible = false;
+            for (std::size_t i = 0; i < draft.size();) {
+                const auto lead = static_cast<unsigned char>(draft[i++]);
+                unsigned cp = lead < 128 ? lead : lead & (lead < 224 ? 31U : lead < 240 ? 15U : 7U);
+                while (i < draft.size() && (static_cast<unsigned char>(draft[i]) & 0xc0U) == 0x80U)
+                    cp = (cp << 6) | (static_cast<unsigned char>(draft[i++]) & 63U);
+                if (cp < 32 || (cp >= 127 && cp <= 159) || cp == 0x2028 || cp == 0x2029) return false;
+                if (cp != 32 && cp != 0xa0 && cp != 0x1680 && !(cp >= 0x2000 && cp <= 0x200a) &&
+                    cp != 0x202f && cp != 0x205f && cp != 0x3000) visible = true;
+            }
+            if (!visible) return false;
+        } else if (!draft.empty() || std::ranges::find(listed, key) == std::end(listed)) return false;
+        PlayerMood next;
+        if (key != "neutral") next.key_ = key;
+        next.custom_ = draft;
+        *this = std::move(next);
+        return true;
+    }
+
+private:
+    std::string key_, custom_;
+};
+
 struct ControlSelection final {
     std::string mode;
     std::uint64_t model_slot{1};
     AudienceIntent audience{AudienceIntent::normal};
     std::uint64_t audience_reset_epoch{};
     std::string model_mode{}; // Named chat mode key or "rotate" (control.chat_modes); empty keeps the model slot.
+    PlayerMood mood{};
 };
 
 inline bool valid_control_mode(std::string_view mode) {
@@ -1940,7 +1998,7 @@ inline void append_conversation_id(json::Value::Object& payload, const EventCont
     payload.emplace_back("conversation_id", context.conversation_id);
 }
 inline void append_control_selection(json::Value::Object& payload, const EventContext& context, const ControlSelection& selection) {
-    if (selection.mode.empty() && selection.audience == AudienceIntent::normal && selection.audience_reset_epoch == 0) return;
+    if (selection.mode.empty() && selection.mood.key().empty() && selection.audience == AudienceIntent::normal && selection.audience_reset_epoch == 0) return;
     if (context.protocol_version != 2 || !valid_control_mode(selection.mode) || selection.model_slot < 1 || selection.model_slot > 4 ||
         std::ranges::find(context.capabilities, "control.menu") == context.capabilities.end())
         throw std::invalid_argument{"invalid or unnegotiated control selection"};
@@ -1950,6 +2008,13 @@ inline void append_control_selection(json::Value::Object& payload, const EventCo
             std::ranges::find(context.capabilities, "control.chat_modes") == context.capabilities.end())
             throw std::invalid_argument{"invalid or unnegotiated chat mode"};
         control.emplace_back("model_mode", selection.model_mode);
+    }
+    if (!selection.mood.key().empty()) {
+        if (!player_mood_mode(selection.mode) ||
+            std::ranges::find(context.capabilities, "control.player_mood") == context.capabilities.end())
+            throw std::invalid_argument{"invalid or unnegotiated player mood"};
+        if (selection.mood.key() == "custom") control.emplace_back("player_mood_custom", selection.mood.custom());
+        else control.emplace_back("player_mood", selection.mood.key());
     }
     payload.emplace_back("control", json::Value{std::move(control)});
     if (selection.audience == AudienceIntent::normal && selection.audience_reset_epoch == 0) return;

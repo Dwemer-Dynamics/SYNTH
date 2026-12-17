@@ -272,6 +272,12 @@ bool active() noexcept { return view != 0; }
 
 std::optional<MenuRequest> take_request() noexcept { return std::exchange(host_request, std::nullopt); }
 
+// Retain the opening's ownership even if the active plugin session has changed.
+std::optional<core::CancellationToken> chat_session() noexcept {
+    if (!focused || !recipient || recipient->session.is_cancelled()) return {};
+    return recipient->session;
+}
+
 // Game thread. Publish only a changed state; the chat opening sends the latest one itself.
 void publish_controls(Codec::Controls state) {
     if (!focused || !view || state == controls_sent) return;
