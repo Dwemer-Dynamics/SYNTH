@@ -13,8 +13,36 @@ final class FactionCatalog {
     public const MAX_NAME_LENGTH = 128;
     public const MAX_DESCRIPTION_LENGTH = 480;
 
-    // Resolve each field independently so a renamed faction keeps its inherited description.
+    // The editor may display a representative label, but every observed alias can restrict visibility.
+    // Only carry the decision back to the caller. Never copy another member's text into a prompt.
     public static function describe(array $row): array {
+        $item = self::resolve($row);
+        if ($row['visibility'] === null) {
+            $item['visibility'] = self::automaticVisibility($row);
+            if ($item['visibility'] !== 'public') {
+                $item['source'] = 'automatic';
+            }
+        }
+        return $item;
+    }
+
+    // Resolve real name and editor ID pairs together, even when the editor shows independent maxima.
+    private static function automaticVisibility(array $row): string {
+        $visibility = 'public';
+        foreach (json_decode($row['evidence'], true, 512, JSON_THROW_ON_ERROR) as [$name, $editor]) {
+            $candidate = self::resolve(['game_name' => $name, 'editor_id' => $editor] + $row);
+            if ($candidate['visibility'] === 'hidden') {
+                return 'hidden';
+            }
+            if ($candidate['visibility'] === 'secret') {
+                $visibility = 'secret';
+            }
+        }
+        return $visibility;
+    }
+
+    // Resolve each field independently so a renamed faction keeps its inherited description.
+    private static function resolve(array $row): array {
         // Only give a named default to a confirmed base-game editor identity.
         $shipped = $row['owner'] === 'fallout4.esm' && $row['local_formid'] === '0005DE41'
             && strcasecmp($row['editor_id'] ?? '', 'MinutemenFaction') === 0;
@@ -60,39 +88,51 @@ final class FactionCatalog {
         return self::promptGroups([$snapshot], $nearby)['lines'][0] ?? [];
     }
 
-    /** Resolve one scene in one query. Keep actor-specific names and visibility until after filtering. */
+    /** Resolve one scene in one query. Share only the visibility decision across matching keys. */
     public static function promptGroups(array $snapshots, bool $nearby): array {
         $memberships = [];
+        $actors = [];
         foreach ($snapshots as $index => $snapshot) {
             foreach (self::memberships($snapshot) as $entry) {
+                $key = strtolower($entry['plugin']).'|'.$entry['local_formid'];
                 // Index by profile position because actor labels can also repeat.
-                $memberships[] = ['actor_index' => $index] + $entry;
+                $memberships[] = $entry;
+                $actors[$key][$index] = $entry;
             }
         }
 
         $lines = [];
         $descriptions = [];
         foreach ($memberships ? Faction::catalogue($memberships) : [] as $row) {
-            $index = $row['actor_index'];
-            if (count($lines[$index] ?? []) >= ($nearby ? 3 : 8)) {
+            $key = $row['owner'].'|'.$row['local_formid'];
+            $visibility = $row['visibility'] ?? self::automaticVisibility($row);
+            if ($visibility === 'hidden' || ($nearby && $visibility !== 'public')) {
                 continue;
             }
-            $item = self::describe($row);
-            if ($item['visibility'] === 'hidden' || ($nearby && $item['visibility'] !== 'public')) {
-                continue;
-            }
-            $label = preg_replace('/[<>\p{Cc}]+/u', ' ', mb_substr($item['label'], 0, self::MAX_NAME_LENGTH));
-            $line = ($item['visibility'] === 'secret' ? '[Secret] ' : '').$label;
-            if ($item['description'] !== '') {
-                $description = preg_replace('/[<>\p{Cc}]+/u', ' ', mb_substr($item['description'], 0, $nearby ? 96 : 240));
-                if ($nearby) {
-                    // Display names can collide across plugins, even when local IDs also match.
-                    $descriptions[$row['owner'].'|'.$row['local_formid']] ??= "## {$label}: {$description}";
-                } else {
-                    $line .= ' — '.$description;
+            foreach ($actors[$key] as $index => $entry) {
+                if (count($lines[$index] ?? []) >= ($nearby ? 3 : 8)) {
+                    continue;
                 }
+                $item = self::resolve([
+                    'game_name' => $row['world_name'] ?? $entry['game_name'],
+                    'editor_id' => $entry['editor_id'],
+                ] + $row);
+                if ($item['label'] === '') {
+                    continue;
+                }
+                $label = preg_replace('/[<>\p{Cc}]+/u', ' ', mb_substr($item['label'], 0, self::MAX_NAME_LENGTH));
+                $line = ($visibility === 'secret' ? '[Secret] ' : '').$label;
+                if ($item['description'] !== '') {
+                    $description = preg_replace('/[<>\p{Cc}]+/u', ' ', mb_substr($item['description'], 0, $nearby ? 96 : 240));
+                    if ($nearby) {
+                        // Display names can collide across plugins, even when local IDs also match.
+                        $descriptions[$key] ??= "## {$label}: {$description}";
+                    } else {
+                        $line .= ' — '.$description;
+                    }
+                }
+                $lines[$index][] = $line;
             }
-            $lines[$index][] = $line;
         }
         return ['lines' => $lines, 'descriptions' => $descriptions];
     }
@@ -102,11 +142,12 @@ final class FactionCatalog {
      * Derive the local ID from the slot format and check it against the recorded identity.
      */
     private static function memberships(array $snapshot): array {
-        if (($snapshot['faction_observation'] ?? '') === 'unavailable'
-            || ($snapshot['faction_completeness'] ?? '') === 'unavailable') {
+        if (!in_array($snapshot['faction_observation'] ?? null, ['effective', 'base_only'], true)
+            || (array_key_exists('faction_completeness', $snapshot)
+                && !in_array($snapshot['faction_completeness'], ['complete', 'partial'], true))) {
             return [];
         }
-        $keys = [];
+        $entries = [];
         foreach (array_slice($snapshot['factions'] ?? [], 0, 32) as $entry) {
             $id = $entry['formid'] ?? '';
             if (!is_array($entry) || !is_string($id) || !preg_match('/\A(?!FF)[A-F0-9]{8}\z/', $id)
@@ -119,11 +160,11 @@ final class FactionCatalog {
                 || (array_key_exists('stable_key', $entry) && $entry['stable_key'] !== $entry['plugin'].'|'.$local)) {
                 continue;
             }
-            $keys[strtolower($entry['plugin']).'|'.$local] = [
+            $entries[] = [
                 'plugin' => $entry['plugin'], 'local_formid' => $local,
                 'game_name' => $entry['name'] ?? '', 'editor_id' => $entry['editor_id'] ?? '',
             ];
         }
-        return $keys;
+        return $entries;
     }
 }

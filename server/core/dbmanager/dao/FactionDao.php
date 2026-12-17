@@ -117,8 +117,20 @@ class FactionDao
                 WHERE f.formid ~ '^00[A-F0-9]{6}$'
             )
             SQL;
-        $records = $world . <<<'SQL'
-            , observed AS (
+        // Limit the evidence to requested identities before grouping. An editor read needs all of them.
+        $scope = $memberships === null ? '' : <<<'SQL'
+                    AND EXISTS (SELECT 1 FROM requested r
+                        WHERE lower(r.plugin)=lower(m->>'plugin') AND r.local_formid=m->>'local_formid')
+            SQL;
+        $worldScope = $memberships === null ? '' : <<<'SQL'
+                WHERE EXISTS (SELECT 1 FROM requested r
+                    WHERE lower(r.plugin)=lower(w.plugin) AND r.local_formid=w.local_formid)
+            SQL;
+        $records = $world . <<<SQL
+            , requested AS (
+                SELECT * FROM jsonb_to_recordset(CAST(? AS jsonb))
+                    AS r(plugin text, local_formid text, game_name text, editor_id text)
+            ), observed AS (
                 SELECT a.id, m->>'plugin' AS plugin, m->>'local_formid' AS local_formid,
                        m->>'name' AS game_name, m->>'editor_id' AS editor_id
                 FROM public.core_actor_identity a
@@ -126,38 +138,33 @@ class FactionDao
                     THEN metadata->'factions' ELSE '[]'::jsonb END) m
                 WHERE a.game='fo4' AND upper(a.full_form_id) <> '0X00000014'
                     AND metadata->>'faction_observation' IN ('effective','base_only')
-                    AND coalesce(metadata->>'faction_completeness','partial') <> 'unavailable'
+                    AND (metadata->'faction_completeness' IS NULL
+                        OR metadata->>'faction_completeness' IN ('complete','partial'))
+                    $scope
                     AND (left(m->>'formid',2)='00') = (lower(m->>'plugin')='fallout4.esm')
                     AND (m->'stable_key' IS NULL OR m->>'stable_key' = (m->>'plugin') || '|' || (m->>'local_formid'))
                     AND jsonb_typeof(m->'rank')='number' AND m->>'rank' ~ '^[0-9]+$'
                     AND m->>'formid' ~ '^[A-F0-9]{8}$' AND left(m->>'formid',2) <> 'FF'
                     AND m->>'local_formid' = lpad(right(m->>'formid', CASE WHEN left(m->>'formid',2)='FE' THEN 3 ELSE 6 END),8,'0')
             ), records AS (
-                SELECT plugin,local_formid,game_name,vendor_cont,formid,NULL::text AS editor_id,NULL::bigint AS id FROM world
+                SELECT plugin,local_formid,game_name,vendor_cont,formid,NULL::text AS editor_id,NULL::bigint AS id
+                FROM world w $worldScope
                 UNION ALL
                 SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,id FROM observed
+                UNION ALL
+                SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,NULL FROM requested
             ), factions AS (
-                SELECT coalesce(min(plugin) FILTER (WHERE id IS NULL),min(plugin)) AS plugin, local_formid, max(formid) AS formid, max(vendor_cont) AS vendor_cont,
-                       coalesce(max(game_name) FILTER (WHERE id IS NULL),max(game_name),'') AS game_name,
-                       max(editor_id) AS editor_id,count(DISTINCT id) AS members
+                SELECT coalesce(min(plugin) FILTER (WHERE formid IS NOT NULL),
+                           min(plugin) FILTER (WHERE id IS NOT NULL),min(plugin)) AS plugin,
+                       local_formid,max(formid) AS formid,max(vendor_cont) AS vendor_cont,
+                       max(game_name) FILTER (WHERE formid IS NOT NULL) AS world_name,
+                       coalesce(max(game_name) FILTER (WHERE formid IS NOT NULL),max(game_name),'') AS game_name,
+                       max(editor_id) AS editor_id,count(DISTINCT id) AS members,
+                       jsonb_agg(DISTINCT jsonb_build_array(game_name,editor_id)
+                           ORDER BY jsonb_build_array(game_name,editor_id)) AS evidence
                 FROM records GROUP BY lower(plugin),local_formid
             )
             SQL;
-        $args = [];
-        if ($memberships !== null) {
-            // Prompt reads are bounded by the supplied snapshots and never scan other actors.
-            $records = $world . <<<'SQL'
-                , factions AS (
-                    SELECT m.actor_index,coalesce(w.plugin,m.plugin) AS plugin,m.local_formid,
-                           coalesce(w.game_name,m.game_name) AS game_name,m.editor_id,w.vendor_cont
-                    FROM jsonb_to_recordset(CAST(? AS jsonb))
-                        AS m(actor_index integer, plugin text, local_formid text, game_name text, editor_id text)
-                    LEFT JOIN world w ON lower(w.plugin)=lower(m.plugin) AND w.local_formid=m.local_formid
-                )
-                SQL;
-            $args[] = json_encode($memberships, JSON_THROW_ON_ERROR);
-        }
-
         return $this->connection()->fetchAllAssociative($records . "\n" . <<<'SQL'
             SELECT f.*, lower(f.plugin) AS owner, o.custom_name,o.custom_description,o.visibility,o.revision,
                    c.name AS authored_name,c.description AS authored_description,
@@ -169,7 +176,7 @@ class FactionDao
             LEFT JOIN public.core_item_description s ON s.plugin=f.plugin AND s.baseid=f.local_formid
             WHERE f.plugin ~* '^[^/\\|[:cntrl:]]{1,251}\.(esp|esm|esl)$' AND f.local_formid <> '00000000'
             ORDER BY lower(f.plugin),f.local_formid
-            SQL, $args);
+            SQL, [json_encode($memberships ?? [], JSON_THROW_ON_ERROR)]);
     }
 
     /**
