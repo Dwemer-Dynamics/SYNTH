@@ -68,7 +68,7 @@ final class NpcProfileRevisionDao
                 $gamets = $roster->newestGamets(null, $request['playthrough_id']) ?? 0;
                 $count = ($request['enabled']
                     ? $roster->enrollInTransaction($request['playthrough_id'], $npc['form_id'], $npc['plugin'], $npc['name'],
-                        'manual', $gamets, $request['bgl_max'], true, $member)
+                        'manual', $gamets, $request['bgl_max'], true, $member, $npc['id'])
                     : $roster->removeInTransaction($request['playthrough_id'], $npc['form_id'], $npc['plugin'],
                         $gamets, $member)) ? 1 : 0;
             } elseif ($request['type'] === 'profile.middle_term') {

@@ -70,4 +70,48 @@ namespace synth {
         return result;
     }
 
+    std::optional<BglPositions::Read> FlatActorPositions::snapshot(std::span<const BglPositions::Target> targets) {
+        if (targets.empty() || targets.size() > BglPositions::MAX_ACTORS) return std::nullopt;
+        BglPositions::Read result;
+        const auto lifetime = commonlib::save_context_store.lifetime();
+        if (!lifetime) return std::nullopt;
+        result.playthroughId = commonlib::playthrough_id();
+        for (std::size_t index = 0; index < targets.size(); ++index) {
+            const auto& target = targets[index];
+            if (!target.formId || target.formId == 0x14 || target.formId >= 0xFF000000u) return std::nullopt;
+            auto* actor = RE::TESForm::GetFormByID<RE::Actor>(target.formId);
+            if (!actor || actor->IsDeleted()) {
+                result.missing.push_back(index);
+                continue;
+            }
+            const auto* file = actor->GetFile(0);
+            if (!file) {
+                result.missing.push_back(index);
+                continue;
+            }
+            BglPositions::Sample sample;
+            sample.formId = actor->GetFormID();
+            sample.originPlugin = std::string{file->GetFilename()};
+            if (sample.formId != target.formId || sample.originPlugin != target.originPlugin) return std::nullopt;
+            sample.loaded = actor->Get3D() != nullptr && !actor->IsDisabled();
+            sample.dead = actor->IsDead(false);
+            const auto position = actor->GetPosition();
+            sample.x = position.x;
+            sample.y = position.y;
+            sample.z = position.z;
+            // An unloaded persistent NPC keeps the cell the game last placed it in; a worldspace's persistent cell is an
+            // exterior with its worldspace, so the server still gets the worldspace and the coordinates.
+            if (const auto* cell = actor->GetParentCell(); cell != nullptr) {
+                sample.interior = cell->IsInterior();
+                sample.cell = form(cell);
+                if (!sample.interior) sample.worldspace = form(cell->worldSpace);
+            }
+            sample.location = form(actor->GetCurrentLocation());
+            if (!BglPositions::validPosition(sample)) return std::nullopt;
+            result.samples.push_back(std::move(sample));
+        }
+        if (result.playthroughId != commonlib::playthrough_id() || lifetime != commonlib::save_context_store.lifetime()) return std::nullopt;
+        return result;
+    }
+
 }

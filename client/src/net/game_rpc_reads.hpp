@@ -495,6 +495,9 @@ struct GameRpcReads final {
     bool perception{};                       // Whether actor.perception is offered (flat only; VR has no scan).
     PositionsReader positions;               // Empty: actors.positions is not offered (flat only; VR has no reader).
     bool letters{};                          // Whether bgl.letter.deliver is offered (flat only; VR has no message box yet).
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    RpcMethodTable::Method snapshot{};
+#endif
 };
 
 namespace game_rpc_detail {
@@ -669,6 +672,10 @@ namespace game_rpc_detail {
                 {"playthrough_id", playthrough->as_string()}, {"letter_id", *letter_id}, {"state", std::string{state}}}});
         });
     }
+#if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
+    if (facts.runtime_variant == "flat" && reads.snapshot)
+        table.add("actors.positions.snapshot", std::move(reads.snapshot));
+#endif
     add_session_rpc_methods(table, std::move(facts));
     return table;
 }

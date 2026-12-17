@@ -20,6 +20,16 @@ final class BglHistory
         return BglHistoryDao::current(null)->observations($input);
     }
 
+    // Keep both evidence reads on the native page connection.
+    public static function recordedVisit(array $input, string $form): ?array {
+        return BglHistoryDao::current(null)->recordedVisit($input, $form);
+    }
+
+    // Only the exact plugin-local reference may supply the display name.
+    public static function recordedCatalogPlace(string $plugin, int $baseId): ?array {
+        return BglHistoryDao::current(null)->recordedCatalogPlace($plugin, $baseId);
+    }
+
     public static function newest(string $playthrough, array $load, array $forms): array
     {
         return BglHistoryDao::current(null)->newest($playthrough, $load, $forms);

@@ -245,6 +245,22 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "actors.positions.snapshot"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/actors.positions.snapshot"
+              }
+            }
+          }
         }
       ]
     },
@@ -305,6 +321,9 @@
             },
             {
               "$ref": "#/$defs/result/letter_delivery"
+            },
+            {
+              "$ref": "#/$defs/result/actor_positions_snapshot"
             }
           ]
         },
@@ -362,7 +381,8 @@
         "actor.inventory",
         "actor.perception",
         "actors.positions",
-        "bgl.letter.deliver"
+        "bgl.letter.deliver",
+        "actors.positions.snapshot"
       ]
     },
     "form_id": {
@@ -630,6 +650,61 @@
                 ]
               }
             ]
+          }
+        }
+      },
+      "actors.positions.snapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "actors",
+          "request_id",
+          "session_id",
+          "generation",
+          "playthrough_id",
+          "context_request_id",
+          "context_sequence"
+        ],
+        "properties": {
+          "actors": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "form_id",
+                "origin_plugin"
+              ],
+              "properties": {
+                "form_id": {
+                  "$ref": "#/$defs/snapshot_reference"
+                },
+                "origin_plugin": {
+                  "$ref": "#/$defs/snapshot_plugin"
+                }
+              }
+            }
+          },
+          "request_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "generation": {
+            "$ref": "#/$defs/snapshot_counter"
+          },
+          "playthrough_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "context_request_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "context_sequence": {
+            "$ref": "#/$defs/snapshot_counter"
           }
         }
       }
@@ -1061,6 +1136,87 @@
             ]
           }
         }
+      },
+      "actor_positions_snapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request_id",
+          "session_id",
+          "generation",
+          "playthrough_id",
+          "context_request_id",
+          "context_sequence",
+          "positions",
+          "missing",
+          "truncated"
+        ],
+        "properties": {
+          "request_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "generation": {
+            "$ref": "#/$defs/snapshot_counter"
+          },
+          "playthrough_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "context_request_id": {
+            "$ref": "#/$defs/snapshot_id"
+          },
+          "context_sequence": {
+            "$ref": "#/$defs/snapshot_counter"
+          },
+          "positions": {
+            "type": "array",
+            "maxItems": 20,
+            "uniqueItems": true,
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/position_sample"
+                },
+                {
+                  "properties": {
+                    "form_id": {
+                      "$ref": "#/$defs/snapshot_reference"
+                    },
+                    "origin_plugin": {
+                      "$ref": "#/$defs/snapshot_plugin"
+                    },
+                    "cell_form_id": {
+                      "$ref": "#/$defs/snapshot_reference"
+                    },
+                    "cell_plugin": {
+                      "$ref": "#/$defs/snapshot_plugin"
+                    },
+                    "worldspace_form_id": {
+                      "$ref": "#/$defs/snapshot_reference"
+                    },
+                    "worldspace_plugin": {
+                      "$ref": "#/$defs/snapshot_plugin"
+                    },
+                    "location_form_id": {
+                      "$ref": "#/$defs/snapshot_reference"
+                    },
+                    "location_plugin": {
+                      "$ref": "#/$defs/snapshot_plugin"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "missing": {
+            "$ref": "#/$defs/result/actor_positions/properties/missing"
+          },
+          "truncated": {
+            "const": false
+          }
+        }
       }
     },
     "perception_tag": {
@@ -1372,6 +1528,27 @@
           }
         }
       ]
+    },
+    "snapshot_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+      "maxLength": 128
+    },
+    "snapshot_counter": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "snapshot_reference": {
+      "type": "string",
+      "pattern": "^0x(?!00000000|00000014|FF)[0-9A-F]{8}$",
+      "maxLength": 10
+    },
+    "snapshot_plugin": {
+      "type": "string",
+      "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.(esm|esp|esl)(?![\\s\\S])",
+      "description": "Enforce the 255-byte UTF-8 limit in the sender and receiver. maxLength counts characters.",
+      "maxLength": 255
     }
   }
 }

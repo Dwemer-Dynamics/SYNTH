@@ -34,6 +34,93 @@ final class BglTracker
     private const FORMS = ['cell', 'worldspace', 'location'];
     private const SAMPLE_KEYS = ['form_id', 'origin_plugin', 'loaded', 'interior', 'dead', 'x', 'y', 'z'];
 
+    /** Dormant flat read. Missing indexes are returned for retry only. */
+    public static function snapshot(GameRpcClient $client, string $session, string $playthrough, array $actors): array {
+        return self::readSnapshot($client, $session, $playthrough, $actors, false);
+    }
+
+    /**
+     * Send one complete prefix of at most 20 candidates. Missing indexes refer to selected only.
+     * The remainder is unsent input, never a continuation across loads.
+     * @return array{selected: array, remainder: array, stored: int, missing: list<int>}
+     */
+    public static function nextSnapshotBatch(GameRpcClient $client, string $session, string $playthrough, array $actors): array {
+        return self::readSnapshot($client, $session, $playthrough, $actors, true);
+    }
+
+    /** Pin the entire candidate list once and recheck it at commit, including any unsent tail. */
+    private static function readSnapshot(GameRpcClient $client, string $session, string $playthrough, array $actors,
+        bool $allowPrefix): array {
+        $method = GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT;
+        if (!(new AdvertisedMethods($client))->supports($method)) {
+            throw new \DomainException('Snapshot method unavailable');
+        }
+        $pin = BglPosition::pin($session, $playthrough, $actors);
+        $scope = ['request_id' => 'bgl-' . bin2hex(random_bytes(16)), 'session_id' => $session,
+            'playthrough_id' => $playthrough, 'generation' => (int) $pin['generation'],
+            'context_request_id' => $pin['request_id'], 'context_sequence' => (int) $pin['snapshot_sequence']];
+        $params = GameRpcMethods::cleanParams($method, $scope + ['actors' => $actors]);
+        if ($params === null) {
+            throw new \DomainException('Invalid snapshot request');
+        }
+        $candidates = $actors;
+        // Validate every candidate before sizing. Never send a trial call or skip an oversized head.
+        while (!RpcBridge::snapshotFits($params, self::TIMEOUT_MS)) {
+            if (!$allowPrefix || count($actors) === 1) {
+                throw new \LengthException('Snapshot exceeds the notify frame limit');
+            }
+            array_pop($actors);
+            $params['actors'] = $actors;
+        }
+        $answer = $client->call($method, $params, self::TIMEOUT_MS);
+        foreach ($scope as $key => $value) {
+            if (($answer[$key] ?? null) !== $value) {
+                throw new \UnexpectedValueException('Snapshot identity changed');
+            }
+        }
+        if (count($answer) !== count($scope) + 3 || ($answer['truncated'] ?? null) !== false
+            || !is_array($answer['positions'] ?? null) || !array_is_list($answer['positions'])
+            || !is_array($answer['missing'] ?? null) || !array_is_list($answer['missing'])
+            || count($answer['positions']) + count($answer['missing']) !== count($actors)) {
+            throw new \UnexpectedValueException('Incomplete snapshot');
+        }
+        $remaining = $actors;
+        foreach ($answer['missing'] as $index) {
+            if (!is_int($index) || !isset($remaining[$index])) {
+                throw new \UnexpectedValueException('Invalid missing index');
+            }
+            unset($remaining[$index]);
+        }
+        $samples = [];
+        foreach ($answer['positions'] as $row) {
+            $sample = is_array($row) && !in_array(null, $row, true) ? self::sample($row) : null;
+            $index = $sample === null ? false : array_search($sample['form_id'], array_column($actors, 'form_id'), true);
+            if ($index === false || !isset($remaining[$index])
+                || $remaining[$index]['origin_plugin'] !== $sample['origin_plugin']) {
+                throw new \UnexpectedValueException('Invalid snapshot sample');
+            }
+            // Match the flat snapshot reader without changing legacy position tracking.
+            foreach (self::FORMS as $form) {
+                if (!isset($sample[$form])) {
+                    continue;
+                }
+                $ref = $sample[$form];
+                if (in_array($ref['form_id'], ['0x00000000', '0x00000014'], true)
+                    || str_starts_with($ref['form_id'], '0xFF')
+                    || preg_match('/[\x00-\x1f\x7f]/', $ref['plugin'])) {
+                    throw new \UnexpectedValueException('Invalid snapshot reference');
+                }
+            }
+            unset($remaining[$index]);
+            $samples[] = $sample;
+        }
+        BglPosition::retain($session, $playthrough, $candidates, $pin, $scope['request_id'], $samples, self::KEEP_SAMPLES);
+
+        $result = ['stored' => count($samples), 'missing' => $answer['missing']];
+
+        return $allowPrefix ? $result + ['selected' => $actors, 'remainder' => array_slice($candidates, count($actors))] : $result;
+    }
+
     /** Due roster NPCs of the playthrough, oldest read first, at most one call's worth. @return list<array{npc_form_id: string, npc_plugin: string}> */
     public static function due(string $playthroughId): array
     {

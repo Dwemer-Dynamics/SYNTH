@@ -190,6 +190,13 @@ See `managers/BglManager/README.md`, "Drive mode" and "Caps economy and merchant
 - [ ] Dialogue: `<background_life>` lists the NPC's activity and purse; a merchant may offer Barter and the player's box decides.
 - [ ] Save rollback: activity stored after the loaded save is gone from the purse, the prompt and the page.
 
+## Background Life position snapshots (inactive)
+
+- [ ] Rehearse the [drained upgrade and rollback](HANDOFF.md#background-life-enrollment-upgrade) on a copy.
+  Check ordinary enrollment after upgrade, old writers after rollback and preserved data after replay.
+- [ ] Verify legacy rows stay unbound until removal and verified re-enrollment. Reject changed ownership or
+  context during a read. Confirm ordinary tracking still works and no snapshot appears in history or on the map.
+
 ## Background Life map
 
 See `managers/BglManager/README.md`, "Map".

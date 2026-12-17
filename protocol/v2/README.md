@@ -281,7 +281,7 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   connection. One RPC connection is bound per session; a newer one replaces the older.
 - `request` (server to client): `id`, `method`, `params`, `deadline_ms` (100 to 10000). The method is one of the closed list
   `ping`, `session.info`, `inventory.player`, `world.nearby_items`, `game.state`, `quests.active`, `actor.inventory`,
-  `actor.perception`, `actors.positions`, `bgl.letter.deliver`. A client
+  `actor.perception`, `actors.positions`, `bgl.letter.deliver`, `actors.positions.snapshot`. A client
   answers a method it does not implement, or whose game feature is unavailable, with `method_unavailable` (fail closed).
   `params` are closed per method (`$defs/params`; an unknown key is refused, never dropped): `world.nearby_items` takes optional
   `radius` (1 to 5000) and `limit` (1 to 50); `quests.active` takes optional `playthrough_id` and `request_id`; `actor.inventory`
@@ -289,7 +289,7 @@ server that runs the channel and its RPC bridge answers the init status with `rp
   `actor.perception` takes the same keys as `actor.inventory`; `actors.positions` takes `actors` (1 to 20 objects of `form_id`
   and `origin_plugin`), `playthrough_id` and optional `request_id`; `bgl.letter.deliver` takes `playthrough_id`, `letter_id`
   (a positive integer) and `mode`: `deliver` also takes `from_name` (1 to 128 characters), `title` (1 to 120) and `body` (1 to
-  4000), `status` none of them; the others take none.
+  4000), `status` none of them. The snapshot parameters are defined below. The others take none.
 - `response` (client to server): the request `id`, then `ok: true` with a `result` object, or `ok: false` with a closed `error`
   code (`method_unavailable`, `invalid_params`, `busy`, `failed`). No free-text error crosses the wire.
 
@@ -338,12 +338,26 @@ Results (`$defs/result`, each a closed object):
   `delivered` after it, `read` once the player opened it. `status` answers `unknown` for a letter the game does not hold. A
   load, new game or main menu forgets every letter. No save loaded or another playthrough is `failed`; 16 unread letters
   held is `busy`.
+- `actors.positions.snapshot` is reserved for flat. Require explicit support in the bound session's `session.info`.
+  Never substitute `actors.positions`. Send exactly `actors`, `request_id`, `session_id`, `generation`, `playthrough_id`,
+  `context_request_id` and `context_sequence`. IDs use the recent history ID syntax. Both counters are positive safe
+  integers. Use 1 to 20 unique placed non-player reference IDs with their origin plugins. Reject zero, player, FF,
+  duplicate forms even under different plugins, and plugin names exceeding 255 UTF-8 bytes.
+  At game-thread capture require the current session, generation, playthrough and latest acknowledged context request
+  and sequence to match. Fail on a transition. Return those observed values and the exact call request_id with only
+  `positions`, `missing` and `truncated: false`. Use the existing position fields and the actual reference file's plugin
+  (no base fallback or copied input). Require exact plugin spelling. Reject a mismatched reference. Report unavailable references as missing.
+  Require each requested form exactly once, either as one matching sample or as its zero-based missing index.
+  Reject any foreign, duplicate, overlapping or omitted entry and any identity mismatch before using any sample.
+  No sample clock is supplied. Check the complete encoded request before dispatch against the current 1024-byte
+  WinHTTP receive limit. Refuse larger requests. Return `failed` for replies over 16384 bytes. Never trim.
 
-Every result fits one 16384-byte frame: the client drops list entries from the end until it fits and then sets `truncated`.
+Every result fits one 16384-byte frame. For truncatable lists the client drops list entries from the end until it fits and then sets `truncated`.
 The VR client keeps its native 32-item inventory limit. Reads of game state run on the game thread and wait at most the
 request's `deadline_ms`; a read the game thread did not run in time (for example while the game is paused) is answered `busy`
 at the deadline, which normally arrives after the server's own timeout. The channel thread never waits longer than the
-deadline, so wake-up hints keep flowing. No v2 version change: an older client answers the new methods `method_unavailable`.
+deadline, so wake-up hints keep flowing. No v2 version change: a recognized but unregistered method returns `method_unavailable`.
+An older parser may ignore an unknown method entirely.
 
 The server keeps at most 8 requests open, drops a request at its deadline, ignores a response whose id it did not send, and
 rejects an oversized or malformed frame by closing the connection. The client answers only requests that arrive after

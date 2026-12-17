@@ -34,6 +34,8 @@ final class RpcBridge
     private array $boundClients = [];
     /** @var array<int, array{socket: resource, client: int, method: string, deadline: float}> request id => the waiting loopback caller */
     private array $pending = [];
+    private const MAX_REQUEST_ID = 4294967295;
+    private const SNAPSHOT_FRAME_BYTES = 1024;
     private int $nextId = 1;
 
     /**
@@ -89,6 +91,15 @@ final class RpcBridge
         if (is_int($frame['id'] ?? null) && ($this->pending[$frame['id']]['method'] ?? null) === GameRpcMethods::QUESTS_ACTIVE
             && isset($frame['result'])) {
             $frame['result'] = is_object($wire->result ?? null) ? (array) $wire->result : ($wire->result ?? null);
+        }
+        if (is_int($frame['id'] ?? null)
+            && ($this->pending[$frame['id']]['method'] ?? null) === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT
+            && ($frame['ok'] ?? null) === true) {
+            // Associative decoding would accept objects with sequential numeric keys as lists.
+            $result = json_decode($text)->result ?? null;
+            if (!is_array($result->positions ?? null) || !is_array($result->missing ?? null)) {
+                return false;
+            }
         }
         if (!is_array($frame) || ($frame['schema'] ?? null) !== self::SCHEMA || !is_string($frame['type'] ?? null)) {
             return !isset($this->boundClients[$client]);
@@ -166,7 +177,8 @@ final class RpcBridge
         $method = is_string($body['method'] ?? null) ? $body['method'] : '';
         $params = is_array($body['params'] ?? null) ? $body['params'] : [];
         $clean = GameRpcMethods::cleanParams($method, $params);
-        if ($clean === null || !is_int($body['timeout_ms'] ?? null)) {
+        if (($method === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT && ($clean['session_id'] ?? null) !== $session)
+            || $clean === null || !is_int($body['timeout_ms'] ?? null)) {
             return [400, ['ok' => false, 'error' => 'invalid']];
         }
         $client = $this->bound[$session] ?? null;
@@ -178,9 +190,12 @@ final class RpcBridge
         }
         $timeout = GameRpcMethods::clampTimeout($body['timeout_ms']);
         $id = $this->nextId;
-        $this->nextId = $this->nextId >= 4294967295 ? 1 : $this->nextId + 1;
-        $frame = json_encode(['schema' => self::SCHEMA, 'type' => 'request', 'id' => $id, 'method' => $method,
-            'params' => (object) $clean, 'deadline_ms' => $timeout], JSON_THROW_ON_ERROR);
+        $this->nextId = $this->nextId >= self::MAX_REQUEST_ID ? 1 : $this->nextId + 1;
+        $frame = self::encodeRequest($id, $method, $clean, $timeout);
+        // The flat notify receiver caps the complete fragmented request at 1024 bytes.
+        if ($method === GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT && strlen($frame) > self::SNAPSHOT_FRAME_BYTES) {
+            return [400, ['ok' => false, 'error' => 'invalid']];
+        }
         if (!($this->send)($client, $frame)) {
             return [200, ['ok' => false, 'error' => 'not_connected']];
         }
@@ -188,6 +203,20 @@ final class RpcBridge
             'deadline' => microtime(true) + $timeout / 1000];
 
         return null;
+    }
+
+    /** Reserve the widest transport ID without allocating one. A shared deadline can only shorten the timeout. */
+    public static function snapshotFits(array $params, int $timeoutMs): bool {
+        $frame = self::encodeRequest(self::MAX_REQUEST_ID, GameRpcMethods::ACTORS_POSITIONS_SNAPSHOT,
+            $params, GameRpcMethods::clampTimeout($timeoutMs));
+
+        return strlen($frame) <= self::SNAPSHOT_FRAME_BYTES;
+    }
+
+    /** Measure and send the same escaped JSON envelope. */
+    private static function encodeRequest(int $id, string $method, array $params, int $timeout): string {
+        return json_encode(['schema' => self::SCHEMA, 'type' => 'request', 'id' => $id, 'method' => $method,
+            'params' => (object) $params, 'deadline_ms' => $timeout], JSON_THROW_ON_ERROR);
     }
 
     /** @param array<string, mixed> $frame */

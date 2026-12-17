@@ -398,9 +398,17 @@ final class SchemaMigrations
                     'LOCK TABLE public.core_native_globals_edit, public.core_native_profiles_edit IN SHARE MODE'
                 );
                 $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN SHARE UPDATE EXCLUSIVE MODE');
+                $this->connection->executeStatement(
+                    'LOCK TABLE public.core_actor_identity, public.core_bgl_enrollment, public.core_bgl_position_snapshot IN SHARE MODE'
+                );
                 $check = SchemaCheck::forTree();
                 $migrations = $check->loadManifest()['migrations'];
                 $live = $check->liveStructure($this->connection);
+                // Validate both grants and writer exclusion even when Doctrine skipped the recorded version.
+                $snapshot = $check->expectedStructure(['migrations' => [$migrations['Version20261229180000']]]);
+                if (!$snapshot || array_diff($snapshot, $live)) {
+                    throw new \RuntimeException('Background Life snapshot storage or ownership guards do not match the migration.');
+                }
                 foreach (['Globals' => 'Version20261229150000', 'Profiles' => 'Version20261229170000'] as $name => $version) {
                     $expected = $check->expectedStructure(['migrations' => [$migrations[$version]]]);
                     $prefix = 'public|core_native_'.strtolower($name).'_edit|';

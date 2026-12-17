@@ -164,6 +164,14 @@ See [NPC-ACTIONS.md](NPC-ACTIONS.md). No gameplay or deployment proof.
 
 See [NPC-TASKS.md](NPC-TASKS.md). No gameplay or deployment proof.
 
+## Private position fixture
+
+- [ ] Confirm normal flat and VR omit `actors.positions.snapshot` and refuse direct calls. Check legacy flat
+  player and NPC reads separately.
+- [ ] In the isolated flat fixture, interrupt queued reads with a menu, load or reconnect. Reject stale replies,
+  duplicate forms and wrong reference plugins. Check 1,024/1,025-byte requests and 16,384/16,385-byte replies.
+  Confirm no new pins or place names appear.
+
 ## Background Life positions
 
 - [ ] Automated: both DLLs built; protocol fixtures and the wire goldens for `actors.positions` match.

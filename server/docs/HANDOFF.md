@@ -63,6 +63,21 @@ The [roster and activity reader](../managers/BglManager/README.md#flat-game-menu
 completed game context. The optional enrollment and observation headers affect roster rows only.
 A combat observation requires a unique actor match in that context and the same plugin in enrollment. Keep its direct local route separate from dashboard management.
 
+## Background Life enrollment upgrade
+
+Apply migration 57 (`Version20261229180000`) **before any new enrollment writer runs**, even with
+[position snapshots](../managers/BglManager/README.md#position-snapshots-inactive) inactive.
+Ordinary inserts and re-enrollments already write `snapshot_actor_identity_id`.
+
+1. Drain requests and stop affected workers. Even a repeat bootstrap takes table locks that can wait on writers.
+2. Run the new bootstrap as the existing table owner. Verify ledger 57 and the snapshot tables, functions and
+   triggers against the schema manifest before starting new callers.
+3. To roll back, drain requests and stop new writers first. Use the new migration runner to revert to
+   `Version20261229170000` (56). Restore old code before resuming. The old runner rejects ledger 57.
+
+Rollback changes only the ledger. It preserves schema guards, grants and samples and cannot revoke a running
+writer. Reapply and verify 57 before switching forward again. Never backfill grants or samples.
+
 ## Background Life routine positions
 
 See [Where the NPC is now](../managers/BglManager/README.md#where-the-npc-is-now) for actor matching and the

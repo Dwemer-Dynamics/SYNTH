@@ -426,6 +426,11 @@ public:
         assert_game_thread();
         return std::nullopt;
     }
+    // Separate provenance requirement. Never substitute the legacy map read.
+    [[nodiscard]] virtual std::optional<BglPositions::Read> read_position_snapshot(std::span<const BglPositions::Target>) {
+        assert_game_thread();
+        return std::nullopt;
+    }
 };
 
 }  // namespace synth::runtime
