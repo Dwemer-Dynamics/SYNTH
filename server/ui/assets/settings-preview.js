@@ -14,8 +14,15 @@
                 if (!selected[bucket].includes(tag)) disabled.add(tag);
             }
         }
+        // Roleplay text can contain blocks removed by the final system prompt filter.
+        let roleplay = draft.PROMPT_HEAD?.trim() || '';
+        for (const tag of disabled) {
+            if (/^\w+$/.test(tag) && roleplay.includes(`<${tag}>`)) {
+                roleplay = roleplay.replace(new RegExp(`\\n*<${tag}>.*?</${tag}>\\n*`, 'gs'), '\n');
+            }
+        }
         const samples = {
-            roleplay_instructions: draft.PROMPT_HEAD?.trim() || '',
+            roleplay_instructions: roleplay.trim(),
             world: 'Commonwealth, a roadside clinic at dusk.',
             knowledge: 'Caravans trade medicine for clean water.',
             available_actions_list: 'Talk', nearby_actors: 'Lee, 4 m away.', actors_nearby: 'Lee (friendly)',
@@ -68,7 +75,6 @@
         const h = SynthUi.h;
         const context = rows.find(row => row.key === 'PROMPT_CONTEXT_OPTIONS');
         if (!context || !Object.keys(catalog).length) return;
-        const inputs = rows.filter(row => keys.includes(row.key));
         const summary = h('p', {role: 'status'});
         const output = h('div');
         panel.append(h('section', {class: 'synth-card st-card st-preview'}, h('h2', {text: 'Prompt preview'}),
@@ -87,6 +93,7 @@
             const expanded = new Set([...output.querySelectorAll('details[open]')].map(item => item.dataset.group));
             output.replaceChildren();
             try {
+                const inputs = rows.filter(row => keys.includes(row.key));
                 const draft = Object.fromEntries(inputs.map(row => [row.key, row.read()]));
                 if (Object.entries(draft).some(([key, value]) => key === 'PROMPT_HEAD'
                     ? typeof value !== 'string' || value.length > 32768 : typeof value !== 'boolean')) {
