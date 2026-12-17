@@ -173,7 +173,7 @@ SynthUi.page('prompts', ctx => {
             const trimmed = text.replace(/^[ \t\n\r\v\0]+|(?<![ \t\n\r\v\0])[ \t\n\r\v\0]+$/g, '');
             if (isRewrite || !trimmed) text = trimmed;
         }
-        const unavailable = !text || (text === '0' && !!tokens && !isRewrite && !native && !relationship);
+        const unavailable = !text || (text === '0' && !!tokens && !isRewrite && !native && !relationship && key !== 'rel_llm_analysis');
         if (unavailable) {
             text = 'No stored wording · runtime fallback depends on context';
         } else if (tokens) {
