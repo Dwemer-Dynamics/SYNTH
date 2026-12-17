@@ -69,6 +69,16 @@ if ($synthServesDashboard && $synthDashboardPath && PHP_SAPI === 'cli-server') {
     }
 }
 
+// Mirror the filler rule's POST condition. Dispatch here so both mounts supply the same PATH_INFO.
+if ($synthAction === '-' && $synthRelativePath === 'media.php/filler/v1') {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        $_SERVER['PATH_INFO'] = '/filler/v1';
+        require __DIR__ . '/media.php';
+        return true;
+    }
+    $synthAction = 'index.php';
+}
+
 if ($synthAction === '-') {
     return false;
 }

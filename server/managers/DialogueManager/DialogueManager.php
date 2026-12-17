@@ -40,7 +40,7 @@ final class DialogueManager
         private SpeechManager $speech, private UtteranceDao $utterances, private TurnOutput $output,
         private ?WorldKnowledgeManager $knowledge = null) {}
 
-    public function converse(array $event): void
+    public function converse(array $event, ?\SYNTHClaimedRequest $owner = null): void
     {
         $timing = new DialogueStageTiming();
         try {
@@ -51,7 +51,9 @@ final class DialogueManager
                 $this->output->reject($rejected->getMessage());
                 return;
             }
-            $this->run($turn, $timing);
+            $offer = $owner ? \Synth\Managers\CharacterManager\FillerMedia::offer($owner, $turn) : null;
+            try { $this->run($turn, $timing); }
+            finally { $offer?->close(); }
         } catch (\SYNTHProtocolCancelled $error) {
             $timing->mark('cancelled');
             throw $error;
