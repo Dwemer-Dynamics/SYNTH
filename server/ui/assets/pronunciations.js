@@ -20,6 +20,10 @@ SynthUi.page('pronunciations', ctx => {
     const count = root.querySelector('[data-count]');
     const filter = root.querySelector('[data-filter]');
     const tagSelect = root.querySelector('[data-tag]');
+    const builtinFilter = root.querySelector('[data-builtin-filter]');
+    const builtins = root.querySelector('[data-builtins]');
+    const builtinCount = root.querySelector('[data-builtin-count]');
+    const scope = form.querySelector('details');
     const connectorSelect = root.querySelector('[data-connector]');
     const voiceSelect = root.querySelector('[data-voice]');
     const player = root.querySelector('[data-player]');
@@ -28,7 +32,7 @@ SynthUi.page('pronunciations', ctx => {
     const FIELDS = ['source_text', 'spoken_text', 'npc_names', 'races', 'tags'];
 
     let rules = [];
-    let available = true;
+    let available = false;
     let editing = null;
     let busy = false;
     let speaking = false;
@@ -36,7 +40,8 @@ SynthUi.page('pronunciations', ctx => {
     const quiet = error => error?.name === 'AbortError';
     const failText = error => (error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message);
     const values = () => Object.fromEntries(FIELDS.map(name => [name, form.elements[name].value.trim()]));
-    const formDirty = () => FIELDS.some(name => form.elements[name].value.trim() !== String(editing?.[name] ?? ''));
+    const formDirty = () => form.elements.enabled.checked !== (editing?.enabled ?? true)
+        || FIELDS.some(name => form.elements[name].value.trim() !== String(editing?.[name] ?? ''));
     const unguard = guard(() => busy || formDirty());
 
     // ---- Play
@@ -44,7 +49,7 @@ SynthUi.page('pronunciations', ctx => {
     const play = async (text, button) => {
         text = String(text || '').trim();
         if (speaking || !text) return;
-        if (!connectorSelect.value || !voiceSelect.value) { status(statusLine, 'Choose a TTS connector and a voice under Play with.', 'error'); return; }
+        if (!connectorSelect.value || !voiceSelect.value) { status(statusLine, 'Choose a TTS connector and a voice under Preview voice.', 'error'); return; }
         speaking = true;
         if (button) button.disabled = true;
         status(statusLine, 'Speaking "' + text + '"…');
@@ -89,34 +94,43 @@ SynthUi.page('pronunciations', ctx => {
     };
     const tagsOf = rule => String(rule.tags || '').split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean);
 
-    const render = () => {
-        const needle = filter.value.trim().toLowerCase();
-        const tag = tagSelect.value;
-        const shown = rules.filter(rule => (!tag || rule.is_builtin || tagsOf(rule).includes(tag))
+    // Each grid has its own search. Only custom rules have speaker tags.
+    const renderList = (builtin, search, container, counter) => {
+        const needle = search.value.trim().toLowerCase();
+        const tag = builtin ? '' : tagSelect.value;
+        const entries = rules.filter(rule => Boolean(rule.is_builtin) === builtin);
+        const shown = entries.filter(rule => (!tag || tagsOf(rule).includes(tag))
             && (!needle || [rule.source_text, rule.spoken_text, rule.npc_names, rule.races, rule.tags].some(value => String(value || '').toLowerCase().includes(needle))));
-        const custom = rules.filter(rule => !rule.is_builtin).length;
-        count.textContent = rules.length - custom + ' built-in, ' + custom + ' yours' + (shown.length !== rules.length ? ' · ' + shown.length + ' shown' : '');
-        rowsBody.replaceChildren(...(shown.length ? shown.map(rule => {
-            const toggle = h('button', {type: 'button', text: rule.enabled ? 'Turn off' : 'Turn on', disabled: !available || !rule.id});
+        counter.textContent = (shown.length === entries.length ? '' : shown.length + ' of ') + entries.length + (entries.length === 1 ? ' entry' : ' entries');
+        container.replaceChildren(...(shown.length ? shown.map(rule => {
+            const inEditor = editing && editing.id === rule.id;
+            const toggle = h('button', {type: 'button', text: inEditor ? 'Editing' : (rule.enabled ? 'Turn off' : 'Turn on'),
+                disabled: !available || !rule.id || Boolean(inEditor)});
             toggle.addEventListener('click', () => write(base + '/' + rule.id, {method: 'PATCH', body: {enabled: !rule.enabled}},
                 (rule.enabled ? 'Turned off ' : 'Turned on ') + '"' + rule.source_text + '".'));
-            const actions = [toggle];
+            const actions = [];
             if (!rule.is_builtin) {
                 const edit = h('button', {type: 'button', text: 'Edit', disabled: !available});
                 edit.addEventListener('click', () => startEdit(rule));
-                const remove = h('button', {type: 'button', class: 'danger', text: 'Delete', disabled: !available});
+                const remove = h('button', {type: 'button', class: 'danger delete-button', text: 'Delete', disabled: !available});
                 remove.addEventListener('click', () => {
                     if (window.confirm('Delete the rule for "' + rule.source_text + '"?')) write(base + '/' + rule.id, {method: 'DELETE'}, 'Deleted "' + rule.source_text + '".');
                 });
                 actions.push(edit, remove);
             }
-            return h('tr', {class: rule.enabled ? '' : 'pron-off'},
-                h('td', {}, h('span', {class: 'pron-with-play'}, h('span', {text: rule.source_text}), playButton(rule.source_text, rule.source_text))),
-                h('td', {}, h('span', {class: 'pron-with-play'}, h('span', {text: rule.spoken_text}), playButton(rule.spoken_text, rule.spoken_text))),
-                h('td', {text: scopeOf(rule)}),
-                h('td', {}, h('span', {class: 'synth-pill' + (rule.enabled ? ' is-ok' : ''), text: (rule.is_builtin ? 'Built-in' : 'Yours') + (rule.enabled ? '' : ', off')})),
-                h('td', {}, h('span', {class: 'tts-actions pron-actions'}, actions)));
-        }) : [h('tr', {}, h('td', {colspan: 5, class: 'synth-muted', text: rules.length ? 'No rule matches.' : 'No rules yet.'}))]));
+            const spelling = (label, text) => h('div', {},
+                h('span', {class: 'pron-label', text: label}),
+                h('div', {class: 'pron-static-row'}, h('span', {class: 'pron-static', text}), playButton(text, text)));
+            return h('div', {class: 'pron-cols pron-row' + (rule.enabled ? '' : ' is-disabled')},
+                spelling('Original', rule.source_text), spelling('Spoken version', rule.spoken_text),
+                h('div', {}, h('span', {class: 'pron-label', text: 'Applies to'}), h('p', {class: 'pron-scope', text: scopeOf(rule)})),
+                h('div', {}, h('span', {class: 'pron-label', text: 'Enabled'}), h('span', {text: rule.enabled ? 'Yes' : 'No'})),
+                h('div', {class: 'pron-actions'}, toggle, ...actions));
+        }) : [h('p', {class: 'pron-empty', text: entries.length ? 'No rule matches.' : 'No rules yet.'})]));
+    };
+    const render = () => {
+        renderList(false, filter, rowsBody, count);
+        renderList(true, builtinFilter, builtins, builtinCount);
     };
 
     const load = async () => {
@@ -127,17 +141,22 @@ SynthUi.page('pronunciations', ctx => {
             root.querySelector('[data-unavailable]').hidden = available;
             saveButton.disabled = !available;
             const chosen = tagSelect.value;
-            tagSelect.replaceChildren(h('option', {value: '', text: 'All rules'}),
+            tagSelect.replaceChildren(h('option', {value: '', text: 'All tags'}),
                 ...(answer.tags || []).map(tag => h('option', {value: tag, text: tag, selected: tag === chosen})));
             render();
         } catch (error) {
-            if (!quiet(error)) { count.textContent = ''; status(statusLine, 'The rules could not be read: ' + error.message, 'error'); }
+            if (!quiet(error)) {
+                available = false;
+                saveButton.disabled = true;
+                render();
+                status(statusLine, 'The rules could not be read: ' + error.message, 'error');
+            }
         }
     };
 
     // One write, then a fresh list. Errors keep the route's fixed text.
     const write = async (target, options, done) => {
-        if (busy) return false;
+        if (busy || !available) return false;
         busy = true;
         let ok = false;
         try {
@@ -148,32 +167,51 @@ SynthUi.page('pronunciations', ctx => {
         } catch (error) {
             if (!quiet(error)) status(statusLine, failText(error), 'error');
         } finally {
+            await load();
             busy = false;
         }
-        await load();
         return ok;
     };
 
     // ---- Form
 
+    const updateScope = () => {
+        const summary = scopeOf(values());
+        form.querySelector('.pron-badge').textContent = summary === 'Everyone' ? 'Global' : 'Scoped';
+        form.querySelector('.pron-scope-text').textContent = summary === 'Everyone' ? 'Every NPC uses this entry.' : summary;
+    };
+    form.addEventListener('input', updateScope);
     const startEdit = rule => {
+        if (busy || (rule && formDirty() && !window.confirm('Replace the unsaved pronunciation draft?'))) return;
         editing = rule;
         FIELDS.forEach(name => { form.elements[name].value = rule?.[name] ?? ''; });
         form.elements.enabled.checked = rule ? rule.enabled : true;
-        formTitle.textContent = rule ? 'Edit the rule for "' + rule.source_text + '"' : 'Add a rule';
-        saveButton.textContent = rule ? 'Save rule' : 'Add rule';
+        formTitle.textContent = rule ? 'Edit the rule for "' + rule.source_text + '"' : 'Add Custom Pronunciation';
+        saveButton.textContent = rule ? 'Save rule' : 'Add Entry';
         cancelButton.hidden = !rule;
-        if (rule) formTitle.focus();
+        scope.open = Boolean(rule && (rule.npc_names || rule.races || rule.tags));
+        updateScope();
+        render();
+        formTitle.focus();
     };
     cancelButton.addEventListener('click', () => startEdit(null));
-    saveButton.addEventListener('click', async () => {
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (busy || !available) return;
         const body = {...values(), enabled: form.elements.enabled.checked};
-        if (!body.source_text || !body.spoken_text) { status(statusLine, 'Fill in the written word and how to say it.', 'error'); return; }
+        if (!body.source_text || !body.spoken_text) { status(statusLine, 'Fill in the written word and how to say it.', 'error'); statusLine.focus(); return; }
         const saved = await write(editing ? base + '/' + editing.id : base, {method: editing ? 'PATCH' : 'POST', body},
             (editing ? 'Saved' : 'Added') + ' the rule for "' + body.source_text + '".');
-        if (saved) startEdit(null);
+        // Keep edits typed while the save and list refresh were in flight.
+        const current = values();
+        if (saved && FIELDS.every(name => current[name] === body[name]) && form.elements.enabled.checked === body.enabled) startEdit(null);
+        else if (saved && editing) {
+            // A newer draft may equal the old rule. Compare it to the acknowledged edit from now on.
+            editing = {...editing, ...body};
+        } else if (!saved) statusLine.focus();
     });
     filter.addEventListener('input', render);
+    builtinFilter.addEventListener('input', render);
     tagSelect.addEventListener('change', render);
 
     // ---- Play with: connectors and sample voices, read once.
