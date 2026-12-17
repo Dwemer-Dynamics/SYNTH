@@ -1,0 +1,16 @@
+/* Override the shared theme’s important table padding within this page only. */
+.playthroughs-page .playthroughs-panel { padding: 20px; border-radius: 8px; }
+.playthroughs-page .synth-status { margin: 10px 0 0; font-size: .95em; }
+.playthroughs-page .synth-table-scroll { box-sizing: border-box; width: 100%; margin-top: 10px; padding: 12px; border: 1px solid var(--synth-border); border-radius: 10px; }
+.playthroughs-page .synth-table { margin: 0; border: 0; min-width: 560px; table-layout: fixed; font-size: 13px; }
+.playthroughs-page .synth-table th { position: sticky; top: -12px; z-index: 2; padding: 12px 10px !important; white-space: normal; font-size: .95em; font-weight: 700; border-bottom: 2px solid var(--synth-border); }
+.playthroughs-page .synth-table td { padding: 10px !important; font-size: inherit; line-height: 1.5; }
+@media (max-width: 900px) {
+    .playthroughs-page .playthroughs-panel { padding: 14px; }
+    .playthroughs-page .synth-table :is(th, td) { padding: 8px !important; }
+}
+.playthroughs-page .snapshot-note { max-width: 80ch; margin: 0 0 8px; color: var(--synth-text-muted); font-size: .95em; }
+.playthroughs-page .control-stats { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; }
+.playthroughs-page .control-stats .synth-card { padding: 0; background: none; border: 0; overflow-wrap: anywhere; }
+.playthroughs-page .control-stats .synth-stat-value { font-size: 1rem; }
+.playthroughs-page h2 { margin: 18px 0 8px; padding-top: 16px; border-top: 1px solid var(--synth-border); font-size: 1.15em; color: var(--synth-accent); }
