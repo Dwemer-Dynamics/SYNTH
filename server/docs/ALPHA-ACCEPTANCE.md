@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Saved and draft biography estimates
+
+- [ ] Load the last speaker in Global Settings. Toggle a biography section and verify only the draft estimate changes.
+      Check that saving or leaving the page clears the comparison. No provider count should appear.
+
 ## Automations
 
 - [ ] Flat: drop one commitment and verify the other plugin’s task survives. Refuse stale confirmations after reload or disconnect. Check VR has no Drop button.

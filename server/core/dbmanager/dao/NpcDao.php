@@ -609,6 +609,44 @@ class NpcDao
         }
     }
 
+    /** Select the latest delivered line first so an ineligible speaker never reveals an older profile. */
+    public function previewSpeaker(array $session): ?array
+    {
+        $row = $this->connection()->fetchAssociative(<<<'SQL'
+            WITH last_line AS (
+                SELECT session_id, generation, request_id, turn_id, speaker_identity_id, context_sequence, receipt_at
+                  FROM public.core_dialogue_utterance
+                 WHERE session_id = ? AND generation = ? AND state IN ('spoken','presented')
+                   AND receipt_at IS NOT NULL
+                 ORDER BY receipt_at DESC, created_at DESC, line_id DESC LIMIT 1
+            )
+            SELECT n.id, left(n.npc_name, 100) AS name,
+                   CASE WHEN length(n.personality) <= 4096 THEN n.personality END AS personality,
+                   CASE WHEN length(n.occupation) <= 4096 THEN n.occupation END AS occupation,
+                   CASE WHEN length(n.appearance) <= 4096 THEN n.appearance END AS appearance,
+                   CASE WHEN length(n.goals) <= 4096 THEN n.goals END AS goals,
+                   setting.config_value AS selection, u.request_id, u.turn_id, u.receipt_at
+              FROM last_line u
+              JOIN public.core_runtime_session r ON r.session_id = u.session_id AND r.active_generation = u.generation
+                   AND r.playthrough_id = ? AND r.state = 'active'
+              JOIN public.core_request_execution e ON e.session_id = u.session_id AND e.request_id = u.request_id
+                   AND e.turn_id = u.turn_id AND e.generation = u.generation AND e.event_type IN ('input_text','input_audio')
+                   AND e.state = 'complete' AND e.error_code IS NULL
+              JOIN public.core_runtime_context origin ON origin.session_id = u.session_id
+                   AND origin.generation = u.generation AND origin.snapshot_sequence = u.context_sequence
+                   AND origin.playthrough_id = r.playthrough_id AND origin.player_identity_id <> u.speaker_identity_id
+              JOIN public.core_actor_identity a ON a.id = u.speaker_identity_id AND a.game = 'fo4'
+                   AND a.playthrough_id = r.playthrough_id
+              JOIN public.core_npc n ON n.actor_identity_id = a.id AND n.npc_name <> 'The Narrator'
+                   AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+              LEFT JOIN public.core_config_setting setting ON setting.scope = 'general'
+                   AND setting.config_key = 'PROMPT_CONTEXT_OPTIONS'
+             WHERE NOT EXISTS (SELECT 1 FROM public.core_npc other WHERE other.actor_identity_id = a.id AND other.id <> n.id)
+            SQL, [$session['session_id'], $session['active_generation'], $session['playthrough_id']]);
+
+        return $row === false ? null : $row;
+    }
+
     /** Only a unique Fallout actor linked to the loaded playthrough. Never resolve by label. */
     public function knowledgeReader(int $id, string $playthrough): ?array
     {

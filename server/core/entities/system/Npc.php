@@ -15,6 +15,12 @@ final class Npc extends AbstractNpc
 {
     use CopiesMappedEntity;
 
+    /** Only the last delivered speaker and the public fields needed by Global Settings. */
+    public static function previewSpeaker(array $session): ?array
+    {
+        return NpcDao::current()->previewSpeaker($session);
+    }
+
     public static function knowledgeReader(int $id, string $playthrough): ?array
     {
         return NpcDao::current()->knowledgeReader($id, $playthrough);
