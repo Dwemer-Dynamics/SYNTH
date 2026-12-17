@@ -1546,7 +1546,8 @@
     },
     "snapshot_plugin": {
       "type": "string",
-      "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.(esm|esp|esl)$",
+      "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.(esm|esp|esl)(?![\\s\\S])",
+      "description": "Enforce the 255-byte UTF-8 limit in the sender and receiver. maxLength counts characters.",
       "maxLength": 255
     }
   }
