@@ -11,6 +11,12 @@ use Synth\Core\DbManager\Dao\DirectorSceneDao;
 
 final class DirectorSceneRecord
 {
+    // Keep the admission lock on its own connection until recognition and recording finish.
+    public static function withDedicatedSession(Closure $work): ?string
+    {
+        return DirectorSceneDao::withDedicatedSession($work);
+    }
+
     public static function requireIdle(EntityManager $em): void
     {
         DirectorSceneDao::using($em)->requireIdle();

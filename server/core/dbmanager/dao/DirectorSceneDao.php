@@ -14,6 +14,32 @@ final class DirectorSceneDao
 {
     use UsesEntityManager;
 
+    public static function withDedicatedSession(Closure $work): ?string
+    {
+        // Never borrow Bootstrap's session. Lazy PDO opens only when the validated request needs SQL.
+        require_once dirname(__DIR__, 3).'/lib/db_connection_settings.php';
+        $cfg = \synthDbConnectionSettings();
+        $db = \Doctrine\DBAL\DriverManager::getConnection([
+            'driver' => 'pdo_pgsql', 'host' => $cfg['host'], 'port' => $cfg['port'],
+            'dbname' => $cfg['dbname'], 'user' => $cfg['username'], 'password' => $cfg['password'],
+            'driverOptions' => [\PDO::ATTR_PERSISTENT => false],
+        ]);
+        try {
+            $config = new \Doctrine\ORM\Configuration();
+            $config->setMetadataDriverImpl(new \Doctrine\ORM\Mapping\Driver\AttributeDriver([]));
+            if (PHP_VERSION_ID >= 80400) {
+                $config->enableNativeLazyObjects(true);
+            } else {
+                $config->setProxyDir(sys_get_temp_dir());
+                $config->setProxyNamespace('Synth\Core\Entities\Proxies');
+            }
+            $em = new \Doctrine\ORM\EntityManager($db, $config);
+            return $work($em);
+        } finally {
+            $db->close();
+        }
+    }
+
     // Never nest inside a caller transaction or use the externally owned legacy driver.
     public function requireIdle(): void
     {

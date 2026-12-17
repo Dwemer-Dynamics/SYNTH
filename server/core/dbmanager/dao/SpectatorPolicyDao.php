@@ -176,6 +176,30 @@ final class SpectatorPolicyDao
         return ['policy' => $policy, 'applied_revision' => $accepted];
     }
 
+    // Read only. sync(null) locks the active bound session and policy without acknowledging a revision.
+    public function directorManifest(array $probe, #[\SensitiveParameter] string $binding): ?array
+    {
+        return $this->inTransaction(function () use ($probe, $binding): ?array {
+            $state = $this->sync($probe['session_id'], $probe['generation'], $binding, $probe['epoch']);
+            if (!$state['policy']['enabled'] || $state['policy']['revision'] !== $probe['revision']
+                || $state['applied_revision'] !== $probe['revision']) return null;
+
+            $json = $this->connection()->fetchOne(
+                "SELECT r.capabilities::text FROM public.core_runtime_session r
+                 WHERE r.session_id = ? AND r.active_generation = ? AND r.runtime_variant = ?
+                   AND r.game = 'fo4' AND r.state = 'active'
+                   AND EXISTS (SELECT 1 FROM public.core_protocol_event p
+                       WHERE p.session_id = r.session_id AND p.generation = r.active_generation AND p.event_type = 'init'
+                         AND p.canonical_event->'protocol_version' = '2'::jsonb
+                         AND p.canonical_event->>'runtime_variant' = r.runtime_variant
+                         AND p.canonical_event->'capabilities' = r.capabilities)",
+                [$probe['session_id'], $probe['generation'], $probe['runtime_variant']]
+            );
+            $caps = is_string($json) ? json_decode($json, false, 3, JSON_THROW_ON_ERROR) : null;
+            return is_array($caps) ? $caps : null;
+        });
+    }
+
     /** Replaces insertClaim for new sensitive work only. A duplicate aborts, never updating the first admission. */
     public function insertClaim(string $session, string $request, string $turn, int $generation, string $sha256,
         string $eventType, int $contextSequence): array

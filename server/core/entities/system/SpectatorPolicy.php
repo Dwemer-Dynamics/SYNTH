@@ -23,6 +23,13 @@ final class SpectatorPolicy
         return SpectatorPolicyDao::current($db)->syncOwner($session, $generation, $binding, $epoch, $applied);
     }
 
+    // Read the bound session manifest without acknowledging a new Spectator policy revision.
+    public static function directorManifest(\Doctrine\ORM\EntityManager $em, array $probe,
+        #[\SensitiveParameter] string $binding): ?array
+    {
+        return SpectatorPolicyDao::using($em)->directorManifest($probe, $binding);
+    }
+
     public static function boundAdmission(object $db, array $event): ?string
     {
         return SpectatorPolicyDao::current($db)
