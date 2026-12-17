@@ -6,12 +6,29 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\ItemDescriptionCustomDao;
 use Synth\Core\Entities\Base\AbstractItemDescriptionCustom;
 
 /** One row of core_item_description_custom. */
 final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
 {
     use CopiesMappedEntity;
+
+    /** @return list<array<string, mixed>> */
+    public static function exportAuthored(?object $db): array
+    {
+        return ItemDescriptionCustomDao::current($db)->exportRows();
+    }
+
+    public static function deleteAuthored(?object $db): void
+    {
+        ItemDescriptionCustomDao::current($db)->deleteAuthored();
+    }
+
+    public static function importRow(?object $db, string $plugin, string $baseid, string $name, string $description): void
+    {
+        ItemDescriptionCustomDao::current($db)->importRow($plugin, $baseid, $name, $description);
+    }
 
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractItemDescriptionCustom $mapped): self

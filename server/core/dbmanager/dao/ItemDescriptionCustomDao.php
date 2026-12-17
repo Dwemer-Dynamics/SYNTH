@@ -1,6 +1,6 @@
 <?php
 
-// Reads and writes core_item_description_custom: reads by key, and the upsert, truncate and export the description manager page uses.
+// Reads and writes core_item_description_custom: reads by key, and the import, reset and export the description manager page uses.
 
 declare(strict_types=1);
 
@@ -27,26 +27,28 @@ final class ItemDescriptionCustomDao
         return array_values($this->fresh()->getRepository(AbstractItemDescriptionCustom::class)->findBy([], ['plugin' => 'ASC', 'baseid' => 'ASC'], max(1, $limit)));
     }
 
-    /** Inserts or updates one custom item description keyed by (plugin, baseid). Throws on a database error. */
-    public function upsert(string $plugin, string $baseid, string $name, string $description): void
+    /** An explicit CSV row owns its exact key, even when its text is blank. */
+    public function importRow(string $plugin, string $baseid, string $name, string $description): void
     {
         $this->connection()->executeStatement(
-            'INSERT INTO public.core_item_description_custom (plugin, baseid, name, description) VALUES (?, ?, ?, ?) '
-            .'ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description',
+            'INSERT INTO public.core_item_description_custom (plugin, baseid, name, description, origin) '
+            ."VALUES (?, ?, ?, ?, 'import') "
+            .'ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, origin = EXCLUDED.origin',
             [$plugin, $baseid, $name, $description]
         );
     }
 
-    /** Deletes every custom item description (TRUNCATE). Throws on a database error. */
-    public function truncate(): void
+    /** Reset only entries owned by authors. */
+    public function deleteAuthored(): void
     {
-        $this->connection()->executeStatement('TRUNCATE TABLE public.core_item_description_custom');
+        $this->connection()->executeStatement("DELETE FROM public.core_item_description_custom WHERE origin IN ('manual', 'import')");
     }
 
-    /** Every custom description for the CSV export, ordered by plugin then baseid. @return list<array<string, mixed>> */
+    /** Every authored description for the CSV export, ordered by plugin then baseid. @return list<array<string, mixed>> */
     public function exportRows(): array
     {
-        return $this->connection()->fetchAllAssociative('SELECT plugin, baseid, name, description FROM public.core_item_description_custom ORDER BY plugin ASC, baseid ASC');
+        return $this->connection()->fetchAllAssociative('SELECT plugin, baseid, name, description FROM public.core_item_description_custom '
+            ."WHERE origin IN ('manual', 'import') ORDER BY plugin ASC, baseid ASC");
     }
 
     /**

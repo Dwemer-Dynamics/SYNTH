@@ -10,7 +10,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\LibraryManager;
 
-use Synth\Core\DbManager\Dao\ItemDescriptionCustomDao;
+use Synth\Core\Entities\System\ItemDescriptionCustom;
 use Synth\Core\DbManager\Dao\NpcBiographyTemplateCustomDao;
 use Synth\Core\DbManager\Dao\WorldknowledgeArticleDao;
 
@@ -85,7 +85,7 @@ final class LibraryCsv
         $db = \Synth\Bootstrap::db();
         $rows = match ($this->kind) {
             'npcbio' => NpcBiographyTemplateCustomDao::current($db)->exportRows(),
-            'items' => ItemDescriptionCustomDao::current($db)->exportRows(),
+            'items' => ItemDescriptionCustom::exportAuthored($db),
             'worldknowledge' => WorldknowledgeArticleDao::current($db)->exportCustom(),
         };
         fputcsv($out, self::COLUMNS[$this->kind], ',', '"', '');
@@ -123,7 +123,7 @@ final class LibraryCsv
         $db = \Synth\Bootstrap::db();
         match ($this->kind) {
             'npcbio' => NpcBiographyTemplateCustomDao::current($db)->truncate(),
-            'items' => ItemDescriptionCustomDao::current($db)->truncate(),
+            'items' => ItemDescriptionCustom::deleteAuthored($db),
             'worldknowledge' => WorldknowledgeArticleDao::current($db)->deleteAllCustom(),
         };
     }
@@ -217,7 +217,7 @@ final class LibraryCsv
         if ($rows === [] || strtolower(trim($rows[0][0] ?? '')) !== 'plugin') {
             throw new \InvalidArgumentException('Invalid CSV header. Expected: plugin, baseid, name, description.');
         }
-        $dao = ItemDescriptionCustomDao::current(\Synth\Bootstrap::db());
+        $db = \Synth\Bootstrap::db();
         $result = ['imported' => 0, 'skipped' => 0, 'errors' => []];
         foreach (array_slice($rows, 1) as $row) {
             $baseid = trim($row[1] ?? '');
@@ -230,7 +230,7 @@ final class LibraryCsv
             }
             $baseid = substr($baseid, 0, 128);
             try {
-                $dao->upsert(trim($row[0] ?? ''), $baseid, $row[2] ?? '', $row[3] ?? '');
+                ItemDescriptionCustom::importRow($db, trim($row[0] ?? ''), $baseid, $row[2] ?? '', $row[3] ?? '');
                 $result['imported']++;
             } catch (\Throwable $error) {
                 $result['errors'][] = "Base id '$baseid': it could not be saved (" . get_class($error) . ').';

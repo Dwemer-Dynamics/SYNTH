@@ -1,0 +1,2 @@
+column|public|core_item_description_custom|origin|text|text|NO|'manual'::text|
+constraint|public|core_item_description_custom|core_item_description_custom_origin_check|c|t|CHECK ((origin = ANY (ARRAY['manual'::text, 'import'::text, 'game'::text, 'picture'::text])))

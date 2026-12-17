@@ -219,7 +219,7 @@ final class SchemaCheck
     {
         return array_map('strval', $connection->fetchFirstColumn(<<<'SQL'
             SELECT concat_ws('|', 'table', table_schema, table_name,
-                   CASE WHEN table_schema = 'public' AND table_name IN ('core_director_scene', 'core_npc_editor_memory', 'core_dialogue_route',
+                   CASE WHEN table_schema = 'public' AND table_name IN ('core_item_description_custom', 'core_director_scene', 'core_npc_editor_memory', 'core_dialogue_route',
                         'core_narrator_offer', 'core_narrator_lane_head', 'core_narrator_conversation',
                         'core_config_setting', 'core_runtime_session', 'core_request_execution')
                         AND NOT EXISTS (SELECT 1 FROM pg_class
@@ -229,7 +229,8 @@ final class SchemaCheck
             UNION ALL
             SELECT concat_ws('|', 'column', table_schema, table_name, column_name, data_type, udt_name, is_nullable,
                              CASE WHEN table_schema = 'public' AND (
-                                      (table_name = 'core_dialogue_route' AND column_name = 'spectator_at_issue')
+                                      (table_name = 'core_item_description_custom' AND column_name = 'origin')
+                                      OR (table_name = 'core_dialogue_route' AND column_name = 'spectator_at_issue')
                                       OR (table_name = 'core_narrator_offer' AND column_name IN ('target_state_id', 'switch_selection'))
                                       OR (table_name = 'core_narrator_lane_head' AND column_name IN ('invitation', 'superseded'))
                                       OR table_name IN ('core_narrator_conversation', 'core_director_scene')
@@ -238,8 +239,10 @@ final class SchemaCheck
                                   ) AND EXISTS (
                                       SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.' || table_name)
                                        AND attname = column_name AND (attgenerated <> '' OR attidentity <> ''
-                                           OR (atthasmissing AND (column_name NOT IN ('switch_selection', 'superseded')
-                                               OR attmissingval::text <> '{f}')))
+                                           OR (atthasmissing AND attmissingval::text IS DISTINCT FROM CASE
+                                               WHEN column_name = 'origin' THEN '{manual}'
+                                               WHEN column_name IN ('switch_selection', 'superseded') THEN '{f}'
+                                               ELSE '' END))
                                   ) THEN 'NON-ORDINARY' ELSE coalesce(column_default, '') END, coalesce(character_maximum_length::text, ''))
               FROM information_schema.columns WHERE (table_schema IN ('synth', 'synth_meta') OR (table_schema = 'public' AND table_name LIKE 'core\_%'))
             UNION ALL
