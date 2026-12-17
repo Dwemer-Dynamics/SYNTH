@@ -144,8 +144,8 @@ final class BglEconomy
      * @param list<array<string, mixed>> $merchants as merchants() lists them
      * @return array<string, mixed>
      */
-    public static function settle(string $playthroughId, string $npcFormId, array $action, array $rule, array $load, array $place,
-        array $merchants): array
+    public static function settle(string $playthroughId, string $npcFormId, string $npcPlugin, array $action, array $rule,
+        array $load, array $place, array $merchants): array
     {
         $refuse = static fn (string $code): array => BglDrive::activity($action, 'refused', $code, $place['name']);
         if (!self::enabled()) {
@@ -161,7 +161,7 @@ final class BglEconomy
             if ($job === null) {
                 return $refuse('no_job');
             }
-            $shift = self::workShift($playthroughId, $npcFormId, $load['gamets']);
+            $shift = self::workShift($playthroughId, $npcFormId, $npcPlugin, $load['gamets']);
             if ($shift === false) {
                 return $refuse('off_shift');
             }
@@ -226,10 +226,10 @@ final class BglEconomy
      * Whether the NPC may work now by its P17 routine: the work entry's place name while its window runs, false outside it, and
      * null when it has no work routine (it works where it is, at any hour).
      */
-    private static function workShift(string $playthroughId, string $npcFormId, int $gamets): string|false|null
+    private static function workShift(string $playthroughId, string $npcFormId, string $npcPlugin, int $gamets): string|false|null
     {
         $minute = intdiv(($gamets % BglInnerLife::GAMETS_PER_DAY) * 1440, BglInnerLife::GAMETS_PER_DAY);
-        foreach (\Synth\Core\Entities\System\NpcSchedule::forNpc(null, $playthroughId, $npcFormId) as $entry) {
+        foreach (\Synth\Core\Entities\System\NpcSchedule::forNpc(null, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
             if ($entry['activity'] !== 'work') {
                 continue;
             }
@@ -258,10 +258,10 @@ final class BglEconomy
     }
 
     /** The game hours of a work routine window, for the prompt ("08:00 to 18:00 at the bar"); null without one. */
-    public static function routineText(string $playthroughId, string $npcFormId): ?string
+    public static function routineText(string $playthroughId, string $npcFormId, string $npcPlugin): ?string
     {
         $parts = [];
-        foreach (\Synth\Core\Entities\System\NpcSchedule::forNpc(null, $playthroughId, $npcFormId) as $entry) {
+        foreach (\Synth\Core\Entities\System\NpcSchedule::forNpc(null, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
             $parts[] = ($entry['activity'] === 'sleep' ? 'sleeps' : 'works') . ' ' . sprintf('%02d:%02d', intdiv($entry['start_minute'], 60),
                 $entry['start_minute'] % 60) . ' to ' . sprintf('%02d:%02d', intdiv($entry['end_minute'], 60), $entry['end_minute'] % 60)
                 . ($entry['place'] === null ? '' : ' at ' . $entry['place']['name']);

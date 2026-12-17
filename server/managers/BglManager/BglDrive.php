@@ -93,10 +93,11 @@ final class BglDrive
         $people = [];
         $places = [];
         $plugin = $npc['npc_plugin'] ?? null;
-        if (is_string($plugin) && trim($plugin) !== '') {
-            foreach (NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES, $plugin) as $own) {
-                $places[] = $own['name'];
-            }
+        if (!is_string($plugin) || trim($plugin) === '') {
+            return null;
+        }
+        foreach (NpcPlace::forNpc(null, $playthroughId, $formId, self::OWN_PLACES, $plugin) as $own) {
+            $places[] = $own['name'];
         }
         foreach (BglEnrollment::roster(null, $playthroughId, false, BglRoster::MAX_LISTED) as $row) {
             $where = trim((string) ($row['location_name'] ?? '')) ?: trim((string) ($row['cell_name'] ?? ''));
@@ -136,7 +137,7 @@ final class BglDrive
 
         $journal = new AdventureJournal();
         $data = "What {$name} does with their days: " . self::DRIVE_TEXT[$rule['drive']] . ".\n";
-        $routine = BglEconomy::routineText($playthroughId, $formId);
+        $routine = BglEconomy::routineText($playthroughId, $formId, $plugin);
         if ($routine !== null) {
             $data .= "{$name}'s daily routine: {$routine}.\n";
         }
@@ -185,8 +186,8 @@ final class BglDrive
                 '  {"name": "rest"}: rest where they are',
             ])) . "\n";
 
-        return ['rule' => $rule, 'actions' => $actions, 'places' => $places, 'people' => $people, 'merchants' => $merchants,
-            'data' => $data, 'system' => $system];
+        return ['npc_plugin' => $plugin, 'rule' => $rule, 'actions' => $actions, 'places' => $places, 'people' => $people,
+            'merchants' => $merchants, 'data' => $data, 'system' => $system];
     }
 
     /**
@@ -251,7 +252,8 @@ final class BglDrive
             return self::activity($action, 'refused', 'not_offered', $place['name']);
         }
         if (in_array($action['name'], ['work', 'sell', 'buy'], true)) {
-            return BglEconomy::settle($playthroughId, $npcFormId, $action, $offer['rule'], $load, $place, $offer['merchants']);
+            return BglEconomy::settle($playthroughId, $npcFormId, $offer['npc_plugin'], $action, $offer['rule'], $load,
+                $place, $offer['merchants']);
         }
         if ($action['name'] === 'rest') {
             return self::activity($action, 'done', null, $place['name']);

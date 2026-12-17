@@ -15,12 +15,12 @@ final class NpcScheduleDao
         location_form_id, location_plugin, revision';
 
     /** One NPC's entries, sleep first. @return list<array<string, mixed>> */
-    public function forNpc(string $playthroughId, string $npcFormId): array
+    public function forNpc(string $playthroughId, string $npcFormId, string $npcPlugin): array
     {
         return $this->rows(
             'SELECT ' . self::COLUMNS . ' FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ?
-             ORDER BY activity',
-            [$playthroughId, $npcFormId]
+               AND lower(npc_plugin) = lower(?) ORDER BY activity',
+            [$playthroughId, $npcFormId, $npcPlugin]
         );
     }
 
@@ -35,9 +35,9 @@ final class NpcScheduleDao
 
     /** Sets the NPC's entry for one activity; an existing entry that changes gets the next revision. */
     public function set(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $activity,
-        int $startMinute, int $endMinute, ?array $place): void
+        int $startMinute, int $endMinute, ?array $place): bool
     {
-        $this->connection()->executeStatement(
+        $changed = $this->connection()->executeStatement(
             'INSERT INTO public.core_npc_schedule (playthrough_id, npc_form_id, npc_plugin, npc_name, activity, start_minute,
                 end_minute, place_name, location_form_id, location_plugin)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -45,21 +45,37 @@ final class NpcScheduleDao
                 end_minute = EXCLUDED.end_minute, place_name = EXCLUDED.place_name, location_form_id = EXCLUDED.location_form_id,
                 location_plugin = EXCLUDED.location_plugin, npc_name = EXCLUDED.npc_name,
                 revision = core_npc_schedule.revision + 1, updated_at = now()
-             WHERE (core_npc_schedule.start_minute, core_npc_schedule.end_minute, core_npc_schedule.place_name,
+             WHERE lower(core_npc_schedule.npc_plugin) = lower(EXCLUDED.npc_plugin)
+               AND (core_npc_schedule.start_minute, core_npc_schedule.end_minute, core_npc_schedule.place_name,
                     core_npc_schedule.location_form_id, core_npc_schedule.location_plugin)
                 IS DISTINCT FROM (EXCLUDED.start_minute, EXCLUDED.end_minute, EXCLUDED.place_name,
                     EXCLUDED.location_form_id, EXCLUDED.location_plugin)',
             [$playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute,
              $place['name'] ?? null, $place['location_form_id'] ?? null, $place['location_plugin'] ?? null]
         );
+        if ($changed > 0) {
+            return true;
+        }
+        // A guarded upsert skips both foreign slots and identical repeats. Only confirm the requested owner's state.
+        foreach ($this->forNpc($playthroughId, $npcFormId, $npcPlugin) as $row) {
+            if ($row['activity'] === $activity) {
+                return $row['start_minute'] === $startMinute && $row['end_minute'] === $endMinute
+                    && ($row['place']['name'] ?? null) === ($place['name'] ?? null)
+                    && ($row['place']['location_form_id'] ?? null) === ($place['location_form_id'] ?? null)
+                    && ($row['place']['location_plugin'] ?? null) === ($place['location_plugin'] ?? null);
+            }
+        }
+
+        return false;
     }
 
     /** Removes the NPC's entry for one activity, or every entry when $activity is null; returns how many went. */
-    public function clear(string $playthroughId, string $npcFormId, ?string $activity): int
+    public function clear(string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity): int
     {
         return $this->connection()->executeStatement(
-            'DELETE FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? AND (CAST(? AS text) IS NULL OR activity = ?)',
-            [$playthroughId, $npcFormId, $activity, $activity]
+            'DELETE FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ?
+               AND lower(npc_plugin) = lower(?) AND (CAST(? AS text) IS NULL OR activity = ?)',
+            [$playthroughId, $npcFormId, $npcPlugin, $activity, $activity]
         );
     }
 
