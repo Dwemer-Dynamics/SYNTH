@@ -156,7 +156,8 @@ final class ChatPanelDao
             try {
                 $claimed = $this->inTransaction(static function () use ($connection, $key) {
                     $connection->executeStatement("SET LOCAL lock_timeout = '1s'");
-                    $connection->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))', [$key[0]]);
+                    // Serialize only with offer rotation. Session contention must not prevent spending.
+                    $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtext('recent:spend'), hashtext(?))", [$key[0]]);
                     return $connection->fetchOne(
                         "INSERT INTO public.core_config_setting (scope, config_key, config_value, updated_at)
                          SELECT 'recent_history_spent', config_key, config_value, clock_timestamp() AT TIME ZONE 'UTC'
@@ -304,7 +305,8 @@ final class ChatPanelDao
                 $request['offer_request_id'] ?? $request['request_id'], $request['context_request_id'],
                 $request['form_id'], $request['origin_plugin'], $owner, $lines, $rows], JSON_THROW_ON_ERROR));
             if ($offer === null) {
-                // Only issuing a fresh offer under the same session lock reopens confirmation.
+                // Only a fresh offer reopens confirmation. Spend transactions never wait for the session.
+                $connection->fetchOne("SELECT pg_advisory_xact_lock(hashtext('recent:spend'), hashtext(?))", [$sessionId]);
                 $connection->executeStatement(
                     "DELETE FROM public.core_config_setting WHERE scope = 'recent_history_spent' AND config_key = ?",
                     [$sessionId]);

@@ -2495,7 +2495,7 @@ private:
                 .timeout_ms = 8000, .accept = "application/json", .maximum_response_bytes = 2048};
             {
                 std::scoped_lock lock{state_mutex_};
-                if (post.body.size() > 1024 || !current()) return {};
+                if (post.body.size() > 2048 || !current()) return {};
             }
             const auto response = transport_.send_direct_menu(post, dispatch_stopped);
             if (!response.delivered() || response.response.status != 200 || stopped()) return {};
