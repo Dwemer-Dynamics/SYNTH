@@ -51,7 +51,11 @@ Int status = SYNTHNative.SendContextEvent("settlement_raids", "raid_started", "R
   waits.
 - Accepted means queued, not delivered. The queue holds 16 events for at most 30 seconds. The next
   game pump adds them to the world event batch, after the game's own events and within its limit
-  of 8 per batch. They then share the world events' retry, storage and prompt path
+  of 8 per batch. The server can reject the entire batch after extension filtering. If a mod event
+  fails validation, the server warns once per rejected request with its zero-based index, a reason
+  and whichever reported source and name pass the identifier rules. These labels come from the
+  filtered event and do not prove who sent it. The warning omits the text. There is no delivery
+  callback. Events that pass validation share the world events' retry, storage and prompt path
   ([WORLD-EVENTS.md](WORLD-EVENTS.md)): one history row per event, seen by the player, the audience
   and everyone nearby.
 - Unavailable: no game loaded, the server did not grant `context.world_events`, or VR. World events

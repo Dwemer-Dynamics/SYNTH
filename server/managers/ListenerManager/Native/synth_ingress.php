@@ -824,8 +824,14 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         }
         if (array_key_exists('world_events',$payload)) {
             require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEvent.php';
-            try {$payload['world_events']=\Synth\Managers\ContextManager\WorldEvent::validate($payload['world_events']);}
-            catch (DomainException $error) {synth_protocol_fail($error->getMessage(),422);}
+            try {
+                $payload['world_events'] = \Synth\Managers\ContextManager\WorldEvent::validate($payload['world_events'], $refusal);
+            } catch (DomainException $error) {
+                if ($refusal !== null) {
+                    \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'WorldEvent', $refusal);
+                }
+                synth_protocol_fail($error->getMessage(), 422);
+            }
         }
         foreach (['nearby_items','points_of_interest'] as $collection) {
             $field=$collection.'_observation';

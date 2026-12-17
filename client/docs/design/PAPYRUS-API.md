@@ -86,6 +86,9 @@ Statuses match the native API: 0 queued, 1 invalid, 2 unavailable, 3 stale epoch
 accepted request automatically. All exact-target, age, lifecycle, scene, combat,
 cooldown, one-shot and same-owner Ask gates in `docs/design/NATIVE-EVENT-API.md` apply.
 
+For `SendContextEvent`, 0 means the local queue took the event. The server can still
+reject the entire batch after extension filtering. No callback confirms storage.
+
 ## Value-only boundary
 
 Callers obtain the intended live actor's current `GetFormID()` through Papyrus and
