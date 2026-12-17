@@ -1,0 +1,38 @@
+.plugins-page h2 { margin: 0 0 6px; color: var(--synth-accent); font-size: 1.1em; line-height: 1.2; }
+.plugins-page .synth-status:empty { display: none; }
+.plugins-page .synth-status { margin: 0 0 10px; padding: 8px 10px; border-radius: 5px; background: var(--synth-bg); overflow-wrap: anywhere; }
+
+/* Keep up to four cards across and let a single card shrink on narrow screens. */
+.plugins-page .plugins-grid:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(252px, calc((100% - 36px) / 4))), 1fr));
+    gap: 12px;
+    margin: 0 0 18px;
+    padding: 0;
+    list-style: none;
+}
+.plugins-page .plugin-card {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--synth-border);
+    border-radius: 6px;
+    background: var(--synth-surface-1);
+}
+.plugins-page .plugin-card:hover { border-color: rgba(var(--synth-accent-rgb), 0.45); }
+.plugins-page .plugin-picture {
+    box-sizing: border-box;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    border-bottom: 1px solid var(--synth-border-soft);
+    background: var(--synth-bg);
+    color: var(--synth-text-muted);
+    font-size: 3rem;
+    line-height: 1;
+}
+.plugins-page .plugin-text { padding: 8px 10px 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.plugins-page .plugin-name { color: var(--synth-text); font-weight: 600; }
+.plugins-page .plugin-meta { color: var(--synth-text-muted); font-size: 0.85em; }
+.plugins-page .plugin-installed { display: flex; align-items: center; min-height: 36px; margin-top: 10px; color: var(--synth-text-muted); font-size: 0.9em; }
+.plugins-page [data-refresh] { width: 108px; height: 36px; margin: 0; font-size: 13px; line-height: 1.2; }
