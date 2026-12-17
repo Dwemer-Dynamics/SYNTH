@@ -25,6 +25,7 @@ public:
         bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
+        Id voice_ticket{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -56,6 +57,7 @@ public:
         Id request{};
         std::string role, direction;
     };
+    struct VoiceRequest { Id ticket; bool cancel; };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
         std::vector<std::string> receive;
@@ -65,6 +67,7 @@ public:
         std::optional<SavedAction> saved{};
         std::optional<DiaryAction> diary{};
         bool settings{};
+        std::optional<VoiceRequest> voice{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -216,6 +219,13 @@ public:
         chat_parent_.clear();
         if (action == "close" && count == 7) return revoke();
         if (!chat_) {
+            if (allowed_.voice_ticket && count == 7 && (action == "voiceImport" || action == "voiceCancel")) {
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                const VoiceRequest voice{allowed_.voice_ticket, action == "voiceCancel"};
+                auto event = revoke();
+                event.voice = voice;
+                return event;
+            }
             if (action == "settings" && count == 7 && allowed_.settings) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 auto event = revoke();
@@ -538,6 +548,7 @@ private:
         Array result;
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
+        if (!chat_ && allowed_.voice_ticket) result.emplace_back("voiceUtilities");
         if (!chat_ && allowed_.settings) result.emplace_back("settings");
         if (allowed_.chat) result.emplace_back("chat");
         // Keep the launcher within the capability limit. Chat publishes its own complete grants.

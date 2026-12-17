@@ -55,6 +55,24 @@
             <button id="target" data-help="Return to the NPC wheel">NPC wheel · <strong id="target-name"></strong></button>
         </footer>
     </main>
+    <section hidden id="utilities" class="panel" role="dialog" aria-modal="true" aria-labelledby="utilities-title">
+        <header>
+            <button id="utilities-back" aria-label="Return to SYNTH menu">SYNTH</button>
+            <button data-close aria-label="Close utilities">×</button>
+        </header>
+        <div class="tools">
+            <h2 id="utilities-title">Utilities</h2>
+            <div>
+                <strong>Voice Import</strong>
+                <span>Send all voice samples from active game files to your SYNTH server.</span>
+                <div class="row">
+                    <button id="voice-send" aria-label="Send all voice samples">Send All</button>
+                    <button id="voice-stop" aria-label="Stop voice import">Stop</button>
+                </div>
+            </div>
+        </div>
+        <footer>Both actions close this menu. Stop cancels all queued voice jobs and keeps saved samples.</footer>
+    </section>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
             <svg class="npc-wheel-art" viewBox="-200 -200 400 400" aria-hidden="true">

@@ -7,6 +7,7 @@
 #include "client/connection_notice.hpp"
 #include "net/winhttp_transport.hpp"
 #include "client/plugin_session.hpp"
+#include "ui/menu_framework_ui.hpp"
 #include <PrismaUI_F4_Modern_API.h>
 
 #include <cstring>
@@ -330,6 +331,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
                 allowed.narrator_diary = books.narrator;
             }
         }
+        if (owner->connection_ready()) allowed.voice_ticket = ui::detail::voice_import.ticket();
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true);
         if (state.empty()) return false;
         if (!focus_view()) return false;
@@ -344,6 +346,14 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.diary) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         return diary.start(*owner, *event.diary, target.session.generation().value());
+    }
+    if (event.voice) {
+        // Use the same session revision and single pending action as Status. Never retry on retirement.
+        if (owner->connection_ready() && !target.session.is_cancelled())
+            (void)ui::detail::voice_import.request(
+                event.voice->cancel ? ui::VoiceAction::cancel : ui::VoiceAction::import_all, event.voice->ticket);
+        close();
+        return true;
     }
     if (event.settings) {
         // Release the wheel, its actor and all receipts before creating the local document.

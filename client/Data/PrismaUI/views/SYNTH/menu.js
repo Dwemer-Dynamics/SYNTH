@@ -3,6 +3,7 @@
 
     const byId = id => document.getElementById(id);
     const master = byId('master-modal');
+    const utilities = byId('utilities');
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
@@ -213,7 +214,7 @@
         note.dataset.saved = '';
         byId('description').classList.remove('has-note');
         writing = false;
-        master.hidden = wheel.hidden = chat.hidden = byId('status').hidden = true;
+        utilities.hidden = master.hidden = wheel.hidden = chat.hidden = byId('status').hidden = true;
         document.body.classList.remove('open');
         showScene(false);
         byId('lines').textContent = byId('chat-target-list').textContent = '';
@@ -245,7 +246,7 @@
         if (!session) return;
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
-        const awaitingChat = destination && destination !== 'browserHome' && destination !== 'serverPlugins';
+        const awaitingChat = destination && !['browserHome', 'serverPlugins', 'voiceImport', 'voiceCancel'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -305,6 +306,8 @@
             byId('shortcuts').append(button);
         }
         for (const [action, id, label, help, icon] of [
+            ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
+                'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
             ['browserHome', 'browser-home-button', 'Server Home', 'Open Server Home in your web browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins in your web browser.',
@@ -324,6 +327,12 @@
             button.append(svg, label);
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose || !can(action)) return;
+                if (action === 'voiceUtilities') {
+                    master.hidden = true;
+                    utilities.hidden = false;
+                    byId('utilities-back').focus();
+                    return;
+                }
                 destination = action;
                 command(action);
             };
@@ -340,6 +349,21 @@
             master.hidden = false;
             master.querySelector('[data-close]').focus();
         }
+    }
+
+    byId('utilities-back').onclick = () => {
+        if (utilities.hidden || destination || disconnected || pendingClose) return;
+        utilities.hidden = true;
+        master.hidden = false;
+        byId('utilities-button').focus();
+    };
+    for (const [id, action] of [['voice-send', 'voiceImport'], ['voice-stop', 'voiceCancel']]) {
+        byId(id).onclick = event => {
+            if (!event.isTrusted || !document.hasFocus() || utilities.hidden || !session || destination ||
+                disconnected || pendingClose || !can('voiceUtilities')) return;
+            destination = action;
+            command(action);
+        };
     }
 
     // Keep pointer help temporary so keyboard navigation restores the focused hint.
@@ -1198,6 +1222,10 @@
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
         if (diaries.active()) return diaries.key(event);
+        if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key)) {
+            event.preventDefault();
+            return;
+        }
         if (!chat.hidden && dialog.hidden && !savedRequest && !pendingClose && !disconnected &&
             event.ctrlKey && !event.altKey && !event.shiftKey && ['[', ']'].includes(event.key)) {
             const toggle = byId(event.key === '[' ? 'chat-scene-toggle' : 'chat-advanced-toggle');
@@ -1240,7 +1268,7 @@
                 byId('chat-scene-toggle').focus();
             } else close();
         } else if (event.key === 'Tab') {
-            const root = [dialog, chat, wheel, master].find(node => !node.hidden);
+            const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
             const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];
