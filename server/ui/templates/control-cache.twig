@@ -4,18 +4,29 @@
   Read-only: nothing is deleted or regenerated here.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'cache', class: 'control-view cache-page', title: 'Audio & Image Cache', note: 'Generated speech and gallery images stored on this server.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% set page = {key: 'cache', class: 'control-view cache-page', title: 'Audio & Image Cache', note: 'Generated speech stored on this server, by cache key'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/cache.css">{% endblock %}
 {% block page_body %}
-<div class="synth-card-grid control-stats" data-stats hidden></div>
-<div class="synth-toolbar"><a class="button" href="{{ ui_base_path }}/?section=control&amp;tab=gallery">Open the image gallery</a><button type="button" data-refresh>Refresh</button></div>
-<p class="synth-status" data-status role="status">Reading the cache…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Cached speech" data-region hidden>
-    <table class="synth-table control-table">
-        <caption>Cached speech, newest first</caption>
-        <thead><tr><th scope="col">File</th><th scope="col">Type / Size</th><th scope="col">Modified</th><th scope="col">Play</th></tr></thead>
-        <tbody data-rows></tbody>
-    </table>
+<div class="synth-card">
+<section aria-labelledby="cache-audio-title">
+    <h2 id="cache-audio-title">Audio cache</h2>
+    <p>Browse generated speech by cache key. Manage voice samples in TTS Studio.</p>
+    <div class="cache-actions"><button type="button" data-refresh>Refresh</button><a class="button" href="{{ ui_base_path }}/tts-studio">TTS Studio</a></div>
+    <p class="synth-status" data-status role="status">Reading the cache…</p>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Cached speech, newest first" data-region hidden>
+        <table class="synth-table control-table">
+            <colgroup><col class="cache-key"><col class="cache-size"><col></colgroup>
+            <thead><tr><th scope="col">Cache key</th><th scope="col">Size</th><th scope="col">Modified (UTC)</th></tr></thead>
+            <tbody data-rows></tbody>
+        </table>
+    </div>
+</section>
+<section aria-labelledby="cache-image-title">
+    <h2 id="cache-image-title">Image cache</h2>
+    <p data-gallery hidden></p>
+    <a class="button" href="{{ ui_base_path }}/?section=control&amp;tab=gallery">Open the image gallery</a>
+</section>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path }}/assets/cache.js" defer></script>{% endblock %}
