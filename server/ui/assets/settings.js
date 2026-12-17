@@ -438,7 +438,7 @@ SynthUi.page('settings', ctx => {
         busy = false;
         refresh();
         if (failed) {
-            status(statusLine, `${failed} setting${failed === 1 ? ' was' : 's were'} not saved. Each one says why.`, 'error');
+            status(statusLine, `${failed} setting${failed === 1 ? ' was' : 's were'} unconfirmed. Each one says why.`, 'error');
             const first = rows.find(row => !row.node.querySelector('.st-row-error').hidden);
             if (first) { activate(first.category); first.node.scrollIntoView({block: 'center'}); }
         } else {
