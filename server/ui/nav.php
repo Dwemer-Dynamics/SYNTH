@@ -98,7 +98,7 @@ $navigation['control'] = [
     ]],
 ];
 
-// The Roleplay tabs (P37: the Slim Roleplay pages, /?section=roleplay&tab=). The diaries tab marks the Diaries menu
+// The Roleplay tabs (P37: the Slim Roleplay pages, /?section=roleplay&tab=). The diaries tab retains its route group
 // (`menu`), as it always has. Active Quests are listed on the Player page.
 $navigation['roleplay'] = [
     ['key' => 'activity-logs', 'label' => 'Activity & Logs', 'aria' => 'Activity and log pages', 'items' => [
@@ -119,8 +119,7 @@ $navigation['roleplay'] = [
     ]],
 ];
 
-// The Diaries menu: a top-level menu (owner decision), beside the four chevo menus: the diary books, (R13d) the archive and
-// (R13e) the calendar.
+// Diary routes keep their own keys. The dashboard presents them together under Playthrough.
 $navigation['diaries'] = [
     ['key' => 'diaries', 'label' => 'Diaries', 'items' => [
         ['key' => 'diaries', 'icon' => '📔', 'label' => 'SYNTH Diaries', 'href' => '/?section=roleplay&tab=diaries', 'default' => true, 'route' => true],
@@ -152,10 +151,13 @@ $pick = static function (string $list, array $keys) use (&$navigation): array {
     return $items;
 };
 $navigation['synth'] = [
-    // The playthrough's own pages: the player, then every Roleplay tab. SYNTH Diaries keeps marking the Diaries menu.
+    // The dashboard groups Home and the diary destinations with the other Playthrough pages.
     ['key' => 'playthrough', 'menu' => 'playthrough', 'label' => 'Playthrough', 'items' => array_merge(
+        [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick('settings', ['player']),
-        $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory', 'diaries', 'pipvision', 'quests', 'questgen', 'bgl', 'bglmap'])
+        $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory']),
+        $pick('diaries', ['diaries', 'diaryarchive', 'diarycalendar']),
+        $pick('roleplay', ['pipvision', 'quests', 'questgen', 'bgl', 'bglmap'])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => array_merge(
         $pick('settings', ['npc', 'narrator', 'profiles']),
@@ -177,12 +179,11 @@ $navigation['synth'] = [
 $navigation['menus'] = [];
 foreach ([
     'playthrough' => ['label' => 'Playthrough', 'icon' => '🎮'],
-    'diaries' => ['label' => 'Diaries', 'icon' => '📔'],
     'world' => ['label' => 'World', 'icon' => '🗺️'],
     'settings' => ['label' => 'Settings', 'icon' => '⚙️'],
     'control' => ['label' => 'Control Panel', 'icon' => '🛠️', 'also' => ['tests/tts-test.php', 'tests/stt-test.php']],
 ] as $key => $menu) {
-    if ($key === 'control' || $key === 'diaries') {
+    if ($key === 'control') {
         $sections = $navigation[$key];
     } else {
         $sections = array_values(array_filter($navigation['synth'], static fn (array $section): bool => $section['menu'] === $key));

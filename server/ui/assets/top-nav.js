@@ -11,6 +11,10 @@
 
     var current = document.querySelector('.synth-subnav .tab-button.active');
     var strip = current ? current.closest('.tab-buttons') : null;
+    // Settings scrolls all groups together on narrow screens.
+    if (current && current.closest('.synth-settings-nav') && matchMedia('(max-width: 900px)').matches) {
+        strip = current.closest('.tab-groups');
+    }
     if (strip && strip.scrollWidth > strip.clientWidth) {
         var left = current.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
         strip.scrollLeft = left - (strip.clientWidth - current.offsetWidth) / 2;
@@ -19,7 +23,7 @@
     // A focused link of a scrolling row is shown whole; browsers leave a partly visible one where it is.
     document.addEventListener('focusin', function (event) {
         var link = event.target instanceof Element ? event.target.closest('.synth-subnav .tab-button') : null;
-        if (link && link.parentElement.scrollWidth > link.parentElement.clientWidth) {
+        if (link && (link.closest('.synth-settings-nav') || link.parentElement.scrollWidth > link.parentElement.clientWidth)) {
             link.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }
     });

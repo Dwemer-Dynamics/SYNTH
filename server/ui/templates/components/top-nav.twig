@@ -1,6 +1,6 @@
 {#
   The SYNTH top bar of layouts/shell.twig: the brand image and SYNTH wordmark (SYNTH Home), the menus of nav.menus in ui/nav.php
-  in bar order (Playthrough, Diaries, World, Settings, Control Panel; a menu of several sections shows them side by side),
+  in bar order (Playthrough, World, Settings, Control Panel; a menu of several sections shows them side by side),
   the "Pages" menu of narrow screens. Each menu is a <details>; top-nav.js keeps one
   open at a time and closes it on Escape, an outside click or a chosen page. A double-click on a named menu's title
   (.synth-top-title) opens its first page; "Pages" has no such title. Below 1000px the menus fold into the one "Pages" menu.
@@ -10,7 +10,7 @@
 {% set nav_menu = nav_menu|default(null) %}
 {% import _self as top %}
 <div class="synth-navbar-wrapper"><nav class="synth-navbar synth-top-nav" aria-label="Main navigation">
-    <a class="synth-top-brand{{ nav_menu == 'home' ? ' is-current' : '' }}" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"{% if nav_menu == 'home' %} aria-current="page"{% endif %}><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="40" height="40"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
+    <a class="synth-top-brand" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="40" height="40"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
     <ul class="synth-top-menus">
 {% for menu in nav.menus %}
         <li>{{ top.menu(menu, menu.key == nav_menu ? nav_current : null, menu.key == nav_menu, ui_base_path, loop.index0 >= 2 ? 'synth-top-panel-end' : '') }}</li>
@@ -19,7 +19,6 @@
     <details class="synth-top-menu synth-top-all" data-synth-menu>
         <summary class="synth-top-link"><span aria-hidden="true">☰</span> Pages</summary>
         <div class="synth-top-panel synth-top-panel-all">
-            <section class="synth-top-section"><p class="synth-top-section-head">SYNTH</p><ul><li>{{ top.item({key: 'home', icon: '🏠', label: 'Home', href: '/?section=home'}, nav_menu == 'home' ? 'home' : null, ui_base_path) }}</li></ul></section>
 {% for menu in nav.menus %}
 {% for section in menu.sections %}
             <section class="synth-top-section">
