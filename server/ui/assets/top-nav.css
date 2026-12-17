@@ -239,3 +239,19 @@ body .synth-subnav .tab-button {
     .synth-settings-nav .tab-groups .tab-group { flex: none; padding: 4px 8px; }
     .synth-settings-nav .tab-group-label { display: none; }
 }
+
+.synth-settings-nav .synth-subnav { display: flex; align-items: center; gap: 6px; }
+.synth-settings-nav .tab-groups { flex: 1 1 auto; min-width: 0; }
+.synth-settings-nav kbd { padding: 0 4px; border: 1px solid var(--synth-border); font: .7rem monospace; color: var(--synth-text-muted); }
+.synth-settings-nav [data-count] { color: var(--synth-accent); }
+[data-settings-section][hidden] { display: none !important; }
+@media (max-width: 900px) {
+    .synth-settings-nav .synth-subnav > .tab-button :is(kbd, .tab-label) { display: none; }
+}
+
+body .synth-settings-nav .tab-label { font-family: Arial, sans-serif; letter-spacing: normal; }
+/* Keep the extra SYNTH destinations in the same two rows as the category and tool groups. */
+@media (min-width: 901px) {
+    body .synth-settings-nav .tab-button { padding-inline: 6px; gap: 5px; }
+    body .synth-settings-nav .tab-group:not([data-category="settings"]) .tab-button { padding-inline: 5px; font-size: 13px; }
+}

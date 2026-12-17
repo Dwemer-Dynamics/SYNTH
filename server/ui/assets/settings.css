@@ -5,33 +5,72 @@
 */
 .settings-page :where(input, select, textarea), .profiles-page :where(input, select, textarea), .prompts-page :where(input, select, textarea) { box-sizing: border-box; max-width: none; }
 
-.settings-page .st-panel[hidden], .settings-page .st-tab[hidden] { display: none !important; }
-.st-navigation { display: flex; flex-wrap: wrap; align-items: start; gap: var(--synth-space-2); margin-bottom: var(--synth-space-5); }
-.st-navigation .st-tabs { margin: 0; }
-.st-search { box-sizing: border-box; max-width: calc(100vw - 2rem); }
-.st-search input { width: 100%; }
-.st-search [role="listbox"] { max-height: 45vh; overflow-y: auto; }
-.st-search [role="option"] { display: grid; padding: var(--synth-space-3); overflow-wrap: anywhere; }
-.st-search [aria-selected="true"], .settings-page .st-row:focus-within { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
-
-/* Category tabs: marked by colour and an inset underline only, so the row never moves. */
-.st-tabs { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); margin: 0 0 var(--synth-space-5); }
-.st-tab { min-height: var(--synth-control-sm); padding: 0 var(--synth-space-4); background: var(--synth-surface-1); border-color: var(--synth-border); font-weight: 600; }
-/* The legacy theme (ui/css/synth-theme.css) sets every button's border, colour and shadow with !important, so the marks do too. */
-.st-tab[aria-selected="true"] { color: var(--synth-accent) !important; border-color: var(--synth-accent) !important; box-shadow: inset 0 -3px 0 var(--synth-accent) !important; }
-.st-tab-count { margin-left: var(--synth-space-1); color: var(--synth-accent); }
-
-.st-panel { display: flex; flex-direction: column; gap: var(--synth-space-5); }
-.settings-page .st-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--synth-space-2); }
-.settings-page .st-jumps button { max-width: 100%; white-space: normal; }
+.settings-page .st-panel[hidden], .settings-page [data-status]:empty { display: none !important; }
+.settings-page .st-search {
+    box-sizing: border-box; width: min(680px, calc(100vw - 24px)); max-width: calc(100vw - 36px); max-height: min(620px, calc(100vh - 80px));
+    margin: 64px auto auto; padding: 0; border: 1px solid var(--synth-border); border-radius: 10px;
+    background: var(--synth-surface-1); color: var(--synth-text); box-shadow: 0 16px 48px #0008;
+}
+.st-search[open] { display: flex; flex-direction: column; }
+.st-search::backdrop { background: #0009; }
+.st-search-field { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--synth-border); }
+.st-search input { flex: 1; min-width: 0; }
+.st-search [role="listbox"] { min-height: 0; overflow-y: auto; padding: 4px 0; }
+.st-search [role="option"] { display: grid; padding: 6px 14px; overflow-wrap: anywhere; }
+.st-search [role="option"] span { font-size: .78rem; }
+.st-search [role="status"] { margin: 0; padding: 6px 14px; border-top: 1px solid var(--synth-border); font-size: .78rem; }
+.st-search [aria-selected="true"] { background: var(--synth-accent-selected); box-shadow: inset 2px 0 var(--synth-accent); }
+.settings-page .st-row:focus-within { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
+.st-find {
+    display: grid; grid-template-columns: auto minmax(0, 26rem) minmax(0, 1fr); align-items: center;
+    gap: 4px 10px; margin-bottom: 10px; padding: 9px 12px; border: 1px solid var(--synth-border);
+    border-radius: 8px; background: var(--synth-surface-1);
+}
+.settings-page .st-find label { margin: 0; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.st-find-field { position: relative; min-width: 0; }
+.settings-page .st-find input[type=search] { width: 100%; height: 34px; min-height: 0; padding: 6px 10px; margin: 0; }
+.st-find [role=status] { font-size: 12px; margin: 0; }
+.st-find [role=listbox] {
+    position: absolute; z-index: 25; top: 100%; left: 0; right: 0; max-height: 35vh; overflow-y: auto;
+    background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: 6px;
+}
+.st-find [role=option] { display: grid; padding: 5px 8px; font-size: 13px; overflow-wrap: anywhere; }
+.st-find [aria-selected=true] { background: var(--synth-accent-selected); }
+@media (max-width: 760px) {
+    .st-find [role=status]:not(:empty) { grid-column: 1 / -1; }
+    .st-find [role=listbox] { left: auto; width: min(300px, calc(100vw - 80px)); }
+    body .settings-page .synth-page-head-actions { gap: 14px 10px; }
+}
+.st-panel { display: flex; flex-direction: column; gap: 10px; }
+.settings-page .st-jumps {
+    position: sticky; top: -10px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 7px 10px; border: 1px solid var(--synth-border); border-radius: 10px; background: var(--synth-surface-1);
+    box-shadow: 0 6px 12px #0007; font: 600 11px/1 system-ui, sans-serif; letter-spacing: .7px; text-transform: uppercase;
+}
+body .settings-page .st-jumps button {
+    min-height: 0 !important; padding: 3px 11px !important; border-radius: 999px !important;
+    font-size: 12.5px !important; font-weight: 700; line-height: 1.4; max-width: 100%; white-space: normal;
+}
+@media (max-width: 760px) {
+    .settings-page nav.st-jumps { flex-wrap: nowrap; overflow-x: auto; }
+    .settings-page nav.st-jumps button { flex: none; }
+}
+body .settings-page .st-jumps button[aria-current] { border-color: var(--synth-accent) !important; color: var(--synth-accent) !important; }
 .settings-page .st-more summary { cursor: pointer; padding-block: var(--synth-space-3); }
 .settings-page :is(.st-more summary, .st-jumps button, .st-card h2):focus-visible { outline: 2px solid var(--synth-accent); }
 .settings-page :is(.st-card, .st-context-group, .st-row input, .st-row select, .st-row textarea) { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .settings-page .st-row textarea { width: 100%; }
-.settings-page .st-card { overflow-wrap: anywhere; }
+.settings-page .st-card { overflow-wrap: anywhere; padding: 10px 14px 12px; border-radius: 10px; }
 .st-card h2 { margin: 0; color: var(--synth-accent); font-size: 1.1rem; }
+.settings-page .st-card h2 { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(var(--synth-accent-rgb), .2); }
 .st-note { margin: var(--synth-space-1) 0 var(--synth-space-4); font-size: .85rem; }
 .st-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--synth-space-4) var(--synth-space-6); }
+.settings-page .st-rows { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+@media (min-width: 1200px) {
+    .settings-page .st-row:not(.is-wide) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+    .settings-page .st-row:not(.is-wide) > :is(.st-help, .st-row-error) { grid-column: 1 / -1; }
+    .st-panel:not([data-category="global-connectors"]) .st-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; }
+}
 .st-row { display: flex; flex-direction: column; gap: var(--synth-space-2); min-width: 0; padding: var(--synth-space-3); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
 .st-row.is-wide { grid-column: 1 / -1; }
 .st-row.is-dirty { border-color: var(--synth-accent); }
