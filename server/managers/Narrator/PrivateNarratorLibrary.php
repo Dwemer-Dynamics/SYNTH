@@ -72,13 +72,17 @@ final class PrivateNarratorLibrary
 
     /**
      * Saves a new narrator ($definitionId null) or a new revision of one; returns [definition id, revision id].
-     * @param array<string, mixed> $input the FIELDS and profile_id (null or 0 for the default narrator profile)
+     * @param array<string, mixed> $input the FIELDS, expected_revision for edits and profile_id (null or 0 for the default narrator profile)
      * @throws \InvalidArgumentException when a field is invalid; \DomainException when the library refuses the change
      */
     public static function save(?string $definitionId, array $input): array
     {
         if ($definitionId !== null && !PrivateNarratorProtocol::validDefinitionId($definitionId)) {
             throw new \InvalidArgumentException('Unknown narrator definition.');
+        }
+        $expected = $input['expected_revision'] ?? null;
+        if ($definitionId === null ? $expected !== null : !PrivateNarratorProtocol::validRecordId($expected)) {
+            throw new \InvalidArgumentException('Reload the page and use the displayed revision when editing a narrator.');
         }
         $fields = [];
         foreach (self::FIELDS as $field => $limit) {
@@ -108,7 +112,7 @@ final class PrivateNarratorLibrary
             throw new \InvalidArgumentException('Choose an existing profile or leave it on the default narrator profile.');
         }
 
-        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId): array {
+        return $db->withManagementTransaction(static function () use ($db, $definitionId, $fields, $profileId, $expected): array {
             $definitions = NarratorDefinitionDao::current($db);
             $id = $definitionId;
             if ($id === null) {
@@ -121,8 +125,8 @@ final class PrivateNarratorLibrary
             }
             // The definition row lock serializes concurrent edits into one linear revision chain.
             $current = $definitions->lockLiveForRevision($id);
-            if ($current === null) {
-                throw new \DomainException('That narrator was retired or removed.');
+            if ($current === null || $current['prior'] !== $expected) {
+                throw new \DomainException('This narrator changed or was removed. Refresh rosters and reopen the current narrator.');
             }
             $revisionId = NarratorDefinitionRevisionDao::current($db)->insertRevision($id, $current['prior'], $fields['name'],
                 $fields['personality'], $fields['background'], $fields['style'], $fields['voice'], $profileId);
@@ -136,8 +140,11 @@ final class PrivateNarratorLibrary
      * Retires one narrator. Saves that already use it keep their revision.
      * @throws \InvalidArgumentException for a malformed id; \DomainException when it is already retired
      */
-    public static function retire(string $definitionId): void
+    public static function retire(string $definitionId, mixed $expected): void
     {
+        if (!PrivateNarratorProtocol::validRecordId($expected)) {
+            throw new \InvalidArgumentException('Reload the page before retiring a narrator.');
+        }
         if (!PrivateNarratorProtocol::validDefinitionId($definitionId)) {
             throw new \InvalidArgumentException('Unknown narrator definition.');
         }
@@ -145,8 +152,13 @@ final class PrivateNarratorLibrary
             throw new \DomainException('Private narrator tables are not installed. Run the database update first.');
         }
         $db = \Synth\Bootstrap::db();
-        $db->withManagementTransaction(static function () use ($db, $definitionId): void {
-            if (!NarratorDefinitionDao::current($db)->retire($definitionId)) {
+        $db->withManagementTransaction(static function () use ($db, $definitionId, $expected): void {
+            $definitions = NarratorDefinitionDao::current($db);
+            $current = $definitions->lockLiveForRevision($definitionId);
+            if ($current === null || $current['prior'] !== $expected) {
+                throw new \DomainException('This narrator changed or was removed. Refresh rosters and review it before retiring.');
+            }
+            if (!$definitions->retire($definitionId)) {
                 throw new \DomainException('Narrator is already retired.');
             }
             self::retireReplies($definitionId);

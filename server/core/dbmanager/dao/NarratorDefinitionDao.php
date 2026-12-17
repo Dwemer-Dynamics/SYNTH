@@ -60,17 +60,22 @@ final class NarratorDefinitionDao
      */
     public function lockLiveForRevision(string $definitionId): ?array
     {
-        $row = $this->connection()->fetchAssociative(
-            'SELECT (SELECT MAX(revision_id) FROM public.core_narrator_definition_revision r
-                WHERE r.definition_id=d.definition_id) AS prior FROM public.core_narrator_definition d
-                WHERE d.definition_id=? AND d.retired_at IS NULL FOR UPDATE',
+        $db = $this->connection();
+        $locked = $db->fetchOne(
+            'SELECT definition_id FROM public.core_narrator_definition WHERE definition_id=? AND retired_at IS NULL FOR UPDATE',
             [$definitionId]
         );
-        if ($row === false) {
+        if ($locked === false) {
             return null;
         }
 
-        return ['prior' => $row['prior'] === null ? null : (int) $row['prior']];
+        // A statement that waited for the lock still has its pre-wait snapshot. Read the head afterwards.
+        $prior = $db->fetchOne(
+            'SELECT MAX(revision_id) FROM public.core_narrator_definition_revision WHERE definition_id=?',
+            [$definitionId]
+        );
+
+        return ['prior' => $prior === null ? null : (int) $prior];
     }
 
     /** Bumps the edit generation of a definition. */

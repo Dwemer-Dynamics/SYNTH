@@ -6,9 +6,9 @@
  *
  * - GET  narrator/private  {"ready", "narrators": [...], "profiles": [...], "max"}: the live narrators, newest revision
  *        first, with their recent revisions.
- * - POST narrator/private  {csrf_token, definition_id?, name, personality, background, style, voice, profile_id}: a new
- *        narrator, or a new revision of definition_id -> {"definition_id", "revision_id"}.
- * - POST narrator/private/{definition_id}/retire  {csrf_token}: retires one narrator.
+ * - POST narrator/private  {csrf_token, definition_id?, expected_revision?, name, personality, background, style, voice, profile_id}: a new
+ *        narrator, or a new revision of definition_id with its required expected_revision -> {"definition_id", "revision_id"}.
+ * - POST narrator/private/{definition_id}/retire  {csrf_token, expected_revision}: retires one narrator.
  * - POST narrator/private/{definition_id}/offer queues a switch or revision for in-game approval.
  * - POST narrator/private/conversation saves guest preferences against the displayed roster and revision.
  * 400 for an invalid field, 409 when the library refuses the change (full, retired, tables missing); nothing is written then.
@@ -59,10 +59,10 @@ if (!isset($route, $method)) {
             $body = null;
         }
         $allowed = match (true) {
-            $retireId !== null => ['csrf_token'],
+            $retireId !== null => ['csrf_token', 'expected_revision'],
             $offerFor !== null => ['csrf_token', 'playthrough_id', 'state_id', 'revision_id', 'switch'],
             $route === 'narrator/private/conversation' => ['csrf_token', 'playthrough_id', 'state_id', 'revision', 'included', 'chance', 'limit'],
-            default => ['csrf_token', 'definition_id', 'profile_id', ...array_keys(PrivateNarratorLibrary::FIELDS)],
+            default => ['csrf_token', 'definition_id', 'expected_revision', 'profile_id', ...array_keys(PrivateNarratorLibrary::FIELDS)],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
@@ -92,7 +92,7 @@ if (!isset($route, $method)) {
             return;
         }
         if ($retireId !== null) {
-            PrivateNarratorLibrary::retire($retireId);
+            PrivateNarratorLibrary::retire($retireId, $body['expected_revision'] ?? null);
             synthApiSend(200, ['ok' => true, 'definition_id' => $retireId]);
             return;
         }
