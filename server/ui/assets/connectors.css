@@ -124,3 +124,9 @@
 .connectors-page #cw-setup > .cw-actions { margin-top: 14px; }
 .connectors-ttscfg .tts-sections a { box-sizing: border-box; }
 .connectors-ttscfg .synth-page-head .synth-page-head-actions { margin-left: auto; }
+
+@media (max-width: 760px) {
+    .connectors-page:is(.connectors-ttscfg, .connectors-pipvision) .synth-page-head .synth-page-head-note {
+        font-family: Arial, sans-serif;
+    }
+}
