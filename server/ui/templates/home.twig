@@ -1,6 +1,6 @@
 {#
   Home (/ui/?section=home), the SYNTH dashboard in chevo's home.twig shape: the active playthrough first, anything that
-  needs fixing, service status, then recent dialogue, quests and the key numbers. ui/assets/home.js fills it from
+  needs fixing, service status, then the key numbers, recent dialogue and quests. ui/assets/home.js fills it from
   /api/v1/home/summary, the health checks and the read-only edit API (playthroughs, connectors). Loading it reads
   saved data and cheap checks only: it never calls an AI provider or the game. R13e brought back the classic Home's word
   cloud of recent dialogue and its Fallout stats (both from /api/v1/home/summary). Test LLM sends one short request to the
@@ -19,22 +19,22 @@
         <p class="hd-eyebrow" id="home-playthrough-title">Active playthrough <span class="hd-playthrough-state" data-home-status role="status">Loading…</span></p>
         <p class="hd-name" data-home-character>…</p>
         <p class="hd-welcome" data-home-welcome hidden>Load a save in Fallout 4 to begin.</p>
-        <p class="hd-meta"><span data-home-gametime></span><span data-home-location></span><span data-home-activity></span></p>
+        <p class="hd-meta"><span data-home-gametime></span><span data-home-location></span><span class="hd-activity" data-home-activity></span></p>
         <nav class="hd-actions" aria-label="Home links">
-            <a class="button btn-primary" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
-            <a class="button" href="{{ ui_base_path }}/configuration?tab=player">Player</a>
-            <a class="button" href="{{ ui_base_path }}/quickstart">Quickstart</a>
-            <button type="button" data-home-saves aria-haspopup="dialog">Browse saves</button>
+            <a class="hd-btn" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
+            <a class="hd-btn" href="{{ ui_base_path }}/quickstart">Quickstart</a>
+            <a class="hd-btn" href="{{ ui_base_path }}/configuration?tab=player">Player</a>
+            <button type="button" class="hd-btn" data-home-saves aria-haspopup="dialog">Browse saves</button>
             <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=playthrough">Manage saves</a>
-            <a class="button" href="{{ nav.distro_home|default('/Dwemer-Dashboard/index.php')|e }}">DwemerDistro Home<span aria-hidden="true"> ↗</span></a>
+            <a class="hd-btn" href="{{ nav.distro_home|default('/Dwemer-Dashboard/index.php')|e }}">DwemerDistro Home<span aria-hidden="true"> ↗</span></a>
         </nav>
     </div>
     <div class="hd-hero-side">
         <p class="hd-overall" data-home-overall data-state="pending"><span class="hd-dot" aria-hidden="true"></span><span data-overall-text>Checking…</span></p>
         <div class="hd-test">
             <span class="hd-test-result" data-test-result role="status"></span>
-            <button type="button" class="btn-sm" id="test-dialogue" data-test-llm title="Sends one short request to the default NPC profile's Standard LLM. Provider charges may apply.">Test LLM</button>
-            <a class="hd-link" href="{{ ui_base_path }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a>
+            <button type="button" class="hd-btn hd-btn-small" id="test-dialogue" data-test-llm title="Sends one short request to the default NPC profile's Standard LLM. Provider charges may apply.">Test LLM</button>
+            <a class="hd-link hd-refresh" href="{{ ui_base_path }}/?section=home"><span aria-hidden="true">↻</span>&nbsp;Refresh</a>
         </div>
     </div>
 </section>
@@ -59,39 +59,39 @@
     </ul>
 </section>
 
-<div class="hd-grid">
-    <section class="synth-card hd-card" aria-labelledby="home-dialogue-heading">
-        <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent Dialogue</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
-        <div data-home-dialogue><p class="synth-muted">Loading…</p></div>
-    </section>
-    <div class="hd-stack">
-        <section class="synth-card hd-card" aria-labelledby="home-quests-heading">
-            <div class="hd-card-head"><h2 id="home-quests-heading">Active Quests</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=player#player-quests">All quests</a></div>
-            <div data-home-quests><p class="synth-muted">Reading the quest log…</p></div>
-        </section>
-        <section class="synth-card hd-card" aria-labelledby="home-numbers-heading">
-            <div class="hd-card-head"><h2 id="home-numbers-heading">At a Glance</h2></div>
-            <div class="hd-numbers">
-                <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
-                <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>LLM requests (24h)</span><span class="hd-number-note" data-llm-note></span></button>
-                <div class="hd-number"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span></div>
-                <div class="hd-number"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></div>
-            </div>
-            <p id="home-llm-hint" class="visually-hidden">Recorded LLM requests that answered, of all recorded. Press to cycle 24 hours, 72 hours, 7 days and lifetime.</p>
-            <p class="synth-status" data-summary-status role="status"></p>
-        </section>
+<section class="hd-card" aria-labelledby="home-numbers-heading">
+    <div class="hd-card-head"><h2 id="home-numbers-heading">Chronicle</h2></div>
+    <div class="hd-card-body">
+        <div class="hd-numbers hd-chronicle">
+            <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
+            <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>LLM requests (24h)</span><span class="hd-number-note" data-llm-note></span></button>
+            <div class="hd-number"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span></div>
+            <div class="hd-number"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></div>
+        </div>
+        <p id="home-llm-hint" class="visually-hidden">Recorded LLM requests that answered, of all recorded. Press to cycle 24 hours, 72 hours, 7 days and lifetime.</p>
+        <p class="synth-status" data-summary-status role="status"></p>
     </div>
+</section>
+
+<div class="hd-grid hd-grid-even">
+    <section class="hd-card" aria-labelledby="home-dialogue-heading">
+        <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent dialogue</h2><a class="hd-link" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
+        <div class="hd-card-body" data-home-dialogue><p class="synth-muted">Loading…</p></div>
+    </section>
+    <section class="hd-card" aria-labelledby="home-quests-heading">
+        <div class="hd-card-head"><h2 id="home-quests-heading">Active quests</h2><a class="hd-link" href="{{ ui_base_path }}/configuration?tab=player#player-quests">All quests</a></div>
+        <div class="hd-card-body" data-home-quests><p class="synth-muted">Reading the quest log…</p></div>
+    </section>
 </div>
 
-{# R13e: the classic Home's word cloud and Fallout stats. #}
-<div class="hd-grid">
-    <section class="synth-card hd-card" aria-labelledby="home-words-heading">
-        <div class="hd-card-head"><h2 id="home-words-heading">Recent Most Used Words</h2><span class="synth-muted" data-word-count aria-live="polite"></span></div>
-        <div data-home-words><p class="synth-muted">Loading…</p></div>
+<div class="hd-grid hd-grid-even">
+    <section class="hd-card" aria-labelledby="home-stats-heading">
+        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout stats</h2></div>
+        <div class="hd-card-body" data-home-stats><p class="synth-muted">Loading…</p></div>
     </section>
-    <section class="synth-card hd-card" aria-labelledby="home-stats-heading">
-        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout Stats</h2></div>
-        <div data-home-stats><p class="synth-muted">Loading…</p></div>
+    <section class="hd-card" aria-labelledby="home-words-heading">
+        <div class="hd-card-head"><h2 id="home-words-heading">Most used words</h2><span class="synth-muted" data-word-count aria-live="polite"></span></div>
+        <div class="hd-card-body" data-home-words><p class="synth-muted">Loading…</p></div>
     </section>
 </div>
 
