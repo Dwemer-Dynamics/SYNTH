@@ -125,26 +125,50 @@ final class MemorySummaryDao
     // Embeddings added after publication by the memory-embedding worker. A summary corrected by a revision is recalled through the
     // revision text, which has no vector, so only unrevised summaries are embedded.
 
-    private const MISSING_EMBEDDING = "FROM public.core_memory_summary s WHERE s.embedding IS NULL
+    private const MISSING_EMBEDDING = "s.status='active' AND s.embedding IS NULL
         AND NOT EXISTS (SELECT 1 FROM public.core_memory_summary_revision r WHERE r.summary_id=s.id)";
 
-    /** How many unrevised summaries have no embedding yet. */
+    /** Share one eligibility rule across counting, selection and the write after the provider returns. */
+    private static function embeddingCandidates(bool $targeted = false): string
+    {
+        return JsonbOperatorSql::plain(MemoryHistorySql::embeddingBatches("WITH RECURSIVE pending AS MATERIALIZED (
+            SELECT s.id,s.batch_id FROM public.core_memory_summary s WHERE ".self::MISSING_EMBEDDING
+            .($targeted ? ' AND s.id=ANY(CAST(:ids AS bigint[]))' : '').")
+        "));
+    }
+
+    /** How many eligible summaries have no embedding yet. */
     public function countMissingEmbeddings(): int
     {
-        return (int) $this->connection()->fetchOne('SELECT count(*) '.self::MISSING_EMBEDDING);
+        return (int) $this->connection()->fetchOne(self::embeddingCandidates().'SELECT count(*) FROM eligible');
     }
 
     /**
-     * The oldest unrevised summaries without an embedding: id, summary and summary_sha256.
+     * The oldest eligible summaries without an embedding: id, summary and summary_sha256.
      *
      * @return list<array{id: int|string, summary: string, summary_sha256: string}>
      */
     public function missingEmbeddings(int $limit): array
     {
-        return $this->connection()->fetchAllAssociative(
-            "SELECT s.id,s.summary,encode(sha256(convert_to(s.summary,'UTF8')),'hex') AS summary_sha256 ".self::MISSING_EMBEDDING.' ORDER BY s.id LIMIT ?',
+        // Find candidate IDs without locking the backlog. Recheck the selected owners before releasing any text.
+        $ids = $this->connection()->fetchFirstColumn(
+            self::embeddingCandidates().'SELECT id FROM eligible ORDER BY id LIMIT ?',
             [max(1, $limit)]
         );
+        if (!$ids) {
+            return [];
+        }
+        return $this->inTransaction(function () use ($ids): array {
+            $locked = $this->lockEditable($ids);
+            if (!$locked) {
+                return [];
+            }
+            return $this->connection()->fetchAllAssociative(
+                self::embeddingCandidates(true)."SELECT s.id,s.summary,encode(sha256(convert_to(s.summary,'UTF8')),'hex') AS summary_sha256
+                    FROM eligible e JOIN public.core_memory_summary s ON s.id=e.id ORDER BY s.id",
+                ['ids' => '{' . implode(',', array_column($locked, 'id')) . '}']
+            );
+        });
     }
 
     /**
@@ -153,12 +177,18 @@ final class MemorySummaryDao
      */
     public function attachEmbedding(int $id, string $summarySha256, string $vectorJson): bool
     {
-        return $this->connection()->executeStatement(
-            "UPDATE public.core_memory_summary s SET embedding=CAST(? AS public.vector)
-             WHERE s.id=? AND s.embedding IS NULL AND encode(sha256(convert_to(s.summary,'UTF8')),'hex')=?
-                AND NOT EXISTS (SELECT 1 FROM public.core_memory_summary_revision r WHERE r.summary_id=s.id)",
-            [$vectorJson, $id, $summarySha256]
-        ) === 1;
+        return $this->inTransaction(function () use ($id, $summarySha256, $vectorJson): bool {
+            // A separate statement after the actor lock sees any Forget that committed while we waited.
+            if (!$this->lockEditable([$id])) {
+                return false;
+            }
+            return $this->connection()->executeStatement(
+                self::embeddingCandidates(true)."UPDATE public.core_memory_summary s SET embedding=CAST(:vector AS public.vector)
+                 FROM eligible e WHERE s.id=e.id AND ".self::MISSING_EMBEDDING."
+                    AND encode(sha256(convert_to(s.summary,'UTF8')),'hex')=:hash",
+                ['ids' => '{' . $id . '}', 'vector' => $vectorJson, 'hash' => $summarySha256]
+            ) === 1;
+        });
     }
 
     // Memory administration (managers/MemoryManager/MemoryEditor): forget and restore only. A native summary's text is edited
@@ -172,7 +202,7 @@ final class MemorySummaryDao
      */
     public function lockEditable(array $ids): array
     {
-        // Forget, restore and undo all take the publication lock before any summary row.
+        // Forget, restore, undo and embedding writes take the publication lock before any summary row.
         // A selection can span actors. Lock each once in numeric order, then re-read only locked owners.
         $targets = '{' . implode(',', array_map('intval', $ids)) . '}';
         $actors = $this->connection()->fetchFirstColumn(

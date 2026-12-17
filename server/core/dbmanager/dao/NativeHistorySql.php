@@ -43,7 +43,41 @@ final class NativeHistorySql
         }
         if ($relationshipReaderIdentityId!==null) {
             $readerSql=$requiredReader=strval($relationshipReaderIdentityId);
-            $readerGuard=" AND EXISTS(SELECT 1 FROM public.core_actor_identity reader
+            $readerGuard=self::contextualReader($readerSql);
+        }
+        return "WITH RECURSIVE ".self::ancestry($readerSql, "{$readerJoin}
+            WHERE c.session_id={$session} AND c.generation={$generation} AND c.snapshot_sequence={$sequence}
+                AND r.state='active' AND r.active_generation=c.generation AND r.playthrough_id=c.playthrough_id
+                AND r.runtime_variant={$variant} AND c.history_event_id IS NOT NULL
+                AND {$requiredReader} IS NOT NULL
+                {$readerGuard}
+                AND ({$actorSql}='' OR lower(btrim(c.context_payload->'target'->>'display_name'))=lower({$actorSql}))", $variant).",
+        native_history_scopes AS (
+            SELECT session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
+            FROM native_ancestry GROUP BY session_id,generation,playthrough_id,reader_identity_id,reader_player_id
+        ) ".self::historyRows(false,$responseRoles,$materializeHistory,readerFirstVisibility:$readerFirstVisibility);
+    }
+
+    /** Replay each frozen reader separately, even when two batches share a session or actor. */
+    public static function embeddingSources(): string
+    {
+        return ", ".self::ancestry('b.actor_identity_id', "JOIN embedding_batches b
+                ON b.session_id=c.session_id AND b.generation=c.generation AND b.context_sequence=c.snapshot_sequence
+                    AND b.playthrough_id=c.playthrough_id
+            WHERE c.history_event_id IS NOT NULL".self::contextualReader('b.actor_identity_id')).",
+        embedding_scopes AS MATERIALIZED (
+            SELECT batch_id,session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
+            FROM native_ancestry GROUP BY batch_id,session_id,generation,playthrough_id,reader_identity_id,reader_player_id
+        ), native_history_scopes AS (
+            SELECT s.*,d.history_event_id FROM embedding_scopes s
+            JOIN public.core_memory_batch_source d ON d.batch_id=s.batch_id
+        ) ".self::historyRows(memorySources:true);
+    }
+
+    /** The stored actor ID and its Fallout identity must both belong to the captured scene. */
+    private static function contextualReader(string $readerSql): string
+    {
+        return " AND EXISTS(SELECT 1 FROM public.core_actor_identity reader
                 WHERE reader.id=$readerSql AND reader.game='fo4' AND reader.playthrough_id=c.playthrough_id
                     AND reader.id<>c.player_identity_id
                     AND (reader.id=c.target_identity_id OR c.audience_identity_ids @> jsonb_build_array(reader.id))
@@ -52,41 +86,39 @@ final class NativeHistorySql
                         WHERE upper(identity->>'form_id')=upper(reader.full_form_id)
                             AND lower(identity->>'origin_plugin')=lower(reader.origin_plugin)
                             AND identity->>'playthrough_id'=reader.playthrough_id))";
-        }
-        // Intersect recorded people with the insertion snapshot, not current registry names or all nearby actors.
-        // A token matching two identities grants neither access. This records visibility, not proof of hearing.
+    }
+
+    /** Follow the same bounded save anchors for live readers and background embedding captures. */
+    private static function ancestry(string $readerSql, string $selection, ?string $liveVariant = null): string
+    {
+        // A live request supplies one escaped variant. Offline batches carry their own through each hop.
+        $batch = $liveVariant === null ? 'b.id AS batch_id,r.runtime_variant,' : '';
+        $parentBatch = $liveVariant === null ? 'n.batch_id,n.runtime_variant,' : '';
+        $parentPlayer = $liveVariant === null ? ' AND p.player_identity_id=n.reader_player_id' : '';
+        $variant = $liveVariant ?? 'n.runtime_variant';
         // Stored anchors passed ingress validation. CASE also contains malformed legacy/manual JSON before casting.
         $parentGeneration = "CASE WHEN n.context_payload->'loaded_context'->>'generation' ~ '^[1-9][0-9]{0,15}$'
             THEN (n.context_payload->'loaded_context'->>'generation')::bigint ELSE NULL END";
         $parentSequence = "CASE WHEN n.context_payload->'loaded_context'->>'context_sequence' ~ '^[1-9][0-9]{0,15}$'
             THEN (n.context_payload->'loaded_context'->>'context_sequence')::bigint ELSE NULL END";
-        return "WITH RECURSIVE native_ancestry AS (
+        return "native_ancestry AS (
             SELECT c.session_id,c.generation,c.snapshot_sequence,c.playthrough_id,c.history_event_id,c.context_payload,
-                {$readerSql} AS reader_identity_id,c.player_identity_id AS reader_player_id,
+                {$readerSql} AS reader_identity_id,c.player_identity_id AS reader_player_id,{$batch}
                 1 AS depth, ARRAY[c.session_id||'/'||c.generation||'/'||c.snapshot_sequence] AS path
-            FROM public.core_runtime_context c JOIN public.core_runtime_session r USING (session_id) {$readerJoin}
-            WHERE c.session_id={$session} AND c.generation={$generation} AND c.snapshot_sequence={$sequence}
-                AND r.state='active' AND r.active_generation=c.generation AND r.playthrough_id=c.playthrough_id
-                AND r.runtime_variant={$variant} AND c.history_event_id IS NOT NULL
-                AND {$requiredReader} IS NOT NULL
-                {$readerGuard}
-                AND ({$actorSql}='' OR lower(btrim(c.context_payload->'target'->>'display_name'))=lower({$actorSql}))
+            FROM public.core_runtime_context c JOIN public.core_runtime_session r USING (session_id) {$selection}
             UNION ALL
             SELECT p.session_id,p.generation,p.snapshot_sequence,p.playthrough_id,p.history_event_id,p.context_payload,
-                n.reader_identity_id,n.reader_player_id,
+                n.reader_identity_id,n.reader_player_id,{$parentBatch}
                 n.depth+1,n.path||(p.session_id||'/'||p.generation||'/'||p.snapshot_sequence)
             FROM native_ancestry n JOIN public.core_runtime_context p
                 ON p.session_id=n.context_payload->'loaded_context'->>'session_id'
                 AND p.generation=({$parentGeneration}) AND p.snapshot_sequence=({$parentSequence})
-                AND p.playthrough_id=n.playthrough_id
+                AND p.playthrough_id=n.playthrough_id{$parentPlayer}
                 AND p.playthrough_id=n.context_payload->'loaded_context'->>'playthrough_id'
             JOIN public.core_runtime_session r ON r.session_id=p.session_id AND r.runtime_variant={$variant}
             WHERE n.depth<64 AND p.history_event_id IS NOT NULL
                 AND NOT (p.session_id||'/'||p.generation||'/'||p.snapshot_sequence)=ANY(n.path)
-        ), native_history_scopes AS (
-            SELECT session_id,generation,playthrough_id,reader_identity_id,reader_player_id,MIN(history_event_id) AS cutoff
-            FROM native_ancestry GROUP BY session_id,generation,playthrough_id,reader_identity_id,reader_player_id
-        ) ".self::historyRows(false,$responseRoles,$materializeHistory,readerFirstVisibility:$readerFirstVisibility);
+        ) ";
     }
 
     /** The receipt speech proof join; each alias renames the matching table alias of the fragment. */
@@ -174,7 +206,7 @@ final class NativeHistorySql
     }
 
     /** The history rows CTE over native_history_scopes or the relationship graph scopes. */
-    public static function historyRows(bool $relationshipGraph=false, bool $responseRoles=false, bool $materializeHistory=false, bool $relationshipSourceHistory=false, bool $readerFirstVisibility=false, bool $limitRelationshipSources=false): string
+    public static function historyRows(bool $relationshipGraph=false, bool $responseRoles=false, bool $materializeHistory=false, bool $relationshipSourceHistory=false, bool $readerFirstVisibility=false, bool $limitRelationshipSources=false, bool $memorySources=false): string
     {
         $scopes=$relationshipGraph ? 'relationship_graph_scopes' : 'native_history_scopes';
         if ($relationshipSourceHistory && !$relationshipGraph) throw new \InvalidArgumentException('Relationship source projection requires graph scopes');
@@ -183,6 +215,9 @@ final class NativeHistorySql
         // The unrestricted history projection remains available for frozen recent-event validation.
         $sourceFilter=$relationshipSourceHistory ? " AND h.event_payload->>'type' IN ('inputtext','inputtext_s','chat','backgroundchat','narration')
                 AND h.event_payload->>'delivery_state' IN ('received','emitted','spoken','presented')" : '';
+        $sourceColumns = $memorySources ? 's.batch_id,s.session_id,s.generation,' : '';
+        $originPlayer = $memorySources ? ' AND origin.player_identity_id=s.reader_player_id' : '';
+        if ($memorySources) $sourceFilter .= ' AND h.id=s.history_event_id';
         // Prompt formatting alone needs role provenance; ordinary recall/relationship readers keep their existing query.
         $roleColumns=$responseRoles ? ',response_owner.role AS response_role,response_owner.actor_identity_id AS response_actor_identity_id' : '';
         $roleJoin=$responseRoles ? "LEFT JOIN LATERAL (
@@ -245,7 +280,7 @@ final class NativeHistorySql
         $historyVisibility=($relationshipSourceHistory||$readerFirstVisibility) ? 'ownership.visible'
             : "CASE WHEN h.event_payload ? 'synth_wait_consequence' THEN ".self::waitConsequenceVisibility()." WHEN ".self::unscopedWaitHistory()." THEN false ELSE ownership.visible END";
         return $sourceEvents.", $history AS {$historyDefinition}(
-            SELECT original.type,original.data,original.sess,{$nativeClock} AS gamets,
+            SELECT {$sourceColumns}original.type,original.data,original.sess,{$nativeClock} AS gamets,
                 original.localts,original.ts,original.rowid,original.people,original.location,original.party,
                 original.utterance_id,original.delivery_state,
                 h.id AS history_event_id,s.reader_identity_id,s.reader_player_id,ownership.speaker_identity_id,
@@ -259,7 +294,7 @@ final class NativeHistorySql
                 AND h.id<=s.cutoff {$sourceFilter}
             JOIN public.core_runtime_context origin ON origin.session_id=h.session_id
                 AND origin.generation=h.generation AND origin.snapshot_sequence=COALESCE(h.scene_context_sequence,h.context_sequence)
-                AND origin.playthrough_id=h.playthrough_id
+                AND origin.playthrough_id=h.playthrough_id{$originPlayer}
             CROSS JOIN LATERAL jsonb_to_record(h.event_payload) AS original(
                 type text,data text,sess text,gamets bigint,localts bigint,ts bigint,rowid bigint,
                 people text,location text,party text,utterance_id text,delivery_state text)
