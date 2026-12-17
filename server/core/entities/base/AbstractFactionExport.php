@@ -1,6 +1,6 @@
 <?php
 
-// Map each distinct alias under its full migration 53 key.
+// Doctrine joins composite identifiers with spaces, which are valid in plugin and game names.
 
 declare(strict_types=1);
 
@@ -12,22 +12,21 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'core_faction_export', schema: 'public')]
 class AbstractFactionExport {
     #[ORM\Id]
+    #[ORM\Column(type: 'bigint')]
+    protected int $id;
+
     #[ORM\Column(name: 'init_sha256', type: 'text')]
     protected string $initSha256;
 
-    #[ORM\Id]
     #[ORM\Column(name: 'plugin', type: 'text')]
     protected string $plugin;
 
-    #[ORM\Id]
     #[ORM\Column(name: 'local_formid', type: 'text')]
     protected string $localFormid;
 
-    #[ORM\Id]
     #[ORM\Column(name: 'game_name', type: 'text')]
     protected string $gameName;
 
-    #[ORM\Id]
     #[ORM\Column(name: 'editor_id', type: 'text')]
     protected string $editorId;
 }

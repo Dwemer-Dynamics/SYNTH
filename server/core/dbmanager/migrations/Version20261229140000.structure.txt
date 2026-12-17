@@ -1,13 +1,16 @@
 column|public|core_faction_export|editor_id|text|text|NO||
 column|public|core_faction_export|game_name|text|text|NO||
+column|public|core_faction_export|id|bigint|int8|NO||
 column|public|core_faction_export|init_sha256|text|text|NO||
 column|public|core_faction_export|local_formid|text|text|NO||
 column|public|core_faction_export|plugin|text|text|NO||
+constraint|public|core_faction_export|core_faction_export_alias|u|t|UNIQUE (init_sha256, plugin, local_formid, game_name, editor_id)
 constraint|public|core_faction_export|core_faction_export_editor_id_check|c|t|CHECK (((editor_id COLLATE "C") ~ '^[!-~]{0,255}$'::text))
 constraint|public|core_faction_export|core_faction_export_game_name_check|c|t|CHECK (((octet_length(game_name) <= 255) AND (game_name !~ '[[:cntrl:]]'::text)))
 constraint|public|core_faction_export|core_faction_export_init_sha256_check|c|t|CHECK ((init_sha256 ~ '^[a-f0-9]{64}$'::text))
 constraint|public|core_faction_export|core_faction_export_local_formid_check|c|t|CHECK (((local_formid ~ '^00[A-F0-9]{6}$'::text) AND (local_formid <> '00000000'::text)))
-constraint|public|core_faction_export|core_faction_export_pkey|p|t|PRIMARY KEY (init_sha256, plugin, local_formid, game_name, editor_id)
+constraint|public|core_faction_export|core_faction_export_pkey|p|t|PRIMARY KEY (id)
 constraint|public|core_faction_export|core_faction_export_plugin_check|c|t|CHECK (((plugin = lower(plugin)) AND (octet_length(plugin) <= 255) AND (plugin ~ '^[^/|[:cntrl:]]+[.](esp|esm|esl)$'::text) AND (strpos(plugin, chr(92)) = 0)))
-index|public|core_faction_export|core_faction_export_pkey|CREATE UNIQUE INDEX core_faction_export_pkey ON public.core_faction_export USING btree (init_sha256, plugin, local_formid, game_name, editor_id)
+index|public|core_faction_export|core_faction_export_alias|CREATE UNIQUE INDEX core_faction_export_alias ON public.core_faction_export USING btree (init_sha256, plugin, local_formid, game_name, editor_id)
+index|public|core_faction_export|core_faction_export_pkey|CREATE UNIQUE INDEX core_faction_export_pkey ON public.core_faction_export USING btree (id)
 table|public|core_faction_export|BASE TABLE

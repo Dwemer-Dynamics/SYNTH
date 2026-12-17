@@ -52,6 +52,7 @@ and editor_id. Empty labels carry no invented name. Replays return only the numb
 A rejected batch writes nothing. There is no membership, completion marker or deletion authority.
 
 Migration 53 stores each alias by init digest, plugin, local FormID, game name and editor ID.
-All five fields identify a read-only Doctrine row. The system FactionExport class sends writes
+PostgreSQL enforces uniqueness across those five fields. Doctrine uses a generated row ID
+to distinguish aliases with spaces in their names. The system FactionExport class sends writes
 to FactionExportDao. Only the latest completed, active init can supply export evidence. A newer
 pending init also excludes earlier exports.

@@ -325,15 +325,18 @@ final class SchemaCheck
                                 AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = c.oid)
                                 AND NOT EXISTS (SELECT 1 FROM pg_rewrite WHERE ev_class = c.oid)
                                 AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0
-                                    AND NOT attisdropped AND (attidentity <> '' OR attgenerated <> ''
+                                    AND NOT attisdropped AND (attgenerated <> ''
+                                        OR attidentity::text <> CASE WHEN table_name = 'core_faction_export'
+                                            AND attname = 'id' THEN 'a' ELSE '' END
                                         OR attcollation NOT IN (0, 'pg_catalog."default"'::regcollation)))
                                 AND (SELECT count(*) FROM pg_attribute WHERE attrelid = c.oid
-                                     AND attnum > 0 AND NOT attisdropped) = CASE table_name WHEN 'core_faction_export' THEN 5 ELSE 10 END
+                                     AND attnum > 0 AND NOT attisdropped) = CASE table_name WHEN 'core_faction_export' THEN 6 ELSE 10 END
                                 AND (SELECT count(*) FROM pg_constraint WHERE conrelid = c.oid AND contype <> 'n')
-                                    = CASE table_name WHEN 'core_faction_export' THEN 6 ELSE 11 END
-                                AND (SELECT count(*) FROM pg_index WHERE indrelid = c.oid) = 1
-                                AND EXISTS (SELECT 1 FROM pg_index WHERE indrelid = c.oid AND indisprimary
-                                    AND indisunique AND indimmediate AND indisvalid AND indisready AND indislive)
+                                    = CASE table_name WHEN 'core_faction_export' THEN 7 ELSE 11 END
+                                AND (SELECT count(*) FROM pg_index WHERE indrelid = c.oid)
+                                    = CASE table_name WHEN 'core_faction_export' THEN 2 ELSE 1 END
+                                AND NOT EXISTS (SELECT 1 FROM pg_index WHERE indrelid = c.oid
+                                    AND NOT (indisunique AND indimmediate AND indisvalid AND indisready AND indislive))
                                 AND EXISTS (SELECT 1 FROM pg_index WHERE indrelid = to_regclass('public.core_protocol_event')
                                     AND indexrelid = to_regclass('public.core_faction_latest_init')
                                     AND indisvalid AND indisready AND indislive)
