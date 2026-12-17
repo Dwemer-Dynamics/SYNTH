@@ -1,5 +1,6 @@
 <?php
 
+use Synth\Managers\Diary\DiaryConnector;
 
 // Match each reference role's automatic switches; manual NPC/Narrator requests bypass automatic policy.
 function synth_diary_resolve_automation(string $role,string $reason,array $character,array $profile,array $environment): array
@@ -35,28 +36,11 @@ function synth_diary_resolve_settings(string $role,array $character,array $profi
     callable $connectorById,callable $legacyDriver,?int $effectiveProfileDiaryId=null): ?array
 {
     if (!in_array($role,['npc','player','narrator'],true)) throw new InvalidArgumentException('Invalid diary role.');
-    $id=0;$source='profile_diary';
-    if ($role==='player') {
-        $source='player_diary';
-        $selected=trim(strval($character['diary_connector_id'] ?? ''));
-        if ($selected==='') {
-            foreach (['CORE_CONNECTOR_SUMMARY','CORE_CONNECTOR_PLAYER','CORE_CONNECTOR_PROFILES'] as $key) {
-                $selected=trim(strval($environment[$key] ?? ''));
-                if ($selected!=='') { $source=$key;break; }
-            }
-        }
-        $id=intval($selected);
-    } else {
-        // The caller supplies the established forced-Player2 selection when that policy applies.
-        $id=$effectiveProfileDiaryId ?? intval($profile['diary_connector_id'] ?? 0);
-        if ($id<1 && $role==='narrator') { $id=intval($profile['connector_id'] ?? 0);$source='narrator_profile'; }
-        if ($id<1) return null;
-    }
+    [$id,$source]=DiaryConnector::select($role,$character,$profile,$environment,$effectiveProfileDiaryId);
+    if ($id<1 && $role!=='player') return null;
     $connector=$id>0 ? $connectorById($id) : null;
-    if (!$connector && $role!=='player') throw new LogicException('Diary connector unavailable.');
     if (!$connector) {
-        // Player falls back to the configured legacy driver if its chosen core record is absent;
-        // it does not silently walk past a broken selection to a different core connector.
+        if ($role!=='player' || !DiaryConnector::allowsLegacy($source)) throw new LogicException('Diary connector unavailable.');
         $driver=$legacyDriver();
         if ($driver===null) return null;
         $connector=['driver'=>$driver];$id=0;$source='legacy_diary';

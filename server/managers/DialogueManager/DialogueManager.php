@@ -106,7 +106,7 @@ final class DialogueManager
                 $this->context->noteKnowledge($request, $character), SceneNote::promptSection($request->event, time()));
             // Extension hook (no-op without enabled extensions; never throws).
             $messages = ExtensionManager::dialoguePrompt($messages, ['character_key' => $character->key,
-                'npc_name' => $character->displayName(), 'player_name' => $request->playerName(), 'world' => $situation['world'] ?? []]);
+                'npc_name' => $character->displayName(), 'player_name' => isset($situation['player']) ? $request->playerName() : '', 'world' => $situation['world'] ?? []]);
             $timing->mark('context_built');
         } catch (\SYNTHProtocolCancelled $error) { throw $error; }
         catch (\Throwable) { $this->output->fail('provider_failed', 'history_unavailable'); return; }

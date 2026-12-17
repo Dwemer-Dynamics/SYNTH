@@ -222,12 +222,12 @@ final class ChatPanelDao
     }
 
     /** Global director notes and only the player note owned by this exact active capture, oldest first. @return list<string> */
-    public function liveSceneNotes(int $now, string $sessionId, int $generation, int $sequence): array
+    public function liveSceneNotes(int $now, string $sessionId, int $generation, int $sequence, bool $includeGlobal = true): array
     {
         return $this->connection()->fetchFirstColumn(
             "SELECT data FROM (
                 SELECT data, localts, rowid FROM public.core_director_note
-                 WHERE type = 'scenenote' AND localts + ttl > ?
+                 WHERE ? = 1 AND type = 'scenenote' AND localts + ttl > ?
                 UNION ALL
                 SELECT n.data, n.localts, NULL FROM public.core_player_scene_note n
                   JOIN public.core_runtime_context c ON c.playthrough_id = n.playthrough_id
@@ -240,7 +240,7 @@ final class ChatPanelDao
                    AND c.history_event_id IS NOT NULL
                    AND n.expires_at > ?
              ) live ORDER BY localts, rowid",
-            [$now, $sessionId, $generation, $sequence, $now]
+            [(int)$includeGlobal, $now, $sessionId, $generation, $sequence, $now]
         );
     }
 

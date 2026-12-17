@@ -10,7 +10,7 @@
  * connector or the connector itself changes, and only a fresh grant revives it.
  *
  * Diary admission (synth_diary_prepare_npc) and the diary job (synth_diary_run_job)
- * ask holds() before they freeze an input or call a provider. Without a grant the
+ * ask approvedDispatch() before they freeze an input or call a provider. Without a grant the
  * outcome is no_consent: no row is written and no provider is called. Manual diaries
  * need no grant. The Player and the Narrator are not covered (their own switches
  * already gate them).
@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 namespace Synth\Managers\Diary;
 
+use Synth\Core\DbManager\Connectors\DiaryDispatch;
 use Synth\Core\Entities\System\WaitDiaryConsent;
 
 final class DiaryConsent
@@ -34,38 +35,58 @@ final class DiaryConsent
      */
     public static function holds(int $npcId, string $reason, ?int $connectorId): bool
     {
-        $scope = DiaryConsentScope::forReason($reason);
-        if ($scope === null) {
-            return true;
-        }
+        return $reason === 'manual' || self::approvedDispatch($npcId, $reason, $connectorId) !== null;
+    }
 
-        return $npcId > 0 && $connectorId !== null && $connectorId > 0 && WaitDiaryConsent::holds($npcId, $scope->value, $connectorId);
+    /** Check the selected destination now and again at the driver's send boundary. Automatic NPCs only. */
+    public static function approvedDispatch(int $npcId, string $reason, ?int $connectorId): ?DiaryDispatch
+    {
+        $scope = DiaryConsentScope::forReason($reason);
+        if ($scope === null || $npcId < 1 || $connectorId === null || $connectorId < 1) {
+            return null;
+        }
+        // A queued job must still target the selected connector, even after a global setting change.
+        $author = WaitDiaryConsent::author($npcId);
+        if ($author === null) {
+            return null;
+        }
+        [$current, $source] = self::connectorFor($author);
+        if ($current !== $connectorId) {
+            return null;
+        }
+        return WaitDiaryConsent::approvedDispatch($npcId, $scope->value, $connectorId, $source === 'global',
+            static fn (): ?DiaryDispatch => self::approvedDispatch($npcId, $reason, $connectorId));
     }
 
     /**
      * What a grant would bind now, and whether one is stored and still valid.
      *
      * @return array{npc_id: int, npc_name: string, scope: string, granted: bool, granted_via: ?string,
-     *     connector: ?array{id: int, label: ?string, driver: ?string, host: ?string, model: ?string}, consent_fingerprint: ?string}
+     *     connector: ?array<string,mixed>, consent_fingerprint: ?string}
      */
     public function status(int $npcId, DiaryConsentScope $scope): array
     {
         $author = $this->author($npcId);
-        $connectorId = self::connectorFor($author);
-        $destination = $connectorId === null ? null : WaitDiaryConsent::destination($npcId, $connectorId);
+        [$connectorId, $source] = self::connectorFor($author);
         $grant = WaitDiaryConsent::grantFor($npcId, $scope->value);
+        $destination = $connectorId === null ? null : WaitDiaryConsent::destination($npcId, $connectorId, $source === 'global',
+            (int) ($grant['connector_id'] ?? 0) === $connectorId ? $grant['destination_digest'] : null);
 
         return [
             'npc_id' => $npcId,
             'npc_name' => (string) $author['npc_name'],
             'scope' => $scope->value,
-            'granted' => $connectorId !== null && WaitDiaryConsent::holds($npcId, $scope->value, $connectorId),
+            'granted' => $destination['granted'] ?? false,
             'granted_via' => $grant['granted_via'] ?? null,
             'connector' => $destination === null ? null : [
                 'id' => (int) $destination['connector_id'],
+                'source' => $source,
                 'label' => $destination['label'],
                 'driver' => $destination['driver'],
                 'host' => self::host($destination['url']),
+                'origin' => $destination['url'],
+                'account' => $destination['account'],
+                'provider' => $destination['provider'],
                 'model' => $destination['model'],
             ],
             'consent_fingerprint' => $destination['digest'] ?? null,
@@ -83,11 +104,11 @@ final class DiaryConsent
             throw new DiaryConsentRefused(DiaryConsentRefused::INVALID, 'A grant needs consent: true and the reviewed consent_fingerprint.');
         }
         $this->db->withManagementTransaction(function () use ($npcId, $scope, $fingerprint): void {
-            $connectorId = self::connectorFor($this->author($npcId));
+            [$connectorId, $source] = self::connectorFor($this->author($npcId));
             if ($connectorId === null) {
                 throw new DiaryConsentRefused(DiaryConsentRefused::NO_CONNECTOR, 'This NPC has no diary connector.');
             }
-            if (!WaitDiaryConsent::grant($npcId, $scope->value, $connectorId, $fingerprint)) {
+            if (!WaitDiaryConsent::grant($npcId, $scope->value, $connectorId, $fingerprint, $source === 'global')) {
                 throw new DiaryConsentRefused(DiaryConsentRefused::CHANGED, 'The diary destination changed since it was shown. Review it again.');
             }
         });
@@ -119,18 +140,16 @@ final class DiaryConsent
         return $author;
     }
 
-    /**
-     * The connector an automatic diary of this NPC would use: the forced Player2 connector when that policy applies, else the
-     * profile's diary connector, as synth_diary_prepare_npc picks it.
-     *
-     * @param array<string, mixed> $author
-     */
-    private static function connectorFor(array $author): ?int
+    /** @return array{0: ?int, 1: string} A broken choice has no grantable destination. */
+    private static function connectorFor(array $author): array
     {
-        require_once dirname(__DIR__, 2) . '/drivers/llm/Native/llm_randomizer.php';
-        $id = (int) \LLMRandomizer::getConnectorIdForField(['diary_connector_id' => $author['diary_connector_id']], 'diary_connector_id');
+        try {
+            [$id, $source] = DiaryConnector::npc(isset($author['profile_id']) ? $author : []);
+        } catch (\LogicException) {
+            return [null, 'none'];
+        }
 
-        return $id > 0 ? $id : null;
+        return [$id > 0 ? $id : null, $source];
     }
 
     private static function host(mixed $url): ?string

@@ -94,7 +94,10 @@ function synthQuestKnowledgeNativeTypedLine(array $event, array $history, array 
         || ($history['type'] ?? null)!=='inputtext' || !synthQuestKnowledgeText($payload['text'] ?? null)) return null;
     if (array_key_exists('control',$payload)) {
         $control=$payload['control'];
-        if (!is_array($control) || count($control)!==2 || !in_array('control.menu',$event['capabilities'],true)
+        if (!is_array($control) || array_diff(array_keys($control), ['mode','model_slot','model_mode'])!==[]
+            || (array_key_exists('model_mode', $control) && (!\Synth\Managers\CharacterManager\ChatModes::supported($event)
+                || !\Synth\Managers\CharacterManager\ChatModes::validKey($control['model_mode'])))
+            || !in_array('control.menu',$event['capabilities'],true)
             || !in_array($control['mode'] ?? null,['STANDARD','WHISPER','CLOSE','SHOUT'],true)
             || !is_int($control['model_slot'] ?? null) || $control['model_slot']<1 || $control['model_slot']>4) return null;
     }

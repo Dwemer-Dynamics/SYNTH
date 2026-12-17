@@ -1324,11 +1324,18 @@ function synth_protocol_validate_event(array $event): array
             synth_protocol_fail('control_capability_required', 422);
         if (isset($event['payload']['control'])) {
             $control = $event['payload']['control'];
-            synth_protocol_expect_exact_keys($control, ['mode', 'model_slot'], [], 'payload.control');
+            synth_protocol_expect_exact_keys($control, ['mode', 'model_slot'], ['model_mode'], 'payload.control');
+            if (array_key_exists('model_mode', $control)
+                && (!\Synth\Managers\CharacterManager\ChatModes::supported($event)
+                    || !\Synth\Managers\CharacterManager\ChatModes::validKey($control['model_mode'])
+                    || $control['mode'] === 'NARRATOR')) synth_protocol_fail('invalid_control', 422);
             if (!synth_control_valid_change('mode', $control['mode']) ||
                 !is_int($control['model_slot']) || $control['model_slot'] < 1 || $control['model_slot'] > 4)
                 synth_protocol_fail('invalid_control', 422);
         }
+        if ($event['type'] === 'control' && $event['payload']['setting'] === 'model_mode'
+            && !\Synth\Managers\CharacterManager\ChatModes::supported($event))
+            synth_protocol_fail('control_capability_required', 422);
         if ($event['type'] === 'control' && $event['payload']['setting'] === 'audience'
             && !in_array('dialogue.everyone', $event['capabilities'], true))
             synth_protocol_fail('audience_capability_required', 422);

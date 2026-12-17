@@ -276,9 +276,14 @@ function synth_rechat_route_utterance(array $line, array $metadata): ?string
 
 // Direct player replies have an authoritative initiator even when the model omits its listener.
 // Keep rechat, ambiguous names, and explicit reference failures fail-closed.
-function synth_response_listener_route(array $speaker, array $metadata, array $context, array $event): array
+function synth_response_listener_route(array $speaker, array $metadata, array $context, array $event, bool $spectating = false): array
 {
     $route=synth_rechat_resolve_listener($speaker,$metadata,$context);
+    // Resolve first so a shared name stays ambiguous. Never fall back to a player listener.
+    if ($spectating) {
+        return strcasecmp($route['listener']['form_id'] ?? '', '0x00000014') === 0
+            ? ['availability'=>'unavailable','listener'=>null] : $route;
+    }
     if ($route['availability']!=='unavailable'
         || !in_array($event['type'] ?? '',['input_text','input_audio'],true)
         || synth_protocol_owns_rechat($event)) return $route;
@@ -295,6 +300,54 @@ function synth_response_listener_route(array $speaker, array $metadata, array $c
         || ($player['form_id'] ?? '')!=='0x00000014'
         || ($player['playthrough_id'] ?? null)!==($speaker['playthrough_id'] ?? null)) return $route;
     return ['availability'=>'addressed','listener'=>$player];
+}
+
+// Validate an explicit direction inside the captured scene. Never pick a bystander for a missing listener.
+function synth_director_direction_verified(object $db, array $event, array $speaker, array $metadata, array $context, array $route): bool
+{
+    require_once __DIR__.'/synth_rechat_selection.php';
+    $listener = $route['listener'] ?? [];
+    $from = synth_rechat_actor_key($speaker);
+    $to = synth_rechat_actor_key($listener);
+    $quality = $context['audience_observation'] ?? '';
+    if (!in_array('dialogue.listener_identity', $event['capabilities'] ?? [], true)
+        || !in_array('dialogue.turn_ownership', $event['capabilities'] ?? [], true)
+        || !in_array($quality, ['complete','partial'], true)
+        || count($context['audience'] ?? []) > 16 || count($context['actor_states'] ?? []) > 16
+        || ($route['availability'] ?? '') !== 'addressed' || !$from || !$to || $from === $to
+        || strcasecmp($speaker['form_id'], '0x00000014') === 0 || strcasecmp($listener['form_id'], '0x00000014') === 0
+        || $speaker['playthrough_id'] !== ($context['player']['playthrough_id'] ?? null)
+        || $listener['playthrough_id'] !== $speaker['playthrough_id']) return false;
+
+    $target = synth_rechat_actor_key($context['target'] ?? []);
+    if (in_array($event['type'], ['input_text','input_audio'], true) && $from !== $target) return false;
+    if ($event['type'] === 'action_result') {
+        $owner = synth_protocol_response_actor_identity($db, $event,
+            ['target' => $context['target'] ?? null, 'payload' => $context]);
+        if ($owner === null || synth_rechat_actor_key($owner) !== $from) return false;
+    }
+    foreach (['listener','listener_formid','listener_plugin'] as $field) {
+        if (!is_string($metadata[$field] ?? '') || !is_string($metadata['metadata'][$field] ?? '')) return false;
+        if (isset($metadata[$field], $metadata['metadata'][$field])
+            && $metadata[$field] !== $metadata['metadata'][$field]) return false;
+    }
+    $form = trim((string)($metadata['listener_formid'] ?? $metadata['metadata']['listener_formid'] ?? ''));
+    $label = strtolower(trim((string)($metadata['listener'] ?? $metadata['metadata']['listener'] ?? '')));
+    if (($quality === 'partial' && $form === '')
+        || in_array($label, ['player','the player','sole survivor','the sole survivor','player character'], true)) return false;
+    $present = [];
+    foreach ($context['audience'] ?? [] as $actor) {
+        $key = synth_rechat_actor_key($actor);
+        if ($key === null || isset($present[$key])) return false;
+        $present[$key] = true;
+    }
+    foreach ([$from, $to] as $key) {
+        if ($key !== $target && !isset($present[$key])) return false;
+        $matches = array_filter($context['actor_states'] ?? [],
+            static fn($state) => synth_rechat_actor_key($state['actor'] ?? []) === $key);
+        if (count($matches) !== 1 || !synth_rechat_state_available(reset($matches))) return false;
+    }
+    return true;
 }
 
 // Only negotiated clients receive the listener resolved from the request's immutable scene.
@@ -365,6 +418,7 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             }
             if (!$found) throw new LogicException('Dialogue route speaker outside captured context');
         }
+        $spectating = false;
         if (($event['payload']['kind'] ?? '')==='bored' && in_array('dialogue.ambient_npc',$event['capabilities'] ?? [],true)) {
             require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/synth_ambient_npc.php';
             if (synth_ambient_npc_projection($event)===null) throw new LogicException('ambient_origin_not_prepared');
@@ -372,7 +426,32 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             if ($ambient===null || synth_protocol_canonical_json($speaker)!==synth_protocol_canonical_json($ambient['speaker']))
                 throw new LogicException('ambient_emission_speaker_not_selected');
             $route=['availability'=>'addressed','listener'=>$ambient['listener']];
-        } else $route=synth_response_listener_route($speaker,$metadata,$context,$event);
+        } else {
+            $npc = $speakerKey !== null && $speakerKey !== synth_rechat_actor_key($context['player'] ?? []);
+            $projected = $npc && \Synth\Managers\ContextManager\Spectator::npcTurn();
+            $spectating = $projected || ($npc && \Synth\Managers\ContextManager\Spectator::protects($db, $event));
+            // A prepared player line cannot become NPC dialogue by dropping its listener. Recover the
+            // original input fallback only for turns that started outside the projected scene.
+            $route = $projected ? synth_rechat_resolve_listener($speaker, $metadata, $context)
+                : synth_response_listener_route($speaker, $metadata, $context, $event);
+            $form = trim((string) ($metadata['listener_formid'] ?? $metadata['metadata']['listener_formid'] ?? ''));
+            if ($spectating && (($line['payload']['native_turn'] ?? false) === true
+                || strcasecmp($form, '0x00000014') === 0
+                || strcasecmp($route['listener']['form_id'] ?? '', '0x00000014') === 0)) {
+                throw new SYNTHProtocolCancelled('request_cancelled');
+            }
+        }
+        // Resolve continuations from the proven root under the same owner lock as publication.
+        $direct = in_array($event['type'], ['input_text','input_audio'], true)
+            && ($event['payload']['control']['mode'] ?? '') === 'DIRECTOR';
+        $child = synth_protocol_owns_rechat($event) || ($event['type'] ?? '') === 'action_result';
+        if (($direct || $child) && ($spectating || \Synth\Managers\ContextManager\Spectator::npcTurn()
+            || \Synth\Managers\ContextManager\Spectator::protects($db, $event))) {
+            if (($direct || synth_rechat_inherited_policy_locked($connection, $event)['execution_mode'] === 'DIRECTOR')
+                && (!$spectating || !synth_director_direction_verified($db, $event, $speaker, $metadata, $context, $route))) {
+                throw new SYNTHProtocolCancelled('request_cancelled');
+            }
+        }
         $wire=synth_rechat_listener_wire($event,$line,$route,$wire);
         $utterance=synth_rechat_route_utterance($line,$metadata);
         if ($utterance!==null) {
@@ -380,10 +459,10 @@ function synth_rechat_record_emitted_route($db, array $event, string $wire, arra
             if ($existing===null) throw new RuntimeException('Unable to verify dialogue utterance uniqueness');
             if ($existing && $existing['line_id']!==$line['line_id']) throw new LogicException('dialogue_route_utterance_reused');
         }
-        $persist=static function(string $wire) use($connection,$event,$line,$speaker,$route,$utterance): void {
+        $persist=static function(string $wire) use($connection,$event,$line,$speaker,$route,$utterance,$spectating): void {
             $result=\Synth\Core\DbManager\Dao\DialogueRouteDao::current()->persist([$event['session_id'],$event['request_id'],$line['line_id'],hash('sha256',$wire),$event['generation'],
                  $event['context_sequence'],json_encode($speaker,JSON_THROW_ON_ERROR),$route['availability'],
-                 $route['listener']===null ? null : json_encode($route['listener'],JSON_THROW_ON_ERROR),$utterance]);
+                 $route['listener']===null ? null : json_encode($route['listener'],JSON_THROW_ON_ERROR),$utterance,$spectating ? 't' : 'f']);
             if ($result===null) throw new RuntimeException('Unable to persist dialogue route');
             if (!$result) throw new LogicException('Conflicting dialogue route replay');
         };

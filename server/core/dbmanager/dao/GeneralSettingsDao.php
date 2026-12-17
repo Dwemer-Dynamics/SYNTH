@@ -52,6 +52,10 @@ class GeneralSettingsDao
     /** Inserts or replaces one general setting's value (and its description unless null); false when the statement failed. */
     public function legacyUpsert(string $id, string $value, ?string $description): bool
     {
+        if (trim($id) === 'player.spectator' || str_contains($id, "\0")) {
+            return false;
+        }
+
         $valueLiteral = $this->db->escapeLiteral($value);
         $descriptionSql = ($description === null)
             ? "description"
@@ -72,6 +76,10 @@ class GeneralSettingsDao
     /** Sets one general setting's description, adding an empty-valued row when there is none; false when the statement failed. */
     public function legacyUpsertDescription(string $id, string $description): bool
     {
+        if (trim($id) === 'player.spectator' || str_contains($id, "\0")) {
+            return false;
+        }
+
         $query = "
             INSERT INTO public.core_config_setting (scope, config_key, config_value, description, updated_at)
             VALUES ('general', " . $this->db->escapeLiteral($id) . ", '', " . $this->db->escapeLiteral($description) . ", CURRENT_TIMESTAMP)

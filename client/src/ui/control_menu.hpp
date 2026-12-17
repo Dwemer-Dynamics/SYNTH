@@ -72,6 +72,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #if SYNTH_HAS_MENU_FRAMEWORK
 // The consumer header declares an input-event callback over `RE::InputEvent`,
@@ -111,6 +112,7 @@ enum class ControlAction : unsigned char {
     diary_target,      // value: target display name; game thread retains exact identity
     audience,          // value: an `audiences` catalog value
     send_locations,    // value: empty; starts the location catalog export, or stops the running one
+    model_mode,        // value: a server-listed named chat mode key, or "rotate"
 };
 
 // One selection, handed over exactly once.
@@ -147,6 +149,13 @@ public:
 
     // A draft receipt is copied atomically with its generation and target, never
     // read separately.
+    // One server-listed named chat mode (control.chat_modes), already copied off the wire.
+    struct ModelModeOption final {
+        std::string key;
+        std::string label;
+    };
+    static constexpr std::size_t model_mode_limit = 9;  // eight server modes plus Rotate
+
     struct Draft final {
         std::uint64_t revision{};
         std::uint64_t generation{};
@@ -167,6 +176,9 @@ public:
         std::string pending_audience;  // empty unless an audience change is unconfirmed
         std::string locations;         // location export progress, empty before the first export
         bool locations_running{};
+        std::string model_mode;          // confirmed named chat mode key; empty keeps the model slot
+        std::string pending_model_mode;  // empty unless a named mode change is unconfirmed
+        std::vector<ModelModeOption> model_modes;  // empty when the server listed none
     };
 
     // Game thread: ask for the menu. Refused while a draft is still up or a
@@ -239,6 +251,19 @@ public:
         clear_pending_locked();
     }
 
+    // Game thread: the server's named chat modes, published beside each confirmed status. An empty list hides the row.
+    void publish_model_modes(std::string selected, std::vector<ModelModeOption> options) {
+        if (options.size() > model_mode_limit) options.resize(model_mode_limit);
+        for (auto& option : options) {
+            option.key = clamp(std::move(option.key), label_limit);
+            option.label = clamp(std::move(option.label), label_limit);
+        }
+        auto key = clamp(std::move(selected), label_limit);
+        std::scoped_lock lock{mutex_};
+        model_mode_ = std::move(key);
+        model_modes_ = std::move(options);
+    }
+
     // Keep private text out of the normal status echo. Only an open draft can issue or retain a read.
     struct Book final {
         std::string role;
@@ -307,7 +332,7 @@ public:
     [[nodiscard]] View status() const {
         std::scoped_lock lock{mutex_};
         return View{mode_, model_, status_, pending_mode_, pending_model_, pending_action_, audience_, pending_audience_,
-                    locations_, locations_running_};
+                    locations_, locations_running_, model_mode_, pending_model_mode_, model_modes_};
     }
 
     // Render thread: the player closed the menu. A renderer holding an obsolete
@@ -345,6 +370,8 @@ public:
         status_.clear();
         locations_.clear();
         locations_running_ = false;
+        model_mode_.clear();
+        model_modes_.clear();
         clear_pending_locked();
         ++revision_;
         open_.store(false, std::memory_order_relaxed);
@@ -363,6 +390,7 @@ private:
         pending_mode_.clear();
         pending_model_.clear();
         pending_audience_.clear();
+        pending_model_mode_.clear();
         pending_action_.reset();
     }
 
@@ -378,6 +406,10 @@ private:
             break;
         case ControlAction::audience:
             pending_audience_ = value;
+            pending_action_.reset();
+            break;
+        case ControlAction::model_mode:
+            pending_model_mode_ = value;
             pending_action_.reset();
             break;
         default:
@@ -407,6 +439,9 @@ private:
     std::string pending_model_;
     std::string audience_;
     std::string pending_audience_;
+    std::string model_mode_;
+    std::string pending_model_mode_;
+    std::vector<ModelModeOption> model_modes_;
     std::string locations_;
     bool locations_running_{};
     std::optional<ControlAction> pending_action_;
@@ -428,6 +463,7 @@ enum class ControlLevel : unsigned char {
     root,
     chat_mode,
     llm_model,
+    model_mode,
     profiles,
     diary,
 };
@@ -468,6 +504,15 @@ inline bool open_control_menu(std::uint64_t generation, std::string target_name,
         if (value == option.value) return option.label;
     }
     return value.empty() ? "unset" : value.c_str();
+}
+
+// A named chat mode's server label; an empty key means the model slot is in force.
+[[nodiscard]] inline std::string model_mode_label(const ControlMenuBridge::View& view, const std::string& key) {
+    if (key.empty()) return "Model Slot";
+    for (const auto& option : view.model_modes) {
+        if (option.key == key) return option.label;
+    }
+    return key;
 }
 
 [[nodiscard]] inline const char* pending_action_label(ControlAction action) {
@@ -571,6 +616,14 @@ inline void __stdcall render_control_menu() {
                               view.pending_model.empty() ? view.model : view.pending_model) +
                 (view.pending_model.empty() ? "]" : "] (pending)") + "##SYNTH.Control.LlmMode";
             if (control_row(model_row, false)) control_menu_level = ControlLevel::llm_model;
+
+            // Only a server that listed its named chat modes gets this row; the choice applies to NPC replies.
+            if (!view.model_modes.empty()) {
+                const auto named_row = "Model Mode  [" +
+                    model_mode_label(view, view.pending_model_mode.empty() ? view.model_mode : view.pending_model_mode) +
+                    (view.pending_model_mode.empty() ? "]" : "] (pending)") + "##SYNTH.Control.ModelMode";
+                if (control_row(named_row, false)) control_menu_level = ControlLevel::model_mode;
+            }
 
             // Two values, so Enter asks for the other one. The game thread refuses an unsupported server or an
             // incompatible chat mode on the status line instead of quietly keeping Normal.
@@ -701,6 +754,29 @@ inline void __stdcall render_control_menu() {
             }
             ImGuiMCP::Spacing();
             if (control_row("Back##SYNTH.Control.LlmMode.Back", false)) go_back = true;
+            break;
+        }
+        case ControlLevel::model_mode: {
+            ImGuiMCP::SeparatorText("Model Mode");
+            ImGuiMCP::TextWrapped("Choose the server model NPCs reply with. Rotate picks among the modes set for rotation. "
+                                  "Choosing a Model Slot returns to the profile's slots. Edit modes in the server dashboard.");
+            ImGuiMCP::Spacing();
+            auto first = true;
+            for (const auto& option : view.model_modes) {
+                const auto current = view.model_mode == option.key;
+                auto row = option.label;
+                if (view.pending_model_mode == option.key) row += "  (pending)";
+                else if (current) row += "  (current)";
+                row += "##SYNTH.Control.ModelMode.";
+                row += option.key;
+                if (control_row(row, first || current)) {
+                    control_submit(ControlAction::model_mode, option.key);
+                    break;
+                }
+                first = false;
+            }
+            ImGuiMCP::Spacing();
+            if (control_row("Back##SYNTH.Control.ModelMode.Back", false)) go_back = true;
             break;
         }
         case ControlLevel::diary: {
@@ -899,6 +975,11 @@ public:
     // whether the selection was applied or refused.
     static void publish_status(std::string mode, std::string model, std::string status, std::string audience = {}) {
         detail::control_menu.publish_status(std::move(mode), std::move(model), std::move(status), std::move(audience));
+    }
+
+    // Game thread: the server's named chat modes and the selected key; an empty list hides the menu row.
+    static void publish_model_modes(std::string selected, std::vector<detail::ControlMenuBridge::ModelModeOption> options) {
+        detail::control_menu.publish_model_modes(std::move(selected), std::move(options));
     }
 
     // Game thread: the location export's progress line, kept apart from the status line.

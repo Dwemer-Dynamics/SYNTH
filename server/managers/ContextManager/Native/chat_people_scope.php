@@ -481,11 +481,13 @@ function synthGetStrictRechatListenerName()
         return "";
     }
 
+    if (\Synth\Managers\ContextManager\Spectator::npcTurn() && !\Synth\Managers\ContextManager\Spectator::npcNames([$listenerName])) return '';
     return $listenerName;
 }
 
 function synthGetStrictDirectedPlayerListenerName()
 {
+    if (\Synth\Managers\ContextManager\Spectator::npcTurn()) return '';
     if (empty(\Synth\Bootstrap::config('ENFORCE_STRICT_RECHAT_RESPONSE'))) {
         return "";
     }
@@ -549,6 +551,7 @@ function buildOpenRechatListenerCandidates(array $listenerNames, $speakerName)
         $candidates[] = $nearbyNpcName;
     }
 
+    if (\Synth\Managers\ContextManager\Spectator::npcTurn()) $candidates = \Synth\Managers\ContextManager\Spectator::npcNames($candidates);
     return array_values(array_unique($candidates));
 }
 
@@ -1180,11 +1183,14 @@ function synthSwitchActiveNpcProfile($npcName)
     $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
     $connectorSlot = null;
     $connectorId = 0;
-    if (class_exists("LLMRandomizer")) {
+    $choice = \Synth\Managers\CharacterManager\ChatModes::exchange(\Synth\Bootstrap::requestEvent()['json'] ?? []);
+    if ($choice !== null) {
+        $connectorId = \Synth\Managers\CharacterManager\ChatModes::legacyConnector($currentProfileData, $choice);
+    } elseif (class_exists("LLMRandomizer")) {
         $connectorSlot = LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster);
         $connectorId = intval(LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot));
     }
-    if ($connectorId <= 0 && !empty($currentProfileData["connector_id"])) {
+    if ($choice === null && $connectorId <= 0 && !empty($currentProfileData["connector_id"])) {
         $connectorId = intval($currentProfileData["connector_id"]);
     }
 

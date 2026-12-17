@@ -7,6 +7,9 @@
   "required": [
     "code"
   ],
+  "dependentSchemas": {
+    "chat_modes": {"properties": {"code": {"const": "control_state"}}}
+  },
   "properties": {
     "code": {
       "type": "string",
@@ -140,6 +143,25 @@
         "token": {
           "type": "string",
           "pattern": "[0-9a-f]{64}"
+        }
+      }
+    },
+    "chat_modes": {
+      "type": "object", "additionalProperties": false, "required": ["selected", "items"],
+      "properties": {
+        "selected": {"type": "string", "pattern": "^([a-z][a-z0-9_]{0,31})?$"},
+        "items": {
+          "type": "array", "minItems": 1, "maxItems": 8,
+          "contains": {"properties": {"key": {"const": "standard"}}},
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["key", "name", "icon", "color"],
+            "properties": {
+              "key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "not": {"const": "rotate"}},
+              "name": {"type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S", "not": {"pattern": "[\\x00-\\x1f\\x7f]|##"}},
+              "icon": {"enum": ["chat","bolt","shield","star","heart","brain","moon","sun"]},
+              "color": {"type": "string", "pattern": "^(#[0-9a-fA-F]{6})?$"}
+            }
+          }
         }
       }
     },

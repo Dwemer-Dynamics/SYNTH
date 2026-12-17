@@ -215,6 +215,21 @@ public:
                     if (tasks::TaskLanes::Clock::now() >= item.expires || cancellation.is_cancelled()) {
                         notify_("SYNTH automatic diary expired or was cancelled before admission"); return;
                     }
+                    if (item.reason == core::RestStart::wait) {
+                        // ContextPublication sends the player first, then at most 15 audience states.
+                        if (!client_.context_accepted(published)) audience.clear();
+                        if (audience.size() > 15) audience.resize(15);
+                        std::erase_if(audience, [&](const auto& identity) {
+                            const auto key = PlayerDialogue::actor_key(identity);
+                            const core::ActorSnapshot* match = nullptr;
+                            for (const auto& actor : item.snapshot->actors()) {
+                                if (PlayerDialogue::actor_key(PlayerDialogue::identity(actor)) != key) continue;
+                                if (match) return true;
+                                match = &actor;
+                            }
+                            return !match || !match->teammate() || match->name() != identity.display_name;
+                        });
+                    }
                     auto admission = client_.request_diary(protocol_native::DiaryRequest{
                         std::move(audience), true, true, item.reason == core::RestStart::sleep ?
                             protocol_native::DiaryReason::sleep : protocol_native::DiaryReason::wait}, published.context_binding);

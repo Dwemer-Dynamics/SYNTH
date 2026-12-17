@@ -309,10 +309,10 @@ final class Bootstrap
         $saves = new SaveState(new SaveDao($this->db));
         // Shared connector normalization and API badge lookup; credentials stay inside the driver call.
         $connectors = new \Synth\Core\DbManager\Connectors\LLMConnector();
-        return new DialogueManager(new SessionManager($saves), new CharacterManager(new CharacterDao($this->db)),
-            new ContextManager($saves, $this->db, $owner), new PromptManager(),
-            new LlmWrapper([new OpenAiCompatibleDriver($output->assertActive(...),
-                static fn(array $row): array => $legacy(fn() => $connectors->dialogueProviderConfig($row)))]),
+        $llm = new LlmWrapper([new OpenAiCompatibleDriver($output->assertActive(...),
+            static fn(array $row): array => $legacy(fn() => $connectors->dialogueProviderConfig($row)))]);
+        return new DialogueManager(new SessionManager($saves), new CharacterManager(new CharacterDao($this->db), $this->db, $llm),
+            new ContextManager($saves, $this->db, $owner), new PromptManager(), $llm,
             new SpeechManager(new TtsWrapper(new ProfileSpeechDriver($this->db, $this->root, $this->speechConfig(), $owner, $legacy))),
             new UtteranceDao($this->db, $owner, UtteranceDao::DELIVERY_RECEIPTS), $output,
             new WorldKnowledgeManager($this->db, $this->config, new GeneralSettingsDao($this->db)));

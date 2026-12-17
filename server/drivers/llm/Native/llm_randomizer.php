@@ -218,6 +218,19 @@ class LLMRandomizer {
         return $names[$slot] ?? 'Unknown';
     }
 
+    // A worker can process several diary jobs after the operator switches or disables Player2.
+    // Read the pair together without populating the dialogue cache or creating a replacement connector.
+    public static function diaryForcedId(): ?int {
+        $policy = \Synth\Managers\ConfigManager\ConfigManager::shared()->getMany('conf', [
+            self::PLAYER2_FORCE_ENABLED_KEY, self::PLAYER2_FORCE_CONNECTOR_KEY,
+        ]);
+        if (!self::isTruthy($policy[self::PLAYER2_FORCE_ENABLED_KEY] ?? '0')) return null;
+
+        $id = filter_var($policy[self::PLAYER2_FORCE_CONNECTOR_KEY] ?? null, FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+        return $id && \Synth\Core\DbManager\Dao\LlmConnectorDao::current()->existsWithDriver($id, 'player2json') ? $id : 0;
+    }
+
     public static function isPlayer2ForceEnabled() {
         if (self::$player2ForceEnabled !== null) {
             return self::$player2ForceEnabled;

@@ -486,7 +486,9 @@ class RelationshipManager {
             $typeStr .= "/" . $playerRelation;
         }
 
-        if ($unknownPlayer && !isset($rels['Player'])) {
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn()) {
+            $nearbyNpcs = \Synth\Managers\ContextManager\Spectator::npcNames($nearbyNpcs);
+        } elseif ($unknownPlayer && !isset($rels['Player'])) {
             $lines[] = $playerDisplayName . ': unknown relationship; no observed state is available in this saved timeline.';
         } elseif ($tierOnly) {
             // Token-efficient: tier, type/relation, and events

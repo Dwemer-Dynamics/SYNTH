@@ -173,6 +173,7 @@ function synthQueueCommandResponse(string $speaker, string $commandName, array $
         return;
     }
 
+    if ($speaker === 'rolemaster' && \Synth\Managers\ContextManager\Spectator::enabled(\Synth\Bootstrap::db())) return;
     $payload = synthEncodeCommandAction($commandName, $args);
     if ($payload === '') {
         return;

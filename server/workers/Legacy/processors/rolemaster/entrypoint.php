@@ -43,6 +43,9 @@
         throw new Exception("Database connection established, but an error occurred during initialization.");
     }
 
+    // Rolemaster commands do not carry a captured NPC pair.
+    if (\Synth\Managers\ContextManager\Spectator::enabled(\Synth\Bootstrap::db())) exit(1);
+
     // Some functions need this setted
     //$res=\Synth\Bootstrap::db()->fetchAll("select max(gamets)+1 as gamets,max(ts)+1 as ts  from core_context_event order by gamets desc limit 1 offset 0");
     $res=(new \Synth\Core\DbManager\Dao\RolemasterDao(\Synth\Bootstrap::db()))->nextGameTime();

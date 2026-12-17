@@ -12,13 +12,9 @@ declare(strict_types=1);
 
 namespace Synth\Managers\BglManager;
 
-use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglLife;
 use Synth\Core\Entities\System\Location;
 use Synth\Core\Entities\System\NpcPlace;
-use Synth\Managers\GameRpc\NotifyGameRpcClient;
-use Synth\Managers\GameRpc\RpcBridge;
-use Synth\Managers\GameRpc\RpcLoopback;
 use Synth\Managers\LocationManager\LocationVicinity;
 use Synth\Managers\NpcTaskManager\NpcTaskActions;
 
@@ -158,23 +154,13 @@ final class BglMap
                 $byWorldspace[$map['worldspace_id']] = $map['id'];
             }
         }
-        foreach (array_slice(RpcLoopback::boundSessions(), 0, RpcBridge::MAX_SESSIONS) as $sessionId) {
-            if (BglEnrollment::playthroughOfSession(null, $sessionId) !== $playthroughId) {
-                continue;
-            }
-            try {
-                $client = new NotifyGameRpcClient($sessionId);
-                $sample = BglTracker::supported($client) ? BglTracker::player($client, $playthroughId, self::PLAYER_TIMEOUT_MS) : null;
-            } catch (\Throwable) {
-                $sample = null; // A busy or older game leaves the player at the newest context's place.
-            }
-            if ($sample !== null) {
-                $name = $sample['location']['name'] ?? $sample['cell']['name'] ?? $sample['worldspace']['name'] ?? null;
+        // A busy or older game leaves the player at the newest context's place.
+        $sample = BglTracker::livePlayer($playthroughId, self::PLAYER_TIMEOUT_MS);
+        if ($sample !== null) {
+            $name = $sample['location']['name'] ?? $sample['cell']['name'] ?? $sample['worldspace']['name'] ?? null;
 
-                return ['live' => true, 'place' => $name, 'interior' => $sample['interior'],
-                    'position' => self::samplePoint($sample, $maps, $byWorldspace)];
-            }
-            break;
+            return ['live' => true, 'place' => $name, 'interior' => $sample['interior'],
+                'position' => self::samplePoint($sample, $maps, $byWorldspace)];
         }
         $world = BglLife::mapWorld(null, $playthroughId);
         if ($world === null) {

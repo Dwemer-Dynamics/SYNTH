@@ -853,6 +853,47 @@ inline void request_chat_panel_read() {
         chat_panel_read_revision = chatbox_draft->revision;
 }
 
+// Render-thread display preferences only. Neither changes capture, history or the game subtitle setting.
+inline bool recent_on_hud = false;
+inline bool recent_show_vanilla = false;
+
+inline void draw_recent_context(const ChatPanel::Recent& lines, bool passive) {
+    unsigned shown = 0;
+    for (const auto& line : lines) {
+        if (!line) break;
+        if (line->vanilla && !recent_show_vanilla) continue;
+        ImGuiMCP::TextWrapped("%s%s%s%s", line->vanilla ? "[Vanilla] " : "", line->speaker.c_str(),
+                              line->speaker.empty() ? "" : ": ", line->text.c_str());
+        if (++shown == 3 && passive) break;
+    }
+    if (!shown) ImGuiMCP::TextDisabled("No recent context.");
+}
+
+inline void draw_chat_shortcuts() {
+    ImGuiMCP::TextWrapped("Enter sends. Ctrl+Enter starts a new line. Escape closes the chatbox.");
+    if (!chatbox_draft->target || chatbox_draft->target->manual_chat) {
+        ImGuiMCP::Separator();
+        ImGuiMCP::TextWrapped("/narrator lists private controls. /narrator npcs returns to NPC chat.");
+        ImGuiMCP::TextWrapped("In NPC chat, /talk <message> requests conversation only when supported.");
+        ImGuiMCP::TextWrapped("/diary, /diary player and /diary narrator request diary entries.");
+    }
+    if (chatbox_draft->target) ImGuiMCP::TextWrapped("/share-note shares the last eligible note with the selected NPC.");
+    ImGuiMCP::Separator();
+    ImGuiMCP::TextDisabled("Gameplay keys outside chat. Change them under SYNTH > Hotkeys.");
+    if (const auto config = published_configuration.load()) {
+        for (const auto& setting : hotkeys_page) {
+            if (setting.kind != SettingKind::keybind) continue;
+            const auto code = static_cast<unsigned int>(current_value(*config, setting));
+            if (!code) ImGuiMCP::TextDisabled("%s: unbound", setting.label);
+#if F4SEMENUFRAMEWORK_HAS_DIK
+            else ImGuiMCP::TextWrapped("%s: %s", setting.label, key_name(code));
+#else
+            else ImGuiMCP::TextWrapped("%s: scan code %u", setting.label, code);
+#endif
+        }
+    } else ImGuiMCP::TextDisabled("Waiting for key bindings.");
+}
+
 // The History tab: the conversation with the server's current target, oldest first, Delete on the lines the server allows.
 inline void draw_chat_history(const ChatPanel::View& view, float height) {
     auto& panel = ChatPanel::get();
@@ -950,15 +991,18 @@ inline void __stdcall render_chatbox() {
         ImGuiMCP::SetWindowFontScale(1.25f * scale);
         ImGuiMCP::PushTextWrapPos(0.0f);
         // An untargeted draft follows the current chat mode; never promise an NPC it lacks.
-        const char* target_instruction = "Choose a nearby NPC to message.";
-        if (!chatbox_draft->target) {
-            target_instruction = "No NPC is selected; this message uses the current chat mode.";
-        } else if (chatbox_draft->targets.empty()) {
-            target_instruction = "Message the NPC shown below.";
+        const auto& target = chatbox_draft->target;
+        const char* target_instruction = "No NPC selected. Using the current chat mode.";
+        if ((!target || target->manual_chat) && ChatPanel::get().status().privateChat) {
+            target_instruction = "Private chat active. Type /narrator npcs to return.";
+        } else if (target && target->manual_chat && control_menu.status().audience == "everyone") {
+            target_instruction = "Everyone active. Nearby listeners are chosen at Send.";
+        } else if (target) {
+            target_instruction = target->activation_confirmed ? "NPC registration confirmed when chat opened."
+                                                              : "NPC registration unconfirmed when chat opened.";
         }
         ImGuiMCP::TextDisabled(
             "%s Enter sends, Ctrl+Enter starts a new line, Escape closes.", target_instruction);
-        ImGuiMCP::TextDisabled("Private narrator: type /narrator for select, talk, scene, transcript and cancel controls.");
         const auto narrator_page = narrator_transcript.page();
         if (narrator_page.visible) {
             ImGuiMCP::TextWrapped("Private narrator transcript");
@@ -1010,8 +1054,10 @@ inline void __stdcall render_chatbox() {
         auto tab = 0;
         if (ImGuiMCP::BeginTabBar("##SYNTH.Chatbox.Tabs")) {
             if (ImGuiMCP::BeginTabItem("Message##SYNTH.Chatbox.Tab")) ImGuiMCP::EndTabItem();
+            if (ImGuiMCP::BeginTabItem("Recent Context##SYNTH.Chatbox.Tab")) { tab = 3; ImGuiMCP::EndTabItem(); }
             if (ImGuiMCP::BeginTabItem("History##SYNTH.Chatbox.Tab")) { tab = 1; ImGuiMCP::EndTabItem(); }
             if (ImGuiMCP::BeginTabItem("Scene note##SYNTH.Chatbox.Tab")) { tab = 2; ImGuiMCP::EndTabItem(); }
+            if (ImGuiMCP::BeginTabItem("Shortcuts##SYNTH.Chatbox.Tab")) { tab = 4; ImGuiMCP::EndTabItem(); }
             ImGuiMCP::EndTabBar();
         }
         if (tab == 1) {
@@ -1022,6 +1068,17 @@ inline void __stdcall render_chatbox() {
                                                     ImGuiMCP::GetFrameHeightWithSpacing() * 3.0f));
         } else if (tab == 2) {
             draw_scene_note(panel_view);
+        } else if (tab == 3) {
+            ImGuiMCP::Checkbox("Show on HUD##SYNTH.Chat.Recent", &recent_on_hud);
+            ImGuiMCP::SameLine();
+            ImGuiMCP::Checkbox("Show vanilla dialogue##SYNTH.Chat.Recent", &recent_show_vanilla);
+            ImGuiMCP::TextDisabled("Newest first. Display only. Capture and AI context stay unchanged.");
+            if (ImGuiMCP::BeginChild("SYNTH.Chat.Recent", ImGuiMCP::ImVec2{0.0f, 0.0f}))
+                draw_recent_context(ChatPanel::get().recent(), false);
+            ImGuiMCP::EndChild();
+        } else if (tab == 4) {
+            if (ImGuiMCP::BeginChild("SYNTH.Chat.Shortcuts", ImGuiMCP::ImVec2{0.0f, 0.0f})) draw_chat_shortcuts();
+            ImGuiMCP::EndChild();
         } else {
             if (chatbox_focus_pending) {
                 ImGuiMCP::SetKeyboardFocusHere();
@@ -1129,11 +1186,33 @@ inline std::atomic<bool> status_hud_visible{true};
 inline bool status_hud_requested = false;  // render thread only
 
 inline void __stdcall render_status_hud() {
-    if (!status_hud_visible.load(std::memory_order_relaxed)) return;
+    const bool show_status = status_hud_visible.load(std::memory_order_relaxed);
+    const bool show_recent = recent_on_hud && !chatbox.is_open() && !framework_input_captured.load(std::memory_order_relaxed);
+    if (!show_status && !show_recent) return;
     const auto status = ChatPanel::get().status();
     if (!status.session) return;
     const auto* viewport = ImGuiMCP::GetMainViewport();
     if (!viewport) return;
+    if (show_recent && viewport->WorkSize.x > 0 && viewport->WorkSize.y > 0) {
+        const auto lines = ChatPanel::get().recent();
+        if (std::ranges::any_of(lines, [](const auto& line) { return line && (!line->vanilla || recent_show_vanilla); })) {
+            ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - 16.0f,
+                                                        viewport->WorkPos.y + 16.0f},
+                                       ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{1.0f, 0.0f});
+            ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{std::min(viewport->WorkSize.x * 0.42f, 560.0f),
+                                                         std::min(viewport->WorkSize.y * 0.24f, 200.0f)}, ImGuiMCP::ImGuiCond_Always);
+            ImGuiMCP::SetNextWindowBgAlpha(0.45f);
+            if (ImGuiMCP::Begin("##SYNTH.RecentContext", nullptr,
+                                ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
+                                    ImGuiMCP::ImGuiWindowFlags_NoSavedSettings | ImGuiMCP::ImGuiWindowFlags_NoNav |
+                                    ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing)) {
+                ImGuiMCP::TextDisabled("Recent Context");
+                draw_recent_context(lines, true);
+            }
+            ImGuiMCP::End();
+        }
+    }
+    if (!show_status) return;
     ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + 16.0f, viewport->WorkPos.y + 16.0f}, ImGuiMCP::ImGuiCond_Always,
                                ImGuiMCP::ImVec2{0.0f, 0.0f});
     ImGuiMCP::SetNextWindowBgAlpha(0.45f);

@@ -420,6 +420,39 @@
                 "file": "Version20261222120000.structure.txt",
                 "entries": 10
             }
+        },
+        "Version20261222130000": {
+            "class": "Synth\\Migrations\\Version20261222130000",
+            "files": {
+                "Version20261222130000.php": "46c5bc1b57e262ccc070642d85927effbdb628b14a828704ca97aed255e93da2",
+                "Version20261222130000.structure.txt": "d93b6af02ea20cb10b308203ea2628c91b9c08295d75b50bea807893e588832f"
+            },
+            "structure": {
+                "file": "Version20261222130000.structure.txt",
+                "entries": 10
+            }
+        },
+        "Version20261224120000": {
+            "class": "Synth\\Migrations\\Version20261224120000",
+            "files": {
+                "Version20261224120000.php": "586b4c33e24351260c138ca86f694010ecc7cf5e49cdf64d27d16aef244f257f",
+                "Version20261224120000.structure.txt": "e539588e67f23e21bcd1a152471db2a1541f9c923dc758a85c59775a833bd060"
+            },
+            "structure": {
+                "file": "Version20261224120000.structure.txt",
+                "entries": 20
+            }
+        },
+        "Version20261225100000": {
+            "class": "Synth\\Migrations\\Version20261225100000",
+            "files": {
+                "Version20261225100000.php": "f1459683e2c8d16e9ca325941ef73899252d9c55443412dd8fa5ec8a4b4a1d72",
+                "Version20261225100000.structure.txt": "ab9ba9713ecb81de3ec71c9e4717b3ec5f45a1ac4c48c66c0c54c9ece6b4398e"
+            },
+            "structure": {
+                "file": "Version20261225100000.structure.txt",
+                "entries": 13
+            }
         }
     }
 }

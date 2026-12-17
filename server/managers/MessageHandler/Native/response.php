@@ -99,6 +99,9 @@ function synth_protocol_write_response_line(string $type, array $payload, string
 function synth_protocol_prepare_line($db, array $event, bool $claimed, string $type, string $wire, array $routeMetadata = [],
     ?SYNTHClaimedRequest $owner = null): string
 {
+    if ($claimed && in_array($type, ['action', 'social_task'], true)) {
+        \Synth\Managers\ContextManager\Spectator::assertDelivery($db, $event);
+    }
     if ($type === 'dialogue' && $claimed && (synth_protocol_owns_rechat($event) || (($event['protocol_version'] ?? 1) === 2
         && intval($event['context_sequence'] ?? 0) > 0
         && in_array('dialogue.turn_ownership', $event['capabilities'] ?? [], true)))) {
@@ -108,6 +111,14 @@ function synth_protocol_prepare_line($db, array $event, bool $claimed, string $t
         $utterance = $line['payload']['speech']['utterance_id'] ?? $routeMetadata['utterance_id']
             ?? $routeMetadata['metadata']['utterance_id'] ?? null;
         synth_receipt_note_route(is_string($utterance) ? $utterance : null, !empty($line['payload']['receipt_required']));
+    } elseif ($type === 'dialogue') {
+        if (in_array($event['type'] ?? '', ['input_text','input_audio'], true)
+            && ($event['payload']['control']['mode'] ?? '') === 'DIRECTOR'
+            && (\Synth\Managers\ContextManager\Spectator::npcTurn()
+                || \Synth\Managers\ContextManager\Spectator::enabled($db))) {
+            throw new SYNTHProtocolCancelled('request_cancelled');
+        }
+        \Synth\Managers\ContextManager\Spectator::assertUnroutedDelivery($db, $routeMetadata);
     }
     return $wire;
 }
@@ -459,6 +470,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         'server_code' => $serverCode,
     ];
     if ($target !== null) {
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn() && strcasecmp($target['form_id'] ?? '', '0x00000014') === 0) return null;
         $action['target'] = $target;
     }
     if ($serverCode==='ReleaseWait' || ($serverCode==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
@@ -719,6 +731,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if (isset($detail['detail']) && trim(strval($detail['detail'])) !== '') {
         $statusPayload['detail'] = substr(trim(strval($detail['detail'])), 0, 1024);
     }
+    if ($status === 'control_state' && \Synth\Managers\CharacterManager\ChatModes::supported($event)) {
+        $statusPayload['chat_modes'] = \Synth\Managers\CharacterManager\ChatModes::state();
+    }
     // Only an init or control_state of a session that negotiated Everyone carries the closed audience object.
     $audience = $detail['control_audience'] ?? null;
     if (is_array($audience) && ($status === 'control_state' || ($event['type'] ?? '') === 'init')) {
@@ -767,8 +782,14 @@ function synth_protocol_emit_replay(array $claim): void
             'retryable' => false,
         ]);
     }
+    $contentType = strval($claim['content_type'] ?? 'application/x-ndjson');
+    // A failed reply's stored prefix may hold speech the client revoked. Replay only its non-speech lines.
+    if (($claim['state'] ?? '') === 'failed' && $contentType === 'application/x-ndjson') {
+        $body = implode('', array_filter(preg_split('/(?<=\n)/', $body, -1, PREG_SPLIT_NO_EMPTY),
+            static fn(string $line): bool => (json_decode($line, true)['type'] ?? '') !== 'dialogue'));
+    }
     if (PHP_SAPI !== 'cli' && !headers_sent()) {
-        header('Content-Type: ' . strval($claim['content_type'] ?? 'application/x-ndjson'));
+        header('Content-Type: ' . $contentType);
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
     }
@@ -1126,7 +1147,8 @@ function synth_buffer_speech_response_line(
     synth_buffer_response_line($speaker, "say", $subtitle, $metadata, $speechRole);
 }
 
-function synth_buffer_command_response_line(string $speaker, string $command, array $args = []): void
+// True when the command was buffered for the game or carried out by the server; false when dropped or refused.
+function synth_buffer_command_response_line(string $speaker, string $command, array $args = []): bool
 {
     $decodedCommand = synthDecodeCommandAction($command, $args);
     $metadata = $decodedCommand["metadata"];
@@ -1137,15 +1159,15 @@ function synth_buffer_command_response_line(string $speaker, string $command, ar
         if (class_exists('Logger')) {
             Logger::warn('[plugin-response] Dropped command response without a command name');
         }
-        return;
+        return false;
     }
     // ReadBook is read aloud by the server (ReadingManager), never sent to the game.
     if (\Synth\Managers\ReadingManager\ReadBookAction::consume($speaker, $commandName, strval($args['target'] ?? $commandArgs[0] ?? ''))) {
-        return;
+        return true;
     }
     // Create_Task, Resolve_Task, Remember_Place and Set_Schedule are the server's own (NpcTaskManager), never sent to the game.
-    if (\Synth\Managers\NpcTaskManager\NpcTaskActions::consume($speaker, $commandName, $args, strval($commandArgs[0] ?? ''))) {
-        return;
+    if (\Synth\Managers\NpcTaskManager\NpcTaskActions::consume($speaker, $commandName, $args, strval($commandArgs[0] ?? ''), $applied)) {
+        return $applied;
     }
     if ($commandPayload !== "") {
         $metadata["command"] = $commandPayload;
@@ -1227,6 +1249,7 @@ function synth_buffer_command_response_line(string $speaker, string $command, ar
         }
     }
     synth_buffer_response_line($speaker, "rolecommand", $commandName, $metadata);
+    return true;
 }
 
 function synth_capture_response_output(string $chunk): string

@@ -21,5 +21,8 @@ struct PromptTarget final {
             actor.origin_plugin() == origin_plugin && actor.base_origin_plugin() == base_origin_plugin &&
             actor.playthrough_id() == playthrough_id;
     }
+
+    // Keep display-only facts after the positional identity and routing fields.
+    bool activation_confirmed{};  // Sampled when the draft opens.
 };
 }

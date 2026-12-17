@@ -118,6 +118,7 @@ use Synth\Core\DbManager\Dao\NpcScheduleDao;
 use Synth\Core\DbManager\Dao\NpcTaskDao;
 use Synth\Core\DbManager\Dao\BglEnrollmentDao;
 use Synth\Core\DbManager\Dao\BglPositionDao;
+use Synth\Core\DbManager\Dao\BglNavGraphDao;
 use Synth\Core\DbManager\Dao\BglLifeDao;
 use Synth\Core\DbManager\Dao\BglEncounterDao;
 use Synth\Core\DbManager\Dao\BglActivityDao;
@@ -142,6 +143,7 @@ use Synth\Core\DbManager\Dao\RelationshipResultPriorDao;
 use Synth\Core\DbManager\Dao\RelationshipRevisionDao;
 use Synth\Core\DbManager\Dao\RelationshipRevisionSourceDao;
 use Synth\Core\DbManager\Dao\RequestExecutionDao;
+use Synth\Core\DbManager\Dao\SpectatorPolicyDao;
 use Synth\Core\DbManager\Dao\ResponseLogDao;
 use Synth\Core\DbManager\Dao\RuntimeContextDao;
 use Synth\Core\DbManager\Dao\RuntimeSessionDao;
@@ -201,6 +203,7 @@ final class Database
         DialogueRouteDao::class,
         DialogueUtteranceDao::class,
         RequestExecutionDao::class,
+        SpectatorPolicyDao::class,
         PromptDao::class,
         VisualContextDao::class,
         VisualResultDao::class,
@@ -262,6 +265,7 @@ final class Database
         NpcTaskDao::class,
         BglEnrollmentDao::class,
         BglPositionDao::class,
+        BglNavGraphDao::class,
         BglLifeDao::class,
         BglEncounterDao::class,
         BglActivityDao::class,

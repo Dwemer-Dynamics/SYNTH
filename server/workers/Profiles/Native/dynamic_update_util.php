@@ -1,4 +1,8 @@
 <?php
+
+use Synth\Managers\Diary\DiaryConnector;
+use Synth\Managers\Diary\DiaryConsent;
+
 require_once dirname(__DIR__, 3).'/lib' . '/../lib/autoload.php';
 require_once __DIR__.'/synth_profile_jobs.php';
 require_once dirname(__DIR__, 3).'/managers/MemoryManager/Native/synth_diary_scope.php';
@@ -27,6 +31,8 @@ function generateNearbyDiary($npcName, $gameRequest, $eventType) {
         Logger::warn('Native diary requires an owned generation pipeline; legacy nearby writer refused.');
         return false;
     }
+    // This legacy driver has no grantable destination. Only an explicit manual request may use it.
+    if (!in_array($eventType, ['manual_nearby', 'manual', 'diary'], true)) return false;
 
     $defaultDiaryConnector = function_exists('synthResolveDiaryConnectorName') ? synthResolveDiaryConnectorName() : null;
     if ($defaultDiaryConnector === null) {
@@ -121,10 +127,6 @@ function generateNearbyDiary($npcName, $gameRequest, $eventType) {
 
         $contextData = array_merge($head, $prompt);
         
-        // Set the request type for diary so connector knows to use diary grammar
-        $originalGameRequest = \Synth\Bootstrap::has('gameRequest') ? \Synth\Bootstrap::gameRequest() : null;
-        \Synth\Bootstrap::set('gameRequest', [0 => "diary", 1 => time(), 2 => $gameRequest[2], 3 => "Auto diary for " . $npcName]);
-        
         // Generate diary entry using LLM
         require_once(dirname(__DIR__, 3).'/lib' . '/../drivers/llm/LlmWrapper.php');
         $connectionHandler = \Synth\Drivers\Llm\LlmWrapper::legacyConnector($resolvedDiaryConnector);
@@ -138,33 +140,14 @@ function generateNearbyDiary($npcName, $gameRequest, $eventType) {
             $maxTokens = 2048;
         }
 
-        // Pass provider-agnostic MAX_TOKENS override so connectors map to correct API field
-        $connectionHandler->open($contextData, ["MAX_TOKENS" => $maxTokens]);
-        
-        $buffer = "";
-        $totalBuffer = "";
-        $breakFlag = false;
-        
-        while (true) {
-            if ($breakFlag) {
-                break;
-            }
-            
-            if ($connectionHandler->isDone()) {
-                $breakFlag = true;
-            }
-            
-            $buffer .= $connectionHandler->process();
-            $totalBuffer .= $buffer;
-        }
-        
-        $connectionHandler->close("generateNearbyDiary");
-        
-        // Restore original gameRequest after diary generation
-        if ($originalGameRequest !== null) {
-            \Synth\Bootstrap::set('gameRequest', $originalGameRequest);
-        } else {
-            \Synth\Bootstrap::forget('gameRequest');
+        $hadRequest = \Synth\Bootstrap::exists('gameRequest');
+        $originalGameRequest = \Synth\Bootstrap::gameRequest();
+        try {
+            \Synth\Bootstrap::set('gameRequest', [0 => "diary", 1 => time(), 2 => $gameRequest[2], 3 => "Auto diary for " . $npcName]);
+            $buffer = (string) $connectionHandler->fast_request($contextData, ["MAX_TOKENS" => $maxTokens], "diary");
+        } finally {
+            if ($hadRequest) \Synth\Bootstrap::set('gameRequest', $originalGameRequest);
+            else \Synth\Bootstrap::forget('gameRequest');
         }
         
         if (!empty(trim($buffer))) {
@@ -226,7 +209,7 @@ function synthAutoDiaryNormalizeAudienceName($rawName): string
     return trim((string)$name);
 }
 
-function synthAutoDiaryAudienceNames(array $gameRequest): array
+function synthAutoDiaryAudienceNames(array $gameRequest, bool $partyOnly = false): array
 {
     $snapshot = [];
     if (!empty($gameRequest[4])) {
@@ -263,17 +246,28 @@ function synthAutoDiaryAudienceNames(array $gameRequest): array
     $appendNames($snapshot['actors'] ?? null);
 
     $source = 'event_snapshot';
-    if (empty($rawNames)) {
-        $source = 'latest_nearby_actors_fallback';
-        $fallback = DataBeingsInCloseRange(true);
-        $appendNames($fallback);
+    if ($partyOnly) {
+        // Intersect the nearby audience with this event's party. A stale cached roster cannot authorize a wait.
+        $source = 'event_party';
+        $partyNames = [];
+        $hasRoster = array_key_exists('party_members', $snapshot);
+        $members = $hasRoster ? $snapshot['party_members'] : ($snapshot['actors'] ?? []);
+        foreach (is_array($members) ? $members : [] as $member) {
+            if (!is_array($member) || !is_string($member['name'] ?? null)) continue;
+            if (array_key_exists('eligible', $member) && !filter_var($member['eligible'], FILTER_VALIDATE_BOOLEAN)) continue;
+            if ((!$hasRoster || array_key_exists('is_player_teammate', $member))
+                && !in_array($member['is_player_teammate'] ?? null, [true, 1, '1'], true)) continue;
+            $partyNames[trim($member['name'])] = true;
+        }
     }
 
     $playerName = trim((string)(\Synth\Bootstrap::config('PLAYER_NAME') ?? ''));
     $names = [];
     $seen = [];
     foreach ($rawNames as $rawName) {
+        if (!is_string($rawName)) continue;
         $name = synthAutoDiaryNormalizeAudienceName($rawName);
+        if ($partyOnly && !isset($partyNames[$name])) continue;
         if ($name === '' || ($playerName !== '' && strcasecmp($name, $playerName) === 0)) {
             continue;
         }
@@ -451,20 +445,11 @@ function generatePlayerDiary($gameRequest, $eventType)
 
     try {
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-        $coreConnectorId = trim((string)$player->get('diary_connector_id'));
-        if ($coreConnectorId === '') {
-            foreach (['CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_PROFILES'] as $globalConnectorKey) {
-                $candidateConnectorId = trim((string)(\Synth\Bootstrap::config($globalConnectorKey) ?? ''));
-                if ($candidateConnectorId !== '') {
-                    $coreConnectorId = $candidateConnectorId;
-                    break;
-                }
-            }
-        }
-
-        $currentConnectorData = null;
-        if ($coreConnectorId !== '') {
-            $currentConnectorData = $connector->getById($coreConnectorId);
+        [$coreConnectorId, $source] = DiaryConnector::select('player', $allPlayerData, [], DiaryConnector::environment(\Synth\Bootstrap::snapshot()));
+        $currentConnectorData = $coreConnectorId > 0 ? $connector->getById($coreConnectorId) : null;
+        if (!$currentConnectorData && !DiaryConnector::allowsLegacy($source)) {
+            Logger::warn('PLAYER_DIARY: Selected diary connector unavailable.');
+            return false;
         }
 
         if (!empty($currentConnectorData)) {
@@ -506,18 +491,7 @@ function generatePlayerDiary($gameRequest, $eventType)
             }
 
             $connectionHandler = \Synth\Drivers\Llm\LlmWrapper::legacyConnector($diaryConnector);
-            $connectionHandler->open($contextData, ["MAX_TOKENS" => $maxTokens]);
-
-            while (true) {
-                $chunk = $connectionHandler->process();
-                if ($chunk !== null && $chunk !== false) {
-                    $buffer .= $chunk;
-                }
-
-                if ($connectionHandler->isDone()) {
-                    break;
-                }
-            }
+            $buffer = (string)$connectionHandler->fast_request($contextData, ["MAX_TOKENS" => $maxTokens], "diary");
         }
     } catch (Throwable $e) {
         Logger::error("PLAYER_DIARY: Error generating diary for {$playerName}: " . $e->getMessage());
@@ -585,7 +559,7 @@ function processAutoDiary($gameRequest, $eventType) {
     $shouldProcessPlayerDiary = ($eventType === "goodnight" && $playerDiaryEnabled && $playerAutoDiaryEnabled)
         || ($eventType === "waitstart" && $playerDiaryEnabled && $playerAutoDiaryEnabled && $playerAutoDiaryWaitEnabled);
     
-    $audience = synthAutoDiaryAudienceNames((array)$gameRequest);
+    $audience = synthAutoDiaryAudienceNames((array)$gameRequest, $eventType === 'waitstart');
     $nearbyNpcs = $audience['names'];
     Logger::info("AUTO_DIARY: Resolved " . count($nearbyNpcs) . " eligible nearby NPC name(s) from " . $audience['source']);
     
@@ -708,9 +682,9 @@ function processAutoDiary($gameRequest, $eventType) {
         
         // Load profile first so we can check profile defaults
         $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
-        $currentProfileData = $profile->getById($currentNpcData["profile_id"]);
-        $profile->setOldGlobals($currentProfileData);
-        $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData);
+        // Read eligibility without projecting an unapproved actor into the next diary.
+        $currentProfileData = isset($currentNpcData['profile_id']) ? $profile->getById($currentNpcData['profile_id']) : [];
+        if (!is_array($currentProfileData) || (isset($currentNpcData['profile_id']) && !$currentProfileData)) continue;
         
         // Check auto_diary_enabled with proper profile inheritance
         $autoDiaryEnabled = false;
@@ -796,7 +770,7 @@ function processAutoDiary($gameRequest, $eventType) {
             }
         }
         
-        // For goodnight events, always generate. For waitstart events, check the setting.
+        // Wait candidates already came from the event's party roster.
         $shouldGenerate = ($eventType === "goodnight") || ($eventType === "waitstart" && $autoDiaryWait);
         
         Logger::info("AUTO_DIARY: $npcName - eventType=$eventType, autoDiaryWait=" . 
@@ -1048,13 +1022,12 @@ function saveNarratorDynamicProfileUpdates($updatedFields) {
 
 // Function to generate diary entry for a specific follower
 function generateFollowerDiary($followerName, $gameRequest, $eventType) {
-    $db = \Synth\Bootstrap::db();
     if (synth_diary_requires_owned_context()) {
         Logger::warn('Native diary requires an owned generation pipeline; legacy follower/narrator writer refused.');
         return false;
     }
     $promptCharacterName = $followerName;
-    
+    $dispatch = null;
     \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'dynamic_update_util', "generateFollowerDiary called for $followerName");
     
     // Special handling for The Narrator
@@ -1089,18 +1062,8 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         // Load the narrator's connector for diary generation
         $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
         
-        // Use diary_connector_id if set, otherwise fall back to regular connector_id
-        $connectorId = null;
-        $resolvedDiaryConnectorId = class_exists('LLMRandomizer')
-            ? LLMRandomizer::getConnectorIdForField($currentProfileData, "diary_connector_id")
-            : ($currentProfileData["diary_connector_id"] ?? null);
-        if (!empty($resolvedDiaryConnectorId)) {
-            $connectorId = $resolvedDiaryConnectorId;
-            Logger::info("generateFollowerDiary: Using diary_connector_id: {$connectorId} for The Narrator");
-        } elseif (isset($currentProfileData["connector_id"]) && !empty($currentProfileData["connector_id"])) {
-            $connectorId = $currentProfileData["connector_id"];
-            Logger::info("generateFollowerDiary: Using connector_id: {$connectorId} for The Narrator");
-        } else {
+        [$connectorId] = DiaryConnector::select('narrator', [], $currentProfileData, [], DiaryConnector::forcedId());
+        if ($connectorId < 1) {
             Logger::warn("generateFollowerDiary: No connector configured in narrator profile");
             return false;
         }
@@ -1118,7 +1081,16 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         \Synth\Bootstrap::unsetPath('SYNTH_CORE_CURRENT_CONNECTOR_DATA', ["stop"]);
         
     } else {
-        // Regular NPC processing
+        $reason = match ($eventType) {
+            'goodnight' => 'sleep',
+            'waitstart' => 'wait',
+            'diary', 'manual' => 'manual',
+            default => null,
+        };
+        if ($reason === null || ($reason !== 'manual'
+            && !in_array($followerName, synthAutoDiaryAudienceNames((array)$gameRequest, $reason === 'wait')['names'], true))) {
+            return false;
+        }
         $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
         $currentNpcData = $npcMaster->getByName($followerName);
         
@@ -1128,31 +1100,72 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         }
         
         $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
-        $currentProfileData = $profile->getById($currentNpcData["profile_id"]);
-            
-        $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
-        $diaryConnectorId = class_exists('LLMRandomizer')
-            ? LLMRandomizer::getConnectorIdForField($currentProfileData, "diary_connector_id")
-            : ($currentProfileData["diary_connector_id"] ?? null);
-        if (empty($diaryConnectorId)) {
-            Logger::warn("generateFollowerDiary: No diary connector configured for '$followerName'");
+        $currentProfileData = isset($currentNpcData['profile_id']) ? $profile->getById($currentNpcData['profile_id']) : [];
+        if (!is_array($currentProfileData) || (isset($currentNpcData['profile_id']) && !$currentProfileData)) return false;
+
+        try {
+            [$diaryConnectorId] = DiaryConnector::npc($currentProfileData);
+            if ($diaryConnectorId < 1) return false;
+            if ($reason !== 'manual') {
+                if (($currentNpcData['npc_name'] ?? null) !== $followerName) return false;
+                $dispatch = DiaryConsent::approvedDispatch((int) $currentNpcData['id'], $reason, $diaryConnectorId);
+                if ($dispatch === null) return false;
+                $currentConnectorData = $dispatch->connector();
+            } else {
+                $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
+                $currentConnectorData = $connector->getById($diaryConnectorId);
+                if (!$currentConnectorData) return false;
+                $connector->setOldGlobals($currentConnectorData);
+            }
+        } catch (Throwable) {
+            Logger::warn('Follower diary destination unavailable.');
             return false;
         }
-        $currentConnectorData = $connector->getById($diaryConnectorId);
-        if (empty($currentConnectorData)) {
-            Logger::warn("generateFollowerDiary: Diary connector '$diaryConnectorId' could not be loaded for '$followerName'");
+    }
+
+    if ($dispatch !== null) {
+        // Profile metadata can override arbitrary settings. Capture by value, including bound request variables.
+        $snapshot = static fn() => array_map(static fn($value) => $value, \Synth\Bootstrap::snapshot());
+        $before = $snapshot();
+        try {
+            $profile->setOldGlobals($currentProfileData);
+            $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData, false);
+            // Metadata may override SYNTH_NAME. Keep the prompt and history bound to the approved NPC.
+            \Synth\Bootstrap::set('SYNTH_NAME', $followerName);
+            $projected = $snapshot();
+            return synthWriteFollowerDiary($followerName, $promptCharacterName, $gameRequest, $eventType, $currentConnectorData, null, $dispatch);
+        } catch (Throwable) {
+            Logger::warn('Automatic NPC diary unavailable.');
             return false;
+        } finally {
+            // Only roll back the profile/NPC projection, never unrelated work done during dispatch.
+            $projected ??= $snapshot();
+            foreach ($before + $projected as $key => $_) {
+                if (!array_key_exists($key, $before)) {
+                    \Synth\Bootstrap::forget($key);
+                } elseif (!array_key_exists($key, $projected) || $projected[$key] !== $before[$key]) {
+                    \Synth\Bootstrap::set($key, $before[$key]);
+                }
+            }
         }
-       
-        $connector->setOldGlobals($currentConnectorData);
+    }
+
+    if ($followerName !== 'The Narrator') {
         $profile->setOldGlobals($currentProfileData);
         $npcMaster->setOldGlobalsFromCurrentNpcData($currentNpcData);
-
         \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_CONNECTOR_DATA', $currentConnectorData);
         \Synth\Bootstrap::unsetPath('SYNTH_CORE_CURRENT_CONNECTOR_DATA', ["stop"]);
     }
+    return synthWriteFollowerDiary($followerName, $promptCharacterName, $gameRequest, $eventType, $currentConnectorData, $connector, null);
+}
 
-        
+// Share prompt and persistence while keeping automatic NPCs on their approved dispatch.
+function synthWriteFollowerDiary($followerName, $promptCharacterName, $gameRequest, $eventType, $currentConnectorData, $connector, $dispatch)
+{
+    if ($dispatch === null && $followerName !== 'The Narrator' && !in_array($eventType, ['diary', 'manual'], true)) {
+        return false;
+    }
+    $db = \Synth\Bootstrap::db();
     // Use the same prompt system as regular diary entries
     // Build standard system prompt like main.php does
         
@@ -1176,11 +1189,9 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
     }
 
     $sqlfilter=" and type<>'prechat' and type<>'itemfound' and type<>'infoaction' ";
-    $contextDataHistoric = DataLastDataExpandedFor(((string)\Synth\Bootstrap::config('SYNTH_NAME')), $lastNDataForContext * -1,$sqlfilter);
-    $contextDataHistoric = filterHistoricContextForNarratorVisibility(
-        $contextDataHistoric,
-        \Synth\Bootstrap::config("SYNTH_NAME") ?? ""
-    );
+    $historyAuthor = $dispatch !== null ? $followerName : (string)\Synth\Bootstrap::config('SYNTH_NAME');
+    $contextDataHistoric = DataLastDataExpandedFor($historyAuthor, $lastNDataForContext * -1,$sqlfilter);
+    $contextDataHistoric = filterHistoricContextForNarratorVisibility($contextDataHistoric, $historyAuthor);
     $historyData="";
     foreach ($contextDataHistoric as $element) {
     
@@ -1212,10 +1223,6 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         $contextData = synthApplyNarratorRoleplayNameToContext($contextData);
     }
     
-    // Set the request type for diary so connector knows to use diary grammar
-    $originalGameRequest = \Synth\Bootstrap::has('gameRequest') ? \Synth\Bootstrap::gameRequest() : null;
-    \Synth\Bootstrap::set('gameRequest', [0 => "diary", 1 => time(), 2 => $gameRequest[2], 3 => "Auto diary for " . $followerName]);
-    
     // Determine max tokens: prefer DB connector setting; fallback to driver config; then memory config; then default
     $maxTokens = null;
     if (isset($currentConnectorData["max_tokens"]) && $currentConnectorData["max_tokens"] !== null && $currentConnectorData["max_tokens"] !== '') {
@@ -1228,27 +1235,27 @@ function generateFollowerDiary($followerName, $gameRequest, $eventType) {
         $maxTokens = 2048;
     }
 
-    // Temporarily disable any global FORCE_MAX_TOKENS to avoid accidental clamping
+    $hadRequest = \Synth\Bootstrap::exists('gameRequest');
+    $originalGameRequest = \Synth\Bootstrap::gameRequest();
     $hadForce = \Synth\Bootstrap::exists('FORCE_MAX_TOKENS');
-    $prevForce = $hadForce ? \Synth\Bootstrap::config('FORCE_MAX_TOKENS') : null;
-    if ($hadForce) { \Synth\Bootstrap::forget('FORCE_MAX_TOKENS'); }
-
-    $overrideParameters["MAX_TOKENS"] = $maxTokens;
-    $connectionHandler = $connector->getConnector(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_CONNECTOR_DATA"));
-    $buffer=$connectionHandler->fast_request($contextData,$overrideParameters,"diary");
-
-    // Restore previous FORCE_MAX_TOKENS if it existed
-    if ($hadForce) { \Synth\Bootstrap::set('FORCE_MAX_TOKENS', $prevForce); }
-
-    
-    // Restore original gameRequest after diary generation
-    if ($originalGameRequest !== null) {
-        \Synth\Bootstrap::set('gameRequest', $originalGameRequest);
-    } else {
-        \Synth\Bootstrap::forget('gameRequest');
+    $prevForce = \Synth\Bootstrap::config('FORCE_MAX_TOKENS');
+    try {
+        \Synth\Bootstrap::set('gameRequest', [0 => "diary", 1 => time(), 2 => $gameRequest[2], 3 => "Auto diary for " . $followerName]);
+        \Synth\Bootstrap::forget('FORCE_MAX_TOKENS');
+        if ($dispatch !== null) {
+            $buffer = $dispatch->send($contextData, (int) $maxTokens);
+        } else {
+            $connectionHandler = $connector->getConnector(\Synth\Bootstrap::config("SYNTH_CORE_CURRENT_CONNECTOR_DATA"));
+            $buffer = $connectionHandler->fast_request($contextData, ["MAX_TOKENS" => $maxTokens], "diary");
+        }
+    } finally {
+        if ($hadForce) \Synth\Bootstrap::set('FORCE_MAX_TOKENS', $prevForce);
+        else \Synth\Bootstrap::forget('FORCE_MAX_TOKENS');
+        if ($hadRequest) \Synth\Bootstrap::set('gameRequest', $originalGameRequest);
+        else \Synth\Bootstrap::forget('gameRequest');
     }
-        
-    if (!empty(trim($buffer))) {
+
+    if (is_string($buffer) && trim($buffer) !== '') {
         // Save diary entry to database
         $topic = DataLastKnowDate();
         $location = DataLastKnownLocation();

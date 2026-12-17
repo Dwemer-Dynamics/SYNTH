@@ -70,10 +70,11 @@ final class NpcTaskActions
 
     /**
      * True when the command is one of CODES: it is then carried out here and must not be buffered for the game.
+     * $applied tells whether it took effect (false when it was refused).
      *
      * @param array<string, mixed> $args The model's named parameters.
      */
-    public static function consume(string $speaker, string $commandName, array $args, string $positional): bool
+    public static function consume(string $speaker, string $commandName, array $args, string $positional, ?bool &$applied = null): bool
     {
         $code = function_exists('getFunctionCodeName') ? getFunctionCodeName($commandName) : false;
         $code = is_string($code) && $code !== '' ? $code : $commandName;
@@ -100,7 +101,8 @@ final class NpcTaskActions
         if ($refusal !== null) {
             Logger::log(Logger::INFO, 'NpcTaskActions', "{$code} was refused: {$refusal}.");
         }
-        self::receipt($db, $owner, $speaker, $code, $refusal === null);
+        $applied = $refusal === null;
+        self::receipt($db, $owner, $speaker, $code, $applied);
 
         return true;
     }
