@@ -34,3 +34,15 @@ Delete removes the selected events and their dependent rows, subject to a
 offer in the same transaction. A changed selection, expired offer or replay
 after success returns `save_rollback_stale`. A spent generation cannot obtain
 another offer. See [Save rollback](../../../protocol/v2/README.md).
+
+## Server context checkpoints
+
+`ContextCheckpointDao` has no runtime caller. Only an explicit completed v2 context with a frozen history
+frontier, player and placed target qualifies. The server retains the exact receipt identity and versions.
+A second claim on the same anchor or request cannot change the first. There is no backfill or pruning.
+The save notification supplies no context anchor and continues to log and publish its existing hook.
+
+The fingerprint covers every retained point for one playthrough across both lanes. Recheck it in a new
+read committed transaction. The comparison holds a shared table lock until transaction end and rejects
+missing or changed evidence. It says nothing about physical saves, inactivity, NPC runtime or history
+ownership beyond those two identities. No copy, restore or deletion uses it.

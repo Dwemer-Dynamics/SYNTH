@@ -373,7 +373,14 @@ final class SchemaMigrations
             $plan = $factory->getMigrationPlanCalculator()->getPlanUntilVersion($version);
             // All-or-nothing: the plan and its version records commit together or not at all.
             $factory->getMigrator()->migrate($plan, (new MigratorConfiguration())->setAllOrNothing(true));
-            if ($target === 'latest') $this->verifyHistoryStorage();
+            if ($target === 'latest') {
+                $this->verifyHistoryStorage();
+                require_once __DIR__.'/SchemaCheck.php';
+                $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');
+                if (!SchemaCheck::checkpointGuardValid($this->connection)) {
+                    throw new \RuntimeException('Server checkpoint storage guard does not match its migration.');
+                }
+            }
         });
         return $this->recordedVersions();
     }
