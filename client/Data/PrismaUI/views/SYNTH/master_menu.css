@@ -64,6 +64,18 @@
 #browser-home-button { grid-area: 3 / 3; }
 #server-plugins-button { grid-area: 4 / 1; }
 #master-settings-button { grid-area: 5 / 1; }
+/* Pack granted shortcuts in DOM order only when zoom leaves less than five
+   rows (seven in two columns). Allow half a pixel for scroll rounding. */
+.enlarged #master-modal .choices { container: launcher / size; }
+@media (max-width: 840px) {
+    .enlarged #master-modal .choices { container-name: narrow-launcher; }
+}
+@container launcher (height < 309.5px) {
+    #shortcuts > .setting-btn { grid-area: auto; }
+}
+@container narrow-launcher (height < 437.5px) {
+    #shortcuts > .setting-btn { grid-area: auto; }
+}
 #master-modal .setting-btn {
     display: flex;
     align-items: center;
