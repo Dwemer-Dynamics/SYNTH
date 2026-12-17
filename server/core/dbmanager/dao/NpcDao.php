@@ -624,7 +624,8 @@ class NpcDao
                AND NOT EXISTS (
                    SELECT 1 FROM jsonb_object_keys(coalesce(n.metadata::jsonb,'{}'::jsonb)
                        || coalesce(n.extended_data::jsonb,'{}'::jsonb)) k
-                    WHERE btrim(k) = 'WORLDKNOWLEDGE')
+                    -- Match PHP trim on override keys. PostgreSQL jsonb excludes NUL.
+                    WHERE btrim(k, E' \t\n\r\013') = 'WORLDKNOWLEDGE')
             SQL, [$id, $playthrough]);
 
         return $row === false ? null : $row;
