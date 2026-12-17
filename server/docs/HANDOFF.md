@@ -1136,3 +1136,8 @@ not a database-assigned id, so two concurrent creates can collide. Custom-key De
 row id of an existing custom row; a malformed, missing or preset id answers `err=not_found` and deletes nothing,
 and a failed delete (for example a row a connector still references) answers `err=save_failed`. Open checks are in
 [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#write-only-credential-forms).
+
+## Settings page search
+
+The Settings menu searches the pages present in the rendered navigation. Only the Settings editor
+adds editable rows. Page selection reuses existing links and preserves the unsaved changes prompt.

@@ -6,33 +6,7 @@
 .settings-page :where(input, select, textarea), .profiles-page :where(input, select, textarea), .prompts-page :where(input, select, textarea) { box-sizing: border-box; max-width: none; }
 
 .settings-page .st-panel[hidden], .settings-page [data-status]:empty { display: none !important; }
-.settings-page .st-search {
-    box-sizing: border-box; width: min(680px, calc(100vw - 24px)); max-width: calc(100vw - 36px); max-height: min(620px, calc(100vh - 80px));
-    margin: 64px auto auto; padding: 0; border: 1px solid var(--synth-border); border-radius: 10px;
-    background: var(--synth-surface-1); color: var(--synth-text); box-shadow: 0 16px 48px #0008;
-}
-.st-search[open] { display: flex; flex-direction: column; }
-.st-search::backdrop { background: #0009; }
-.st-search-field { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--synth-border); }
-.st-search #st-query { flex: 1; min-width: 0; margin: 0; line-height: 1.5; }
-/* Limit theme button overrides to the Settings finder. */
-.settings-page .st-search-field button {
-    flex: none; min-height: 24px !important; margin: 0 !important; padding: 2px 3px !important;
-    font-size: 12px !important; font-weight: 400; background: transparent !important;
-}
-.settings-page .st-search-field button:hover { border-color: var(--synth-accent) !important; }
-body .synth-settings-nav .synth-subnav > [data-search-open] {
-    margin: 0 !important; min-height: 32px !important; padding: 4px 11px !important; font-size: 14px !important;
-}
-@media (max-width: 900px) {
-    body .synth-settings-nav .synth-subnav > [data-search-open] { min-height: 34px !important; padding-inline: 10px !important; }
-}
-.st-search [role="listbox"]:empty { padding: 0; }
-.st-search [role="listbox"] { min-height: 0; overflow-y: auto; padding: 4px 0; }
-.st-search [role="option"] { display: grid; padding: 6px 14px; overflow-wrap: anywhere; }
-.st-search [role="option"] span { font-size: .78rem; }
-.st-search [role="status"] { margin: 0; padding: 6px 14px; border-top: 1px solid var(--synth-border); font-size: .78rem; }
-.st-search [aria-selected="true"] { background: var(--synth-accent-selected); box-shadow: inset 2px 0 var(--synth-accent); }
+
 .settings-page .st-row:focus-within { outline: 2px solid var(--synth-accent); outline-offset: -2px; }
 .st-find {
     display: grid; grid-template-columns: auto minmax(0, 26rem) minmax(0, 1fr); align-items: center;
