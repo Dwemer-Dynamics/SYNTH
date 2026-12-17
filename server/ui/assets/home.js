@@ -185,7 +185,8 @@ SynthUi.page('home', ctx => {
         if (manual || !data) return;
 
         status(line, '');
-        for (const key of ['events', 'locations', 'mods']) $(`[data-count="${key}"]`).textContent = number(data[key]);
+        if (locationTotal === null) $('[data-count="locations"]').textContent = number(data.locations);
+        for (const key of ['events', 'mods']) $(`[data-count="${key}"]`).textContent = number(data[key]);
 
         const world = data.world ?? {};
         $('[data-home-gametime]').textContent = gameTime(world.game_time);
@@ -241,6 +242,117 @@ SynthUi.page('home', ctx => {
             h('dl', {}, ...Object.entries(values ?? {}).flatMap(([name, value]) => [h('dt', {text: name}), h('dd', {text: number(value)})])))))
             : h('p', {class: 'synth-muted', text: 'Load a Fallout save to import player statistics.'}));
     };
+
+    // The summary can finish after a newer detail read. Keep the verified page total in that case.
+    let locationTotal = null;
+    const locations = $('[data-locations-dialog]');
+    const opener = $('[data-home-locations]');
+    const previous = locations.querySelector('[data-prev]');
+    const next = locations.querySelector('[data-next]');
+    const restart = locations.querySelector('[data-refresh]');
+    const message = locations.querySelector('[role="status"]');
+    const region = locations.querySelector('[role="region"]');
+    const rows = region.querySelector('tbody');
+    let pending = null, offset = 0;
+
+    // Both identifiers are PostgreSQL bigint strings. Never round them through a JS number.
+    const bigint = value => typeof value === 'string' && /^(?:0|-?[1-9]\d{0,18})$/.test(value)
+        && BigInt(value) >= -9223372036854775808n && BigInt(value) <= 9223372036854775807n;
+    const text = value => value === null || typeof value === 'string';
+    const validPage = (page, start) => {
+        if (page?.ok !== true || page.scope !== 'shared_legacy' || page.playthrough_id !== null
+            || page.limit !== 50 || page.offset !== start || !Number.isSafeInteger(page.total) || page.total < 0
+            || !Array.isArray(page.items) || page.items.length !== Math.min(50, Math.max(0, page.total - start))) return false;
+        const ids = new Set();
+        for (const row of page.items) {
+            if (!bigint(row?.rowid) || ids.has(row.rowid) || !text(row.name) || !text(row.worldspace)
+                || !(row.formid === null || bigint(row.formid))) return false;
+            ids.add(row.rowid);
+        }
+        return true;
+    };
+
+    // Keep keyboard focus on the paging button while it is temporarily unavailable.
+    const controls = () => {
+        previous.setAttribute('aria-disabled', String(!!pending || region.hidden || offset === 0));
+        next.setAttribute('aria-disabled', String(!!pending || region.hidden || offset + 50 >= locationTotal));
+        restart.setAttribute('aria-disabled', String(!!pending));
+        region.setAttribute('aria-busy', String(!!pending));
+    };
+    const loadLocations = async start => {
+        if (pending || signal.aborted || !locations.open) return;
+        const read = pending = new AbortController();
+        controls();
+        status(message, 'Loading locations…');
+        try {
+            for (let attempt = 0; attempt < 2; attempt++) {
+                const path = url.root('/home/locations?limit=50&offset=' + start);
+                const page = await api.json(path, {signal: read.signal});
+                if (pending !== read || !locations.open) return;
+                if (!validPage(page, start)) throw new Error();
+                // A new export may have removed the requested page. Restart once.
+                if (start && (page.total !== locationTotal || start >= page.total)) {
+                    start = 0;
+                    continue;
+                }
+                rows.replaceChildren(...page.items.map(row => h('tr', {},
+                    h('td', {}, row.name?.trim() || 'Unnamed'), h('td', {}, row.worldspace?.trim() || '—'),
+                    h('td', {}, row.formid ?? '—'))));
+                region.hidden = !page.total;
+                region.scrollTop = 0;
+                locationTotal = page.total;
+                offset = start;
+                $('[data-count="locations"]').textContent = number(page.total);
+                status(message, page.total ? (start + 1) + '–' + (start + page.items.length) + ' of ' + number(page.total)
+                    : 'No shared legacy locations.');
+                return;
+            }
+        } catch (error) {
+            if (pending !== read || !locations.open) return;
+            if (error.status === 403 || error.status === 401) {
+                rows.replaceChildren();
+                region.hidden = true;
+                status(message, 'Management access required.', 'error');
+            } else {
+                status(message, 'Locations unavailable. ' + (region.hidden ? '' : 'Previous results shown. ') + 'Refresh to retry.', 'error');
+            }
+        } finally {
+            if (pending === read) {
+                pending = null;
+                controls();
+            }
+        }
+    };
+    const retire = () => {
+        pending?.abort();
+        pending = null;
+        rows.replaceChildren();
+        region.hidden = true;
+    };
+    signal.addEventListener('abort', retire);
+    locations.addEventListener('close', () => {
+        if (!locations.open) {
+            retire();
+            opener.focus();
+        }
+    });
+    locations.querySelector('[data-close]').addEventListener('click', () => locations.close());
+    locations.addEventListener('click', event => {
+        if (event.target !== locations) return;
+        const box = locations.getBoundingClientRect();
+        if (event.clientX < box.left || event.clientX > box.right
+            || event.clientY < box.top || event.clientY > box.bottom) locations.close();
+    });
+    previous.addEventListener('click', () => { if (!region.hidden && offset) loadLocations(offset - 50); });
+    next.addEventListener('click', () => { if (!region.hidden && offset + 50 < locationTotal) loadLocations(offset + 50); });
+    restart.addEventListener('click', () => loadLocations(0));
+    opener.addEventListener('click', () => {
+        if (signal.aborted || locations.open) return;
+        retire();
+        locations.showModal();
+        loadLocations(0);
+    });
+
 
     // Browse saves: every saved playthrough, read-only.
     const dialog = $('[data-saves-dialog]');

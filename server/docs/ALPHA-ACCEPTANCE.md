@@ -1,5 +1,11 @@
 # SYNTH server open-alpha acceptance
 
+## Home locations
+
+- [ ] Open Locations with no save and after switching saves. Verify the same shared records and total.
+- [ ] Page through more than 50 rows. Replace the export with a shorter list and verify recovery on the first page.
+- [ ] Close during a read, reopen and check that late results are ignored. Verify refusal clears all rows.
+
 ## Flat Settings recovery
 
 - [ ] Delay a save until after a fresh editable read. Verify the earlier save is refused, even after reopening.

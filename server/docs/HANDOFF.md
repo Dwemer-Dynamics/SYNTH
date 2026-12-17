@@ -1063,6 +1063,10 @@ compact (compact calls the AI connector); profile create, clone, delete and defa
 connector create, clone and delete; NPC delete; and API key delete (transport only). Old links answer 400 and
 token failures answer 403, both before bootstrap. Array values for action keys answer 400. `bin/install-db.php` has no web route.
 
+Home's Locations button reads the shared legacy export behind the count in pages of 50.
+Each page and its total come from one query. A new export can reorder records between pages.
+The list has no save ownership or visit history. Opening it never initiates travel.
+
 The bare `/ui/` is the Slim Home page (R13); the retired `ui/index.php` table browser and the iframe hubs answer 302
 from `ui/public/legacy-redirects.php`. The classic Home (`ui/home.php`) shows the setup page first when PHP's PostgreSQL
 extension is missing.
