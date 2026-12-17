@@ -35,10 +35,12 @@
 
 <div class="library-toolbar">
     <div class="library-filters">
+        {% block library_primary_filter %}
         <div class="library-filter">
             <strong class="library-filter-label" id="library-letter-label">Filter by name:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="library-letter-label" data-library-letters></div>
         </div>
+        {% endblock %}
         <div class="library-filter">
             <strong class="library-filter-label" id="library-source-label">Source:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="library-source-label" data-library-sources></div>

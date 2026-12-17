@@ -7,12 +7,51 @@
   access-rule rules and refreshes the search vector. ui/assets/worldknowledge.js (SynthUi.page('worldknowledge')).
 #}
 {% extends 'layouts/library.twig' %}
-{% set page = {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Fallout lore NPCs can use in conversation, and who may know each article.'} %}
+{% set page = {key: 'worldknowledge', class: 'library-page worldknowledge-page', title: 'World Knowledge', note: 'Manage Fallout lore and who knows it.'} %}
 {% set library = {noun: 'articles', search_label: 'Search topics, aliases, tags and text', kind: 'worldknowledge', delete_words: 'DELETE ALL ARTICLES'} %}
-{% block library_batch %}
-    <p>Stock articles come from the catalog shipped with SYNTH and never change here. <strong>Edit copy</strong> saves your own article under the same topic, which replaces the stock one; removing yours brings it back.</p>
-    <p><strong>Remove</strong> takes one of your articles out of use without erasing it. Choose <strong>Removed</strong> under Source to recover it or delete it for good.</p>
-    <p>Each article has a basic and an advanced description. The knowledge classes say who may know each level: empty means everyone, and <code>!class</code> excludes a class. A class belongs to one level only.</p>
-    <p>A CSV row replaces your article with the same topic; rows that use a knowledge class in both levels are skipped. Delete all of yours keeps the stock catalog, and Sync stock catalog reinstalls it.</p>
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/worldknowledge.css">{% endblock %}
+{% block library_cards %}
+<div class="knowledge-cards" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">
+    <details class="synth-card library-card">
+        <summary><h2>Batch upload</h2></summary>
+        <form class="library-import" data-library-import>
+            <label>CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
+            <button type="submit" class="btn-primary">Import CSV</button>
+        </form>
+        <div class="library-files">
+            <a class="button" href="{{ api_root_path }}/library/worldknowledge/example.csv" download>Example CSV</a>
+            <a class="button" href="{{ api_root_path }}/library/worldknowledge/export.csv" download>Export yours</a>
+        </div>
+        <p>A CSV row replaces your article with the same topic; rows that use a knowledge class in both levels are skipped. Delete all of yours keeps the stock catalog, and Sync stock catalog reinstalls it.</p>
+    </details>
+    <details class="synth-card library-card">
+        <summary><h2>Database management</h2></summary>
+        <p>Stock articles come from the catalog shipped with SYNTH and never change here. <strong>Edit copy</strong> saves your own article under the same topic, which replaces the stock one; removing yours brings it back.</p>
+        <p><strong>Remove</strong> takes one of your articles out of use without erasing it. Choose <strong>Removed</strong> under Source to recover it or delete it for good.</p>
+        <p>Each article has a basic and an advanced description. The knowledge classes say who may know each level: empty means everyone, and <code>!class</code> excludes a class. A class belongs to one level only.</p>
+        <div class="library-files">
+            <button type="button" data-library-sync>Sync stock catalog</button>
+            <button type="button" class="danger" data-library-delete-all>Delete all of yours</button>
+        </div>
+    </details>
+</div>
+<p class="synth-status" data-library-files-status role="status"></p>
+<h2 id="entries" tabindex="-1">World Knowledge entries</h2>
+{% endblock %}
+{% block library_primary_filter %}
+        <div class="library-filter">
+            <strong class="library-filter-label" id="knowledge-category-label">Filter by Category:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-category-label" data-library-categories></div>
+        </div>
+{% endblock %}
+{% block library_extra_filters %}
+        <div class="library-filter knowledge-sort">
+            <strong class="library-filter-label" id="knowledge-sort-label">Sort order:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="knowledge-sort-label" data-library-sort></div>
+        </div>
+        <details class="knowledge-letters">
+            <summary>Filter by name</summary>
+            <div class="library-filter-buttons" role="group" aria-label="Filter by name" data-library-letters></div>
+        </details>
 {% endblock %}
 {% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/worldknowledge.js" defer></script>{% endblock %}
