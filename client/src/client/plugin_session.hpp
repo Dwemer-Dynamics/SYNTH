@@ -1317,8 +1317,8 @@ public:
     }
 
     // Passive recording counts even before the voice detector reports activity.
-    [[nodiscard]] bool filler_quiet() const {
-        return !terminal_.load() && !halting_.load() && !runtime_paused() && !composing_.load() &&
+    [[nodiscard]] bool filler_quiet(bool drained_submission = false) const {
+        return !terminal_.load() && !halting_.load() && !runtime_paused() && (drained_submission || !composing_.load()) &&
             !dialogue_.recording() && !player_voice_active() && !narrator_.talking() &&
             !(configuration_.input.open_microphone && !configuration_.audio.open_mic_muted);
     }
@@ -1458,7 +1458,8 @@ public:
     }
 
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text,
-                                  const integration::PromptTarget* retained = nullptr) {
+                                  const integration::PromptTarget* retained = nullptr,
+                                  bool (*chat_composing)() noexcept = nullptr) {
         if (!snapshot || !PlayerDialogue::text_within_bounds(text) ||
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire)) {
             return false;
@@ -1496,7 +1497,7 @@ public:
         // Use the final retained mode at Send. External Ask bypasses this admission.
         if (client_.player_mood_ready() && protocol_native::player_mood_mode(turn->controls.mode))
             turn->controls.mood = player_mood_;
-        if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent))
+        if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent, chat_composing))
             return false;
         if (turn->target && turn->controls.audience == protocol_native::AudienceIntent::normal)
             last_addressed_ = editor_identity(*turn->target);
@@ -1608,7 +1609,8 @@ private:
     // Both typed input and external Ask retain the same exact actor through context publication and response delivery.
     [[nodiscard]] bool queue_text_for_actor(Snapshot snapshot, std::string text, protocol_native::Identity target,
                                           std::optional<protocol_native::ControlSelection> retained_controls = {},
-                                          protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked) {
+                                          protocol_native::TextIntent intent = protocol_native::TextIntent::unmarked,
+                                          bool (*chat_composing)() noexcept = nullptr) {
         const auto controls = retained_controls.value_or(server_control_.state().selection);
         // Auto Chat watches only typed and voice turns; external Ask and prompts are refused, never rerouted.
         if (!retained_controls && controls.mode == "AUTOCHAT") {
@@ -1621,13 +1623,18 @@ private:
         const auto admitted = snapshot;
         const auto owner = begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line);
         if (FillerAdmission::available(filler_variant_) && retained_controls && intent == protocol_native::TextIntent::conversation &&
-            controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal && filler_quiet()) {
+            controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal &&
+            (!chat_composing || !chat_composing()) && filler_quiet(chat_composing != nullptr)) {
             try {
-                speech_.retain_filler(FillerAdmission::retain(admitted, target, owner, filler_variant_));
+                if (auto admission = FillerAdmission::retain(admitted, target, owner, filler_variant_)) {
+                    // Only the consumed Send can still own the host's pause. Never unpause ordinary audio here.
+                    admission->drainedSubmission = chat_composing && composing_.load();
+                    speech_.retain_filler(std::move(admission));
+                }
             } catch (...) { /* Optional admission cannot discard player input. */ }
         }
         if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner)) {
-            speech_.cancel_filler();
+            if (current_turn_token().same_owner(owner)) speech_.cancel_filler();
             return false;
         }
         // Only typed player input retains its controls. Replacement is game-thread only, so the current turn here is

@@ -26,12 +26,13 @@ void FillerVoice::retire(std::uint64_t argGeneration, Clock::time_point argNow) 
 }
 
 // Submission owns the clock. A late cache result cannot open its own window.
-bool NativeAudioPlayback::arm_filler(const core::CancellationToken& turn) noexcept {
+bool NativeAudioPlayback::arm_filler(const core::CancellationToken& turn, bool drained_submission) noexcept {
     std::scoped_lock lock{mutex_};
     if (turn.is_cancelled() || filler_.turn.same_owner(turn)) return false;
     filler_.clear();
     const auto now = core::SnapshotClock::now();
-    if (terminal_ || paused_ || duck_ < 1.0F || active_ || !queued_.empty() ||
+    // Dispatch can beat the host's post-Send pause refresh. Starting a voice still requires unpaused playback.
+    if (terminal_ || (paused_ && !drained_submission) || duck_ < 1.0F || active_ || !queued_.empty() ||
         engine_state_ != EngineState::ready || now < filler_.nextAllowed) return false;
     filler_.turn = turn;
     filler_.submitted = now;

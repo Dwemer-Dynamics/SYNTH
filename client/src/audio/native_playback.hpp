@@ -85,7 +85,7 @@ public:
     }
 
     // Arm synchronously at submission. Only the matching turn can spend the slot on the game thread.
-    [[nodiscard]] bool arm_filler(const core::CancellationToken& turn) noexcept;
+    [[nodiscard]] bool arm_filler(const core::CancellationToken& turn, bool drained_submission = false) noexcept;
     [[nodiscard]] bool start_filler(const core::CancellationToken& turn, std::uint64_t generation,
                                     FillerSamples samples, float volume) noexcept;
     void cancel_filler() noexcept;

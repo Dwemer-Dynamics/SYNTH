@@ -15,6 +15,7 @@ class FillerTurn;
 struct FillerAdmission final {
     presentation::SceneAdmission scene;
     std::string actor;
+    bool drainedSubmission{};
     // Dispatch publishes the child for the game thread after retaining the scene.
     std::atomic<std::shared_ptr<FillerTurn>> request{};
 

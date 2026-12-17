@@ -114,7 +114,7 @@ public:
             !admission->scene.actors.front().session.child_of(session_) ||
             !turn->token.child_of(admission->scene.actors.front().session) ||
             !admission->request.compare_exchange_strong(empty, turn) || filler_.load() != admission ||
-            !playback_.arm_filler(turn->token)) {
+            !playback_.arm_filler(turn->token, admission->drainedSubmission)) {
             turn->cancel();
             return;
         }
