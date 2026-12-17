@@ -638,6 +638,7 @@ SynthUi.page('profiles', ctx => {
         const name = input.value.trim();
         if (!name || busy || !leaveCurrent()) return;
         setBusy(true);
+        input.readOnly = true;
         status(sideStatus, 'Creating…');
         try {
             const answer = await api.json(url.edit('/profile'), {method: 'POST', body: {label: name}, purpose: api.EDIT, signal});
@@ -654,6 +655,8 @@ SynthUi.page('profiles', ctx => {
             if (error?.name === 'AbortError') return;
             setBusy(false);
             status(sideStatus, error.message || 'The profile could not be created.', 'error');
+        } finally {
+            input.readOnly = false;
         }
     });
 
