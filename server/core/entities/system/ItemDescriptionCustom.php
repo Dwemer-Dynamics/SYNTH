@@ -14,6 +14,14 @@ final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
 {
     use CopiesMappedEntity;
 
+    /** @param list<string> $ids
+     * @return list<array{plugin:string,baseid:string,description:?string,origin:string}>
+     */
+    public static function catalogueRows(?object $db, array $ids): array
+    {
+        return ItemDescriptionCustomDao::current($db)->catalogueRows($ids);
+    }
+
     /** @return list<array<string, mixed>> */
     public static function exportAuthored(?object $db): array
     {
