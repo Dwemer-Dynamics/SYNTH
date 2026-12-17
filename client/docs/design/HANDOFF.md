@@ -44,7 +44,7 @@ Explicit `AUTOCHAT` mode on the existing Control mode list: the server rewrites 
 intent into one player line, sends it at once (player TTS when configured) and returns the
 selected NPC's ordinary reply. `/talk` and external requests are refused in Auto Chat; Everyone
 stays Standard/Shout only. A confirmed fresh departure of the exact target cancels only that
-turn. No configuration or schema field is added. See [AUTO-CHAT.md](AUTO-CHAT.md); open gates
+turn. [Ordered speech](PROTOCOL.md#ordered-auto-chat-speech) uses an optional v2 capability. See [AUTO-CHAT.md](AUTO-CHAT.md); open gates
 are in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#auto-chat).
 
 ## Everyone audience candidate

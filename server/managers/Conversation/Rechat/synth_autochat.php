@@ -174,6 +174,15 @@ function synth_autochat_record_history($db, array $data): void
     (new \Synth\Core\DbManager\Dao\EventWriterDao($db))->recordNativeHistoryOnce(['utterance_id' => $line['utterance_id'], 'delivery_state' => 'received'] + $data);
 }
 
+// Queue transport alone does not guarantee that failed or text-only NPC captions wait for the player.
+function synth_autochat_queue_negotiated(array $event): bool
+{
+    return synth_json_streaming_enabled() && synth_protocol_owns_dialogue_turn($event)
+        && in_array('dialogue.autochat_ordered.v1', $event['capabilities'] ?? [], true)
+        && in_array('message.queue', $event['capabilities'] ?? [], true)
+        && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event);
+}
+
 // The streaming writer commits the player route before we dispatch its frozen voice plan.
 // Older clients and process-local providers keep the synchronous path.
 function synth_autochat_emit_player_line(bool $voiced): bool
@@ -190,9 +199,7 @@ function synth_autochat_emit_player_line(bool $voiced): bool
         $root = dirname(__DIR__, 3);
         require_once $root.'/managers/TtsStudio/Native/synth_tts_plan.php';
         $event = \Synth\Bootstrap::requestEvent()['json'];
-        $queue = synth_json_streaming_enabled() && synth_protocol_owns_dialogue_turn($event)
-            && in_array('message.queue', $event['capabilities'] ?? [], true)
-            && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event)
+        $queue = synth_autochat_queue_negotiated($event)
             && \Synth\Bootstrap::db()->isTransactionIdle();
         $seed = null;
         try {

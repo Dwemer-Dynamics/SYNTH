@@ -164,9 +164,7 @@ try {
     $hasPlayerTtsConnector = $currentConnector && strtolower(trim(strval($currentConnector['driver'] ?? 'none'))) !== 'none';
 
     if ($hasPlayerTtsConnector) {
-        if ($autoChatLine !== null && synth_json_streaming_enabled()
-            && in_array('message.queue', $requestEvent['capabilities'] ?? [], true)
-            && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($requestEvent)) {
+        if ($autoChatLine !== null && synth_autochat_queue_negotiated($requestEvent)) {
             \Synth\Bootstrap::set('TTS', []);
             \Synth\Bootstrap::forget('PATCH_OVERRIDE_TTS_OPTIONS');
         }

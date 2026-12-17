@@ -684,6 +684,16 @@ status `notify_wake: {"port": N}`; otherwise nothing is sent and the client poll
 `synth.notify.hint.v1` (`welcome`, then `wake` with topic `speech`, or `message_available` with a `message_id`) and change no
 response. See [WAKE-CHANNEL.md](WAKE-CHANNEL.md) and `protocol/v2/README.md`.
 
+## Ordered Auto Chat speech
+
+The optional v2 capability `dialogue.autochat_ordered.v1` promises that NPC playback and captions,
+including failed and text-only replies, wait for the same turn's player line. With `MessageQueue`
+enabled, the client lists it alongside `message.queue` and `message.outbox` if the 128-entry manifest
+has room. The initialized set must match each request. Only streaming owned turns with all three
+capabilities and an enabled server queue can send pending player speech. Otherwise the server
+synthesizes configured player speech synchronously. The existing speech message ID identifies a
+queued result. No new response field is required.
+
 ## Queued speech results (`message.queue`)
 
 The optional v2 capability `message.queue`, listed unless `[Server] MessageQueue=false`, lets the server hand a speech

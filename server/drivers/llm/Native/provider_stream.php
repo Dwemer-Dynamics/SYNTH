@@ -364,7 +364,10 @@ function synth_speech_fetch(string $url, $context = null, ?array &$responseHeade
 {
     $context ??= stream_context_get_default();
     $plan = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN');
-    if (is_array($plan) && function_exists('synth_tts_requires_single_attempt')
+    if (is_array($plan)) {
+        require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_tts_plan.php';
+    }
+    if (is_array($plan)
         && synth_tts_requires_single_attempt($plan, \Synth\Bootstrap::requestEvent()['json'] ?? [])) {
         // A 307 or 308 can repeat a synthesis POST. Leave the caller's context untouched.
         $options = stream_context_get_options($context);

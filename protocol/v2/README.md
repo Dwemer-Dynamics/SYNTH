@@ -350,6 +350,16 @@ line type and keyed by its line id. The reply still streams as before; the queue
 - **Load and reconnect.** A new generation cancels the session's queued work from older generations, so nothing from
   before a load is replayed. Within a generation, a reconnect replays only the request the client is still reading.
 
+## Ordered Auto Chat speech
+
+The optional v2 capability `dialogue.autochat_ordered.v1` promises that NPC playback and captions,
+including failed and text-only replies, wait for the same turn's player line. With `MessageQueue`
+enabled, the client lists it alongside `message.queue` and `message.outbox` if the 128-entry manifest
+has room. The initialized set must match each request. Only streaming owned turns with all three
+capabilities and an enabled server queue can send pending player speech. Otherwise the server
+synthesizes configured player speech synchronously. The existing speech message ID identifies a
+queued result. No new response field is required.
+
 ## Queued speech results (2026-11-20)
 
 `message.queue` is an optional v2 capability (`[Server] MessageQueue` in the client INI). When the server's durable queue is

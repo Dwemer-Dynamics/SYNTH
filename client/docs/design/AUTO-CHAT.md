@@ -25,9 +25,10 @@ The server contract is `server/docs/AUTO-CHAT.md`. Open checks are in
 ## Presentation
 
 The reply carries one `dialogue` line whose speaker is the player and whose listener is the
-selected NPC, followed by the NPC's reply. When the server has a configured player TTS connector
-it synthesizes the line's audio before buffering (synthesis, not playback); otherwise the line is
-text-only. A `provider_failed` status is a terminal refusal;
+selected NPC, followed by the NPC's reply. With [ordered speech](PROTOCOL.md#ordered-auto-chat-speech)
+the player line can arrive with pending audio. NPC audio and captions wait for player playback
+or text fallback. Otherwise the server synthesizes player audio before buffering. Without a
+player connector the line is text-only. A `provider_failed` status is a terminal refusal;
 the client never retries it with a new request ID. Speech receipts are unchanged: queueing or
 buffering a line is never reported as spoken or played.
 

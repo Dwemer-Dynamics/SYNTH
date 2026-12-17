@@ -55,7 +55,8 @@ Open checks are in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#auto-chat).
 - The line is emitted once with `speech_role` `player`, the canonical player as speaker and the
   exact target as listener (`addressed` route), under utterance id `autochat.<sha256>` of the
   session, request, generation, turn and context sequence.
-- Streaming turns with both `message.queue` and `message.outbox` can queue a portable player
+- Owned streaming turns with `dialogue.autochat_ordered.v1`, `message.queue` and
+  `message.outbox` can queue a portable player
   voice plan. The player line carries its pending speech message ID before the worker starts.
   The NPC reply can generate in parallel. Its audio and captions wait for the player line.
   After a disconnect the client can recover the completed reply through the outbox.
