@@ -8,7 +8,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-responses', class: 'control-view roleplay-view', title: 'AI Responses', note: 'What the language model wrote for your companions and the people of the Commonwealth, with the prompt behind each reply.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-responses.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-summary-open>Ratings</button><a class="button" href="{{ api_root_path }}/roleplay/responses.csv" download>Export</a><button type="button" class="danger" data-delete-all>Delete all</button>{% endset %}{{ ui.page_head(page.title, page.note, {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
@@ -18,17 +18,19 @@
     <label>Rating<select name="rated"><option value="">All replies</option><option value="1">Rated</option><option value="0">Not rated</option></select></label>
     <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
 </form>
-<p class="synth-status" data-status role="status">Loading replies…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Recorded replies" data-region hidden>
-    <table class="synth-table control-table">
-        <thead><tr><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">Reply</th><th scope="col">Prompt</th><th scope="col">Rating</th><th scope="col"><span class="visually-hidden">Review</span></th></tr></thead>
-        <tbody data-rows></tbody>
-    </table>
-</div>
+<div class="response-pager">
 <nav class="synth-toolbar" aria-label="Reply pages" data-pager hidden>
     <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
     <label class="control-inline">Rows<select data-limit><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
 </nav>
+<p class="synth-status" data-status role="status">Loading replies…</p>
+</div>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Recorded replies" data-region hidden>
+    <table class="synth-table control-table">
+        <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Reply</th><th scope="col">Service</th><th scope="col">Rating</th></tr></thead>
+        <tbody data-rows></tbody>
+    </table>
+</div>
 <dialog class="control-dialog" data-dialog aria-labelledby="reply-title">
     <div class="control-dialog-head">
         <h2 id="reply-title" class="control-dialog-title" data-dialog-title>Reply</h2>

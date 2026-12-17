@@ -170,15 +170,28 @@ SynthUi.page('roleplay-responses', ctx => {
 
     // ---- List ----
     const render = list => {
-        rows.replaceChildren(...list.items.map(item => h('tr', {},
-            h('td', {class: 'synth-mono', text: item.rowid}),
-            h('td', {class: 'control-nowrap', text: time(item.localts)}),
-            h('td', {class: 'roleplay-text'}, h('div', {text: (item.response ?? '') + (Number(item.response_chars) > String(item.response ?? '').length ? ' …' : '')}),
-                item.url ? h('div', {class: 'synth-muted synth-mono', text: item.url}) : ''),
-            h('td', {class: 'control-nowrap', text: size(item.prompt_chars)}),
-            h('td', {class: 'control-nowrap', title: item.note || null}, stars(item.score)),
-            h('td', {}, validId(item.rowid) ? h('button', {type: 'button', class: 'btn-sm', 'data-open': item.rowid, 'aria-label': 'Review reply ' + item.rowid, text: 'Review'}) : ''))));
-        rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => open(button.dataset.open, button)));
+        rows.replaceChildren(...list.items.map(item => {
+            const stamp = time(item.localts);
+            const valid = validId(item.rowid);
+            const row = h('tr', {tabindex: valid ? '0' : null, 'data-open': valid ? item.rowid : null,
+                title: valid ? 'Review reply ' + item.rowid : null},
+                h('td', {}, h('strong', {title: stamp, text: stamp.slice(11)}),
+                    h('small', {text: [stamp.slice(0, 10), '#' + item.rowid].filter(Boolean).join(' · ')})),
+                h('td', {}, h('span', {class: 'response-preview', text: (item.response ?? '') +
+                    (Number(item.response_chars) > String(item.response ?? '').length ? ' …' : '')})),
+                h('td', {}, item.url ?? '', h('small', {text: 'Prompt · ' + size(item.prompt_chars)})),
+                h('td', {title: item.note || null}, h('span', {class: 'response-rating'}, stars(item.score))));
+            if (valid) {
+                row.setAttribute('aria-haspopup', 'dialog');
+                row.addEventListener('click', () => { if (!String(window.getSelection())) open(row.dataset.open, row); });
+                row.addEventListener('keydown', event => {
+                    if (event.target !== row || !['Enter', ' '].includes(event.key)) return;
+                    event.preventDefault();
+                    open(row.dataset.open, row);
+                });
+            }
+            return row;
+        }));
         region.hidden = list.items.length === 0;
         const first = list.items.length ? state.offset + 1 : 0;
         status(line, list.items.length === 0
