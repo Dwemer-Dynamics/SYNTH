@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_faction. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Game records and separately owned dashboard overrides.
 
 declare(strict_types=1);
 
@@ -8,7 +8,6 @@ namespace Synth\Core\DbManager\Dao;
 
 use Doctrine\DBAL\Exception as DbalException;
 use Synth\Core\Entities\Base\AbstractFaction;
-use Doctrine\DBAL\Driver\Exception as DriverException;
 
 /** Finds rows of core_faction. */
 class FactionDao
@@ -98,5 +97,104 @@ class FactionDao
             'SELECT name FROM public.core_faction WHERE upper(formid) IN ('.$in.')',
             array_values($formIds)
         ));
+    }
+
+    /**
+     * Stable identities only. A missing or ambiguous manifest prefix cannot own a user edit.
+     * Only fixed base-game slots can identify world records without an actor observation.
+     */
+    public function catalogue(?array $memberships = null): array {
+        $world = <<<'SQL'
+            -- The feed has no manifest epoch. Even a matching name cannot prove a movable slot's owner.
+            WITH world AS (
+                SELECT p.plugin, lpad(substr(f.formid,3),8,'0') AS local_formid,
+                       f.name AS game_name, f.vendor_cont, f.formid
+                FROM public.core_faction f CROSS JOIN (
+                    SELECT min(plugin_name) AS plugin FROM public.core_plugins
+                    WHERE NOT is_light AND formid_prefix='00'
+                    HAVING count(*)=1 AND lower(min(plugin_name))='fallout4.esm'
+                ) p
+                WHERE f.formid ~ '^00[A-F0-9]{6}$'
+            )
+            SQL;
+        $records = $world . <<<'SQL'
+            , observed AS (
+                SELECT a.id, m->>'plugin' AS plugin, m->>'local_formid' AS local_formid,
+                       m->>'name' AS game_name, m->>'editor_id' AS editor_id
+                FROM public.core_actor_identity a
+                CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(metadata->'factions')='array'
+                    THEN metadata->'factions' ELSE '[]'::jsonb END) m
+                WHERE a.game='fo4' AND upper(a.full_form_id) <> '0X00000014'
+                    AND metadata->>'faction_observation' IN ('effective','base_only')
+                    AND coalesce(metadata->>'faction_completeness','partial') <> 'unavailable'
+                    AND (left(m->>'formid',2)='00') = (lower(m->>'plugin')='fallout4.esm')
+                    AND (m->'stable_key' IS NULL OR m->>'stable_key' = (m->>'plugin') || '|' || (m->>'local_formid'))
+                    AND jsonb_typeof(m->'rank')='number' AND m->>'rank' ~ '^[0-9]+$'
+                    AND m->>'formid' ~ '^[A-F0-9]{8}$' AND left(m->>'formid',2) <> 'FF'
+                    AND m->>'local_formid' = lpad(right(m->>'formid', CASE WHEN left(m->>'formid',2)='FE' THEN 3 ELSE 6 END),8,'0')
+            ), records AS (
+                SELECT plugin,local_formid,game_name,vendor_cont,formid,NULL::text AS editor_id,NULL::bigint AS id FROM world
+                UNION ALL
+                SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,id FROM observed
+            ), factions AS (
+                SELECT coalesce(min(plugin) FILTER (WHERE id IS NULL),min(plugin)) AS plugin, local_formid, max(formid) AS formid, max(vendor_cont) AS vendor_cont,
+                       coalesce(max(game_name) FILTER (WHERE id IS NULL),max(game_name),'') AS game_name,
+                       max(editor_id) AS editor_id,count(DISTINCT id) AS members
+                FROM records GROUP BY lower(plugin),local_formid
+            )
+            SQL;
+        $args = [];
+        if ($memberships !== null) {
+            // Prompt reads are bounded by the supplied snapshots and never scan other actors.
+            $records = $world . <<<'SQL'
+                , factions AS (
+                    SELECT m.actor_index,coalesce(w.plugin,m.plugin) AS plugin,m.local_formid,
+                           coalesce(w.game_name,m.game_name) AS game_name,m.editor_id,w.vendor_cont
+                    FROM jsonb_to_recordset(CAST(? AS jsonb))
+                        AS m(actor_index integer, plugin text, local_formid text, game_name text, editor_id text)
+                    LEFT JOIN world w ON lower(w.plugin)=lower(m.plugin) AND w.local_formid=m.local_formid
+                )
+                SQL;
+            $args[] = json_encode($memberships, JSON_THROW_ON_ERROR);
+        }
+
+        return $this->connection()->fetchAllAssociative($records . "\n" . <<<'SQL'
+            SELECT f.*, lower(f.plugin) AS owner, o.custom_name,o.custom_description,o.visibility,o.revision,
+                   c.name AS authored_name,c.description AS authored_description,
+                   s.name AS stock_name,s.description AS stock_description
+            FROM factions f
+            LEFT JOIN public.core_faction_override o ON o.plugin=lower(f.plugin) AND o.local_formid=f.local_formid
+            LEFT JOIN public.core_item_description_custom c ON c.plugin=f.plugin AND c.baseid=f.local_formid
+                AND c.origin IN ('manual','import')
+            LEFT JOIN public.core_item_description s ON s.plugin=f.plugin AND s.baseid=f.local_formid
+            WHERE f.plugin ~* '^[^/\\|[:cntrl:]]{1,251}\.(esp|esm|esl)$' AND f.local_formid <> '00000000'
+            ORDER BY lower(f.plugin),f.local_formid
+            SQL, $args);
+    }
+
+    /**
+     * Recheck the reviewed rows under the same locks as the write, including previously absent overrides.
+     * Lock the source tables too, since a changed name can alter a filter match.
+     */
+    public function editCatalogue(\Closure $select): int {
+        return $this->inTransaction(function () use ($select): int {
+            $db = $this->connection();
+            $db->executeStatement("SET LOCAL lock_timeout = '2s'");
+            $db->executeStatement('LOCK TABLE public.core_faction_override IN SHARE ROW EXCLUSIVE MODE');
+            $db->executeStatement('LOCK TABLE public.core_plugins, public.core_faction, public.core_actor_identity,
+                public.core_item_description, public.core_item_description_custom IN SHARE MODE');
+            [$rows, $changes] = $select($this->catalogue());
+            $payload = [];
+            foreach ($rows as $row) {
+                $payload[] = $changes + array_intersect_key($row, array_flip(['owner','local_formid','custom_name','custom_description','visibility']));
+            }
+            return $db->executeStatement(<<<'SQL'
+                INSERT INTO public.core_faction_override AS o (plugin,local_formid,custom_name,custom_description,visibility)
+                SELECT owner,local_formid,custom_name,custom_description,visibility FROM jsonb_to_recordset(CAST(? AS jsonb))
+                    AS r(owner text,local_formid text,custom_name text,custom_description text,visibility text)
+                ON CONFLICT (plugin,local_formid) DO UPDATE SET custom_name=excluded.custom_name,
+                    custom_description=excluded.custom_description,visibility=excluded.visibility,revision=o.revision+1
+                SQL, [json_encode($payload, JSON_THROW_ON_ERROR)]);
+        });
     }
 }

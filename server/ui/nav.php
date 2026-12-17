@@ -46,6 +46,7 @@ $navigation['hub'] = [
         ['key' => 'keys', 'icon' => '🔑', 'label' => 'API Keys', 'href' => '/configuration?tab=keys', 'route' => true],
     ]],
     ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
+        ['key' => 'factions', 'icon' => '⚑', 'label' => 'Factions', 'href' => '/configuration?tab=factions', 'route' => true],
         ['key' => 'npcbio', 'icon' => '🪪', 'label' => 'NPC Biographies', 'href' => '/configuration?tab=npcbio', 'route' => true],
         ['key' => 'worldknowledge', 'icon' => '📜', 'label' => 'World Knowledge', 'href' => '/configuration?tab=worldknowledge', 'route' => true],
         ['key' => 'items', 'icon' => '📖', 'label' => 'Descriptions', 'href' => '/configuration?tab=items', 'route' => true],
@@ -163,7 +164,7 @@ $navigation['synth'] = [
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => array_merge(
         $pick('settings', ['npc', 'narrator']),
-        $pick('hub', ['npcbio'])
+        $pick('hub', ['npcbio', 'factions'])
     )],
     ['key' => 'places-lore', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick('hub',
         ['worldknowledge', 'items', 'locations', 'actioncatalog'])],

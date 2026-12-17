@@ -179,10 +179,8 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
         };
     }
 
-    // Track seen faction descriptions to avoid duplicates
-    $seenFactionFormIDs = [];
-    $factionDescriptions = []; // Store unique faction descriptions
-
+    $factionSnapshots = [];
+    $factionDescriptions = [];
     // Actors
     if ($actorsInRange && $includeActorDescriptions) {
         $actorDetailedListWithProfile=[];
@@ -378,30 +376,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                     // Add faction information after equipment
                     $extendedData = $npcMaster->getExtendedData($currentNpcData);
                     if ($nearbyActorsIncludeFactions && isset($extendedData['factions']) && is_array($extendedData['factions']) && count($extendedData['factions']) > 0) {
-                        $factionNames = [];
-                        foreach ($extendedData['factions'] as $faction) {
-                            if (isset($faction['formid'])) {
-                                // Lookup faction using helper function (supports XX prefix)
-                                $factionRecord = lookupDescriptionByFormID($faction['formid']);
-
-                                // Only add if found in descriptions table
-                                if ($factionRecord && !empty($factionRecord['name'])) {
-                                    $factionNames[] = $factionRecord['name'];
-
-                                    // Track faction description (only once)
-                                    if (!in_array($faction['formid'], $seenFactionFormIDs)) {
-                                        $seenFactionFormIDs[] = $faction['formid'];
-                                        if (!empty($factionRecord['description'])) {
-                                            $factionDescriptions[$factionRecord['name']] = $factionRecord['description'];
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!empty($factionNames)) {
-                            $profileString .= ". " . synth_protocol_faction_prompt_label($extendedData, count($factionNames)) . ": " . implode(", ", $factionNames);
-                        }
+                        $factionSnapshots[count($actorDetailedListWithProfile)] = $extendedData;
                     }
 
                     $actorDetailedListWithProfile[] = $profileString;
@@ -413,6 +388,14 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                 }
 
             }
+        }
+        if ($factionSnapshots) {
+            $groups = \Synth\Managers\FactionManager\FactionCatalog::promptGroups($factionSnapshots, true);
+            foreach ($groups['lines'] as $index => $names) {
+                $label = synth_protocol_faction_prompt_label($factionSnapshots[$index], count($names));
+                $actorDetailedListWithProfile[$index] .= ". " . $label . ": " . implode(", ", $names);
+            }
+            $factionDescriptions = $groups['descriptions'];
         }
         $actorDetailedListWithProfileSanitized=[];
         foreach ($actorDetailedListWithProfile as $e)
@@ -455,13 +438,10 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
     }
     \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n<nearby_actors>\n# NEARBY ACTORS/NPC IN THE SCENE \n## $actorsInRange\n</nearby_actors>"));
 
-    // Add faction descriptions section if any factions were found
-    if (!empty($factionDescriptions)) {
-        $factionDescText = "";
-        foreach ($factionDescriptions as $name => $desc) {
-            $factionDescText .= "## {$name}: {$desc}\n";
-        }
-        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . ("\n<group_descriptions>\n# GROUP/FACTION DESCRIPTIONS\n{$factionDescText}</group_descriptions>"));
+    if ($factionDescriptions && synthPromptContextSectionEnabled('enabled_sections', 'group_descriptions')) {
+        $section = "\n<group_descriptions>\n# GROUP/FACTION DESCRIPTIONS\n"
+            . implode("\n", $factionDescriptions) . "\n</group_descriptions>";
+        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', \Synth\Bootstrap::config('PROMPT_NEARBY_SECTIONS') . $section);
     }
 
     // Add nearby items to context if available

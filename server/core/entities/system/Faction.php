@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\FactionDao;
 use Synth\Core\Entities\Base\AbstractFaction;
 
 /** One row of core_faction. */
@@ -17,5 +18,15 @@ final class Faction extends AbstractFaction
     public static function fromMapped(AbstractFaction $mapped): self
     {
         return self::copyOf($mapped);
+    }
+
+    // Limit prompt reads to observed memberships. The editor needs the full catalogue.
+    public static function catalogue(?array $memberships = null): array {
+        return FactionDao::current()->catalogue($memberships);
+    }
+
+    // Let the editor select changes while the database holds the catalogue locks.
+    public static function editCatalogue(\Closure $select): int {
+        return FactionDao::current()->editCatalogue($select);
     }
 }

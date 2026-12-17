@@ -1,0 +1,11 @@
+column|public|core_faction_override|custom_description|character varying|varchar|YES||480
+column|public|core_faction_override|custom_name|character varying|varchar|YES||128
+column|public|core_faction_override|local_formid|text|text|NO||
+column|public|core_faction_override|plugin|text|text|NO||
+column|public|core_faction_override|revision|bigint|int8|NO|1|
+column|public|core_faction_override|visibility|text|text|YES||
+constraint|public|core_faction_override|core_faction_override_local_formid_check|c|t|CHECK ((local_formid ~ '^00[A-F0-9]{6}$'::text))
+constraint|public|core_faction_override|core_faction_override_pkey|p|t|PRIMARY KEY (plugin, local_formid)
+constraint|public|core_faction_override|core_faction_override_visibility_check|c|t|CHECK ((visibility = ANY (ARRAY['public'::text, 'secret'::text, 'hidden'::text])))
+index|public|core_faction_override|core_faction_override_pkey|CREATE UNIQUE INDEX core_faction_override_pkey ON public.core_faction_override USING btree (plugin, local_formid)
+table|public|core_faction_override|BASE TABLE
