@@ -99,7 +99,7 @@ SynthUi.page('roleplay-responses', ctx => {
         record = null;
         dialog.close();
         remember(null);
-        (opener?.isConnected ? opener : root).focus?.();
+        (opener?.isConnected ? opener : form.elements.rated).focus();
     };
     dialog.querySelector('[data-close]').addEventListener('click', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -110,11 +110,12 @@ SynthUi.page('roleplay-responses', ctx => {
         const id = Number(record.rowid);
         try {
             const item = (await api.json(url.edit('/reply-ratings/' + id), {method, body: payload, purpose: api.EDIT, signal})).item;
-            if (sequence !== reading || Number(record?.rowid) !== id) return;
             if (Number(item?.rowid) !== id) throw new Error('The returned rating does not match this reply.');
+            // A completed rating changes the list even if another reply now owns the dialog.
+            load();
+            if (sequence !== reading || Number(record?.rowid) !== id) return;
             fill(item);
             toast(method === 'PUT' ? 'Rating saved.' : 'Rating cleared.');
-            load();
         } catch (error) {
             if (sequence === reading && error?.name !== 'AbortError') toast(error.message || 'The rating could not be saved.', {kind: 'error'});
         }
@@ -201,8 +202,8 @@ SynthUi.page('roleplay-responses', ctx => {
         // Refresh replaces the original focus target, including while its dialog is open.
         const currentRows = [...rows.querySelectorAll('[data-open]')];
         if (opener) opener = currentRows.find(row => row.dataset.open === opener.dataset.open) ?? null;
-        if (focusedId) currentRows.find(row => row.dataset.open === focusedId)?.focus();
         region.hidden = list.items.length === 0;
+        if (focusedId) (currentRows.find(row => row.dataset.open === focusedId) ?? form.elements.rated).focus();
         const first = list.items.length ? state.offset + 1 : 0;
         status(line, list.items.length === 0
             ? (state.offset > 0 ? 'No replies on this page.' : filtered ? 'No replies match these filters.' : 'No replies recorded yet.')
@@ -216,16 +217,19 @@ SynthUi.page('roleplay-responses', ctx => {
         next.href = pageUrl({offset: state.offset + state.limit});
         pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
     };
+    let listVersion = 0;
     const load = async () => {
+        const version = ++listVersion;
         const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset)});
         if (state.q) query.set('q', state.q);
         if (state.rated) query.set('rated', state.rated);
         try {
             const list = await api.json(url.root('/roleplay/responses?' + query), {signal});
+            if (version !== listVersion) return;
             if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Replies could not be read.');
             render(list);
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Replies could not be read.', 'error');
+            if (version === listVersion && error?.name !== 'AbortError') status(line, error.message || 'Replies could not be read.', 'error');
         }
     };
 
