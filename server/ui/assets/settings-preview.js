@@ -40,7 +40,7 @@
             active_quests: 'Find the caravan.', equipment_descriptions: 'A patched canvas pack.',
             power_awareness: 'Lightly armed.', factions: 'Traders', custom_state: 'Waiting for payment.'
         };
-        const gates = {knowledge: draft.WORLDKNOWLEDGE_INFINIUM, power_awareness: draft.POWER_AWARENESS_ENABLED,
+        const gates = {knowledge: draft.WORLDKNOWLEDGE_INFINIUM, power_awareness: draft.POWER_AWARENESS_ENABLED === true,
             current_condition: draft.CONDITION_CONTEXT_ENABLED};
         const sections = [];
         const add = (group, tag, body, stable, reason = '') => {

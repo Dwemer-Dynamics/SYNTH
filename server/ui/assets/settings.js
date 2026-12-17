@@ -324,8 +324,15 @@ SynthUi.page('settings', ctx => {
         const write = value => {
             let stored = {};
             try { stored = typeof value === 'string' && value.trim() ? JSON.parse(value) : (value && typeof value === 'object' ? value : {}); } catch { stored = {}; }
+            stored ??= {};
             for (const [bucket, list] of Object.entries(boxes)) {
-                const on = Array.isArray(stored[bucket]) ? stored[bucket].map(String) : (defaults[bucket] || []);
+                // An absent bucket inherits defaults. A present invalid selection must not enable nearby details.
+                const value = stored[bucket];
+                let on = Array.isArray(value) ? value.map(String) : (defaults[bucket] || []);
+                if ((bucket === 'enabled_sections' || bucket === 'enabled_nearby_actor_subsections')
+                    && Object.hasOwn(stored, bucket)) {
+                    on = value && typeof value === 'object' ? Object.values(value) : [];
+                }
                 for (const box of list) box.checked = on.includes(box.value);
             }
         };
