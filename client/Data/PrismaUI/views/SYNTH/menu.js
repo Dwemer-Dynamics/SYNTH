@@ -6,6 +6,7 @@
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
+    const advanced = byId('chat-advanced-drawer');
     const dialog = byId('profile-dialog');
     const settings = byId('settings');
     const select = byId('profile-select');
@@ -48,10 +49,18 @@
         }
     }
 
+    let compactDrawers = false;
+
     // Keep viewport units in physical page coordinates. CSS handles pointer and SVG hit testing.
     function fitMenu() {
         const root = document.documentElement;
         const scale = Math.max(1, Math.min(menuScale / 100, innerWidth / 740, innerHeight / 390));
+        // Two drawers and their gaps need 520px. Show both only if the composer gets at least 480px.
+        compactDrawers = innerWidth * .96 / scale < 1000;
+        if (compactDrawers && !drawer.hidden && !advanced.hidden) {
+            if (advanced.contains(document.activeElement)) showScene(false);
+            else showAdvanced(false);
+        }
         root.classList.toggle('enlarged', scale > 1);
         if (scale === 1) {
             for (const key of ['--scale', '--wheel-scale', '--diameter']) root.style.removeProperty(key);
@@ -63,6 +72,7 @@
         root.style.setProperty('--diameter', Math.min(innerHeight * .64 * wheelScale,
             innerHeight * .70, innerWidth * .86) + 'px');
     }
+    fitMenu();
     window.addEventListener('resize', fitMenu);
 
     // Native accepts only one mutation at a time, including an undecided send.
@@ -103,6 +113,7 @@
     }
 
     function showScene(open) {
+        if (open && compactDrawers) showAdvanced(false);
         drawer.hidden = !open;
         byId('chat-scene-toggle').setAttribute('aria-expanded', String(open));
     }
@@ -180,6 +191,14 @@
         message.disabled = byId('send').disabled = byId('send').hidden = false;
         byId('query').hidden = true;
         disarmHalt();
+        showAdvanced(false);
+    }
+
+    function showAdvanced(open) {
+        if (open && compactDrawers) showScene(false);
+        advanced.hidden = !open;
+        byId('chat-advanced-toggle').setAttribute('aria-expanded', String(open));
+        byId('chat-advanced-toggle').textContent = open ? 'Advanced ◀' : 'Advanced ▶';
     }
 
     function disarmHalt() {
@@ -311,6 +330,7 @@
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');
         byId('chat-halt').hidden = !can('chatHalt');
+        byId('chat-advanced-toggle').hidden = !can('chatAdvanced');
         byId('description').hidden = !can('standingNoteRead');
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
         showScene(true);
@@ -629,6 +649,26 @@
     byId('save').onclick = () => changeNote(false);
     byId('clear').onclick = () => changeNote(true);
     byId('send').onclick = send;
+    byId('chat-advanced-toggle').onclick = () => showAdvanced(advanced.hidden);
+    byId('hide-advanced').onclick = () => {
+        showAdvanced(false);
+        byId('chat-advanced-toggle').focus();
+    };
+    advanced.querySelectorAll('[data-advanced]').forEach(button => {
+        button.onclick = () => {
+            if (!pendingSend && dialog.hidden) command('chatAdvanced', {kind: button.dataset.advanced});
+        };
+    });
+    // Placement only moves the page's own chat; it is not saved.
+    advanced.querySelectorAll('[data-position]').forEach(button => {
+        button.onclick = () => {
+            chat.classList.remove('pos-top', 'pos-bottom');
+            if (button.dataset.position !== 'center') chat.classList.add('pos-' + button.dataset.position);
+            advanced.querySelectorAll('[data-position]').forEach(other => {
+                other.setAttribute('aria-pressed', String(other === button));
+            });
+        };
+    });
     // Both close the chat. Native acts once the game has input again.
     byId('chat-continue').onclick = () => {
         if (!pendingSend && dialog.hidden) command('chatContinue');
@@ -664,6 +704,10 @@
             if (event.repeat) return;
             if (disconnected || pendingClose) close();
             else if (!dialog.hidden) byId('profile-close').click();
+            else if (!advanced.hidden) {
+                showAdvanced(false);
+                byId('chat-advanced-toggle').focus();
+            }
             else if (!drawer.hidden) {
                 showScene(false);
                 byId('chat-scene-toggle').focus();
