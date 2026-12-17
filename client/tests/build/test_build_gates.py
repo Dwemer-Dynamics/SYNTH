@@ -1045,8 +1045,8 @@ class PowerShellBuildScriptTests(unittest.TestCase):
             self.assertNotIn(moved, session)
         self.assertLess(session.index("    ActionExecution actions_;"), session.index("    RechatContinuation rechat_;"))
         self.assertIn("pending_ = PendingRechat{actor, snapshot,", rechat)
-        self.assertIn("rechat_.observe_speaker(line, *actor, snapshot, cancellation, caption, response_binding(line, cancellation));", session)
-        self.assertIn("response_binding(line, cancellation)", session)
+        self.assertIn("rechat_.observe_speaker(line, *actor, snapshot, cancellation, caption, response_binding(line, cancellation, owner));", session)
+        self.assertIn("response_binding(line, cancellation, owner)", session)
         self.assertIn("{line.generation, line.context_sequence, cancellation, line.turn_id, {},", session)
         self.assertIn("invalidate_response(cancellation)", session)
         self.assertIn("{line.request_id, line.line_id}", rechat)
@@ -1257,7 +1257,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
                            '"action.take_caps_from_player"', '"action.player_caps_inventory"'):
             self.assertIn(capability, flat)
             self.assertEqual(capabilities.count(capability), 1)
-        self.assertIn("(void)dialogue_.cancel_turn_if_owner(cancellation);", session)
+        self.assertIn("(void)dialogue_.cancel_turn_if_owner(pending.binding.owner.generation().valid() ? pending.binding.owner : cancellation);", session)
         self.assertIn("turn_cancellation_.cancel_if_owner(cancellation)", read("src/client/player_dialogue.hpp"))
         self.assertIn("client_.cancel(pending.binding.context_request_id,pending.binding.generation)", session)
         self.assertLess(session.index("!client_.transfer_ready()"), session.index("prepare_transfer_action(*snapshot"))
@@ -1628,7 +1628,7 @@ class ConversationApproachGates(unittest.TestCase):
         self.assertIn('conversation_approach_mode(mode)',requests)
         self.assertNotIn('hold_conversation_actor',source)
         actions=source[source.index('const auto* action = std::get_if<protocol_native::Action>'):source.index('// Continuations retain the same rollback owner')]
-        self.assertLess(actions.index('conversation_holds_.suspend(cancellation)'),actions.index('actions_.enqueue(*action, snapshot, response_binding(line, cancellation))'))
+        self.assertLess(actions.index('conversation_holds_.suspend(cancellation)'),actions.index('actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner))'))
         # The queue lock never spans the social release's native call; dispatch requires the same front.
         pump=source[source.index('void pump(std::uint64_t generation'):source.index('// Return copied presentation ownership')]
         self.assertNotIn('drain_social_action(',pump)

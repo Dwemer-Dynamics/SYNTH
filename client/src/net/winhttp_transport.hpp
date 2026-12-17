@@ -262,6 +262,8 @@ private:
             headers += L"Content-Type: " + detail::utf8_to_wide(request.content_type) + L"\r\n";
         if (!request.accept.empty())
             headers += L"Accept: " + detail::utf8_to_wide(request.accept) + L"\r\n";
+        if (!request.binding.empty())
+            headers += L"X-SYNTH-Binding: " + detail::utf8_to_wide(request.binding) + L"\r\n";
         // The read buffer outlives AsyncRequest even on cancellation or exceptions.
         std::array<char, 64U * 1024U> buffer;
         // A fresh direct session cannot inherit state from ordinary proxied requests.
@@ -379,7 +381,8 @@ private:
 
     void validate_request(const HttpRequest& request) const {
         if (request.timeout_ms == 0 || request.maximum_response_bytes == 0
-            || request.target.empty() || request.target.front() != '/') {
+            || request.target.empty() || request.target.front() != '/'
+            || request.binding.find_first_not_of("0123456789abcdef") != std::string::npos) {
             throw std::invalid_argument{"invalid WinHTTP request"};
         }
     }

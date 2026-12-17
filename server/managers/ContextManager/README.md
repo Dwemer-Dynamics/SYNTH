@@ -157,5 +157,11 @@ A claimed dialogue or rechat request stores the policy epoch and revision it was
 compares that stamp with the current row at route persistence, line release, terminal commit, replay and first receipt:
 the request is protected while the policy is on, when it was admitted on, or when the revision has moved since admission.
 Revision 0 means the policy was never enabled, so unstamped work keeps its ordinary path. Legacy rolemaster workers and
-unrouted legacy dialogue still read the live boolean only. Client-side withdrawal of replies the game already holds is
-not covered here.
+unrouted legacy dialogue still read the live boolean only.
+
+Replies the game already holds are withdrawn on the client (`dialogue.spectator.v1`, protocol/v2/README.md "Spectator
+policy sync"). Once the policy has left revision 0, `grantInit()` binds an accepted init that listed the capability.
+`withoutGrant()` keeps that binding out of the stored, replayable init reply. `markPlayerDirected()` marks a routed NPC
+line addressed to the player with its request's admitted revision, from the route `synth_rechat_record_emitted_route`
+persists. `POST /api/v1/spectator/sync` reads the policy and records the revision each runtime has applied. The
+policy still starts off at revision 0 and nothing in this tree writes it, so none of this is active yet.

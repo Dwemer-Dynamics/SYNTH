@@ -984,6 +984,17 @@ void check_rpc_frame(const std::string& rel) {
     covered["rpc." + type]++;
 }
 
+// The Spectator policy read and acknowledgement the client posts (POST /api/v1/spectator/sync).
+void check_spectator_sync(const std::string& rel) {
+    const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
+    const auto fixture = json::parse(bytes);
+    const auto encoded = pn::encode_spectator_sync(str(fixture, "session_id"), u64(fixture, "generation"), str(fixture, "epoch"),
+        std::stoull(str(fixture, "applied_revision")));
+    if (const auto diff = same(json::parse(encoded), fixture); !diff.empty()) { fail(rel + ": spectator sync differs at " + diff); return; }
+    pin_bytes("protocol/v2/fixtures/notify/" + rel, bytes, encoded);
+    covered["spectator.sync"]++;
+}
+
 // The acknowledgement the client posts (POST /api/v1/messages/ack).
 void check_message_ack(const std::string& rel) {
     const auto bytes = read_file(repo_root / "protocol/v2/fixtures/notify" / rel);
@@ -1042,9 +1053,12 @@ json::Value describe(const pn::Payload& payload) {
                 const auto& n = std::get<pn::Narrator>(p.speaker);
                 speaker = json::Value{pn::object({{"narrator_id", n.id}, {"display_name", n.display_name}})};
             }
-            return json::Value{pn::object({{"kind", "dialogue"}, {"speaker", speaker}, {"text", p.text}, {"media", describe(p.media)},
+            auto description = pn::object({{"kind", "dialogue"}, {"speaker", speaker}, {"text", p.text}, {"media", describe(p.media)},
                 {"speech", p.speech ? describe(*p.speech) : json::Value{}}, {"listener", p.listener ? describe(*p.listener) : json::Value{}},
-                {"native_turn", p.native_turn}, {"receipt_required", p.receipt_required}})};
+                {"native_turn", p.native_turn}, {"receipt_required", p.receipt_required}});
+            // Only a player-directed Spectator line has a revision; every older golden stays as it was.
+            if (p.spectator_revision) description.emplace_back("spectator_revision", *p.spectator_revision);
+            return json::Value{std::move(description)};
         } else if constexpr (std::is_same_v<T, pn::Action>) {
             auto description = pn::object({{"kind", "action"}, {"action_id", p.action_id}, {"idempotency_key", p.idempotency_key},
                 {"name", p.name}, {"capability", p.capability}, {"actor", describe(p.actor)},
@@ -1070,6 +1084,8 @@ json::Value describe(const pn::Payload& payload) {
                 {"notify_wake_port", std::uint64_t{p.notify_wake_port}}, {"rpc_game_token", p.rpc_game_token},
                 {"runtime_actors", p.runtime_actors}, {"runtime_actor_result", runtime_actor_result_value(p)}});
             if (p.plugin_actions) description.emplace_back("plugin_actions", true);
+            if (p.spectator) description.emplace_back("spectator", json::Value{pn::object({{"epoch", p.spectator->epoch},
+                {"revision", p.spectator->revision}, {"enabled", p.spectator->enabled}, {"binding", p.spectator->binding}})});
             if (p.npc_schedules) {
                 json::Value::Array schedules;
                 for (const auto& entry : *p.npc_schedules)
@@ -1219,6 +1235,13 @@ void check_notify_inbound(const std::string& rel, bool valid) {
                 {"request_state", r.request_state}, {"messages", json::Value{std::move(messages)}}})};
         });
         kind = "message_replay";
+    } else if (kind == "synth.spectator.state.v1") {
+        entry = decode_entry([&] {
+            const auto r = pn::decode_spectator_state(compact);
+            return json::Value{pn::object({{"epoch", r.epoch}, {"revision", r.revision}, {"enabled", r.enabled},
+                {"applied_revision", r.applied_revision ? json::Value{*r.applied_revision} : json::Value{}}})};
+        });
+        kind = "spectator_state";
     } else if (kind == "synth.notify.hint.v1") {
         entry = decode_entry([&] {
             const auto hint = synth::transport::parse_notify_frame(compact);
@@ -1285,6 +1308,7 @@ int main(int argc, char** argv) {
             const bool client_frame = type && type->is_string() && (type->as_string() == "hello" || type->as_string() == "response");
             const auto* schema = doc.find("schema");
             if (schema && schema->is_string() && schema->as_string() == "synth.message.ack.v1") check_message_ack("valid/" + name);
+            else if (schema && schema->is_string() && schema->as_string() == "synth.spectator.sync.v1") check_spectator_sync("valid/" + name);
             else if (client_frame) check_rpc_frame("valid/" + name);
             else check_notify_inbound("valid/" + name, true);
         }
@@ -1297,7 +1321,7 @@ int main(int argc, char** argv) {
                 if (const auto* s = doc.find("schema"); s && s->is_string()) schema = s->as_string();
             } catch (...) {}
             // Invalid client-written frames have no encoder path to refuse them; the server tests own those.
-            if (type == "hello" || type == "response" || schema == "synth.message.ack.v1") continue;
+            if (type == "hello" || type == "response" || schema == "synth.message.ack.v1" || schema == "synth.spectator.sync.v1") continue;
             check_notify_inbound("invalid/" + name, false);
         }
         check_orphans();

@@ -720,7 +720,7 @@ private:
                     notify_(std::string{"SYNTH action result: "} + error.what());
                     if ((action.name=="give_item_to" || action.name=="give_caps_to" || action.name=="take_caps_from_player" || action.name=="take_item_from_player" || action.name=="open_inventory") && action.capability=="action."+action.name) {
                         // An impossible pair cannot produce a truthful receipt. Retire only its owned chain.
-                        (void)dialogue_.cancel_turn_if_owner(cancellation);
+                        (void)dialogue_.cancel_turn_if_owner(pending.binding.owner.generation().valid() ? pending.binding.owner : cancellation);
                         if (!pending.binding.context_request_id.empty()) {
                             try {
                                 const auto stopped=client_.cancel(pending.binding.context_request_id,pending.binding.generation);
