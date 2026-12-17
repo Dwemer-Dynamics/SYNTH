@@ -1,4 +1,5 @@
 // Validate a paired settings response and project only the supported profiles.
+#include <charconv>
 #include <set>
 #include "features/settings/NativeProfiles.h"
 #include "net/http.hpp"
@@ -13,8 +14,23 @@ json::Value::Object NativeProfiles::owner() const {
 
 // Compare the complete command with the only allowed transition. Never take an id from script.
 bool NativeProfiles::accept(std::string_view argCommand, const NativeProfiles* argPrevious) {
+    constexpr std::uint64_t maxRequest = 9007199254740991ULL;
+    if (!request || request > maxRequest) return false;
     auto command = owner();
-    if (argCommand == json::write(command)) return true;
+    // A dropped bridge command can leave a gap. Only a canonical read may skip ahead.
+    const auto separator = argCommand.rfind(':');
+    if (separator != std::string_view::npos && argCommand.back() == '}') {
+        const auto end = argCommand.data() + argCommand.size() - 1;
+        std::uint64_t next{};
+        const auto parsed = std::from_chars(argCommand.data() + separator + 1, end, next);
+        if (parsed.ec == std::errc{} && parsed.ptr == end) {
+            if (next < request || next > maxRequest) return false;
+            command.back().second = next;
+            if (argCommand != json::write(command)) return false;
+            request = next;
+            return true;
+        }
+    }
     if (!profileEditNegotiated || !argPrevious || argPrevious->edit.empty() || opening != argPrevious->opening ||
         generation != argPrevious->generation || request != argPrevious->request + 1) return false;
     command.emplace_back("base", argPrevious->request);

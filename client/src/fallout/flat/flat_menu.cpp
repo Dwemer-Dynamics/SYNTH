@@ -720,7 +720,7 @@ static bool pump_settings(client::PluginSession& argOwner) {
             const bool valid = read->expected.empty() || receipt == profileBaseOwner;
             profileBase.reset();
             profileBaseOwner.reset();
-            ++profileInspectionRequest;
+            profileInspectionRequest = read->request;
             profileInspection = read;
             profileInspectionReader = receipt;
             profileInspectionDeadline = now + std::chrono::seconds{9};
