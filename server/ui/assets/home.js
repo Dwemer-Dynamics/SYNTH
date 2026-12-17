@@ -247,6 +247,8 @@ SynthUi.page('home', ctx => {
     let quiet = 0;
     const expandStats = expanded => {
         stats.classList.toggle('is-all', expanded);
+        // Keep disclosure functional even when the browser has cached the previous grid styles.
+        for (const row of stats.querySelectorAll('[data-quiet]')) row.hidden = !expanded;
         statsAll.setAttribute('aria-expanded', String(expanded));
         statsAll.textContent = expanded ? 'Show fewer' : `Show all (${quiet} more)`;
     };
