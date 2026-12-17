@@ -15,7 +15,8 @@ SynthUi.page('entity', ctx => {
     const next = root.querySelector('[data-entity-next]');
     const form = root.querySelector('[data-entity-search]');
     const limit = 50;
-    let fields = [];
+    let fields = null;
+    let request = 0;
     let offset = 0;
     let q = '';
 
@@ -29,10 +30,24 @@ SynthUi.page('entity', ctx => {
     };
 
     const load = async () => {
+        const version = ++request;
+        if (document.activeElement === previous || document.activeElement === next) {
+            root.querySelector('.synth-table-scroll').focus();
+        }
         status(line, 'Loading records…');
         previous.disabled = next.disabled = true;
         try {
+            // A failed schema read must be retried before rendering any records.
+            if (!fields) {
+                const schema = (await api.json(url.edit('/' + encodeURIComponent(entity) + '/_schema'), {signal})).entity;
+                if (signal.aborted || version !== request) return;
+                const readable = (schema?.fields ?? []).filter(field => !field.write_only);
+                if (!readable.length) throw new Error('No readable record fields are available.');
+                fields = readable;
+                head.replaceChildren(h('tr', {}, fields.map(field => h('th', {scope: 'col', text: field.name}))));
+            }
             const page = await api.json(url.edit('/' + encodeURIComponent(entity) + '?' + SynthUi.url.query({limit, offset, q})), {signal});
+            if (signal.aborted || version !== request) return;
             const items = Array.isArray(page.items) ? page.items : [];
             rows.replaceChildren(...items.map(item => h('tr', {}, fields.map(field => cell(item[field.name])))));
             const total = Number(page.total) || 0;
@@ -41,21 +56,10 @@ SynthUi.page('entity', ctx => {
             previous.disabled = offset === 0;
             next.disabled = offset + items.length >= total;
         } catch (error) {
-            if (error.name === 'AbortError') return;
+            if (signal.aborted || version !== request || error.name === 'AbortError') return;
             rows.replaceChildren();
             range.textContent = '';
             status(line, error.message, 'error');
-        }
-    };
-
-    const start = async () => {
-        try {
-            const schema = (await api.json(url.edit('/' + encodeURIComponent(entity) + '/_schema'), {signal})).entity || {};
-            fields = (Array.isArray(schema.fields) ? schema.fields : []).filter(field => !field.write_only);
-            head.replaceChildren(h('tr', {}, fields.map(field => h('th', {scope: 'col', text: field.name}))));
-            await load();
-        } catch (error) {
-            if (error.name !== 'AbortError') status(line, error.message, 'error');
         }
     };
 
@@ -67,5 +71,5 @@ SynthUi.page('entity', ctx => {
     });
     previous.addEventListener('click', () => { offset = Math.max(0, offset - limit); load(); });
     next.addEventListener('click', () => { offset += limit; load(); });
-    start();
+    load();
 });
