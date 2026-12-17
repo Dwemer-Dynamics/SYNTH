@@ -1,8 +1,8 @@
 /**
  * World Knowledge Audit (templates/control-worldknowledge-audit.twig): retrieval decisions from
- * GET /api/v1/control/worldknowledge-audit, newest first, 50 a page, one card each: input, NPC, status, matched and
+ * GET /api/v1/control/worldknowledge-audit, newest first, 50 a page, one expandable row each: input, NPC, status, matched and
  * rejected topics, articles shared or withheld, access decisions (body length only) and the fallback's outcome.
- * Status, "matched only" and the page live in the address; "Find on this page" filters the loaded cards. Read-only.
+ * Status, "matched only" and the page live in the address; "Find on this page" filters the loaded rows. Read-only.
  */
 SynthUi.page('worldknowledge-audit', ctx => {
     'use strict';
@@ -10,7 +10,8 @@ SynthUi.page('worldknowledge-audit', ctx => {
     const LIMIT = 50;
     const STATUSES = ['grounded', 'no_match', 'fallback_succeeded', 'fallback_unresolved', 'fallback_failed', 'fallback_disabled', 'fallback_unconfigured', 'disabled'];
     const line = root.querySelector('[data-status]');
-    const cards = root.querySelector('[data-cards]');
+    const region = root.querySelector('[data-region]');
+    const table = region.querySelector('table');
     const params = new URLSearchParams(window.location.search);
     const state = {
         status: STATUSES.includes(params.get('status')) ? params.get('status') : '',
@@ -30,7 +31,7 @@ SynthUi.page('worldknowledge-audit', ctx => {
     const find = root.querySelector('[data-find]');
     find.addEventListener('input', () => {
         const needle = find.value.trim().toLowerCase();
-        cards.querySelectorAll('[data-text]').forEach(card => { card.hidden = needle !== '' && !card.dataset.text.includes(needle); });
+        table.querySelectorAll('tbody').forEach(group => { group.hidden = needle !== '' && !group.dataset.text.includes(needle); });
     });
 
     const tone = value => (['grounded', 'fallback_succeeded'].includes(value) ? ' is-ok' : value === 'no_match' || value === 'disabled' ? '' : ' is-warning');
@@ -40,14 +41,22 @@ SynthUi.page('worldknowledge-audit', ctx => {
         : f.attempted ? (f.resolved ? 'Attempted, resolved ' + f.resolved + ' topic(s)' : 'Attempted, nothing resolved')
             : f.eligible ? 'Eligible, not attempted' : 'Not eligible');
     const row = (term, value) => h('div', {}, h('dt', {text: term}), h('dd', {}, value));
-    const card = item => {
+    // Group both rows so local search never leaves an expanded detail behind.
+    const decision = (item, index) => {
         const access = Array.isArray(item.access) ? item.access : [];
-        const node = h('article', {class: 'synth-card control-card', 'data-text': [item.input_text, item.npc_name, ...(item.grounded_topics ?? [])].join(' ').toLowerCase()},
-            h('header', {class: 'control-card-head'},
-                h('span', {class: 'synth-pill' + tone(item.status), text: label(item.status)}),
-                h('strong', {text: item.npc_name || 'No NPC'}),
-                h('span', {class: 'synth-muted', text: item.request_type}),
-                h('span', {class: 'synth-muted control-push', text: time(item.created_at) + ' · ' + (item.elapsed_ms ?? '—') + ' ms'})),
+        const topics = item.grounded_topics ?? [];
+        const id = 'audit-detail-' + index;
+        const toggle = h('button', {type: 'button', class: 'synth-btn audit-toggle', 'aria-controls': id,
+            'aria-label': 'Decision details for ' + (item.npc_name || 'No NPC') + ' at ' + time(item.created_at), 'aria-expanded': 'false',
+            text: topics.length + (topics.length === 1 ? ' topic' : ' topics')});
+        const summary = h('tr', {},
+            h('td', {text: time(item.created_at)}),
+            h('td', {}, h('span', {class: 'synth-pill' + tone(item.status), text: label(item.status)})),
+            h('td', {text: item.npc_name || 'No NPC'}),
+            h('td', {}, toggle, topics.join(', ')),
+            h('td', {text: item.request_type}));
+        const node = h('td', {class: 'audit-detail', colspan: 5},
+            h('p', {class: 'synth-muted', text: (item.elapsed_ms ?? '—') + ' ms'}),
             h('p', {class: 'control-quote', text: item.input_text}),
             h('dl', {class: 'control-summary'},
                 row('Matched topics', chips(item.grounded_topics ?? [], 'None')),
@@ -62,7 +71,12 @@ SynthUi.page('worldknowledge-audit', ctx => {
                 h('ul', {class: 'control-list'}, access.map(a => h('li', {text: [a.topic, a.level, a.reason, a.source,
                     a.description_chars !== undefined ? a.description_chars + ' characters' : ''].filter(v => v !== undefined && v !== null && v !== '').join(' · ')})))));
         }
-        return node;
+        const detail = h('tr', {id, hidden: true}, node);
+        toggle.addEventListener('click', () => {
+            detail.hidden = !detail.hidden;
+            toggle.setAttribute('aria-expanded', String(!detail.hidden));
+        });
+        return h('tbody', {'data-text': [item.input_text, item.npc_name, ...topics].join(' ').toLowerCase()}, summary, detail);
     };
 
     const load = async () => {
@@ -72,7 +86,9 @@ SynthUi.page('worldknowledge-audit', ctx => {
         try {
             const data = await api.json(url.root('/control/worldknowledge-audit?' + query), {signal});
             const items = Array.isArray(data.items) ? data.items : [];
-            cards.replaceChildren(...items.map(card));
+            table.append(...items.map(decision));
+            region.hidden = items.length === 0;
+            find.dispatchEvent(new Event('input'));
             const filtered = Boolean(state.status || state.matched);
             status(line, items.length ? `Showing ${state.offset + 1}–${state.offset + items.length} of ${data.total} ${filtered ? 'matching ' : ''}decisions.`
                 : state.offset > 0 ? 'No decisions on this page.' : filtered ? 'No decisions match these filters.' : 'No World Knowledge retrievals have been recorded yet.');
