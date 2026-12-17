@@ -182,9 +182,9 @@ SynthUi.page('player', ctx => {
 
         const quests = Array.isArray(data.quests) ? data.quests : [];
         $('[data-quests]').replaceChildren(quests.length ? h('ul', {class: 'hd-quests'}, ...quests.map(q => h('li', {},
-            h('p', {class: 'hd-quest-name'}, h('span', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : '',
+            h('p', {class: 'hd-quest-name'}, h('strong', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : '',
                 q.id ? h('span', {class: 'synth-mono synth-muted', text: q.id}) : ''),
-            h('p', {class: 'synth-muted', text: q.objective || 'No current objective reported.'}))))
+            h('ul', {class: 'pl-objectives'}, h('li', {text: q.objective || 'No current objective reported.'})))))
             : empty('No quests reported yet. They appear once the game sends the quest log.'));
 
         const readables = Array.isArray(data.readables) ? data.readables : [];
