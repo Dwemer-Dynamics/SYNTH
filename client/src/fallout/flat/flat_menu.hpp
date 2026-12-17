@@ -1,6 +1,7 @@
 #pragma once
 
 #include "client/menu_bridge_codec.hpp"
+#include "core/config.hpp"
 #include "integration/prompt_target.hpp"
 
 #include <memory>
@@ -30,6 +31,11 @@ struct MenuRequest {
 
 // Game thread only.
 #if defined(SYNTH_PRISMA_F4)
+bool open_startup(core::RuntimeGeneration);
+void pump_startup(core::RuntimeGeneration, const config::ServerConfig&);
+bool startup_active() noexcept;
+void collect_startup_probe() noexcept;
+void stop_startup_probe() noexcept;
 void set_scale(std::uint32_t percent) noexcept;
 bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&);
 std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit);
