@@ -856,7 +856,8 @@ final class EntityEditor
     // have no bearing on identity. Only non-empty stored values need protection.
     private static function publicContent(mixed $value, bool &$hasSecret = false): mixed
     {
-        if (is_object($value)) {
+        $object = is_object($value);
+        if ($object) {
             $value = (array) $value;
         }
         // A browser serializes 1.0 as 1. Never coerce strings or booleans to numbers.
@@ -866,7 +867,7 @@ final class EntityEditor
         if (!is_array($value)) {
             return $value;
         }
-        $list = array_is_list($value);
+        $list = !$object && array_is_list($value);
         foreach ($value as $key => $item) {
             if (is_string($key) && preg_match(self::SECRET_KEY, $key) === 1) {
                 $hasSecret = $hasSecret || ($item !== null && $item !== '');
@@ -922,6 +923,14 @@ final class EntityEditor
             }
 
             return $new;
+        }
+        // Associative input decoding can turn a numeric-key object into a list even outside a parent list.
+        if (is_object($stored) && is_array($new) && $new !== [] && array_is_list($new)) {
+            $protected = false;
+            self::publicContent($stored, $protected);
+            if ($protected) {
+                throw EditError::invalid('Keep objects with masked data intact.', 'invalid_value');
+            }
         }
         if (!is_array($new) || (!is_object($stored) && !is_array($stored)) || ($new !== [] && array_is_list($new))) {
             return $new;
