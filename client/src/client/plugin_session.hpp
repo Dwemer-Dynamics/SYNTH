@@ -776,7 +776,9 @@ public:
                                 ChatPanel::encodeHistoryDelete(id, session, order.eventId));
                             const auto kept = status == 200 ? ChatPanel::decodeDeleted(body, order.eventId) : std::nullopt;
                             if (!kept) return refused(status);
-                            if (!kept->empty()) panel.publishMessage(generation, *kept == "earlier_load"
+                            // Local captions have no history event IDs. Drop the preview on confirmed deletion.
+                            if (kept->empty()) panel.clearRecent(generation);
+                            else panel.publishMessage(generation, *kept == "earlier_load"
                                 ? "That line belongs to the loaded save, so it stays." : "That line could not be deleted: other records use it.");
                         }
                         if (handling_note) {
@@ -835,6 +837,7 @@ public:
     // Status HUD (P48), game thread: connection, the NPC speaking now, replies still being written and requests waiting.
     [[nodiscard]] ChatPanel::Status chat_status() const {
         ChatPanel::Status status{true, client_.ready() && !terminal_.load(std::memory_order_acquire), {}, requests_.responses(), 0};
+        status.privateChat = composing_.load(std::memory_order_acquire) && narrator_.talking();
         if (const auto frame = speech_.playback_frame(); frame && frame->caption) status.speaker = frame->caption->speaker;
         for (const auto& lane : network_.health().lanes) status.queued += lane.pending_background + lane.pending_current_turn;
         return status;
@@ -1303,12 +1306,18 @@ public:
 
     // Retain only identity before opening the pausing UI, never the old world snapshot.
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_chat_target(const Snapshot& snapshot) {
-        return dialogue_.prepare_chat_target(snapshot, current_controls());
+        auto target = dialogue_.prepare_chat_target(snapshot, current_controls());
+        if (target && snapshot) target->activation_confirmed = activation_.activation_confirmed(*snapshot, *target);
+        return target;
     }
 
     [[nodiscard]] std::vector<integration::PromptTarget> prepare_chat_targets(const Snapshot& snapshot) {
         if (terminal_.load(std::memory_order_acquire)) return {};
-        return dialogue_.prepare_chat_targets(snapshot, current_controls());
+        auto targets = dialogue_.prepare_chat_targets(snapshot, current_controls());
+        if (snapshot) {
+            for (auto& target : targets) target.activation_confirmed = activation_.activation_confirmed(*snapshot, target);
+        }
+        return targets;
     }
 
     [[nodiscard]] bool submit_text(Snapshot snapshot, std::string text,
@@ -1394,8 +1403,10 @@ public:
         if (!actor) return {};
         const auto idle=external_ready();
         if (!dialogue_.try_allows_ask(actor_key(identity(*actor)),idle)) return {};
-        return integration::PromptTarget{cancellation_.token(),actor->form_id(),actor->base_form_id(),
+        integration::PromptTarget target{cancellation_.token(),actor->form_id(),actor->base_form_id(),
             actor->origin_plugin(),actor->base_origin_plugin(),actor->playthrough_id(),actor->name()};
+        target.activation_confirmed = activation_.activation_confirmed(*snapshot, target);
+        return target;
     }
 
     // A targeted draft cannot turn into ordinary crosshair input after load, replacement or session retirement.

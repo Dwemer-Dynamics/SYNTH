@@ -163,6 +163,9 @@ public:
                 admission->start_by = companion_start_by;
             }
         }
+        // Only a retained NPC speaker qualifies. A listener alone cannot turn narration into public chat.
+        const bool recent_npc = !private_terminal && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
+                                !admission->actors.empty();
         if (dialogue.listener) retain(*dialogue.listener);
         const auto facing=snapshot ? bind_speech_facing(line,dialogue,*snapshot,cancellation) : nullptr;
         if (facing) {
@@ -178,7 +181,8 @@ public:
             .text = dialogue.text, .cancellation = cancellation,
             .facing = facing,
             .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
-            .admission = std::move(admission), .on_terminal = std::move(on_terminal)});
+            .admission = std::move(admission), .on_terminal = std::move(on_terminal),
+            .recent_npc_pending = recent_npc});
     }
 
     [[nodiscard]] presentation::DialogueCaptions::Caption subtitle_frame(

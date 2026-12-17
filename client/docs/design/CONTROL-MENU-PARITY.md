@@ -10,6 +10,18 @@ The menu exposes Chat Mode, Model Slot (server-configured Standard/Fast/Powerful
 
 Mode/model selectors wait for a validated server acknowledgement. Profile refresh waits until the menu closes. Wait Here and Release Wait close the menu automatically and execute on the next menu-free game pump, revalidating the originally displayed NPC. They cannot switch to a new target if that actor disappears.
 
+## Chatbox
+
+**Recent Context** shows up to 12 lines from this load, newest first. It uses NPC captions while SYNTH subtitles are
+enabled and vanilla NPC lines admitted by the existing observer. Private narration, typed input, notes and saved
+history stay out. A confirmed history deletion clears the preview because captions have no server event IDs.
+**Show on HUD** displays up to three lines while chat is closed. **Show vanilla dialogue** includes observed lines
+in both views. Both options start off each launch and only affect display. Neither changes capture or AI context.
+
+**Shortcuts** lists chat commands and the configured gameplay keys. NPC registration reports successful activation
+for the selected identity at draft opening. A missing acknowledgement, including for a reusable runtime ID, leaves
+registration unconfirmed. Opening the panel never activates an NPC.
+
 ## Layout and first use
 
 Open **SYNTH > Hotkeys** and bind **Chatbox** or **Hold to Talk**, plus **SYNTH Control**. All nine keys remain unbound by default. Hold to Talk also needs its toggle enabled on Sound. Without the flat Menu Framework, configure keys in `SYNTH_custom.ini`; VR keeps the limits below.
