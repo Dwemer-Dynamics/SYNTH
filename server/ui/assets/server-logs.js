@@ -142,6 +142,9 @@ SynthUi.page('server-logs', ctx => {
             const items = Array.isArray(data.items) ? data.items : [];
             if (!more) {
                 list.replaceChildren();
+                timeline++;
+                held = [];
+                newButton.hidden = true;
                 tail = typeof data.tail === 'string' ? data.tail : null;
             }
             list.append(...items.map(entry));
@@ -168,6 +171,7 @@ SynthUi.page('server-logs', ctx => {
     let liveSince = 0;
     let failures = 0;
     let held = [];
+    let timeline = 0;
     const viewport = root.querySelector('.slv-scroll');
     const atTop = () => viewport.scrollTop <= 0;
     const setLive = on => {
@@ -190,8 +194,14 @@ SynthUi.page('server-logs', ctx => {
         if (!liveSince) return;
         if (Date.now() - liveSince > LIVE_LIMIT) { setLive(false); status(line, 'Live updates paused after 15 minutes. Turn Live on to continue.'); return; }
         if (document.visibilityState === 'visible' && tail && !reading) {
+            const previous = timeline;
             try {
                 const data = await api.json(query({after: tail}), {signal});
+                // A full refresh supersedes any poll started on the previous timeline.
+                if (previous !== timeline) {
+                    if (liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
+                    return;
+                }
                 failures = 0;
                 if (Array.isArray(data.refresh) && data.refresh.length) { await load(false); } else {
                     tail = typeof data.tail === 'string' ? data.tail : tail;
@@ -204,7 +214,7 @@ SynthUi.page('server-logs', ctx => {
                 }
             } catch (error) {
                 if (error?.name === 'AbortError') return;
-                if (++failures >= 3) { setLive(false); status(line, 'Live updates stopped: ' + (error?.message || 'the server did not answer.'), 'error'); return; }
+                if (previous === timeline && ++failures >= 3) { setLive(false); status(line, 'Live updates stopped: ' + (error?.message || 'the server did not answer.'), 'error'); return; }
             }
         }
         if (liveSince) liveTimer = window.setTimeout(poll, LIVE_INTERVAL);
@@ -215,9 +225,11 @@ SynthUi.page('server-logs', ctx => {
     const chat = root.querySelector('[data-chat]');
     const panel = root.querySelector('#slv-panel');
     const toggle = root.querySelector('[data-diagnose]');
+    const desktop = window.matchMedia('(min-width: 1280px)');
+    desktop.addEventListener('change', () => { if (panel.open) panel.close(); }, {signal});
     toggle.addEventListener('click', () => {
         if (panel.open) return panel.close();
-        if (window.matchMedia('(min-width: 1280px)').matches) panel.show();
+        if (desktop.matches) panel.show();
         else panel.showModal();
         toggle.setAttribute('aria-expanded', 'true');
     });
