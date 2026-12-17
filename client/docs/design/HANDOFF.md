@@ -1,5 +1,10 @@
 # SYNTH developer handoff
 
+## Flat desktop input
+
+`DesktopInput` owns keyboard edges and checks focus. `PlayerDialogue` owns the recording.
+Retirement closes the device before remote cleanup. See [desktop input](SPEECH-POLISH.md#desktop-input).
+
 ## Speech polish candidate (P49)
 
 Microphone picker, open mic barge-in ducking and calibration on both lanes (the picker and calibration

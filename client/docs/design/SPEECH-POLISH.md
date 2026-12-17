@@ -19,6 +19,17 @@ VR has no settings pages (the F4SE Menu Framework is flat-only), so VR uses `SYN
 tracking and the vanilla voice hold need flat engine paths that VR does not have audited, so VR keeps
 its one-shot facing and text fallback for NPC audio ([NPC-SPEECH-OWNERSHIP.md](NPC-SPEECH-OWNERSHIP.md)).
 
+## Desktop input
+
+Flat polls bound keys once per update while the game process has focus. Menus and framework
+input capture suppress shortcuts and recording. Release a held key before pressing it again
+after a focus change, settings reload or blocked action. Hold to Talk can finish only its own
+take. Open Mic keeps its speech and silence boundaries when it already owns the device.
+
+A skipped input pass or a gap of at least one second discards the take on the next update.
+The device can keep recording during a freeze. A focus change entirely between polls can go
+unnoticed. Only completed recordings use the existing submission path.
+
 ## Microphone picker
 
 - The setting holds a Windows endpoint ID (the same ID CHIM_4 stores). Empty means the Windows default.

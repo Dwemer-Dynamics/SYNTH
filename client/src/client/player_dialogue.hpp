@@ -282,7 +282,13 @@ public:
     // Microphone state. Recording, the open-microphone flags and target binding are game-thread only;
     // every transition publishes voice activity as one value, so worker reads never sample them apart.
     [[nodiscard]] bool recording() const noexcept { return microphone_.recording(); }
-    // Inactive teardown: hard_halt on the game thread, or ~PluginSession on the retirement worker.
+    enum class CaptureOwner { none, push_to_talk, open_mic };
+    [[nodiscard]] CaptureOwner capture_owner() const noexcept {
+        if (!recording()) return CaptureOwner::none;
+        return open_mic_passive_recording_ ? CaptureOwner::open_mic : CaptureOwner::push_to_talk;
+    }
+
+    // Terminal teardown at halt or retirement, including sessions never adopted by the game thread.
     // Capture has definitively stopped, so this publishes false without reading game-thread flags.
     void cancel_microphone() noexcept {
         microphone_.cancel();
@@ -317,11 +323,13 @@ public:
 
     void cancel_voice_capture() {
         microphone_.cancel();
+        barge_in_.reset();
+        calibration_.cancel();
         open_mic_passive_recording_ = false;
         open_mic_voice_detected_ = false;
         publish_voice_inactive();
         voice_target_.reset();
-        if (!voice_turn_.is_cancelled()) {
+        if (!std::exchange(voice_turn_, {}).is_cancelled()) {
             std::scoped_lock lock{conversation_mutex_};
             external_owner_.end("");
         }
@@ -354,12 +362,13 @@ public:
         open_mic_passive_recording_ = false;
         publish_voice_inactive();
         const auto retained = std::exchange(voice_target_, std::nullopt);
-        if (!voice_turn_.is_cancelled()) {
+        const auto turn = std::exchange(voice_turn_, {});
+        if (!turn.is_cancelled()) {
             std::scoped_lock lock{conversation_mutex_};
             external_owner_.end(""); // Empty/failed recording must not leave an unresolved owner behind.
         }
         if (!wave || !snapshot || snapshot->generation() != session_.generation() ||
-            voice_turn_.is_cancelled() || suspended()) {
+            turn.is_cancelled() || suspended()) {
             notify_("SYNTH voice capture was empty");
             return std::nullopt;
         }
@@ -371,7 +380,7 @@ public:
                 notify_("SYNTH voice input needs an eligible target");
             return std::nullopt;
         }
-        return VoiceTurn{std::move(*wave), controls, untargeted ? std::nullopt : selected, voice_turn_};
+        return VoiceTurn{std::move(*wave), controls, untargeted ? std::nullopt : selected, turn};
     }
 
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
