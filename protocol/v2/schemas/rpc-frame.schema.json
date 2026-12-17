@@ -1186,6 +1186,24 @@
                     },
                     "origin_plugin": {
                       "$ref": "#/$defs/snapshot_plugin"
+                    },
+                    "cell_form_id": {
+                      "$ref": "#/$defs/snapshot_reference"
+                    },
+                    "cell_plugin": {
+                      "$ref": "#/$defs/snapshot_plugin"
+                    },
+                    "worldspace_form_id": {
+                      "$ref": "#/$defs/snapshot_reference"
+                    },
+                    "worldspace_plugin": {
+                      "$ref": "#/$defs/snapshot_plugin"
+                    },
+                    "location_form_id": {
+                      "$ref": "#/$defs/snapshot_reference"
+                    },
+                    "location_plugin": {
+                      "$ref": "#/$defs/snapshot_plugin"
                     }
                   }
                 }
@@ -1528,7 +1546,7 @@
     },
     "snapshot_plugin": {
       "type": "string",
-      "pattern": "^[^/\\\\\\x00-\\x1f]+\\.(esm|esp|esl)$",
+      "pattern": "^[^/\\\\\\x00-\\x1f\\x7f]+\\.(esm|esp|esl)$",
       "maxLength": 255
     }
   }
