@@ -288,41 +288,22 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     display: none;
 }
 
-/* Word cloud and Fallout stats (R13e) */
-.home-page .hd-cloud:has(.hd-words) { padding: 10px 14px; border-radius: 6px; background: var(--synth-surface-1); }
-.home-page .hd-cloud:has(.hd-words) [data-word-count] {
-    min-height: 24px;
-    margin-bottom: 6px;
-    color: var(--synth-accent-bright);
-    font: 700 18px/24px Arial, sans-serif;
-    text-align: center;
-}
-
-.home-page .hd-words {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: center;
-    gap: var(--synth-space-1) var(--synth-space-3);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    line-height: 1.15;
-}
-
-.home-page .hd-word {
-    color: var(--synth-accent);
-    overflow-wrap: anywhere;
-    cursor: default;
-}
-
-.home-page .hd-word-1 { color: var(--synth-text); }
-.home-page .hd-word-2 { opacity: 0.8; }
-.home-page .hd-word-3 { color: var(--synth-text-muted); }
-
-.home-page .hd-word:is(:hover, :focus-visible) {
-    opacity: 0.72;
-}
+/* Dialogue word counts and Fallout stats */
+.home-page .home-cloud-box { padding: 10px 14px; border-radius: 6px; background: var(--synth-surface-3); }
+.home-page .home-cloud-readout { min-height: 24px; margin: 0 0 6px; color: var(--synth-accent-bright); font: 700 18px/24px Arial, sans-serif; text-align: center; overflow-wrap: anywhere; }
+.home-page .home-word-cloud { display: block; width: 100%; height: 260px; font-family: Arial, sans-serif; }
+.home-page .home-word-cloud text { cursor: pointer; }
+.home-page .home-word-cloud text:is(:hover, :focus) { opacity: .7; }
+.home-page .home-word-cloud text:focus { outline: none; }
+.home-page .home-word-cloud text:focus-visible { opacity: 1; text-decoration: underline; paint-order: stroke; stroke: var(--synth-text); stroke-width: 1px; }
+.home-page [data-home-words] [hidden],
+.home-page [data-words-status]:empty,
+.home-page [data-layout-status]:empty { display: none; }
+.home-page [data-words-status], .home-page [data-layout-status] { margin: 0 0 8px; }
+.home-page .home-word-table { margin-top: 8px; font-size: .85rem; }
+.home-page .home-word-table summary { width: fit-content; color: var(--synth-accent-bright); cursor: pointer; }
+.home-page .home-word-table table { width: 100%; max-width: 420px; margin: 8px 0 20px; font-size: 13px; }
+.home-page .home-word-table :is(th, td) { border: 1px solid var(--synth-border-soft); text-align: left; white-space: normal; overflow-wrap: anywhere; }
 
 .home-page .hd-fo-scope { margin: 0 0 10px; color: var(--synth-text-muted); font-size: .85rem; }
 .home-page [data-stats-status]:empty,
@@ -368,6 +349,8 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 .home-page .hd-fo-category dd[data-missing] { color: var(--synth-text-muted); font-weight: 400; font-style: italic; }
 
 @media (max-width: 600px) {
+    .home-page .home-word-cloud { height: 240px; }
+    .home-page .home-word-table summary { padding: 10px 0; }
     .home-page .hd-fo-stats { column-width: 200px; column-gap: 10px; }
     .home-page .hd-fo-category { margin-bottom: 10px; }
 }

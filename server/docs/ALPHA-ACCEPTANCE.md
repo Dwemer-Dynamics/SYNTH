@@ -1,5 +1,11 @@
 # SYNTH server open-alpha acceptance
 
+## Home dialogue words
+
+- [ ] Compare the cloud and table after a save change. Verify that public input and delivered replies
+      count and that restricted, unrelated and later unsaved lines stay out. Check empty results,
+      unavailable saves, refresh failure and keyboard recovery without refreshing other Home cards.
+
 ## Shared Fallout counters
 
 - [ ] Compare Home summary with the standalone stats read on unchanged settings. Check empty,

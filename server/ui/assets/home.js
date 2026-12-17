@@ -1,6 +1,6 @@
 /**
  * Home (templates/home.twig). On load it reads, never writes: GET /api/v1/home/summary (counts, dialogue, quests,
- * world state, LLM request counts and, since R13e, the word cloud and Fallout stats), GET /api/v1/health (server and
+ * world state, LLM request counts and Fallout stats), GET /api/v1/home/dialogue-words, GET /api/v1/health (server and
  * database), and the read-only edit API for the active playthrough and the connector counts. Nothing here calls an AI provider or the game on load.
  *
  * Test LLM runs only when pressed: it asks the legacy connector test (ui/api/profile_connector_tests.php, the test
@@ -159,7 +159,6 @@ SynthUi.page('home', ctx => {
                 status(line, error.message || 'The dashboard figures could not be read.', 'error');
                 $('[data-home-dialogue]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
                 $('[data-home-quests]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
-                $('[data-home-words]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
                 tile('game', 'warn', 'Unknown');
             }
         } finally {
@@ -216,27 +215,235 @@ SynthUi.page('home', ctx => {
             h('p', {class: 'hd-quest-name'}, h('span', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : ''),
             h('p', {class: 'synth-muted', text: q.objective || 'No current objective reported.'}))))
             : h('p', {class: 'synth-muted', text: 'No quests reported yet.'}));
-
-        // Word cloud (R13e): the most used words, sized by how often they were said, in alphabetical order. Hover or
-        // focus shows the count.
-        const words = Array.isArray(data.words) ? data.words.filter(w => w && typeof w.text === 'string' && Number(w.count) > 0) : [];
-        const wordCount = $('[data-word-count]');
-        if (!words.length) {
-            $('[data-home-words]').replaceChildren(h('p', {class: 'synth-muted', text: 'No recent dialogue words are available yet.'}));
-        } else {
-            const top = Math.log(Math.max(...words.map(w => Number(w.count))) + 1);
-            const sorted = [...words].sort((a, b) => a.text.localeCompare(b.text));
-            $('[data-home-words]').replaceChildren(h('ul', {class: 'hd-words', 'aria-label': 'Most used words in recent dialogue'}, ...sorted.map((w, n) => {
-                const weight = top > 0 ? Math.log(Number(w.count) + 1) / top : 1;
-                const item = h('li', {class: 'hd-word hd-word-' + (n % 4), tabindex: '0', title: `${w.text}: ${number(w.count)}`,
-                    style: `font-size: ${(0.85 + weight * 1.65).toFixed(2)}rem`, text: w.text});
-                const say = () => { wordCount.textContent = `${w.text} · ${number(w.count)}`; };
-                item.addEventListener('mouseenter', say);
-                item.addEventListener('focus', say);
-                return item;
-            })));
-        }
     };
+
+    // Keep a cached summary-only template separate from the loaded player's public dialogue.
+    const card = $('[data-public-words]');
+    if (!card) {
+        const legacy = $('[data-home-words]');
+        if (legacy) legacy.textContent = 'Reload Home to read word counts.';
+    } else {
+        card.querySelector('[data-home-words]').remove();
+        card.setAttribute('data-home-words', '');
+        card.querySelector('[data-words-tools]').hidden = false;
+        const svg = card.querySelector('svg');
+        const count = card.querySelector('[data-word-count]');
+        const line = card.querySelector('[data-words-status]');
+        const refresh = card.querySelector('button');
+        const details = card.querySelector('details');
+        const body = details.querySelector('tbody');
+        const cloud = card.querySelector('.home-cloud-box');
+        const ns = 'http://www.w3.org/2000/svg';
+        const colors = ['var(--synth-accent)', 'var(--synth-accent-bright)', 'var(--synth-text)',
+            'color-mix(in srgb, var(--synth-accent), var(--synth-text))', 'var(--synth-text-muted)'];
+        let snapshot = null, frame = null, lastWidth = 0, current = null, pending = null;
+
+        // One tab stop for the whole cloud (roving tabindex): the current word is focusable, the rest are reached with keys.
+        const words = () => [...svg.querySelectorAll('text')];
+        const choose = (target, focus) => {
+            for (const word of words()) {
+                const chosen = word === target;
+                word.setAttribute('tabindex', chosen ? '0' : '-1');
+                word.setAttribute('aria-selected', String(chosen));
+            }
+            current = target?.textContent ?? null;
+            if (focus) target?.focus();
+        };
+        svg.addEventListener('keydown', event => {
+            const list = words(), index = list.indexOf(event.target);
+            if (index < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+            const positions = {
+                ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1,
+                Home: 0, End: list.length - 1,
+            };
+            if (!Object.hasOwn(positions, event.key)) return;
+            event.preventDefault();
+            const target = list[positions[event.key]];
+            if (target) choose(target, true);
+        });
+
+        // Measure glyphs in SVG units. If the spiral fills, stack the remaining words below it.
+        const draw = () => {
+            frame = null;
+            if (signal.aborted || !snapshot) return;
+            const focused = svg.contains(document.activeElement);
+            svg.replaceChildren();
+            svg.removeAttribute('hidden');
+            count.textContent = '';
+            const boxes = [];
+            const aspect = Math.max(320, svg.clientWidth || 640) / Math.max(160, svg.clientHeight || 260);
+            try {
+                for (const [index, item] of snapshot.items.entries()) {
+                    const text = document.createElementNS(ns, 'text');
+                    text.textContent = item.text;
+                    text.setAttribute('font-size', String(Math.log(item.count * 5) * 8 + 20));
+                    text.setAttribute('fill', colors[index % colors.length]);
+                    text.setAttribute('text-anchor', 'middle');
+                    text.setAttribute('tabindex', '-1');
+                    text.setAttribute('role', 'option');
+                    text.setAttribute('aria-label', item.text + ': ' + item.count + (item.count === 1 ? ' occurrence' : ' occurrences'));
+                    svg.append(text);
+                    const bounds = text.getBBox();
+                    if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)
+                        || bounds.width <= 0 || bounds.height <= 0) throw new Error();
+
+                    const rectangle = (x, y) => ({
+                        left: x + bounds.x - 5, top: y + bounds.y - 5,
+                        right: x + bounds.x + bounds.width + 5, bottom: y + bounds.y + bounds.height + 5,
+                    });
+                    let box, x, y;
+                    for (let step = 0; step < 3000; step++) {
+                        const angle = step * .35, radius = 12 * Math.sqrt(step);
+                        x = Math.cos(angle) * radius * aspect;
+                        y = Math.sin(angle) * radius;
+                        const candidate = rectangle(x, y);
+                        if (!boxes.some(other => candidate.left < other.right && candidate.right > other.left
+                            && candidate.top < other.bottom && candidate.bottom > other.top)) {
+                            box = candidate;
+                            break;
+                        }
+                    }
+                    if (!box) {
+                        x = 0;
+                        y = Math.max(0, ...boxes.map(other => other.bottom)) - bounds.y + 6;
+                        box = rectangle(x, y);
+                    }
+                    boxes.push(box);
+                    text.setAttribute('transform', 'translate(' + x + ',' + y + ')');
+                    const show = () => { count.textContent = item.text + ' [' + item.count + ']'; };
+                    text.addEventListener('mouseenter', show);
+                    text.addEventListener('focus', () => {
+                        if (current !== item.text) choose(text, false);
+                        show();
+                    });
+                    text.addEventListener('click', () => { choose(text, true); show(); });
+                    text.addEventListener('keydown', event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            show();
+                        }
+                    });
+                    text.addEventListener('mouseleave', () => {
+                        if (document.activeElement !== text) count.textContent = '';
+                    });
+                    text.addEventListener('blur', () => { count.textContent = ''; });
+                }
+                const left = Math.min(...boxes.map(box => box.left)) - 10;
+                const top = Math.min(...boxes.map(box => box.top)) - 10;
+                const width = Math.max(...boxes.map(box => box.right)) - left + 10;
+                const height = Math.max(...boxes.map(box => box.bottom)) - top + 10;
+                svg.setAttribute('viewBox', [left, top, width, height].join(' '));
+                const list = words();
+                choose(list.find(text => text.textContent === current) ?? list[0], focused);
+                card.querySelector('[data-layout-status]').textContent = '';
+            } catch {
+                svg.replaceChildren();
+                svg.setAttribute('hidden', '');
+                card.querySelector('[data-layout-status]').textContent = 'Cloud layout unavailable. All word counts are listed below.';
+            }
+        };
+
+        // Reject partial samples and inconsistent rankings before building either view.
+        const valid = value => {
+            if (value.ok !== true || value.scope !== 'loaded_player_public_dialogue'
+                || typeof value.playthrough_id !== 'string' || !value.playthrough_id.trim()
+                || typeof value.load_id !== 'string' || !/^[a-f0-9]{64}$/.test(value.load_id)
+                || value.sample_limit !== 10000 || value.sampled_lines > 10000 || value.sample_bytes > 8388608
+                || !['sampled_lines', 'sample_bytes', 'counted_words', 'distinct_words'].every(key =>
+                    Number.isSafeInteger(value[key]) && value[key] >= 0)
+                || (!value.sampled_lines && value.sample_bytes) || value.counted_words > value.sample_bytes
+                || value.distinct_words > 100000 || !Array.isArray(value.items)
+                || value.items.length !== Math.min(100, value.distinct_words)) return false;
+
+            const seen = new Set();
+            let sum = 0, previous = null;
+            for (const item of value.items) {
+                if (typeof item?.text !== 'string' || !/^[a-z0-9_]{3,256}$/.test(item.text) || seen.has(item.text)
+                    || !Number.isSafeInteger(item.count) || item.count < 1 || item.count > value.counted_words
+                    || (previous && (item.count > previous.count ||
+                        (item.count === previous.count && item.text <= previous.text)))) return false;
+                seen.add(item.text);
+                sum += item.count;
+                previous = item;
+            }
+            const omitted = value.distinct_words - seen.size;
+            return sum + omitted <= value.counted_words && value.counted_words <= sum + omitted * (previous?.count ?? 0);
+        };
+
+        // A failed refresh cannot confirm the old load. Remove both views before starting a new read.
+        const clear = () => {
+            snapshot = null;
+            cloud.hidden = details.hidden = true;
+            svg.replaceChildren();
+            body.replaceChildren();
+            count.textContent = card.querySelector('[data-layout-status]').textContent = '';
+        };
+        const load = async () => {
+            if (signal.aborted || pending) return;
+            const focused = document.activeElement === refresh;
+            const previous = snapshot;
+            clear();
+            refresh.disabled = true;
+            status(line, 'Counting dialogue words…');
+            const read = pending = new AbortController();
+            try {
+                const request = AbortSignal.any([signal, read.signal, AbortSignal.timeout(10000)]);
+                const value = await api.json(url.root('/home/dialogue-words'), {signal: request});
+                if (signal.aborted || pending !== read) return;
+                if (request.aborted || !valid(value)) throw new Error();
+                if (previous?.playthrough_id !== value.playthrough_id || previous.load_id !== value.load_id) {
+                    current = null;
+                    details.open = false;
+                }
+                if (!value.items.length) {
+                    status(line, value.sampled_lines ? 'No words remain after filtering.' : 'No matching dialogue in this save.');
+                    return;
+                }
+                snapshot = value;
+                for (const item of value.items) {
+                    body.append(h('tr', {}, h('td', {text: item.text}), h('td', {text: String(item.count)})));
+                }
+                cloud.hidden = details.hidden = false;
+                status(line, '');
+                draw();
+            } catch (error) {
+                if (signal.aborted || pending !== read) return;
+                clear();
+                const message = error.status === 409 && error.code === 'no_loaded_save' ? 'Could not identify a loaded save.'
+                    : error.status === 409 && error.code === 'invalid_sample' ? 'Could not count the complete sample.'
+                    : error.status === 403 ? 'Access to word counts was denied.' : 'Could not read word counts.';
+                status(line, message + ' Refresh to retry.', 'error');
+            } finally {
+                if (!signal.aborted && pending === read) {
+                    pending = null;
+                    refresh.disabled = false;
+                    if (focused && document.activeElement === document.body) refresh.focus();
+                }
+            }
+        };
+
+        const resize = () => {
+            if (!snapshot || svg.clientWidth === lastWidth) return;
+            lastWidth = svg.clientWidth;
+            if (frame === null) frame = requestAnimationFrame(draw);
+        };
+        const observer = new ResizeObserver(resize);
+        observer.observe(card);
+        signal.addEventListener('abort', () => {
+            observer.disconnect();
+            if (frame !== null) cancelAnimationFrame(frame);
+        });
+        // A restored page may now belong to another save. Retire even a response that ignores cancellation.
+        window.addEventListener('pagehide', event => {
+            if (!event.persisted) return;
+            pending?.abort();
+            pending = null;
+            clear();
+        }, {signal});
+        window.addEventListener('pageshow', event => { if (event.persisted) load(); }, {signal});
+        refresh.addEventListener('click', load);
+        load();
+    }
 
     // Only the presence-aware projection distinguishes stored zeroes from missing settings.
     const stats = $('[data-home-stats]');
