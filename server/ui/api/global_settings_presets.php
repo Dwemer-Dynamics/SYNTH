@@ -39,6 +39,9 @@ if (empty($_SESSION['global_settings_presets_csrf'])) {
     $_SESSION['global_settings_presets_csrf'] = bin2hex(random_bytes(32));
 }
 $token = $_SESSION['global_settings_presets_csrf'];
+// Reuse the presets session while it is open. Never start a session on behalf of menu help.
+$hasDashboardSession = session_status() === PHP_SESSION_ACTIVE && is_string($token)
+    && preg_match('/^[a-f0-9]{64}$/D', $token) === 1;
 $request = [];
 if ($method === 'POST') {
     $raw = file_get_contents('php://input', false, null, 0, 65537);
@@ -70,7 +73,16 @@ require_once $enginePath . 'lib/core/settings_presets.php';
 try {
     synthRuntimeBootstrap($enginePath, ['load_general_settings' => false, 'load_stt_connector' => false]);
     if ($method === 'GET') {
-        synthPresetsRespond(['ok' => true, 'presets' => synthSettingsPresetCatalog(),
+        $menuHelp = false;
+        try {
+            if ($hasDashboardSession && \Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())) {
+                $settings = new \Synth\Managers\AssistantManager\AssistantSettings(\Synth\Managers\ConfigManager\ConfigManager::shared());
+                $menuHelp = \Synth\Managers\AssistantManager\AssistantEligibility::dashboard($settings->read(), true)['visible'] === true;
+            }
+        } catch (Throwable) {
+            // Optional help must never prevent reading presets.
+        }
+        synthPresetsRespond(['ok' => true, 'menu_help_authorized' => $menuHelp, 'presets' => synthSettingsPresetCatalog(),
             'csrf_token' => $token, 'setting_ids' => array_keys(synthSettingsPresetDefaults())]);
     }
     if (isset($request['preset_id']) && !is_string($request['preset_id'])) {
