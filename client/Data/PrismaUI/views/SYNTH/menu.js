@@ -24,7 +24,12 @@
     }, () => {
         master.hidden = false;
         byId('open-life')?.focus();
-    }, close);
+    }, close, action => {
+        if (!session || destination || pendingClose || disconnected || !can('backgroundLife') || !can('lifeDashboard')) return;
+        destination = action;
+        command(action);
+        life.clear();
+    });
     const diaries = createDiaryReader(byId, (role, direction) => {
         const ticket = ++request;
         command('diaryRead', {role, direction}, ticket);
@@ -258,7 +263,7 @@
         if (!session) return;
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
-        const awaitingChat = destination && !['browserHome', 'serverPlugins', 'voiceImport', 'voiceCancel'].includes(destination);
+        const awaitingChat = destination && !['browserHome', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
         pendingClose ??= {action: 'close', opening, token, generation, request: ++request, ...transition};
@@ -326,7 +331,7 @@
             button.onclick = () => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose) return;
                 master.hidden = true;
-                life.open();
+                life.open(can('lifeDashboard'));
             };
             byId('shortcuts').append(button);
         }
@@ -1300,6 +1305,7 @@
             } else close();
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
+            if (!root) return;
             const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];

@@ -1366,7 +1366,8 @@ void pump_runtime_impl() {
             present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
         if (auto request = flat_menu::take_request()) {
             using Kind = flat_menu::MenuRequest::Kind;
-            if (request->kind == Kind::server_home || request->kind == Kind::server_plugins) {
+            const bool lifeDashboard = request->kind == Kind::server_life || request->kind == Kind::server_life_history;
+            if (lifeDashboard || request->kind == Kind::server_home || request->kind == Kind::server_plugins) {
                 // Consume once after close. Never defer a browser launch across a focus change.
                 const auto& opening = request->target.session;
                 if (was_open && !flat_menu::captures_input() && !opening.is_cancelled() &&
@@ -1374,7 +1375,10 @@ void pump_runtime_impl() {
                     !synth::ui::MenuFramework::input_captured() && !synth::ui::Chatbox::is_open() &&
                     !synth::ui::ControlMenu::is_open() && session->connection_ready()) {
                     using Page = synth::client::PluginSession::DashboardPage;
-                    session->open_control_panel(request->kind == Kind::server_plugins ? Page::plugins : Page::home);
+                    if (lifeDashboard && !session->background_life_allowed()) return;
+                    session->open_control_panel(request->kind == Kind::server_life ? Page::life :
+                        request->kind == Kind::server_life_history ? Page::life_history :
+                        request->kind == Kind::server_plugins ? Page::plugins : Page::home);
                 }
                 return;
             }
