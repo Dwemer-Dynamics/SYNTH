@@ -83,21 +83,59 @@ SynthUi.page('profiles', ctx => {
     };
     const leaveCurrent = () => !current?.dirty() || window.confirm(`Discard the unsaved changes to “${current.profile.label || 'this profile'}”?`);
 
+    const metadataButton = $('[data-pf-metadata]');
+    const side = $('.pf-side');
+    const narrow = window.matchMedia('(max-width: 760px)');
+    const syncPicker = () => { side.open = !current || !narrow.matches; };
+    narrow.addEventListener('change', syncPicker, {signal});
+    const create = $('[data-pf-create]');
+    create.addEventListener('click', () => {
+        newForm.hidden = !newForm.hidden;
+        create.setAttribute('aria-expanded', String(!newForm.hidden));
+        if (!newForm.hidden) newForm.querySelector('input').focus();
+    });
+
+    // Slot shortcuts and list cards share the same draft guard.
+    const selectProfile = id => {
+        if (busy || (current?.profile.id !== id && !leaveCurrent())) return;
+        if (current?.profile.id !== id) open(id);
+        syncPicker();
+        if (narrow.matches) $('[data-pf-summary]').focus();
+        else listBox.querySelector('.is-current')?.focus();
+    };
+
     const drawList = () => {
         listBox.removeAttribute('aria-busy');
-        listBox.replaceChildren(...profiles.map(profile => {
-            const tags = [isNpcDefaults(profile) ? 'NPC defaults' : '', isNarratorDefault(profile) ? 'Narrator default' : '',
-                profile.slot ? 'Slot ' + profile.slot : ''].filter(Boolean);
-            const meta = [connectorName(llm, profile.llm_primary_id) || 'No Standard LLM', ...tags].join(' · ');
+        const term = $('#pf-search').value.trim().toLowerCase();
+        const matches = profiles.filter(profile => (profile.label || 'Profile #' + profile.id).toLowerCase().includes(term));
+        $('[data-pf-count]').textContent = matches.length + ' of ' + profiles.length + ' profiles';
+        $('[data-pf-summary]').textContent = current ? 'Profile: ' + (current.profile.label || '#' + current.profile.id) : 'Choose a profile';
+        $('[data-pf-clone]').disabled = !current;
+        $('[data-pf-slots]').replaceChildren(...[1, 2, 3, 4].map(slot => {
+            const assigned = profiles.find(profile => Number(profile.slot) === slot);
+            const target = assigned ? h('button', {type: 'button', text: assigned.label || '#' + assigned.id}) : h('span', {text: '— Empty —'});
+            if (assigned) target.addEventListener('click', () => selectProfile(assigned.id));
+            return h('div', {}, h('span', {text: 'Slot ' + slot}), target);
+        }));
+        listBox.replaceChildren(...matches.map(profile => {
             const button = h('button', {type: 'button', class: 'pf-item' + (current?.profile.id === profile.id ? ' is-current' : '')
                 + (current?.profile.id === profile.id && current.dirty() ? ' is-dirty' : ''), 'aria-current': current?.profile.id === profile.id ? 'true' : null},
                 h('span', {class: 'pf-item-name', text: profile.label || 'Profile #' + profile.id}),
                 isNpcDefaults(profile) ? h('span', {class: 'synth-pill is-ok', text: 'NPC defaults'}) : '',
-                h('span', {class: 'pf-item-meta', text: meta}));
-            button.addEventListener('click', () => { if (current?.profile.id !== profile.id && leaveCurrent()) open(profile.id); });
+                isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator default'}) : '',
+                profile.slot ? h('span', {class: 'pf-item-meta', text: 'Slot ' + profile.slot}) : '',
+                ...[['Standard LLM', llm, profile.llm_primary_id], ['Diary LLM', llm, profile.diary_connector_id],
+                    ['TTS Connector', tts, profile.tts_connector_id]].map(([name, list, id]) =>
+                    h('span', {class: 'pf-line'}, h('span', {text: name}), h('span', {text: connectorName(list, id) || (id ? 'Missing connector' : '—')}))));
+            button.addEventListener('click', () => selectProfile(profile.id));
             return h('li', {}, button);
         }));
     };
+    $('[data-pf-search]').addEventListener('submit', event => { event.preventDefault(); drawList(); });
+    $('#pf-search').addEventListener('input', drawList);
+    $('[data-pf-clone]').addEventListener('click', () => {
+        if (!busy && current && leaveCurrent()) cloneProfile(current.profile);
+    });
 
     const connectorSelect = (id, kind, value) => {
         const list = kind === 'tts' ? tts : llm;
@@ -135,6 +173,7 @@ SynthUi.page('profiles', ctx => {
 
     const open = id => {
         const profile = profiles.find(item => item.id === id);
+        $('#pf-search').value = '';
         if (!profile) { current = null; editorBox.replaceChildren(h('p', {class: 'synth-muted', text: 'Choose a profile.'})); drawList(); return; }
         const metadata = metadataOf(profile);
         const fields = {}; // column => () => value
@@ -144,10 +183,8 @@ SynthUi.page('profiles', ctx => {
         const protectedProfile = npcDefaults || isNarratorDefault(profile);
         const saveAll = h('button', {type: 'button', class: 'btn-save', text: 'Save All', disabled: true});
         const testButton = h('button', {type: 'button', text: 'Test', title: 'Send one short request through each connector this profile uses'});
-        const cloneButton = h('button', {type: 'button', text: 'Clone'});
         testButton.addEventListener('click', () => testProfile(profile));
-        cloneButton.addEventListener('click', () => { if (leaveCurrent()) cloneProfile(profile); });
-        const remove = h('button', {type: 'button', class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
+        const remove = h('button', {type: 'button', 'data-pf-delete': true, class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
             title: protectedProfile ? 'A default profile cannot be deleted. Make another profile the default first.' : ''});
         const line = h('p', {class: 'synth-status', role: 'status'});
         const makeDefault = (role, text) => {
@@ -181,15 +218,19 @@ SynthUi.page('profiles', ctx => {
             ...[1, 2, 3, 4].map(n => h('option', {value: String(n), disabled: taken.has(n), text: taken.has(n) ? `${n} (${taken.get(n)})` : String(n)})));
         slot.value = profile.slot ? String(profile.slot) : '';
         fields.slot = () => (slot.value === '' ? null : Number(slot.value));
-        const prompt = h('textarea', {id: 'pf-prompt', rows: 5});
+        const prompt = h('textarea', {id: 'pf-prompt', rows: 4});
         prompt.value = profile.prompt ?? '';
         fields.prompt = () => (prompt.value.trim() === '' ? null : prompt.value);
 
-        const core = h('section', {class: 'pf-section'}, h('h3', {text: 'Profile'}),
-            h('div', {class: 'pf-grid'},
+        const core = h('section', {class: 'pf-section'}, h('h3', {text: 'Profile Core'}),
+            h('p', {class: 'st-help', text: 'ⓘ Core identity and runtime options for this profile.'}),
+            h('div', {class: 'pf-core'},
                 h('div', {}, h('label', {for: 'pf-label', text: 'Name'}), label, h('p', {class: 'st-help', text: 'Shown when you assign the profile.'})),
-                h('div', {}, h('label', {for: 'pf-slot', text: 'Settings wheel slot'}), slot, h('p', {class: 'st-help', text: 'Assigns this profile in game from the settings wheel.'}))),
-            h('label', {for: 'pf-prompt', text: 'Profile prompt'}), prompt,
+                h('div', {}, h('label', {for: 'pf-slot', text: 'Slot'}), slot),
+                h('div', {class: 'pf-defaults'},
+                    npcDefaults ? h('span', {class: 'synth-pill is-ok', text: 'NPC defaults'}) : makeDefault('npc', 'Make NPC default'),
+                    isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator default'}) : makeDefault('narrator', 'Make Narrator default'))),
+            h('label', {for: 'pf-prompt', text: 'Profile Prompt'}), prompt,
             h('p', {class: 'st-help', text: 'Optional instructions added to every request of the NPCs using this profile.'}));
 
         const switches = h('section', {class: 'pf-section'}, h('h3', {text: 'Switches'}),
@@ -200,14 +241,16 @@ SynthUi.page('profiles', ctx => {
                 return h('label', {class: 'pf-check', for: box.id}, box, h('span', {text: name}), h('span', {class: 'st-help', text: help}));
             })))));
 
-        const connectors = h('section', {class: 'pf-section'}, h('h3', {text: 'Connectors'}),
-            ...CONNECTORS.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
-                h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false]) => {
-                    const select = connectorSelect('pf-connector-' + key, kind, inMetadata ? metadata[key] : profile[key]);
-                    if (inMetadata) metaFields[key] = () => (select.value === '' ? undefined : select.value);
-                    else fields[key] = () => (select.value === '' ? null : Number(select.value));
-                    return h('div', {}, h('label', {for: select.id, text: name}), select, h('p', {class: 'st-help', text: help}));
-                })))));
+        const connectors = h('section', {class: 'pf-section'}, h('h3', {text: 'Connector Selection'}),
+            h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save All.'}),
+            h('div', {class: 'pf-groups'},
+                ...CONNECTORS.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
+                    h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false]) => {
+                        const select = connectorSelect('pf-connector-' + key, kind, inMetadata ? metadata[key] : profile[key]);
+                        if (inMetadata) metaFields[key] = () => (select.value === '' ? undefined : select.value);
+                        else fields[key] = () => (select.value === '' ? null : Number(select.value));
+                        return h('div', {}, h('label', {for: select.id, text: name}), select, h('p', {class: 'st-help', text: help}));
+                    }))))));
 
         // Setting overrides: the declared general settings this profile replaces (Global → Profile → NPC).
         const overridable = Object.values(definitions).filter(definition => !definition.global_only && !definition.readonly && !RESERVED.has(definition.key));
@@ -248,7 +291,7 @@ SynthUi.page('profiles', ctx => {
             changed();
             overrideRows.get(key)?.node.querySelector('input, select, textarea')?.focus();
         });
-        const overrides = h('section', {class: 'pf-section'}, h('h3', {text: 'Setting overrides'}),
+        const overrides = h('section', {class: 'pf-section'}, h('h3', {text: 'Differences from Global'}),
             h('p', {class: 'st-help', text: 'Global → Profile → NPC. An override here replaces the global value for NPCs using this profile, unless the NPC sets its own. Clear inherits the global value again.'}),
             overrideList, h('div', {class: 'pf-add'}, picker));
 
@@ -272,15 +315,14 @@ SynthUi.page('profiles', ctx => {
             listBox.querySelector('.pf-item.is-current')?.classList.toggle('is-dirty', current.dirty());
         };
 
-        const head = h('div', {class: 'pf-editor-head'}, h('h2', {text: profile.label || 'Profile #' + profile.id}),
-            npcDefaults ? h('span', {class: 'synth-pill is-ok', text: 'NPC defaults'}) : '',
-            isNarratorDefault(profile) ? h('span', {class: 'synth-pill', text: 'Narrator default'}) : '',
-            npcDefaults ? '' : makeDefault('npc', 'Make NPC default'),
-            isNarratorDefault(profile) ? '' : makeDefault('narrator', 'Make Narrator default'), testButton, cloneButton, remove, saveAll);
-        const note = npcDefaults
-            ? h('p', {class: 'synth-callout is-warning', text: 'NPC defaults: newly registered NPCs start with this profile. It cannot be deleted; make another profile the NPC default to move it.'})
-            : '';
-        editorBox.replaceChildren(head, note, line, core, switches, connectors, overrides);
+        const head = h('div', {class: 'pf-editor-head'},
+            h('div', {}, h('small', {text: 'Editing Profile'}), h('h2', {text: profile.label || 'Profile #' + profile.id})),
+            line, saveAll);
+        $('[data-pf-delete]').replaceWith(remove);
+        metadataButton.hidden = false;
+        const actions = h('div', {class: 'pf-actions'}, metadataButton, testButton);
+        editorBox.replaceChildren(head, actions, core, connectors, switches, overrides);
+        syncPicker();
         editorBox.oninput = changed;
         editorBox.onchange = changed;
         drawList();
@@ -318,7 +360,7 @@ SynthUi.page('profiles', ctx => {
             }
         });
         remove.addEventListener('click', async () => {
-            if (busy || protectedProfile || !window.confirm(`Delete the profile “${profile.label || '#' + id}”? Reassign its NPCs to another profile first.`)) return;
+            if (busy || protectedProfile || !leaveCurrent() || !window.confirm(`Delete the profile “${profile.label || '#' + id}”? Reassign its NPCs to another profile first.`)) return;
             busy = true;
             try {
                 await api.json(url.edit('/profile/' + id), {method: 'DELETE', purpose: api.EDIT, signal});
@@ -472,7 +514,7 @@ SynthUi.page('profiles', ctx => {
     const metaText = metaDialog.querySelector('[data-pf-meta-text]');
     const metaStatus = metaDialog.querySelector('[data-pf-meta-status]');
     metaDialog.querySelector('[data-close]').addEventListener('click', () => metaDialog.close());
-    $('[data-pf-metadata]').addEventListener('click', () => {
+    metadataButton.addEventListener('click', () => {
         if (!current?.profile) { toast('Choose a profile first.', {kind: 'error'}); return; }
         if (current.dirty()) { toast('Save All or discard the open changes first.', {kind: 'error'}); return; }
         metaText.value = JSON.stringify(metadataOf(current.profile), null, 2);
@@ -585,6 +627,8 @@ SynthUi.page('profiles', ctx => {
             const answer = await api.json(url.edit('/profile'), {method: 'POST', body: {label: name}, purpose: api.EDIT, signal});
             profiles = [...profiles, answer.item];
             input.value = '';
+            newForm.hidden = true;
+            create.setAttribute('aria-expanded', 'false');
             status(sideStatus, '');
             busy = false;
             current = null;
