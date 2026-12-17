@@ -1,0 +1,32 @@
+.cache-page > .synth-card { min-width:0; padding:20px; border:1px solid var(--synth-border); border-radius:8px; background:linear-gradient(135deg,var(--synth-surface-2),var(--synth-surface-1)); }
+@media (max-width:600px) { .cache-page > .synth-card { padding:14px; } }
+.cache-page section + section { margin-top:24px; padding-top:16px; border-top:1px solid var(--synth-border); }
+.cache-page section h2 { margin:0 0 8px; color:var(--synth-accent); font-size:1.15em; font-weight:700; }
+.cache-page section p { margin:0 0 10px; max-width:70ch; }
+.cache-page .cache-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.cache-page section .synth-status { margin-top:10px; font-size:.95em; }
+.cache-page .synth-table-scroll { max-height:max(320px, calc(100dvh - 520px)); }
+.cache-page table.control-table { table-layout:fixed; min-width:0; width:100%; }
+.cache-page .cache-key { width:58%; }
+.cache-page .cache-size { width:17%; }
+.cache-page .control-table :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
+.cache-page audio { display:block; margin-top:4px; }
+.cache-page small { display:block; color:var(--synth-text-muted); font-size:11px; }
+.cache-page .synth-table-scroll { box-sizing:border-box; padding:12px; border:1px solid var(--synth-border); border-radius:10px; background:var(--synth-surface-1); }
+.cache-page table.synth-table { margin:0; font-size:12px; border-collapse:collapse; }
+.cache-page .synth-table thead th { position:sticky; top:-12px; padding:12px 10px; font-size:.95em; vertical-align:top; }
+.cache-page .synth-table td { padding:10px; line-height:1.5; vertical-align:top; }
+.cache-page .cache-actions > *, .cache-page section a.button { min-height:var(--synth-control-sm); padding:4px 10px; font-size:12px; }
+@media (max-width:600px) {
+    .cache-page .cache-key { width:50%; }
+    .cache-page .cache-size { width:20%; }
+    .cache-page .synth-table-scroll { padding:6px; }
+    .cache-page .synth-table thead th { top:-6px; }
+    .cache-page table.synth-table :is(th,td) { padding:6px; }
+    .cache-page .cache-actions > *, .cache-page section a.button { min-height:44px; }
+}
+
+@media (min-width:900px) {
+    .cache-page .synth-mono { display:inline-block; width:calc(100% - 252px); vertical-align:middle; }
+    .cache-page audio { display:inline-block; margin:0 0 0 12px; vertical-align:middle; }
+}
