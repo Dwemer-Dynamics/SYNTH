@@ -86,74 +86,102 @@
                 <header>
                     <h1>SYNTH Chat</h1>
                     <span id="recipient"></span>
-                    <button id="chat-scene-toggle" aria-controls="chat-scene-drawer" aria-expanded="false">◀ Scene</button>
-                    <button id="chat-advanced-toggle" aria-controls="chat-advanced-drawer" aria-expanded="false" hidden>Advanced ▶</button>
-                    <button id="chat-continue" title="Close the chat and ask them to keep talking" hidden>Continue</button>
-                    <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC" hidden>Stop</button>
-                    <button data-close aria-label="Close">×</button>
+                    <button id="chat-continue" aria-label="Continue Speaking" title="Close the chat and ask them to keep talking" hidden><svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg></button>
+                    <button id="chat-scene-toggle" aria-controls="chat-scene-drawer" aria-expanded="false" title="Scene (Ctrl+[)">◀ Scene</button>
+                    <button id="chat-advanced-toggle" aria-controls="chat-advanced-drawer" aria-expanded="false" title="Advanced (Ctrl+])" hidden>Advanced ▶</button>
+                    <button data-close aria-label="Close" title="Close (Esc)">×</button>
                 </header>
-                <div id="context-bar" class="row" hidden>
-                    <h2>Local captions</h2>
-                    <output id="context-status"></output>
-                    <button id="context-toggle" aria-controls="lines" aria-expanded="true">Minimize</button>
-                </div>
                 <div id="lines" role="log" aria-label="Local captions"></div>
-                <div id="saved-tools" hidden>
-                    <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Saved conversation…</button>
-                    <div id="saved-options" hidden>
-                        <div class="row" id="saved-counts">
-                            <button id="last-5">Last 5</button><button id="last-10">Last 10</button>
-                            <button id="last-20">Last 20</button><button id="last-50">Last 50</button>
-                            <button id="last-100">Last 100</button>
+                <div class="compose">
+                    <div id="chat-controls" class="row" hidden>
+                        <label class="chip">
+                            <select id="chat-speech" aria-label="Speech"></select>
+                            <svg class="chat-icon chat-icon-speech" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 21v-3.4C2.7 16.3 2 14.6 2 12.7 2 8.5 5.2 5.2 9.2 5.2c3.2 0 5.6 2.1 6.1 5l1.3 2.7c.2.4-.1.8-.5.8h-.9v2.1c0 .8-.6 1.4-1.4 1.4H12V21"/><path d="M18.3 10.6c.9 1.1.9 2.5 0 3.6"/><path d="M20.1 8.9c1.8 2.1 1.8 4.9 0 7"/></svg>
+                        </label>
+                        <label class="chip">
+                            <select id="chat-mode" aria-label="Mode"></select>
+                            <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v10H9.5L4 19.2z"/></svg>
+                        </label>
+                        <label class="chip" id="mood-picker" hidden>
+                            <select id="chat-mood" aria-label="Mood"></select>
+                            <svg class="chat-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.2"/><circle cx="9" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1" fill="currentColor" stroke="none"/><path d="M8.6 15.6h6.8"/></svg>
+                        </label>
+                        <div id="chat-ai" class="row" hidden>
+                            <details open>
+                                <summary>AI</summary>
+                                <label>LLM Model <select id="chat-model"></select></label>
+                            </details>
+                            <details id="vanilla-section" open hidden>
+                                <summary>Context</summary>
+                                <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
+                                        title="Add new vanilla dialogue to AI context and recent history. Your choice is saved with your game. Caption display is controlled separately.">Vanilla Dialogue</button>
+                            </details>
                         </div>
-                        <output id="saved-warning" aria-live="polite"></output>
-                        <div class="row">
-                            <button id="saved-cancel">Cancel</button>
-                            <button id="saved-offer" disabled>Delete</button>
-                            <button id="saved-delete" hidden disabled>Confirm deletion</button>
+                        <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
+                            <input id="mood-draft" aria-label="Custom mood" autocomplete="off" placeholder="e.g. tired but hopeful">
+                            <button type="button" id="mood-cancel">Cancel</button>
+                            <button type="button" id="mood-use">Use</button>
                         </div>
+                        <output id="mood-status" role="status"></output>
                     </div>
-                    <output id="saved-result" aria-live="polite"></output>
-                </div>
-                <output id="send-status"></output>
-                <div id="chat-controls" class="row" hidden>
-                    <div id="chat-speech" class="row" role="group" aria-label="Speech"></div>
-                    <label id="mood-picker" hidden>Mood <select id="chat-mood"></select></label>
-                    <div id="mood-editor" class="row" role="group" aria-label="Custom mood" hidden>
-                        <input id="mood-draft" aria-label="Custom mood" autocomplete="off" placeholder="e.g. tired but hopeful">
-                        <button type="button" id="mood-cancel">Cancel</button>
-                        <button type="button" id="mood-use">Use</button>
+                    <div id="composer" class="row">
+                        <textarea id="chat-input" rows="2" aria-label="Message" placeholder="Say something… Enter sends, Shift+Enter adds a line."></textarea>
+                        <button id="send">Send</button>
+                        <button id="query" hidden>Check delivery</button>
                     </div>
-                    <output id="mood-status" role="status"></output>
-                    <label>Mode <select id="chat-mode"></select></label>
-                    <label>Model <select id="chat-model"></select></label>
-                    <button id="chat-vanilla-dialogue" type="button" role="switch" hidden
-                            title="Add new vanilla dialogue to AI context and recent history. Your choice is saved with your game. Caption display is controlled separately.">Vanilla Dialogue</button>
+                    <output id="send-status"></output>
                     <output id="controls-status"></output>
-                </div>
-                <div id="composer" class="row">
-                    <input id="chat-input" aria-label="Message" placeholder="Say something… Enter sends.">
-                    <button id="send">Send</button>
-                    <button id="query" hidden>Check delivery</button>
+                    <div class="row toolbar">
+                        <div id="context-bar" class="row" hidden>
+                            <button id="context-toggle" aria-controls="lines" aria-expanded="true">Minimize captions</button>
+                            <output id="context-status"></output>
+                        </div>
+                        <div id="saved-tools" hidden>
+                            <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Saved conversation…</button>
+                            <div id="saved-options" hidden>
+                                <div class="row" id="saved-counts">
+                                    <button id="last-5">Last 5</button><button id="last-10">Last 10</button>
+                                    <button id="last-20">Last 20</button><button id="last-50">Last 50</button>
+                                    <button id="last-100">Last 100</button>
+                                </div>
+                                <output id="saved-warning" aria-live="polite"></output>
+                                <div class="row">
+                                    <button id="saved-cancel">Cancel</button>
+                                    <button id="saved-offer" disabled>Delete</button>
+                                    <button id="saved-delete" hidden disabled>Confirm deletion</button>
+                                </div>
+                            </div>
+                            <output id="saved-result" aria-live="polite"></output>
+                        </div>
+                        <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC. Press twice to confirm." hidden>Halt AI Actions</button>
+                    </div>
                 </div>
             </section>
             <aside id="chat-advanced-drawer" class="panel" aria-label="Advanced" hidden>
                 <header><h2>Advanced</h2><button id="hide-advanced" aria-label="Hide advanced">▶</button></header>
                 <div class="advanced-body">
-                    <h3>Soulgaze</h3>
-                    <button data-advanced="visionStore" title="Store a visual description of the current location.">Capture place</button>
-                    <button data-advanced="visionPortrait" title="Take a new portrait of the NPC you are talking to.">New portrait</button>
-                    <button data-advanced="visionDescribe" title="Have a nearby NPC describe what you are looking at.">Describe view</button>
-                    <h3>NPC</h3>
-                    <button data-advanced="waitHere" title="The NPC waits here until released or the wait expires.">Wait here</button>
-                    <button data-advanced="releaseWait" title="End this NPC's SYNTH wait.">Release wait</button>
-                    <h3>Chatbox</h3>
+                    <div id="advanced-ai"></div>
+                    <details open>
+                        <summary>Actions</summary>
+                        <div class="row npc-actions">
+                            <button data-advanced="waitHere" title="Close chat. The NPC waits here until released or the wait expires.">Wait here</button>
+                            <button data-advanced="releaseWait" title="Close chat. End this NPC's SYNTH wait.">Release wait</button>
+                        </div>
+                        <details class="vision-options">
+                            <summary>Soulgaze</summary>
+                            <button data-advanced="visionStore" title="Close chat. Store a visual description of the current location.">Capture place</button>
+                            <button data-advanced="visionPortrait" title="Close chat. Take a new portrait of the NPC you are talking to.">New portrait</button>
+                            <button data-advanced="visionDescribe" title="Close chat. Have a nearby NPC describe what you are looking at.">Describe view</button>
+                        </details>
+                    </details>
+                </div>
+                <div class="drawer-footer">
+                    <h3>Position</h3>
                     <div class="row" role="group" aria-label="Chatbox position">
-                        <button data-position="top">Top</button>
-                        <button data-position="center" aria-pressed="true">Center</button>
-                        <button data-position="bottom">Bottom</button>
+                        <button data-position="top" title="Top" aria-label="Top">↑</button>
+                        <button data-position="center" aria-pressed="true" title="Center" aria-label="Center">–</button>
+                        <button data-position="bottom" title="Bottom" aria-label="Bottom">↓</button>
                     </div>
-                    <small>Chatbox placement keeps chat open. Other actions close it.</small>
                 </div>
             </aside>
         </div>
