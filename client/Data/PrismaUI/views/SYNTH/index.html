@@ -157,6 +157,21 @@
                     <h3>Configured connectors</h3>
                     <div id="profile-connectors"></div>
                 </section>
+                <section id="roleplay-section" hidden>
+                    <h3>Roleplay</h3>
+                    <label for="roleplay-personality">Personality</label>
+                    <textarea id="roleplay-personality" data-roleplay="personality" rows="3"></textarea>
+                    <label for="roleplay-background">Background</label>
+                    <textarea id="roleplay-background" data-roleplay="background" rows="3"></textarea>
+                    <label for="roleplay-speech">Speech style</label>
+                    <textarea id="roleplay-speech" data-roleplay="speech" rows="2"></textarea>
+                    <label for="roleplay-goals">Goals</label>
+                    <textarea id="roleplay-goals" data-roleplay="goals" rows="2"></textarea>
+                    <div class="row">
+                        <button id="roleplay-save">Save roleplay</button>
+                        <output id="roleplay-status"></output>
+                    </div>
+                </section>
             </fieldset>
             <button id="profile-refresh">Read again</button>
         </section>

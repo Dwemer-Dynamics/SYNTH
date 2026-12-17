@@ -53,7 +53,8 @@ public:
                 const auto& actor = binding_.actor;
                 const auto generation = binding_.generation.value();
                 const auto type = cmd.action == Action::read_profile ? "profile.read" :
-                                  cmd.action == Action::assign ? "profile.assign" : "profile.middle_term";
+                                  cmd.action == Action::assign ? "profile.assign" :
+                                  cmd.action == Action::roleplay ? "profile.roleplay" : "profile.middle_term";
                 Object echo{{"type", type}, {"session_id", binding_.session_id},
                             {"playthrough_id", binding_.playthrough_id}, {"generation", generation},
                             {"context_request_id", binding_.context_request_id}, {"context_sequence", binding_.sequence},
@@ -65,7 +66,12 @@ public:
                 if (cmd.action != Action::read_profile) request.emplace_back("expected_revision", cmd.revision);
                 if (cmd.action == Action::assign) request.emplace_back("profile", cmd.profile);
                 if (cmd.action == Action::middle_term) request.emplace_back("enabled", cmd.enabled.value());
-                auto body = json::write(std::move(request), {.maximum_bytes = 4096});
+                if (cmd.action == Action::roleplay) {
+                    const auto& fields = cmd.roleplay.value();
+                    request.emplace_back("roleplay", Object{{"personality", fields[0]}, {"background", fields[1]},
+                                                            {"speech", fields[2]}, {"goals", fields[3]}});
+                }
+                auto body = json::write(std::move(request), {.maximum_bytes = 20480});
                 if (latest() != binding_ || token_.is_cancelled()) return;
                 const auto [status, response] = post("dialogue/profile", std::move(body));
                 if (status != 200 || token_.is_cancelled()) return;
@@ -93,13 +99,15 @@ public:
             ticket.playthrough != binding.playthrough_id || ticket.scene != binding.scene ||
             ticket.actor != binding.actor || !valid(binding)) return {};
         if (cmd.action == Action::read_profile) {
-            if (cmd.profile || cmd.enabled || !cmd.revision.empty()) return {};
+            if (cmd.profile || cmd.enabled || !cmd.revision.empty() || cmd.roleplay) return {};
         } else {
             if (!grant || grant->binding != binding || grant->opening != cmd.opening ||
                 grant->revision != cmd.revision) return {};
             if (cmd.action == Action::assign) {
-                if (cmd.enabled || !std::ranges::contains(grant->slots, cmd.profile)) return {};
-            } else if (cmd.action != Action::middle_term || cmd.profile || !cmd.enabled) return {};
+                if (cmd.enabled || cmd.roleplay || !std::ranges::contains(grant->slots, cmd.profile)) return {};
+            } else if (cmd.action == Action::roleplay) {
+                if (cmd.enabled || cmd.profile || !cmd.roleplay || !grant->roleplay) return {};
+            } else if (cmd.action != Action::middle_term || cmd.profile || !cmd.enabled || cmd.roleplay) return {};
         }
         return Job(ticket, std::move(binding), std::move(token));
     }
@@ -112,7 +120,8 @@ public:
             last_ == std::pair{cmd.opening.serial, cmd.request} ? &*job.result_ : nullptr;
         auto reply = codec.finish_profile(now, job.ticket_, data);
         if (data && !data->locked && !reply.empty()) {
-            grant_.emplace(Grant{std::move(job.binding_), cmd.opening, data->revision, {}});
+            grant_.emplace(Grant{std::move(job.binding_), cmd.opening, data->revision, {},
+                                 data->roleplay && *data->roleplay});
             for (const auto& slot : data->slots) grant_->slots.push_back(slot.id);
         }
         return reply;
@@ -205,6 +214,7 @@ private:
         Bridge::Opening opening;
         std::string revision;
         std::vector<std::uint64_t> slots;
+        bool roleplay{};  // the server sent editable roleplay text with this revision
     };
     std::optional<Grant> grant_;
     std::pair<std::uint64_t, std::uint64_t> last_{};
@@ -239,7 +249,8 @@ private:
         if (root.as_object().size() != echo.size() + 2 || !field(root, "ok").as_bool()) return {};
         for (const auto& [key, expected] : echo) if (field(root, key) != expected) return {};
         const auto& data = field(root, "data");
-        if (data.as_object().size() != 7) return {};
+        const auto* roleplay = data.find("roleplay");
+        if (data.as_object().size() != (roleplay ? 8U : 7U)) return {};
         const auto text = [&](const Value& obj, std::string_view key) {
             const auto& s = field(obj, key).as_string();
             if (s.contains('\0') || s.find_first_not_of(" \t\r\n\v\f") == std::string::npos)
@@ -276,6 +287,20 @@ private:
             if (item.as_object().size() != 2 || out.connectors.size() == 4) return {};
             out.connectors.push_back({text(item, "role"), text(item, "label")});
         }
+        if (roleplay) {
+            out.roleplay.emplace();
+            if (!roleplay->is_null()) {
+                if (roleplay->as_object().size() != 4) return {};
+                Bridge::Roleplay fields;
+                const std::array<const char*, 4> keys{"personality", "background", "speech", "goals"};
+                for (std::size_t i = 0; i < keys.size(); ++i) {
+                    fields[i] = field(*roleplay, keys[i]).as_string();
+                    if (fields[i].size() > Bridge::roleplay_limit || fields[i].contains('\0')) return {};
+                }
+                *out.roleplay = std::move(fields);
+            }
+        }
+        if (cmd.action == Action::roleplay && (!out.roleplay || *out.roleplay != cmd.roleplay)) return {};
         return out;
     }
 };

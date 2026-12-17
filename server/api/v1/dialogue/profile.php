@@ -12,7 +12,8 @@ if (!LocalAccess::allowsNativePanel($_SERVER)) {
     return;
 }
 try {
-    [$input] = LegacyEntry::readSmallRequest(ChatProfile::TYPES, 4096);
+    // A roleplay save carries four texts of up to 4,000 bytes each.
+    [$input] = LegacyEntry::readSmallRequest(ChatProfile::TYPES, 20480);
     synthApiSend(200, ['ok' => true] + ChatProfile::handle($input));
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid profile request', 'invalid_request');

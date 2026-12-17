@@ -167,6 +167,7 @@ public:
             if (paired_menu_routes) {
                 result.push_back("menu.profile_scene.v1");
                 result.push_back("menu.portrait.v1");
+                result.push_back("menu.profile_edit.v1");
             }
             result.push_back("social.tasks.v1");
             result.push_back("context.location_identity");

@@ -47,6 +47,16 @@ final class NpcProfileRevisionDao
                     throw new \DomainException();
                 }
                 $count = $db->executeStatement('UPDATE public.core_npc SET profile_id = ? WHERE id = ?', [$request['profile'], $id]);
+            } elseif ($request['type'] === 'profile.roleplay') {
+                // Only a client that read the full roleplay text may replace it; the change joins the NPC's profile history.
+                if (!is_array($before['roleplay'] ?? null)) {
+                    throw new \DomainException();
+                }
+                $old = $this->currentProfile($id, true);
+                $set = implode(', ', array_map(static fn (string $column): string => "$column = ?", NpcProfileRevision::ROLEPLAY));
+                $values = array_map(static fn (string $text): ?string => trim($text) === '' ? null : $text, $request['roleplay']);
+                $count = $db->executeStatement("UPDATE public.core_npc SET $set WHERE id = ?", [...array_values($values), $id]);
+                $this->recordChange($id, 'game', $old['profile'], $this->currentProfile($id)['profile']);
             } elseif ($request['type'] === 'profile.middle_term') {
                 $count = $db->executeStatement(
                     "UPDATE public.core_npc SET extended_data = jsonb_set(COALESCE(extended_data, '{}'::jsonb),
@@ -60,7 +70,9 @@ final class NpcProfileRevisionDao
             $after = $this->menuSnapshot($id, $request);
             if ($count !== 1 || $after['revision'] === $before['revision']
                 || (isset($request['profile']) && $after['profile']['id'] !== $request['profile'])
-                || (isset($request['enabled']) && $after['middleTerm']['on'] !== $request['enabled'])) {
+                || (isset($request['enabled']) && $after['middleTerm']['on'] !== $request['enabled'])
+                || (isset($request['roleplay']) && $after['roleplay'] !== array_map(
+                    static fn (string $text): string => trim($text) === '' ? '' : $text, $request['roleplay']))) {
                 throw new \DomainException();
             }
 
@@ -147,8 +159,13 @@ final class NpcProfileRevisionDao
         $db = $this->connection();
         $npc = $db->fetchAssociative(
             "SELECT xmin::text AS version, profile_id, lock_profile,
-                extended_data->'middle_term_enabled' AS middle
+                extended_data->'middle_term_enabled' AS middle, " . implode(', ', NpcProfileRevision::ROLEPLAY) . "
              FROM public.core_npc WHERE id = ?", [$id]
+        );
+        // Older clients keep their seven-field snapshot; only a client that lists menu.profile_edit.v1 sees the text.
+        $editable = $db->fetchOne(
+            "SELECT jsonb_exists(capabilities, 'menu.profile_edit.v1') FROM public.core_runtime_session WHERE session_id = ?",
+            [$request['session_id']]
         );
         $rows = $db->fetchAllAssociative(
             "SELECT id, xmin::text AS version, left(label, 128) AS label, slot, default_npc,
@@ -188,10 +205,18 @@ final class NpcProfileRevisionDao
         $revision = hash('sha256', json_encode([$request['session_id'], $request['playthrough_id'], $request['generation'],
             $request['form_id'], $request['origin_plugin'], $id, $npc, $rows], JSON_THROW_ON_ERROR));
 
-        return ['revision' => $revision, 'profile' => ['id' => (int) $current['id'], 'label' => (string) $current['label']],
+        $snapshot = ['revision' => $revision, 'profile' => ['id' => (int) $current['id'], 'label' => (string) $current['label']],
             'slots' => $slots, 'locked' => (int) $npc['lock_profile'] !== 0, 'connectors' => $connectors,
             'middleTerm' => ['on' => in_array($middle, ['1', 'true', 't', 'yes', 'on'], true)],
             'random' => ['on' => in_array(strtolower(trim($current['random'] ?? '')), ['1', 'true', 'yes', 'on'], true)]];
+        if (in_array($editable, [true, 1, '1', 't', 'true'], true)) {
+            // Null when any field is too long for the in-game editor, so a save can never truncate it.
+            $roleplay = array_map(static fn (string $column): string => (string) ($npc[$column] ?? ''), NpcProfileRevision::ROLEPLAY);
+            $fits = max(array_map('strlen', $roleplay)) <= NpcProfileRevision::ROLEPLAY_LIMIT;
+            $snapshot['roleplay'] = $fits ? $roleplay : null;
+        }
+
+        return $snapshot;
     }
 
     /** One row by its primary key, or null. */
