@@ -11,22 +11,42 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'profiles', class: 'profiles-page', title: 'Profiles'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/profiles.css">{% endblock %}
 {% block page_attrs %} data-labels="{{ setting_labels|json_encode }}"{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-pf-import>Import</button><input type="file" accept=".json,application/json" hidden data-pf-import-file><button type="button" data-pf-export>Export</button><button type="button" data-pf-metadata>Metadata JSON</button><button type="button" data-pf-rules>Rules</button>{% endset %}{{ ui.page_head(page.title, 'Connectors, prompt and setting overrides shared by the NPCs that use each profile.', {actions_html: actions}) }}{% endblock %}
+{% block page_head %}
+{% import 'components/ui.twig' as ui %}
+{{ ui.page_head(page.title, 'Manage NPC profiles with LLM and TTS connectors') }}
+{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <div class="pf-layout">
-    <aside class="pf-side" aria-label="Profiles">
-        <form class="pf-add" data-pf-new>
+    <details class="pf-side synth-card" open>
+        <summary data-pf-summary>Choose a profile</summary>
+        <div class="pf-tools">
+            <button type="button" class="btn-save" data-pf-create aria-expanded="false" aria-controls="pf-create">New</button>
+            <button type="button" data-pf-rules>Assignment rules</button>
+            <button type="button" data-pf-export>Export</button>
+            <button type="button" data-pf-import>Import</button>
+            <input type="file" accept=".json,application/json" hidden data-pf-import-file>
+            <button type="button" data-pf-clone disabled>Clone</button>
+            <button type="button" data-pf-delete disabled>Delete</button>
+        </div>
+        <form class="pf-add" data-pf-new id="pf-create" hidden>
             <label class="visually-hidden" for="pf-new-name">New profile name</label>
             <input id="pf-new-name" type="text" maxlength="200" placeholder="New profile name" autocomplete="off" required>
-            <button type="submit" class="btn-save">New</button>
+            <button type="submit" class="btn-save">Create</button>
         </form>
+        <form data-pf-search>
+            <label for="pf-search">Find a profile</label>
+            <div class="pf-add"><input type="search" id="pf-search" placeholder="Name"><button type="submit">Search</button></div>
+        </form>
+        <section class="pf-slots"><h2>Profile Slots</h2><div data-pf-slots></div></section>
+        <p class="st-help" data-pf-count role="status"></p>
         <p class="synth-status" data-pf-side-status role="status"></p>
         <ul class="pf-list" data-pf-list aria-busy="true"></ul>
-    </aside>
-    <section class="pf-editor synth-card" data-pf-editor aria-live="polite">
+    </details>
+    <section class="pf-editor" data-pf-editor aria-live="polite">
+        <button type="button" data-pf-metadata hidden>Metadata JSON</button>
         {{ ui.loading('Loading profiles…') }}
     </section>
 </div>
