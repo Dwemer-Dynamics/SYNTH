@@ -164,6 +164,7 @@ SynthUi.page('cost-breakdown', ctx => {
         if (data === null || typeof data !== 'object' || data.period !== period || data.timezone !== 'UTC' || data.currency !== 'USD') return false;
         const start = parseDate(data.start);
         if (!start || isoDate(addDays(start, period === 'week' ? 7 : 1)) !== data.end_exclusive) return false;
+        if (requestedDate && (requestedDate < data.start || requestedDate >= data.end_exclusive)) return false;
         if (period === 'week' && start.getUTCDay() !== 1) return false;
         if (!['request_count', 'missing_cost_count', 'zero_cost_count'].every(key => count(data[key]))) return false;
         if (!(data.total_amount === null || decimal(data.total_amount))) return false;
@@ -182,7 +183,7 @@ SynthUi.page('cost-breakdown', ctx => {
     // ---- Pie: positive purposes only, with a hide/show legend and a readout for hover and keyboard focus. ----
     const CENTRE = 100;
     const RADIUS = 96;
-    const point = angle => `${(CENTRE + RADIUS * Math.cos(angle)).toFixed(3)} ${(CENTRE + RADIUS * Math.sin(angle)).toFixed(3)}`;
+    const point = angle => `${CENTRE + RADIUS * Math.cos(angle)} ${CENTRE + RADIUS * Math.sin(angle)}`;
     const pie = (groups, labelId) => {
         const svg = svgEl('svg', {viewBox:'0 0 200 200', class:'cost-pie', role:'img', 'aria-labelledby': labelId, focusable:'false'});
         const readout = el('p', {class:'cost-readout', 'data-cost-readout':''});
@@ -217,9 +218,11 @@ SynthUi.page('cost-breakdown', ctx => {
                 let angle = -Math.PI / 2;
                 visible.forEach(group => {
                     const sweep = (group.money.value / total) * Math.PI * 2;
+                    // Split the arc so a nearly full slice survives coincident endpoints.
+                    const arc = `A ${RADIUS} ${RADIUS} 0 0 1`;
                     const shape = visible.length === 1
                         ? svgEl('circle', {cx:CENTRE, cy:CENTRE, r:RADIUS})
-                        : svgEl('path', {d:`M ${CENTRE} ${CENTRE} L ${point(angle)} A ${RADIUS} ${RADIUS} 0 ${sweep > Math.PI ? 1 : 0} 1 ${point(angle + sweep)} Z`});
+                        : svgEl('path', {d:`M ${CENTRE} ${CENTRE} L ${point(angle)} ${arc} ${point(angle + sweep / 2)} ${arc} ${point(angle + sweep)} Z`});
                     shape.setAttribute('fill', group.colour);
                     shape.setAttribute('class', 'cost-slice');
                     shape.dataset.slice = group.key;
