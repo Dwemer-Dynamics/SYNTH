@@ -128,10 +128,9 @@ $navigation['diaries'] = [
     ]],
 ];
 
-// The SYNTH top menus, regrouped in chevo's shape (abeiro/chevo ui/nav.php): Playthrough, World (Characters; Places &
-// Lore), Settings (Settings; AI & Voice; Tools) and Control Panel (Diagnostics; Monitoring; Data & Tools), plus Diaries, which
-// stays a top-level menu (owner decision). The hub, Control Panel, Roleplay and Diaries lists above stay the routing
-// source; `$pick` only regroups their items by key, so each tab keeps one label,
+// Playthrough, Roleplay, Settings and Control Panel reuse the existing route lists.
+// Keep the internal world key for Roleplay so saved links and route selection stay aligned.
+// `$pick` only regroups their items by key, so each tab keeps one label,
 // icon and href. A key is looked up in the named list only, so the two `pipvision` tabs (ITT and the gallery) never
 // collide.
 $pick = static function (string $list, array $keys) use (&$navigation): array {
@@ -160,7 +159,7 @@ $navigation['synth'] = [
         $pick('roleplay', ['pipvision', 'quests', 'questgen', 'bgl', 'bglmap'])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => array_merge(
-        $pick('settings', ['npc', 'narrator', 'profiles']),
+        $pick('settings', ['npc', 'narrator']),
         $pick('hub', ['npcbio'])
     )],
     ['key' => 'places-lore', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick('hub',
@@ -171,6 +170,7 @@ $navigation['synth'] = [
         ['key' => 'prompt-rechat', 'icon' => '🗨️', 'label' => 'Conversations', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat', 'settings_section' => true],
         ['key' => 'context-knowledge', 'icon' => '👁️', 'label' => 'Context & Memory', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge', 'settings_section' => true],
         ['key' => 'world', 'icon' => '🌍', 'label' => 'World & Lore', 'href' => '/configuration?tab=settings&settings_tab=world', 'settings_section' => true],
+        ...$pick('settings', ['profiles']),
     ]],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick('hub',
         ['llm', 'chatmodes', 'ttscfg', 'xtts', 'sttcfg', 'pipvision', 'keys'])],
@@ -185,7 +185,7 @@ $navigation['synth'] = [
 $navigation['menus'] = [];
 foreach ([
     'playthrough' => ['label' => 'Playthrough', 'icon' => '🎮'],
-    'world' => ['label' => 'World', 'icon' => '🗺️'],
+    'world' => ['label' => 'Roleplay', 'icon' => '📚'],
     'settings' => ['label' => 'Settings', 'icon' => '⚙️'],
     'control' => ['label' => 'Control Panel', 'icon' => '🛠️', 'also' => ['tests/tts-test.php', 'tests/stt-test.php']],
 ] as $key => $menu) {
