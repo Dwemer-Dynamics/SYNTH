@@ -113,6 +113,11 @@ SynthUi.page('roleplay-pipvision', ctx => {
         (opener?.isConnected ? opener : root).focus?.();
     };
     dialog.querySelector('[data-close]').addEventListener('click', close);
+    // A gallery redraw can replace the card remembered by native Escape.
+    dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        close();
+    });
     editForm.addEventListener('submit', async event => {
         event.preventDefault();
         if (!current || pending.has(current)) return;
