@@ -117,7 +117,7 @@ final class SchemaCheck
     public const LIMITS = [
         'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Extra objects are generally allowed. Faction observation and export storage rejects extra columns, constraints and indexes.',
         'Checks the combined_descriptions view definition only. Except for the checkpoint and Background Life snapshot guards, does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
-        'For public.core_director_audio_attempt, public.core_faction_observation and public.core_faction_export, user triggers and rewrite rules are rejected even when disabled.',
+        'For public.core_native_globals_edit, public.core_director_audio_attempt, public.core_faction_observation and public.core_faction_export, user triggers and rewrite rules are rejected even when disabled.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
         'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
         'A drift report needs an authored migration and a reviewed manifest update. This tool repairs and generates nothing.',
@@ -236,6 +236,18 @@ final class SchemaCheck
         return array_values($lines);
     }
 
+    // Bootstrap and migration rollback must agree on the exact grant, including unexpected objects.
+    public function verifyNativeGrant(string $name, array $entries, array $live): void
+    {
+        $expected = $this->expectedStructure(['migrations' => $entries]);
+        $prefix = 'public|core_native_'.strtolower($name).'_edit|';
+        $actual = array_filter($live, static fn (string $line): bool =>
+            str_starts_with(explode('|', $line, 2)[1], $prefix));
+        if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
+            throw new \RuntimeException("Native $name storage does not match its migration.");
+        }
+    }
+
     /** @return list<string> */
     private function structureProblems(string $name, array $entry): array
     {
@@ -315,6 +327,26 @@ final class SchemaCheck
                         AND NOT EXISTS (SELECT 1 FROM pg_class
                                          WHERE oid = to_regclass('public.' || table_name) AND relkind = 'r' AND relpersistence = 'p')
                         THEN 'NON-DURABLE'
+                        WHEN table_schema = 'public' AND table_name = 'core_native_globals_edit'
+                         AND NOT EXISTS (
+                             SELECT FROM pg_class c
+                              WHERE c.oid = to_regclass('public.core_native_globals_edit')
+                                AND c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c.relispartition
+                                AND NOT c.relrowsecurity AND NOT c.relforcerowsecurity
+                                AND NOT EXISTS (SELECT FROM pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
+                                -- Only the two internal checks on the session foreign key belong here.
+                                AND (SELECT count(*) = 2 AND bool_and(t.tgisinternal AND t.tgenabled = 'O'
+                                         AND t.tgconstrrelid = to_regclass('public.core_runtime_session'))
+                                       FROM pg_trigger t WHERE t.tgrelid = c.oid)
+                                AND NOT EXISTS (SELECT FROM pg_rewrite WHERE ev_class = c.oid)
+                                AND NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0
+                                                AND NOT attisdropped AND (atthasdef OR atthasmissing
+                                                    OR atttypid <> CASE WHEN attname = 'session_id' THEN 'text'::regtype
+                                                                        ELSE 'uuid'::regtype END
+                                                    OR attcollation NOT IN (0, 'pg_catalog."default"'::regcollation)))
+                                AND EXISTS (SELECT FROM pg_index WHERE indrelid = c.oid AND indisprimary
+                                            AND indisvalid AND indisready AND indislive AND indimmediate)
+                         ) THEN 'UNSAFE GLOBALS STORAGE'
                         WHEN table_schema = 'public' AND table_name IN ('core_faction_observation', 'core_faction_export')
                          AND NOT EXISTS (
                              SELECT 1 FROM pg_class c
@@ -372,6 +404,7 @@ final class SchemaCheck
             SELECT concat_ws('|', 'column', table_schema, table_name, column_name, data_type, udt_name, is_nullable,
                              CASE WHEN table_schema = 'public' AND (
                                       (table_name = 'core_event_removal' AND column_name IN ('game_archive', 'invalidated_at'))
+                                      OR table_name = 'core_native_globals_edit'
                                       OR (table_name = 'core_item_description_custom' AND column_name = 'origin')
                                       OR (table_name = 'core_dialogue_route' AND column_name = 'spectator_at_issue')
                                       OR (table_name = 'core_dialogue_utterance' AND column_name IN ('prompt_call_id', 'prompt_plan_sha256'))

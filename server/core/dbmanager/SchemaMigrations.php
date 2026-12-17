@@ -395,7 +395,7 @@ final class SchemaMigrations
                 SchemaCheck::verifyFactionStorage($this->connection, includeExport: true);
                 // Reject incomplete ownership storage even when its version was already recorded.
                 $this->connection->executeStatement(
-                    'LOCK TABLE public.core_native_globals_edit, public.core_native_profiles_edit IN SHARE MODE'
+                    'LOCK TABLE ONLY public.core_native_globals_edit, public.core_native_profiles_edit IN SHARE MODE'
                 );
                 $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN SHARE UPDATE EXCLUSIVE MODE');
                 $this->connection->executeStatement(
@@ -410,13 +410,9 @@ final class SchemaMigrations
                     throw new \RuntimeException('Background Life snapshot storage or ownership guards do not match the migration.');
                 }
                 foreach (['Globals' => 'Version20261229150000', 'Profiles' => 'Version20261229170000'] as $name => $version) {
-                    $expected = $check->expectedStructure(['migrations' => [$migrations[$version]]]);
-                    $prefix = 'public|core_native_'.strtolower($name).'_edit|';
-                    $actual = array_filter($live, static fn (string $line): bool =>
-                        str_starts_with(explode('|', $line, 2)[1], $prefix));
-                    if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
-                        throw new \RuntimeException("Native $name storage does not match its migration.");
-                    }
+                    $entries = [$migrations[$version]];
+                    if ($name === 'Globals') $entries[] = $migrations['Version20261229190000'];
+                    $check->verifyNativeGrant($name, $entries, $live);
                 }
                 // A recorded migration skips up(). Refuse missing or altered evidence columns on every bootstrap.
                 $entry = $migrations['Version20261229160000'];

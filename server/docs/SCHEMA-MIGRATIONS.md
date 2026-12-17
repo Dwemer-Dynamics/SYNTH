@@ -21,6 +21,28 @@ Later schema changes are new classes in `core/dbmanager/migrations/` (namespace 
 foundation adds no migration beyond the baseline. It does not redesign actor identity, application writes,
 transactions or ORM use.
 
+## Native Globals receipts
+
+Migration 58 (`Version20261229190000`) reserves `public.core_native_globals_edit.favorite_nonce`
+for temporary favorite edit receipts. An existing ordinary nullable UUID with that name is
+indistinguishable from storage left by a lost ledger. Inspect its contents and dependencies before
+recovery. Pending migration 58 clears every receipt and verifies none remain before recording 58.
+A normal bootstrap with 58 recorded preserves valid receipts.
+
+Drain requests and affected workers first. Run as table owner and allow time for an exclusive
+table lock beyond the advisory lock wait. The grant must be an ordinary permanent table with the
+expected columns, session primary key and cascading foreign key. Inheritance in either direction,
+partitions, user triggers, rewrite rules and grant drift block the operation. Investigate a refusal
+before retrying. After a restore, revoke receipts while drained and verify zero non-null receipts
+before resuming writers. Verify the ledger, column shape and writer permissions separately.
+This migration does not enable native favorite edits.
+
+To roll back, use the new runner to revert to `Version20261229180000`. It checks the complete
+grant and refuses dependent receipt storage before dropping only the receipt column. Confirm
+57 records, column absence, retained switch drafts and successful previous-runner bootstrap
+before switching back. Reverting through `Version20261229150000` revokes switch grants too.
+On reapply, confirm 58 records and zero non-null receipts.
+
 ## Source
 
 - `core/dbmanager/SchemaMigrations.php`: the owner (connection, lock, Doctrine run, revert).
