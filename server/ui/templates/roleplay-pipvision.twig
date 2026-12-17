@@ -20,14 +20,14 @@
 <div class="pipvision-grid" data-grid></div>
 <div class="pipvision-looks" data-looks hidden></div>
 <datalist id="pipvision-npcs" data-npc-options></datalist>
-<dialog class="control-dialog" data-dialog aria-labelledby="capture-title">
+<dialog class="control-dialog pipvision-viewer" data-dialog aria-labelledby="capture-title">
+    <img class="pipvision-full" data-image alt="" hidden>
     <form method="dialog" data-form>
         <div class="control-dialog-head">
             <h2 id="capture-title" class="control-dialog-title" data-dialog-title>Capture</h2>
             <div class="control-dialog-actions"><button type="submit" class="btn-primary">Save</button><button type="button" class="danger" data-delete>Delete</button><button type="button" data-close>Close</button></div>
         </div>
         <p class="synth-status" data-dialog-status role="status"></p>
-        <img class="pipvision-full" data-image alt="" hidden>
         <p class="synth-muted" data-meta></p>
         <label>Description<textarea name="description" rows="7" maxlength="12000"></textarea></label>
         <p class="synth-muted" data-native-note hidden>This description is the game's own observation. Only its use can change.</p>

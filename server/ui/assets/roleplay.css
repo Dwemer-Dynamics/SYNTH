@@ -115,15 +115,39 @@
 }
 
 /* PipVision Gallery: a grid of capture cards; the kept looks carry the accent border. */
-.roleplay-view .pipvision-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--synth-space-5); }
-.roleplay-view .pipvision-card { display: flex; flex-direction: column; padding: 0; overflow: hidden; text-align: left; background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
-.roleplay-view .pipvision-card.is-locked { border-color: var(--synth-accent); }
-.roleplay-view .pipvision-card img, .roleplay-view .pipvision-missing { display: grid; place-items: center; width: 100%; height: 170px; object-fit: cover; color: var(--synth-text-muted); background: var(--synth-surface-3); }
-.roleplay-view .pipvision-card-body { display: grid; gap: var(--synth-space-1); padding: var(--synth-space-3) var(--synth-space-4); }
-.roleplay-view .pipvision-flags { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); }
-.roleplay-view .pipvision-full { display: block; max-width: 100%; max-height: 50vh; margin: 0 auto var(--synth-space-4); border-radius: var(--synth-radius-sm); }
+.roleplay-view .pipvision-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: var(--synth-space-3); }
+@media (max-width: 360px) {
+    .roleplay-view .pipvision-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
+}
+/* Override the shared button theme only on capture tiles. */
+.roleplay-view .pipvision-card {
+    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0; min-width: 0;
+    margin: 0 !important; padding: 0 !important; overflow: hidden; text-align: left;
+    background: var(--synth-surface-1) !important; border-color: var(--synth-border) !important;
+}
+.roleplay-view .pipvision-card.is-locked { border-color: var(--synth-accent) !important; }
+.roleplay-view .pipvision-card img, .roleplay-view .pipvision-missing {
+    display: grid; place-items: center; width: 100%; aspect-ratio: 1; object-fit: cover;
+    color: var(--synth-text-muted); background: var(--synth-surface-3);
+}
+.roleplay-view .pipvision-card-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--synth-space-1); padding: var(--synth-space-1) var(--synth-space-2); overflow-wrap: anywhere; }
+.roleplay-view .pipvision-card-body strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roleplay-view .pipvision-flags { display: flex; flex-wrap: wrap; gap: var(--synth-space-1); }
+.roleplay-view .pipvision-flags:empty { display: none; }
+
+.roleplay-view .pipvision-viewer { box-sizing: border-box; padding: 0; max-height: 94vh; overflow-wrap: anywhere; }
+.roleplay-view .pipvision-viewer [data-form] { box-sizing: border-box; min-width: 0; padding: var(--synth-space-4); }
+.roleplay-view .pipvision-viewer :is(input, textarea) { box-sizing: border-box; }
+.roleplay-view .pipvision-full { display: block; width: 100%; max-height: 50vh; object-fit: contain; background: var(--synth-surface-3); }
+@media (min-width: 761px) {
+    .roleplay-view .pipvision-viewer[open]:has(.pipvision-full:not([hidden])) {
+        display: grid; grid-template-columns: minmax(0, 1fr) 22rem; width: min(96vw, 76rem);
+    }
+    .roleplay-view .pipvision-full { align-self: center; max-height: 92vh; }
+    .roleplay-view .pipvision-viewer [data-form] { max-height: 92vh; overflow-y: auto; }
+}
 .roleplay-view .roleplay-check { display: flex !important; align-items: center; gap: var(--synth-space-3); }
-.roleplay-view .pipvision-actions { display: grid; gap: var(--synth-space-3); margin: var(--synth-space-4) 0 0; padding: var(--synth-space-3) var(--synth-space-4); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
+.roleplay-view .pipvision-actions { display: grid; min-width: 0; gap: var(--synth-space-3); margin: var(--synth-space-4) 0 0; padding: var(--synth-space-3) var(--synth-space-4); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
 .roleplay-view .pipvision-action-row { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); }
 /* Looks view: one compact row per place or person; locked looks carry the accent border. */
 .roleplay-view .pipvision-looks { display: grid; gap: var(--synth-space-2); }
