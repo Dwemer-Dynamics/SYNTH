@@ -13,6 +13,7 @@ final class JsonSchemaCatalogTest extends TestCase
 {
     public function testCompanionCombatEvidenceAndCurrentSpeakerAreRequired(): void
     {
+        require_once dirname(__DIR__,2).'/managers/ListenerManager/Native/request.php';
         require_once dirname(__DIR__,2).'/managers/ContextManager/Native/player_reaction.php';
         $root=dirname(__DIR__,2);
         $event=json_decode(file_get_contents($root.'/../protocol/v2/fixtures/valid/player-combat-end-participants.json'),true);
@@ -473,7 +474,9 @@ final class JsonSchemaCatalogTest extends TestCase
             }
         }
         $pipeline=file_get_contents($root.'/api/v2/pipeline.php');
-        $this->assertStringContainsString('synthApplyPlayerReactionPrompt($PROMPTS',$pipeline);
+        $this->assertStringContainsString('TurnCueInjections::apply($turnContext)', $pipeline);
+        $injections=file_get_contents($root.'/managers/PromptManager/TurnCueInjections.php');
+        $this->assertStringContainsString('synthApplyPlayerReactionPrompt($PROMPTS', $injections);
     }
 
     public function testActorEventsKeepSourceEvidenceSeparateFromPlayerKnowledge(): void
@@ -1545,14 +1548,14 @@ try {
     $second=synth_capture_tts_plan($root,'Settler','Hello','happy');
     $GLOBALS['SYNTH_NAME']='Next actor'; $GLOBALS['PATCH_OVERRIDE_VOICE']='different';
     $inside=synth_with_tts_plan($plan,$plan['cache_seed'],'Settler',$root,static function() use($root,$sample,$fallback) {
-        $voice=pockettts_prepare_voice($GLOBALS['TTS']['POCKETTTS']['endpoint'],$GLOBALS['PATCH_OVERRIDE_VOICE'],$root);
+        $voice=pockettts_prepare_voice(\Synth\Bootstrap::config('TTS')['POCKETTTS']['endpoint'],\Synth\Bootstrap::config('PATCH_OVERRIDE_VOICE'),$root);
         $primary=$GLOBALS['sync_args'];
-        pockettts_prepare_voice($GLOBALS['TTS']['POCKETTTS']['endpoint'],$GLOBALS['TTS_NPC_FALLBACK_VOICE'],$root);
-        return [$GLOBALS['SYNTH_NAME'],$voice,$primary,$GLOBALS['sync_args'],pockettts_backend_voice_payload($sample),$GLOBALS['SYNTH_PROTOCOL_REQUEST_CLAIMED']];
+        pockettts_prepare_voice(\Synth\Bootstrap::config('TTS')['POCKETTTS']['endpoint'],\Synth\Bootstrap::config('TTS_NPC_FALLBACK_VOICE'),$root);
+        return [\Synth\Bootstrap::config('SYNTH_NAME'),$voice,$primary,$GLOBALS['sync_args'],pockettts_backend_voice_payload($sample),$GLOBALS['SYNTH_PROTOCOL_REQUEST_CLAIMED']];
     });
-    $restored=[$GLOBALS['SYNTH_NAME'],$GLOBALS['PATCH_OVERRIDE_VOICE'],$GLOBALS['TTS']['POCKETTTS']['endpoint'],$GLOBALS['db']===$db,!isset($GLOBALS['SYNTH_ACTIVE_TTS_PLAN'])];
+    $restored=[\Synth\Bootstrap::config('SYNTH_NAME'),\Synth\Bootstrap::config('PATCH_OVERRIDE_VOICE'),\Synth\Bootstrap::config('TTS')['POCKETTTS']['endpoint'],$GLOBALS['db']===$db,!\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN')];
     try { synth_with_tts_plan($plan,$plan['cache_seed'],'Settler',$root,static function() { throw new RuntimeException('cancel fixture'); }); }
-    catch(RuntimeException $e) { $exceptionRestored=$e->getMessage()==='cancel fixture' && $GLOBALS['SYNTH_NAME']==='Next actor' && !isset($GLOBALS['SYNTH_ACTIVE_TTS_PLAN']); }
+    catch(RuntimeException $e) { $exceptionRestored=$e->getMessage()==='cancel fixture' && \Synth\Bootstrap::config('SYNTH_NAME')==='Next actor' && !\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN'); }
     $reject=[];
     foreach (['speaker','seed','owner','sample'] as $case) {
         $invalid=$plan; $speaker='Settler';
@@ -1598,7 +1601,7 @@ PHP;
         $script='require '.var_export($root.'/lib/chat_helper_functions.php',true).'; '
             .'require '.var_export($root.'/tests/Fixtures/tts-phpunit.php',true).'; '
             .'require_once '.var_export($root.'/drivers/tts/TtsProviderRegistry.php',true).'; \Synth\Drivers\Tts\TtsProviderRegistry::load(\'pockettts\'); '
-            .'$GLOBALS["SYNTH_TTS_DRIVERS"]["pockettts"]=static fn()=>"pocket-fixture"; '
+            .'\Synth\Bootstrap::setAt("SYNTH_TTS_DRIVERS","pockettts",static fn()=>"pocket-fixture"); '
             .'$out=[]; foreach (["phpunit","pockettts","phpunit"] as $driver) { '
             .'$GLOBALS["TTSFUNCTION"]=$driver; $out[]=callConfiguredTts("Hello","default","switch-fixture"); } echo json_encode($out);';
         $output=(string)shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script));
@@ -1624,7 +1627,7 @@ foreach (['POCKETTTS','CHATTERBOX','XTTSFASTAPI'] as $provider) {
 $seen=[];
 // Stop after real adapter text preparation, before any transport/file/FFmpeg work.
 $GLOBALS['HOOKS']['XTTS_TEXTMODIFIER']=[static function($text) use (&$seen) {
-    $seen[]=[$GLOBALS['TTSFUNCTION'],$text,basename((new ReflectionClass((new ReflectionFunction($GLOBALS['TTS_IN_USE']))->getStaticVariables()['provider']))->getFileName())];
+    $seen[]=[\Synth\Bootstrap::config('TTSFUNCTION'),$text,basename((new ReflectionClass((new ReflectionFunction(\Synth\Bootstrap::config('TTS_IN_USE')))->getStaticVariables()['provider']))->getFileName())];
     throw new RuntimeException('fixture-before-transport');
 }];
 foreach ($order as $driver) {
@@ -1650,8 +1653,8 @@ PHP;
                 .'$drivers=array_values(array_filter($schema["TTSFUNCTION"]["values"],static fn($name)=>$name!=="none")); sort($drivers); '
                 .($reverse ? '$drivers=array_reverse($drivers); ' : '')
                 .'foreach ($drivers as $driver) { require_once $root."/drivers/tts/TtsProviderRegistry.php"; \Synth\Drivers\Tts\TtsProviderRegistry::load($driver); } '
-                .'$valid=[]; foreach($drivers as $driver) $valid[$driver]=is_callable($GLOBALS["SYNTH_TTS_DRIVERS"][$driver]??null); '
-                .'echo json_encode([$valid,$GLOBALS["TTSFUNCTION"],$GLOBALS["TTS"],isset($GLOBALS["db"])]);';
+                .'$valid=[]; foreach($drivers as $driver) $valid[$driver]=is_callable(\Synth\Bootstrap::config("SYNTH_TTS_DRIVERS")[$driver]??null); '
+                .'echo json_encode([$valid,\Synth\Bootstrap::config("TTSFUNCTION"),\Synth\Bootstrap::config("TTS"),\Synth\Bootstrap::has("db")]);';
             $output=(string)shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script));
             [$registered,$selected,$config,$hasDb]=json_decode($output,true,flags:JSON_THROW_ON_ERROR);
             $this->assertCount(17,$registered);
@@ -1679,11 +1682,11 @@ $GLOBALS['db']=new class { public $reads=0; public function fetchOne($sql) { ++$
 foreach (['unitone'=>'fixture-key-one','unittwo'=>'fixture-key-two'] as $region=>$key) {
     $GLOBALS['TTS']['AZURE']=['region'=>$region,'API_KEY'=>$key,'voice'=>'en-US-JennyNeural',
         'validMoods'=>[],'fixedMood'=>'','volume'=>0,'rate'=>1,'countour'=>''];
-    try { $GLOBALS['TTS_IN_USE']('Hello','default','azure-fixture'); throw new LogicException('Transport not reached'); }
+    try { \Synth\Bootstrap::config('TTS_IN_USE')('Hello','default','azure-fixture'); throw new LogicException('Transport not reached'); }
     catch(RuntimeException $error) { if ($error->getMessage()!=='fixture-request-captured') throw $error; }
 }
 $GLOBALS['TTS']['AZURE']['API_KEY']='';
-$missing=$GLOBALS['TTS_IN_USE']('Hello','default','azure-fixture');
+$missing=\Synth\Bootstrap::config('TTS_IN_USE')('Hello','default','azure-fixture');
 echo json_encode([$GLOBALS['requests'],$missing,$GLOBALS['db']->reads]);
 PHP;
         $output=(string)shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg($script));
@@ -1727,7 +1730,7 @@ try {
         $files[]=$file;
         $GLOBALS['attempts']=[]; $GLOBALS['PATCH_OVERRIDE_VOICE']='caller'; $GLOBALS['TTSFUNCTION']='none';
         $output=synth_call_planned_npc_tts($plan,$text,'default',$plan['cache_seed']);
-        $result[]=[$driver,$fallback,$output,$GLOBALS['attempts'],$GLOBALS['PATCH_OVERRIDE_VOICE'],$GLOBALS['TTSFUNCTION']];
+        $result[]=[$driver,$fallback,$output,$GLOBALS['attempts'],\Synth\Bootstrap::config('PATCH_OVERRIDE_VOICE'),\Synth\Bootstrap::config('TTSFUNCTION')];
     }
     echo json_encode($result);
 } finally { foreach($files as $file) if(is_file($file)) unlink($file); }
@@ -1763,7 +1766,7 @@ foreach(['none','omni','xtts','both'] as $case) {
     $inside=synth_with_tts_plan($plan,$plan['cache_seed'],'Hook Fixture',$root,static fn()=>[omnivoice_apply_text_hooks('Hello'),omnivoice_fallback_candidates('fixture-voice')]);
     try { synth_with_tts_plan($plan,$plan['cache_seed'],'Hook Fixture',$root,static function() { throw new RuntimeException('cancel-fixture'); }); }
     catch(RuntimeException $e) { if($e->getMessage()!=='cancel-fixture') throw $e; }
-    $results[]=[$case,$plan['portable'],$inside,$GLOBALS['HOOKS']===$caller,!isset($GLOBALS['SYNTH_ACTIVE_TTS_PLAN']),omnivoice_fallback_candidates('fixture-voice')];
+    $results[]=[$case,$plan['portable'],$inside,\Synth\Bootstrap::config('HOOKS')===$caller,!\Synth\Bootstrap::has('SYNTH_ACTIVE_TTS_PLAN'),omnivoice_fallback_candidates('fixture-voice')];
 }
 echo json_encode($results);
 PHP;
@@ -1825,18 +1828,18 @@ try {
         $out=synth_with_tts_plan($plan,$plan['cache_seed'],'Clone Fixture',$root,static function() use($driver,$provider,$fallback,$primary,$root) {
             foreach([$primary,$fallback] as $voice) {
                 $GLOBALS['PATCH_OVERRIDE_VOICE']=$voice;
-                try { $GLOBALS['SYNTH_TTS_DRIVERS'][$driver]('Hello','default','captured-clone-fixture'); throw new LogicException('No synthesis request'); }
+                try { \Synth\Bootstrap::config('SYNTH_TTS_DRIVERS')[$driver]('Hello','default','captured-clone-fixture'); throw new LogicException('No synthesis request'); }
                 catch(RuntimeException $e) { if($e->getMessage()!=='fixture-request-captured') throw $e; }
             }
             $unknown=synth_prepare_planned_clone_voice($driver,'http://fixture.invalid:18976','uncaptured',$root);
             $mismatch=synth_prepare_planned_clone_voice($driver==='chatterbox'?'xtts-fastapi':'chatterbox','http://fixture.invalid:18976',$primary,$root);
             $GLOBALS['upload_ok']=false;
             $GLOBALS['PATCH_OVERRIDE_VOICE']=$primary;
-            $failed=$GLOBALS['SYNTH_TTS_DRIVERS'][$driver]('Hello','default','captured-clone-fixture');
+            $failed=\Synth\Bootstrap::config('SYNTH_TTS_DRIVERS')[$driver]('Hello','default','captured-clone-fixture');
             return [$unknown,$mismatch,$failed];
         });
         $late=synth_with_tts_plan($presetPlan,$presetPlan['cache_seed'],'Clone Fixture',$root,static fn()=>synth_prepare_planned_clone_voice($driver,'http://fixture.invalid:18976',$preset,$root));
-        $results[]=[$driver,$out,$GLOBALS['uploads'],$GLOBALS['requests'],$late,$GLOBALS['TTSFUNCTION'],$GLOBALS['TTS'],$GLOBALS['PATCH_OVERRIDE_VOICE'],
+        $results[]=[$driver,$out,$GLOBALS['uploads'],$GLOBALS['requests'],$late,\Synth\Bootstrap::config('TTSFUNCTION'),\Synth\Bootstrap::config('TTS'),\Synth\Bootstrap::config('PATCH_OVERRIDE_VOICE'),
             array_column($plan['samples'],'sha256'),hash_file('sha256',$primary),hash_file('sha256',$fallback)];
     }
     echo json_encode($results);
@@ -1889,7 +1892,8 @@ try {
         $replacement=synth_capture_tts_plan($root,'Cloud Fixture','Hello','default');
         $GLOBALS['PATCH_OVERRIDE_TTS_LANGUAGE']='fr';
         $translated=synth_capture_tts_plan($root,'Cloud Fixture','Hello','default');
-        unset($GLOBALS['PATCH_OVERRIDE_TTS_LANGUAGE'],$GLOBALS['PATCH_OVERRIDE_VOICE']);
+        \Synth\Bootstrap::forget('PATCH_OVERRIDE_TTS_LANGUAGE');
+        \Synth\Bootstrap::forget('PATCH_OVERRIDE_VOICE');
         $GLOBALS['TTS'][strtoupper($driver)]['voiceid']='';
         $actor=synth_capture_tts_plan($root,'Cloud Fixture','Hello','default');
         $GLOBALS['SYNTH_CORE_CURRENT_NPC_DATA']=['npc_name'=>'Other Actor','voiceid'=>'must-not-leak'];
@@ -2070,7 +2074,7 @@ foreach(['cartesia'=>'Cartesia','inworld'=>'Inworld'] as $driver=>$title) {
         $config=synth_with_tts_plan($plan,$plan['cache_seed'],'Cloud Fixture',$root,static function() use($getter,$resolver,$hydrate) {
             $config=$getter(); if($resolver()!==null || $hydrate()!==null) throw new RuntimeException('Planned resolver escaped'); return $config;
         });
-        $rows[]=[$driver,$case,$config,$GLOBALS['SYNTH_CORE_CURRENT_TTS_CONNECTOR_ID'],$GLOBALS['TTS'][strtoupper($driver)]['API_KEY']];
+        $rows[]=[$driver,$case,$config,\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_TTS_CONNECTOR_ID'),\Synth\Bootstrap::config('TTS')[strtoupper($driver)]['API_KEY']];
     }
     $prefix='get'.$title.'VoiceCachePrefix'; $remote='get'.$title.'RemoteVoicesCacheKey';
     $one=['connector_id'=>71,'api_key_id'=>'11111111-1111-4111-8111-111111111111','api_key'=>'fixture-key-one','workspace'=>'workspace-A'];
@@ -2181,7 +2185,7 @@ PHP;
                     .'["utterance_id"=>"utt:text-only","tts_cache_key"=>"0123456789abcdef0123456789abcdef"]); '
                     .'if (!$GLOBALS["SYNTH_RESPONSE_STREAMING"]) {'
                     .'$GLOBALS["TTSFUNCTION"]='.var_export($disabled ? 'pockettts' : 'none', true).'; '
-                    .'$line=$GLOBALS["SYNTH_JSON_RESPONSE_LINES"][0]; '
+                    .'$line=\Synth\Bootstrap::config("SYNTH_JSON_RESPONSE_LINES")[0]; '
                     .'$line["tts_cache_key"]="0123456789abcdef0123456789abcdef"; '
                     .'unset($line["text_only"]); '
                     .'synth_emit_json_response_envelope([$line]);}';
