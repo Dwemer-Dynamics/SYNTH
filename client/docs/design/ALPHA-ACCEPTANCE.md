@@ -1,5 +1,17 @@
 # SYNTH open-alpha acceptance
 
+## Flat NPC directory
+
+- [ ] Open Settings from a paired wheel with duplicate names and more than six eligible NPCs.
+      Search, page and select by group position. Verify the target is first and selection changes
+      no actor, profile or activation state. Check keyboard focus and scrolling at high UI scale.
+- [ ] Change the scene or replace the context before entering Settings and while a card is selected.
+      Check missing and changed identities never substitute another NPC. Confirm loss clears the list.
+      Check startup, unpaired connections and VR cannot supply directory names.
+- [ ] Switch quickly among Globals, Profiles and NPCs. Refresh, close and reopen during reads.
+      Check stale results stay hidden, unsaved Globals block navigation and a failed local change
+      survives a visit to NPCs. Verify a new load cannot restore the previous selection.
+
 ## Flat Global Settings
 
 - [ ] At the full capability limit, compare both Globals cards with stored values and defaults.

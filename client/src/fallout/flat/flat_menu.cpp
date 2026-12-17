@@ -3,6 +3,7 @@
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/prisma_settings_host.hpp"
 #include "client/menu_panels.hpp"
+#include "features/settings/NpcDirectory.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
 #include "client/connection_notice.hpp"
@@ -31,6 +32,8 @@ Codec codec;
 std::uint32_t requested_scale{100}, published_scale{100};
 using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
+client::SynthClient::ContextReceipt wheelDirectoryOwner;
+client::NpcDirectory<client::SynthClient::ContextReceipt> npcDirectory;
 client::MenuDiary diary;
 client::MenuLife life;
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
@@ -125,6 +128,7 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     // The pump still validates the complete command before dispatch.
     const std::string_view command{text ? text : "", size};
     const bool panelRead = command.starts_with(R"({"type":"settings.profiles.v1",)") ||
+        command.starts_with(R"({"type":"settings.npcs.v1",)") ||
         (command.starts_with(R"({"type":"settings.globals.v1",)") && command.find(R"(,"base":)") == std::string_view::npos);
     const bool edit = settings && !panelRead && !command.starts_with(R"({"type":"mcmProbe",)");
     if (events.size() >= 16 || size > limit || (edit && edit_queued)) {
@@ -333,6 +337,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             };
             if (eligible(rows.front())) {
                 std::erase_if(rows, [&](const auto& row) { return !eligible(row); });
+                wheelDirectoryOwner = receipt;
                 if (portrait_context(*owner, target.session) == receipt) portrait_receipt = receipt;
                 allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = true;
             }
@@ -380,11 +385,15 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return true;
     }
     if (event.settings) {
-        // Release the wheel, its actor and all receipts before creating the local document.
+        // Carry only the wheel's authorized name projection into this Settings opening.
+        client::NpcDirectory<client::SynthClient::ContextReceipt> directory;
+        if (wheelDirectoryOwner && owner->menu_receipt(target.session) == wheelDirectoryOwner)
+            directory.capture(wheelDirectoryOwner, *scene, rows, frozen);
         const auto session = target.session;
         close();
         if (epoch != serial || session.is_cancelled() || !foreground() || !available() || captures_input()) return true;
         settings_session = session;
+        npcDirectory = std::move(directory);
         return create_view();
     }
     if (event.saved) {
@@ -499,6 +508,8 @@ void close() noexcept {
     }
     (void)codec.close(true);
     portraits.close();
+    wheelDirectoryOwner.reset();
+    npcDirectory = {};
     portrait_receipt.reset();
     panels.close(codec);
     diary = {};
@@ -641,6 +652,7 @@ static bool pump_settings(client::PluginSession& argOwner) {
         (settings_timeout != Clock::time_point{} && now >= settings_timeout)) return false;
     const mcm::Page page{serial, settings_session->generation().value()};
     Event event;
+    std::string_view npcCommand;
     {
         std::scoped_lock lock{gate};
         if (overflow) return false;
@@ -700,9 +712,14 @@ static bool pump_settings(client::PluginSession& argOwner) {
                 read->result.store(std::make_shared<const std::string>(read->unavailable()));
             return true;
         }
-        settings_timeout = now + std::chrono::seconds{5};
-        if (!expected_echo.empty() && deadline < settings_timeout) settings_timeout = deadline;
-        if (!settings_revision || !mcm::submit(page, std::move(event.command), settings_timeout)) return false;
+        if (!settings_revision) return false;
+        if (event.command.starts_with(R"({"type":"settings.npcs.v1",)")) {
+            npcCommand = event.command;
+        } else {
+            settings_timeout = now + std::chrono::seconds{5};
+            if (!expected_echo.empty() && deadline < settings_timeout) settings_timeout = deadline;
+            if (!mcm::submit(page, std::move(event.command), settings_timeout)) return false;
+        }
     }
     if (!listening) return true;
     if (!settings_session || serial != page.opening || settings_session->is_cancelled() ||
@@ -711,6 +728,14 @@ static bool pump_settings(client::PluginSession& argOwner) {
     if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return false;
     if (focused) {
         if (mcm::live() != page) return false;
+        if (npcDirectory.active() || !npcCommand.empty()) {
+            const auto receipt = argOwner.diary_receipt(*settings_session);
+            const auto reply = npcDirectory.poll(npcCommand, page.opening, page.generation, receipt);
+            if (!reply.empty()) {
+                interop.InteropCall(view, mcm::Bridge::receiver, reply.c_str());
+                return true;
+            }
+        }
         if (globals) {
             auto answer = globals->result.load();
             const bool current = now < globalsDeadline && globalsReader &&

@@ -63,6 +63,17 @@ numbers its own requests within an opening. Only the current request can publish
 - Profiles shows the published target's assignment or default, model availability and profile
   options. Browsing the roster is read-only. Neither page is available in VR.
 
+### Flat NPC directory
+
+NPCs uses the paired wheel group, with the target first and up to 15 other eligible placed actors.
+The client checks both reference and base identities, including their plugins, at Settings entry.
+Only names enter the page. Search and six-card pages run locally. Select a card to see its position
+in this list. Matching names can represent different actors.
+
+Refresh checks the original publication. A busy check can be retried. After ownership changes,
+open a new wheel. The list has no world search, portrait lookup, profile filter, editor or activation
+action. Startup and VR do not open this page.
+
 ## Everyone audience
 
 The flat root menu has an Audience row: Normal is the existing automatic and targeted behavior; Everyone addresses eligible NPCs within Standard or Shout hearing range, and one NPC replies. VR has no in-game picker: choose the audience in the server dashboard, then press `SYNTHControl`; each completed refresh reports the acknowledged audience, and the `Server settings confirmed` status that opens VR dialogue is unchanged.

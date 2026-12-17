@@ -8,6 +8,10 @@ Profiles inspects the published target's assignment or default and the available
 It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
 Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
 
+The flat NPCs tab reads up to 16 names from the group captured for this wheel.
+It requires the same paired context at wheel focus and Settings entry. Refresh checks
+ownership again. Reopen from a new wheel to change the group. No server request is added.
+
 ## Flat Background Life
 
 The [roster and history menu](BACKGROUND-LIFE.md#flat-menu) retains actor handles in the client.
