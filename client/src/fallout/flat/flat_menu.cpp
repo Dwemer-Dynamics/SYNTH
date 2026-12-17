@@ -941,6 +941,13 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (publish(epoch, codec.menu_scale(percent)) && view && serial == epoch) published_scale = percent;
             if (!view || serial != epoch) return {};
         }
+        if (focused && recipient && codec.voice_ticket()) {
+            const auto epoch = serial;
+            const auto update = codec.voice_progress(ui::detail::voice_import.ticket(),
+                                                     owner->voice_progress(recipient->session));
+            if (!update.empty() && !publish(epoch, update)) return failure();
+            if (!view || serial != epoch) return {};
+        }
         // Portraits run only on idle pumps, after input and ordinary panel completions.
         if (idle) {
             if (!focused || !recipient || !portrait_receipt) return {};

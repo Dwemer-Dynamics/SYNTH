@@ -1,5 +1,11 @@
 # SYNTH open-alpha acceptance
 
+## Flat Utilities
+
+- [ ] Reopen during discovery and automatic sampling. Check counts, Stop, immediate Send All
+      after Stop, and saved samples. Repeat after reconnect and load. Check keyboard focus and
+      double-clicks at enlarged scales in the embedded view.
+
 ## Flat Profiles edit fixture
 
 - [ ] Check unmarked and older-server reads, fallback defaults, unslotted assignments and

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/menu_bridge.hpp"
+#include "voice/VoiceProgress.h"
 #include "protocol/json.hpp"
 #include "features/diary/DiaryPage.h"
 
@@ -167,6 +168,7 @@ public:
         auto result = opening_.serial ? message("close", {}) : std::string{};
         bridge_.close();
         opening_ = {};
+        voice_sent_.reset();
         token_.clear();
         chat_parent_.clear();
         name_.clear();
@@ -520,6 +522,21 @@ public:
         return chat_ ? controls_message() : std::string{};
     }
 
+    [[nodiscard]] Id voice_ticket() const {
+        return opening_.serial && !chat_ ? allowed_.voice_ticket : 0;
+    }
+
+    // Suppress unchanged snapshots only within this opening. A different ticket cannot reauthorize it.
+    [[nodiscard]] std::string voice_progress(Id ticket, voice::Progress state) {
+        if (!voice_ticket()) return {};
+        if (ticket != voice_ticket()) state = {};
+        if (voice_sent_ == state) return {};
+        voice_sent_ = state;
+        return message("voiceProgress", {{"revision", ++voice_revision_}, {"phase", Id(state.phase)},
+            {"bulk", state.bulk}, {"bulkPending", state.bulkPending},
+            {"ready", state.ready}, {"failed", state.failed}, {"total", state.total}});
+    }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -689,6 +706,8 @@ private:
     Bridge bridge_;
     Bridge::Opening opening_{};
     Permissions allowed_{};
+    std::optional<voice::Progress> voice_sent_;
+    Id voice_revision_{};
     Array group_;
     std::string page_, token_, name_, decision_;
     std::string chat_parent_;
