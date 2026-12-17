@@ -59,8 +59,50 @@
     grid-auto-rows: minmax(54px, auto);
     gap: 10px;
 }
+#utilities {
+    container-type: inline-size;
+    width: min(90vw, 870px);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    border-width: 2px;
+}
+#utilities header {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    padding: 13px 24px;
+    border-bottom: 2px solid var(--line);
+}
+#utilities-back { padding-block: 3px; grid-column: 2; font-size: 1.25em; letter-spacing: .16em; }
+#utilities [data-close] { justify-self: end; }
+#utilities h2 { color: var(--accent); font-size: 1.2em; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+#utilities .tools { display: grid; gap: 10px; padding: 24px; overflow-y: auto; }
+#utilities .tools > div {
+    display: grid;
+    grid-template-columns: minmax(125px, 1fr) minmax(0, 2fr) minmax(106px, auto);
+    align-items: center;
+    gap: 14px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #28282ca6;
+}
+#utilities .tools button { padding: 12px 18px; line-height: 22px; }
+#utilities .tools span { font-size: 14px; color: var(--muted); }
+#utilities footer { text-align: center; font-size: 14px; border-top: 1px solid var(--line); padding: 16px 24px; color: var(--muted); }
+@container (max-width: 570px) {
+    #utilities .tools > div { grid-template-columns: 1fr auto; gap: 6px; }
+    #utilities .tools span { grid-area: 2 / 1 / 3 / 3; }
+}
+@container (max-width: 400px) {
+    #utilities .tools { padding: 10px; }
+    #utilities .tools > div { display: flex; flex-direction: column; align-items: stretch; }
+    #utilities .tools button { padding-inline: 8px; }
+}
+
 /* Keep the same grid positions when intervening destinations are unavailable. */
 #open-diaries { grid-area: 2 / 2; }
+#utilities-button { grid-area: 3 / 2; }
 #browser-home-button { grid-area: 3 / 3; }
 #server-plugins-button { grid-area: 4 / 1; }
 #master-settings-button { grid-area: 5 / 1; }
@@ -159,6 +201,7 @@
 #npc-wheel-menu:hover, #npc-wheel-menu:focus { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 840px) {
     #open-diaries { grid-area: 3 / 1; }
+    #utilities-button { grid-area: 4 / 2; }
     #browser-home-button { grid-area: 5 / 1; }
     #server-plugins-button { grid-area: 5 / 2; }
     #master-settings-button { grid-area: 7 / 1; }
@@ -167,6 +210,7 @@
 }
 @media (max-width: 500px) {
     #open-diaries { grid-area: 5 / 1; }
+    #utilities-button { grid-area: 8 / 1; }
     #browser-home-button { grid-area: 9 / 1; }
     #server-plugins-button { grid-area: 10 / 1; }
     #master-settings-button { grid-area: 13 / 1; }
@@ -178,4 +222,9 @@
     #master-modal .choices { --inset: 12px; }
     #master-modal .menu-footer { height: 36px; padding-block: 0; }
     #hover-description { line-height: 16px; }
+}
+.enlarged #utilities {
+    zoom: var(--scale);
+    max-width: calc(90vw / var(--scale));
+    max-height: calc(90vh / var(--scale));
 }
