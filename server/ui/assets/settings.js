@@ -160,7 +160,10 @@ SynthUi.page('settings', ctx => {
         }
     });
 
-    const allTabs = [...root.querySelectorAll('[data-tabs] [role="tab"]')];
+    const allTabs = [...document.querySelectorAll('.synth-settings-nav [data-settings-section]')];
+    const links = [...document.querySelectorAll('[data-settings-section]')];
+    // Keep the original Memory and Lore URLs pointing to their cards in the combined categories.
+    const merged = new Map([['ai-memory', 'context-knowledge'], ['lore', 'world']]);
     const panelsBox = $('[data-panels]');
     const saveAll = $('[data-save-all]');
     const discard = $('[data-discard]');
@@ -198,29 +201,32 @@ SynthUi.page('settings', ctx => {
 
     const activate = (key, focus = false, hash = '') => {
         if (!tabs.length) return;
-        const known = tabs.some(tab => tab.dataset.tab === key) ? key :
+        const requested = merged.get(key) || key;
+        const known = tabs.some(tab => tab.dataset.tab === requested) ? requested :
             tabs.find(tab => tab.dataset.tab === 'prompt-rechat')?.dataset.tab || tabs[0].dataset.tab;
-        for (const tab of tabs) {
-            const on = tab.dataset.tab === known;
-            tab.setAttribute('aria-selected', on ? 'true' : 'false');
-            tab.tabIndex = on ? 0 : -1;
-            if (on && focus) tab.focus();
+        for (const link of links) {
+            const on = link.dataset.settingsSection === known;
+            link.classList.toggle('active', on);
+            if (on) link.setAttribute('aria-current', 'page');
+            else link.removeAttribute('aria-current');
         }
+        const current = tabs.find(tab => tab.dataset.tab === known);
+        current.closest('.tab-group').classList.add('active');
+        if (focus) current.focus();
+        current.scrollIntoView({block: 'nearest', inline: 'nearest'});
         for (const panel of panelsBox.children) panel.hidden = panel.dataset.category !== known;
         if (known === 'context-knowledge') updatePreview?.();
+        if (merged.has(key)) panelsBox.querySelector('[data-legacy="' + key + '"]')?.scrollIntoView({block: 'center'});
+        else if (!hash) root.closest('.synth-page-frame').scrollTop = 0;
         const address = new URL(window.location.href);
-        address.searchParams.set('settings_tab', known);
-        if (hash || address.hash.startsWith('#setting-global-')) address.hash = hash;
+        address.searchParams.set('settings_tab', merged.has(key) && requested === known ? key : known);
+        if (hash || address.hash === '#search-settings' || address.hash.startsWith('#setting-global-')) address.hash = hash;
         history.replaceState(history.state, '', address);
     };
     // Index only rendered editors. Never include saved values, drafts or connector choices.
     const catalog = [];
-    const searchOpen = $('[data-search-open]');
+    const searchOpen = document.querySelector('.synth-settings-nav [data-search-open]');
     const dialog = $('[data-search]');
-    const field = dialog.querySelector('input');
-    const list = dialog.querySelector('[role=listbox]');
-    let matches = [];
-    let active = -1;
 
     const reveal = item => {
         activate(item.category, false, item.id ? '#' + item.id : '');
@@ -235,66 +241,94 @@ SynthUi.page('settings', ctx => {
         if (item) reveal(item);
         else activate(new URLSearchParams(location.search).get('settings_tab'));
     };
-    const highlight = index => {
-        if (!matches.length) return;
-        list.children[active]?.setAttribute('aria-selected', 'false');
-        active = (index + matches.length) % matches.length;
-        const option = list.children[active];
-        option.setAttribute('aria-selected', 'true');
-        field.setAttribute('aria-activedescendant', option.id);
-        option.scrollIntoView({block: 'nearest'});
+    // The inline finder and modal share the editor catalog, with independent keyboard selection.
+    const bindFinder = (box, inline) => {
+        const field = box.querySelector('input');
+        const list = box.querySelector('[role=listbox]');
+        let matches = [];
+        let active = -1;
+        const close = () => {
+            if (!inline) return dialog.close();
+            field.value = '';
+            field.setAttribute('aria-expanded', 'false');
+            field.removeAttribute('aria-activedescendant');
+            list.hidden = true;
+            box.querySelector('[role=status]').textContent = '';
+        };
+        if (inline) list.addEventListener('mousedown', event => event.preventDefault());
+        if (inline) box.addEventListener('focusout', event => {
+            if (!box.contains(event.relatedTarget)) close();
+        });
+        const highlight = index => {
+            if (!matches.length) return;
+            list.children[active]?.setAttribute('aria-selected', 'false');
+            active = (index + matches.length) % matches.length;
+            const option = list.children[active];
+            option.setAttribute('aria-selected', 'true');
+            field.setAttribute('aria-activedescendant', option.id);
+            option.scrollIntoView({block: 'nearest'});
+        };
+        const findSettings = () => {
+            if (inline) {
+                if (!field.value.trim()) return close();
+                field.setAttribute('aria-expanded', 'true');
+                list.hidden = false;
+            }
+            const terms = field.value.toLowerCase().split(/\s+/).filter(Boolean);
+            matches = catalog.filter(item => terms.every(term => item.text.includes(term)));
+            field.removeAttribute('aria-activedescendant');
+            active = -1;
+            list.replaceChildren(...matches.map((item, index) => {
+                const address = new URL(location.href);
+                address.searchParams.set('settings_tab', item.category);
+                address.hash = item.id;
+                return h('a', {id: list.id + '-' + index, href: address.href, role: 'option', tabindex: -1, 'data-index': index},
+                    h('strong', {text: item.label}), h('span', {class: 'synth-muted', text: item.where}));
+            }));
+            box.querySelector('[role=status]').textContent = matches.length
+                ? matches.length + ' found. Use ↑ and ↓ to choose, Enter to open.' : 'No matching settings.';
+            highlight(0);
+        };
+        field.addEventListener('input', findSettings);
+        field.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (inline && list.hidden) return;
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                close();
+            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                highlight(active + (event.key === 'ArrowDown' ? 1 : -1));
+            } else if (event.key === 'Enter' && matches[active]) {
+                event.preventDefault();
+                close();
+                reveal(matches[active]);
+            }
+        });
+        list.addEventListener('click', event => {
+            const option = event.target.closest('[role=option]');
+            if (!option || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            close();
+            reveal(matches[Number(option.dataset.index)]);
+        });
+
+        return findSettings;
     };
-    const findSettings = () => {
-        const terms = field.value.toLowerCase().split(/\s+/).filter(Boolean);
-        matches = catalog.filter(item => terms.every(term => item.text.includes(term)));
-        field.removeAttribute('aria-activedescendant');
-        active = -1;
-        list.replaceChildren(...matches.map((item, index) => {
-            const address = new URL(location.href);
-            address.searchParams.set('settings_tab', item.category);
-            address.hash = item.id;
-            return h('a', {id: 'st-result-' + index, href: address.href, role: 'option', tabindex: -1, 'data-index': index},
-                h('strong', {text: item.label}), h('span', {class: 'synth-muted', text: item.where}));
-        }));
-        dialog.querySelector('[role=status]').textContent = matches.length
-            ? matches.length + ' found. Use ↑ and ↓ to choose, Enter to open.' : 'No matching settings.';
-        highlight(0);
-    };
+    bindFinder($('[data-find]'), true);
+    const findSettings = bindFinder(dialog, false);
     const openSearch = () => {
-        field.value = '';
+        dialog.querySelector('input').value = '';
         dialog.showModal();
         findSettings();
     };
-    searchOpen.addEventListener('click', openSearch);
+    searchOpen.addEventListener('click', openSearch, {signal});
     document.addEventListener('keydown', event => {
         if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || event.altKey || event.shiftKey ||
             searchOpen.disabled || document.querySelector('dialog[open]')) return;
         event.preventDefault();
         openSearch();
     }, {signal});
-    field.addEventListener('input', findSettings);
-    field.addEventListener('keydown', event => {
-        if (event.isComposing) return;
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            dialog.close();
-        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            highlight(active + (event.key === 'ArrowDown' ? 1 : -1));
-        } else if (event.key === 'Enter' && matches[active]) {
-            event.preventDefault();
-            dialog.close();
-            reveal(matches[active]);
-        }
-    });
-    list.addEventListener('click', event => {
-        const option = event.target.closest('[role=option]');
-        if (!option || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        event.preventDefault();
-        dialog.close();
-        reveal(matches[Number(option.dataset.index)]);
-    });
-
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
     const controlFor = (definition, extra, id, connectors) => {
         const type = String(definition.type || 'string');
@@ -365,10 +399,19 @@ SynthUi.page('settings', ctx => {
     const render = (definitions, values, connectors) => {
         const byKey = Object.fromEntries(definitions.map(definition => [definition.key, definition]));
         const valueOf = Object.fromEntries(values.map(item => [item.key, item]));
+        const shortcuts = h('div', {class: 'st-jumps'});
+        const common = h('section', {class: 'st-panel', 'data-category': 'common', 'aria-labelledby': 'st-tab-common', hidden: true},
+            h('div', {class: 'synth-card st-card'}, h('h2', {text: 'Common settings'}),
+                h('p', {class: 'st-note', text: 'Jump to a setting in its category.'}), shortcuts));
+        panelsBox.append(common);
         for (const [category, cards] of Object.entries(LAYOUT)) {
+            if (merged.has(category)) continue;
+            const extra = [...merged].find(([, parent]) => parent === category)?.[0];
             const tab = allTabs.find(item => item.dataset.tab === category);
-            const panel = h('div', {class: 'st-panel', id: 'st-panel-' + category, role: 'tabpanel', 'aria-labelledby': tab.id, 'data-category': category, hidden: true});
-            for (const [title, note, keys] of cards) {
+            const panel = h('div', {class: 'st-panel', id: 'st-panel-' + category, role: 'region', 'aria-labelledby': tab.id, 'data-category': category, hidden: true});
+            for (const section of cards.concat(LAYOUT[extra] || [])) {
+                const [title, note, keys] = section;
+                const start = catalog.length;
                 const list = h('div', {class: 'st-rows'});
                 const editors = [];
                 for (const entry of keys) {
@@ -393,7 +436,7 @@ SynthUi.page('settings', ctx => {
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
                         const label = labels[key] || key;
-                        const where = tab.firstChild.textContent + ' › ' + title;
+                        const where = tab.querySelector('.tab-label').textContent + ' › ' + title;
                         const text = [label, key, where, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
                         catalog.push({id, category, node, label, where, text});
                     }
@@ -410,6 +453,13 @@ SynthUi.page('settings', ctx => {
                 } else {
                     list.append(...editors.map(row => row.node));
                 }
+                if (!cards.includes(section)) card.dataset.legacy = extra;
+                if (catalog.length > start) {
+                    const item = catalog[start];
+                    const shortcut = h('button', {type: 'button', text: item.label});
+                    shortcut.addEventListener('click', () => reveal(item));
+                    shortcuts.append(shortcut);
+                }
                 panel.append(card);
             }
             if (category === 'context-knowledge') {
@@ -421,23 +471,40 @@ SynthUi.page('settings', ctx => {
                 for (const heading of headings) {
                     heading.tabIndex = -1;
                     const jump = h('button', {type: 'button', text: heading.textContent});
+                    if (heading === headings[0]) jump.setAttribute('aria-current', 'location');
                     jump.addEventListener('click', () => {
+                        jumps.querySelector('[aria-current]')?.removeAttribute('aria-current');
+                        jump.setAttribute('aria-current', 'location');
                         heading.focus({preventScroll: true});
                         heading.scrollIntoView({block: 'center'});
                     });
                     jumps.append(jump);
                 }
+                const top = h('button', {type: 'button', text: '↑ Top'});
+                top.addEventListener('click', () => {
+                    root.closest('.synth-page-frame').scrollTop = 0;
+                    $('#st-find-input').focus({preventScroll: true});
+                });
+                jumps.append(top);
                 panel.prepend(jumps);
             }
             tab.hidden = !panel.children.length;
+            for (const link of links) if (link.dataset.settingsSection === category) link.hidden = tab.hidden;
             if (!tab.hidden) panelsBox.append(panel);
         }
         panelsBox.addEventListener('input', refresh);
         panelsBox.addEventListener('change', refresh);
+        for (const link of links) {
+            if (link.dataset.settingsSection === 'common') link.hidden = !shortcuts.children.length;
+            link.addEventListener('click', event => {
+                if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                activate(link.dataset.settingsSection);
+            }, {signal});
+        }
         tabs = allTabs.filter(tab => !tab.hidden);
         if (!tabs.length) status(statusLine, 'No settings are available.', 'error');
         tabs.forEach((tab, index) => {
-            tab.addEventListener('click', () => activate(tab.dataset.tab));
             tab.addEventListener('keydown', event => {
                 const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
                 if (!step) return;
@@ -446,7 +513,10 @@ SynthUi.page('settings', ctx => {
             });
         });
         searchOpen.disabled = !catalog.length;
+        $('#st-find-input').disabled = !catalog.length;
+        const searchRequested = location.hash === '#search-settings';
         followBookmark();
+        if (searchRequested && catalog.length) openSearch();
         window.addEventListener('hashchange', followBookmark, {signal});
         refresh();
     };
@@ -530,6 +600,12 @@ SynthUi.page('settings', ctx => {
     })();
 
     // ---- Presets
+    const presetToggle = $('[data-preset-toggle]');
+    presetToggle.addEventListener('click', () => {
+        const presets = $('#st-presets');
+        presets.hidden = !presets.hidden;
+        presetToggle.setAttribute('aria-expanded', String(!presets.hidden));
+    });
     const presetBar = $('[data-presets]');
     const presetSelect = presetBar.querySelector('[data-preset]');
     const presetNote = presetBar.querySelector('[data-preset-note]');

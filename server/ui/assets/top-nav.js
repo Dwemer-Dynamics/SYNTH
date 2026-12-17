@@ -9,16 +9,21 @@
 (function () {
     'use strict';
 
-    var current = document.querySelector('.synth-subnav .tab-button.active');
-    var strip = current ? current.closest('.tab-buttons') : null;
-    // Settings scrolls all groups together on narrow screens.
-    if (current && current.closest('.synth-settings-nav') && matchMedia('(max-width: 900px)').matches) {
-        strip = current.closest('.tab-groups');
+    // Keep keyboard focus visible first, then the active page when the strip changes width.
+    function revealTab() {
+        var current = document.querySelector('.synth-subnav .tab-button:focus') ||
+            document.querySelector('.synth-subnav .tab-button.active');
+        if (!current) return;
+        var strip = current.closest('.synth-settings-nav') && matchMedia('(max-width: 900px)').matches
+            ? current.closest('.tab-groups') : current.closest('.tab-buttons');
+        if (!strip || strip.scrollWidth <= strip.clientWidth) return;
+        var left = current.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+        if (left < 0 || left + current.offsetWidth > strip.clientWidth) {
+            strip.scrollLeft += left - (strip.clientWidth - current.offsetWidth) / 2;
+        }
     }
-    if (strip && strip.scrollWidth > strip.clientWidth) {
-        var left = current.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
-        strip.scrollLeft = left - (strip.clientWidth - current.offsetWidth) / 2;
-    }
+    revealTab();
+    window.addEventListener('resize', revealTab);
 
     // A focused link of a scrolling row is shown whole; browsers leave a partly visible one where it is.
     document.addEventListener('focusin', function (event) {

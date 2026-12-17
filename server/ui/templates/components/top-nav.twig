@@ -58,5 +58,5 @@
 
 {% macro item(item, current, base) %}
 {%- set on = current is not null and item.key == current -%}
-<a class="synth-top-item{{ on ? ' active' : '' }}" href="{{ (base ~ item.href)|e }}"{% if on %} aria-current="page"{% endif %}><span class="synth-top-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a>
+<a class="synth-top-item{{ on ? ' active' : '' }}" {% if item.settings_section|default(false) %}data-settings-section="{{ item.key }}" {% endif %}href="{{ (base ~ item.href)|e }}"{% if on %} aria-current="page"{% endif %}><span class="synth-top-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a>
 {%- endmacro %}
