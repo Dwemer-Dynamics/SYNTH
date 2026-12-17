@@ -1371,7 +1371,20 @@ void pump_runtime_impl() {
                 pickers.vanilla_dialogue =
                     synth::adapters::commonlib::save_context_store.vanilla_dialogue(session_save_epoch, requested);
             }
-            if (change && change->setting != "vanillaDialogue") {
+            const bool mood_change = change && (change->setting == "mood" || change->setting == "customMood");
+            if (const auto opening = flat_menu::chat_session()) {
+                if (mood_change && !controls.pending) {
+                    const bool custom = change->setting == "customMood";
+                    if (!session->select_player_mood(*opening, custom ? "custom" : change->value,
+                                                     custom ? std::string_view(change->value) : std::string_view{}))
+                        pickers.status = "Mood unchanged";
+                }
+                if (const auto mood = session->player_mood(*opening)) {
+                    pickers.mood = mood->key().empty() ? "neutral" : mood->key();
+                    pickers.custom_mood = mood->custom();
+                }
+            }
+            if (change && !mood_change && change->setting != "vanillaDialogue") {
                 bool sent;
                 if (change->setting == "mode") {
                     sent = session->request_control("mode", change->value);

@@ -214,6 +214,10 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #chat-halt.armed { border-color: #e0a07a; color: #e0a07a; }
 #chat-controls { flex-wrap: wrap; gap: 6px; padding: 6px 0 0; font-size: 0.85em; }
 #chat-speech { gap: 0; }
+#chat-mood { max-width: 14em; }
+#mood-editor { flex: 1 1 100%; }
+#mood-draft { flex: 1; min-width: 0; }
+#mood-status:empty { display: none; }
 #chat-speech button { padding: 3px 8px; border-radius: 0; }
 #chat-speech button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--wash); }
 #chat-controls select { padding: 3px 6px; }

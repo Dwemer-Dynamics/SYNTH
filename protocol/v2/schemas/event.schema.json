@@ -114,6 +114,10 @@
   },
   "allOf": [
     {
+      "if": {"properties": {"payload": {"type": "object", "required": ["control"], "properties": {"control": {"anyOf": [{"required": ["player_mood"]}, {"required": ["player_mood_custom"]}]}}}}},
+      "then": {"properties": {"type": {"enum": ["input_text", "input_audio"]}, "capabilities": {"contains": {"const": "control.player_mood"}}}}
+    },
+    {
       "if": {
         "anyOf": [
           {"properties": {"type": {"const": "control"}, "payload": {"properties": {"setting": {"const": "model_mode"}}, "required": ["setting"]}}},

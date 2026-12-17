@@ -34,6 +34,8 @@ public:
         std::vector<Option> modes, models;
         bool pending{};
         std::optional<bool> vanilla_dialogue{};
+        std::optional<std::string> mood{};
+        std::string custom_mood{};
         bool operator==(const Controls&) const = default;
     };
     // Picker choices use offered values. The capture switch maps a strict boolean to on/off.
@@ -243,7 +245,11 @@ public:
             const auto setting = field(*data, "setting");
             if (count != 9 || !controls_ready_ || controls_.pending) return {};
             auto value = field(*data, "value");
-            if (setting == "vanillaDialogue") {
+            if (setting == "mood" || setting == "customMood") {
+                // The save-bound session validates the key and Unicode draft atomically.
+                if (!controls_.mood || !data->find("value") || !data->find("value")->is_string() ||
+                    value.size() > (setting == "mood" ? 16U : 1280U)) return {};
+            } else if (setting == "vanillaDialogue") {
                 const auto* raw_value = data->find("value");
                 const auto* enabled = raw_value ? std::get_if<bool>(&raw_value->storage()) : nullptr;
                 if (!enabled || !controls_.vanilla_dialogue || *enabled == *controls_.vanilla_dialogue) return {};
@@ -505,6 +511,7 @@ private:
         };
         return message("chatSetControls", {{"mode", controls_.mode}, {"model", controls_.model},
             {"vanillaDialogue", controls_.vanilla_dialogue ? Value{*controls_.vanilla_dialogue} : Value{}},
+            {"mood", controls_.mood ? Value{*controls_.mood} : Value{}}, {"customMood", controls_.custom_mood},
             {"controlRequest", control_request_}, {"status", controls_.status}, {"pending", controls_.pending},
             {"modes", list(controls_.modes)}, {"models", list(controls_.models)}});
     }

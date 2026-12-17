@@ -639,6 +639,17 @@ public:
 
     using ControlState = ServerControl::State;
 
+    // Game thread only. The opening token belongs to this save-bound session, even across a same-save reload.
+    [[nodiscard]] std::optional<protocol_native::PlayerMood> player_mood(const core::CancellationToken& opening) const {
+        if (terminal_.load() || halting_.load() || opening.is_cancelled() || !cancellation_.contains(opening) ||
+            !client_.player_mood_ready()) return std::nullopt;
+        return player_mood_;
+    }
+    [[nodiscard]] bool select_player_mood(const core::CancellationToken& opening, std::string_view key,
+                                          std::string_view draft = {}) {
+        return player_mood(opening).has_value() && player_mood_.select(key, draft);
+    }
+
     [[nodiscard]] ControlState control_state() const { return server_control_.state(); }
 
     [[nodiscard]] std::optional<integration::PromptTarget> prepare_control_target(const Snapshot& snapshot) {
@@ -1292,7 +1303,7 @@ public:
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
         return dialogue_.begin_voice_capture(snapshot,
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire),
-            [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }, [this] { mark_activity(); }, current_controls());
+            [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }, [this] { mark_activity(); }, voice_controls());
     }
 
     void cancel_voice_capture() {
@@ -1304,7 +1315,7 @@ public:
     // Called once on the game thread at speech admission, never from the microphone worker.
     void bind_voice_target(const Snapshot& snapshot) {
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
-        dialogue_.bind_voice_target(snapshot, current_controls());
+        dialogue_.bind_voice_target(snapshot, voice_controls());
     }
 
     [[nodiscard]] std::uint32_t voice_target_form_id() const noexcept {
@@ -1394,6 +1405,9 @@ public:
         case PlayerDialogue::TextCommand::text: break;
         }
         const auto target = turn->target ? identity(*turn->target) : identity(snapshot->player());
+        // Use the final retained mode at Send. External Ask bypasses this admission.
+        if (client_.player_mood_ready() && protocol_native::player_mood_mode(turn->controls.mode))
+            turn->controls.mood = player_mood_;
         if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent))
             return false;
         if (turn->target && turn->controls.audience == protocol_native::AudienceIntent::normal)
@@ -1707,6 +1721,16 @@ public:
 private:
     [[nodiscard]] core::CancellationToken current_turn_token() { return dialogue_.current_turn(); }
 
+    // Freeze at push-to-talk or open-mic speech admission, before upload and context publication.
+    [[nodiscard]] PlayerDialogue::Controls voice_controls() {
+        return [this] {
+            auto controls = current_controls()();
+            if (client_.player_mood_ready() && protocol_native::player_mood_mode(controls.mode))
+                controls.mood = player_mood_;
+            return controls;
+        };
+    }
+
     // Per-call views of session state passed to the dialogue owner; never retained by it.
     [[nodiscard]] PlayerDialogue::Controls current_controls() {
         return [this] {
@@ -1907,6 +1931,7 @@ private:
     // Game thread only. Only individually addressed, admitted player text and voice turns update this.
     std::optional<NpcEditorTarget> last_addressed_;
     tasks::TaskLanes network_;
+    protocol_native::PlayerMood player_mood_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
     // Borrows the client and network lane declared above; its sync tasks capture it and ~PluginSession joins the lane first.
     SpectatorSync spectator_{{client_, network_, cancellation_.token()}};

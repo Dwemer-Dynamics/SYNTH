@@ -10,6 +10,9 @@ function synthCurrentPlayerInputMessages(array $event, array $gameRequest): arra
         return [];
     }
     $text = $gameRequest[3] ?? '';
+    if (is_string($text) && $gameRequest[0] !== 'narrator_inputtext') {
+        $text = \Synth\Managers\ContextManager\PlayerMood::promptText($event, $text);
+    }
     return is_string($text) && trim($text) !== ''
         ? [['role' => 'user', 'content' => $text]] : [];
 }
