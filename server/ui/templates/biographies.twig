@@ -6,11 +6,38 @@
   again and offers Undo. ui/assets/biographies.js (SynthUi.page('biographies')) fills it through /api/v1/edit.
 #}
 {% extends 'layouts/library.twig' %}
-{% set page = {key: 'biographies', class: 'library-page biographies-page', title: 'NPC Biographies', note: 'Character templates applied when a new NPC registers. Yours replace stock templates with the same name.'} %}
-{% set library = {noun: 'biographies', search_label: 'Search NPC names and text', kind: 'npcbio', delete_words: 'DELETE ALL BIOGRAPHIES'} %}
-{% block library_batch %}
-    <p>Templates apply only when a new NPC registers. Edit NPCs that are already active in SYNTH NPCs.</p>
-    <p>Stock templates stay read-only: <strong>Edit copy</strong> saves your own template under the same name, and deleting it brings the stock one back.</p>
-    <p>A CSV row replaces your template with the same name. Columns: npc_name, core, then the optional fields in the order of the example file.</p>
+{% set page = {key: 'biographies', class: 'library-page biographies-page', title: 'NPC Biographies', note: 'Manage character templates for newly registered NPCs.'} %}
+{% set library = {noun: 'biographies', add_label: 'Add new entry', search_label: 'Search NPC names and text', kind: 'npcbio', delete_words: 'DELETE ALL BIOGRAPHIES'} %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/biographies.css">{% endblock %}
+{% block library_cards %}
+<div class="bio-cards" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">
+    <details class="synth-card library-card">
+        <summary><h2>Batch upload</h2></summary>
+        <form class="library-import" data-library-import>
+            <label>CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
+            <button type="submit" class="btn-primary">Import CSV</button>
+        </form>
+        <div class="library-files">
+            <a class="button" href="{{ api_root_path }}/library/npcbio/example.csv" download>Example CSV</a>
+            <a class="button" href="{{ api_root_path }}/library/npcbio/export.csv" download>Export yours</a>
+        </div>
+        <p>A CSV row replaces your template with the same name. Columns: npc_name, core, then the optional fields in the order of the example file.</p>
+    </details>
+    <details class="synth-card library-card">
+        <summary><h2>Database management</h2></summary>
+        <p>Templates apply only when a new NPC registers. Edit NPCs that are already active in SYNTH NPCs.</p>
+        <p>Stock templates stay read-only. <strong>Edit copy</strong> saves your own template under the same name, and deleting it brings the stock one back.</p>
+        <p>Deleting all your templates cannot be undone. Stock templates stay.</p>
+        <div class="library-files"><button type="button" class="danger" data-library-delete-all>Delete all of yours</button></div>
+    </details>
+</div>
+<p class="synth-status" data-library-files-status role="status"></p>
+<h2 id="entries" tabindex="-1">NPC bio templates database</h2>
+{% endblock %}
+{% block library_extra_filters %}
+        <div class="library-filter">
+            <strong class="library-filter-label" id="bio-sort-label">Sort order:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="bio-sort-label" data-library-sort></div>
+        </div>
 {% endblock %}
 {% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/biographies.js" defer></script>{% endblock %}
