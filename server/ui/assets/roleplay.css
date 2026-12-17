@@ -40,30 +40,42 @@
 .roleplay-view .roleplay-forgotten td { opacity: .6; }
 .roleplay-view dialog label { display: grid; gap: var(--synth-space-1); margin: 0 0 var(--synth-space-3); }
 
-/* Adventure: the calendar beside the open chapter; stacked on narrow screens. */
-.roleplay-view .adventure-layout { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: var(--synth-space-6); align-items: start; }
-.roleplay-view .adventure-calendar { display: grid; gap: var(--synth-space-5); max-height: 75vh; overflow-y: auto; padding-right: var(--synth-space-2); }
-.roleplay-view .adventure-month h3 { margin: 0 0 var(--synth-space-2); font-size: .95rem; color: var(--synth-accent); }
-.roleplay-view .adventure-weekdays, .roleplay-view .adventure-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+/* Adventure: a journal with the Fallout calendar behind the chapter date. */
+.roleplay-view .adventure-summary { margin-bottom: 16px; text-align: center; font-size: .85rem; }
+.roleplay-view .adventure-layout { padding: 14px clamp(14px, 3vw, 36px) 22px; background: var(--synth-surface-3); border: 1px solid var(--synth-border); border-radius: 10px; }
+.roleplay-view .adventure-picker { box-sizing: border-box; width: min(360px, 100vw - 32px); padding: 14px 16px 16px; }
+.roleplay-view .adventure-picker header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.roleplay-view .adventure-picker h2 { margin: 0; font-size: 1.15rem; }
+.roleplay-view .adventure-calendar { display: grid; gap: var(--synth-space-5); max-height: 65vh; overflow-y: auto; }
+.roleplay-view .adventure-month h3 { margin: 0 0 var(--synth-space-2); font-size: .95rem; color: var(--synth-accent); text-align: center; }
+.roleplay-view .adventure-weekdays, .roleplay-view .adventure-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
 .roleplay-view .adventure-weekdays { color: var(--synth-text-muted); font-size: .7rem; }
-.roleplay-view .adventure-empty { padding: 4px 0; color: var(--synth-text-muted); opacity: .45; font-size: .8rem; }
-.roleplay-view .adventure-day { min-height: 28px; padding: 2px 0; font-size: .8rem; }
-.roleplay-view .adventure-day.is-open { color: var(--synth-accent-on); background: var(--synth-accent); border-color: var(--synth-accent-border); }
-.roleplay-view .adventure-chapter-head { display: flex; align-items: center; gap: var(--synth-space-4); margin-bottom: var(--synth-space-4); }
-.roleplay-view .adventure-chapter-head h2 { flex: 1 1 auto; margin: 0; font-size: 1.15rem; color: var(--synth-accent); }
-.roleplay-view .adventure-entries { display: grid; gap: var(--synth-space-3); margin: 0; padding: 0; list-style: none; }
-.roleplay-view .adventure-entry { display: grid; grid-template-columns: 3.5rem 7rem minmax(0, 1fr); gap: var(--synth-space-4); align-items: baseline; padding: var(--synth-space-3) var(--synth-space-4); background: var(--synth-surface-1); border-left: 3px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
-.roleplay-view .adventure-entry.is-quest, .roleplay-view .adventure-entry.is-rpg_lvlup { border-left-color: var(--synth-accent); }
-.roleplay-view .adventure-entry.is-death { border-left-color: var(--synth-danger-dark); }
-.roleplay-view .adventure-time { font-family: var(--synth-font-mono); font-size: .8rem; color: var(--synth-text-muted); }
-.roleplay-view .adventure-text p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.roleplay-view .adventure-text p + p { margin-top: var(--synth-space-1); font-size: .8rem; }
+/* Override the legacy theme's important button defaults only inside this journal. */
+.roleplay-view .adventure-layout button { margin: 0 !important; }
+.roleplay-view .adventure-empty, .roleplay-view .adventure-day { display: grid; place-items: center; aspect-ratio: 1; min-height: 0 !important; padding: 0 !important; font-size: .85rem !important; border-radius: 7px !important; }
+.roleplay-view .adventure-empty { color: var(--synth-text-muted); opacity: .55; }
+.roleplay-view .adventure-day.is-open { color: var(--synth-accent-on) !important; background: var(--synth-accent) !important; border-color: var(--synth-accent-border) !important; }
+.roleplay-view .adventure-chapter-head { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 2px; }
+.roleplay-view .adventure-chapter-head h2 { min-width: 0; margin: 0; }
+.roleplay-view .adventure-chapter-head button { background: transparent !important; border: 1px solid transparent !important; color: var(--synth-accent) !important; }
+.roleplay-view .adventure-chapter-head > button { flex: none; width: 34px; min-height: 34px !important; padding: 0 !important; border-radius: 50% !important; font-size: 1.6rem !important; line-height: 1; }
+.roleplay-view .adventure-chapter-head .adventure-date { max-width: 100%; gap: 10px; padding: 4px 12px !important; font: 600 1.55rem Georgia, serif !important; text-wrap: balance; }
+.roleplay-view .adventure-chapter-head button:hover:not(:disabled) { background: var(--synth-surface-2) !important; }
+.roleplay-view .adventure-date svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.roleplay-view .adventure-layout button:focus-visible { outline: 2px solid var(--synth-text); outline-offset: -2px; }
+.roleplay-view .adventure-chapter .synth-status:empty { display: none; }
+.roleplay-view .adventure-entries { display: flow-root; max-width: calc(64ch + 260px); margin: 0 auto; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.roleplay-view .adventure-entry { max-width: 64ch; margin-bottom: .75em; }
+.roleplay-view .adventure-entry .roleplay-type { padding: 0; background: none; border: 0; font: 600 .78rem var(--synth-font-body); letter-spacing: .08em; text-transform: uppercase; white-space: normal; }
+.roleplay-view .adventure-entry.is-quest, .roleplay-view .adventure-entry.is-rpg_lvlup { box-sizing: border-box; float: right; clear: right; width: 240px; margin: 4px 0 10px 20px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--synth-accent-border); background: var(--synth-surface-1); }
+.roleplay-view .adventure-entry.is-death .roleplay-type { color: var(--synth-text); border-bottom: 2px solid var(--synth-danger); }
+.roleplay-view .adventure-time { margin-right: 8px; font-family: var(--synth-font-mono); font-size: .8rem; color: var(--synth-text-muted); }
+.roleplay-view .adventure-text p { margin: 0; white-space: pre-wrap; font: 1.12rem/1.6 Georgia, serif; }
+.roleplay-view .adventure-text p + p, .roleplay-view :is(.is-quest, .is-rpg_lvlup) .adventure-text p { font: .82rem/1.4 var(--synth-font-body); }
 
 @media (max-width: 760px) {
-    .roleplay-view .adventure-layout { grid-template-columns: minmax(0, 1fr); }
-    .roleplay-view .adventure-calendar { max-height: 40vh; }
-    .roleplay-view .adventure-entry { grid-template-columns: 3rem minmax(0, 1fr); }
-    .roleplay-view .adventure-entry .adventure-text { grid-column: 1 / -1; }
+    .roleplay-view .adventure-chapter-head .adventure-date { font-size: 1.2rem !important; }
+    .roleplay-view .adventure-entry.is-quest, .roleplay-view .adventure-entry.is-rpg_lvlup { float: none; width: auto; margin: 6px 0 10px; }
 }
 
 /* SYNTH Diaries: a shelf of books beside the open book, one entry per page. */
