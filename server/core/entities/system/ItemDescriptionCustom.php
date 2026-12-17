@@ -15,7 +15,7 @@ final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
     use CopiesMappedEntity;
 
     /** @param list<string> $ids
-     * @return list<array{plugin:string,baseid:string,description:?string,origin:string}>
+     * @return list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}>
      */
     public static function catalogueRows(?object $db, array $ids): array
     {

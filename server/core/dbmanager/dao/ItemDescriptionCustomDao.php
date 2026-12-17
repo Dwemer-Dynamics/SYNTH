@@ -29,7 +29,7 @@ final class ItemDescriptionCustomDao
 
     /** Read both sources in one snapshot. A failed read must never look like an empty catalogue.
      * @param list<string> $ids
-     * @return list<array{plugin:string,baseid:string,description:?string,origin:string}>
+     * @return list<array{plugin:string,baseid:string,name:?string,description:?string,origin:string}>
      */
     public function catalogueRows(array $ids): array
     {
@@ -39,8 +39,8 @@ final class ItemDescriptionCustomDao
         $filter = ' WHERE upper(baseid) IN ('.implode(', ', array_fill(0, count($ids), '?')).')';
 
         return $this->connection()->fetchAllAssociative(
-            'SELECT plugin, baseid, description, origin FROM public.core_item_description_custom'.$filter
-            ." UNION ALL SELECT plugin, baseid, description, 'stock' AS origin FROM public.core_item_description".$filter,
+            'SELECT plugin, baseid, name, description, origin FROM public.core_item_description_custom'.$filter
+            ." UNION ALL SELECT plugin, baseid, name, description, 'stock' AS origin FROM public.core_item_description".$filter,
             array_merge($ids, $ids)
         );
     }
@@ -118,29 +118,16 @@ final class ItemDescriptionCustomDao
     public function recordByKey(string $plugin, string $baseid): ?array
     {
         try {
-            $row = $this->connection()->fetchAssociative('SELECT plugin, baseid, name, description, origin FROM public.core_item_description_custom WHERE plugin = ? AND baseid = ? LIMIT 1', [$plugin, $baseid]);
+            return $this->requireReadableRecord($plugin, $baseid);
         } catch (DbalException|DriverException $error) {
             return null;
         }
-
-        return $row === false ? null : $row;
     }
 
-    /**
-     * The non-empty description of one item, or null when absent. Read errors propagate so the captured-equipment caller
-     * can stop at the first unreadable catalogue, as the legacy execQuery() === false check did.
-     */
-    public function descriptionByKey(string $plugin, string $baseid): ?string
+    /** Captured equipment must stop on a read error rather than fall through to stock. */
+    public function requireReadableRecord(string $plugin, string $baseid): ?array
     {
-        $value = $this->connection()->fetchOne("SELECT c.description FROM public.core_item_description_custom c
-            WHERE c.plugin = ? AND c.baseid = ? AND c.description <> ''
-              AND (c.origin IN ('manual', 'import') OR (
-                  c.baseid <> '00000000' AND c.description ~ '[^[:space:]]' AND NOT EXISTS (
-                      SELECT 1 FROM public.core_item_description i
-                      WHERE i.plugin = c.plugin AND i.baseid = c.baseid AND i.description ~ '[^[:space:]]'
-                  )
-              ))", [$plugin, $baseid]);
-
-        return is_string($value) ? $value : null;
+        $row = $this->connection()->fetchAssociative('SELECT plugin, baseid, name, description, origin FROM public.core_item_description_custom WHERE plugin = ? AND baseid = ? LIMIT 1', [$plugin, $baseid]);
+        return $row === false ? null : $row;
     }
 }

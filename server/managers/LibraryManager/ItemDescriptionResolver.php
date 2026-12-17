@@ -62,7 +62,26 @@ final class ItemDescriptionResolver
             return self::BLOCKED;
         }
 
-        $wildcard = strlen($prefix) === 5 ? 'FEXXX'.substr($runtime, -3) : 'XX'.substr($runtime, -6);
+        $result = self::select($owner, $local, $runtime, $db);
+        unset($result['record']);
+        return $result;
+    }
+
+    /** Read a mapped item without granting the caller permission to generate or write text. */
+    public static function readMapped(string $owner, string $local, string $runtime, object $db): ?array
+    {
+        $width = str_starts_with($runtime, 'FE') ? 3 : 6;
+        if (!preg_match('/^[A-F0-9]{8}$/D', $runtime) || str_starts_with($runtime, 'FF')
+            || $local === '00000000' || str_pad(substr($runtime, -$width), 8, '0', STR_PAD_LEFT) !== $local) {
+            return null;
+        }
+        return self::select($owner, $local, $runtime, $db)['record'] ?? null;
+    }
+
+    // Advice and prompt reads must agree even when an alias was imported after generation.
+    private static function select(string $owner, string $local, string $runtime, ?object $db): array
+    {
+        $wildcard = str_starts_with($runtime, 'FE') ? 'FEXXX'.substr($runtime, -3) : 'XX'.substr($runtime, -6);
         $ids = [$local, $runtime];
         if (strcasecmp($owner, 'Fallout.esm') !== 0) {
             $ids[] = $wildcard;
@@ -123,7 +142,7 @@ final class ItemDescriptionResolver
             ksort($matches[$tier]);
             foreach ($matches[$tier] as $row) {
                 if ($row && preg_match('/\S/u', $row['description'] ?? '') === 1) {
-                    return ['description' => $row['description'], 'origin' => $row['origin'], 'eligible' => false];
+                    return ['record' => $row, 'description' => $row['description'], 'origin' => $row['origin'], 'eligible' => false];
                 }
             }
         }

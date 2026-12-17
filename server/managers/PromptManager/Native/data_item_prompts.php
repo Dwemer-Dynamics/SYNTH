@@ -1,5 +1,7 @@
 <?php
 
+use Synth\Managers\LibraryManager\ItemDescriptionResolver;
+
 // Moved from lib/data_functions.php: item, inventory and equipment descriptions for prompts
 // The original file requires this one, so every caller is unchanged.
 
@@ -251,6 +253,7 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
                 && (!str_contains($sourceId ?? '', '|') || str_starts_with($sourceId, $plugin . '|'));
             if ($pluginRow && !empty($pluginRow['formid_prefix']) && function_exists('synthComputeRuntimeFormIdFromPrefix')) {
                 $runtimeBaseid = synthComputeRuntimeFormIdFromPrefix($pluginRow['formid_prefix'], $baseid);
+                $candidateRows[$parsedStable['stable_key']]['runtime'] = $runtimeBaseid;
                 if ($runtimeBaseid !== null && $runtimeBaseid !== $baseid) {
                     $pushCandidateRow($plugin, $runtimeBaseid);
                 }
@@ -274,7 +277,18 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
             if (in_array($origin, ['game', 'picture'], true)) {
                 if ($allowGenerated && !empty($candidateRow['local'])
                     && preg_match('/\S/u', $record['description'] ?? '')) {
-                    $generated = $record;
+                    $preferred = ItemDescriptionResolver::readMapped($candidateRow['plugin'], $candidateRow['baseid'],
+                        $candidateRow['runtime'] ?? '', $db);
+                    if ($preferred !== null) {
+                        $key = $preferred['plugin'] . '|' . $preferred['baseid'];
+                        // Strict lookups never expose wildcard or other out-of-scope rows.
+                        if (!$requireDescription || isset($candidateRows[$key])) {
+                            $authored = in_array($preferred['origin'], ['manual', 'import'], true);
+                            unset($preferred['origin']);
+                            if ($authored) return $preferred;
+                            $generated = $preferred;
+                        }
+                    }
                 }
                 continue;
             }
@@ -286,7 +300,7 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
             if ($generated !== null && !preg_match('/\S/u', $record['description'] ?? '')) {
                 continue;
             }
-            if ($requireDescription && empty($record['description'])) {
+            if ($requireDescription && ($record['description'] ?? '') === '') {
                 continue;
             }
 
@@ -389,16 +403,20 @@ function synthLookupCapturedEquipmentDescription(string $formId, string $plugin)
     }
     $localFormId = synthExtractLocalFormIdFromRuntimeFormId($formId);
     // Do not use wildcard, bare runtime-ID or name fallbacks across plugins.
-    foreach ([\Synth\Core\DbManager\Dao\ItemDescriptionCustomDao::current($db), \Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)] as $itemDao) {
-        try {
-            $description = $itemDao->descriptionByKey($plugin, $localFormId);
-        } catch (\Doctrine\DBAL\Exception|\Doctrine\DBAL\Driver\Exception $error) {
-            // A read error ends the lookup without trying the next catalogue, as the legacy query-failure check did.
-            return null;
+    try {
+        $row = \Synth\Core\DbManager\Dao\ItemDescriptionCustomDao::current($db)->requireReadableRecord($plugin, $localFormId);
+        if (in_array($row['origin'] ?? null, ['game', 'picture'], true)) {
+            $preferred = ItemDescriptionResolver::readMapped($plugin, $localFormId, strtoupper(substr($formId, 2)), $db);
+            if ($preferred === null || $preferred['plugin'] !== $plugin || $preferred['baseid'] !== $localFormId) {
+                return null;
+            }
+            return $preferred['description'];
         }
-        if ($description !== null) return $description;
+        if (($row['description'] ?? '') !== '') return $row['description'];
+        return \Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)->descriptionByKey($plugin, $localFormId);
+    } catch (\Doctrine\DBAL\Exception|\Doctrine\DBAL\Driver\Exception $error) {
+        return null;
     }
-    return null;
 }
 
 /**
