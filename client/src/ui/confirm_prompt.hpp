@@ -67,12 +67,14 @@ inline void __stdcall render_confirm_prompt() {
     std::optional<bool> yes;
     bool keep_open = true;
     if (begin_prompt_window("Confirm##SYNTH.Confirm", &keep_open, *viewport, scale)) {
-        const auto footer = draw_prompt_body(view->body.c_str(), view->token != confirm_drawn_token,
+        static unsigned message_slot = 0;  // render thread only
+        const bool opening = view->token != confirm_drawn_token;
+        const auto footer = draw_prompt_body(view->body.c_str(), opening, message_slot,
                                              viewport->WorkSize.y, scale);
         // A press begun on a previous offer must not activate this offer on release.
         ImGuiMCP::PushID(std::to_string(view->token).c_str());
         // A new box starts on Cancel, so Enter or a gamepad press cannot confirm by accident.
-        if (view->token != confirm_drawn_token) { ImGuiMCP::SetKeyboardFocusHere(); confirm_drawn_token = view->token; }
+        if (opening) { ImGuiMCP::SetKeyboardFocusHere(); confirm_drawn_token = view->token; }
         if (ImGuiMCP::Button("Cancel##SYNTH.Confirm.Cancel", footer.button)) yes = false;
         if (!footer.stacked) ImGuiMCP::SameLine(0.0f, 10.0f * scale);
         if (ImGuiMCP::Button("Yes##SYNTH.Confirm.Yes", footer.button) && !yes.has_value()) yes = true;

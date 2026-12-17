@@ -31,7 +31,7 @@ struct PromptFooter {
 };
 
 // Reserve the footer before sizing the scrollable message. Never carry scroll across offers.
-inline PromptFooter draw_prompt_body(const char* body, bool opening, float height, float scale) {
+inline PromptFooter draw_prompt_body(const char* body, bool opening, unsigned& slot, float height, float scale) {
     ImGuiMCP::SetWindowFontScale(1.25f * scale);
     const bool compact = height < 280.0f;
     const float spacing = (compact ? 4.0f : 12.0f) * scale;
@@ -52,8 +52,14 @@ inline PromptFooter draw_prompt_body(const char* body, bool opening, float heigh
     ImGuiMCP::CalcTextSize(&message, body, nullptr, false, std::max(1.0f, area.x));
     const float desired = std::max(36.0f * scale, message.y + 2.0f);
     const float body_height = std::max(label.y + 2.0f, std::min(desired, available));
-    if (opening) ImGuiMCP::SetNextWindowScroll(ImGuiMCP::ImVec2{0.0f, 0.0f});
-    if (ImGuiMCP::BeginChild("Message", ImGuiMCP::ImVec2{0.0f, body_height})) {
+    // Rotate on displayed offers, even if tokens skip. This retires a held scrollbar
+    // without leaving a separate cached child window for every offer.
+    constexpr const char* messages[] = {"MessageA", "MessageB", "MessageC"};
+    if (opening) {
+        slot = (slot + 1) % 3;
+        ImGuiMCP::SetNextWindowScroll(ImGuiMCP::ImVec2{0.0f, 0.0f});
+    }
+    if (ImGuiMCP::BeginChild(messages[slot], ImGuiMCP::ImVec2{0.0f, body_height})) {
         ImGuiMCP::PushTextWrapPos(0.0f);
         ImGuiMCP::TextUnformatted(body);
         ImGuiMCP::PopTextWrapPos();
