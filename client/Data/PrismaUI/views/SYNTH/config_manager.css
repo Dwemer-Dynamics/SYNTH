@@ -96,3 +96,20 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-control select { height: 32px; padding: 4px; font-size: .88em; }
 :where(.synth-mcm) .mcm-control :focus-visible { outline: 2px solid var(--accent); }
 :where(.synth-mcm) .mcm-row, :where(.synth-mcm) .status-line { overflow-wrap: anywhere; }
+
+:where(.synth-mcm) #mcm-help-tip {
+    position: fixed;
+    z-index: 1000;
+    width: max-content;
+    max-width: min(300px, calc(100vw - 16px));
+    padding: 5px 9px;
+    border: 1px solid var(--accent-soft);
+    border-radius: 3px;
+    background: var(--panel-soft);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .6);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
