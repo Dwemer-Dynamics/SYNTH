@@ -422,9 +422,9 @@ SynthUi.page('roleplay-diaries', ctx => {
 
     const open = async (npc, entry) => {
         // The selected row can move when another entry is deleted during a refresh.
-        const selected = book?.npc === npc ? book.entries[at]?.rowid : null;
+        const selected = book?.npc === npc ? (book.entries[at]?.rowid ?? book.pendingRow) : null;
         const sequence = ++reading;
-        book = {npc, entries: []};
+        book = {npc, entries: [], pendingRow: selected};
         shelf.replaceChildren(...authors.map(author => h('option', {value: author.name, text: author.name + ' (' + author.entries + ')'})));
         shelf.value = npc;
         tools.hidden = index.disabled = printButton.disabled = true;
