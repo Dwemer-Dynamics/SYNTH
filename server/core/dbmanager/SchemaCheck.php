@@ -27,6 +27,21 @@ final class SchemaCheck
     private const VERSION_TABLE = 'doctrine_migration_versions';
     private const MAX_REPORTED_CHANGES = 200;
 
+    // A retained ledger can skip postUp. Lock before comparing the owned table and the shared event index.
+    // Extra uniqueness could silently suppress aliases because the writer uses ON CONFLICT DO NOTHING.
+    public static function verifyFactionStorage(Connection $db): void {
+        $db->executeStatement('LOCK TABLE public.core_protocol_event, public.core_faction_observation IN SHARE MODE');
+        $check = self::forTree();
+        $entry = $check->loadManifest()['migrations']['Version20261229130000'];
+        $expected = $check->expectedStructure(['migrations' => [$entry]]);
+        $actual = array_filter($check->liveStructure($db), static fn (string $line): bool =>
+            str_starts_with(explode('|', $line, 2)[1], 'public|core_faction_observation|')
+            || str_starts_with($line, 'index|public|core_protocol_event|core_faction_latest_init|'));
+        if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
+            throw new \RuntimeException('Faction observation storage does not match its migration.');
+        }
+    }
+
     // The same predicate protects live claims, retained ledgers and the migration's structure comparison.
     private const CHECKPOINT_GUARD = <<<'SQL'
         SELECT 1 FROM pg_catalog.pg_class c
@@ -93,9 +108,9 @@ final class SchemaCheck
 
     /** State exactly what a match proves. Printed with every report. */
     public const LIMITS = [
-        'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Objects the manifest does not list are allowed and only counted.',
+        'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Extra objects are generally allowed. Faction observation storage rejects extra columns, constraints and indexes.',
         'Checks the combined_descriptions view definition only. Except for the checkpoint guard, does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
-        'For public.core_director_audio_attempt only, user triggers and rewrite rules are rejected even when disabled.',
+        'For public.core_director_audio_attempt and public.core_faction_observation, user triggers and rewrite rules are rejected even when disabled.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
         'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
         'A drift report needs an authored migration and a reviewed manifest update. This tool repairs and generates nothing.',
@@ -293,6 +308,28 @@ final class SchemaCheck
                         AND NOT EXISTS (SELECT 1 FROM pg_class
                                          WHERE oid = to_regclass('public.' || table_name) AND relkind = 'r' AND relpersistence = 'p')
                         THEN 'NON-DURABLE'
+                        WHEN table_schema = 'public' AND table_name = 'core_faction_observation'
+                         AND NOT EXISTS (
+                             SELECT 1 FROM pg_class c
+                              WHERE c.oid = to_regclass('public.core_faction_observation')
+                                AND c.relkind = 'r' AND c.relpersistence = 'p' AND NOT c.relrowsecurity
+                                AND NOT c.relforcerowsecurity AND NOT c.relispartition
+                                AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
+                                AND NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid = c.oid)
+                                AND NOT EXISTS (SELECT 1 FROM pg_rewrite WHERE ev_class = c.oid)
+                                AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0
+                                    AND NOT attisdropped AND (attidentity <> '' OR attgenerated <> ''
+                                        OR attcollation NOT IN (0, 'pg_catalog."default"'::regcollation)))
+                                AND (SELECT count(*) FROM pg_attribute WHERE attrelid = c.oid
+                                     AND attnum > 0 AND NOT attisdropped) = 10
+                                AND (SELECT count(*) FROM pg_constraint WHERE conrelid = c.oid AND contype <> 'n') = 11
+                                AND (SELECT count(*) FROM pg_index WHERE indrelid = c.oid) = 1
+                                AND EXISTS (SELECT 1 FROM pg_index WHERE indrelid = c.oid AND indisprimary
+                                    AND indisunique AND indimmediate AND indisvalid AND indisready AND indislive)
+                                AND EXISTS (SELECT 1 FROM pg_index WHERE indrelid = to_regclass('public.core_protocol_event')
+                                    AND indexrelid = to_regclass('public.core_faction_latest_init')
+                                    AND indisvalid AND indisready AND indislive)
+                         ) THEN 'UNSAFE FACTION STORAGE'
                         WHEN table_schema = 'public' AND table_name = 'core_context_checkpoint'
                          AND NOT EXISTS ({$checkpointGuard}) THEN 'UNSAFE CHECKPOINT STORAGE'
                         WHEN table_schema = 'public' AND table_name = 'core_director_audio_attempt'

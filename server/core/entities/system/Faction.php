@@ -20,6 +20,16 @@ final class Faction extends AbstractFaction
         return self::copyOf($mapped);
     }
 
+    // Hold the load order stable until this claim commits or rolls back.
+    public static function lockLoad(object $db, bool $init): void {
+        FactionDao::current($db)->lockFactionLoad($init);
+    }
+
+    // Return only verified actor readings and retain their v2 aliases in the same transaction.
+    public static function observeContext(object $db, string $session, int $generation, int $sequence): array {
+        return FactionDao::current($db)->observeFactions($session, $generation, $sequence);
+    }
+
     // Limit prompt reads to observed memberships. The editor needs the full catalogue.
     public static function catalogue(?array $memberships = null): array {
         return FactionDao::current()->catalogue($memberships);

@@ -70,6 +70,18 @@ class ActorIdentityDao
         );
     }
 
+    // Lock before profile upsert so a delayed registration cannot overwrite a newer actor reading.
+    public function lockedFactionMetadata(int $id): ?array {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT metadata->'factions' AS factions, metadata->'faction_observation' AS observation,
+                    metadata->'faction_completeness' AS completeness,
+                    metadata#>>'{base_identity,form_id}' AS base_form_id,
+                    metadata#>>'{base_identity,origin_plugin}' AS base_origin_plugin
+             FROM public.core_actor_identity WHERE id = ? FOR UPDATE", [$id]
+        );
+        return isset($row['factions'], $row['observation'], $row['completeness']) ? $row : null;
+    }
+
     /** The id of the fo4 actor with this form id and origin plugin (compared without case) in this playthrough, or null. */
     public function idByIdentity(string $formId, string $originPlugin, string $playthroughId): ?int
     {

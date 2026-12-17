@@ -404,8 +404,24 @@ function synth_ensure_npc(object $db, string $npcName, string $refid = '', array
                 }
                 break;
             }
+            // A frozen dialogue capture may predate another load. Only link the current actor evidence.
+            $reading = $capturedState === null ? null
+                : \Synth\Core\DbManager\Dao\ActorIdentityDao::current($db)->lockedFactionMetadata((int) $actorId);
+            // Use the locked base for template lookup and restore its stable ID after the profile seed.
+            $baseIdentity = synthBuildStableFormReference(
+                $reading['base_origin_plugin'] ?? '',
+                synthExtractLocalFormIdFromRuntimeFormId($reading['base_form_id'] ?? '')
+            );
+            if ($baseIdentity !== '') {
+                $captured['baseid'] = $reading['base_form_id'];
+                $captured['base_origin_plugin'] = $reading['base_origin_plugin'];
+            }
             synth_upsert_npc_profile($db,$npcName,$identity['full_form_id'],$captured,$actorId);
-            if ($capturedState!==null) synth_protocol_persist_actor_factions($db,[$capturedState]);
+            if ($reading !== null && !\Synth\Core\DbManager\Dao\NpcDao::current($db)->mergeFactionData(
+                (int) $actorId, $reading['factions'], $reading['observation'], $reading['completeness'], $baseIdentity
+            )) {
+                throw new RuntimeException('Unable to link actor faction metadata.');
+            }
         },2000);
         return;
     }

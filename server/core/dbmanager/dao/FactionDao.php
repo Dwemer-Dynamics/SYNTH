@@ -14,6 +14,88 @@ class FactionDao
 {
     use UsesEntityManager;
 
+    // Order all init event IDs and commits against faction reads. Use the two-key namespace,
+    // separate from session locks. The following statement gets a fresh READ COMMITTED snapshot.
+    public function lockFactionLoad(bool $init): void {
+        $this->connection()->fetchOne($init
+            ? 'SELECT pg_advisory_xact_lock(1178682196, 1)'
+            : 'SELECT pg_advisory_xact_lock_shared(1178682196, 1)');
+    }
+
+    /**
+     * Called inside the context claim while the session is locked. Read the admitted snapshot
+     * and its own validated init, never the replaceable global plugin list. The ingress checks
+     * formid_prefix against compile indexes and rejects duplicate owners and prefixes.
+     */
+    public function observeFactions(string $session, int $generation, int $sequence): array {
+        $rows = $this->connection()->fetchFirstColumn(<<<'SQL'
+            WITH latest_init AS (
+                SELECT session_id,generation,canonical_event AS init,event_sha256
+                FROM public.core_protocol_event WHERE event_type='init' ORDER BY id DESC LIMIT 1
+            ), capture AS (
+                SELECT i.*,s.runtime_variant,c.snapshot_sequence,c.context_payload AS payload
+                FROM latest_init i
+                JOIN public.core_runtime_session s ON s.session_id=i.session_id AND s.active_generation=i.generation
+                JOIN public.core_runtime_context c ON c.session_id=i.session_id AND c.generation=i.generation
+                WHERE i.session_id=? AND i.generation=? AND c.snapshot_sequence=?
+                  AND s.game='fo4' AND s.state='active' AND s.runtime_variant=i.init->>'runtime_variant'
+                  AND s.playthrough_id=c.playthrough_id AND c.playthrough_id=c.context_payload->>'playthrough_id'
+                  AND (c.history_event_id IS NOT NULL OR i.init->>'protocol_version'='1')
+                  AND c.context_payload->>'snapshot_sequence'=c.snapshot_sequence::text
+                  AND s.capabilities @> '["context.actor_factions","context.loaded_plugins"]'::jsonb
+                  AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer
+                      WHERE newer.session_id=c.session_id AND newer.generation=c.generation
+                        AND newer.playthrough_id=c.playthrough_id AND newer.snapshot_sequence>c.snapshot_sequence)
+            ), owners AS (
+                SELECT lower(p->>'plugin_name') AS plugin,p->>'formid_prefix' AS prefix
+                FROM capture CROSS JOIN LATERAL jsonb_array_elements(init#>'{payload,plugins}') p
+                WHERE (p->>'formid_prefix'='00')=(lower(p->>'plugin_name')='fallout4.esm')
+                  AND (p->>'formid_prefix' ~ '^(0[0-9A-F]|[1-9A-E][0-9A-F]|F[0-9A-D])$'
+                       OR (runtime_variant='flat' AND p->>'formid_prefix' ~ '^FE[A-F0-9]{3}$'))
+                  AND p->>'plugin_name' ~* '^[^/\\|[:cntrl:]]{1,251}\.(esp|esm|esl)$'
+            ), actors AS (
+                SELECT c.session_id,c.generation,c.snapshot_sequence,c.runtime_variant,c.event_sha256,
+                       c.init->>'protocol_version' AS version,actor_no,a,a->>'faction_observation' AS observation
+                FROM capture c CROSS JOIN LATERAL jsonb_array_elements(payload->'actor_states')
+                    WITH ORDINALITY AS actor(a,actor_no)
+                WHERE upper(a#>>'{actor,form_id}') <> '0X00000014'
+                  AND a#>>'{actor,playthrough_id}'=payload->>'playthrough_id'
+                  AND a->>'faction_observation' IN ('effective','base_only')
+                  AND coalesce(a->>'faction_completeness','partial') IN ('complete','partial')
+                  AND EXISTS (SELECT 1 FROM owners)
+            ), samples AS (
+                SELECT actor_no,member_no,m,upper(substr(m->>'form_id',3)) AS rid
+                FROM actors CROSS JOIN LATERAL jsonb_array_elements(a->'factions')
+                    WITH ORDINALITY AS member(m,member_no)
+                WHERE m->>'form_id' ~ '^0x[A-Fa-f0-9]{8}$' AND jsonb_typeof(m->'rank')='number'
+                  AND m->>'rank' ~ '^[0-9]+$' AND btrim(m->>'display_name') <> ''
+            ), verified AS (
+                SELECT * FROM samples JOIN owners
+                    ON plugin=lower(m->>'origin_plugin') AND left(rid,length(prefix))=prefix
+                WHERE substr(rid,length(prefix)+1) !~ '^0+$'
+            ), aliases AS (
+                INSERT INTO public.core_faction_observation
+                    (plugin,local_formid,game_name,editor_id,session_id,generation,snapshot_sequence,
+                     runtime_variant,init_sha256,observation)
+                SELECT DISTINCT plugin,lpad(substr(rid,length(prefix)+1),8,'0'),btrim(m->>'display_name'),
+                       btrim(m->>'editor_id'),session_id,generation,snapshot_sequence,runtime_variant,event_sha256,observation
+                FROM verified JOIN actors USING (actor_no)
+                WHERE version='2'
+                ORDER BY 1,2,3,4,10
+                ON CONFLICT DO NOTHING
+            ), memberships AS (
+                SELECT actor_no,jsonb_agg(m ORDER BY member_no) AS members FROM verified GROUP BY actor_no
+            )
+            SELECT a || jsonb_build_object('factions',coalesce(members,'[]'::jsonb),
+                'faction_completeness',CASE WHEN jsonb_array_length(a->'factions') > jsonb_array_length(members)
+                    THEN 'partial' ELSE coalesce(a->>'faction_completeness','partial') END)
+            FROM actors LEFT JOIN memberships USING (actor_no)
+            WHERE members IS NOT NULL OR (a->'factions'='[]'::jsonb AND a->>'faction_completeness'='complete')
+            ORDER BY actor_no
+            SQL, [$session,$generation,$sequence]);
+        return array_map(static fn(string $row): array => json_decode($row, true, flags: JSON_THROW_ON_ERROR), $rows);
+    }
+
     /** One row by its primary key, or null. */
     public function find(string $formid): ?AbstractFaction
     {
@@ -150,6 +232,9 @@ class FactionDao
                 SELECT plugin,local_formid,game_name,vendor_cont,formid,NULL::text AS editor_id,NULL::bigint AS id
                 FROM world w $worldScope
                 UNION ALL
+                SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,NULL
+                FROM public.core_faction_observation w $worldScope
+                UNION ALL
                 SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,id FROM observed
                 UNION ALL
                 SELECT plugin,local_formid,game_name,NULL,NULL,editor_id,NULL FROM requested
@@ -209,7 +294,7 @@ class FactionDao
             $db->executeStatement("SET LOCAL lock_timeout = '2s'");
             $db->executeStatement('LOCK TABLE public.core_faction_override IN SHARE ROW EXCLUSIVE MODE');
             $db->executeStatement('LOCK TABLE public.core_plugins, public.core_faction, public.core_actor_identity,
-                public.core_item_description, public.core_item_description_custom IN SHARE MODE');
+                public.core_item_description, public.core_item_description_custom, public.core_faction_observation IN SHARE MODE');
             [$rows, $changes] = $select($this->catalogue());
             $payload = [];
             foreach ($rows as $row) {
