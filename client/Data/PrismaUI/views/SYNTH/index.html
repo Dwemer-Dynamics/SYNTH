@@ -87,6 +87,7 @@
                     <h1>SYNTH Chat</h1>
                     <span id="recipient"></span>
                     <button id="chat-scene-toggle" aria-controls="chat-scene-drawer" aria-expanded="false">◀ Scene</button>
+                    <button id="chat-advanced-toggle" aria-controls="chat-advanced-drawer" aria-expanded="false" hidden>Advanced ▶</button>
                     <button id="chat-continue" title="Close the chat and ask them to keep talking" hidden>Continue</button>
                     <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC" hidden>Stop</button>
                     <button data-close aria-label="Close">×</button>
@@ -99,6 +100,25 @@
                     <button id="query" hidden>Check delivery</button>
                 </div>
             </section>
+            <aside id="chat-advanced-drawer" class="panel" aria-label="Advanced" hidden>
+                <header><h2>Advanced</h2><button id="hide-advanced" aria-label="Hide advanced">▶</button></header>
+                <div class="advanced-body">
+                    <h3>Soulgaze</h3>
+                    <button data-advanced="visionStore" title="Store a visual description of the current location.">Capture place</button>
+                    <button data-advanced="visionPortrait" title="Take a new portrait of the NPC you are talking to.">New portrait</button>
+                    <button data-advanced="visionDescribe" title="Have a nearby NPC describe what you are looking at.">Describe view</button>
+                    <h3>NPC</h3>
+                    <button data-advanced="waitHere" title="The NPC waits here until released or the wait expires.">Wait here</button>
+                    <button data-advanced="releaseWait" title="End this NPC's SYNTH wait.">Release wait</button>
+                    <h3>Chatbox</h3>
+                    <div class="row" role="group" aria-label="Chatbox position">
+                        <button data-position="top">Top</button>
+                        <button data-position="center" aria-pressed="true">Center</button>
+                        <button data-position="bottom">Bottom</button>
+                    </div>
+                    <small>Each action above closes the chat.</small>
+                </div>
+            </aside>
         </div>
     </main>
     <div id="profile-dialog" hidden>

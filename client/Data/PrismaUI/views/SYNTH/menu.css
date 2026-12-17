@@ -212,6 +212,14 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 }
 .npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
 #chat-halt.armed { border-color: #e0a07a; color: #e0a07a; }
+#chat-advanced-drawer { width: 200px; }
+.advanced-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }
+.advanced-body h3 { font-size: 0.8em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }
+.advanced-body .row button { flex: 1; padding: 4px 6px; }
+.advanced-body [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.advanced-body small { color: var(--muted); }
+#focus-chatbox-modal.pos-top { align-self: start; margin-top: 20px; }
+#focus-chatbox-modal.pos-bottom { align-self: end; margin-bottom: 20px; }
 .npc-wheel-caption, .npc-wheel-hints {
     position: absolute;
     left: 0;
@@ -444,6 +452,7 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     aside { max-height: 49vh; }
     .thread { flex: 1; }
     .thread header { gap: 5px; padding: 6px; flex-wrap: wrap; }
+    #chat-advanced-drawer { width: 100%; }
     .thread h1 { font-size: 13px; white-space: nowrap; }
     .scene-body { padding: 6px 10px; }
     #chat-target-list { max-height: 15vh; }
