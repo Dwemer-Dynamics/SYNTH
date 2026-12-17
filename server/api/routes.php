@@ -211,6 +211,11 @@ if (preg_match('#^edit/context-event/[^/]+/private-thought$#D', $route) === 1) {
     return;
 }
 
+if (preg_match('#^edit/npc/[^/]+/worldknowledge-map$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/npc-worldknowledge-map.php';
+    return;
+}
+
 // What one NPC inherits, for the NPC editor (private thoughts, dynamic profile, its relationships playthrough); read only.
 if (preg_match('#^edit/npc/[^/]+/settings$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/npc-settings.php';

@@ -15,6 +15,11 @@ final class Npc extends AbstractNpc
 {
     use CopiesMappedEntity;
 
+    public static function knowledgeReader(int $id, string $playthrough): ?array
+    {
+        return NpcDao::current()->knowledgeReader($id, $playthrough);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractNpc $mapped): self
     {
