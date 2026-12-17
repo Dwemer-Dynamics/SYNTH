@@ -1,5 +1,14 @@
 # DialogueManager
 
+## Spectator admission
+
+After wire validation, the game entry checks typed and recorded player input before dispatch or a request claim.
+The global general setting `player.spectator` defaults to false. When enabled, ordinary speech, Auto Chat and
+explicit conversation return HTTP 409 with code `spectator`. Narrator and direction modes stay on their own
+paths. Only validated controls or the legacy stored mode select an exception. Text prefixes never do.
+The shim passes the admission decision separately from the wire event. An exempt turn keeps that mode
+through transcription and execution, ignoring later configuration changes and embedded mode fields.
+
 ## Native conversation turn
 
 `DialogueManager::converse()` runs one explicit conversation turn (`input_text` with `payload.intent = conversation`):

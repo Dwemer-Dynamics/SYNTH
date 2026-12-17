@@ -289,7 +289,7 @@ if ($gameRequest[0] === "captured_dialogue") {
 }
 
 // The execution mode and the request rewrite it makes (managers/ContextManager).
-\Synth\Managers\ContextManager\TurnExecutionMode::apply($turnContext, $receivedData);
+\Synth\Managers\ContextManager\TurnExecutionMode::apply($turnContext, $receivedData, $synthAdmission ?? null);
 
 // The player's input: dialogue policy, Auto Chat, input adapters, echo, mode tags, user_input mark (managers/ListenerManager).
 \Synth\Managers\ListenerManager\TurnInput::prepare($turnContext);

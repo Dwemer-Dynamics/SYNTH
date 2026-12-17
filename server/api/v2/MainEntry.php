@@ -10,7 +10,7 @@ final class MainEntry
 {
     // Returns true when the shim must run the legacy pipeline; $event is the validated wire event (null for the CLI and
     // in-process tests, which decode their own).
-    public static function serve(string $root, ?array &$event): bool
+    public static function serve(string $root, ?array &$event, ?\Synth\Managers\DialogueManager\SpectatorAdmission &$admission): bool
     {
         require_once $root.DIRECTORY_SEPARATOR.'lib/legacy_logger.php';
         \Logger::bootstrapRequestId('main');
@@ -21,6 +21,11 @@ final class MainEntry
             $apiPath = $root.DIRECTORY_SEPARATOR.'api'.DIRECTORY_SEPARATOR.'v2'.DIRECTORY_SEPARATOR;
             require_once $apiPath.'routes.php';
             $route = synth_api_v2_route($event);
+            // Both /api/v1/user/input and main.php arrive here before claims, transcription or native dispatch.
+            $admission = \Synth\Managers\DialogueManager\SpectatorAdmission::check($root, $event);
+            if ($admission->denied) {
+                synth_reject_json_request(409, 'spectator', ['code' => 'spectator', 'retryable' => false]);
+            }
             if ($route !== null) {
                 require_once $apiPath.'dispatch.php';
                 \Logger::setRequestId((string)$event['request_id']);

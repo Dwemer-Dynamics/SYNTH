@@ -205,13 +205,17 @@ final class NpcPerception
      *
      * @param array{tags: list<array<string, mixed>>, partial: bool}|null $scan
      */
-    public static function prompt(?array $scan): string
+    public static function prompt(?array $scan, bool $spectating = false): string
     {
         if ($scan === null || !is_array($scan['tags'] ?? null)) {
             return '';
         }
         $lines = [];
         foreach (array_slice($scan['tags'], 0, self::MAX_TAGS) as $tag) {
+            if ($spectating && in_array('player', $tag['flags'], true)) {
+                $scan['partial'] = true;
+                continue;
+            }
             $metres = max(1, (int) round($tag['distance'] / self::UNITS_PER_METRE));
             $details = [$tag['kind']];
             foreach ($tag['flags'] as $flag) {
@@ -316,7 +320,7 @@ final class NpcPerception
             }
         }
 
-        return self::prompt($scan);
+        return self::prompt($scan, Spectator::npcTurn());
     }
 
     /** Whether the general setting NPC_PERCEPTION_ENABLED allows the read; on unless stored off, and on when settings are unreadable. */

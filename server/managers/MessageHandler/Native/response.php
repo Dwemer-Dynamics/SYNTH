@@ -99,6 +99,9 @@ function synth_protocol_write_response_line(string $type, array $payload, string
 function synth_protocol_prepare_line($db, array $event, bool $claimed, string $type, string $wire, array $routeMetadata = [],
     ?SYNTHClaimedRequest $owner = null): string
 {
+    if ($claimed && in_array($type, ['action', 'social_task'], true)) {
+        \Synth\Managers\ContextManager\Spectator::assertDelivery($db, $event);
+    }
     if ($type === 'dialogue' && $claimed && (synth_protocol_owns_rechat($event) || (($event['protocol_version'] ?? 1) === 2
         && intval($event['context_sequence'] ?? 0) > 0
         && in_array('dialogue.turn_ownership', $event['capabilities'] ?? [], true)))) {
@@ -108,6 +111,14 @@ function synth_protocol_prepare_line($db, array $event, bool $claimed, string $t
         $utterance = $line['payload']['speech']['utterance_id'] ?? $routeMetadata['utterance_id']
             ?? $routeMetadata['metadata']['utterance_id'] ?? null;
         synth_receipt_note_route(is_string($utterance) ? $utterance : null, !empty($line['payload']['receipt_required']));
+    } elseif ($type === 'dialogue') {
+        if (in_array($event['type'] ?? '', ['input_text','input_audio'], true)
+            && ($event['payload']['control']['mode'] ?? '') === 'DIRECTOR'
+            && (\Synth\Managers\ContextManager\Spectator::npcTurn()
+                || \Synth\Managers\ContextManager\Spectator::enabled($db))) {
+            throw new SYNTHProtocolCancelled('request_cancelled');
+        }
+        \Synth\Managers\ContextManager\Spectator::assertUnroutedDelivery($db, $routeMetadata);
     }
     return $wire;
 }
@@ -459,6 +470,7 @@ function synth_protocol_action_from_legacy_line(array $line): ?array
         'server_code' => $serverCode,
     ];
     if ($target !== null) {
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn() && strcasecmp($target['form_id'] ?? '', '0x00000014') === 0) return null;
         $action['target'] = $target;
     }
     if ($serverCode==='ReleaseWait' || ($serverCode==='WaitHere' && ($event['protocol_version'] ?? 1)===2)) {
