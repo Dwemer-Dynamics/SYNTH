@@ -530,7 +530,8 @@ public:
     [[nodiscard]] std::array<std::uint64_t, 2> player_event_health() const noexcept { return observations_.player_event_health(); }
     [[nodiscard]] bool publish_player_event(Snapshot snapshot) { return observations_.publish_player_event(std::move(snapshot)); }
 
-    [[nodiscard]] bool activate_target(Snapshot snapshot, bool manual) {
+    // A retained target (the menu wheel's recipient) is activated only while it is still that actor; it never retargets.
+    [[nodiscard]] bool activate_target(Snapshot snapshot, bool manual, const integration::PromptTarget* retained = nullptr) {
         if (!snapshot || !client_.ready() || runtime_paused_.load(std::memory_order_acquire)) {
             return false;
         }
@@ -543,7 +544,7 @@ public:
                         speech_.jobs_active() || !speech_.playback_idle())) {
             return false;
         }
-        auto target = dialogue_.selected_target(*snapshot, !manual);
+        auto target = dialogue_.selected_target(*snapshot, !manual, manual ? retained : nullptr);
         if (!target) {
             if (!manual) activation_.forget_automatic_target(snapshot->variant());
             if (manual) push_notification("SYNTH could not find an eligible target to activate");
@@ -1547,9 +1548,15 @@ public:
 
     // VisualCapture owns admission, the copied payload, pixel freeze and its worker; the pointed
     // subject and the "describe" turn replacement stay here and run during this call only.
-    [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode) {
+    // A retained target (the menu wheel's recipient) is the portrait subject instead of the pointed actor.
+    [[nodiscard]] bool submit_visual_capture(Snapshot snapshot, std::string interaction_mode,
+                                             const integration::PromptTarget* retained = nullptr) {
         return vision_.submit(std::move(snapshot), std::move(interaction_mode),
-            [this](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
+            [this, retained](const core::RuntimeSnapshot& current) -> std::optional<protocol_native::Identity> {
+                if (retained) {
+                    if (auto target = dialogue_.selected_target(current, false, retained)) return identity(*target);
+                    return std::nullopt;
+                }
                 if (auto target = PlayerDialogue::pointed_subject(current)) return identity(*target);
                 return std::nullopt;
             },

@@ -20,6 +20,13 @@ struct Fallback {
     std::vector<Target> nearby;
 };
 
+// A page action that closed the menu for the game thread: the wheel's Activate or New portrait, or the chat's
+// Continue Speaking or Stop. Taken once; target is the menu recipient.
+struct MenuRequest {
+    enum class Kind { activate, portrait, continue_speaking, halt } kind{};
+    Target target;
+};
+
 // Game thread only.
 #if defined(SYNTH_PRISMA_F4)
 void set_scale(std::uint32_t percent) noexcept;
@@ -28,6 +35,7 @@ std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bo
 bool active() noexcept;
 bool captures_input() noexcept;
 void close() noexcept;
+std::optional<MenuRequest> take_request() noexcept;
 #else
 inline void set_scale(std::uint32_t) noexcept {}
 inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&) { return false; }
@@ -35,5 +43,6 @@ inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGenerat
 inline bool active() noexcept { return false; }
 inline bool captures_input() noexcept { return false; }
 inline void close() noexcept {}
+inline std::optional<MenuRequest> take_request() noexcept { return {}; }
 #endif
 }

@@ -133,12 +133,15 @@ synth::input::PressGesture pip_vision_gesture;
 // generation, a menu, a lifecycle change or the deadline restores the screen and drops it.
 struct PendingPipVision final {
     std::string mode;
+    std::optional<synth::adapters::flat_menu::Target> retained;  // the menu wheel's New portrait recipient
     const void* owner{};
     std::uint64_t generation{};
     std::uint32_t frames{};
     synth::core::SnapshotClock::time_point deadline{};
 };
 std::optional<PendingPipVision> pip_vision_pending;
+// The flat menu's Activate, New portrait, Continue Speaking or Stop, run once on the first menu-free pump after it closed.
+std::optional<synth::adapters::flat_menu::MenuRequest> menu_request;
 synth::adapters::FlatCapturePresentation pip_vision_presentation;
 void drop_pip_vision_capture() noexcept {
     pip_vision_presentation.end();
@@ -1318,6 +1321,7 @@ void pump_runtime_impl() {
             session->set_composing(synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
         if (fallback && !synth::ui::Chatbox::request_open(std::move(fallback->target), std::move(fallback->nearby)))
             present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
+        if (auto request = flat_menu::take_request()) menu_request = std::move(request);
         menu_input = was_open || flat_menu::captures_input();
         const auto* external_owner = session.get();
         const auto external_generation = runtime->generation();
@@ -1520,16 +1524,27 @@ void pump_runtime_impl() {
         }
         // Explicit player cancel of the live conversation. Unlike Halt it leaves the session running.
         if (session && hotkey_pressed(hotkeys.cancel_conversation)) session->cancel_conversation();
-        // In-game chat panel (P48): ask the pointed NPC to keep talking; hide or show the status HUD.
-        if (session && hotkey_pressed(hotkeys.continue_speaking) && !menu_mode) {
+        using MenuKind = flat_menu::MenuRequest::Kind;
+        std::optional<flat_menu::MenuRequest> menu_action;
+        if (menu_request && !menu_input) {
+            menu_action = std::exchange(menu_request, std::nullopt);
+            if (menu_action->target.session.is_cancelled() || menu_action->target.session.generation() != runtime->generation() ||
+                (regular_dialogue_blocked && (menu_action->kind == MenuKind::activate || menu_action->kind == MenuKind::portrait)))
+                menu_action.reset();
+        }
+        const auto menu_kind = [&](MenuKind kind) { return menu_action && menu_action->kind == kind; };
+        // In-game chat panel (P48): ask the pointed NPC, or the flat menu's recipient, to keep talking; hide or show the status HUD.
+        const auto menu_continue = menu_kind(MenuKind::continue_speaking);
+        if (session && (hotkey_pressed(hotkeys.continue_speaking) || menu_continue) && !menu_mode) {
             const auto* owner = session.get();
             const auto generation = runtime->generation();
             auto snapshot = runtime->capture_snapshot(now);
             if (session.get() != owner || runtime->generation() != generation) return;
-            if (const auto refusal = session->continue_speaking(std::move(snapshot)); !refusal.empty()) present_notification("SYNTH: " + refusal);
+            if (const auto refusal = session->continue_speaking(std::move(snapshot), menu_continue ? menu_action->target.form_id : 0);
+                !refusal.empty()) present_notification("SYNTH: " + refusal);
         }
         if (hotkey_pressed(hotkeys.chat_status)) synth::ui::MenuFramework::toggle_status_hud();
-        if (session && hotkey_pressed(hotkeys.hard_halt)) {
+        if (session && (hotkey_pressed(hotkeys.hard_halt) || menu_kind(MenuKind::halt))) {
             cancel_control_wait();
             synth::adapters::commonlib::FlatWaitPackage::cancel_all();
             session->hard_halt();
@@ -1538,14 +1553,20 @@ void pump_runtime_impl() {
             drop_pip_vision_capture();
             return;
         }
+        const auto wheel_portrait = menu_kind(MenuKind::portrait);
         const auto pip_vision = pip_vision_gesture.update(
             hotkey_held(hotkeys.pip_vision), now);
         std::optional<std::string> pip_vision_mode;
+        std::optional<flat_menu::Target> pip_vision_retained;
+        if (wheel_portrait && pip_vision_pending) present_notification("SYNTH PipVision capture is still processing");
         if (pip_vision_pending && pip_vision_pending->frames == 0) {
             pip_vision_mode = std::move(pip_vision_pending->mode);
+            pip_vision_retained = std::move(pip_vision_pending->retained);
             pip_vision_pending.reset();
-        } else if (!pip_vision_pending && !regular_dialogue_blocked && pip_vision != synth::input::PressGestureEvent::none) {
-            const std::string mode = pip_vision == synth::input::PressGestureEvent::double_tap
+        } else if (!pip_vision_pending && !regular_dialogue_blocked &&
+                   (wheel_portrait || pip_vision != synth::input::PressGestureEvent::none)) {
+            if (wheel_portrait) pip_vision_retained = menu_action->target;
+            const std::string mode = wheel_portrait || pip_vision == synth::input::PressGestureEvent::double_tap
                                          ? "npc_portrait"
                                          : pip_vision == synth::input::PressGestureEvent::hold
                                                ? "describe"
@@ -1554,8 +1575,8 @@ void pump_runtime_impl() {
             // Hide the HUD and narrow a portrait's view first, then take the picture two frames later.
             if (pip_vision_presentation.begin(behavior.pip_vision_hide_hud,
                     mode == "npc_portrait" ? behavior.pip_vision_portrait_fov : 0)) {
-                pip_vision_pending = PendingPipVision{mode, session.get(), runtime->generation().value(), 2,
-                    now + std::chrono::seconds{2}};
+                pip_vision_pending = PendingPipVision{mode, std::move(pip_vision_retained), session.get(),
+                    runtime->generation().value(), 2, now + std::chrono::seconds{2}};
             } else {
                 pip_vision_mode = mode;
             }
@@ -1569,7 +1590,8 @@ void pump_runtime_impl() {
                 return;
             }
             // The pixels are frozen inside submit, so the screen is restored right after it.
-            (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode);
+            (void)session->submit_visual_capture(std::move(snapshot), *pip_vision_mode,
+                pip_vision_retained ? &*pip_vision_retained : nullptr);
             pip_vision_presentation.end();
         }
         if (!menu_mode && player_inventory_refresh.due(runtime->generation().value(), now,
@@ -1589,8 +1611,9 @@ void pump_runtime_impl() {
                 snapshot->player().inventory().size(), snapshot->player().inventory_observation(),
                 accepted, snapshot->frame(), generation.value());
         }
+        const auto wheel_activate = menu_kind(MenuKind::activate);
         const auto manual = session && !regular_dialogue_blocked &&
-                            hotkey_pressed(hotkeys.manual_activate);
+                            (hotkey_pressed(hotkeys.manual_activate) || wheel_activate);
         const auto periodic = session && !session->runtime_paused() && now >= next_context_publish;
         const auto automatic = periodic && !regular_dialogue_blocked &&
                                configuration.activation.enabled;
@@ -1636,7 +1659,7 @@ void pump_runtime_impl() {
             }
             if (manual || (automatic && !player_history && !combat_bark && !companion_comment && !bored && !quest_reaction && !player_reaction &&
                            !world_reaction && !narrator)) {
-                (void)session->activate_target(snapshot, manual);
+                (void)session->activate_target(snapshot, manual, wheel_activate ? &menu_action->target : nullptr);
             }
             if (periodic && !manual && !player_history)
                 (void)session->observe_world_context(std::move(snapshot));
