@@ -6,10 +6,37 @@
   supplied one again and offers Undo. ui/assets/descriptions.js (SynthUi.page('descriptions')) fills it through /api/v1/edit.
 #}
 {% extends 'layouts/library.twig' %}
-{% set page = {key: 'descriptions', class: 'library-page descriptions-page', title: 'Descriptions', note: 'What NPCs know about items by base ID and plugin. Yours take priority over supplied text for the same item.'} %}
-{% set library = {noun: 'descriptions', search_label: 'Search names, IDs and text', kind: 'items', delete_words: 'DELETE ALL DESCRIPTIONS'} %}
-{% block library_batch %}
-    <p>A description applies to the item with this base ID in this plugin. Stock, game and picture descriptions are read-only. Use <strong>Edit copy</strong> to save your own text. Deleting your copy reveals any remaining stock text.</p>
-    <p>A CSV needs the header plugin, baseid, name, description; a row replaces your description of the same item.</p>
+{% set page = {key: 'descriptions', class: 'library-page descriptions-page', title: 'Items', note: 'Manage the item descriptions NPCs use in dialogue.'} %}
+{% set library = {noun: 'descriptions', add_label: 'Add new entry', search_label: 'Search names, IDs and text', kind: 'items', delete_words: 'DELETE ALL DESCRIPTIONS'} %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/descriptions.css">{% endblock %}
+{% block library_cards %}
+<div class="item-cards" data-library-files data-kind="{{ library.kind }}" data-delete-words="{{ library.delete_words }}">
+    <details class="synth-card library-card">
+        <summary><h2>Batch upload</h2></summary>
+        <form class="library-import" data-library-import>
+            <label>CSV file <input type="file" name="file" accept=".csv,text/csv" required></label>
+            <button type="submit" class="btn-primary">Import CSV</button>
+        </form>
+        <div class="library-files">
+            <a class="button" href="{{ api_root_path }}/library/items/example.csv" download>Example CSV</a>
+            <a class="button" href="{{ api_root_path }}/library/items/export.csv" download>Export yours</a>
+        </div>
+        <p>Use the header <code>plugin,baseid,name,description</code>. Each row replaces your description for the same plugin and base ID.</p>
+    </details>
+    <details class="synth-card library-card">
+        <summary><h2>Database management</h2></summary>
+        <p>Stock, game and picture descriptions are read-only. Use <strong>Edit copy</strong> to save your own text.</p>
+        <p>Deleting all your manual and imported descriptions cannot be undone. Supplied text stays.</p>
+        <div class="library-files"><button type="button" class="danger" data-library-delete-all>Delete all of yours</button></div>
+    </details>
+</div>
+<p class="synth-status" data-library-files-status role="status"></p>
+<h2 id="entries" tabindex="-1">Item catalog</h2>
+{% endblock %}
+{% block library_extra_filters %}
+        <div class="library-filter">
+            <strong class="library-filter-label" id="item-sort-label">Sort order:</strong>
+            <div class="library-filter-buttons" role="group" aria-labelledby="item-sort-label" data-library-sort></div>
+        </div>
 {% endblock %}
 {% block scripts %}{{ parent() }}<script src="{{ ui_base_path }}/assets/descriptions.js" defer></script>{% endblock %}
