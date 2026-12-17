@@ -96,22 +96,28 @@ SynthUi.page('roleplay-responses', ctx => {
     };
     const close = () => {
         reading++;
+        record = null;
         dialog.close();
         remember(null);
-        (opener?.isConnected ? opener : root).focus?.();
+        (opener?.isConnected ? opener : form.elements.rated).focus();
     };
     dialog.querySelector('[data-close]').addEventListener('click', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
 
     const rate = async (method, payload) => {
-        if (!record) return;
+        if (!record || !dialog.open) return;
+        const sequence = reading;
+        const id = Number(record.rowid);
         try {
-            const item = (await api.json(url.edit('/reply-ratings/' + record.rowid), {method, body: payload, purpose: api.EDIT, signal})).item;
+            const item = (await api.json(url.edit('/reply-ratings/' + id), {method, body: payload, purpose: api.EDIT, signal})).item;
+            if (Number(item?.rowid) !== id) throw new Error('The returned rating does not match this reply.');
+            // A completed rating changes the list even if another reply now owns the dialog.
+            load();
+            if (sequence !== reading || Number(record?.rowid) !== id) return;
             fill(item);
             toast(method === 'PUT' ? 'Rating saved.' : 'Rating cleared.');
-            load();
         } catch (error) {
-            if (error?.name !== 'AbortError') toast(error.message || 'The rating could not be saved.', {kind: 'error'});
+            if (sequence === reading && error?.name !== 'AbortError') toast(error.message || 'The rating could not be saved.', {kind: 'error'});
         }
     };
     ratingForm.addEventListener('submit', event => {
@@ -170,16 +176,34 @@ SynthUi.page('roleplay-responses', ctx => {
 
     // ---- List ----
     const render = list => {
-        rows.replaceChildren(...list.items.map(item => h('tr', {},
-            h('td', {class: 'synth-mono', text: item.rowid}),
-            h('td', {class: 'control-nowrap', text: time(item.localts)}),
-            h('td', {class: 'roleplay-text'}, h('div', {text: (item.response ?? '') + (Number(item.response_chars) > String(item.response ?? '').length ? ' …' : '')}),
-                item.url ? h('div', {class: 'synth-muted synth-mono', text: item.url}) : ''),
-            h('td', {class: 'control-nowrap', text: size(item.prompt_chars)}),
-            h('td', {class: 'control-nowrap', title: item.note || null}, stars(item.score)),
-            h('td', {}, validId(item.rowid) ? h('button', {type: 'button', class: 'btn-sm', 'data-open': item.rowid, 'aria-label': 'Review reply ' + item.rowid, text: 'Review'}) : ''))));
-        rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => open(button.dataset.open, button)));
+        const focusedId = rows.contains(document.activeElement) ? document.activeElement.dataset.open : null;
+        rows.replaceChildren(...list.items.map(item => {
+            const stamp = time(item.localts);
+            const valid = validId(item.rowid);
+            const row = h('tr', {tabindex: valid ? '0' : null, 'data-open': valid ? item.rowid : null,
+                title: valid ? 'Review reply ' + item.rowid : null},
+                h('td', {}, h('strong', {title: stamp, text: stamp.slice(11)}),
+                    h('small', {text: [stamp.slice(0, 10), '#' + item.rowid].filter(Boolean).join(' · ')})),
+                h('td', {}, h('span', {class: 'response-preview', text: (item.response ?? '') +
+                    (Number(item.response_chars) > String(item.response ?? '').length ? ' …' : '')})),
+                h('td', {}, item.url ?? '', h('small', {text: 'Prompt · ' + size(item.prompt_chars)})),
+                h('td', {title: item.note || null}, h('span', {class: 'response-rating'}, stars(item.score))));
+            if (valid) {
+                row.setAttribute('aria-haspopup', 'dialog');
+                row.addEventListener('click', () => { if (!String(window.getSelection())) open(row.dataset.open, row); });
+                row.addEventListener('keydown', event => {
+                    if (event.target !== row || !['Enter', ' '].includes(event.key)) return;
+                    event.preventDefault();
+                    open(row.dataset.open, row);
+                });
+            }
+            return row;
+        }));
+        // Refresh replaces the original focus target, including while its dialog is open.
+        const currentRows = [...rows.querySelectorAll('[data-open]')];
+        if (opener) opener = currentRows.find(row => row.dataset.open === opener.dataset.open) ?? null;
         region.hidden = list.items.length === 0;
+        if (focusedId) (currentRows.find(row => row.dataset.open === focusedId) ?? form.elements.rated).focus();
         const first = list.items.length ? state.offset + 1 : 0;
         status(line, list.items.length === 0
             ? (state.offset > 0 ? 'No replies on this page.' : filtered ? 'No replies match these filters.' : 'No replies recorded yet.')
@@ -193,16 +217,19 @@ SynthUi.page('roleplay-responses', ctx => {
         next.href = pageUrl({offset: state.offset + state.limit});
         pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
     };
+    let listVersion = 0;
     const load = async () => {
+        const version = ++listVersion;
         const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset)});
         if (state.q) query.set('q', state.q);
         if (state.rated) query.set('rated', state.rated);
         try {
             const list = await api.json(url.root('/roleplay/responses?' + query), {signal});
+            if (version !== listVersion) return;
             if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Replies could not be read.');
             render(list);
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Replies could not be read.', 'error');
+            if (version === listVersion && error?.name !== 'AbortError') status(line, error.message || 'Replies could not be read.', 'error');
         }
     };
 
