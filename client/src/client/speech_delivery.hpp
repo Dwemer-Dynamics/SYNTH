@@ -9,6 +9,7 @@
 #include "client/speech_receipts.hpp"
 #include "client/wire_identity.hpp"
 #include "client/synth_client.hpp"
+#include "features/speech/FillerAdmission.h"
 #include "core/config.hpp"
 #include "core/conversation_trace.hpp"
 #include "media_fetch/media_fetch.hpp"
@@ -91,7 +92,73 @@ public:
     // Narrow operations: the session interleaves these with its other owners, so none groups them.
     [[nodiscard]] std::size_t discard_cancelled_jobs() noexcept { return speech_.discard_cancelled(); }
     [[nodiscard]] std::size_t discard_pending_jobs() noexcept { return speech_.discard_pending(); }
-    void join_jobs() noexcept { speech_.shutdown(tasks::ShutdownMode::cancel_pending); }
+    void join_jobs() noexcept {
+        {
+            std::scoped_lock lock{filler_mutex_};
+            cancel_filler();
+            if (filler_lane_) filler_lane_->shutdown(tasks::ShutdownMode::cancel_pending);
+        }
+        speech_.shutdown(tasks::ShutdownMode::cancel_pending);
+    }
+    // Only the game thread admits a targeted typed turn, before its network job can start.
+    void retain_filler(std::shared_ptr<FillerAdmission> admission) noexcept {
+        filler_.store(std::move(admission));
+    }
+
+    // Optional submission hook. Allocate a separate bounded lane only on the first eligible turn.
+    void submit_filler(std::shared_ptr<FillerTurn> turn) {
+        std::scoped_lock lock{filler_mutex_};
+        const auto admission = filler_.load();
+        std::shared_ptr<FillerTurn> empty;
+        if (!admission || terminal_.load() || session_.is_cancelled() || jobs_active() ||
+            !admission->scene.actors.front().session.child_of(session_) ||
+            !turn->token.child_of(admission->scene.actors.front().session) ||
+            !admission->request.compare_exchange_strong(empty, turn) || filler_.load() != admission ||
+            !playback_.arm_filler(turn->token)) {
+            turn->cancel();
+            return;
+        }
+        if (!filler_lane_) filler_lane_ = std::make_unique<tasks::TaskLanes>(
+            std::vector<tasks::LaneConfig>{{"filler", 1, 0, 1}}, 1);
+        (void)filler_lane_->discard_cancelled();
+        if (filler_lane_->try_submit("filler", tasks::TaskClass::background, turn->deadline, turn->token,
+            [this, turn](const auto&) { client_.pull_filler(*turn); }) != tasks::SubmitResult::accepted) turn->cancel();
+    }
+
+    // The host returns this exact admission across reentrant native capture.
+    [[nodiscard]] std::shared_ptr<FillerAdmission> filler_candidate(bool awaiting_response) {
+        auto admission = filler_.load();
+        if (!admission) return {};
+        const auto turn = admission->request.load();
+        if (!turn) {
+            // A rejected context or an unnegotiated session never produces a request child.
+            if (!awaiting_response) filler_.compare_exchange_strong(admission, {});
+            return {};
+        }
+        if (turn->token.is_cancelled() || core::SnapshotClock::now() >= turn->deadline + std::chrono::seconds{1}) {
+            turn->cancel();
+            filler_.compare_exchange_strong(admission, {});
+            return {};
+        }
+        return admission;
+    }
+
+    void pump_filler(const std::shared_ptr<FillerAdmission>& admission, const core::CancellationToken& current,
+                     std::uint64_t generation, bool live_eligible) {
+        if (filler_.load() != admission) return;
+        if (const auto turn = admission->request.load()) {
+            turn->play(playback_, current, generation, live_eligible && !terminal_.load() && !session_.is_cancelled()
+                && current.child_of(session_) && !jobs_active() && playback_idle() && captions_idle()
+                && !failed_playback_caption_, audio_.voice_volume_percent / 100.0F);
+        }
+    }
+
+    void cancel_filler() noexcept {
+        if (auto admission = filler_.exchange({})) {
+            if (auto turn = admission->request.load()) turn->cancel();
+        }
+        playback_.cancel_filler();
+    }
     void interrupt_playback() noexcept { playback_.interrupt(); }
     void halt_playback() noexcept { playback_.halt(); }
 
@@ -252,6 +319,8 @@ public:
                  const Snapshot& snapshot, const core::CancellationToken& cancellation,
                  const presentation::DialogueCaptions::Caption& caption,
                  const std::shared_ptr<RechatPrefetch>& prefetch = {}) {
+        // Even a text-only reply ends the wait before caption or worker admission.
+        cancel_filler();
         if (!dialogue.speech || dialogue.speech->status == "failed")
             captions_.enqueue(caption);
         if (dialogue.speech) {
@@ -621,6 +690,9 @@ private:
     std::atomic_size_t speech_jobs_{};
     std::shared_ptr<SpeechReceiptOutbox> speech_receipts_{std::make_shared<SpeechReceiptOutbox>()};
     audio::NativeAudioPlayback playback_;
+    std::mutex filler_mutex_;
+    std::atomic<std::shared_ptr<FillerAdmission>> filler_{};
+    std::unique_ptr<tasks::TaskLanes> filler_lane_;
     std::mutex player_mutex_;
     std::vector<std::weak_ptr<const presentation::DialogueCaption>> queued_players_;
     presentation::DialogueCaptions captions_;

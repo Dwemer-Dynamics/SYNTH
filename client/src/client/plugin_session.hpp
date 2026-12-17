@@ -7,6 +7,7 @@
 #include "audio/dialogue_audio.hpp"
 #include "audio/native_playback.hpp"
 #include "client/synth_client.hpp"
+#include "features/speech/FillerAdmission.h"
 #include "client/speech_receipts.hpp"
 #include "client/ambient_exchange.hpp"
 #include "client/automatic_activation.hpp"
@@ -96,6 +97,7 @@ public:
                   bool reading_events_available = false, bool location_catalog_available = false,
                   bool world_events_available = false, bool readable_notes_available = false)
         : dispatcher_{dispatcher},
+          filler_variant_{variant},
           configuration_{std::move(configuration)},
           transport_{configuration_.server.base_url,
                      configuration_.server.connect_timeout_ms},
@@ -111,7 +113,8 @@ public:
                           trade::prompt().installed(),
                           reading_events_available, location_catalog_available, configuration_.server.wake_channel, configuration_.server.game_rpc,
                           configuration_.server.message_queue, true, actions::confirm::prompt().installed(), world_events_available,
-                          readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu()),
+                          readable_notes_available, !PluginActions::get().declarations().empty(), transport_.supports_direct_menu(),
+                          FillerAdmission::available(variant)),
                       .request_timeout_ms = configuration_.behavior.ai_response_timeout_seconds * 1000U,
                       .maximum_response_bytes = configuration_.limits.max_response_bytes,
                       .protocol_version = 2,
@@ -121,6 +124,10 @@ public:
                           spectator_.grant(generation, std::move(grant));
                       },
                       .begin_reply = [this](const core::CancellationToken& owner) { return spectator_.begin_reply(owner); },
+                      .submit_filler = [this](std::shared_ptr<FillerTurn> turn) {
+                          if (FillerAdmission::available(filler_variant_)) speech_.submit_filler(std::move(turn));
+                          else turn->cancel();
+                      },
                   }},
           cancellation_{generation},
           network_({tasks::LaneConfig{"network", configuration_.limits.max_pending_requests, 1, 3}}, 2),
@@ -461,6 +468,7 @@ public:
     void request_stop() noexcept {
         trace_->record(diagnostics::ConversationStage::session_retired,cancellation_.token().generation().value());
         terminal_.store(true, std::memory_order_release);
+        speech_.cancel_filler();
         dialogue_.cancel_microphone();
         context_.stop_save_writer();
         cancellation_.cancel();
@@ -1308,6 +1316,30 @@ public:
         }
     }
 
+    // Passive recording counts even before the voice detector reports activity.
+    [[nodiscard]] bool filler_quiet() const {
+        return !terminal_.load() && !halting_.load() && !runtime_paused() && !composing_.load() &&
+            !dialogue_.recording() && !player_voice_active() && !narrator_.talking() &&
+            !(configuration_.input.open_microphone && !configuration_.audio.open_mic_muted);
+    }
+
+    [[nodiscard]] std::shared_ptr<FillerAdmission> filler_capture_candidate() {
+        if (!FillerAdmission::available(filler_variant_)) return {};
+        return speech_.filler_candidate(requests_.responses() != 0);
+    }
+
+    // Recheck after capture. No queued work can inherit another request's scene proof.
+    void submit_filler_capture(const std::shared_ptr<FillerAdmission>& admission, const Snapshot& live) {
+        const auto current = current_turn_token();
+        bool owns_actor{};
+        const bool eligible = live && live->frame() > admission->scene.original->frame() &&
+            filler_quiet() && client_.native_turn_ready() && requests_.responses() == 1 &&
+            current.same_owner(admission->scene.actors.front().session) &&
+            dialogue_.try_with_conversation([&](const auto& actor, const auto&) { owns_actor = actor == admission->actor; }) &&
+            owns_actor && admission->eligible(live.get(), core::SnapshotClock::now());
+        speech_.pump_filler(admission, current, cancellation_.token().generation().value(), eligible);
+    }
+
     // Return copied presentation ownership; native capture must occur outside the session receiver.
     [[nodiscard]] presentation::DialogueCaptions::Caption presentation_capture_candidate(core::SnapshotClock::time_point now) {
         return speech_.presentation_capture_candidate(now, runtime_paused() || composing_.load(std::memory_order_acquire));
@@ -1356,6 +1388,7 @@ public:
     [[nodiscard]] bool begin_voice_capture(const Snapshot& snapshot) {
         if (dialogue_.recording()) return false;
         private_voice_state_ = narrator_.talking() ? std::optional{narrator_.view().state.state_id} : std::nullopt;
+        speech_.cancel_filler();
         return dialogue_.begin_voice_capture(snapshot,
             terminal_.load(std::memory_order_acquire) || runtime_paused_.load(std::memory_order_acquire),
             [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::push_to_talk); }, [this] { mark_activity(); }, voice_controls());
@@ -1586,8 +1619,17 @@ private:
         const auto deadline = tasks::TaskLanes::Clock::now() +
                               std::chrono::milliseconds{request_timeout_ms() * 2ULL};
         const auto admitted = snapshot;
-        if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent,
-                                   deadline, begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line))) return false;
+        const auto owner = begin_player_turn(actor_key(target), controls.mode == "CLOSE", actions::confirm::Interrupt::new_line);
+        if (FillerAdmission::available(filler_variant_) && retained_controls && intent == protocol_native::TextIntent::conversation &&
+            controls.mode == "STANDARD" && controls.audience == protocol_native::AudienceIntent::normal && filler_quiet()) {
+            try {
+                speech_.retain_filler(FillerAdmission::retain(admitted, target, owner, filler_variant_));
+            } catch (...) { /* Optional admission cannot discard player input. */ }
+        }
+        if (!requests_.submit_text(std::move(snapshot), std::move(text), target, controls, intent, deadline, owner)) {
+            speech_.cancel_filler();
+            return false;
+        }
         // Only typed player input retains its controls. Replacement is game-thread only, so the current turn here is
         // the one just admitted.
         if (retained_controls) dialogue_.watch_autochat(*admitted, target, controls, current_turn_token());
@@ -1628,6 +1670,9 @@ public:
 
     // Only speech boundaries request a game-thread snapshot; idle/recording frames do no scene work.
     [[nodiscard]] MicrophoneEvent pump_open_microphone(core::SnapshotClock::time_point now) {
+        // Stop optional output before the passive recorder can open, including calibration retries.
+        if (configuration_.input.open_microphone && !configuration_.audio.open_mic_muted && !dialogue_.recording())
+            speech_.cancel_filler();
         const auto pumped = dialogue_.pump_open_microphone(now,
             runtime_paused_.load(std::memory_order_acquire) || composing_.load(std::memory_order_acquire) ||
             terminal_.load(std::memory_order_acquire), !speech_.playback_idle(), [this] { return begin_player_turn({}, false, actions::confirm::Interrupt::new_line); });
@@ -1825,6 +1870,7 @@ private:
         social_.interrupt_dialogue();
         conversation_holds_.clear();
         trace_->record(diagnostics::ConversationStage::turn_admitted,cancellation_.token().generation().value());
+        speech_.cancel_filler();
         const auto turn = dialogue_.replace_turn(close_capture);
         (void)network_.discard_cancelled();
         (void)speech_.discard_cancelled_jobs();
@@ -1989,6 +2035,7 @@ private:
     }
 
     runtime::GameThreadDispatcher& dispatcher_;
+    const core::RuntimeVariant filler_variant_;
     config::Config configuration_;
     // Only the game thread admits portrait work, including while an earlier opening drains.
     std::weak_ptr<MenuPortraits<SynthClient::ContextReceipt>::Work> portrait_work_;

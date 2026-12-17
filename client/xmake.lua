@@ -143,7 +143,7 @@ if is_plat("windows") then
     target("synth-native-playback-tests")
         set_kind("binary")
         set_default(true)
-        add_files("tests/audio/native_playback_tests.cpp")
+        add_files("tests/audio/native_playback_tests.cpp", "src/audio/FillerVoice.cpp")
         add_includedirs("tests/audio/fake_windows", "src")
         add_deps("synth_core")
         add_cxxflags("/permissive-", "/EHsc")

@@ -803,6 +803,18 @@ void pump_runtime_impl() {
             if (session.get() != owner || runtime->generation() != generation) return;
             session->submit_presentation_capture(caption,snapshot);
         }
+        if (const auto admission = session->filler_capture_candidate()) {
+            const auto* owner = session.get();
+            const auto generation = runtime->generation();
+            std::shared_ptr<const synth::core::RuntimeSnapshot> live;
+            if (!menu_mode && !player_in_combat && session->filler_quiet()) {
+                try {
+                    live = runtime->capture_actor_snapshot(now, admission->scene.actors.front().form_id);
+                } catch (...) { /* Missing native evidence retires only the optional voice. */ }
+            }
+            if (session.get() != owner || runtime->generation() != generation) return;
+            session->submit_filler_capture(admission, live);
+        }
         session->pump(runtime->generation().value(), *runtime);
         // identity.runtime_actors: name asked-for 0xFF actors and check a load's names here, then let the session send them.
         synth::adapters::commonlib::pump_runtime_actors();

@@ -18,6 +18,8 @@
 #endif
 #include <xaudio2.h>
 
+#include "audio/FillerVoice.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -82,6 +84,12 @@ public:
         if (engine_thread_.joinable()) engine_thread_.join();
     }
 
+    // Arm synchronously at submission. Only the matching turn can spend the slot on the game thread.
+    [[nodiscard]] bool arm_filler(const core::CancellationToken& turn) noexcept;
+    [[nodiscard]] bool start_filler(const core::CancellationToken& turn, std::uint64_t generation,
+                                    FillerSamples samples, float volume) noexcept;
+    void cancel_filler() noexcept;
+
     [[nodiscard]] bool enqueue(NativeClip clip) {
         if (!clip.bytes || clip.bytes->empty() || clip.generation == 0 || clip.request_id.empty() ||
             clip.turn_id.empty() || clip.utterance_id.empty()) {
@@ -97,6 +105,7 @@ public:
         if (clip.cancellation.generation().valid() && clip.cancellation.is_cancelled()) return true;
         if (terminal_ || engine_state_ == EngineState::failed ||
             queued_.size() + (active_ ? 1U : 0U) >= capacity_) return false;
+        filler_.clear();
         queued_.push_back(std::move(clip));
         if (engine_state_ == EngineState::idle) {
             engine_state_ = EngineState::initializing;
@@ -121,6 +130,7 @@ public:
             bool report_failure{};
             {
                 std::scoped_lock lock{mutex_};
+                filler_.retire(current_generation, now);
                 if (engine_state_ == EngineState::failed && !terminal_) {
                     // Drain one failed clip per frame instead of discarding its dialogue text.
                     if (!queued_.empty()) {
@@ -272,6 +282,7 @@ public:
             std::scoped_lock lock{mutex_};
             for (const auto& clip : queued_) if (clip.caption)
                 clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            filler_.clear();
             queued_.clear();
             destroy_active();
             terminal_ = true;
@@ -283,6 +294,7 @@ public:
         std::scoped_lock lock{mutex_};
         for (const auto& clip : queued_) if (clip.caption)
             clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
+        filler_.clear();
         queued_.clear();
         destroy_active();
     }
@@ -290,6 +302,7 @@ public:
     void set_paused(bool paused, core::SnapshotClock::time_point now = core::SnapshotClock::now()) noexcept {
         std::scoped_lock lock{mutex_};
         if (terminal_ || paused_ == paused) return;
+        if (paused) filler_.clear();
         paused_ = paused;
         if (!active_) return;
         if (paused_) {
@@ -309,6 +322,7 @@ public:
         std::scoped_lock lock{mutex_};
         factor = std::clamp(factor, 0.0F, 1.0F);
         if (terminal_ || factor == duck_) return;
+        if (factor < 1.0F) filler_.clear();
         duck_ = factor;
         if (active_ && !active_->clip.spatial) (void)active_->voice->SetVolume(std::clamp(active_->clip.volume, 0.0F, 2.0F) * duck_);
     }
@@ -780,6 +794,7 @@ private:
     mutable std::mutex mutex_;
     std::condition_variable engine_condition_;
     std::thread engine_thread_;
+    FillerVoice filler_;
     std::deque<NativeClip> queued_;
     std::unique_ptr<Active> active_;
     EngineState engine_state_{EngineState::idle};

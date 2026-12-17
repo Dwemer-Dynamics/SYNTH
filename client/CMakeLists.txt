@@ -134,7 +134,7 @@ if(SYNTH_BUILD_CORE_TESTS)
 
   if(WIN32)
     # Exercise the production playback header with deterministic fake device APIs.
-    add_executable(synth-native-playback-tests "tests/audio/native_playback_tests.cpp")
+    add_executable(synth-native-playback-tests "tests/audio/native_playback_tests.cpp" "src/audio/FillerVoice.cpp")
     target_include_directories(synth-native-playback-tests BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/audio/fake_windows")
     target_link_libraries(synth-native-playback-tests PRIVATE synth_core)
     if(MSVC)
@@ -212,6 +212,7 @@ if(SYNTH_BUILD_VR)
 
   add_library(SYNTHVR SHARED
     "${_synth_vr_entry}"
+    "src/audio/FillerVoice.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/adapter_descriptor.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/adapter_lifecycle.hpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/fallout/commonlib_actions.hpp"

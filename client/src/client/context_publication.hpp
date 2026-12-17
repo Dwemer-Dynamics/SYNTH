@@ -140,7 +140,8 @@ public:
                                                              bool world_events_available = false,
                                                              bool readable_notes = false,
                                                              bool plugin_actions = false,
-                                                             bool paired_menu_routes = false) {
+                                                             bool paired_menu_routes = false,
+                                                             bool filler_ready = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -261,6 +262,7 @@ public:
         }
         // Keep existing capabilities when the v2 manifest is full. The server then voices Auto Chat synchronously.
         if (message_queue && result.size() < 128) result.push_back("dialogue.autochat_ordered.v1");
+        if (filler_ready && result.size() < 128) result.push_back("dialogue.filler.v1");
         return result;
     }
 
