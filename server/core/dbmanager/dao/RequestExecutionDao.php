@@ -21,6 +21,28 @@ class RequestExecutionDao
         return $this->fresh()->find(AbstractRequestExecution::class, ['sessionId' => $sessionId, 'requestId' => $requestId]);
     }
 
+    // A filler is obsolete at the first recorded line, even before TTS or text delivery.
+    public function awaitingDirectReply(array $event, int $actor): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_request_execution e
+             JOIN public.core_runtime_session r USING (session_id)
+             JOIN public.core_runtime_context c ON c.session_id = r.session_id
+                AND c.generation = r.active_generation AND c.snapshot_sequence = r.active_turn_sequence
+                AND c.playthrough_id = r.playthrough_id
+             WHERE e.session_id = ? AND e.request_id = ? AND e.generation = ? AND e.turn_id = ?
+               AND e.event_type = 'input_text' AND e.request_sha256 = ? AND e.state = 'claimed'
+               AND e.error_code IS NULL AND e.response_body IS NULL AND e.completed_at IS NULL
+               AND r.state = 'active' AND r.active_generation = e.generation AND r.active_turn_id = e.turn_id
+               AND r.active_turn_sequence = ? AND c.target_identity_id = ? AND c.player_identity_id <> c.target_identity_id
+               AND NOT EXISTS (SELECT 1 FROM public.core_dialogue_utterance u
+                               WHERE u.session_id = e.session_id AND u.generation = e.generation
+                                 AND u.turn_id = e.turn_id AND u.context_sequence = r.active_turn_sequence)",
+            [$event['session_id'], $event['request_id'], $event['generation'], $event['turn_id'],
+                hash('sha256', synth_protocol_canonical_json($event)), $event['context_sequence'], $actor]
+        ) !== false;
+    }
+
     // Evaluate the whole reply. Actions, speech jobs and partial outbox reads need not carry the listener.
     public function spectatorBlocksReply(string $sessionId, string $requestId, int $generation): bool
     {

@@ -13,6 +13,13 @@ final class RequestExecution extends AbstractRequestExecution
 {
     use CopiesMappedEntity;
 
+    // Only a committed, unfenced request still waiting for its first line can use a filler.
+    public static function awaitingDirectReply(object $db, array $event, int $actor): bool
+    {
+        return !self::spectatorFenced($db, $event)
+            && \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)->awaitingDirectReply($event, $actor);
+    }
+
     // Only a caller holding the request lock may persist a delivery revocation.
     public static function spectatorBlocks(object $db, array $event, ?string $lockedState = null): bool
     {

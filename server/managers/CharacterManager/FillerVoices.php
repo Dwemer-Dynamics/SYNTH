@@ -8,7 +8,10 @@ namespace Synth\Managers\CharacterManager;
 
 use DomainException;
 use Synth\Bootstrap;
+use Synth\Core\AdmittedTurn;
+use Synth\Core\CharacterKey;
 use Synth\Core\Entities\System\AiQuest;
+use Synth\Core\Entities\System\RequestExecution;
 use Synth\Core\Entities\System\TtsFiller;
 use Synth\Drivers\Tts\ProfileSpeechDriver;
 use Synth\Drivers\Tts\SpeechAudio;
@@ -170,6 +173,122 @@ final class FillerVoices {
     /** Reuse a clip only for unchanged text and voice inputs. */
     public static function seed(array $bank, array $row): string {
         return 'synth.filler.v1.'.hash('sha256', $bank['identity']."\n".$row['line']);
+    }
+
+    /**
+     * One internal cache probe for an admitted, plain /talk request. The caller supplies recent
+     * line-text and audio SHA-256s and must still want silence filled. No reservation or playback authority.
+     */
+    public static function cachedForTurn(
+        \SYNTHClaimedRequest $claim,
+        AdmittedTurn $turn,
+        int $id,
+        int $revision,
+        int $deadlineNs,
+        array $recentDigests,
+        callable $waiting
+    ): ?string {
+        $event = $claim->event;
+        $character = $turn->character;
+        $target = $turn->request->context['target'] ?? null;
+        if ($event !== $turn->request->event || $event['type'] !== 'input_text'
+            || ($event['payload']['intent'] ?? null) !== 'conversation'
+            || array_diff_key($event['payload'], ['intent' => true, 'text' => true, 'conversation_id' => true, 'control' => true])
+            || ($event['payload']['control']['mode'] ?? 'STANDARD') !== 'STANDARD'
+            || !synth_protocol_owns_dialogue_turn($event)
+            || !in_array('dialogue.native_turn', $event['capabilities'], true)
+            || $turn->speech === null || $target !== $character->identity
+            || CharacterKey::of($target) !== $character->key || isset($target['runtime_actor_id'])
+            || ($target['reference_kind'] ?? '') === 'runtime_actor') {
+            return null;
+        }
+        foreach ([$character->connector, ...$character->fallbackConnectors] as $connector) {
+            if (str_starts_with(strtolower(trim($connector['driver'] ?? '')), 'player2')) return null;
+        }
+
+        $db = Bootstrap::db();
+        if (!$db || hrtime(true) >= $deadlineNs) return null;
+        $active = static function () use ($event, $character, $db, $waiting, $deadlineNs): bool {
+            if (hrtime(true) >= $deadlineNs || $waiting() !== true) return false;
+            $session = AiQuest::loadedSession();
+            return ($session['session_id'] ?? null) === $event['session_id']
+                && (int) $session['active_generation'] === $event['generation']
+                && $session['playthrough_id'] === $character->identity['playthrough_id']
+                && RequestExecution::awaitingDirectReply($db, $event, $character->identityId)
+                && hrtime(true) < $deadlineNs;
+        };
+        if (!$active() || synth_protocol_original_context($db, $event) !== $turn->request->context) return null;
+
+        $npc = (int) ($character->npc['id'] ?? 0);
+        try {
+            $bank = self::bank($npc);
+        } catch (DomainException) {
+            return null;
+        }
+        $owner = $bank['owner'];
+        $settings = $turn->speech;
+        // Mirror bank() exclusions only. Keep all resolved provider, language and delivery effects.
+        unset($settings['TTS_NPC_FALLBACK_VOICE'], $settings['SYNTH_CORE_CURRENT_NPC_DATA'], $settings['SYNTH_CORE_CURRENT_PROFILE_DATA']);
+        if ((int) $owner['actor_identity_id'] !== $character->identityId
+            || (int) $owner['profile_id'] !== (int) $character->profile['id']
+            || $owner['playthrough_id'] !== $target['playthrough_id']
+            || strcasecmp($owner['form_id'], $target['form_id']) !== 0
+            || strcasecmp($owner['origin_plugin'], $target['origin_plugin']) !== 0
+            || $settings !== $bank['settings']) return null;
+
+        return self::cachedLine($npc, $bank['binding'], $id, $revision, $deadlineNs, $active, $recentDigests);
+    }
+
+    /**
+     * Read one previously selected Studio clip for an internal worker. Never enqueue or synthesize.
+     * The caller owns the turn and must check cancellation and primary speech priority in $stillOwned.
+     * The deadline uses the local monotonic clock. Neither the selection nor the bytes are wire data.
+     */
+    public static function cachedLine(
+        int $npc,
+        string $binding,
+        int $id,
+        int $revision,
+        int $deadlineNs,
+        callable $stillOwned,
+        array $recentDigests = []
+    ): ?string {
+        if ($npc <= 0 || $id <= 0 || $revision <= 0 || hrtime(true) >= $deadlineNs || $stillOwned() !== true) {
+            return null;
+        }
+        $selection = compact('binding', 'id', 'revision');
+        try {
+            $bank = self::bank($npc);
+            $row = self::selected($bank, TtsFiller::library()['lines'], $selection);
+            if (in_array(hash('sha256', $row['line']), $recentDigests, true)) return null;
+            $audio = self::clip($bank, $row)['audio'] ?? null;
+        } catch (DomainException) {
+            return null;
+        }
+        if ($audio === null || hrtime(true) >= $deadlineNs || $stillOwned() !== true
+            || in_array(hash('sha256', $audio), $recentDigests, true)) {
+            return null;
+        }
+
+        // Restrict runtime use to a single canonical mono PCM16 payload. Check duration on the
+        // returned bytes themselves, even if the cache file changed after its header was scanned.
+        $size = strlen($audio);
+        $rate = unpack('V', $audio, 24)[1];
+        $header = 'RIFF'.pack('V', $size - 8).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, $rate, $rate * 2, 2, 16)
+            .'data'.pack('V', $size - 44);
+        if ($rate < 8000 || $rate > 48000 || $size - 44 > 6 * $rate || !str_starts_with($audio, $header)) {
+            return null;
+        }
+
+        // Local sample resolution and disk reads can span a load, voice change or library edit.
+        try {
+            $fresh = self::bank($npc);
+            $current = self::selected($fresh, TtsFiller::library()['lines'], $selection);
+        } catch (DomainException) {
+            return null;
+        }
+        return $current['line'] === $row['line'] && $stillOwned() === true && hrtime(true) < $deadlineNs
+            ? $audio : null;
     }
 
     /** Only read the server-computed cache key, with the same WAV checks as speech. */
