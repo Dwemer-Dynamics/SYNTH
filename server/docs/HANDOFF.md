@@ -1,5 +1,12 @@
 # SYNTH server developer handoff
 
+## Faction export storage
+
+Migration 53 must be installed before catalogue reads. The [faction manager](../managers/FactionManager/README.md#native-catalogue-batches)
+validates batches through the system FactionExport class. FactionExportDao appends aliases under
+the session lock, then the shared load lock, with both held through commit. FactionDao still
+combines eligible evidence for the editor and prompts. Export rows confer no membership or rank.
+
 ## Stream usage
 
 See [request logging](LLM-REQUEST-LOG.md) for the policy marker and historical limits.
@@ -969,6 +976,11 @@ Local synthetic provider/driver evidence is separate from gameplay acceptance.
 No installed game client is changed by this adapter.
 
 ## Settings scope and inheritance
+
+The [profile edit API](../api/v1/README.md) requires `?expected_revision=<revision>` on every profile PATCH.
+Update older clients before rollout. Keep a draft tied to the row it started from. A default move changes
+both profiles. Refresh the former default before editing it, even if only its flag appears to have changed.
+Clone and import create profiles with POST and omit the source revision.
 
 Settings resolve Global → Profile → NPC. The override editor shows what each override replaces and
 the value Clear would inherit; for NPCs that includes NPC metadata and the Emote Moods and Prompt

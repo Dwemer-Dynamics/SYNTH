@@ -1,5 +1,13 @@
 # SYNTH server open-alpha acceptance
 
+## Faction export storage
+
+- [ ] On fresh and upgraded databases, check that Doctrine reads distinct aliases for one
+      plugin and local FormID, including empty labels. Replay the batch and expect zero inserts.
+- [ ] Verify that a secret alias restricts nearby text without replacing the member's own label.
+      Check that stale edits fail and an unnamed export can be edited without creating membership.
+- [ ] Advance the load. Reject old batches and exclude prior export evidence while retaining its rows.
+
 ## Stream usage
 
 - [ ] Replay a synthetic typed stream with different counts in generated text and the provider trailer.
@@ -825,6 +833,11 @@ evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/desi
       matching `BaseUrl` connects.
 
 ## Configuration and UI
+
+- [ ] Move the NPC default and then the Narrator default. After each move, edit the former default
+      without reloading the page and check that unrelated metadata survives. Fail the refresh and
+      verify that retry only reads. Check Save All and Metadata JSON in two tabs. A stale draft must
+      remain available after a 409 until explicitly discarded. Verify clone and import still create profiles.
 
 - [x] Disposable rendered-page checks: installed biography/DLC lore visibility in
       the canonical schema, distinct library/encountered-profile home counters,
