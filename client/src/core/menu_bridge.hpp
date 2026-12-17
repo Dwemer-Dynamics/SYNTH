@@ -37,7 +37,7 @@ public:
         bool operator==(const Actor&) const = default;
     };
 
-    enum class Action { invalid, send, read_note, save_note, clear_note, read_profile, assign, middle_term, random, roleplay };
+    enum class Action { invalid, send, read_note, save_note, clear_note, read_profile, assign, middle_term, random, roleplay, bgl };
 
     // Personality, background, speech style and goals: what the in-game Profile may rewrite, each up to 4,000 bytes.
     static constexpr std::size_t roleplay_limit = 4000;
@@ -161,6 +161,7 @@ public:
             break;
         case Action::middle_term:
         case Action::random:
+        case Action::bgl:
             if (!editing || !cmd.enabled || cmd.profile || cmd.roleplay) return {};
             break;
         case Action::roleplay:
@@ -202,7 +203,8 @@ public:
         if (!current(now, cmd.opening, cmd.row)) return Outcome::drop;
         if (!acknowledged) return Outcome::failed;
         if (cmd.action == Action::read_profile || cmd.action == Action::assign ||
-            cmd.action == Action::middle_term || cmd.action == Action::random || cmd.action == Action::roleplay) {
+            cmd.action == Action::middle_term || cmd.action == Action::random || cmd.action == Action::roleplay ||
+            cmd.action == Action::bgl) {
             if (!valid_text(profile.revision, 256) || profile.revision == cmd.revision ||
                 profile.slots.size() > 256) return Outcome::failed;
             profile_ = std::move(profile);

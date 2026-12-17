@@ -60,35 +60,38 @@ final class BglEnrollmentDao
     public function enroll(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $reason,
         int $gamets, int $max, bool $manual): bool
     {
-        $connection = $this->connection();
-
-        return (bool) $this->inTransaction(function () use ($connection, $playthroughId, $npcFormId, $npcPlugin,
-            $npcName, $reason, $gamets, $max, $manual): bool {
-            $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-roster:' || ?, 0))", [$playthroughId]);
-            $state = $connection->fetchOne(
-                'SELECT state FROM public.core_bgl_enrollment WHERE playthrough_id = ? AND npc_form_id = ?',
-                [$playthroughId, $npcFormId]
-            );
-            if ($state === 'enrolled') {
-                return true;
-            }
-            if (($state !== false && !$manual) || $this->enrolledCount($playthroughId) >= $max) {
-                return false;
-            }
-            $connection->executeStatement(
-                "INSERT INTO public.core_bgl_enrollment (playthrough_id, npc_form_id, npc_plugin, npc_name, state, reason, gamets)
-                 VALUES (?, ?, ?, ?, 'enrolled', ?, ?)
-                 ON CONFLICT (playthrough_id, npc_form_id) DO UPDATE SET state = 'enrolled', reason = EXCLUDED.reason,
-                    npc_plugin = EXCLUDED.npc_plugin, npc_name = EXCLUDED.npc_name, gamets = EXCLUDED.gamets,
-                    track_misses = 0, next_track_at = NULL, updated_at = now()",
-                [$playthroughId, $npcFormId, $npcPlugin, $npcName, $reason, $gamets]
-            );
-
-            return true;
-        });
+        return (bool) $this->inTransaction(fn (): bool => $this->enrollInTransaction($playthroughId, $npcFormId, $npcPlugin,
+            $npcName, $reason, $gamets, $max, $manual));
     }
 
-    /** Takes an enrolled NPC off the roster; the row stays as removed. Returns whether it was enrolled. */
+    /** enroll() inside the caller's transaction, for a write that already holds one (the in-game Profile). */
+    public function enrollInTransaction(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
+        string $reason, int $gamets, int $max, bool $manual): bool
+    {
+        $connection = $this->connection();
+        $connection->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-roster:' || ?, 0))", [$playthroughId]);
+        $state = $connection->fetchOne(
+            'SELECT state FROM public.core_bgl_enrollment WHERE playthrough_id = ? AND npc_form_id = ?',
+            [$playthroughId, $npcFormId]
+        );
+        if ($state === 'enrolled') {
+            return true;
+        }
+        if (($state !== false && !$manual) || $this->enrolledCount($playthroughId) >= $max) {
+            return false;
+        }
+        $connection->executeStatement(
+            "INSERT INTO public.core_bgl_enrollment (playthrough_id, npc_form_id, npc_plugin, npc_name, state, reason, gamets)
+             VALUES (?, ?, ?, ?, 'enrolled', ?, ?)
+             ON CONFLICT (playthrough_id, npc_form_id) DO UPDATE SET state = 'enrolled', reason = EXCLUDED.reason,
+                npc_plugin = EXCLUDED.npc_plugin, npc_name = EXCLUDED.npc_name, gamets = EXCLUDED.gamets,
+                track_misses = 0, next_track_at = NULL, updated_at = now()",
+            [$playthroughId, $npcFormId, $npcPlugin, $npcName, $reason, $gamets]
+        );
+
+        return true;
+    }
+
     public function remove(string $playthroughId, string $npcFormId, int $gamets): bool
     {
         return $this->connection()->executeStatement(

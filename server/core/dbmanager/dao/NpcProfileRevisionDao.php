@@ -57,6 +57,18 @@ final class NpcProfileRevisionDao
                 $values = array_map(static fn (string $text): ?string => trim($text) === '' ? null : $text, $request['roleplay']);
                 $count = $db->executeStatement("UPDATE public.core_npc SET $set WHERE id = ?", [...array_values($values), $id]);
                 $this->recordChange($id, 'game', $old['profile'], $this->currentProfile($id)['profile']);
+            } elseif ($request['type'] === 'profile.bgl') {
+                // The player's own roster choice, as the Background Life page makes it: enrolling brings back a removed NPC.
+                if (!is_array($before['bgl'] ?? null)) {
+                    throw new \DomainException();
+                }
+                $npc = $this->bglNpc($id, $request['playthrough_id']);
+                $roster = BglEnrollmentDao::current();
+                $gamets = $roster->newestGamets(null, $request['playthrough_id']) ?? 0;
+                $count = ($request['enabled']
+                    ? $roster->enrollInTransaction($request['playthrough_id'], $npc['form_id'], $npc['plugin'], $npc['name'],
+                        'manual', $gamets, $request['bgl_max'], true)
+                    : $roster->remove($request['playthrough_id'], $npc['form_id'], $gamets)) ? 1 : 0;
             } elseif ($request['type'] === 'profile.middle_term') {
                 $count = $db->executeStatement(
                     "UPDATE public.core_npc SET extended_data = jsonb_set(COALESCE(extended_data, '{}'::jsonb),
@@ -70,7 +82,8 @@ final class NpcProfileRevisionDao
             $after = $this->menuSnapshot($id, $request);
             if ($count !== 1 || $after['revision'] === $before['revision']
                 || (isset($request['profile']) && $after['profile']['id'] !== $request['profile'])
-                || (isset($request['enabled']) && $after['middleTerm']['on'] !== $request['enabled'])
+                || ($request['type'] === 'profile.middle_term' && $after['middleTerm']['on'] !== $request['enabled'])
+                || ($request['type'] === 'profile.bgl' && $after['bgl']['on'] !== $request['enabled'])
                 || (isset($request['roleplay']) && $after['roleplay'] !== array_map(
                     static fn (string $text): string => trim($text) === '' ? '' : $text, $request['roleplay']))) {
                 throw new \DomainException();
@@ -153,6 +166,18 @@ final class NpcProfileRevisionDao
         return (int) $ids[0];
     }
 
+    /** The roster identity of a scene NPC: its placed actor's form id, plugin and name, as Background Life stores them. */
+    private function bglNpc(int $id, string $playthroughId): array
+    {
+        $identity = $this->connection()->fetchOne('SELECT actor_identity_id FROM public.core_npc WHERE id = ?', [$id]);
+        $npc = $identity === false ? null : BglEnrollmentDao::current()->identity($playthroughId, (int) $identity);
+        if ($npc === null) {
+            throw new \DomainException();
+        }
+
+        return $npc;
+    }
+
     /** PostgreSQL tuple versions also invalidate a witness when an edit is undone before the next save. */
     private function menuSnapshot(int $id, array $request): array
     {
@@ -214,6 +239,16 @@ final class NpcProfileRevisionDao
             $roleplay = array_map(static fn (string $column): string => (string) ($npc[$column] ?? ''), NpcProfileRevision::ROLEPLAY);
             $fits = max(array_map('strlen', $roleplay)) <= NpcProfileRevision::ROLEPLAY_LIMIT;
             $snapshot['roleplay'] = $fits ? $roleplay : null;
+            if (($request['bgl_max'] ?? 0) > 0) {
+                $npc = $this->bglNpc($id, $request['playthrough_id']);
+                $state = $db->fetchOne(
+                    'SELECT state FROM public.core_bgl_enrollment WHERE playthrough_id = ? AND npc_form_id = ?',
+                    [$request['playthrough_id'], $npc['form_id']]
+                );
+                $snapshot['bgl'] = ['on' => $state === 'enrolled'];
+                $revision = hash('sha256', $revision . '|bgl|' . (string) $state);
+                $snapshot['revision'] = $revision;
+            }
         }
 
         return $snapshot;
