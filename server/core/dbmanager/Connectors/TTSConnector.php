@@ -272,7 +272,7 @@ class TTSConnector
         $data = \Synth\Core\Contracts\ApiKeyRef::columnsFromData($data);
         $filtered = array_intersect_key($data, array_flip($fields));
         $written = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->updateRow($this->table, $filtered, $id), 'refused');
-        return $written === 'refused' ? 0 : $id;
+        return ($written === false || $written === 'refused') ? 0 : $id;
     }
 
     public function delete($id)
@@ -950,7 +950,7 @@ class TTSConnector
         $row['url'] = $normalizedUrl;
         $id = intval($row['id'] ?? 0);
         if ($id > 0) {
-            $this->update($id, [
+            $saved = $this->update($id, [
                 'metadata' => $row['metadata'],
                 'driver' => $driver,
                 'label' => $row['label'] ?? '',
@@ -958,6 +958,10 @@ class TTSConnector
                 'url' => $normalizedUrl,
                 'voice_field' => $row['voice_field'] ?? null,
             ]);
+            // Use the persisted JSON key order on the first read so voice cache keys stay stable.
+            if ($saved === $id) {
+                return $this->readOne($id);
+            }
         }
 
         return $row;
