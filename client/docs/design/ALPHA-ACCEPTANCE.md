@@ -230,8 +230,10 @@ See [PROTOCOL.md](PROTOCOL.md#actor-condition-radiation-addictions-effects-limbs
   and it is gone after an hour.
 - [ ] Flat: Continue closes the chatbox and the NPC says one more line; pressing it while a reply plays is refused with a
   notification. The Continue Speaking hotkey does the same for the crosshair NPC.
-- [ ] Flat: the status line shows top-left (connected, who is speaking, pending replies, queued requests) and the Status HUD
-  hotkey hides and shows it; it turns red when the server is down.
+- [ ] Flat: with a game loaded, the upper-right status card shows the connection, speaker, pending replies and queued
+  requests. The disconnected state shows “Not connected” in red. The Status HUD hotkey hides and shows the card.
+- [ ] Flat: with enough room, the card sits below visible Recent Context without covering it. Hiding the card leaves
+  Recent Context visible. Neither display takes focus or blocks game input.
 - [ ] VR: the Continue Speaking hotkey asks the NPC under the controller ray or gaze; the Status HUD hotkey shows the status
   line as one HUD message. No chat window, history, Delete or scene note in VR.
 

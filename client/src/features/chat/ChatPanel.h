@@ -119,7 +119,7 @@ namespace synth {
 
         void publishStatus(Status argStatus);
         [[nodiscard]] Status status() const;
-        // The one status line both lanes show: the flat HUD draws it, VR shows it as a HUD message.
+        // The flat chat panel and VR notification use the same status line.
         [[nodiscard]] static std::string statusLine(const Status& argStatus);
 
         // Request bodies and answer decoders for the three routes. Encoders throw std::invalid_argument on bad input;

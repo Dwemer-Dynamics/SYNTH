@@ -194,8 +194,8 @@ inline constexpr Setting hotkeys_page[] = {
      "finished. The chatbox has the same button. Unbound by default.",
      "Hotkeys", "ContinueSpeaking", SettingKind::keybind, 0, 255, 1},
     {"Status HUD",
-     "Show or hide SYNTH's status line: server connection, who is speaking, replies being written and requests "
-     "waiting. Shown by default; in VR the key shows the line once. Unbound by default.",
+     "Show or hide the SYNTH status card with connection, speaker, pending replies and requests "
+     "waiting. Visible by default. In VR the key shows a one-time message. Unbound by default.",
      "Hotkeys", "ChatStatus", SettingKind::keybind, 0, 255, 1},
 };
 
