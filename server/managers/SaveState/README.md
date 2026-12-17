@@ -7,12 +7,30 @@ a prompt but are never heard.
 
 - `boundContext()` and `conversationRows()` read through `SaveDao`; no SQL here.
 - `created()` validates the `save_created` signal and logs it; nothing is stored until the save schema lands.
-- `SaveRollback` answers `save_rollback` (capability `session.save_rollback`): after a load it offers the history recorded
-  after the save's anchor in other generations; Keep raises a per-playthrough watermark so those events are not offered
-  again, and Delete removes them with every referencing row (through `core/entities/system/HistoryRollback`). The wire
-  contract is in `protocol/v2/README.md`, "Save rollback".
+- `SaveRollback` handles the optional history cleanup described below.
 - `HistoryRead` serves `POST /api/v1/context/history`; each line carries its history event `id`, `speaker` and `deletable`,
   and the answer the target's latest `mood` (`CharacterManager\NpcMood`). `HistoryDelete` serves
   `POST /api/v1/context/history-delete` for the in-game chat panel (P48): only lines the target can see, recorded in the
   active load and referenced by no other row are deleted, with their event log row, in one transaction
   (`core/entities/system/ChatPanel`). Earlier loads' history stays with the save rollback.
+
+## One-use rollback offer
+
+With `session.save_rollback` and `context.saved_anchor`, a check uses the first
+snapshot of the active load to find its saved context. It selects history for
+the same playthrough and runtime variant above both the saved event ID and the
+playthrough's Keep watermark. It excludes the active session and generation
+pair. Loading an older save already limits visibility without deleting history.
+
+The server stores one `save_rollback_offer` per session. It binds the generation,
+playthrough, variant, anchor and effective lower bound to the count, highest ID
+(`through`) and digest of the ordered event IDs. A repeated check can replay the
+same range for one hour from issuance. It cannot extend the expiry or include
+later IDs.
+
+Echo the offered `through` with Keep or Delete. Keep raises the watermark.
+Delete removes the selected events and their dependent rows, subject to a
+200,000-row limit including dependencies. Each successful decision spends the
+offer in the same transaction. A changed selection, expired offer or replay
+after success returns `save_rollback_stale`. A spent generation cannot obtain
+another offer. See [Save rollback](../../../protocol/v2/README.md).

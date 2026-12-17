@@ -32,16 +32,25 @@ No inventory, current treatment, player experience or quest result is manufactur
 
 ## Spoken pronunciation
 
-Two built-in dictionary entries split `radroach` to `rad roach` and `radroaches`
-to `rad roaches` for speech synthesis. Whole-term matching preserves canonical
-subtitle/history spelling. The adjusted text enters the immutable TTS plan before
-queueing, changing its audio cache identity. This uses the shared plain-text path
-for the selected provider, without cloud dictionary creation or phoneme markup.
-Migration `core_tts_pronunciation` version `20261008003` seeds missing entries after
-the old cleanup, preserving existing rows and built-in toggles. Enabled custom
-rules keep their precedence. A new built-in starts disabled if a prior global
-custom opt-out exists. Existing per-rule disabled scoped fall-through semantics
-remain unchanged; disabling the built-in controls the default explicitly.
+Explicit database setup runs the migrations, then fills in missing built-ins.
+The fresh SQL seeds the two radroach forms. The full setup list also serves
+as the fallback when the dictionary table is unavailable.
+
+| Written | Spoken |
+| --- | --- |
+| Dogmeat | Dog Meat |
+| Goodneighbor | Good Neighbor |
+| Mr. Handy | Mister Handy |
+| Pip-Boy | Pip Boy |
+| radroach | rad roach |
+| radroaches | rad roaches |
+
+Reading the dictionary never reseeds it. Setup preserves existing built-in
+toggles. A matching disabled, unscoped custom rule starts a missing built-in
+disabled. Enabled custom rules take precedence.
+
+Whole-term replacements change the text used for synthesis and its audio
+cache key. Subtitles and history keep the written spelling.
 
 This respelling is a synthesis hint, not audible proof. Tato and mutfruit phonetic
 overrides remain withheld pending an observed problem and listened-to canon audio.

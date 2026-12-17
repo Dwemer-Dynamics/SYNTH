@@ -43,6 +43,24 @@ refresh, stops an empty player line and sets the final active profile. It return
 profile and connector rows and the legacy objects the rest of the pipeline still reads; the pipeline copies them back
 into its globals. Moved unchanged from `main_synth_pipeline.php` (R07a).
 
+## Named chat modes
+
+Open **AI & Voice → Chat Modes** (`/ui/configuration?tab=chatmodes`) to manage
+up to eight global modes including Standard. The page edits `/api/v1/edit/chat-mode`.
+Its **In use** selector reads and updates `/api/v1/edit/chat-mode/selection` with
+GET and PATCH. SYNTH Control reads the selection when it next opens.
+
+- **Model slots** (empty key) keeps each profile's existing connector slots.
+- A named mode uses its assigned connector. An unassigned mode falls back to
+  Standard, which uses the speaker's primary connector if unassigned.
+- **Rotate** picks once per exchange from distinct connectors marked for rotation
+  with a valid endpoint, a nonempty model and driver support on the active route.
+  Decision models are excluded. An empty pool or a speaker without
+  `LLM_RANDOMIZER_ENABLED` uses Standard.
+
+`ChatModes::exchange()` reads `control.model_mode` on non-narrator text or audio
+input with protocol v2 and both `control.menu` and `control.chat_modes`.
+
 ## TurnRuntimePreparation
 
 `TurnRuntimePreparation::prepare()` settles the profile after `ListenerManager\TurnEvents` and rechat pre-management: the default NPC
