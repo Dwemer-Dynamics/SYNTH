@@ -17,7 +17,7 @@
         <nav class="top-tabs" role="tablist" aria-label="Settings pages">
             <button id="tab-globals" class="top-tab" data-page="globals" type="button" role="tab" aria-selected="false" disabled aria-controls="globals-page" tabindex="-1">Global Settings</button>
             <button id="tab-profiles" class="top-tab" data-page="profiles" type="button" role="tab" aria-selected="false" disabled aria-controls="profiles-page" tabindex="-1">Profiles</button>
-            <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" disabled title="Unavailable in this local settings view" tabindex="-1">SYNTH NPCs</button>
+            <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" disabled aria-controls="npcs-page" tabindex="-1">SYNTH NPCs</button>
             <button id="tab-mcm" class="top-tab active" data-page="mcm" type="button" role="tab" aria-selected="true" aria-controls="mcm-page">SYNTH MCM</button>
         </nav>
         <div class="status-line">
@@ -53,6 +53,23 @@
                 </div>
             </div>
             <div class="settings-section" id="profile-detail" tabindex="0" aria-live="polite"></div>
+        </section>
+        <section id="npcs-page" class="page" role="tabpanel" aria-labelledby="tab-npcs" hidden>
+            <label class="npc-toolbar">
+                Search
+                <input id="npc-search" type="search" maxlength="64" placeholder="Find an NPC by name" disabled>
+            </label>
+            <div class="npc-summary">
+                <span>NPCs from this control menu only. Reopen the menu to update the group.</span>
+                <span id="npc-count" role="status"></span>
+            </div>
+            <div id="npc-grid" role="group" aria-label="NPCs"></div>
+            <div class="global-pages">
+                <button id="npc-back" class="button secondary compact" type="button" disabled>Previous</button>
+                <span id="npc-position"></span>
+                <button id="npc-next" class="button secondary compact" type="button" disabled>Next</button>
+            </div>
+            <p id="npc-detail" role="status"></p>
         </section>
         <section id="mcm-page" class="page active" role="tabpanel" aria-labelledby="tab-mcm">
             <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>

@@ -193,6 +193,7 @@
         restoreFocus = row && { key: row.dataset.setting, index: [...row.querySelectorAll('button,input,select')].indexOf(current) };
         pending = { schema: 1, opening, generation, request: ++request, revision, op };
         if (op === 'close') {
+            clearNpcs();
             clearProfiles();
             clearTimeout(globalTimer);
             waiting = 0;
@@ -236,6 +237,7 @@
         if (retired || pending?.op === 'close') return;
         let data;
         try { data = JSON.parse(json); } catch { return; }
+        if (data?.type === 'settings.npcs.v1') return receiveNpcs(data);
         if (data?.type === 'settings.profiles.v1') return receiveProfiles(data);
         if (data?.type === 'settings.globals.v1') return receiveGlobals(data);
         if (data?.type === 'mcmProbe') {
@@ -440,7 +442,7 @@
         const focus = document.activeElement;
         const previous = focus.closest('[data-setting]');
         const index = previous ? [...previous.querySelectorAll('button,input,select')].indexOf(focus) : -1;
-        profilesTab.disabled = globalsTab.disabled = !confirmed || expired || !!pending || !!capture;
+        npcTab.disabled = profilesTab.disabled = globalsTab.disabled = !confirmed || expired || !!pending || !!capture;
         refresh.disabled = !confirmed || expired || !!pending;
         close.disabled = !confirmed || !!pending;
         for (const tab of tabs.children) {
@@ -515,7 +517,7 @@
         saveGlobals.disabled = !dirty || saving || uncertain;
         discardGlobals.disabled = !dirty || saving;
         refresh.disabled = !!waiting || !!dirty || expired;
-        profilesTab.disabled = localTab.disabled = !!dirty || saving;
+        npcTab.disabled = profilesTab.disabled = localTab.disabled = !!dirty || saving;
         close.disabled = saving;
         if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
         else if (saving) message('Saving global settings…');
@@ -652,7 +654,93 @@
     const profilesTab = byId('tab-profiles'), profilesPanel = byId('profiles-page');
     const list = byId('profile-list'), detail = byId('profile-detail');
     const back = byId('profile-back'), forward = byId('profile-next');
-    const panelTabs = [globalsTab, profilesTab, localTab];
+    const npcTab = byId('tab-npcs'), npcPanel = byId('npcs-page'), npcSearch = byId('npc-search');
+    const npcGrid = byId('npc-grid'), npcDetail = byId('npc-detail');
+    const npcBack = byId('npc-back'), npcNext = byId('npc-next');
+    let npcRequest = 0, npcPending = false, npcTimer, npcRows = [], npcStart = 0;
+
+    function clearNpcs() {
+        clearTimeout(npcTimer);
+        npcPending = false;
+        npcRows = [];
+        npcStart = 0;
+        npcSearch.value = '';
+        npcSearch.disabled = npcBack.disabled = npcNext.disabled = true;
+        npcGrid.replaceChildren();
+        byId('npc-count').textContent = byId('npc-position').textContent = npcDetail.textContent = '';
+    }
+
+    // Keep duplicate names distinct by wheel position. Selection never leaves the page.
+    function drawNpcs() {
+        npcGrid.scrollTop = 0;
+        const query = npcSearch.value.trim().toLowerCase();
+        const matches = npcRows.filter(row => row.name.toLowerCase().includes(query));
+        npcGrid.replaceChildren();
+        npcDetail.textContent = '';
+        byId('npc-count').textContent = matches.length ? matches.length + ' of ' + npcRows.length + ' NPCs' : 'No NPCs match.';
+        npcBack.disabled = !npcStart;
+        npcNext.disabled = npcStart + 6 >= matches.length;
+        byId('npc-position').textContent = matches.length ? 'Page ' + (1 + npcStart / 6) + ' of ' + Math.ceil(matches.length / 6) : '';
+        for (const row of matches.slice(npcStart, npcStart + 6)) {
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = 'button secondary';
+            const initial = element('span', 'npc-initial', String.fromCodePoint(row.name.codePointAt(0)).toUpperCase());
+            initial.setAttribute('aria-hidden', 'true');
+            const copy = element('span', 'npc-copy');
+            const role = document.createElement('small');
+            role.textContent = row.index ? 'Group member ' + (row.index + 1) : 'Menu target';
+            copy.append(element('strong', '', row.name), role);
+            card.append(initial, copy);
+            card.setAttribute('aria-pressed', 'false');
+            card.onclick = () => {
+                for (const item of npcGrid.children) item.setAttribute('aria-pressed', String(item === card));
+                npcDetail.textContent = row.name + ' · ' + role.textContent + ' · Read only';
+            };
+            npcGrid.append(card);
+        }
+    }
+    npcSearch.oninput = () => { npcStart = 0; drawNpcs(); };
+    for (const button of [npcBack, npcNext]) button.onclick = () => {
+        npcStart += button === npcNext ? 6 : -6;
+        drawNpcs();
+        npcGrid.firstElementChild?.focus();
+    };
+
+    function receiveNpcs(data) {
+        if (npcPanel.hidden || expired || !confirmed || data.request !== npcRequest ||
+            data.opening !== confirmed.opening || data.generation !== confirmed.generation ||
+            (!npcPending && !(data.ok === false && npcRows.length))) return;
+        // Revocation can remove the focused card or disable the search and pager.
+        if (npcPanel.contains(document.activeElement)) restoreRefresh = true;
+        clearNpcs();
+        restoreReadFocus();
+        if (data.ok !== true || !Array.isArray(data.names) || !data.names.length || data.names.length > 16 ||
+            !data.names.every(name => typeof name === 'string' && name.length && name.length <= 4096)) {
+            message('NPCs unavailable. Reopen Settings from a current NPC group.', true);
+            return;
+        }
+        npcRows = data.names.map((name, index) => ({ name, index }));
+        npcSearch.disabled = false;
+        drawNpcs();
+        message('Read only · Select an NPC to inspect its place in the group.');
+    }
+
+    function readNpcs() {
+        if (npcPending || !confirmed || pending || expired) return;
+        restoreRefresh = document.activeElement === refresh;
+        clearNpcs();
+        message('Checking available NPCs…');
+        refresh.disabled = npcPending = true;
+        const command = { type: 'settings.npcs.v1', opening: confirmed.opening,
+            generation: confirmed.generation, request: ++npcRequest };
+        npcTimer = setTimeout(() => receiveNpcs(command), 10000);
+        try { window.synthMcmCommand(JSON.stringify(command)); }
+        catch { receiveNpcs(command); }
+    }
+
+
+    const panelTabs = [globalsTab, profilesTab, npcTab, localTab];
     let profileRequest = 0, awaitingProfile = 0, profileTimer, inspection;
 
     // Viewing a card only moves the local selection. It never assigns a profile.
@@ -745,6 +833,7 @@
         restoreRefresh = false;
         search.value = '';
         showGlobals();
+        clearNpcs();
         clearProfiles();
         refresh.disabled = false;
         for (const tab of panelTabs) {
@@ -755,6 +844,7 @@
             tab.setAttribute('aria-selected', String(active));
         }
         if (target === globalsTab) requestGlobals();
+        else if (target === npcTab) readNpcs();
         else if (target === profilesTab) readProfiles();
         else message(...localMessage);
     }
@@ -771,11 +861,12 @@
             target.focus();
         };
     }
-    refresh.onclick = () => !profilesPanel.hidden ? readProfiles() : globalPanel.hidden ? send('read') : requestGlobals();
+    refresh.onclick = () => !npcPanel.hidden ? readNpcs() : !profilesPanel.hidden ? readProfiles() : globalPanel.hidden ? send('read') : requestGlobals();
     close.onclick = () => send('close');
     window.addEventListener('pagehide', () => {
         hideHelp();
         retired = true;
+        clearNpcs();
         clearProfiles();
         clearTimeout(globalTimer);
         waiting = 0;
