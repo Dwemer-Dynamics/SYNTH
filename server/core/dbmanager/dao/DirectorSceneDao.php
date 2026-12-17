@@ -77,13 +77,21 @@ final class DirectorSceneDao
             && $policy['config_value'] === '1' && $policy['spectator_epoch'] === $owner['spectator_epoch']
             && (string) $policy['spectator_revision'] === $owner['spectator_revision']
             && ($proof = $db->fetchAssociative(
-                "SELECT p.canonical_event, e.event_type, c.context_payload, c.player_identity_id,
-                        c.target_identity_id, c.audience_identity_ids
+                "SELECT p.canonical_event, e.event_type, c.player_identity_id,
+                        c.target_identity_id, c.audience_identity_ids,
+                        cp.canonical_event AS context_event, cp.event_sha256 AS context_sha256,
+                        cp.request_id AS context_request_id, cp.turn_id AS context_turn_id
                  FROM public.core_request_execution e
                  JOIN public.core_protocol_event p USING (session_id, request_id, generation, turn_id, event_type)
                  JOIN public.core_dialogue_origin_policy d USING (session_id, request_id)
                  JOIN public.core_runtime_context c ON c.session_id = e.session_id AND c.generation = e.generation
                     AND c.snapshot_sequence = e.spectator_context_sequence
+                 JOIN public.core_protocol_event cp ON cp.session_id = c.session_id AND cp.generation = c.generation
+                    AND cp.event_type = 'context' AND cp.canonical_event->'payload' = c.context_payload
+                    AND jsonb_typeof(cp.canonical_event->'capabilities') = 'array'
+                 JOIN public.core_request_execution ce ON ce.session_id = cp.session_id AND ce.request_id = cp.request_id
+                    AND ce.generation = cp.generation AND ce.turn_id = cp.turn_id AND ce.event_type = cp.event_type
+                    AND ce.request_sha256 = cp.event_sha256 AND ce.state = 'complete' AND ce.error_code IS NULL
                  JOIN public.core_actor_identity player ON player.id = c.player_identity_id
                     AND player.game = 'fo4' AND player.playthrough_id = c.playthrough_id
                     AND upper(player.full_form_id) = upper(c.context_payload->'player'->>'form_id')
@@ -94,25 +102,13 @@ final class DirectorSceneDao
                     AND d.execution_mode = 'DIRECTOR'
                     AND jsonb_typeof(p.canonical_event->'payload'->'director_cast') = 'array'
                     AND c.received_at <= e.claimed_at
-                    AND EXISTS (
-                        SELECT 1 FROM public.core_protocol_event cp
-                        JOIN public.core_request_execution ce USING (session_id, request_id, generation, turn_id, event_type)
-                        WHERE cp.session_id = e.session_id AND cp.generation = e.generation AND cp.event_type = 'context'
-                          AND cp.event_sha256 = ce.request_sha256 AND ce.state = 'complete' AND ce.error_code IS NULL
-                          AND cp.canonical_event->>'schema' = 'synth.event.v2'
-                          AND cp.canonical_event->>'session_id' = e.session_id
-                          AND cp.canonical_event->>'generation' = e.generation::text
-                          AND cp.canonical_event->>'runtime_variant' = p.canonical_event->>'runtime_variant'
-                          AND cp.canonical_event->'payload' = c.context_payload
-                        FOR SHARE OF cp, ce
-                    )
                     AND NOT EXISTS (
                         SELECT 1 FROM public.core_protocol_event cp
                         JOIN public.core_request_execution ce USING (session_id, request_id)
                         WHERE cp.session_id = e.session_id AND cp.generation = e.generation AND cp.event_type = 'context'
                           AND cp.canonical_event->'payload'->>'snapshot_sequence' = e.spectator_context_sequence::text
                           AND ce.state = 'cancelled'
-                    ) FOR SHARE OF p, d, c, player",
+                    ) FOR SHARE OF p, d, c, player, cp, ce",
                 [...$key, $owner['playthrough_id']]
             ));
         if ($live) {

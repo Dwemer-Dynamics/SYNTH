@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\DialogueManager;
 
 use Synth\Core\CharacterKey;
+use Synth\Managers\Conversation\ConversationManager;
 
 // Internal projection of the DAO's locked rows. No wire entry point or action authority.
 final class DirectorSceneSnapshot
@@ -12,7 +13,9 @@ final class DirectorSceneSnapshot
     public static function fromLocked(array $owner, array $proof, array $rows, int $maxAgeSeconds): ?array
     {
         $event = json_decode($proof['canonical_event'], true);
-        $context = json_decode($proof['context_payload'], true);
+        $capture = json_decode($proof['context_event'], true);
+        if (!self::validCapture($capture, $owner, $proof)) return null;
+        $context = $capture['payload'];
         $caps = json_decode($proof['capabilities'], true);
         $ids = json_decode($proof['audience_identity_ids'], true);
         $payload = $event['payload'] ?? null;
@@ -46,7 +49,9 @@ final class DirectorSceneSnapshot
             'input_audio' => self::validMedia($payload['media'] ?? null) ? 'media' : null,
             default => null,
         };
-        if (!$input || array_diff(array_keys($payload), [$input,'control','director_cast'])
+        if (!$input || array_diff(array_keys($payload), [$input,'control','director_cast','conversation_id'])
+            || (array_key_exists('conversation_id', $payload)
+                && (!in_array(ConversationManager::CAPABILITY, $caps, true) || ConversationManager::idOf($event) === null))
             || ($context['playthrough_id'] ?? null) !== $owner['playthrough_id']
             || ($context['snapshot_sequence'] ?? null) !== $owner['context_sequence']
             || !is_array($ids) || !array_is_list($ids) || !is_array($context['audience'] ?? null)
@@ -100,6 +105,35 @@ final class DirectorSceneSnapshot
 
         $context = array_intersect_key($context, array_flip(['player','target','audience','actor_states','audience_observation']));
         return ['owner'=>$owner, 'context'=>$context, 'selected'=>$selected, 'active'=>true, 'negotiated'=>true];
+    }
+
+    // A context publishes a snapshot under its own request and turn, with a zero wire binding.
+    private static function validCapture(?array $capture, array $owner, array $proof): bool
+    {
+        if (!$capture || count($capture) !== 14 || ($capture['schema'] ?? null) !== 'synth.event.v2'
+            || ($capture['protocol_version'] ?? null) !== 2 || ($capture['type'] ?? null) !== 'context'
+            || ($capture['game'] ?? null) !== 'fo4' || ($capture['context_sequence'] ?? null) !== 0
+            || ($capture['request_id'] ?? null) !== $proof['context_request_id'] || !\synth_protocol_valid_id($capture['request_id'])
+            || ($capture['turn_id'] ?? null) !== $proof['context_turn_id'] || !\synth_protocol_valid_id($capture['turn_id'])
+            || ($capture['client_version'] ?? null) !== $proof['client_version']
+            || ($capture['runtime_version'] ?? null) !== $proof['runtime_version']
+            || !is_array($capture['payload'] ?? null) || !is_array($capture['capabilities'] ?? null)
+            || !array_is_list($capture['capabilities']) || count($capture['capabilities']) > 128) return false;
+
+        foreach (['session_id','generation','runtime_variant'] as $field) {
+            if (($capture[$field] ?? null) !== $owner[$field]) return false;
+        }
+        $seen = [];
+        foreach ($capture['capabilities'] as $capability) {
+            if (!is_string($capability) || !preg_match('/^[a-z][a-z0-9_.-]{0,63}$/D', $capability)
+                || isset($seen[$capability])) return false;
+            $seen[$capability] = true;
+        }
+        try {
+            return hash_equals($proof['context_sha256'], hash('sha256', \synth_protocol_canonical_json($capture)));
+        } catch (\JsonException) {
+            return false;
+        }
     }
 
     // Ingress rejects by sending a response. A replay must instead retire the scene silently.
