@@ -100,6 +100,13 @@
 }
 
 /* Narration: the private narrator library (R13c). */
+.nr-directory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--synth-space-3); margin-top: var(--synth-space-3); }
+.nr-directory article { display: grid; align-content: start; gap: 6px; padding: var(--synth-space-3); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); overflow-wrap: anywhere; }
+.nr-directory article:has([aria-current]) { border-color: var(--synth-accent); }
+.nr-directory h3 { margin: 0; }
+.nr-directory small { font-family: monospace; }
+.narrator-page [data-private] :is(label, input, select, textarea) { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.narrator-page :is([data-private-form-title], [data-private-id]) { overflow-wrap: anywhere; }
 .nr-private-form { display: grid; gap: var(--synth-space-3); margin-top: var(--synth-space-4); }
 .nr-private-form h3 { margin: 0; }
 .nr-private-form label { display: grid; gap: 4px; }
