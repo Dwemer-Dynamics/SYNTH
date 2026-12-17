@@ -83,7 +83,14 @@
 
         const filterButton = (label, active, changes, title) => {
             const button = h('button', {type: 'button', class: 'library-filter' + (active ? ' is-active' : ''), 'aria-pressed': active ? 'true' : 'false', title, text: label});
-            button.addEventListener('click', () => set({...changes, page: 1}));
+            button.addEventListener('click', () => {
+                set({...changes, page: 1});
+                if (sortBox && 'order' in changes) {
+                    // Rendering replaces the focused button and reuses the scroll container.
+                    body.closest('.synth-table-scroll')?.scrollTo({top: 0});
+                    sortBox.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
+                }
+            });
             return button;
         };
 
