@@ -2156,7 +2156,7 @@ function synth_protocol_select_inventory_items(array $inventory, string $query):
     return array_column(array_slice($ranked, 0, 12), 'item');
 }
 
-// Bound inventory and faction prompt context while retaining full state in persistence.
+// Bound inventory prompt context while retaining full state in persistence.
 function synth_protocol_prompt_actor_states(
     array $states,
     array $playerIdentity,
@@ -2202,15 +2202,9 @@ function synth_protocol_prompt_actor_states(
         }
         $state['inventory'] = $inventory;
         $state['inventory_observation']=$observation==='complete' && count($inventory)<$observedCount ? 'partial' : $observation;
-        $completeness = synth_protocol_faction_completeness($state);
-        $factions = $completeness === 'unavailable' ? [] : (is_array($state['factions'] ?? null) ? $state['factions'] : []);
-        $state['factions'] = array_slice(
-            $factions,
-            0,
-            $actorKey === $playerKey || $actorKey === $targetKey ? 16 : 8
-        );
-        $state['faction_completeness'] = $completeness === 'complete' && count($state['factions']) < count($factions)
-            ? 'partial' : $completeness;
+        // Only the catalogue-backed biography and nearby groups may present memberships.
+        // The frozen wire sample includes unverified owners and has no visibility decisions.
+        unset($state['factions'], $state['faction_observation'], $state['faction_completeness']);
         $result[] = $state;
     }
     return $result;
