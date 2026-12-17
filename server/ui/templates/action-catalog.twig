@@ -9,25 +9,39 @@
   Check is pressed, GET /api/v1/edit/action-catalog/actor.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'action-catalog', class: 'action-catalog-page', title: 'Action Catalog', note: 'What SYNTH NPCs can do in the Commonwealth: offers, cooldowns, confirmation and receipts. Details edits an action.'} %}
+{% set page = {key: 'action-catalog', class: 'action-catalog-page', title: 'Action Catalog', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/action-catalog.css">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_body %}
 <p class="synth-status" data-status role="status" tabindex="-1">Loading actions…</p>
 
-<section class="ac-summary" aria-label="Action summary" data-summary hidden>
-    <div class="ac-stat"><span class="synth-stat-label">Built-in</span><span class="synth-stat-value" data-count="total">0</span></div>
-    <div class="ac-stat"><span class="synth-stat-label">Active</span><span class="synth-stat-value" data-count="active">0</span></div>
-    <div class="ac-stat"><span class="synth-stat-label">Player confirms</span><span class="synth-stat-value" data-count="confirm">0</span></div>
-    <div class="ac-stat"><span class="synth-stat-label">With cooldown</span><span class="synth-stat-value" data-count="cooldown">0</span></div>
-    <div class="ac-stat"><span class="synth-stat-label">Edited</span><span class="synth-stat-value" data-count="edited">0</span></div>
-    <div class="ac-stat"><span class="synth-stat-label">Custom</span><span class="synth-stat-value" data-count="custom">0</span></div>
-    <p class="synth-muted ac-about">Details changes an action's text and whether it is active.
-        Wire name, scopes, receipt, player confirmation and cooldown come from the server and are shown here only. Cooldowns count game time.</p>
-</section>
+<form class="ac-toolbar" data-filters role="search" aria-label="Find actions" hidden>
+    <div class="ac-toolbar-row">
+        <div class="ac-search">
+            <input type="search" name="q" maxlength="100" aria-label="Search actions" placeholder="Search by name, code or description" autocomplete="off" spellcheck="false" aria-describedby="ac-summary">
+        </div>
+        <div class="ac-chips" role="radiogroup" aria-label="Show">
+            {% for value, label in {'': 'All', active: 'On', off: 'Off', edited: 'Changed', confirm: 'Player confirms', cooldown: 'Cooldown'} %}
+            <input type="radio" name="state" id="ac-state-{{ loop.index }}" value="{{ value }}"{{ loop.first ? ' checked' : '' }}>
+            <label for="ac-state-{{ loop.index }}">{{ label }}</label>
+            {% endfor %}
+        </div>
+        <select name="scope" aria-label="Offered as"><option value="">Any scope</option><option value="npc">NPC</option><option value="follower">Follower</option><option value="narrator">Narrator</option></select>
+        <div class="ac-toolbar-buttons">
+            <button type="button" data-reset hidden>Reset filters</button>
+            <button type="button" data-test aria-haspopup="dialog">Test an NPC</button>
+        </div>
+    </div>
+    <div class="ac-chips ac-category-chips" role="radiogroup" aria-label="Family" data-family></div>
+    <div class="ac-toolbar-status">
+        <span id="ac-summary" data-shown role="status"></span>
+        <span data-actor></span>
+    </div>
+</form>
+<div class="ac-list" data-rows></div>
 
-<section class="synth-card ac-npc" aria-labelledby="ac-npc-title">
-    <h2 class="ac-section-title" id="ac-npc-title">NPC check</h2>
+<dialog class="ac-dialog" data-test-dialog aria-labelledby="ac-npc-title">
+    <div class="ac-dialog-head"><h2 class="ac-dialog-title" id="ac-npc-title">Test an NPC</h2><button type="button" data-test-close>Close</button></div>
     <p class="synth-muted ac-intro">What one NPC may be offered now, from stored records: activation, the scope, cooldowns left at the last game time the server saw, and its newest receipts. It starts no turn and calls no model. A live turn also checks the game's own clock and capabilities.</p>
     <form class="ac-npc-form" data-npc-form novalidate>
         <label class="ac-grow">NPC name<input type="text" name="name" maxlength="128" autocomplete="off" spellcheck="false" list="ac-npc-names" required></label>
@@ -47,29 +61,7 @@
         </div>
         <p class="synth-muted" data-receipts-empty hidden>No receipts are stored for this NPC.</p>
     </div>
-</section>
-
-<form class="ac-filters" data-filters role="search" aria-label="Filter actions" hidden>
-    <label class="ac-grow">Search<input type="search" name="q" maxlength="100" placeholder="Name, code, wire name or description" autocomplete="off"></label>
-    <label>Family<select name="family" data-family><option value="">All families</option></select></label>
-    <label>Show<select name="state">
-        <option value="">All actions</option>
-        <option value="active">Active</option>
-        <option value="off">Switched off</option>
-        <option value="confirm">Player confirms</option>
-        <option value="cooldown">With cooldown</option>
-        <option value="edited">Edited in the Action Editor</option>
-    </select></label>
-    <label>Offered as<select name="scope"><option value="">Any</option><option value="npc">NPC</option><option value="follower">Follower</option><option value="narrator">Narrator</option></select></label>
-    <div class="ac-actions"><button type="button" data-reset hidden>Reset filters</button></div>
-</form>
-<p class="synth-muted ac-shown" data-shown aria-live="polite"></p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Built-in actions" data-region hidden>
-    <table class="synth-table ac-table">
-        <thead><tr><th scope="col">Action</th><th scope="col">Family</th><th scope="col">Offered as</th><th scope="col">Cooldown</th><th scope="col">Confirm</th><th scope="col" data-npc-column hidden>NPC check</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
-        <tbody data-rows></tbody>
-    </table>
-</div>
+</dialog>
 
 <section class="synth-card ac-custom" aria-labelledby="ac-custom-title" data-custom hidden>
     <h2 class="ac-section-title" id="ac-custom-title">Custom actions</h2>
