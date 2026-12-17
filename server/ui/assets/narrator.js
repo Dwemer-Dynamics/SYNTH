@@ -157,6 +157,7 @@ SynthUi.page('narrator', ctx => {
                     } catch (error) {
                         if (error?.name === 'AbortError') return;
                         button.disabled = false;
+                        actionStatus.closest('.nr-shared').open = true;
                         status(actionStatus, error.message || 'The action could not be switched.', 'error');
                     }
                 });
@@ -167,6 +168,7 @@ SynthUi.page('narrator', ctx => {
         } catch (error) {
             if (error?.name === 'AbortError') return;
             $('[data-actions]').hidden = false;
+            actionStatus.closest('.nr-shared').open = true;
             status(actionStatus, error.message || 'The narrator actions could not be read.', 'error');
         }
     };
