@@ -1,4 +1,5 @@
 #pragma once
+#include "core/cancellation.hpp"
 #include "core/runtime_actors.hpp"
 #include "core/save_context.hpp"
 #include "core/snapshot.hpp"
@@ -303,6 +304,8 @@ struct Line {
     Payload payload;
     std::uint64_t protocol_version{1};
     std::uint64_t context_sequence{};
+    // Local delivery only. Copies buffered for rechat retain the same response lifetime.
+    core::CancellationToken reply_token{};
 };
 
 inline const json::Value& required(const json::Value& object, std::string_view key) {
