@@ -481,11 +481,13 @@ function synthGetStrictRechatListenerName()
         return "";
     }
 
+    if (\Synth\Managers\ContextManager\Spectator::npcTurn() && !\Synth\Managers\ContextManager\Spectator::npcNames([$listenerName])) return '';
     return $listenerName;
 }
 
 function synthGetStrictDirectedPlayerListenerName()
 {
+    if (\Synth\Managers\ContextManager\Spectator::npcTurn()) return '';
     if (empty(\Synth\Bootstrap::config('ENFORCE_STRICT_RECHAT_RESPONSE'))) {
         return "";
     }
@@ -549,6 +551,7 @@ function buildOpenRechatListenerCandidates(array $listenerNames, $speakerName)
         $candidates[] = $nearbyNpcName;
     }
 
+    if (\Synth\Managers\ContextManager\Spectator::npcTurn()) $candidates = \Synth\Managers\ContextManager\Spectator::npcNames($candidates);
     return array_values(array_unique($candidates));
 }
 

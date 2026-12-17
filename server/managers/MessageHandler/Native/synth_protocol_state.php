@@ -1193,7 +1193,10 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
                 throw new DomainException('runtime_not_initialized');
             }
             if (in_array($state, ['complete', 'failed'], true)) {
+                $withdrawn = $errorCode === 'spectator_withdrawn'
+                    || \Synth\Core\Entities\System\RequestExecution::spectatorBlocks($db, $event, $state);
                 synth_protocol_commit_transaction($db);
+                if ($withdrawn) return ['status' => 'replay', 'body' => '', 'error_code' => 'request_cancelled'];
                 return [
                     'status' => 'replay',
                     'state' => $state,
@@ -1320,7 +1323,14 @@ function synth_protocol_claim_request($db, array $event, bool $explicitOwner = f
             }
         }
 
-        $executions->insertClaim($session, $requestId, $turnId, $generation, $hash, $eventType);
+        if (synth_protocol_owns_dialogue_turn($event) || synth_protocol_owns_rechat($event)) {
+            // Stamp the Spectator policy revision the turn was admitted under. Release, replay, commit and receipt
+            // compare it with the current revision, so an edge during the turn is never missed.
+            \Synth\Core\DbManager\Dao\SpectatorPolicyDao::current($db)->insertClaim($session, $requestId, $turnId, $generation,
+                $hash, $eventType, intval($event['context_sequence'] ?? 0));
+        } else {
+            $executions->insertClaim($session, $requestId, $turnId, $generation, $hash, $eventType);
+        }
         \Synth\Core\DbManager\Dao\ProtocolEventDao::current($db)->insertClaim($session, $requestId, $turnId, $generation, $eventType, $canonical, $hash);
 
         if ($event['type'] === 'control') {
@@ -1422,6 +1432,7 @@ function synth_protocol_record_action_intent($db, array $action): void
         throw new RuntimeException('Action intent has no protocol request context.');
     }
     require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_attack_actions.php';
+    \Synth\Managers\ContextManager\Spectator::assertDelivery($db, $event);
     $attack=(($event['protocol_version'] ?? 1)===2) && (($action['name'] ?? '')==='attack' || ($action['capability'] ?? '')==='action.attack' || ($action['server_code'] ?? '')==='Attack');
     if ($attack && empty(\Synth\Bootstrap::claimedRequest())) throw new LogicException('attack_emission_claim_required');
     require_once dirname(__DIR__, 3).'/managers/ActionsManager/Native/synth_wait_actions.php';
@@ -1880,6 +1891,12 @@ function synth_protocol_commit_outcome($db, array $event, string $state, string 
         }
         $row = $executions->lockOutcomeRow($session, $requestId, $generation);
         if (!is_array($row)) throw new RuntimeException('Protocol outcome owner unavailable.');
+        if ($state !== 'cancelled' && (synth_protocol_owns_dialogue_turn($event) || synth_protocol_owns_rechat($event))
+            && in_array($row['state'], ['claimed', 'streaming', 'complete', 'failed'], true)
+            && \Synth\Core\Entities\System\RequestExecution::spectatorBlocks($db, $event, $row['state'])) {
+            synth_protocol_commit_transaction($db);
+            return ['won' => false, 'state' => 'cancelled', 'error_code' => 'request_cancelled'];
+        }
         if (!in_array($row['state'], ['claimed', 'streaming'], true)) {
             // A lost commit acknowledgement cannot authorize delivery after generation retirement.
             if ($row['state'] === 'complete') {
@@ -2430,6 +2447,10 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     $stopReason=null;
     if (($wireEvent['type'] ?? '') !== 'trigger') {
         return true;
+    }
+    if (\Synth\Managers\ContextManager\Spectator::suppressTrigger($db, $wireEvent)) {
+        $stopReason = 'ineligible';
+        return false;
     }
     if (($wireEvent['payload']['kind'] ?? '')==='bored' && in_array('dialogue.ambient_npc',$wireEvent['capabilities'] ?? [],true)) {
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/synth_ambient_npc.php';

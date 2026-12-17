@@ -28,6 +28,8 @@ final class ContextManager
     public function situation(TurnRequest $request, ?PlacedCharacter $character = null): array
     {
         $payload = $request->context['payload'];
+        $spectating = $this->db !== null && Spectator::enabled($this->db);
+        if ($spectating) $payload['audience'] = Spectator::withoutPlayer($payload['audience'] ?? []);
         $situation = ['player' => strval($request->context['player']['display_name'] ?? ''),
             'audience' => array_values(array_filter(array_map(static fn($actor) => is_array($actor)
                 ? strval($actor['display_name'] ?? '') : '', $payload['audience'] ?? [])))];
@@ -46,7 +48,7 @@ final class ContextManager
             is_array($request->context['target'] ?? null) ? $request->context['target'] : []);
         // One bounded, deduplicated line from the same exact rows; the stored setting can turn it off.
         $line = ConditionProjector::line($request->event, is_array($payload) ? $payload : [],
-            is_array($request->context['player'] ?? null) ? $request->context['player'] : [],
+            !$spectating && is_array($request->context['player'] ?? null) ? $request->context['player'] : [],
             is_array($request->context['target'] ?? null) ? $request->context['target'] : [],
             ['player' => $request->context['player']['display_name'] ?? '', 'responder' => $request->context['target']['display_name'] ?? ''],
             ConditionProjector::enabled($this->db, [],
@@ -54,6 +56,10 @@ final class ContextManager
                 ConditionProjector::metadata($character?->npc['metadata'] ?? null)
                 + ConditionProjector::metadata($character?->npc['extended_data'] ?? null)));
         if ($line !== '') $situation['condition_line'] = $line;
+        if ($spectating) {
+            unset($situation['player'], $situation['condition']['player']);
+            return $situation;
+        }
         // Explicit public address: the player spoke to everyone in the audience, not to this responder alone.
         if (\synth_control_everyone_input($request->event)) $situation['addressed_everyone'] = true;
         // How this responder currently sees the player (owner decision 2026-12-08), only while the relationship system is on.

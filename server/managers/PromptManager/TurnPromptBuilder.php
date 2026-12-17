@@ -21,6 +21,7 @@ final class TurnPromptBuilder
         \Logger::phaseStart("prompt_dynamic_context_build", [
             "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
         ]);
+        $spectating = \Synth\Managers\ContextManager\Spectator::npcTurn();
         $dynamicBiography = buildDynamicBiography(\Synth\Bootstrap::snapshot());
         $worldPrompt = buildWorldPrompt($gameRequest[2] ?? 0);
         require_once($path . 'managers/VisualContext/Native/visual_context.php');
@@ -33,7 +34,7 @@ final class TurnPromptBuilder
         $playerBioSection = "";
         try {
             $playerObj = new \Synth\Core\DbManager\Settings\Player();
-            $playerBio = ResolvePlayerBackstory($playerObj);
+            $playerBio = $spectating ? "" : ResolvePlayerBackstory($playerObj);
             $bioKnownByAll = filter_var((string)($playerObj->get('bio_known_by_all') ?? ''), FILTER_VALIDATE_BOOLEAN);
             $isNarrator = synth_protocol_response_is_narrator(strval(\Synth\Bootstrap::config('SYNTH_NAME') ?? ''));
 
@@ -45,7 +46,7 @@ final class TurnPromptBuilder
         }
 
 
-        if (\Synth\Bootstrap::has('PROFILE_PROMPT')) {
+        if (!$spectating && \Synth\Bootstrap::has('PROFILE_PROMPT')) {
             $dynamicBiography.=("\n<group>\n#Part of a group\n" . \Synth\Bootstrap::config('PROFILE_PROMPT') . "\n</group>");
         }
 
@@ -117,6 +118,10 @@ final class TurnPromptBuilder
             ? (is_array($audienceSnapshot['actor_states'] ?? null) ? $audienceSnapshot['actor_states'] : [])
             : $turnActorStates;
         if ($audienceSnapshot !== null) $turnActorStates = array_slice($equipmentActorStates, 0, 16);
+        if ($spectating) {
+            $turnActorStates = \Synth\Managers\ContextManager\Spectator::withoutPlayer($turnActorStates);
+            $equipmentActorStates = \Synth\Managers\ContextManager\Spectator::withoutPlayer($equipmentActorStates);
+        }
         if ($audienceSnapshot!==null) {
             $nearbySections.="\n\n<nearby_audience_observation>"
                 .synth_protocol_audience_observation($audienceSnapshot)
@@ -248,7 +253,7 @@ final class TurnPromptBuilder
             "game_request" => $gameRequest,
             "synth_name" => function_exists('synthGetPromptCharacterName') ? synthGetPromptCharacterName() : (\Synth\Bootstrap::config("SYNTH_NAME") ?? ""),
             "narrator_name" => function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator',
-            "player_name" => \Synth\Bootstrap::config("PLAYER_NAME") ?? "",
+            "player_name" => $spectating ? "" : \Synth\Bootstrap::config("PLAYER_NAME") ?? "",
         ];
         $characterBottomInjections = function_exists('synthRenderPromptInjections')
             ? synthRenderPromptInjections("character_bottom", $promptInjectionContext)
@@ -307,7 +312,8 @@ final class TurnPromptBuilder
             strtr(
                 $systemPromptRaw,
                 [
-                    "#PLAYER_NAME#" => \Synth\Bootstrap::config("PLAYER_NAME"),
+                    "{PLAYER_NAME}" => $spectating ? "" : "{PLAYER_NAME}",
+                    "#PLAYER_NAME#" => $spectating ? "" : \Synth\Bootstrap::config("PLAYER_NAME"),
                     "#SYNTH_NAME#" => function_exists('synthGetPromptCharacterName') ? synthGetPromptCharacterName() : \Synth\Bootstrap::config("SYNTH_NAME"),
                     "#NARRATOR_NAME#" => function_exists('synthGetNarratorRoleplayName') ? synthGetNarratorRoleplayName() : 'The Narrator',
                 ]

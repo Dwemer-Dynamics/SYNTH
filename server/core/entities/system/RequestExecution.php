@@ -13,6 +13,21 @@ final class RequestExecution extends AbstractRequestExecution
 {
     use CopiesMappedEntity;
 
+    // Only a caller holding the request lock may persist a delivery revocation.
+    public static function spectatorBlocks(object $db, array $event, ?string $lockedState = null): bool
+    {
+        $requests = \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db);
+        return $lockedState === null
+            ? $requests->spectatorBlocksReply($event['session_id'], $event['request_id'], $event['generation'])
+            : $requests->withdrawSpectatorReply($event['session_id'], $event['request_id'], $event['generation'], $lockedState);
+    }
+
+    public static function spectatorFenced(object $db, array $event): bool
+    {
+        return \Synth\Core\DbManager\Dao\RequestExecutionDao::current($db)
+            ->spectatorFenced($event['session_id'], $event['request_id'], intval($event['generation']));
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractRequestExecution $mapped): self
     {
