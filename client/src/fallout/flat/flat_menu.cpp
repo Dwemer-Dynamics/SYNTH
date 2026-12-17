@@ -697,10 +697,12 @@ static bool pump_settings(client::PluginSession& argOwner) {
             read->generation = page.generation;
             read->request = globalsRequest + 1;
             const auto receipt = argOwner.globalsReceipt(*settings_session);
-            const bool valid = read->accept(event.command, receipt && receipt == globalsOwner ? globalsBase.get() : nullptr);
+            // Ignore malformed or stale commands without retiring a pending read or save base.
+            if (!read->accept(event.command, globalsBase.get())) return true;
+            const bool valid = read->expected.empty() || receipt == globalsOwner;
             globalsBase.reset();
             globalsOwner.reset();
-            ++globalsRequest;
+            globalsRequest = read->request;
             globals = read;
             globalsReader = receipt;
             globalsDeadline = now + std::chrono::seconds{9};

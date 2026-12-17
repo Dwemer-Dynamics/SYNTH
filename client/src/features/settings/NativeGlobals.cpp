@@ -11,14 +11,26 @@ json::Value::Object NativeGlobals::owner() const {
 
 // Save can replace only the snapshot this opening actually received.
 bool NativeGlobals::accept(std::string_view argCommand, const NativeGlobals* argPrevious) {
+    constexpr std::uint64_t maxRequest = 9007199254740991ULL;
+    if (!request || request > maxRequest) return false;
     auto command = owner();
-    if (argCommand == json::write(command)) return true;
-    if (!argPrevious || argPrevious->edit.empty() || opening != argPrevious->opening ||
-        generation != argPrevious->generation || request != argPrevious->request + 1) return false;
     try {
         const auto parsed = json::parse(argCommand, {512, 2, 64, 1, 6});
         const auto bits = parsed.find("switches");
-        if (!bits || !bits->is_string() || bits->as_string().size() != 8 ||
+        // A dropped bridge command can leave a gap. Only a canonical read may skip ahead.
+        if (!bits) {
+            const auto id = parsed.find("request");
+            if (!id) return false;
+            const auto next = id->as_uint64();
+            if (next < request || next > maxRequest) return false;
+            command.back().second = next;
+            if (argCommand != json::write(command)) return false;
+            request = next;
+            return true;
+        }
+        if (!argPrevious || argPrevious->edit.empty() || opening != argPrevious->opening ||
+            generation != argPrevious->generation || request != argPrevious->request + 1) return false;
+        if (!bits->is_string() || bits->as_string().size() != 8 ||
             bits->as_string().find_first_not_of("01") != std::string::npos) return false;
         command.emplace_back("base", argPrevious->request);
         command.emplace_back("switches", *bits);
