@@ -53,18 +53,18 @@ class RuntimeContextDao
                   AND upper(other.full_form_id) NOT LIKE '0XFF%'
                   AND right(upper(other.full_form_id), CASE WHEN upper(other.full_form_id) LIKE '0XFE%' THEN 3 ELSE 6 END)
                     = right(upper(a.full_form_id), CASE WHEN upper(a.full_form_id) LIKE '0XFE%' THEN 3 ELSE 6 END)
-            ) AND EXISTS (
-                SELECT 1 FROM public.core_protocol_event p
+            ) AND (c.snapshot_sequence::text IN (
+                SELECT p.canonical_event->>'context_sequence'
+                FROM last_init i JOIN public.core_protocol_event p ON p.session_id=i.session_id AND p.generation=i.generation
                 JOIN public.core_request_execution e ON e.session_id=p.session_id AND e.request_id=p.request_id
                     AND e.generation=p.generation AND e.turn_id=p.turn_id AND e.event_type=p.event_type
                     AND e.request_sha256=p.event_sha256 AND e.state='complete' AND COALESCE(e.error_code,'')=''
-                WHERE p.session_id=c.session_id AND p.generation=c.generation AND p.event_type IN ('input_text','input_audio')
+                WHERE p.event_type IN ('input_text','input_audio')
                   AND p.canonical_event->>'protocol_version'='2' AND p.canonical_event->>'runtime_variant'=i.variant
-                  AND p.canonical_event->>'context_sequence'=c.snapshot_sequence::text
                   AND jsonb_exists(p.canonical_event->'capabilities','dialogue.turn_ownership')
                   AND NOT jsonb_exists(p.canonical_event->'payload','audience_intent')
                   AND p.canonical_event#>>'{payload,control,mode}' IN ('STANDARD','WHISPER','CLOSE','SHOUT')
-            )
+            )) IS TRUE
             ORDER BY c.snapshot_sequence DESC LIMIT 8
             SQL, [$npcId]);
     }
