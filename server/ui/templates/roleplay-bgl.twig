@@ -2,11 +2,11 @@
   Playthrough > Background Life (/ui/?section=roleplay&tab=bgl), the first slice of chevo's Background Life page: the
   roster of one playthrough, where each NPC is now, its newest thoughts, diary entries and letters, what it does with its
   days (drive mode, job, shop and purse), and the player's own enrolment and removal. Reads and writes go
-  through /api/v1/edit/bgl/{pt} (managers/BglManager). ui/assets/bgl-roster.js fills it. The map comes later.
+  through /api/v1/edit/bgl/{pt} (managers/BglManager). ui/assets/bgl-roster.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'bgl', class: 'control-view bgl-page', title: 'Background Life', note: 'NPCs that live their own day while you are elsewhere, and where the game last saw them.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/bgl-map.css">{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <form class="control-filters" data-pick aria-label="Choose the playthrough and add an NPC">
