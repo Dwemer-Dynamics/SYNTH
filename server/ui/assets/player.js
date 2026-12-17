@@ -19,7 +19,15 @@ SynthUi.page('player', ctx => {
     const changes = () => Object.fromEntries(fields.filter(node => valueOf(node) !== saved[node.dataset.field])
         .map(node => [node.dataset.field, valueOf(node)]));
     const dirty = () => Object.keys(changes()).length > 0;
-    const refreshSave = () => { save.disabled = !dirty(); };
+    const previewStatus = $('[data-preview-status]');
+    let previewNeedsSave = false;
+    const refreshSave = () => {
+        save.disabled = !dirty();
+        if (save.disabled && previewNeedsSave) {
+            status(previewStatus, '');
+            previewNeedsSave = false;
+        }
+    };
     form.addEventListener('input', refreshSave);
     form.addEventListener('change', refreshSave);
     const release = guard(dirty);
@@ -51,8 +59,13 @@ SynthUi.page('player', ctx => {
     const csrf = root.dataset.csrf || '';
     const preview = $('[data-preview]');
     preview.addEventListener('click', async () => {
-        const line = $('[data-save-status]');
-        if (dirty()) { status(line, 'Save first: Preview speaks the saved voice.', 'error'); return; }
+        const line = previewStatus;
+        previewNeedsSave = dirty();
+        if (previewNeedsSave) {
+            status(line, 'Save first: Preview speaks the saved voice.', 'error');
+            line.scrollIntoView({block: 'nearest'});
+            return;
+        }
         preview.disabled = true;
         status(line, 'Speaking the test line…');
         try {
@@ -178,13 +191,13 @@ SynthUi.page('player', ctx => {
             h('details', {},
                 h('summary', {}, h('strong', {text: entry.topic}), h('span', {class: 'synth-muted', text: ' · ' + [when(entry.written_at), entry.location].filter(Boolean).join(' · ')})),
                 h('p', {class: 'pl-entry-text', text: entry.content})))))
-            : empty(player.diary_enabled ? 'No diary entries written yet.' : 'The player diary is off. Turn it on under Background.'));
+            : empty(player.diary_enabled ? 'No diary entries written yet.' : 'The player diary is off. Turn it on under Player Diary.'));
 
         const quests = Array.isArray(data.quests) ? data.quests : [];
         $('[data-quests]').replaceChildren(quests.length ? h('ul', {class: 'hd-quests'}, ...quests.map(q => h('li', {},
-            h('p', {class: 'hd-quest-name'}, h('span', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : '',
+            h('p', {class: 'hd-quest-name'}, h('strong', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : '',
                 q.id ? h('span', {class: 'synth-mono synth-muted', text: q.id}) : ''),
-            h('p', {class: 'synth-muted', text: q.objective || 'No current objective reported.'}))))
+            h('ul', {class: 'pl-objectives'}, h('li', {text: q.objective || 'No current objective reported.'})))))
             : empty('No quests reported yet. They appear once the game sends the quest log.'));
 
         const readables = Array.isArray(data.readables) ? data.readables : [];
@@ -195,6 +208,10 @@ SynthUi.page('player', ctx => {
                 h('summary', {}, h('span', {text: title}), h('span', {class: 'synth-muted', text: ' · ' + [item.location, localTime(item.localts)].filter(Boolean).join(' · ')})),
                 h('p', {class: 'pl-entry-text', text})));
         })) : empty('Nothing read yet. Notes, terminal entries, magazines and holotapes appear here after the player reads them.'));
+        // The summary reveals the quest target after the browser handles the initial fragment.
+        if (!signal?.aborted && (location.hash === '#player-quests' || location.hash === '#player-game')) {
+            $(location.hash)?.scrollIntoView({block: 'start'});
+        }
     })();
 
     return release;
