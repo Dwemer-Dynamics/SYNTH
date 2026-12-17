@@ -6,21 +6,54 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SYNTH</title>
     <link rel="stylesheet" href="menu.css">
+    <link rel="stylesheet" href="master_menu.css">
+    <link rel="stylesheet" href="diaries.css">
+    <script defer src="diaries.js"></script>
     <script defer src="menu.js"></script>
 </head>
 <body>
-    <main id="master-modal" class="panel" hidden>
+    <section hidden id="synth-diaries-panel" role="dialog" aria-modal="true" aria-labelledby="diaries-title">
+        <header class="panel-header">
+            <h2 id="diaries-title" class="panel-title">Diaries</h2>
+            <div class="panel-controls">
+                <button id="diaries-refresh" class="btn-refresh" type="button" title="Read the diaries again"><span aria-hidden="true">&#8635;</span> Refresh</button>
+                <button id="diaries-close" class="btn-close" type="button" title="Close (Esc)" aria-label="Close diaries">&times;</button>
+            </div>
+        </header>
+        <div class="diaries-layout">
+            <nav class="diaries-authors" aria-label="Diarists">
+                <ul id="diaries-authors"></ul>
+            </nav>
+            <div id="diaries-book" class="panel-body" tabindex="0" aria-label="Diary entries">
+                <h3 id="diaries-book-title" class="diaries-book-title"></h3>
+                <div id="diaries-list"></div>
+                <div class="diaries-more">
+                    <button id="diaries-newer" class="btn-retry" type="button" hidden>Newer entries</button>
+                    <button id="diaries-older" class="btn-retry" type="button" hidden>Older entries</button>
+                </div>
+                <div id="loading-indicator" role="status" hidden><span class="loading-spinner"></span><span>Loading...</span></div>
+                <div id="empty-message" role="status" hidden><p>No entries in this diary yet.</p></div>
+                <div id="error-message" role="status" hidden>
+                    <p>Diaries are unavailable.</p>
+                    <button id="diaries-retry" class="btn-retry" type="button">Retry</button>
+                </div>
+            </div>
+        </div>
+    </section>
+    <main id="master-modal" class="panel" aria-labelledby="master-menu-title" hidden>
         <header>
-            <h1>SYNTH</h1>
+            <h1 id="master-menu-title">SYNTH</h1>
             <p id="master-menu-server" role="status"></p>
-            <button data-close aria-label="Close">×</button>
+            <button data-close aria-label="Close menu" data-help="Close the menu (Esc)">×</button>
         </header>
         <div class="choices">
-            <button id="target"><span>NPC wheel</span><strong id="target-name"></strong></button>
             <p id="fallback">Aim at a managed NPC and reopen the menu.</p>
             <div id="shortcuts" class="prisma-panels-layout"></div>
         </div>
-        <footer class="menu-footer">For settings, use the SYNTH control menu.</footer>
+        <footer class="menu-footer">
+            <div id="hover-description" role="status">For settings, use the SYNTH control menu.</div>
+            <button id="target" data-help="Return to the NPC wheel">NPC wheel · <strong id="target-name"></strong></button>
+        </footer>
     </main>
     <section id="npc-wheel" role="dialog" aria-modal="true" aria-labelledby="npc-wheel-name" hidden>
         <div class="npc-wheel-ring">
@@ -57,8 +90,9 @@
         </div>
         <div class="npc-wheel-rule" aria-hidden="true"></div>
         <p class="npc-wheel-hints">
-            <span><kbd>← →</kbd>Choose</span><span><kbd>Enter</kbd>Select</span>
+            <span><kbd>←→</kbd>Choose</span><span><kbd>Enter</kbd>Select</span>
             <button data-close><kbd>Esc</kbd>Close</button>
+            <button id="npc-wheel-menu">All SYNTH options</button>
         </p>
     </section>
     <main id="focus-chatbox-modal" hidden>

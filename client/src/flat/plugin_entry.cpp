@@ -1347,7 +1347,22 @@ void pump_runtime_impl() {
             session->set_composing(synth::ui::Chatbox::has_submission() || synth::ui::Chatbox::is_open());
         if (fallback && !synth::ui::Chatbox::request_open(std::move(fallback->target), std::move(fallback->nearby)))
             present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
-        if (auto request = flat_menu::take_request()) menu_request = std::move(request);
+        if (auto request = flat_menu::take_request()) {
+            using Kind = flat_menu::MenuRequest::Kind;
+            if (request->kind == Kind::server_home || request->kind == Kind::server_plugins) {
+                // Consume once after close. Never defer a browser launch across a focus change.
+                const auto& opening = request->target.session;
+                if (was_open && !flat_menu::captures_input() && !opening.is_cancelled() &&
+                    opening.generation() == menu_generation && !menu_mode && !regular_dialogue_blocked &&
+                    !synth::ui::MenuFramework::input_captured() && !synth::ui::Chatbox::is_open() &&
+                    !synth::ui::ControlMenu::is_open() && session->connection_ready()) {
+                    using Page = synth::client::PluginSession::DashboardPage;
+                    session->open_control_panel(request->kind == Kind::server_plugins ? Page::plugins : Page::home);
+                }
+                return;
+            }
+            menu_request = std::move(request);
+        }
         // The flat chat's Speech, Mode and Model pickers mirror SYNTH Control: the same acknowledged state and requests.
         // Narrator and Injection Log address no NPC, so the targeted chat does not offer them.
         if (flat_menu::active()) {
