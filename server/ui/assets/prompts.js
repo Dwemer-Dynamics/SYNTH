@@ -47,11 +47,39 @@ SynthUi.page('prompts', ctx => {
                 if (!on && (busy || !leaveCurrent())) return;
                 if (!on) open(item.prompt_key);
                 layout.dataset.pane = 'detail';
-                if (narrow.matches) $('.pm-title').focus();
+                $('.pm-title').focus();
             });
             return h('li', {}, button);
         }));
+        const stop = listBox.querySelector('[aria-current]') || listBox.querySelector('.pm-item');
+        for (const button of listBox.querySelectorAll('.pm-item')) button.tabIndex = button === stop ? 0 : -1;
     };
+    search.addEventListener('keydown', event => {
+        if (event.isComposing) return;
+        if (event.key === 'Escape' && search.value) {
+            event.preventDefault();
+            clearSearch.click();
+        } else if (event.key === 'ArrowDown') {
+            listBox.querySelector('.pm-item')?.focus();
+            event.preventDefault();
+        }
+    });
+    listBox.addEventListener('keydown', event => {
+        const buttons = [...listBox.querySelectorAll('.pm-item')];
+        const index = buttons.indexOf(event.target);
+        if (index < 0 || event.isComposing) return;
+        let next;
+        if (event.key === 'ArrowUp') next = index ? buttons[index - 1] : search;
+        else if (event.key === 'ArrowDown') next = buttons[index + 1];
+        else if (event.key === 'Home') next = buttons[0];
+        else if (event.key === 'End') next = buttons[buttons.length - 1];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+    });
+    listBox.addEventListener('focusin', event => {
+        for (const button of listBox.querySelectorAll('.pm-item')) button.tabIndex = button === event.target ? 0 : -1;
+    });
     search.addEventListener('input', drawList);
     customOnly.addEventListener('change', drawList);
 
@@ -176,7 +204,7 @@ SynthUi.page('prompts', ctx => {
         return rows;
     };
     const importFile = $('[data-pm-import-file]');
-    $('[data-pm-import]').addEventListener('click', () => { if (!busy && leaveCurrent()) importFile.click(); });
+    $('[data-pm-import]').addEventListener('click', () => { if (!busy) importFile.click(); });
     importFile.addEventListener('change', async () => {
         const file = importFile.files[0];
         importFile.value = '';
@@ -189,10 +217,15 @@ SynthUi.page('prompts', ctx => {
             toast('Not imported: ' + error.message + '.', {kind: 'error'});
             return;
         }
+        if (busy || signal?.aborted) return;
         const known = new Set(prompts.map(item => item.prompt_key));
         const unknown = rows.filter(row => !known.has(row[0].trim())).map(row => row[0].trim());
         const wanted = rows.filter(row => known.has(row[0].trim()));
         if (!wanted.length) { toast('No prompt in the file matches a prompt here.' + (unknown.length ? ' Unknown: ' + unknown.slice(0, 5).join(', ') : ''), {kind: 'error'}); return; }
+        // File reading can outlast an edit. Only a successful replacement may discard that draft.
+        const key = current?.item.prompt_key;
+        const replacing = wanted.some(row => row[0].trim() === key);
+        if (replacing && !leaveCurrent()) return;
         if (!window.confirm(`Replace the custom wording of ${wanted.length} prompt${wanted.length === 1 ? '' : 's'} from ${file.name}?`)) return;
         busy = true;
         current?.changed();
@@ -209,9 +242,11 @@ SynthUi.page('prompts', ctx => {
             }
         }
         busy = false;
-        const key = current?.item.prompt_key;
-        current = null;
-        if (key) open(key); else drawList();
+        if (replacing && !failed.includes(key)) open(key);
+        else {
+            current?.changed();
+            drawList();
+        }
         toast(`Imported ${done} prompt${done === 1 ? '' : 's'}.` + (failed.length ? ` Refused: ${failed.slice(0, 5).join(', ')}.` : '')
             + (unknown.length ? ` Unknown keys skipped: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? '…' : ''}.` : ''), {kind: failed.length ? 'error' : undefined});
     });
