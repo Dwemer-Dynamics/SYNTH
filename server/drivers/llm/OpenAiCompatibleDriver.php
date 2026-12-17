@@ -163,7 +163,7 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         }
         if ($terminal !== null || count($choices) !== 1) throw new \RuntimeException('provider_stream_malformed');
         // A non-null report alongside a choice makes a later trailer ambiguous.
-        if (isset($chunk->usage)) {
+        if (isset($chunk->usage) || !self::hasUniqueMembers($data, $chunk)) {
             $usageCounts = [];
         }
         $choice = $choices[0];
@@ -183,17 +183,23 @@ final class OpenAiCompatibleDriver implements LlmDriverInterface
         return $content;
     }
 
-    // Reject ambiguous accounting without changing delivery. Only the validated counters may be stored.
-    private static function trailerCounts(string $data, \stdClass $chunk, array $counts): ?array
+    // A duplicate member can hide a usage report even when the last value is null.
+    private static function hasUniqueMembers(string $data, \stdClass $chunk): bool
     {
         // json_decode collapses duplicate keys, including escaped spellings. Compare the number of
         // object members before and after decoding, ignoring colons inside JSON strings.
         $encoded = json_encode($chunk);
-        if ($encoded === false || max($counts) > 2147483647) {
-            return null;
+        if ($encoded === false) {
+            return false;
         }
         $structure = preg_replace('/"(?:[^"\\\\]++|\\\\.)*+"/', '', [$data, $encoded]);
-        if ($structure === null || substr_count($structure[0], ':') !== substr_count($structure[1], ':')) {
+        return $structure !== null && substr_count($structure[0], ':') === substr_count($structure[1], ':');
+    }
+
+    // Reject ambiguous accounting without changing delivery. Only the validated counters may be stored.
+    private static function trailerCounts(string $data, \stdClass $chunk, array $counts): ?array
+    {
+        if (max($counts) > 2147483647 || !self::hasUniqueMembers($data, $chunk)) {
             return null;
         }
 
