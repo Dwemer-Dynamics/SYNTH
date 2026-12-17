@@ -76,6 +76,7 @@ SynthUi.page('request-logs', ctx => {
     // ---- Details dialog: the record's own summary, then the request or result payload, read once per opening. ----
     let reading = 0;
     let record = null;
+    let selectedId = null;
     let shown = params.get('payload') === 'result' ? 'result' : 'request';
     let opener = null;
     const payloadOf = (item, kind) => kind === 'request'
@@ -110,6 +111,7 @@ SynthUi.page('request-logs', ctx => {
     const open = async (id, from) => {
         if (!validId(id)) return;
         opener = from ?? null;
+        selectedId = id;
         record = null;
         const sequence = ++reading;
         dialog.querySelector('[data-dialog-title]').textContent = 'Request ' + Number(id);
@@ -136,10 +138,11 @@ SynthUi.page('request-logs', ctx => {
     const close = () => {
         reading++;
         dialog.close();
+        selectedId = null;
         remember(null);
         (opener?.isConnected ? opener : root).focus?.();
     };
-    dialog.querySelectorAll('button[data-kind]').forEach(button => button.addEventListener('click', () => { show(button.dataset.kind); if (record) remember(record.id); }));
+    dialog.querySelectorAll('button[data-kind]').forEach(button => button.addEventListener('click', () => { show(button.dataset.kind); if (selectedId) remember(selectedId); }));
     dialog.querySelector('[data-close]').addEventListener('click', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });

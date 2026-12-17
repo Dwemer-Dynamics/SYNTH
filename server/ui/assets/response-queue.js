@@ -112,10 +112,8 @@ SynthUi.page('response-queue', ctx => {
             for (const [key, value] of [['State', item.status], ['Type', item.message_type], ['Request ID', item.request_id],
                 ['Created (UTC)', utcTime(item.created_at)], ['Completed (UTC)', utcTime(item.completed_at)],
                 ['Delivered (UTC)', utcTime(item.delivered_at)], ['Cancelled (UTC)', utcTime(item.cancelled_at)], ['Notification attempts', item.notify_attempts], ['Error', item.last_error]]) {
-                const link = key === 'Request ID' && typeof value === 'string' && value && value.length <= 200;
-                summary.append(h('dt', {text: key}), h('dd', {}, link
-                    ? h('a', {href: url.ui('/', {section: 'control', tab: 'requests', request: value}), text: value})
-                    : String(value ?? '') || '—'));
+                // A queue request ID need not match the log correlation ID.
+                summary.append(h('dt', {text: key}), h('dd', {text: String(value ?? '') || '—'}));
             }
             payload.textContent = JSON.stringify(item.payload ?? null, null, 2);
         } catch (error) {
