@@ -7,7 +7,7 @@
   in the dialog below with the apiKeyTestToken loader's session token, only when pressed.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'keys', class: 'keys-page', title: 'API Keys', note: 'Keys for hosted LLM, TTS, STT and image services. A saved key is never shown.'} %}
+{% set page = {key: 'keys', class: 'keys-page', title: 'API Keys', note: 'Changing or deleting provider keys affects all Dwemer mods.'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/keys.css">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
 {% block page_attrs %} data-key-test-token="{{ key_test_token }}"{% endblock %}
@@ -28,17 +28,15 @@
     ['nano_gpt', 'Nano-GPT', 'https://nano-gpt.com/', 'LLM'],
 ] %}
 <p class="synth-status" data-keys-status role="status" tabindex="-1">Loading keys…</p>
-<p class="synth-callout is-warning" data-keys-store hidden></p>
-
 <section class="synth-card keys-section" aria-labelledby="keys-global-title">
-    <h2 class="keys-section-title" id="keys-global-title">Global keys</h2>
-    <p class="synth-muted keys-intro">Shared by every Dwemer mod on this machine. Changing or deleting one changes it everywhere; a key a connector uses cannot be deleted.</p>
+    <h2 class="keys-section-title" id="keys-global-title">Provider keys</h2>
+    <p class="synth-callout is-warning" data-keys-store role="status" hidden></p>
     <div class="keys-list" data-keys-global>
 {% for preset in presets %}
         <div class="keys-row" data-provider="{{ preset[0] }}" data-provider-label="{{ preset[1] }}" role="group" aria-labelledby="keys-{{ preset[0] }}-name">
             <div class="keys-row-name">
-                <h3 id="keys-{{ preset[0] }}-name">{{ preset[1] }}</h3>
-                <span class="synth-muted keys-uses">{{ preset[3] }}</span>
+                <span class="keys-icon" aria-hidden="true">{{ preset[1]|first }}</span>
+                <h3 title="{{ preset[3] }}" id="keys-{{ preset[0] }}-name">{{ preset[1] }}</h3>
                 <a class="keys-link" href="{{ preset[2] }}" target="_blank" rel="noopener noreferrer" aria-label="Get a {{ preset[1] }} key (opens the provider site)">Get key ↗</a>
             </div>
             <div class="keys-row-body" data-keys-slot><span class="synth-muted">Loading…</span></div>
@@ -49,13 +47,16 @@
 </section>
 
 <section class="synth-card keys-section" aria-labelledby="keys-local-title">
-    <h2 class="keys-section-title" id="keys-local-title">SYNTH-only keys</h2>
-    <p class="synth-muted keys-intro">Kept in this SYNTH server only, for a custom endpoint or a second account. A connector picks one by name.</p>
+    <h2 class="keys-section-title" id="keys-local-title">Custom keys</h2>
+    <p class="synth-muted keys-intro">Keys saved in SYNTH only. Saved keys are never shown. Paste a new key to replace one.</p>
     <div class="keys-list" data-keys-local></div>
-    <form class="keys-add" data-keys-add>
-        <label>Name<input type="text" name="label" maxlength="200" autocomplete="off" required></label>
-        <label>Key<input type="password" name="api_key" maxlength="4096" autocomplete="new-password" spellcheck="false"></label>
-        <button type="submit" class="btn-save">Add key</button>
+    <button type="button" data-keys-new aria-expanded="false" aria-controls="keys-add">Add custom key</button>
+    <form class="keys-add" id="keys-add" data-keys-add hidden method="post">
+        <span aria-hidden="true">🧩</span>
+        <input aria-label="Name" placeholder="Name" type="text" name="label" maxlength="200" autocomplete="off" required>
+        <input aria-label="Key" placeholder="Paste API key" type="password" name="api_key" maxlength="4096" autocomplete="new-password" spellcheck="false">
+        <button type="submit" class="btn-save">Save</button>
+        <button type="button" data-keys-cancel>Cancel</button>
     </form>
 </section>
 <form method="post" action="{{ ui_base_path }}/core/tests/apikey_test.php" target="key-test-frame" hidden data-key-test-form>
