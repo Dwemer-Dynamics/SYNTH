@@ -10,6 +10,8 @@
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/database.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
+<div class="synth-card db-card">
+<p class="db-meta db-intro">A backup is a compressed copy of the whole SYNTH database: playthroughs, NPCs, memories, events, profiles and settings. API keys in the shared key store, voice samples, the audio cache and conf.php are not included. The game can keep running while a backup is made.</p>
 <p class="synth-status" data-status role="status">Reading the backups…</p>
 <p class="synth-callout is-warning" data-not-ready hidden></p>
 <p class="synth-callout is-warning" data-live hidden></p>
@@ -29,9 +31,8 @@
             <tbody data-rows></tbody>
         </table>
     </div>
-    <p class="db-meta">A backup is a compressed copy of the whole SYNTH database: playthroughs, NPCs, memories, events, profiles and settings. API keys in the shared key store, voice samples, the audio cache and conf.php are not included. The game can keep running while a backup is made.</p>
 </section>
-<section class="db-section" aria-labelledby="db-maintenance-title">
+<section class="db-section db-maintenance" aria-labelledby="db-maintenance-title">
     <h2 id="db-maintenance-title" class="db-heading">Maintenance</h2>
     <p class="db-meta">Checks and tidies the database without changing your data. Nothing runs until you press a button.</p>
     <div class="synth-toolbar"><button type="button" data-size>Check size</button><button type="button" data-vacuum>Vacuum and analyze</button></div>
@@ -45,6 +46,7 @@
         <button type="button" class="btn-danger" data-reset>Review reset…</button>
     </div>
 </section>
+</div>
 <dialog class="db-dialog" data-dialog aria-labelledby="db-dialog-title">
     <form method="dialog" data-dialog-form>
         <h2 id="db-dialog-title" data-dialog-title></h2>
