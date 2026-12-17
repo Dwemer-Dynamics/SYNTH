@@ -199,6 +199,30 @@ SynthUi.page('settings', ctx => {
     };
     const release = guard(() => dirtyRows().length > 0);
 
+    const frame = root.closest('.synth-page-frame');
+    // Track the card under the sticky jump bar, including after a search or tab change.
+    const syncSection = () => {
+        const panel = panelsBox.querySelector('.st-panel:not([hidden])');
+        const jumps = panel?.querySelector('.st-jumps');
+        if (!jumps) return;
+        const cards = panel.querySelectorAll('.st-card');
+        const bounds = frame.getBoundingClientRect();
+        const line = Math.max(jumps.getBoundingClientRect().bottom + 16, bounds.top + bounds.height * .35);
+        let index = 0;
+        if (frame.scrollTop > 0) {
+            for (let i = 1; i < cards.length; i++) {
+                if (cards[i].getBoundingClientRect().top <= line) index = i;
+            }
+            if (frame.scrollTop + frame.clientHeight >= frame.scrollHeight - 1) index = cards.length - 1;
+        }
+        const active = jumps.querySelector('[aria-current]');
+        if (active === jumps.children[index]) return;
+        active?.removeAttribute('aria-current');
+        jumps.children[index]?.setAttribute('aria-current', 'location');
+    };
+    frame.addEventListener('scroll', syncSection, {signal, passive: true});
+    window.addEventListener('resize', syncSection, {signal});
+
     const activate = (key, focus = false, hash = '') => {
         if (!tabs.length) return;
         const requested = merged.get(key) || key;
@@ -217,7 +241,8 @@ SynthUi.page('settings', ctx => {
         for (const panel of panelsBox.children) panel.hidden = panel.dataset.category !== known;
         if (known === 'context-knowledge') updatePreview?.();
         if (merged.has(key)) panelsBox.querySelector('[data-legacy="' + key + '"]')?.scrollIntoView({block: 'center'});
-        else if (!hash) root.closest('.synth-page-frame').scrollTop = 0;
+        else if (!hash) frame.scrollTop = 0;
+        syncSection();
         const address = new URL(window.location.href);
         address.searchParams.set('settings_tab', merged.has(key) && requested === known ? key : known);
         if (hash || address.hash === '#search-settings' || address.hash.startsWith('#setting-global-')) address.hash = hash;
@@ -476,13 +501,15 @@ SynthUi.page('settings', ctx => {
                         jumps.querySelector('[aria-current]')?.removeAttribute('aria-current');
                         jump.setAttribute('aria-current', 'location');
                         heading.focus({preventScroll: true});
-                        heading.scrollIntoView({block: 'center'});
+                        frame.scrollTop += heading.parentElement.getBoundingClientRect().top -
+                            frame.getBoundingClientRect().top - jumps.offsetHeight - 8;
                     });
                     jumps.append(jump);
                 }
                 const top = h('button', {type: 'button', text: '↑ Top'});
                 top.addEventListener('click', () => {
-                    root.closest('.synth-page-frame').scrollTop = 0;
+                    frame.scrollTop = 0;
+                    syncSection();
                     $('#st-find-input').focus({preventScroll: true});
                 });
                 jumps.append(top);
