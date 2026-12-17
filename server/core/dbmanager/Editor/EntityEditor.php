@@ -46,6 +46,9 @@ final class EntityEditor
     public const DEFAULT_LIMIT = 50;
     public const MAX_LIMIT = 500;
 
+    // Compare the exact authored content in the mutation itself, including nulls and provenance.
+    private const ITEM_REVISION = "encode(sha256(convert_to(json_build_array(plugin, baseid, name, description, origin)::text, 'UTF8')), 'hex')";
+
     /** Query parameters a list accepts; anything else is refused. */
     private const LIST_PARAMETERS = ['limit', 'offset', 'order', 'q', 'filter', 'prefix', 'exclude'];
 
@@ -234,7 +237,7 @@ final class EntityEditor
         }
 
         $whereSql = $where === [] ? '' : ' WHERE ' . implode(' AND ', $where);
-        $table = $this->table($name);
+        $table = $this->readTable($name);
         $total = (int) $this->db()->executeQuery("SELECT COUNT(*) FROM {$table}{$whereSql}", $params, $types)->fetchOne();
 
         $order = [];
@@ -266,7 +269,7 @@ final class EntityEditor
     {
         [$whereSql, $params, $types] = $this->keyCondition($name, $key);
         $row = $this->db()->executeQuery(
-            'SELECT ' . $this->selectList($name) . ' FROM ' . $this->table($name) . $whereSql,
+            'SELECT ' . $this->selectList($name) . ' FROM ' . $this->readTable($name) . $whereSql,
             $params,
             $types
         )->fetchAssociative();
@@ -293,13 +296,20 @@ final class EntityEditor
             $insert[$columnName] = [new DateTimeImmutable(), $this->column($name, $columnName)['type']];
         }
 
+        $conflict = '';
+        if ($name === 'item-description-custom') {
+            // Edit copy expects no authored row. Only a supplied row may be consumed.
+            $conflict = " ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name,"
+                . " description = EXCLUDED.description, origin = 'manual'"
+                . " WHERE core_item_description_custom.origin IN ('game', 'picture')";
+        }
         $keys = implode(', ', array_map($this->quote(...), $this->keyColumns($name)));
         if ($insert === []) {
             $sql = 'INSERT INTO ' . $this->table($name) . " DEFAULT VALUES RETURNING {$keys}";
         } else {
             $sql = 'INSERT INTO ' . $this->table($name)
                 . ' (' . implode(', ', array_map($this->quote(...), array_keys($insert))) . ')'
-                . ' VALUES (' . implode(', ', array_fill(0, count($insert), '?')) . ") RETURNING {$keys}";
+                . ' VALUES (' . implode(', ', array_fill(0, count($insert), '?')) . "){$conflict} RETURNING {$keys}";
         }
         $stored = $this->write($sql, array_column(array_values($insert), 0), array_column(array_values($insert), 1))['rows'][0] ?? null;
         if (!is_array($stored)) {
@@ -316,13 +326,19 @@ final class EntityEditor
      * @param array<string, mixed> $values
      * @return array<string, mixed>
      */
-    public function update(string $name, array $key, array $values): array
+    public function update(string $name, array $key, array $values, ?string $expectedRevision = null): array
     {
         $this->requireWritable($name);
         [$whereSql, $keyParams, $keyTypes] = $this->keyCondition($name, $key);
         $set = $this->writeValues($name, $values, false);
         if ($set === []) {
             throw EditError::invalid('Send at least one column to change.', 'empty_change');
+        }
+        if ($name === 'item-description-custom') {
+            $whereSql .= self::itemGuard($expectedRevision);
+            $keyParams[] = $expectedRevision;
+            $keyTypes[] = 'text';
+            $set['origin'] = ['manual', 'text'];
         }
         $jsonColumns = array_keys(array_filter($set, static fn (array $value): bool => $value[1] === 'json' && is_array($value[0])));
         if ($jsonColumns !== []) {
@@ -348,6 +364,9 @@ final class EntityEditor
             [...array_column(array_values($set), 1), ...$keyTypes]
         )['count'];
         if ($changed === 0) {
+            if ($name === 'item-description-custom') {
+                throw EditError::conflict('Reload the changed description.', 'stale_revision');
+            }
             throw EditError::notFound('No record has this key.', 'record_not_found');
         }
 
@@ -359,12 +378,17 @@ final class EntityEditor
      *
      * @param list<string> $key
      */
-    public function delete(string $name, array $key): void
+    public function delete(string $name, array $key, ?string $expectedRevision = null): void
     {
         $this->requireWritable($name);
         [$whereSql, $params, $types] = $this->keyCondition($name, $key);
         $guard = EntityCatalog::get($name)['undeletable_when'] ?? null;
         $guardSql = '';
+        if ($name === 'item-description-custom') {
+            $guardSql = self::itemGuard($expectedRevision);
+            $params[] = $expectedRevision;
+            $types[] = 'text';
+        }
         foreach ($guard['columns'] ?? [] as $columnName => $value) {
             // Checked in the statement, so a record that becomes protected while this runs is not deleted.
             $guardSql .= ' AND ' . $this->quote($this->column($name, $columnName)['column']) . ' IS DISTINCT FROM ?';
@@ -373,6 +397,10 @@ final class EntityEditor
         }
         $deleted = $this->write('DELETE FROM ' . $this->table($name) . $whereSql . $guardSql, $params, $types)['count'];
         if ($deleted === 0) {
+            if ($name === 'item-description-custom') {
+                $this->read($name, $key); // 404 when the authored layer is absent.
+                throw EditError::conflict('Reload the changed description.', 'stale_revision');
+            }
             if ($guard !== null) {
                 [$whereSql, $params, $types] = $this->keyCondition($name, $key);
                 $exists = $this->db()->executeQuery('SELECT 1 FROM ' . $this->table($name) . $whereSql, $params, $types)->fetchOne() !== false;
@@ -757,6 +785,11 @@ final class EntityEditor
             $record[$column['column']] = $value;
         }
 
+        if ($name === 'item-description-custom' || $name === 'item-description') {
+            $record['origin'] = $row['origin'];
+            $record['revision'] = $row['revision'] ?? null;
+        }
+
         return $record;
     }
 
@@ -981,7 +1014,43 @@ final class EntityEditor
             }
         }
 
+        if ($name === 'item-description-custom') {
+            $list[] = 'origin';
+            $list[] = self::ITEM_REVISION . ' AS revision';
+        } elseif ($name === 'item-description') {
+            $list[] = 'origin';
+        }
+
         return implode(', ', $list);
+    }
+
+    private static function itemGuard(?string $revision): string
+    {
+        if ($revision === null || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
+            throw EditError::invalid('Supply the current expected_revision.', 'invalid_revision');
+        }
+
+        return " AND origin IN ('manual', 'import') AND " . self::ITEM_REVISION . ' = ?';
+    }
+
+    // Resolve the supplied layer before filtering, counting and paging. Keep stock placeholders
+    // available for editing unless a nonblank generated description fills that exact gap.
+    private function readTable(string $name): string
+    {
+        return match ($name) {
+            'item-description-custom' => "(SELECT * FROM public.core_item_description_custom WHERE origin IN ('manual', 'import')) authored",
+            'item-description' => <<<'SQL'
+                (SELECT plugin, baseid,
+                        CASE WHEN g.origin IS NULL OR s.description ~ '[^[:space:]]' THEN s.name ELSE g.name END AS name,
+                        CASE WHEN s.description ~ '[^[:space:]]' THEN s.description ELSE COALESCE(g.description, s.description) END AS description,
+                        CASE WHEN s.description ~ '[^[:space:]]' THEN 'stock' ELSE COALESCE(g.origin, 'stock') END AS origin
+                 FROM public.core_item_description s
+                 FULL JOIN (SELECT * FROM public.core_item_description_custom
+                            WHERE origin IN ('game', 'picture') AND description ~ '[^[:space:]]') g
+                   USING (plugin, baseid)) supplied
+                SQL,
+            default => $this->table($name),
+        };
     }
 
     /** Quotes a mapped identifier; only names from the mapping reach this. */

@@ -29,15 +29,18 @@
     const PAGE = 50;
     const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
 
-    const badge = (h, row) => h('span', {class: 'library-source'},
-        h('span', {class: 'synth-pill library-source-' + row.source, title: HINTS[row.source], text: LABELS[row.source] || row.source}),
-        row.replaces ? h('small', {class: 'synth-muted', text: 'replaces stock'}) : null);
+    const badge = (h, row, labels, hints) => h('span', {class: 'library-source'},
+        h('span', {class: 'synth-pill library-source-' + row.source, title: hints[row.source], text: labels[row.source] || row.source}),
+        row.replaces ? h('small', {class: 'synth-muted', text: 'replaces ' + labels.stock.toLowerCase()}) : null);
     const letterOf = name => {
         const first = String(name || '').trim().charAt(0).toUpperCase();
         return first >= 'A' && first <= 'Z' ? first : '#';
     };
 
     const mount = (ctx, config) => {
+        // Keep existing stock bookmarks when a library includes other read-only sources.
+        const labels = config.stockLabel ? {...LABELS, stock: config.stockLabel} : LABELS;
+        const hints = config.stockHint ? {...HINTS, stock: config.stockHint} : HINTS;
         const {root, h, api, status, toast, signal} = ctx;
         const q = selector => root.querySelector(selector);
         const line = q('[data-library-status]');
@@ -86,8 +89,8 @@
             const counts = {};
             rows.forEach(row => { counts[row.source] = (counts[row.source] || 0) + 1; });
             sourcesBox.replaceChildren(...['', ...config.sources].map(source => filterButton(
-                (source ? LABELS[source] : 'All') + ' ' + (source ? counts[source] || 0 : rows.filter(row => row.source !== 'removed').length),
-                state.source === source, {source}, source ? HINTS[source] : 'Everything in use')));
+                (source ? labels[source] : 'All') + ' ' + (source ? counts[source] || 0 : rows.filter(row => row.source !== 'removed').length),
+                state.source === source, {source}, source ? hints[source] : 'Everything in use')));
             lettersBox.replaceChildren(filterButton('All', state.letter === '', {letter: ''}),
                 ...LETTERS.map(letter => filterButton(letter, state.letter === letter, {letter})));
 
@@ -100,7 +103,7 @@
             const slice = shown.slice((page - 1) * PAGE, page * PAGE);
             body.replaceChildren(...slice.map(row => h('tr', {},
                 config.columns.map(column => h('td', {class: column.class}, column.cell(row))),
-                h('td', {}, badge(h, row)),
+                h('td', {}, badge(h, row, labels, hints)),
                 h('td', {class: 'library-actions'}, config.actions(row).map(action => {
                     const button = h('button', {type: 'button', class: 'btn-sm' + (action.danger ? ' danger' : ''), title: action.title, text: action.label, disabled: action.disabled});
                     button.addEventListener('click', () => action.run(row));
