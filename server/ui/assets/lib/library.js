@@ -50,11 +50,13 @@
         const pager = q('[data-library-pager]');
         const lettersBox = q('[data-library-letters]');
         const sourcesBox = q('[data-library-sources]');
+        const sortBox = q('[data-library-sort]');
         const search = q('[data-library-search]');
         const dialog = q('[data-library-dialog]');
         const form = dialog.querySelector('form');
         const params = new URLSearchParams(window.location.search);
         const state = {
+            ...(sortBox ? {order: params.get('order') === 'desc' ? 'desc' : ''} : {}),
             source: ['', ...config.sources].includes(params.get('source') ?? '') ? params.get('source') ?? '' : '',
             letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
             q: (params.get('q') ?? '').slice(0, 128),
@@ -81,7 +83,14 @@
 
         const filterButton = (label, active, changes, title) => {
             const button = h('button', {type: 'button', class: 'library-filter' + (active ? ' is-active' : ''), 'aria-pressed': active ? 'true' : 'false', title, text: label});
-            button.addEventListener('click', () => set({...changes, page: 1}));
+            button.addEventListener('click', () => {
+                set({...changes, page: 1});
+                if (sortBox && 'order' in changes) {
+                    // Rendering replaces the focused button and reuses the scroll container.
+                    body.closest('.synth-table-scroll')?.scrollTo({top: 0});
+                    sortBox.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
+                }
+            });
             return button;
         };
 
@@ -94,10 +103,14 @@
             lettersBox.replaceChildren(filterButton('All', state.letter === '', {letter: ''}),
                 ...LETTERS.map(letter => filterButton(letter, state.letter === letter, {letter})));
 
+            // Only libraries with a name-ordered list opt into reversing it before pagination.
+            sortBox?.replaceChildren(filterButton('Ascending', !state.order, {order: ''}),
+                filterButton('Descending', state.order === 'desc', {order: 'desc'}));
             const needle = state.q.toLowerCase();
             const shown = rows.filter(row => (state.source === '' ? row.source !== 'removed' : row.source === state.source)
                 && (state.letter === '' || letterOf(row.name) === state.letter)
                 && (needle === '' || row.text.toLowerCase().includes(needle)));
+            if (state.order === 'desc') shown.reverse();
             const pages = Math.max(1, Math.ceil(shown.length / PAGE));
             const page = Math.min(state.page, pages);
             const slice = shown.slice((page - 1) * PAGE, page * PAGE);

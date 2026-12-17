@@ -15,6 +15,7 @@
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
+{% block library_cards %}
 <details class="synth-card library-card">
     <summary><h2>Batch Upload &amp; Export</h2></summary>
     {% block library_batch %}{% endblock %}
@@ -30,6 +31,7 @@
     </div>
     <p class="synth-status" data-library-files-status role="status"></p>
 </details>
+{% endblock %}
 
 <div class="library-toolbar">
     <div class="library-filters">
@@ -41,6 +43,7 @@
             <strong class="library-filter-label" id="library-source-label">Source:</strong>
             <div class="library-filter-buttons" role="group" aria-labelledby="library-source-label" data-library-sources></div>
         </div>
+        {% block library_extra_filters %}{% endblock %}
     </div>
     <div class="library-search-row">
         <button type="button" class="btn-primary" data-library-add>{{ library.add_label|default('Add New Entry') }}</button>

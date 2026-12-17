@@ -39,11 +39,11 @@ SynthUi.page('descriptions', ctx => {
                 .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
         },
         columns: [
-            {label: 'Origin', class: 'library-small', cell: row => row.item.origin},
-            {label: 'Name', class: 'library-key', cell: row => row.item.name || '—'},
             {label: 'Base ID', class: 'library-small synth-mono', cell: row => row.item.baseid},
             {label: 'Plugin', class: 'library-small', cell: row => row.item.plugin || '—'},
+            {label: 'Name', class: 'library-key', cell: row => row.item.name || '—'},
             {label: 'Description', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.description || ''})},
+            {label: 'Origin', class: 'library-small', cell: row => row.item.origin},
         ],
         actions: row => {
             const locked = [row.item.baseid, row.item.plugin].some(part => !part || /[\x00-\x1f\x7f]/.test(part) || new TextEncoder().encode(part).length > 512)
