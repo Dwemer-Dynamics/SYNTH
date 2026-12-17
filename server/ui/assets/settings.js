@@ -216,9 +216,19 @@ SynthUi.page('settings', ctx => {
             if (frame.scrollTop + frame.clientHeight >= frame.scrollHeight - 1) index = cards.length - 1;
         }
         const active = jumps.querySelector('[aria-current]');
-        if (active === jumps.children[index]) return;
-        active?.removeAttribute('aria-current');
-        jumps.children[index]?.setAttribute('aria-current', 'location');
+        const selected = jumps.children[index];
+        if (active !== selected) {
+            active?.removeAttribute('aria-current');
+            selected.setAttribute('aria-current', 'location');
+        }
+        // Reveal the chip without moving the editor or stealing keyboard focus.
+        if (jumps.scrollWidth > jumps.clientWidth) {
+            const chip = selected.getBoundingClientRect();
+            const bar = jumps.getBoundingClientRect();
+            if (chip.left < bar.left || chip.right > bar.right) {
+                jumps.scrollLeft += chip.left - bar.left + (chip.width - bar.width) / 2;
+            }
+        }
     };
     frame.addEventListener('scroll', syncSection, {signal, passive: true});
     window.addEventListener('resize', syncSection, {signal});
