@@ -236,6 +236,13 @@ public:
         capture_epoch_reader_ = std::move(reader);
     }
 
+    // A native follow-up read must still belong to the enriched capture, even before its first lookup.
+    [[nodiscard]] bool current_native_capture(const core::RuntimeSnapshot& snapshot) const {
+        assert_game_thread();
+        return capture_epoch_reader_ && snapshot.game() == game() && snapshot.variant() == variant() &&
+               snapshot.generation() == generation() && snapshot.frame() == frame_ && capture_epoch_current();
+    }
+
     // Enrichment belongs to the current capture frame; it never resolves an old worker-owned snapshot anew.
     [[nodiscard]] std::shared_ptr<const core::RuntimeSnapshot> enrich_actor_snapshot(
         const std::shared_ptr<const core::RuntimeSnapshot>& snapshot, std::uint32_t actor_form_id) final {

@@ -7,8 +7,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -96,6 +99,7 @@ public:
 
     [[nodiscard]] std::optional<Opening> chat(const RuntimeSnapshot& now, Opening wheel) {
         if (chat_ || !current(now, wheel, 1)) return {};
+        interact_.reset();
         chat_ = true;
         opening_.serial = ++serial_;
         return opening_;
@@ -104,6 +108,7 @@ public:
     // An already dispatched mutation may still commit. Keep its lock until the host
     // reports an outcome, but never publish that outcome to another opening.
     void close() {
+        interact_.reset();
         opening_ = {};
         session_ = {};
         chat_ = false;
@@ -124,6 +129,106 @@ public:
 
     // The wheel's own actions apply only while its recipient is still the same actor in the same scene.
     [[nodiscard]] bool wheel(const RuntimeSnapshot& now, Opening page) { return !chat_ && current(now, page, 1); }
+
+    // Scoped to one player, opening and base form. Never expose native IDs as row selectors.
+    struct InteractStack final {
+        std::uint32_t base;
+        std::uint16_t unique;
+        bool operator==(const InteractStack&) const = default;
+    };
+    using InteractEvidence = std::map<std::uint32_t, InteractStack>;
+
+    // A copied choice is evidence for planning only. It cannot authorize a native transfer.
+    struct InteractChoice final {
+        Opening opening;
+        CancellationToken session;
+        std::string playthrough;
+        SceneIdentity scene;
+        Actor donor, recipient;
+        InventoryItemSnapshot item;
+        InteractStack stack;
+        std::uint32_t amount;
+    };
+
+    using InteractRows = std::vector<InventoryItemSnapshot>;
+
+    // One frozen list per wheel. Never reuse an old row number for a refreshed inventory.
+    template <class Inspect>
+    [[nodiscard]] std::shared_ptr<const InteractRows> offer_interact(
+        const RuntimeSnapshot& now, Opening page, CancellationToken session, const Inspect& inspect) {
+        if (interact_ || !interact_current(now, page, session)) return {};
+        const auto& inventory = now.player().inventory();
+        std::map<std::uint32_t, unsigned> counts;
+        for (const auto& item : inventory) ++counts[item.form_id];
+        const auto& player = now.player();
+        Actor donor{player.form_id(), player.base_form_id(), player.origin_plugin(), player.base_origin_plugin(), {}};
+        InteractRows rows;
+        for (const auto& item : inventory) {
+            // A repeated base remains ambiguous even if the display names differ.
+            // Limit selection to the armor, weapon, ammunition and aid types used by equipment.hpp.
+            if (item.valid() && counts[item.form_id] == 1 && !runtime_form_id(item.form_id) &&
+                item.form_id != 0xF &&
+                !item.equipped && item.count <= 2147483647U && item.value >= 0 &&
+                valid_text(item.display_name, 255) && !item.origin_plugin.contains('\0') &&
+                (item.form_type == 0x1D || item.form_type == 0x2B ||
+                 item.form_type == 0x2C || item.form_type == 0x30)) rows.push_back(item);
+        }
+        if (rows.empty() || session.is_cancelled()) return {};
+        // The synchronous reader may retire this opening. Never lend it a reference into rows_.
+        const auto recipient = rows_.front();
+        const auto frame = now.frame();
+        const auto captured = now.captured_at();
+        auto evidence = inspect(now, recipient, std::span<const InventoryItemSnapshot>{rows});
+        if (interact_ || page != opening_ || !session_.same_owner(session) || session.is_cancelled()) return {};
+        std::erase_if(rows, [&](const auto& item) {
+            const auto found = evidence.find(item.form_id);
+            return found == evidence.end() || !found->second.base || !found->second.unique;
+        });
+        if (rows.empty()) return {};
+        auto offered = std::make_shared<const InteractRows>(std::move(rows));
+        interact_.emplace(InteractState{std::move(donor), offered, std::move(evidence), frame, captured});
+        return offered;
+    }
+
+    // The caller can supply only a one-based offered row and a bounded quantity.
+    [[nodiscard]] bool select_interact(Opening page, const CancellationToken& session,
+                                       std::uint32_t row, std::uint32_t amount) {
+        if (!interact_ || !interact_->rows || page != opening_ || !session_.same_owner(session) ||
+            session.is_cancelled() || !row || row > interact_->rows->size()) return false;
+        const auto& item = (*interact_->rows)[row - 1];
+        if (!amount || amount > 1'000'000 || amount > item.count) return false;
+        interact_->choice = std::make_shared<const InteractChoice>(
+            InteractChoice{page, session, playthrough_, scene_, interact_->donor, rows_.front(), item,
+                           interact_->evidence.at(item.form_id), amount});
+        interact_->rows.reset();
+        return true;
+    }
+
+    // Consume the matching attempt even on failure. A stale caller cannot spend a successor's choice.
+    template <class Inspect>
+    [[nodiscard]] std::shared_ptr<const InteractChoice> confirm_interact(
+        const RuntimeSnapshot& now, Opening page, CancellationToken session, const Inspect& inspect) {
+        if (!interact_ || page != opening_ || !session_.same_owner(session)) return {};
+        interact_->rows.reset();
+        auto choice = std::move(interact_->choice);
+        if (!choice || now.frame() <= interact_->frame || now.captured_at() <= interact_->captured ||
+            !interact_current(now, page, session)) return {};
+        const auto& player = now.player();
+        if (player.base_form_id() != choice->donor.base ||
+            player.base_origin_plugin() != choice->donor.base_plugin) return {};
+        const auto& item = choice->item;
+        const auto& inventory = now.player().inventory();
+        if (std::ranges::count(inventory, item.form_id, &InventoryItemSnapshot::form_id) != 1) return {};
+        const auto live = std::ranges::find(inventory, item.form_id, &InventoryItemSnapshot::form_id);
+        if (!live->valid() || live->origin_plugin != item.origin_plugin || live->form_type != item.form_type ||
+            live->display_name != item.display_name || live->count != item.count || live->equipped ||
+            live->value != item.value || live->weight != item.weight || session.is_cancelled()) return {};
+        const auto evidence = inspect(now, choice->recipient, std::span<const InventoryItemSnapshot>{&item, 1});
+        const auto found = evidence.find(item.form_id);
+        if (found == evidence.end() || found->second != choice->stack ||
+            page != opening_ || !session_.same_owner(session) || session.is_cancelled()) return {};
+        return choice;
+    }
 
     // Refresh only rows that still resolve to their original actor.
     [[nodiscard]] bool refresh(const RuntimeSnapshot& now, Opening page, std::uint32_t row) {
@@ -245,6 +350,30 @@ private:
             return false;
         }
         return true;
+    }
+
+    struct InteractState final {
+        Actor donor;
+        std::shared_ptr<const InteractRows> rows;
+        InteractEvidence evidence;
+        std::uint64_t frame;
+        SnapshotClock::time_point captured;
+        std::shared_ptr<const InteractChoice> choice{};
+    };
+    std::optional<InteractState> interact_;
+
+    // Retain the wheel recipient through focus changes. Never retarget by name or current gaze.
+    bool interact_current(const RuntimeSnapshot& now, Opening page, const CancellationToken& session) {
+        if (now.variant() != RuntimeVariant::flat || !session_.same_owner(session) ||
+            session.is_cancelled() || !wheel(now, page)) return false;
+        const auto& player = now.player();
+        const auto& actor = *std::ranges::find(now.actors(), rows_.front().form, &ActorSnapshot::form_id);
+        const auto from = player.position();
+        const auto to = actor.position();
+        return player.form_id() == 0x14 && player.origin_plugin() == "Fallout4.esm" &&
+               player.alive() && !player.disabled() && !player.in_combat() && !actor.in_combat() &&
+               player.inventory_observation() == "complete" && actor.inventory_observation() == "complete" &&
+               std::hypot(from.x - to.x, from.y - to.y, from.z - to.z) <= 512.0;
     }
 
     Opening opening_{};
