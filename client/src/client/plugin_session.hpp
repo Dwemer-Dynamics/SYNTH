@@ -8,6 +8,8 @@
 #include "audio/dialogue_audio.hpp"
 #include "audio/native_playback.hpp"
 #include "client/synth_client.hpp"
+#include "features/settings/NativeGlobals.h"
+#include "features/settings/NativeProfiles.h"
 #include "features/speech/FillerAdmission.h"
 #include "client/speech_receipts.hpp"
 #include "client/ambient_exchange.hpp"
@@ -388,6 +390,70 @@ public:
                 } catch (const std::exception&) {}
                 if (diary_receipt(token) != receipt) page.reset();
                 publish(std::move(page));
+            }) == tasks::SubmitResult::accepted;
+    }
+
+    // Reuse the paused menu's latest acknowledged publication, including its flat-only check.
+    [[nodiscard]] SynthClient::ContextReceipt globalsReceipt(const core::CancellationToken& argToken) const {
+        if (!client_.globalsAllowed()) return {};
+        return diary_receipt(argToken).value_or(SynthClient::ContextReceipt{});
+    }
+
+    // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
+    [[nodiscard]] bool submitGlobals(std::shared_ptr<NativeGlobals> argWork, SynthClient::ContextReceipt argReceipt) {
+        const auto token = cancellation_.token();
+        if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
+        // The game thread serializes submissions. A timeout or retired view cannot release a queued save.
+        if (globalsWrites_.load() != 0) return false;
+        tasks::TaskLanes::Task task =
+            [this, argWork, argReceipt, token](const core::CancellationToken&) {
+                std::string result;
+                try {
+                    const json::Value::Object expected{
+                        {"type", argWork->expected.empty() ? "settings.globals.v1" : "settings.globals.save.v1"},
+                        {"opening", argWork->opening}, {"request_id", argWork->request},
+                        {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
+                        {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
+                        {"context_request_id", argReceipt->context_request_id}};
+                    auto payload = expected;
+                    if (!argWork->expected.empty()) {
+                        payload.emplace_back("expected", argWork->expected);
+                        payload.emplace_back("switches", argWork->switches);
+                    }
+                    const auto [status, body] = client_.post_chat_panel("settings/globals", json::write(payload), argReceipt, token);
+                    if (status == 200) result = argWork->decode(body, expected);
+                } catch (const std::exception&) {
+                    result.clear();
+                }
+                if (result.empty() || globalsReceipt(token) != argReceipt) result = argWork->unavailable();
+                argWork->result.store(std::make_shared<const std::string>(std::move(result)));
+            };
+        if (!argWork->expected.empty()) task = tasks::TaskLanes::track_activity(globalsWrites_, std::move(task));
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token, std::move(task)) == tasks::SubmitResult::accepted;
+    }
+
+    // The worker owns only this request. A retired view drops its reference without waiting for HTTP.
+    [[nodiscard]] bool readProfiles(std::shared_ptr<NativeProfiles> argWork, SynthClient::ContextReceipt argReceipt) {
+        const auto token = cancellation_.token();
+        if (!argReceipt || argWork->generation != argReceipt->generation.value() || globalsReceipt(token) != argReceipt) return false;
+        return network_.try_submit("network", tasks::TaskClass::background,
+            tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token,
+            [this, argWork, argReceipt, token](const core::CancellationToken&) {
+                std::string result;
+                try {
+                    const json::Value::Object expected{
+                        {"type", "settings.profiles.v1"}, {"opening", argWork->opening}, {"request_id", argWork->request},
+                        {"generation", argWork->generation}, {"context_sequence", argReceipt->sequence},
+                        {"session_id", argReceipt->session_id}, {"playthrough_id", argReceipt->playthrough_id},
+                        {"context_request_id", argReceipt->context_request_id}};
+                    const auto [status, body] = client_.post_chat_panel("settings/profiles", json::write(expected), argReceipt, token);
+                    if (status == 200) result = argWork->decode(body, expected);
+                } catch (const std::exception&) {
+                    result.clear();
+                }
+                if (result.empty() || globalsReceipt(token) != argReceipt) result = argWork->unavailable();
+                argWork->result.store(std::make_shared<const std::string>(std::move(result)));
             }) == tasks::SubmitResult::accepted;
     }
 
@@ -2082,6 +2148,7 @@ private:
     core::CancellationSource cancellation_;
     // Game thread only. Only individually addressed, admitted player text and voice turns update this.
     std::optional<NpcEditorTarget> last_addressed_;
+    std::atomic_size_t globalsWrites_{}; // Must outlive network_ and its task captures.
     tasks::TaskLanes network_;
     protocol_native::PlayerMood player_mood_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};

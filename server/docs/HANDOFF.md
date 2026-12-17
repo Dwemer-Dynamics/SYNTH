@@ -18,6 +18,16 @@ Global Settings compares saved and draft biography choices for the last eligible
 The browser estimates the selected fields locally. Older stream logs can contain generated counts,
 so the [preview](../managers/PromptManager/README.md) excludes recorded counts.
 
+## Global Settings in the flat menu
+
+The [paired settings routes](../managers/ConfigManager/README.md#flat-global-settings) require
+a direct flat game request and a current completed context. Globals reads eight Background Life
+switches and can save changed values after edit negotiation. Profiles inspects the published
+target's assignment or default and slotted choices. It accepts no actor selection or writes.
+
+Apply migration 54 before enabling Globals saves. Drain outstanding requests before switching versions
+or restoring a database. Refresh existing drafts after upgrade. Downgrade revokes session edit grants and retains the empty table.
+
 ## Background Life in the flat menu
 
 The [roster and activity reader](../managers/BglManager/README.md#flat-game-menu) uses the latest

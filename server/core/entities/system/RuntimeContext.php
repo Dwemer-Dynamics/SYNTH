@@ -14,6 +14,36 @@ final class RuntimeContext extends AbstractRuntimeContext
 {
     use CopiesMappedEntity;
 
+    /** Only a completed publication of the current player can open global settings. */
+    public static function canReadGlobals(array $request, bool $lock = false): bool
+    {
+        return RuntimeContextDao::current()->canReadGlobals($request, $lock);
+    }
+
+    /** Hold the session guard through both ownership checks and the complete snapshot. */
+    public static function withGlobalsRead(string $session, bool $negotiate, \Closure $work): array
+    {
+        return RuntimeContextDao::current()->withGlobalsRead($session, $negotiate, $work);
+    }
+
+    /** Bind a draft to one negotiation in the current session. */
+    public static function globalsOwner(string $session, bool $rotate): string
+    {
+        return RuntimeContextDao::current()->globalsOwner($session, $rotate);
+    }
+
+    /** Keep the active load and the compared settings stable through commit. */
+    public static function withGlobalsLock(string $session, string $scope, array $keys, \Closure $work): array
+    {
+        return RuntimeContextDao::current()->withGlobalsLock($session, $scope, $keys, $work);
+    }
+
+    /** Latest flat init and stored row versions, or an empty string if unavailable. */
+    public static function globalsRevision(array $request, bool $lock, string $scope, array $keys): string
+    {
+        return RuntimeContextDao::current()->globalsRevision($request, $lock, $scope, $keys);
+    }
+
     /** The canonical player matching the snapshot's saved identity, or zero. */
     public static function savedPlayerIdentityId(string $sessionId, int $generation, int $sequence): int
     {

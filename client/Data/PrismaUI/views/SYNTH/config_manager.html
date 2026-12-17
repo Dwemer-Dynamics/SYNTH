@@ -15,8 +15,8 @@
             <button id="close-button" class="icon-button" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
         </header>
         <nav class="top-tabs" role="tablist" aria-label="Settings pages">
-            <button id="tab-globals" class="top-tab" data-page="globals" type="button" role="tab" aria-selected="false" disabled title="Unavailable in this local settings view">Global Settings</button>
-            <button id="tab-profiles" class="top-tab" data-page="profiles" type="button" role="tab" aria-selected="false" disabled title="Unavailable in this local settings view" tabindex="-1">Profiles</button>
+            <button id="tab-globals" class="top-tab" data-page="globals" type="button" role="tab" aria-selected="false" disabled aria-controls="globals-page" tabindex="-1">Global Settings</button>
+            <button id="tab-profiles" class="top-tab" data-page="profiles" type="button" role="tab" aria-selected="false" disabled aria-controls="profiles-page" tabindex="-1">Profiles</button>
             <button id="tab-npcs" class="top-tab" data-page="npcs" type="button" role="tab" aria-selected="false" disabled title="Unavailable in this local settings view" tabindex="-1">SYNTH NPCs</button>
             <button id="tab-mcm" class="top-tab active" data-page="mcm" type="button" role="tab" aria-selected="true" aria-controls="mcm-page">SYNTH MCM</button>
         </nav>
@@ -25,6 +25,35 @@
             <button id="reload-button" disabled class="button secondary compact" type="button">↻ Refresh</button>
         </div>
 
+        <section id="globals-page" class="page" role="tabpanel" aria-labelledby="tab-globals" hidden>
+            <label class="global-search">
+                Search
+                <input id="global-search" type="search" maxlength="64" placeholder="Find a setting" disabled>
+                <span id="global-count" role="status"></span>
+                <small>Configured server switches. Some require other switches to run.</small>
+            </label>
+            <div id="global-tabs" class="sub-tabs" role="tablist" aria-label="Setting groups">
+                <button id="global-life" class="sub-tab active" type="button" role="tab" aria-selected="true" aria-controls="global-rows" disabled>Background Life</button>
+            </div>
+            <div id="global-rows" class="settings-section settings-grid" role="tabpanel" aria-labelledby="global-life"></div>
+            <footer class="global-actions">
+                <button class="button" type="button" id="globals-discard" disabled>Discard</button>
+                <button class="button" type="button" id="globals-save" disabled>Save Global Settings</button>
+            </footer>
+        </section>
+        <section id="profiles-page" class="page" role="tabpanel" aria-labelledby="tab-profiles" hidden>
+            <div class="settings-section">
+                <h2>Profiles</h2>
+                <p id="profile-summary"></p>
+                <div id="profile-list"></div>
+                <div class="global-pages">
+                    <button class="button" type="button" id="profile-back">Previous</button>
+                    <span id="profile-position" role="status"></span>
+                    <button class="button" type="button" id="profile-next">Next</button>
+                </div>
+            </div>
+            <div class="settings-section" id="profile-detail" tabindex="0" aria-live="polite"></div>
+        </section>
         <section id="mcm-page" class="page active" role="tabpanel" aria-labelledby="tab-mcm">
             <div id="mcm-tabs" class="sub-tabs" role="tablist" aria-label="MCM pages"></div>
             <div id="mcm-sections" class="settings-grid"></div>

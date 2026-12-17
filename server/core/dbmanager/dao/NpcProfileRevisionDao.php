@@ -16,6 +16,7 @@ use Synth\Core\Entities\System\NpcProfileRevision;
 final class NpcProfileRevisionDao
 {
     use UsesEntityManager;
+    use ProfileInspection;
 
     /** Serialize with native context claims, then compare and write on the same locked NPC and profile rows. */
     public function chatProfile(array $request): array

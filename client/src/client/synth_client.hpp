@@ -1174,6 +1174,13 @@ public:
         return bool(recent_request(std::move(receipt), opening, count, edit_allowed && confirmed, std::move(preview)));
     }
 
+    // The versioned direct read is acknowledged by its matching reply, never by an init field.
+    [[nodiscard]] bool globalsAllowed() const {
+        return options_.runtime_variant == "flat" && options_.protocol_version == 2 &&
+            std::ranges::find(options_.capabilities, "control.menu") != options_.capabilities.end() &&
+            paired_menu_routes_ready();
+    }
+
     // Reuse the paired flat profile and enrollment grants without growing the v2 manifest.
     [[nodiscard]] bool background_life_allowed() const {
         return options_.runtime_variant == "flat" && options_.protocol_version == 2 &&
@@ -1213,12 +1220,16 @@ public:
         return result;
     }
 
-    // Network worker: bgl/page, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
+    // Network worker: settings/globals, bgl/page, diary/page and the in-game chat panel routes (P48): "context/history", "context/history-delete", "dialogue/scene-note" or "dialogue/profile"
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
         const bool profile = route == "dialogue/profile";
-        const bool reader = route == "diary/page" || route == "bgl/page";
+        const bool inspection = route == "settings/profiles";
+        const bool globals = inspection || route == "settings/globals";
+        const auto grant = globals ? paired_menu_grant_.load() : nullptr;
+        if (globals && (!grant || !globalsAllowed())) return {409, {}};
+        const bool reader = globals || route == "diary/page" || route == "bgl/page";
         if (route == "bgl/page" && !background_life_allowed()) return {409, {}};
         {
             std::scoped_lock state_lock{state_mutex_};
@@ -1241,7 +1252,7 @@ public:
                 .body = std::move(body),
                 .timeout_ms = 8'000,
                 .accept = "application/json",
-                .maximum_response_bytes = reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
+                .maximum_response_bytes = inspection ? 524288U : globals ? 2048U : reader ? 512U * 1024U : direct ? (profile ? 131072U : 16384U) : 256U * 1024U,
             };
             const Cancelled stopped = [this, expected, token] {
                 return halted_.load(std::memory_order_acquire) || (expected && token.is_cancelled());
@@ -1251,7 +1262,8 @@ public:
             if (expected) {
                 std::scoped_lock lock{state_mutex_};
                 if (expected != published_context_ || expected->sequence != context_sequence_ ||
-                    token.is_cancelled() || !paired_menu_routes_ready()) return {409, {}};
+                    token.is_cancelled() || !paired_menu_routes_ready() ||
+                    (globals && grant != paired_menu_grant_.load())) return {409, {}};
             }
             if (!result.delivered()) return {0, {}};
             return {result.response.status, std::move(result.response.body)};

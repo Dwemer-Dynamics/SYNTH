@@ -54,6 +54,14 @@ Clock::time_point deadline{};
 std::optional<Target> recipient;
 std::optional<core::CancellationToken> settings_session;
 std::uint64_t settings_revision{};
+std::shared_ptr<client::NativeGlobals> globals, globalsBase;
+client::SynthClient::ContextReceipt globalsReader, globalsOwner;
+std::uint64_t globalsRequest{};
+Clock::time_point globalsDeadline{};
+std::shared_ptr<client::NativeProfiles> profileInspection;
+client::SynthClient::ContextReceipt profileInspectionReader;
+std::uint64_t profileInspectionRequest{};
+Clock::time_point profileInspectionDeadline{};
 Clock::time_point settings_timeout{};
 bool settings_inbox{}, edit_queued{}; // protected by gate
 PrismaView settings_dom{};
@@ -98,6 +106,7 @@ void start_portraits(bool group) {
 struct Event {
     PrismaView dom{};
     std::string command;
+    bool edit{};
 };
 std::mutex gate;
 std::deque<Event> events;
@@ -112,7 +121,12 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     if (settings && !size) return;
     if (dom && settings_dom && dom != settings_dom) return;
     if (dom && dom == settings_dom) mcm::revoke(); // a second DOM retires any live editor
-    const bool edit = settings && !std::string_view{text, size}.starts_with(R"({"type":"mcmProbe",)");
+    // Panel reads share the bounded FIFO. Only a canonical Globals save includes a base revision.
+    // The pump still validates the complete command before dispatch.
+    const std::string_view command{text ? text : "", size};
+    const bool panelRead = command.starts_with(R"({"type":"settings.profiles.v1",)") ||
+        (command.starts_with(R"({"type":"settings.globals.v1",)") && command.find(R"(,"base":)") == std::string_view::npos);
+    const bool edit = settings && !panelRead && !command.starts_with(R"({"type":"mcmProbe",)");
     if (events.size() >= 16 || size > limit || (edit && edit_queued)) {
         if (settings_inbox) mcm::revoke();
         overflow = true;
@@ -120,7 +134,7 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     }
     try {
         if (edit) edit_queued = true;
-        events.push_back({dom, text ? std::string{text, size} : std::string{}});
+        events.push_back({dom, std::string{command}, edit});
     } catch (...) {
         if (settings_inbox) mcm::revoke();
         overflow = true;
@@ -465,6 +479,14 @@ void close() noexcept {
         mcm::revoke();
         settings_session.reset();
         settings_revision = 0;
+        globals.reset();
+        globalsBase.reset();
+        globalsOwner.reset();
+        globalsReader.reset();
+        globalsRequest = 0;
+        profileInspection.reset();
+        profileInspectionReader.reset();
+        profileInspectionRequest = 0;
         settings_timeout = {};
     }
     if (startup_generation && startup_probe) startup_probe->request_stop();
@@ -612,7 +634,7 @@ static bool update_connection(const config::ServerConfig& server) {
 
 // A challenge before focus proves the listener is bound. Later echoes also prove
 // the page accepted the last full snapshot, including its opening and revision.
-static bool pump_settings() {
+static bool pump_settings(client::PluginSession& argOwner) {
     const auto now = Clock::now();
     // Expired challenges and edits cannot be renewed by a late reply or queued command.
     if ((!expected_echo.empty() && now >= deadline) ||
@@ -625,7 +647,7 @@ static bool pump_settings() {
         if (!events.empty()) {
             event = std::move(events.front());
             events.pop_front();
-            if (!event.dom && !event.command.starts_with(R"({"type":"mcmProbe",)")) edit_queued = false;
+            if (event.edit) edit_queued = false;
         }
     }
     if (event.dom) {
@@ -644,6 +666,40 @@ static bool pump_settings() {
             mcm::begin(page, *settings_session, settings_timeout);
         }
     } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
+        // Globals have a separate sequence and never advance the local editor's write revision.
+        if (event.command.starts_with(R"({"type":"settings.globals.v1",)")) {
+            if (!settings_revision) return false;
+            auto read = std::make_shared<client::NativeGlobals>();
+            read->opening = page.opening;
+            read->generation = page.generation;
+            read->request = globalsRequest + 1;
+            const auto receipt = argOwner.globalsReceipt(*settings_session);
+            const bool valid = read->accept(event.command, receipt && receipt == globalsOwner ? globalsBase.get() : nullptr);
+            globalsBase.reset();
+            globalsOwner.reset();
+            ++globalsRequest;
+            globals = read;
+            globalsReader = receipt;
+            globalsDeadline = now + std::chrono::seconds{9};
+            if (!valid || !globalsReader || !argOwner.submitGlobals(read, globalsReader))
+                read->result.store(std::make_shared<const std::string>(read->unavailable()));
+            return true;
+        }
+        if (event.command.starts_with(R"({"type":"settings.profiles.v1",)")) {
+            if (!settings_revision) return false;
+            auto read = std::make_shared<client::NativeProfiles>();
+            read->opening = page.opening;
+            read->generation = page.generation;
+            read->request = profileInspectionRequest + 1;
+            if (event.command != json::write(read->owner())) return true;
+            ++profileInspectionRequest;
+            profileInspection = read;
+            profileInspectionReader = argOwner.globalsReceipt(*settings_session);
+            profileInspectionDeadline = now + std::chrono::seconds{9};
+            if (!profileInspectionReader || !argOwner.readProfiles(read, profileInspectionReader))
+                read->result.store(std::make_shared<const std::string>(read->unavailable()));
+            return true;
+        }
         settings_timeout = now + std::chrono::seconds{5};
         if (!expected_echo.empty() && deadline < settings_timeout) settings_timeout = deadline;
         if (!settings_revision || !mcm::submit(page, std::move(event.command), settings_timeout)) return false;
@@ -655,6 +711,33 @@ static bool pump_settings() {
     if (health < api::ViewHealth::kDomReady || health >= api::ViewHealth::kLoadFailed) return false;
     if (focused) {
         if (mcm::live() != page) return false;
+        if (globals) {
+            auto answer = globals->result.load();
+            const bool current = now < globalsDeadline && globalsReader &&
+                argOwner.globalsReceipt(*settings_session) == globalsReader;
+            if (!current) answer = std::make_shared<const std::string>(globals->unavailable());
+            if (answer) {
+                if (current && !globals->edit.empty() && *answer != globals->unavailable()) {
+                    globalsBase = globals;
+                    globalsOwner = globalsReader;
+                }
+                globals.reset();
+                globalsReader.reset();
+                interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());
+                return true;
+            }
+        }
+        if (profileInspection) {
+            auto answer = profileInspection->result.load();
+            if (now >= profileInspectionDeadline || (answer && (!profileInspectionReader || argOwner.globalsReceipt(*settings_session) != profileInspectionReader)))
+                answer = std::make_shared<const std::string>(profileInspection->unavailable());
+            if (answer) {
+                profileInspection.reset();
+                profileInspectionReader.reset();
+                interop.InteropCall(view, mcm::Bridge::receiver, answer->c_str());
+                return true;
+            }
+        }
         if (expected_echo.empty()) {
             if (auto reply = mcm::take(page)) {
                 settings_timeout = {};
@@ -708,7 +791,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     if (settings_session) {
         const auto epoch = serial;
         try {
-            if (pump_settings()) return {};
+            if (pump_settings(*owner)) return {};
         } catch (...) {}
         if (epoch == serial) close();
         return {};

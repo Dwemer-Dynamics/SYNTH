@@ -102,4 +102,27 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
     {
         return NpcProfileRevisionDao::current()->chatProfile($request);
     }
+
+    /** Resolve the settings target inside the acknowledged scene. */
+    public static function inspectProfiles(array $request): array
+    {
+        ['active' => $active, 'default' => $default, 'rows' => $rows] =
+            NpcProfileRevisionDao::current()->inspectProfiles($request);
+        $profiles = [];
+        foreach ($rows as $row) {
+            $id = (int) $row['id'];
+            if ($row['slot'] <= 0 && $id !== ($active ?: $default)) {
+                continue;
+            }
+            $profiles[] = [
+                'id' => $id, 'label' => (string) $row['label'], 'slot' => max(0, (int) $row['slot']),
+                'current' => $id === ($active ?: $default), 'default' => $id === $default,
+                'models' => [isset($row['first']), isset($row['second']), isset($row['third']), isset($row['fourth'])],
+                'rotation' => filter_var($row['rotation'], FILTER_VALIDATE_BOOLEAN),
+                'memory' => in_array(strtolower(trim($row['memory'] ?? '')), ['1','t','true','yes','on'], true),
+                'backups' => count(Profile::dialogueFallbackConnectorIds($row)),
+            ];
+        }
+        return ['assigned' => $active !== 0, 'profiles' => $profiles];
+    }
 }

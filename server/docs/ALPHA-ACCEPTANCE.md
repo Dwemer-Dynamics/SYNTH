@@ -1,5 +1,11 @@
 # SYNTH server open-alpha acceptance
 
+## Flat Settings recovery
+
+- [ ] Delay a save until after a fresh editable read. Verify the earlier save is refused, even after reopening.
+- [ ] Hold a save open. Verify recovery waits or reports contention, then shows committed values after refresh.
+- [ ] Verify a display-only read leaves the current edit revision valid.
+
 ## Faction export storage
 
 - [ ] On fresh and upgraded databases, check that Doctrine reads distinct aliases for one
@@ -46,6 +52,16 @@ See `managers/ContextManager/README.md` ("NpcPerception").
 - [ ] Flat in game: a reply's prompt carries `<in_sight>` for the answering NPC, with the player and nearby objects on the
   right side and at rough distances; a stored scan is reused only in the same session and for 60 seconds.
 - [ ] VR: no `actor.perception` call and no section.
+
+## Global Settings in the flat menu
+
+- [ ] Compare all eight switches with storage and defaults. An unmarked read returns no edit
+      revision. Reject an unmarked save and any client-selected key.
+- [ ] Verify a confirmed save changes only requested switches. Reject stale revisions, replaced
+      loads and replay after a successful change. Confirm rollback leaves no partial update.
+- [ ] Check assigned and default profiles against the placed target. Refuse missing or ambiguous
+      targets and actor overrides. Verify no credentials, connector details or edit revision appear.
+- [ ] Refuse stale contexts, active turns, browser or proxy requests and VR on both routes.
 
 ## Background Life history
 

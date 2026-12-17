@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_runtime_context. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Reads core_runtime_context and fences native settings changes against load replacement.
 
 declare(strict_types=1);
 
@@ -13,6 +13,141 @@ class RuntimeContextDao
 {
     use UsesEntityManager;
     use FailSoftQueries;
+
+    /** Refuse recovery while the native save owns this session, even after its HTTP caller has gone. */
+    public function withGlobalsRead(string $session, bool $negotiate, \Closure $work): array
+    {
+        $read = function (bool $editable) use ($session, $work): array {
+            $db = $this->connection();
+            // Only a writable management transaction can publish a new edit owner.
+            $editable = $editable && $db->fetchOne('SHOW transaction_read_only') === 'off';
+            $sql = $editable ? 'SELECT pg_try_advisory_xact_lock(hashtext(?))::int'
+                : 'SELECT pg_try_advisory_xact_lock_shared(hashtext(?))::int';
+            if (!$db->fetchOne($sql, [$session])) {
+                throw new \DomainException();
+            }
+            if ($editable) {
+                $db->executeStatement("SET LOCAL lock_timeout = '250ms'");
+            }
+            return $work($editable);
+        };
+
+        // Never hand out a grant whose transaction the caller could still roll back.
+        $driver = $this->connection()->getDriver();
+        if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver && !$driver->session()->isTransactionIdle()) {
+            return $read(false);
+        }
+        return $this->inTransaction(static fn (): array => $read($negotiate));
+    }
+
+    /** Under the exclusive session guard, replace the owner on negotiation and successful save only. */
+    public function globalsOwner(string $session, bool $rotate): string
+    {
+        $sql = $rotate
+            ? 'INSERT INTO public.core_native_globals_edit (session_id, nonce) VALUES (?, gen_random_uuid())
+               ON CONFLICT (session_id) DO UPDATE SET nonce=EXCLUDED.nonce RETURNING nonce'
+            : 'SELECT nonce FROM public.core_native_globals_edit WHERE session_id=? FOR UPDATE NOWAIT';
+        $owner = $this->connection()->fetchOne($sql, [$session]);
+        if (!$owner) {
+            throw new \DomainException();
+        }
+        return $owner;
+    }
+
+    /** Serialize the short comparison and write, including absent keys and newly arriving publications. */
+    public function withGlobalsLock(string $session, string $scope, array $keys, \Closure $work): array
+    {
+        return $this->inTransaction(function () use ($session, $scope, $keys, $work): array {
+            $db = $this->connection();
+            $db->executeStatement("SET LOCAL lock_timeout = '250ms'");
+            // Follow claim order (RequestExecutionDao then FactionDao). Only init needs the exclusive load lock.
+            if (!$db->fetchOne('SELECT pg_try_advisory_xact_lock(hashtext(?))::int', [$session])
+                || !$db->fetchOne('SELECT pg_try_advisory_xact_lock_shared(1178682196, 1)::int')) {
+                throw new \RuntimeException('Load busy.');
+            }
+
+            $present = $db->fetchFirstColumn(
+                'SELECT config_key FROM public.core_config_setting WHERE scope=? AND config_key=ANY(CAST(? AS text[]))
+                 ORDER BY config_key FOR UPDATE NOWAIT',
+                [$scope, '{'.implode(',', $keys).'}']
+            );
+            $missing = array_diff($keys, $present);
+            if ($missing !== []) {
+                // Reserve absent primary keys without publishing defaults. Even after this transaction deletes
+                // its own inserts, conflicting unique-index probes wait for its outcome. Never adopt a racing row.
+                $names = '{'.implode(',', $missing).'}';
+                $reserved = $db->fetchFirstColumn(
+                    'INSERT INTO public.core_config_setting (scope, config_key)
+                     SELECT ?, k FROM unnest(CAST(? AS text[])) AS k ORDER BY k
+                     ON CONFLICT (scope, config_key) DO NOTHING RETURNING config_key',
+                    [$scope, $names]
+                );
+                if (count($reserved) !== count($missing)) {
+                    throw new \DomainException();
+                }
+                $db->executeStatement(
+                    'DELETE FROM public.core_config_setting WHERE scope=? AND config_key=ANY(CAST(? AS text[]))',
+                    [$scope, $names]
+                );
+            }
+            return $work();
+        });
+    }
+
+    /** An older still-active session must never edit the latest load's server settings. */
+    public function globalsRevision(array $request, bool $lock, string $scope, array $keys): string
+    {
+        // Include row versions so an administrator changing a value and changing it back invalidates the draft.
+        return (string) $this->connection()->fetchOne(
+            "SELECT p.id::text || ':' || COALESCE((
+                SELECT jsonb_object_agg(config_key, xmin::text)::text FROM public.core_config_setting
+                WHERE scope=? AND config_key=ANY(CAST(? AS text[]))), '{}')
+             FROM public.core_protocol_event p
+             JOIN public.core_request_execution e ON e.session_id=p.session_id AND e.generation=p.generation
+                AND e.request_id=p.request_id AND e.turn_id=p.turn_id AND e.event_type='init'
+                AND e.request_sha256=p.event_sha256 AND e.state='complete'
+             WHERE p.id=(SELECT max(id) FROM public.core_protocol_event WHERE event_type='init')
+                AND p.session_id=? AND p.generation=? AND p.event_type='init'
+                AND p.canonical_event->>'protocol_version'='2' AND p.canonical_event->>'runtime_variant'='flat'
+                AND p.canonical_event->>'type'='init' AND p.canonical_event->>'generation'=p.generation::text
+                AND p.canonical_event->>'session_id'=p.session_id AND p.canonical_event->>'turn_id'=p.turn_id
+                AND p.canonical_event->>'request_id'=p.request_id".($lock ? ' FOR SHARE OF p, e NOWAIT' : ''),
+            [$scope, '{'.implode(',', $keys).'}', $request['session_id'], $request['generation']]
+        );
+    }
+
+    /** Require the exact completed publication and the menu capabilities from this flat session. */
+    public function canReadGlobals(array $request, bool $lock = false): bool
+    {
+        return (bool) $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_runtime_session r
+             JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
+                AND c.playthrough_id = r.playthrough_id AND c.history_event_id IS NOT NULL
+             JOIN public.core_protocol_event p ON p.session_id = c.session_id AND p.generation = c.generation
+                AND p.request_id = ? AND p.event_type = 'context' AND p.canonical_event->>'protocol_version' = '2'
+                AND p.canonical_event->>'runtime_variant' = r.runtime_variant AND p.canonical_event->>'type' = 'context'
+                AND p.canonical_event->>'session_id' = p.session_id AND p.canonical_event->>'request_id' = p.request_id
+                AND p.canonical_event->>'generation' = p.generation::text AND p.canonical_event->>'turn_id' = p.turn_id
+                AND p.canonical_event->'payload' = c.context_payload
+             JOIN public.core_request_execution e ON e.session_id = p.session_id AND e.request_id = p.request_id
+                AND e.generation = p.generation AND e.turn_id = p.turn_id AND e.event_type = 'context'
+                AND e.request_sha256 = p.event_sha256 AND e.state = 'complete'
+             JOIN public.core_actor_identity a ON a.id=c.player_identity_id AND a.game=r.game
+                AND a.playthrough_id=r.playthrough_id AND upper(a.full_form_id)=upper(c.context_payload#>>'{player,form_id}')
+                AND lower(a.origin_plugin)=lower(c.context_payload#>>'{player,origin_plugin}')
+             WHERE r.session_id=? AND r.active_generation=? AND r.playthrough_id=? AND r.state='active'
+                AND r.game='fo4' AND r.runtime_variant='flat' AND r.active_turn_id IS NULL
+                AND r.capabilities @> '[\"control.menu\",\"menu.profile_scene.v1\"]'::jsonb
+                AND r.playthrough_id <> 'unknown' AND r.playthrough_id NOT LIKE 'unbound:%'
+                AND c.snapshot_sequence=? AND c.context_payload->>'snapshot_sequence'=c.snapshot_sequence::text
+                AND c.context_payload->>'playthrough_id'=r.playthrough_id
+                AND c.context_payload#>>'{player,playthrough_id}'=r.playthrough_id
+                AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer WHERE newer.session_id=c.session_id
+                    AND newer.generation=c.generation AND newer.snapshot_sequence>c.snapshot_sequence)".($lock ? ' FOR SHARE OF r, c, p, e, a NOWAIT' : ''),
+            [$request['context_request_id'], $request['session_id'], $request['generation'],
+                $request['playthrough_id'], $request['context_sequence']]
+        );
+    }
 
     /** Read only the newest load. Never fall through to a previous save when its replacement has no observations. */
     public function addressedSnapshots(int $npcId): array
