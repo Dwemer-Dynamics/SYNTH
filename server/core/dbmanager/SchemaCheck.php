@@ -338,6 +338,11 @@ final class SchemaCheck
                                 AND (SELECT count(*) = 2 AND bool_and(t.tgisinternal AND t.tgenabled = 'O'
                                          AND t.tgconstrrelid = to_regclass('public.core_runtime_session'))
                                        FROM pg_trigger t WHERE t.tgrelid = c.oid)
+                                -- Session deletion and key changes must also enforce this grant's foreign key.
+                                AND (SELECT count(*) = 2 AND bool_and(t.tgisinternal AND t.tgenabled = 'O')
+                                       FROM pg_trigger t
+                                      WHERE t.tgrelid = to_regclass('public.core_runtime_session')
+                                        AND t.tgconstrrelid = c.oid)
                                 AND NOT EXISTS (SELECT FROM pg_rewrite WHERE ev_class = c.oid)
                                 AND NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0
                                                 AND NOT attisdropped AND (atthasdef OR atthasmissing
