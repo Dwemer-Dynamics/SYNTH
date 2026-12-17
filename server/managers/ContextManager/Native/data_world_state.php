@@ -162,7 +162,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
 
             if (!empty($baseid)) {
                 $record = lookupDescriptionByFormID((string)$baseid);
-                if (!empty($record['description'])) {
+                if (($record['description'] ?? '') !== '') {
                     return (string)$record['description'];
                 }
             }
@@ -170,7 +170,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
             $itemName = trim((string)$itemName);
             if ($itemName !== '' && $itemName !== '<Missing Name>' && isset($db)) {
                 $combinedDescription = \Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)->combinedDescriptionByName($itemName);
-                if (!empty($combinedDescription)) {
+                if ($combinedDescription !== null && $combinedDescription !== '') {
                     return $combinedDescription;
                 }
             }
@@ -508,7 +508,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                     // The result is shared by name, so omit identity-bound generated text.
                     $descRecord = lookupDescriptionRecordByCandidates(synthBuildDescriptionBaseIdCandidates($baseID));
 
-                    if ($descRecord && !empty($descRecord['description'])) {
+                    if (($descRecord['description'] ?? '') !== '') {
                         // Store description under clean name (without STEALING tag)
                         $itemDescriptions[$itemNameClean] = $descRecord['description'];
                         $hasDescription = true;
@@ -532,7 +532,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                         ];
                     }
                     $groupedItems[$groupKey]['count']++;
-                    if (empty($groupedItems[$groupKey]['description']) && !empty($itemDescriptions[$itemNameClean])) {
+                    if ($groupedItems[$groupKey]['description'] === '' && ($itemDescriptions[$itemNameClean] ?? '') !== '') {
                         $groupedItems[$groupKey]['description'] = $itemDescriptions[$itemNameClean];
                     }
                 } else {
@@ -593,7 +593,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                 if ($normalizedBaseId !== null) {
                     $displayItem .= " [BaseID: `{$normalizedBaseId}`]";
                 }
-                if (!empty($group['description'])) {
+                if (($group['description'] ?? '') !== '') {
                     $displayItem .= ' - ' . synthEscapePromptItemText($group['description']);
                 }
                 $formattedItems[] = $displayItem;
@@ -1243,7 +1243,7 @@ function synthBuildEquipmentLinesFromMetadata(array $metadata, ?callable $getIte
 
         if ($getItemDescription !== null && $baseid !== '' && !in_array($baseid, $describedBaseids, true)) {
             $description = $getItemDescription($name, $baseid);
-            if (!empty($description)) {
+            if (is_string($description) && $description !== '') {
                 $detailParts[] = (string)$description;
                 $describedBaseids[] = $baseid;
             }

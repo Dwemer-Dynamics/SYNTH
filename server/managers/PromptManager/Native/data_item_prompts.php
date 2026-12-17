@@ -162,13 +162,13 @@ function synthFormatInventoryPromptLines(
         if ($getItemDescription !== null && $count <= 5 &&
             ($baseId === null || !in_array($baseId, $normalizedDescribedBaseids, true))) {
             $description = $getItemDescription($itemName, $rawBaseId !== '' ? $rawBaseId : null);
-            if ($description && $baseId !== null) {
+            if ($baseId !== null && is_string($description) && $description !== '') {
                 $describedBaseids[] = $baseId;
                 $normalizedDescribedBaseids[] = $baseId;
             }
         }
 
-        if ($descriptionsOnly && !$description) {
+        if ($descriptionsOnly && (!is_string($description) || $description === '')) {
             continue;
         }
 
@@ -179,7 +179,7 @@ function synthFormatInventoryPromptLines(
         if ($metadata) {
             $line .= ' [' . implode('; ', $metadata) . ']';
         }
-        if ($description) {
+        if (is_string($description) && $description !== '') {
             $line .= ' - ' . synthEscapePromptItemText($description);
         }
         $lines[] = $line;
@@ -283,9 +283,9 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
                         $key = $preferred['plugin'] . '|' . $preferred['baseid'];
                         // Strict lookups never expose wildcard or other out-of-scope rows.
                         if (!$requireDescription || isset($candidateRows[$key])) {
-                            $authored = in_array($preferred['origin'], ['manual', 'import'], true);
+                            $originOfChoice = $preferred['origin'];
                             unset($preferred['origin']);
-                            if ($authored) return $preferred;
+                            if (in_array($originOfChoice, ['manual', 'import', 'stock'], true)) return $preferred;
                             $generated = $preferred;
                         }
                     }
