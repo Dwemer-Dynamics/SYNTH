@@ -83,7 +83,7 @@ function createLifeReader(byId, send, menu, close) {
     // These reasons describe enrollment at the time it happened, not current NPC behavior.
     const reasons = new Map([
         ['manual', 'Manual'],
-        ['companion', 'Automatic · Companion at enrollment'],
+        ['companion', 'Automatic · Companion observed'],
         ['met', 'Automatic · Chat threshold reached']
     ]);
 
