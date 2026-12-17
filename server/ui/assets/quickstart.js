@@ -20,7 +20,7 @@ SynthUi.page('quickstart', ctx => {
     const providers = root.querySelectorAll('[data-provider]');
     let provider = $('[data-provider="keep"]');
     const summarize = () => {
-        $('[data-choice]').textContent = $('[data-player2]').checked ? 'Player2' : provider.querySelector('strong').textContent;
+        $('[data-choice]').textContent = $('[data-player2]').checked ? 'Player2 override on' : 'Player2 override off';
         for (const [kind, target] of [['tts', 'voice'], ['stt', 'listen']]) {
             const select = form.elements[kind];
             $('[data-' + target + ']').textContent = kind.toUpperCase() + ': ' + (select.selectedOptions[0]?.textContent || 'Current');
