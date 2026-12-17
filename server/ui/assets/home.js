@@ -135,10 +135,11 @@ SynthUi.page('home', ctx => {
     let period = 0;
     const showLlm = () => {
         const [key, label] = PERIODS[period];
-        const c = llmCounts?.[key] ?? {success: 0, total: 0};
-        $('[data-llm-value]').textContent = number(c.success);
-        $('[data-llm-label]').textContent = `LLM requests (${label})`;
-        $('[data-llm-note]').textContent = c.total ? `${number(c.success)} of ${number(c.total)} answered (${Math.round(c.success * 100 / c.total)}%)` : 'None recorded';
+        const c = llmCounts?.[key];
+        const valid = Number.isSafeInteger(c?.total) && Number.isSafeInteger(c?.success) && c.success >= 0 && c.success <= c.total;
+        $('[data-llm-label]').textContent = `AI requests (${label})`;
+        $('[data-llm-value]').textContent = valid && c.total ? `${Math.round(c.success * 100 / c.total)}%` : '–';
+        $('[data-llm-note]').textContent = !valid ? 'Unavailable' : c.total ? `${number(c.success)} of ${number(c.total)} answered` : 'None recorded';
     };
     $('[data-llm-cycle]').addEventListener('click', () => { period = (period + 1) % PERIODS.length; showLlm(); });
 

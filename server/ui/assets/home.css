@@ -101,11 +101,12 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 .home-page .hd-dot { flex: none; }
 .home-page .hd-tile > a:is(:hover, :focus-visible) :is(.hd-tile-value, .hd-tile-sub) { white-space: normal; overflow-wrap: anywhere; }
 
-.home-page .hd-grid-even {
+.home-page .hd-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
 }
+.home-page .hd-grid-stats { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 .home-page .hd-chronicle { display: flex; flex-wrap: wrap; gap: 8px; }
 .home-page .hd-chronicle .hd-number {
     display: grid;
@@ -251,6 +252,15 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 }
 
 /* Word cloud and Fallout stats (R13e) */
+.home-page .hd-cloud:has(.hd-words) { padding: 10px 14px; border-radius: 6px; background: var(--synth-surface-1); }
+.home-page .hd-cloud:has(.hd-words) [data-word-count] {
+    min-height: 24px;
+    margin-bottom: 6px;
+    color: var(--synth-accent-bright);
+    font: 700 18px/24px Arial, sans-serif;
+    text-align: center;
+}
+
 .home-page .hd-words {
     display: flex;
     flex-wrap: wrap;
@@ -303,7 +313,7 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
 }
 
 @media (max-width: 1099px) {
-    .home-page .hd-grid-even { grid-template-columns: minmax(0, 1fr); }
+    .home-page .hd-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 900px) {
