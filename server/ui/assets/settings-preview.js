@@ -1,0 +1,129 @@
+/* Global Settings only. Compose a fictional turn from an allowlisted snapshot, never a live dialogue request. */
+(() => {
+    'use strict';
+    const keys = ['PROMPT_HEAD', 'NPC_PERCEPTION_ENABLED', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED',
+        'GROUND_ITEMS_DESCRIPTIONS_ONLY', 'INVENTORY_ITEMS_DESCRIPTIONS_ONLY', 'PROMPT_TIMESTAMP', 'HIDE_AMBIENT_COMBAT',
+        'COMPACT_NPC_CONTEXT_HISTORY', 'WORLDKNOWLEDGE_INFINIUM'];
+    const tokens = text => Math.ceil(Array.from(text).length / 4);
+
+    // The turn builder removes a disabled XML tag everywhere, including names shared by several buckets.
+    const compose = (draft, catalog, selected) => {
+        const disabled = new Set();
+        for (const [bucket, options] of Object.entries(catalog)) {
+            for (const tag of Object.keys(options)) {
+                if (!selected[bucket].includes(tag)) disabled.add(tag);
+            }
+        }
+        // Roleplay text can contain blocks removed by the final system prompt filter.
+        let roleplay = draft.PROMPT_HEAD?.trim() || '';
+        for (const tag of disabled) {
+            if (/^\w+$/.test(tag) && roleplay.includes(`<${tag}>`)) {
+                roleplay = roleplay.replace(new RegExp(`\\n*<${tag}>.*?</${tag}>\\n*`, 'gs'), '\n');
+            }
+        }
+        const samples = {
+            roleplay_instructions: roleplay.trim(),
+            world: 'Commonwealth, a roadside clinic at dusk.',
+            knowledge: 'Caravans trade medicine for clean water.',
+            available_actions_list: 'Talk', nearby_actors: 'Lee, 4 m away.', actors_nearby: 'Lee (friendly)',
+            group_descriptions: 'Local traders supply the clinic.',
+            nearby_items: 'Bandage (clean cloth)' + (draft.GROUND_ITEMS_DESCRIPTIONS_ONLY ? '' : ', tin'),
+            adventuring_party: 'Morgan travels with the player.', points_of_interest: 'Clinic door, east.',
+            scene_notes: 'A storm is approaching.', paralinguistic_tags: 'Use a quiet voice.',
+            basic_summary: 'Morgan runs a field clinic.', groups: 'Caravan medics', personality: 'Practical, cautious.',
+            relationships: 'Lee is a friend.', occupation: 'Medic', skills: 'First aid', rpg_skills: 'Medicine 65',
+            speech_style: 'Short sentences.', goals: 'Restock the clinic.', middle_term_memory: 'Lee promised supplies.',
+            group: 'Clinic staff', storyline_starring: 'Morgan', quest_topics: 'Missing delivery',
+            appearance: 'Dusty coat', equipment: 'Medical bag', target_equipment: 'Player carries a rifle.',
+            inventory: 'Water (sealed bottle)' + (draft.INVENTORY_ITEMS_DESCRIPTIONS_ONLY ? '' : ', scrap'),
+            current_activity: 'Sorting supplies.', current_condition: 'Low health.',
+            active_quests: 'Find the caravan.', equipment_descriptions: 'A patched canvas pack.',
+            power_awareness: 'Lightly armed.', factions: 'Traders', custom_state: 'Waiting for payment.'
+        };
+        const gates = {knowledge: draft.WORLDKNOWLEDGE_INFINIUM, power_awareness: draft.POWER_AWARENESS_ENABLED,
+            current_condition: draft.CONDITION_CONTEXT_ENABLED};
+        const sections = [];
+        const add = (group, tag, body, stable, reason = '') => {
+            const text = reason ? '' : group === 'enabled_nearby_actor_subsections' ? body : `<${tag}>\n${body}\n</${tag}>`;
+            sections.push({group, tag, text, stable, reason, size: tokens(text)});
+        };
+        for (const [bucket, options] of Object.entries(catalog)) {
+            const nearby = bucket === 'enabled_nearby_actor_subsections';
+            for (const tag of Object.keys(options)) {
+                const body = nearby ? ({basic_summary: 'Lee delivers water.', appearance: 'Red cap', equipment: 'Pack',
+                    current_activity: 'Unloading.'}[tag] || samples[tag]) : samples[tag];
+                // Nearby details are plain text inside the parent block, outside the XML tag filter.
+                const excluded = nearby ? !selected[bucket].includes(tag) : disabled.has(tag);
+                const reason = excluded ? 'Excluded by selection' :
+                    nearby && disabled.has('nearby_actors') ? 'Nearby actors excluded' :
+                    nearby && tag === 'equipment_descriptions' && !selected[bucket].includes('equipment') ? 'Nearby equipment excluded' :
+                    gates[tag] === false ? 'Feature off' : !body ? 'No sample' : '';
+                add(bucket, tag, body, bucket === 'enabled_character_subsections' || tag === 'roleplay_instructions', reason);
+            }
+        }
+        if (draft.NPC_PERCEPTION_ENABLED !== undefined) {
+            add('Scene', 'in_sight', 'A trader at the door.', false, draft.NPC_PERCEPTION_ENABLED ? '' : 'Feature off');
+        }
+        const history = [draft.PROMPT_TIMESTAMP && '[Earlier today]', !draft.HIDE_AMBIENT_COMBAT && 'A raider died down the road.',
+            'Player: Is the clinic open?', draft.COMPACT_NPC_CONTEXT_HISTORY ? 'Morgan: Come in.' : 'Morgan (calm, speaking to Player): Come in.'];
+        add('Dialogue', 'history', history.filter(Boolean).join('\n'), true);
+        add('Dialogue', 'turn', 'Player: What do you need?\nReply as Morgan in dialogue.', false);
+        return sections;
+    };
+
+    SynthUi.settingsPreview = (panel, rows, catalog, labels) => {
+        const h = SynthUi.h;
+        const context = rows.find(row => row.key === 'PROMPT_CONTEXT_OPTIONS');
+        if (!context || !Object.keys(catalog).length) return;
+        const summary = h('p', {role: 'status'});
+        const output = h('div');
+        panel.append(h('section', {class: 'synth-card st-card st-preview'}, h('h2', {text: 'Prompt preview'}),
+            h('p', {class: 'synth-muted', text: 'Fictional clinic scene with Morgan. Includes unsaved section choices, roleplay text and relevant switches. No game data, profile overrides or model calls. Nothing is saved.'}),
+            h('p', {class: 'synth-muted', text: 'Estimates use characters ÷ 4 per sample. Stable sections may repeat across turns. Disabling a tag removes matching XML blocks. Nearby actors have separate plain-text details.'}),
+            summary, output));
+        const estimates = new Map();
+        for (const box of context.node.querySelectorAll('input[data-bucket]')) {
+            const estimate = h('span', {class: 'synth-muted'});
+            box.closest('label').querySelector('code').append(estimate);
+            estimates.set(box.dataset.bucket + '/' + box.value, estimate);
+        }
+        return () => {
+            if (panel.hidden) return;
+            for (const estimate of estimates.values()) estimate.textContent = '';
+            const expanded = new Set([...output.querySelectorAll('details[open]')].map(item => item.dataset.group));
+            output.replaceChildren();
+            try {
+                const inputs = rows.filter(row => keys.includes(row.key));
+                const draft = Object.fromEntries(inputs.map(row => [row.key, row.read()]));
+                if (Object.entries(draft).some(([key, value]) => key === 'PROMPT_HEAD'
+                    ? typeof value !== 'string' || value.length > 32768 : typeof value !== 'boolean')) {
+                    summary.textContent = 'Preview unavailable. Check the switches and keep roleplay text within 32,768 characters.';
+                    return;
+                }
+                const sections = compose(draft, catalog, JSON.parse(context.read()));
+                const total = sections.reduce((sum, part) => sum + part.size, 0);
+                const stable = sections.reduce((sum, part) => sum + (part.stable ? part.size : 0), 0);
+                summary.textContent = `About ${total} tokens · ${stable} stable · ${total - stable} variable`;
+                const groups = new Map();
+                for (const part of sections) {
+                    const estimate = estimates.get(part.group + '/' + part.tag);
+                    if (estimate) estimate.textContent = ' · ' + (part.reason || `~${part.size} tokens`);
+                    if (!groups.has(part.group)) groups.set(part.group, []);
+                    groups.get(part.group).push(part);
+                }
+                for (const [group, parts] of groups) {
+                    const size = parts.reduce((sum, part) => sum + part.size, 0);
+                    output.append(h('details', {'data-group': group, open: expanded.has(group)},
+                        h('summary', {text: `${labels[group] || group} · ~${size} tokens`}),
+                        parts.map(part => h('div', {}, h('span', {class: 'synth-muted', text: part.reason
+                            ? `${part.tag} · ${part.reason}` : `${part.stable ? 'Stable' : 'Variable'} · ~${part.size} tokens`}),
+                        part.text && h('pre', {text: part.text})))));
+                }
+            } catch {
+                for (const estimate of estimates.values()) estimate.textContent = '';
+                output.replaceChildren();
+                summary.textContent = 'Preview unavailable for these settings.';
+            }
+        };
+    };
+})();
