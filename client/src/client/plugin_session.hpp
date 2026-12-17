@@ -640,6 +640,25 @@ public:
         return server_control_.prepare_target(snapshot);
     }
 
+    struct NpcEditorTarget final {
+        core::CancellationToken session;
+        std::uint32_t form;
+        protocol_native::Identity actor;
+    };
+
+    // Freeze the menu-open pick. An unresolved pick must never silently edit another actor.
+    [[nodiscard]] std::optional<NpcEditorTarget> prepare_editor_target(const Snapshot& snapshot) {
+        const auto token = cancellation_.token();
+        if (!snapshot || token.is_cancelled() || snapshot->generation() != token.generation() ||
+            terminal_.load(std::memory_order_acquire)) return {};
+        if (snapshot->picked_actor_form_id().value_or(0) != 0) {
+            const auto pointed = PlayerDialogue::pointed_subject(*snapshot);
+            return pointed ? editor_identity(*pointed) : std::nullopt;
+        }
+        if (!last_addressed_ || last_addressed_->actor.playthrough_id != snapshot->player().playthrough_id()) return {};
+        return last_addressed_;
+    }
+
     // Network worker: the post-load sync first, then retirements, then up to 8 registration batches of 32.
     void flush_runtime_actors(const std::string& playthrough_id) noexcept {
         auto& store = core::runtime_actor_store();
@@ -1310,6 +1329,8 @@ public:
             return false;
         if (voice->target) dialogue_.watch_autochat(*admitted, target, controls, voice->turn);
         dialogue_.own_external_work(actor_key(target));
+        if (voice->target && controls.audience == protocol_native::AudienceIntent::normal)
+            last_addressed_ = editor_identity(*voice->target);
         mark_activity();
         return true;
     }
@@ -1366,7 +1387,11 @@ public:
         case PlayerDialogue::TextCommand::text: break;
         }
         const auto target = turn->target ? identity(*turn->target) : identity(snapshot->player());
-        return queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent);
+        if (!queue_text_for_actor(std::move(snapshot), std::move(turn->text), target, turn->controls, turn->intent))
+            return false;
+        if (turn->target && turn->controls.audience == protocol_native::AudienceIntent::normal)
+            last_addressed_ = editor_identity(*turn->target);
+        return true;
     }
 
     // One-shot integrations still require a completely idle pipeline.
@@ -1565,6 +1590,36 @@ public:
             ShellExecuteA(nullptr, "open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
         push_notification(result > 32 ? "SYNTH control panel opened"
                                       : "SYNTH could not open the control panel");
+    }
+
+    // The dashboard resolves the copied identity to its own numeric editor id. No name, URL or
+    // navigation command comes from the renderer, an NPC or the server.
+    void open_npc_editor(const NpcEditorTarget& target, std::string_view playthrough) {
+        const auto& actor = target.actor;
+        if (terminal_.load(std::memory_order_acquire) || target.session.is_cancelled() || cancellation_.is_cancelled() ||
+            target.session.generation() != cancellation_.token().generation() || actor.playthrough_id != playthrough ||
+            !runtime::social_id(playthrough) || !protocol_native::narrator_wire_id(actor.form_id) ||
+            (core::runtime_form_id(target.form) && (!core::parse_runtime_actor_id(actor.runtime_actor_id) ||
+                core::runtime_actor_store().id_for(target.form) != actor.runtime_actor_id))) {
+            push_notification("SYNTH NPC selection expired. Reopen SYNTH Control.");
+            return;
+        }
+        auto url = configuration_.server.base_url + "ui/configuration?tab=npc&actor=" + actor.form_id +
+                   "&playthrough=" + actor.playthrough_id;
+        if (core::runtime_form_id(target.form)) {
+            url += "&runtime=" + actor.runtime_actor_id;
+        } else {
+            url += "&plugin=";
+            constexpr char hex[] = "0123456789ABCDEF";
+            for (const unsigned char byte : actor.origin_plugin) {
+                url += '%';
+                url += hex[byte >> 4];
+                url += hex[byte & 15];
+            }
+        }
+        const auto result = reinterpret_cast<std::intptr_t>(
+            ShellExecuteA(nullptr, "open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+        if (result <= 32) push_notification("SYNTH could not open the NPC editor");
     }
 
     // VisualCapture owns admission, the copied payload, pixel freeze and its worker; the pointed
@@ -1775,6 +1830,19 @@ private:
         return PlayerDialogue::identity(actor);
     }
 
+    // Capture the co-save ID now, never by looking up a possibly recycled FF form at menu open.
+    [[nodiscard]] std::optional<NpcEditorTarget> editor_identity(const context::TargetContext& selected) {
+        const auto form = selected.identity().form().form_id();
+        auto actor = identity(selected);
+        if (!form || form == 0x14 || selected.generation() != cancellation_.token().generation() ||
+            !runtime::social_id(actor.playthrough_id)) return {};
+        if (core::runtime_form_id(form)) {
+            actor.runtime_actor_id = core::runtime_actor_store().id_for(form);
+            if (!core::parse_runtime_actor_id(actor.runtime_actor_id)) return {};
+        } else if (!protocol_native::narrator_plugin_name(actor.origin_plugin)) return {};
+        return NpcEditorTarget{cancellation_.token(), form, std::move(actor)};
+    }
+
     [[nodiscard]] static protocol_native::Identity identity(const context::TargetContext& actor) {
         return PlayerDialogue::identity(actor);
     }
@@ -1821,6 +1889,8 @@ private:
     transport::NotifyChannel notify_channel_{notify_transport_, client_.wake_signal(),
         [this](std::string_view message) { push_notification(std::string{message}); }};
     core::CancellationSource cancellation_;
+    // Game thread only. Only individually addressed, admitted player text and voice turns update this.
+    std::optional<NpcEditorTarget> last_addressed_;
     tasks::TaskLanes network_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
     std::atomic_bool terminal_{};

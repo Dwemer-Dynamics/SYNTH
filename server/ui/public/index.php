@@ -37,6 +37,8 @@ use Slim\Exception\HttpNotFoundException;
 use Slim\Factory\AppFactory;
 use Slim\Views\Twig;
 use Slim\Views\TwigMiddleware;
+use Synth\Bootstrap;
+use Synth\Core\Entities\System\Npc;
 use Synth\Lib\Ui\ManagementGuardMiddleware;
 use Twig\TwigFunction;
 
@@ -329,9 +331,40 @@ $tabOf = static function (array $query): ?string {
     return is_string($tab) && $tab !== '' ? $tab : null;
 };
 
+// SYNTH Control knows the game identity, not the editor's row id. Resolve it behind the same browser guard,
+// then discard all supplied parameters and open only the existing numeric NPC link.
+$openActor = static function (ResponseInterface $response, array $query) use ($redirect): ResponseInterface {
+    $response = $response->withHeader('Cache-Control', 'no-store')->withHeader('Referrer-Policy', 'no-referrer');
+    $form = $query['actor'] ?? null;
+    $playthrough = $query['playthrough'] ?? null;
+    $plugin = $query['plugin'] ?? '';
+    $runtime = $query['runtime'] ?? '';
+    if (!is_string($form) || !preg_match('/^0x[0-9A-F]{8}$/D', $form) || in_array($form, ['0x00000000', '0x00000014'], true)
+        || !is_string($playthrough) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $playthrough)
+        || !is_string($plugin) || !is_string($runtime) || count($query) !== 4
+        || (str_starts_with($form, '0xFF')
+            ? $plugin !== '' || !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD', $runtime)
+            : $runtime !== '' || strlen($plugin) > 255 || !preg_match('~^[^/\\\\\x00-\x1f\x7f]+\.(esm|esp|esl)$~iuD', $plugin))) {
+        $response->getBody()->write('Invalid NPC selection. Reopen SYNTH Control.');
+        return $response->withStatus(400)->withHeader('Content-Type', 'text/plain; charset=utf-8');
+    }
+    try {
+        $db = Bootstrap::boot(dirname(__DIR__, 2))->db;
+        $id = Npc::editorIdForActor($db, $playthrough, $form, $plugin, $runtime);
+    } catch (\Throwable) {
+        $response->getBody()->write('The NPC editor is unavailable. Try again later.');
+        return $response->withStatus(503)->withHeader('Content-Type', 'text/plain; charset=utf-8');
+    }
+    if ($id === null || $id < 1 || $id > 9999999999) {
+        $response->getBody()->write('No unique registered NPC matches this selection.');
+        return $response->withStatus(404)->withHeader('Content-Type', 'text/plain; charset=utf-8');
+    }
+    return $redirect($response, '?tab=npc&npc=' . $id);
+};
+
 // /?section=…&tab=… (no section is Home) and /configuration?tab=…
 $renderSection = static function (ServerRequestInterface $request, ResponseInterface $response) use (
-    $legacyRedirect, $redirect, $renderPage, $tabOf, $sectionPages, $configurationPages, $legacyLocation, $synthUiBasePath
+    $legacyRedirect, $redirect, $renderPage, $tabOf, $sectionPages, $configurationPages, $legacyLocation, $synthUiBasePath, $openActor
 ): ResponseInterface {
     $location = $legacyRedirect($request);
     if ($location !== null) {
@@ -340,6 +373,9 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
     $query = $request->getQueryParams();
     $tab = $tabOf($query);
     if ($request->getUri()->getPath() === $synthUiBasePath . '/configuration') {
+        if ($tab === 'npc' && array_key_exists('actor', $query)) {
+            return $openActor($response, $query);
+        }
         $where = 'configuration';
         $pages = $configurationPages;
     } else {

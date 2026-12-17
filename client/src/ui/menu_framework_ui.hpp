@@ -454,6 +454,7 @@ inline std::atomic<bool> framework_input_captured{false};
 // becomes a parallel settings store.
 inline std::mutex edit_mutex;
 inline std::map<std::string, double> pending_edits;
+inline std::optional<std::string> pending_microphone;
 inline std::string last_write_error;
 
 [[nodiscard]] inline std::string edit_key(const Setting& setting) {
@@ -483,7 +484,7 @@ inline void note_pending(const Setting& setting, double value) {
     pending_edits[edit_key(setting)] = value;
 }
 
-inline bool commit(const Setting& setting, double value) {
+inline bool commit(const Setting& setting, double value, bool slider_preview = false) {
     const auto identifier = edit_key(setting);
     if (write_setting(setting, value)) {
         std::scoped_lock lock{edit_mutex};
@@ -491,7 +492,8 @@ inline bool commit(const Setting& setting, double value) {
         return true;
     }
     std::scoped_lock lock{edit_mutex};
-    pending_edits.erase(identifier);
+    // Only a drag echoes an unsaved value. A failed reset must leave an earlier successful edit visible.
+    if (slider_preview) pending_edits.erase(identifier);
     last_write_error = "SYNTH could not write " + identifier + " to SYNTH_custom.ini";
     return false;
 }
@@ -574,15 +576,20 @@ inline void commit_hotkey_selection(const Setting& setting, const HotkeyBinding&
         return;
     }
 
-    note_pending(setting, selected);
-    if (!commit(setting, selected)) {
+    if (commit(setting, selected)) {
+        note_pending(setting, selected);
+    } else {
         F4SEMenuFramework::Hotkeys::SetBinding(binding.framework_id, previous);
     }
 }
 
-inline void draw_keybind(const Setting& setting, double authoritative) {
+inline void draw_keybind(const Setting& setting, double authoritative, const config::Config* defaults) {
     const auto* binding = binding_for(setting.key);
     if (binding == nullptr) return;
+    if (defaults) {
+        commit_hotkey_selection(setting, *binding, static_cast<unsigned int>(displayed(setting, authoritative)),
+                                static_cast<unsigned int>(current_value(*defaults, setting)));
+    }
     const auto code = static_cast<unsigned int>(displayed(setting, authoritative));
     const auto identifier = widget_id(setting);
 
@@ -613,18 +620,28 @@ inline bool microphone_choices_fresh{};
 
 // Microphone picker: Windows Default plus every connected recording device. The saved value is the
 // device's Windows endpoint ID; a saved device that is not connected stays selected and is named so.
-inline void draw_microphone(const Setting& setting, const config::Config& configuration) {
-    const auto& saved = configuration.audio.microphone_device;
+inline void draw_microphone(const Setting& setting, const config::Config& configuration, const config::Config* defaults) {
+    auto saved = configuration.audio.microphone_device;
+    {
+        std::scoped_lock lock{edit_mutex};
+        if (pending_microphone == saved) pending_microphone.reset();
+        if (pending_microphone) saved = *pending_microphone;
+    }
+    const auto choose = [&setting, &saved](const std::string& id) {
+        if (id == saved) return;
+        const auto written = write_setting(setting.section, setting.key, id);
+        std::scoped_lock lock{edit_mutex};
+        if (written) {
+            pending_microphone = id;
+            saved = id;
+            last_write_error.clear();
+        } else last_write_error = "SYNTH could not write " + edit_key(setting) + " to SYNTH_custom.ini";
+    };
+    if (defaults) choose(defaults->audio.microphone_device);
     std::string shown = saved.empty() ? "Windows Default" : "Saved microphone (not connected)";
     for (const auto& device : microphone_choices) {
         if (!saved.empty() && device.id == saved) shown = device.name.empty() ? device.id : device.name;
     }
-    const auto choose = [&setting, &saved](const std::string& id) {
-        if (id == saved) return;
-        std::scoped_lock lock{edit_mutex};
-        if (write_setting(setting.section, setting.key, id)) last_write_error.clear();
-        else last_write_error = "SYNTH could not write " + edit_key(setting) + " to SYNTH_custom.ini";
-    };
     const auto identifier = widget_id(setting);
     if (ImGuiMCP::BeginCombo(identifier.c_str(), shown.c_str())) {
         // Read the device list once per opening, never every frame.
@@ -661,24 +678,42 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
         break;
     }
 
+    // Read the shipped layer only on a click. Never snap a default to a slider step (e.g. 784 units).
+    std::optional<config::Config> defaults;
+    if (setting.kind != SettingKind::action) {
+        if (ImGuiMCP::SmallButton(("Default##SYNTH.Default." + edit_key(setting)).c_str())) {
+            try {
+                defaults = config::load(settings_override_path().parent_path() / "SYNTH.ini");
+            } catch (const std::exception&) {
+                std::scoped_lock lock{edit_mutex};
+                last_write_error = "SYNTH could not read defaults from SYNTH.ini";
+            }
+        }
+        if (ImGuiMCP::IsItemHovered()) ImGuiMCP::SetTooltip("Restore %s from SYNTH.ini", setting.label);
+        ImGuiMCP::SameLine();
+    }
     if (setting.kind == SettingKind::microphone) {
-        draw_microphone(setting, configuration);
+        draw_microphone(setting, configuration, defaults ? &*defaults : nullptr);
         return;
     }
     const auto authoritative = current_value(configuration, setting);
     if (setting.kind == SettingKind::keybind) {
-        draw_keybind(setting, authoritative);
+        draw_keybind(setting, authoritative, defaults ? &*defaults : nullptr);
         return;
     }
 
+    if (defaults) {
+        const auto value = current_value(*defaults, setting);
+        if (!matches(setting, displayed(setting, authoritative), value) && commit(setting, value))
+            note_pending(setting, value);
+    }
     const auto identifier = widget_id(setting);
     const auto shown = displayed(setting, authoritative);
     switch (setting.kind) {
     case SettingKind::toggle: {
         auto value = shown != 0.0;
         if (ImGuiMCP::Checkbox(identifier.c_str(), &value)) {
-            note_pending(setting, value ? 1.0 : 0.0);
-            commit(setting, value ? 1.0 : 0.0);
+            if (commit(setting, value ? 1.0 : 0.0)) note_pending(setting, value ? 1.0 : 0.0);
         }
         describe(setting);
         break;
@@ -699,7 +734,7 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
             note_pending(setting, snap(setting, value));
         }
         describe(setting);
-        if (ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value));
+        if (!defaults && ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value), true);
         break;
     }
     case SettingKind::decimal: {
@@ -709,7 +744,7 @@ inline void draw_setting(const Setting& setting, const config::Config& configura
             note_pending(setting, snap(setting, value));
         }
         describe(setting);
-        if (ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value));
+        if (!defaults && ImGuiMCP::IsItemDeactivatedAfterEdit()) commit(setting, snap(setting, value), true);
         break;
     }
     default:
@@ -1481,6 +1516,7 @@ public:
         if (dropped) {
             std::scoped_lock lock{detail::edit_mutex};
             detail::pending_edits.clear();
+            detail::pending_microphone.reset();
         }
         detail::published_configuration.store(std::move(configuration));
         // Outside that lock: with the session gone nothing is left to read a
