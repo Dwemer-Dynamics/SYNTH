@@ -203,7 +203,7 @@ SynthUi.page('settings', ctx => {
     // Track the card under the sticky jump bar, including after a search or tab change.
     const syncSection = () => {
         const panel = panelsBox.querySelector('.st-panel:not([hidden])');
-        const jumps = panel?.querySelector('.st-jumps');
+        const jumps = panel?.querySelector('nav.st-jumps');
         if (!jumps) return;
         const cards = panel.querySelectorAll('.st-card');
         const bounds = frame.getBoundingClientRect();
