@@ -206,8 +206,10 @@ SynthUi.page('home', ctx => {
             h('p', {class: 'hd-dialogue-meta synth-muted', text: [line.location, line.localts ? ago(line.localts) : ''].filter(Boolean).join(' · ')}))))
             : h('p', {class: 'synth-muted', text: 'No dialogue has been recorded yet.'}));
 
-        const quests = Array.isArray(data.quests) ? data.quests.slice(0, 3) : [];
-        $('[data-home-quests]').replaceChildren(quests.length ? h('ul', {class: 'hd-quests'}, ...quests.map(q => h('li', {},
+        const quests = Array.isArray(data.quests) ? data.quests : [];
+        // The summary is capped, so indicate truncation without claiming a total.
+        $('#home-quests-heading').textContent = quests.length > 3 ? 'Active quests (first 3)' : 'Active quests';
+        $('[data-home-quests]').replaceChildren(quests.length ? h('ul', {class: 'hd-quests'}, ...quests.slice(0, 3).map(q => h('li', {},
             h('p', {class: 'hd-quest-name'}, h('span', {text: q.name || 'Unnamed quest'}), q.status === 'selected' ? h('span', {class: 'synth-pill is-ok', text: 'Tracked'}) : ''),
             h('p', {class: 'synth-muted', text: q.objective || 'No current objective reported.'}))))
             : h('p', {class: 'synth-muted', text: 'No quests reported yet.'}));
