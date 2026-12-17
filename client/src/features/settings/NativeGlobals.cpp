@@ -40,13 +40,15 @@ std::string NativeGlobals::unavailable() const {
 
 // Decode a bounded answer and compare every echoed owner field before publishing any switch.
 std::string NativeGlobals::decode(std::string_view argBody, const json::Value::Object& argExpected) {
-    const auto reply = json::parse(argBody, {2048, 3, 128, 1, 12});
+    const auto reply = json::parse(argBody, {2048, 3, 128, 1, 13});
     const auto field = [](const json::Value& argObject, std::string_view argName) -> const json::Value& {
         if (auto value = argObject.find(argName)) return *value;
         throw std::invalid_argument{"missing settings field"};
     };
     const auto grant = reply.find("edit");
-    if (reply.as_object().size() != argExpected.size() + (grant ? 4 : 3) || !field(reply, "ok").as_bool())
+    const auto favorites = reply.find("favorites");
+    if (reply.as_object().size() != argExpected.size() + (grant ? 4 : 3) + (favorites ? 1 : 0) ||
+        !field(reply, "ok").as_bool())
         throw std::invalid_argument{"invalid settings reply"};
     for (const auto& [name, value] : argExpected)
         if (field(reply, name) != value) throw std::invalid_argument{"wrong settings owner"};
@@ -63,6 +65,14 @@ std::string NativeGlobals::decode(std::string_view argBody, const json::Value::O
     if (!switches.empty() && (!grant || observed != switches))
         throw std::invalid_argument{"unconfirmed settings"};
     auto message = owner();
+    if (favorites) {
+        const auto& positions = favorites->as_string();
+        if (!expected.empty() || positions.size() > 8 || positions.find_first_not_of("12345678") != std::string::npos)
+            throw std::invalid_argument{"invalid favorites"};
+        for (std::size_t i = 0; i < positions.size(); ++i)
+            if (positions.find(positions[i]) != i) throw std::invalid_argument{"duplicate favorite"};
+        message.emplace_back("favorites", positions);
+    }
     if (grant) {
         const auto& stamp = grant->as_string();
         if (stamp.size() != 64 || stamp.find_first_not_of("0123456789abcdef") != std::string::npos)

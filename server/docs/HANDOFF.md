@@ -4,7 +4,9 @@
 
 See [ConfigManager](../managers/ConfigManager/README.md#common-favorites). The dashboard
 preference uses the existing metadata scope. Keep it outside general settings and presets.
-Native Globals v1 remains independent.
+Direct flat Globals reads with `X-SYNTH-Globals-Favorites: positions-v1` may return ordered
+switch positions. Omit them for older clients, invalid preferences and save replies. The web
+revision stays on the server during native reads. Switch grants and revisions remain separate.
 
 ## Home dialogue words
 

@@ -49,6 +49,10 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #profile-list small { color: var(--muted); font-size: .75rem; }
 .synth-mcm #global-rows:empty, .synth-mcm #profile-detail:empty { display: none; }
 .synth-mcm #global-rows .settings-section { background: var(--panel-raised); }
+.synth-mcm .common-intro { display: grid; gap: 4px; margin-bottom: 10px; }
+.synth-mcm .common-intro + section .toggle-field { min-height: 39px; margin-bottom: 9px; }
+.synth-mcm .common-intro span { font-size: .8rem; font-weight: 600; }
+.synth-mcm .common-intro small { color: var(--muted); font-size: .68rem; line-height: 1.3; }
 .synth-mcm #global-rows .toggle-field { width: 100%; text-align: left; background: var(--panel-soft); }
 .synth-mcm #global-rows .toggle-field:enabled { cursor: pointer; }
 .synth-mcm #global-rows .toggle-field:focus-visible { outline: 2px solid var(--accent); }

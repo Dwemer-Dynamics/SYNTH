@@ -33,7 +33,9 @@ try {
     require_once $root . '/lib/runtime_bootstrap.php';
     synthRuntimeBootstrap($root, ['run_db_updates' => false, 'rotate_logs' => false, 'load_stt_connector' => false,
         'throw_db_connection_errors' => true]);
-    synthApiSend(200, $save ? NativeGlobals::save($input) : NativeGlobals::read($input, $edit));
+    synthApiSend(200, $save ? NativeGlobals::save($input) : NativeGlobals::read(
+        $input, $edit, ($_SERVER['HTTP_X_SYNTH_GLOBALS_FAVORITES'] ?? '') === 'positions-v1'
+    ));
 } catch (\InvalidArgumentException | \JsonException) {
     synthApiRefuse(400, 'Invalid settings request');
 } catch (\DomainException) {

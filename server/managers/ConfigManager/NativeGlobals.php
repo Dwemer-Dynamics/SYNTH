@@ -75,13 +75,14 @@ final class NativeGlobals {
     }
 
     /** Bind the read to the acknowledged flat context. Check again before releasing the snapshot. */
-    public static function read(array $input, bool $negotiate = false): array {
+    public static function read(array $input, bool $negotiate = false, bool $favorites = false): array {
         return RuntimeContext::withGlobalsRead($input['session_id'], $negotiate,
-            static fn (bool $editable): array => self::snapshot($input, $editable, false, rotate: true));
+            static fn (bool $editable): array => self::snapshot($input, $editable, false, rotate: true, favorites: $favorites));
     }
 
     /** Save already holds the exclusive session guard and additionally locks the compared rows. */
-    private static function snapshot(array $input, bool $negotiate, bool $lock, bool $rotate = false): array {
+    private static function snapshot(array $input, bool $negotiate, bool $lock, bool $rotate = false,
+        bool $favorites = false): array {
         if (!RuntimeContext::canReadGlobals($input, $lock)) {
             throw new \DomainException();
         }
@@ -101,6 +102,14 @@ final class NativeGlobals {
             $editable = $editable && !$definition['readonly'];
             $values[$key] = isset($stored[$key])
                 ? \synthSettingsNormalizeScalar($stored[$key], $definition) : $definition['default'];
+        }
+        // Only project a negotiated read, inside both publication checks. Never expose the web revision.
+        if ($favorites) {
+            try {
+                $input['favorites'] = (new FavoriteSettings())->flat()['favorites'];
+            } catch (\RuntimeException) {
+                // Invalid preference storage must not replace the switch snapshot with an empty Common list.
+            }
         }
         if (!RuntimeContext::canReadGlobals($input, $lock)) {
             throw new \DomainException();

@@ -17,6 +17,13 @@
 - [ ] Force close and reopen or change loads during a save. Try Globals while Profiles is pending
       and the reverse. Require exclusion until completion and no late update to the new opening.
 
+## Flat Globals
+
+- [ ] Open Common with ordered, empty and web-only favorites. With an older server, check that
+      Background Life still opens with all eight switches and Common stays hidden.
+- [ ] Edit across both tabs and search. Save once and verify all eight values. Check that a late
+      read cannot replace the draft and that reopening picks up dashboard changes.
+
 ## Flat NPC directory
 
 - [ ] Open Settings from a paired wheel with duplicate names and more than six eligible NPCs.

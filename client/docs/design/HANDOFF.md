@@ -10,6 +10,8 @@ Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
 
 The flat configuration menu keeps the local draft separate from two paired server pages.
 Globals shows eight Background Life switches. Save requires a matching edit acknowledgement.
+Common shows the dashboard's starred switches in order and shares the Background Life draft.
+Manage stars on the dashboard. A missing list hides Common. An empty list shows guidance.
 Profiles inspects the published target's assignment or default and the available slots.
 It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
 Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
