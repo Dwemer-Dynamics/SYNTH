@@ -2462,6 +2462,11 @@ private:
                 receipt->session_id == runtime_session_id() && receipt->generation.value() == generation_ &&
                 opening.generation() == receipt->generation && !stopped();
         };
+        // The receipt can retire during direct connection setup. Never wait on client state in a transport callback.
+        const auto dispatch_stopped = [&] {
+            std::unique_lock lock{state_mutex_, std::try_to_lock};
+            return !lock.owns_lock() || !current();
+        };
         try {
             std::string request;
             {
@@ -2475,7 +2480,7 @@ private:
                 .content_type = "application/json", .body = json::write(json::Value{protocol_native::object({
                     {"type", "history.recent.probe"}, {"version", std::uint64_t{1}}, {"nonce", challenge}})}),
                 .timeout_ms = 3000, .accept = "application/json", .maximum_response_bytes = 256};
-            const auto support = transport_.send_direct_menu(probe, stopped);
+            const auto support = transport_.send_direct_menu(probe, dispatch_stopped);
             if (!support.delivered() || support.response.status != 200 || stopped() ||
                 !protocol_native::recent_history::supported(support.response.body, challenge)) return {};
             auto fields = expected;
@@ -2492,7 +2497,7 @@ private:
                 std::scoped_lock lock{state_mutex_};
                 if (post.body.size() > 1024 || !current()) return {};
             }
-            const auto response = transport_.send_direct_menu(post, stopped);
+            const auto response = transport_.send_direct_menu(post, dispatch_stopped);
             if (!response.delivered() || response.response.status != 200 || stopped()) return {};
             auto result = protocol_native::recent_history::decode(response.response.body, expected, prior ? prior->found : 0);
             std::scoped_lock lock{state_mutex_};

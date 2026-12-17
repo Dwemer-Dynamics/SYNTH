@@ -14,6 +14,7 @@ use Synth\Migrations\Version20261117000000 as LegacyBaseline;
 use Synth\Migrations\Version20261208130000 as DiaryConsent;
 use Synth\Migrations\Version20261221110000 as EditorMemory;
 use Synth\Migrations\Version20261228110000 as HistoryWriters;
+use Synth\Migrations\Version20261228120000 as GameRemoval;
 
 // The one owner of versioned schema changes. tools/bootstrap-database.php comes here. It uses its own
 // transaction-capable PostgreSQL connection, never the shared-session read adapter (which refuses transactions
@@ -377,28 +378,33 @@ final class SchemaMigrations
         return $this->recordedVersions();
     }
 
-    // A retained v44 record can skip writer installation. Verify both guards before committing the ledger.
+    // Retained ledger entries can skip trigger installation. Verify all guards before committing the ledger.
     private function verifyHistoryStorage(): void
     {
         $this->connection->executeStatement('LOCK TABLE public.core_history_event, public.core_runtime_context,
-            public.core_event_removal IN ROW EXCLUSIVE MODE');
+            public.core_runtime_session, public.core_event_removal IN ROW EXCLUSIVE MODE');
         $body = explode('$guard$', HistoryWriters::statements()[0])[1];
+        $restore = explode('$guard$', GameRemoval::RESTORE_GUARD)[1];
         if ((int) $this->connection->fetchOne(<<<'SQL'
             SELECT count(*) FROM pg_class c
              WHERE c.oid IN ('public.core_history_event'::regclass, 'public.core_runtime_context'::regclass,
-                             'public.core_event_removal'::regclass)
+                             'public.core_runtime_session'::regclass, 'public.core_event_removal'::regclass)
                AND c.relkind = 'r' AND c.relpersistence = 'p'
-               AND (c.oid = 'public.core_event_removal'::regclass OR EXISTS (
+               AND EXISTS (
                    SELECT FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
-                    WHERE t.tgrelid = c.oid AND t.tgname = 'synth_recent_history_writer'
-                      AND t.tgtype = 31 AND t.tgqual IS NULL AND t.tgattr = ''::int2vector
+                    WHERE t.tgrelid = c.oid AND t.tgqual IS NULL AND t.tgattr = ''::int2vector
                       AND t.tgenabled IN ('O', 'A') AND t.tgnargs = 0
-                      AND p.oid = to_regprocedure('public.synth_recent_history_writer()')
                       AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
-                      AND p.prosrc = ?
-               ))
-            SQL, [$body]) !== 3) {
-            throw new \RuntimeException('Recent history requires durable tables and both writer guards.');
+                      AND CASE WHEN c.oid = 'public.core_event_removal'::regclass THEN
+                          t.tgname = 'synth_game_restore_guard' AND t.tgtype = 19
+                          AND p.oid = to_regprocedure('public.synth_game_restore_guard()') AND p.prosrc = ?
+                      ELSE
+                          t.tgname = 'synth_recent_history_writer' AND t.tgtype = 31
+                          AND p.oid = to_regprocedure('public.synth_recent_history_writer()') AND p.prosrc = ?
+                      END
+               )
+            SQL, [$restore, $body]) !== 4) {
+            throw new \RuntimeException('Recent history requires durable tables and writer and restore guards.');
         }
     }
 

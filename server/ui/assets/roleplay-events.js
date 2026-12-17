@@ -173,19 +173,37 @@ SynthUi.page('roleplay-events', ctx => {
     // ---- Recently deleted ----
     const recentStatus = recentDialog.querySelector('[data-recent-status]');
     const recentList = recentDialog.querySelector('[data-recent-list]');
+    let recentRequest = 0;
+    let gameUndoPending = false;
     const showRecent = async () => {
+        if (gameUndoPending) return;
+        const request = ++recentRequest;
         recentList.replaceChildren();
         status(recentStatus, 'Loading deletes…');
         try {
             const items = (await api.json(url.edit('/event-edits'), {signal})).items ?? [];
-            status(recentStatus, items.length ? '' : 'Nothing was deleted in the last 30 days.');
+            if (request !== recentRequest) return;
+            status(recentStatus, items.length ? '' : 'No recent deletes to show.');
             recentList.replaceChildren(...items.map(item => {
                 const button = item.restored_at ? h('span', {class: 'synth-pill is-ok', text: 'Undone'})
                     : h('button', {type: 'button', class: 'btn-sm', text: 'Undo'});
                 if (!item.restored_at) {
                     button.addEventListener('click', async () => {
                         button.disabled = true;
-                        if (await undo(item.id)) showRecent(); else button.disabled = false;
+                        if (item.channel === 'game') {
+                            gameUndoPending = true;
+                            ++recentRequest;
+                            recentList.replaceChildren();
+                            status(recentStatus, 'Restoring events…');
+                        }
+                        const restored = await undo(item.id);
+                        if (item.channel === 'game') gameUndoPending = false;
+                        if (restored) return showRecent();
+                        if (item.channel !== 'game') {
+                            button.disabled = false;
+                            return;
+                        }
+                        status(recentStatus, 'Undo could not be confirmed. Reopen Recently deleted to check the current list.', 'error');
                     });
                 }
                 return h('li', {},
@@ -197,7 +215,7 @@ SynthUi.page('roleplay-events', ctx => {
                         h('li', {}, h('span', {class: 'roleplay-type', text: event.type ?? ''}), ' ', event.text ?? ''))));
             }));
         } catch (error) {
-            if (error?.name !== 'AbortError') status(recentStatus, error.message || 'Deletes could not be read.', 'error');
+            if (request === recentRequest && error?.name !== 'AbortError') status(recentStatus, error.message || 'Deletes could not be read.', 'error');
         }
     };
     root.querySelector('[data-recent]').addEventListener('click', () => {

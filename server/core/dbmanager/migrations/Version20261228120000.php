@@ -20,6 +20,29 @@ final class Version20261228120000 extends AbstractMigration
         return true;
     }
 
+    // Older Events writers mark the archive before reading its empty event_rows.
+    public const RESTORE_GUARD = <<<'SQL'
+        CREATE OR REPLACE FUNCTION public.synth_game_restore_guard() RETURNS trigger
+        LANGUAGE plpgsql AS $guard$
+        BEGIN
+            IF OLD.channel = 'game' AND OLD.restored_at IS NULL AND NEW.restored_at IS NOT NULL THEN
+                IF OLD.invalidated_at IS NOT NULL OR NEW.invalidated_at IS NOT NULL
+                   OR NEW.game_archive IS DISTINCT FROM OLD.game_archive OR NOT (
+                    SELECT count(DISTINCT h.id) = OLD.event_count AND count(DISTINCT e.rowid) = OLD.event_count
+                    FROM jsonb_array_elements(OLD.game_archive) item
+                    JOIN public.core_history_event h ON h.id = (item#>>'{history,id}')::bigint
+                    JOIN public.core_context_event e ON e.rowid = h.eventlog_rowid
+                    WHERE to_jsonb(h) = item->'history' AND to_jsonb(e) = h.event_payload
+                      AND h.xmin = pg_current_xact_id()::xid AND e.xmin = pg_current_xact_id()::xid
+                ) THEN
+                    RAISE EXCEPTION 'Game undo requires exact paired restoration in this transaction';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END
+        $guard$
+        SQL;
+
     public function up(Schema $schema): void
     {
         $this->addSql(<<<'SQL'
@@ -34,6 +57,10 @@ final class Version20261228120000 extends AbstractMigration
                         AND jsonb_array_length(game_archive) = event_count AND event_count <= 100)
                 );
             SQL);
+        $this->addSql(self::RESTORE_GUARD);
+        $this->addSql('DROP TRIGGER IF EXISTS synth_game_restore_guard ON public.core_event_removal');
+        $this->addSql('CREATE TRIGGER synth_game_restore_guard BEFORE UPDATE ON public.core_event_removal
+            FOR EACH ROW EXECUTE FUNCTION public.synth_game_restore_guard()');
     }
 
     // A replay must not accept an unrelated column or a weaker constraint.

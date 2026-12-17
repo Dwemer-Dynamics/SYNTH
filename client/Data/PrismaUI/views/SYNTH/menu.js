@@ -521,10 +521,33 @@
     let savedRequest = 0, savedTimer, phase = '', selectedCount, until = 0;
     const uncertain = 'Deletion uncertain. Check History before taking further action.';
 
+    let offerBounds;
+
+    // CSS zoom, drawer changes and wrapping can move the buttons between native replies.
+    function confirmationVisible() {
+        if (document.hidden || !offerBounds || !warning.textContent) return false;
+        const confirm = remove.getBoundingClientRect();
+        if (confirm.left < offerBounds.right && confirm.right > offerBounds.left &&
+            confirm.top < offerBounds.bottom && confirm.bottom > offerBounds.top) return false;
+
+        return [warning, cancel, remove].every(node => {
+            const box = node.getBoundingClientRect();
+            if (box.width < 6 || box.height < 6 || box.left < 0 || box.top < 0 ||
+                box.right > innerWidth || box.bottom > innerHeight ||
+                node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth ||
+                !node.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true})) return false;
+            // Hit-test across the surface to catch clipped ancestors and obscuring panels.
+            return [box.left + 2, box.left + box.width / 2, box.right - 2].every(x =>
+                [box.top + 2, box.top + box.height / 2, box.bottom - 2].every(y =>
+                    document.elementFromPoint(x, y) === node));
+        });
+    }
+
     function endSaved(result = '', notify = true) {
         if (notify && savedRequest) command('savedCancel');
         if (notify && phase === 'submitting') result = uncertain;
         clearTimeout(savedTimer);
+        offerBounds = null;
         phase = '';
         savedRequest = until = 0;
         if (result === uncertain) savedToggle.disabled = true;
@@ -560,6 +583,7 @@
     for (const n of counts) byId('last-' + n).onclick = () => selectCount(n);
     savedToggle.onclick = () => options.hidden ? selectCount(5) : endSaved();
     cancel.onclick = () => { endSaved(); savedToggle.focus(); };
+    window.addEventListener('resize', () => { if (savedRequest && phase !== 'submitting') endSaved(); });
     window.addEventListener('blur', () => { if (savedRequest) endSaved(); });
     byId('saved-tools').addEventListener('focusout', event => {
         if (savedRequest && !event.currentTarget.contains(event.relatedTarget)) endSaved();
@@ -567,13 +591,16 @@
 
     // Separate buttons prevent a repeated key or a delayed double click from crossing the warning.
     function deliberate(button, expected, run) {
-        let down = 0;
-        button.onpointerdown = e => { down = e.isTrusted && e.button === 0 ? savedRequest : 0; };
+        let down = 0, bounds;
+        button.onpointerdown = e => {
+            down = e.isTrusted && e.button === 0 ? savedRequest : 0;
+            bounds = button.getBoundingClientRect();
+        };
         button.onpointercancel = () => { down = 0; };
         button.onclick = e => {
             const pressed = down;
             down = 0;
-            if (e.isTrusted && e.detail === 1 && pressed === savedRequest && phase === expected) run();
+            if (e.isTrusted && e.detail === 1 && pressed === savedRequest && phase === expected) run(bounds);
         };
         button.onkeydown = e => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -581,13 +608,14 @@
             if (e.isTrusted && !e.repeat && !e.isComposing && phase === expected) run();
         };
     }
-    deliberate(offer, 'selected', () => {
+    deliberate(offer, 'selected', (bounds = offer.getBoundingClientRect()) => {
+        offerBounds = bounds;
         warning.textContent = 'Checking saved lines…';
         cancel.focus();
         savedCommand('savedOffer', 'offering');
     });
     deliberate(remove, 'armed', () => {
-        if (document.hidden || !warning.offsetWidth || performance.now() >= until || pendingSend || controlsBusy || disconnected) return endSaved();
+        if (!confirmationVisible() || performance.now() >= until || pendingSend || controlsBusy || disconnected) return endSaved();
         warning.textContent = 'Deleting saved lines…';
         cancel.focus();
         savedCommand('savedDelete', 'submitting');
@@ -614,15 +642,16 @@
             offer.hidden = true;
             remove.hidden = false;
             cancel.focus();
-            if (document.hidden || !warning.offsetWidth || !warning.offsetHeight) return endSaved();
+            if (!confirmationVisible()) return endSaved();
             until = performance.now() + 4000;
             savedCommand('savedShown', 'showing');
             clearTimeout(savedTimer);
             const nShown = savedRequest;
             savedTimer = setTimeout(() => { if (savedRequest === nShown) endSaved('Confirmation expired.'); }, 4000);
         } else if (phase === 'showing' && data.status === 'armed' && performance.now() < until) {
-            phase = 'armed';
             remove.disabled = false;
+            if (!confirmationVisible()) return endSaved();
+            phase = 'armed';
         }
     }
 
@@ -908,6 +937,7 @@
                     if (zoomSupported === undefined) zoomSupported = supportsMenuZoom();
                     if (!zoomSupported) return;
                 }
+                if (menuScale !== data.percent && savedRequest && phase !== 'submitting') endSaved();
                 menuScale = data.percent;
                 fitMenu();
             }

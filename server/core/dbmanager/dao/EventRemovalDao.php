@@ -198,15 +198,86 @@ final class EventRemovalDao
      */
     public function recent(int $limit): array
     {
-        $rows = $this->connection()->fetchAllAssociative(
-            "SELECT id, created_at, channel, event_count, restored_at,
+        // Bound the game checks before expanding archives (at most 100 pairs each). Keep ordinary
+        // deletes independently visible even when the newest game batches have gone stale.
+        $limit = max(1, $limit);
+        $keep = self::KEEP;
+        // Substitute fixed column expressions only. Archive values stay inside the query.
+        $owner = strtr(ChatPanelDao::RECENT_OWNER, [
+            ':save_id' => "(a.first_pair#>>'{history,playthrough_id}')",
+            ':owner_id' => "(a.first_pair#>>'{history,session_id}')",
+        ]);
+        $rows = $this->connection()->fetchAllAssociative(<<<SQL
+            WITH candidates AS MATERIALIZED (
+                (SELECT id, created_at, channel, event_count, restored_at, event_rows, game_archive, NULL::jsonb AS first_pair
+                 FROM public.core_event_removal WHERE channel IN ('web','cli')
+                    AND invalidated_at IS NULL AND created_at >= statement_timestamp() - interval '{$keep}'
+                    ORDER BY id DESC LIMIT {$limit})
+                UNION ALL
+                (SELECT id, created_at, channel, event_count, restored_at, event_rows, game_archive, game_archive->0 AS first_pair
+                 FROM public.core_event_removal WHERE channel = 'game'
+                    AND invalidated_at IS NULL AND created_at >= statement_timestamp() - interval '{$keep}'
+                    ORDER BY id DESC LIMIT {$limit})
+            )
+            SELECT id, created_at, channel, event_count, restored_at,
+                CASE WHEN channel = 'game' AND restored_at IS NOT NULL THEN '[]'::jsonb ELSE
                     (SELECT jsonb_agg(jsonb_build_object('rowid', e->'rowid', 'type', e->>'type', 'text', left(e->>'data', 160)) ORDER BY n)
                      FROM jsonb_array_elements(coalesce(game_archive, event_rows)) WITH ORDINALITY AS t(item, n)
                      CROSS JOIN LATERAL (SELECT CASE WHEN channel = 'game' THEN item#>'{history,event_payload}' ELSE item END AS e) preview_row
-                     WHERE n <= 3) AS preview
-             FROM public.core_event_removal
-             WHERE invalidated_at IS NULL AND created_at >= clock_timestamp() - interval '" . self::KEEP . "'
-             ORDER BY id DESC LIMIT " . max(1, $limit)
+                     WHERE n <= 3) END AS preview
+            FROM candidates a
+            WHERE channel <> 'game' OR restored_at IS NOT NULL OR (
+                (SELECT count(*) FROM pg_trigger WHERE tgname = 'synth_recent_history_writer'
+                    AND tgrelid IN ('public.core_history_event'::regclass, 'public.core_runtime_context'::regclass, 'public.core_runtime_session'::regclass)
+                    AND tgtype = 31 AND tgqual IS NULL AND tgattr = ''::int2vector
+                    AND tgenabled IN ('O','A') AND tgfoid = to_regprocedure('public.synth_recent_history_writer()')
+                    AND current_setting('transaction_isolation') = 'read committed'
+                    AND current_setting('session_replication_role') = 'origin') = 3
+                AND NOT EXISTS (
+                    SELECT 1 FROM public.core_runtime_context c
+                    WHERE c.playthrough_id = a.first_pair#>>'{history,playthrough_id}'
+                      AND ((c.session_id = a.first_pair#>>'{history,session_id}'
+                            AND c.generation = (a.first_pair#>>'{history,generation}')::bigint
+                            AND c.snapshot_sequence > (a.first_pair#>>'{reader}')::bigint)
+                        OR (c.context_payload#>>'{loaded_context,session_id}' = a.first_pair#>>'{history,session_id}'
+                            AND c.context_payload#>>'{loaded_context,generation}' = a.first_pair#>>'{history,generation}'))
+                )
+                AND EXISTS ({$owner})
+                AND CASE WHEN event_count BETWEEN 1 AND 100 AND event_count = (
+                    SELECT count(DISTINCT pair#>'{history,id}') FROM jsonb_array_elements(a.game_archive) pair
+                    HAVING count(DISTINCT pair#>'{history,eventlog_rowid}') = a.event_count
+                )
+                THEN event_count = (
+                    SELECT count(*) FROM jsonb_array_elements(a.game_archive) item
+                    CROSS JOIN LATERAL jsonb_populate_record(NULL::public.core_history_event, item->'history') h
+                    JOIN public.core_runtime_session s ON s.session_id = h.session_id AND s.active_generation = h.generation
+                        AND s.playthrough_id = h.playthrough_id AND s.state = 'active' AND s.active_turn_id IS NULL
+                    JOIN public.core_runtime_context reader ON reader.session_id = h.session_id AND reader.generation = h.generation
+                        AND reader.playthrough_id = h.playthrough_id
+                    JOIN public.core_runtime_context origin ON origin.session_id = h.session_id AND origin.generation = h.generation
+                        AND origin.playthrough_id = h.playthrough_id AND origin.snapshot_sequence = h.context_sequence
+                    JOIN public.core_actor_identity pc ON pc.id = origin.player_identity_id
+                    JOIN public.core_actor_identity npc ON npc.id = origin.target_identity_id
+                    JOIN public.core_protocol_event receipt ON receipt.session_id = h.session_id AND receipt.generation = h.generation
+                        AND receipt.request_id = a.first_pair#>>'{receipt}' AND receipt.event_type = 'context'
+                    JOIN public.core_request_execution ack ON ack.session_id = h.session_id AND ack.request_id = receipt.request_id
+                        AND ack.state = 'complete' AND ack.request_sha256 = receipt.event_sha256
+                    JOIN public.core_protocol_event ingress ON ingress.session_id = h.session_id AND ingress.request_id = h.request_id
+                    JOIN public.core_request_execution execution ON execution.session_id = h.session_id AND execution.request_id = h.request_id
+                        AND execution.state = 'complete' AND execution.request_sha256 = ingress.event_sha256
+                    WHERE reader.snapshot_sequence = (a.first_pair#>>'{reader}')::bigint
+                      AND item->'reader' = a.first_pair#>'{reader}' AND item->'receipt' = a.first_pair#>'{receipt}'
+                      AND item->'versions' = jsonb_build_array(s.xmin, reader.xmin, origin.xmin, pc.xmin, npc.xmin,
+                          receipt.xmin, ack.xmin, ingress.xmin, execution.xmin)
+                      AND item->'player' = to_jsonb(pc.id) AND item->'target' = to_jsonb(npc.id)
+                      AND h.session_id = a.first_pair#>>'{history,session_id}'
+                      AND h.playthrough_id = a.first_pair#>>'{history,playthrough_id}'
+                      AND NOT EXISTS (SELECT 1 FROM public.core_context_event e WHERE e.rowid = h.eventlog_rowid)
+                      AND NOT EXISTS (SELECT 1 FROM public.core_history_event x WHERE x.id = h.id OR x.eventlog_rowid = h.eventlog_rowid)
+                ) ELSE false END
+            )
+            ORDER BY id DESC LIMIT {$limit}
+            SQL
         );
         foreach ($rows as &$row) {
             $row['id'] = (int) $row['id'];

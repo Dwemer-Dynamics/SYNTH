@@ -328,6 +328,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #saved-tools button { padding: 3px 7px; }
 #saved-counts [aria-pressed="true"] { border-color: var(--accent); background: var(--wash); }
 #saved-warning { display: block; margin: 5px 0; overflow-wrap: anywhere; }
+#saved-delete { margin-left: auto; }
 #saved-delete, #saved-warning { color: #e0a07a; }
 #context-bar { align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 #context-bar h2 { font-size: 0.85em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
