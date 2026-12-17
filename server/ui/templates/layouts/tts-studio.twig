@@ -5,19 +5,19 @@
 {% set sections %}
 <nav class="tts-sections" aria-label="TTS sections">
     <a href="{{ ui_base_path }}/configuration?tab=ttscfg"{% if page.key == 'connectors' %} aria-current="page"{% endif %}><span aria-hidden="true">🔌</span> Connectors</a>
-    <a href="{{ ui_base_path }}/tts-studio"{% if page.key != 'connectors' %} aria-current="{{ page.key == 'pronunciations' ? 'true' : 'page' }}"{% endif %}><span aria-hidden="true">📢</span> Studio</a>
+    <a href="{{ ui_base_path }}/tts-studio"{% if page.key != 'connectors' %} aria-current="{{ page.key in ['pronunciations', 'fillers'] ? 'true' : 'page' }}"{% endif %}><span aria-hidden="true">📢</span> Studio</a>
 </nav>
 {% endset %}
 {{ ui.page_head(page.title, page.note, {actions_html: sections}) }}
 {% endblock %}
 {% block page_tabs %}
 {% block studio_note %}{% endblock %}
-{% set active_tab = page.key == 'pronunciations' ? 'pronunciations' : studio_tab %}
+{% set active_tab = page.key in ['pronunciations', 'fillers'] ? page.key : studio_tab %}
 <nav class="tts-studio-tabs" aria-label="TTS Studio">
-    {% set badges = {samples: 'Local', fallbacks: 'Per connector', pronunciations: 'Global', higgs: 'Unavailable', cartesia: 'Guidance only'} %}
+    {% set badges = {samples: 'Local', fallbacks: 'Per connector', fillers: 'Cached', pronunciations: 'Global', higgs: 'Unavailable', cartesia: 'Guidance only'} %}
     {% for label, keys in {
         'Connectors': ['pockettts', 'chatterbox', 'xtts', 'higgs', 'omnivoice', 'cartesia', 'inworld'],
-        'Configuration': ['samples', 'fallbacks', 'pronunciations']
+        'Configuration': ['samples', 'fallbacks', 'fillers', 'pronunciations']
     } %}
     <div class="tts-tab-group" role="group" aria-label="{{ label }}">
         <span aria-hidden="true">{{ label }}</span>

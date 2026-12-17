@@ -401,12 +401,19 @@ $app->get('/tts-studio', static function (ServerRequestInterface $request, Respo
     if ($location !== null) {
         return $redirect($response, $location);
     }
+    if (($request->getQueryParams()['tab'] ?? '') === 'fillers') {
+        return $redirect($response, 'tts-studio/fillers');
+    }
     if ($studioPage === null) {
         return $redirect($response, $legacyLocation('tts-studio', null));
     }
 
     return $renderPage($request, $response, $studioPage);
 });
+$app->get('/tts-studio/fillers', static function (ServerRequestInterface $request, ResponseInterface $response) use ($renderPage): ResponseInterface {
+    return $renderPage($request, $response, ['template' => 'tts-fillers.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true]);
+});
+
 // TTS Studio > Pronunciations (P43): the rule list and editor over /api/v1/tts/pronunciations.
 $app->get('/tts-studio/pronunciations', static function (ServerRequestInterface $request, ResponseInterface $response) use ($renderPage): ResponseInterface {
     return $renderPage($request, $response, ['template' => 'pronunciations.twig', 'menu' => 'settings', 'tab' => 'xtts', 'no_store' => true]);

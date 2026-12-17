@@ -71,6 +71,7 @@ $navigation['studio'] = [
         ['key' => 'cartesia', 'icon' => '☁️', 'label' => 'Cartesia', 'href' => '/tts-studio?tab=cartesia', 'driver' => 'cartesia', 'route' => true],
         ['key' => 'inworld', 'icon' => '☁️', 'label' => 'Inworld', 'href' => '/tts-studio?tab=inworld', 'driver' => 'inworld', 'route' => true],
         ['key' => 'fallbacks', 'icon' => '🧭', 'label' => 'Fallback Voices', 'href' => '/tts-studio?tab=fallbacks', 'route' => true],
+        ['key' => 'fillers', 'icon' => '💬', 'label' => 'Filler Voices', 'href' => '/tts-studio/fillers', 'route' => true],
         ['key' => 'pronunciations', 'icon' => '🗣️', 'label' => 'Pronunciations', 'href' => '/tts-studio/pronunciations', 'route' => true],
     ]],
 ];

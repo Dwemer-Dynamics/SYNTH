@@ -25,11 +25,11 @@ final class ProfileSpeechDriver implements TtsDriverInterface
 
     public function settings(array $npcRow, array $profile): ?array
     {
-        return ($this->legacy)(fn() => $this->resolve($npcRow, $profile));
+        return ($this->legacy)(fn() => self::profileSettings($npcRow, $profile, $this->serverConfig));
     }
 
     // TTSConnector and NpcMaster read the shared connection and voice directories from their legacy scope.
-    private function resolve(array $npcRow, array $profile): ?array
+    public static function profileSettings(array $npcRow, array $profile, array $serverConfig): ?array
     {
         $tts = new \Synth\Core\DbManager\Connectors\TTSConnector();
         $connectorId = intval($profile['tts_connector_id'] ?? 0);
@@ -53,7 +53,7 @@ final class ProfileSpeechDriver implements TtsDriverInterface
             if (trim(strval($voice[$from] ?? '')) !== '') $inputs[$to] = strval($voice[$from]);
         $language = $inputs['TTS'][$runtime['provider_key']]['language'] ?? '';
         foreach (['LANG_LLM_XTTS', 'TTS_FFMPEG_FILTERS'] as $key)
-            if (array_key_exists($key, $this->serverConfig)) $inputs[$key] = $this->serverConfig[$key];
+            if (array_key_exists($key, $serverConfig)) $inputs[$key] = $serverConfig[$key];
         if (!empty($inputs['LANG_LLM_XTTS']) && is_string($language) && trim($language) !== '')
             $inputs['LLM_LANG'] = preg_replace('/[^a-z\-]/i', '', strtolower(trim($language)));
         return $inputs;

@@ -59,6 +59,7 @@ $synthApiRoutes = [
     'tts/voice-samples' => [['POST'], 'tts/voice-samples.php'],
     // TTS Studio's Play sample (P43): one stored sample as audio/wav.
     'tts/voice-sample-audio' => [['POST'], 'tts/voice-sample-audio.php'],
+    'tts/fillers' => [['GET', 'POST'], 'tts/fillers.php'],
     // TTS Studio's pronunciation rules (P43): the list and a new rule; one rule's change or removal below.
     'tts/pronunciations' => [['GET', 'HEAD', 'POST'], 'tts/pronunciations.php'],
     // TTS Studio's sample upload (P43b): .wav files or a .zip of them into data/voices.
