@@ -970,6 +970,11 @@ No installed game client is changed by this adapter.
 
 ## Settings scope and inheritance
 
+The [profile edit API](../api/v1/README.md) requires `?expected_revision=<revision>` on every profile PATCH.
+Update older clients before rollout. Keep a draft tied to the row it started from. A default move changes
+both profiles. Refresh the former default before editing it, even if only its flag appears to have changed.
+Clone and import create profiles with POST and omit the source revision.
+
 Settings resolve Global → Profile → NPC. The override editor shows what each override replaces and
 the value Clear would inherit; for NPCs that includes NPC metadata and the Emote Moods and Prompt
 Head fields, which the runtime applies before `extended_data`. Explicit Off and 0 apply; `null` and

@@ -1,7 +1,7 @@
 /**
  * Profiles (templates/profiles.twig): the profile list beside one profile's editor, over the edit API entity `profile`
  * (/api/v1/edit/profile), with the LLM and TTS connectors for the connector choices and the config schema for setting
- * overrides. Every change is a draft until Save All, which sends one PATCH /api/v1/edit/profile/{id} with the changed
+ * overrides. Every change is a draft until Save All, which sends one PATCH /api/v1/edit/profile/{id}?expected_revision=<revision> with the changed
  * columns ({purpose: SynthUi.api.EDIT}). Metadata is written whole: the keys this page edits are replaced and every other
  * key the profile stores is kept as read. Switches and backup connectors are stored as the classic page stores them
  * ("1" when on, removed when off; a connector id as text, removed when none).
@@ -78,7 +78,6 @@ SynthUi.page('profiles', ctx => {
         for (const section of editorBox.querySelectorAll('.pf-section')) section.inert = locked;
     };
 
-    const release = guard(() => Boolean(current?.dirty()));
     const isNpcDefaults = profile => String(profile.default_npc ?? '') === '1';
     const isNarratorDefault = profile => String(profile.default_narrator ?? '') === '1';
     const metadataOf = profile => (profile.metadata && typeof profile.metadata === 'object' && !Array.isArray(profile.metadata) ? profile.metadata : {});
@@ -176,6 +175,40 @@ SynthUi.page('profiles', ctx => {
         return {node: input, read: () => input.value};
     };
 
+    const patchPath = profile => url.edit('/profile/' + profile.id) + '?expected_revision=' + encodeURIComponent(profile.revision);
+
+    const readProfile = async id => {
+        const answer = await api.json(url.edit('/profile/' + id), {signal});
+        if (answer.item?.id !== id || !answer.item.revision) throw new Error('Could not reload the profile.');
+        return answer.item;
+    };
+
+    // Keep the original draft and revision until a confirmed reload succeeds.
+    const reloadButton = line => {
+        const button = h('button', {type: 'button', hidden: true, text: 'Discard draft and reload'});
+        button.addEventListener('click', async () => {
+            if (busy || !window.confirm('Discard this draft and load the stored profile?')) return;
+            const id = current.profile.id;
+            setBusy(true);
+            button.disabled = true;
+            metaText.readOnly = metaClose.disabled = true;
+            try {
+                const fresh = await readProfile(id);
+                profiles = profiles.map(item => item.id === id ? fresh : item);
+                if (metaDialog.open) metaDialog.close();
+                current = null;
+                open(id);
+            } catch (error) {
+                if (error?.name !== 'AbortError') status(line, error.message || 'Could not reload the profile.', 'error');
+            } finally {
+                setBusy(false);
+                button.disabled = metaText.readOnly = metaClose.disabled = false;
+            }
+        });
+        return button;
+    };
+    const conflict = 'This profile changed elsewhere. Your draft is still here. Copy any changes you want to keep before reloading.';
+
     const open = id => {
         const profile = profiles.find(item => item.id === id);
         $('#pf-search').value = '';
@@ -192,6 +225,7 @@ SynthUi.page('profiles', ctx => {
         const remove = h('button', {type: 'button', 'data-pf-delete': true, class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
             title: protectedProfile ? 'A default profile cannot be deleted. Make another profile the default first.' : ''});
         const line = h('p', {class: 'synth-status', role: 'status'});
+        const reload = reloadButton(line);
         const makeDefault = (role, text) => {
             const button = h('button', {type: 'button', class: 'btn-sm', text});
             button.addEventListener('click', async () => {
@@ -200,18 +234,39 @@ SynthUi.page('profiles', ctx => {
                 const column = role === 'npc' ? 'default_npc' : 'default_narrator';
                 setBusy(true);
                 status(line, 'Saving…');
+                let answer;
                 try {
-                    const answer = await api.json(url.edit('/profile/' + id + '/default'), {method: 'PUT', body: {role}, purpose: api.EDIT, signal});
-                    profiles = profiles.map(item => (item.id === id ? answer.item : {...item, [column]: String(item[column] ?? '') === '1' ? '0' : item[column]}));
-                    setBusy(false);
-                    current = null;
-                    open(id);
-                    toast(role === 'npc' ? 'New NPCs now start with this profile.' : 'The Narrator now uses this profile by default.');
+                    answer = await api.json(url.edit('/profile/' + id + '/default'), {method: 'PUT', body: {role}, purpose: api.EDIT, signal});
                 } catch (error) {
                     if (error?.name === 'AbortError') return;
                     setBusy(false);
                     status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
+                    return;
                 }
+
+                // The move also revised each previous default. Keep editing locked until every row matches its revision.
+                const previous = profiles.filter(item => item.id !== id && String(item[column]) === '1');
+                const refresh = async () => {
+                    status(line, 'Refreshing profiles…');
+                    const rows = new Map();
+                    try {
+                        rows.set(id, answer.item?.id === id && answer.item.revision ? answer.item : await readProfile(id));
+                        for (const item of previous) rows.set(item.id, await readProfile(item.id));
+                    } catch (error) {
+                        if (error?.name === 'AbortError') return;
+                        status(line, 'Default saved. Could not refresh profiles. Retry or reload the page.', 'error');
+                        const retry = h('button', {type: 'button', text: 'Retry refresh'});
+                        retry.addEventListener('click', () => { retry.remove(); refresh(); });
+                        line.after(retry);
+                        return;
+                    }
+                    profiles = profiles.map(item => rows.get(item.id) ?? item);
+                    setBusy(false);
+                    current = null;
+                    open(id);
+                    toast(role === 'npc' ? 'New NPCs now start with this profile.' : 'The Narrator now uses this profile by default.');
+                };
+                await refresh();
             });
             return button;
         };
@@ -316,13 +371,13 @@ SynthUi.page('profiles', ctx => {
         };
         current = {profile, dirty: () => Object.keys(changes()).length > 0};
         const changed = () => {
-            saveAll.disabled = busy || !current.dirty();
+            saveAll.disabled = busy || !reload.hidden || !current.dirty();
             listBox.querySelector('.pf-item.is-current')?.classList.toggle('is-dirty', current.dirty());
         };
 
         const head = h('div', {class: 'pf-editor-head'},
             h('div', {}, h('small', {text: 'Editing Profile'}), h('h2', {text: profile.label || 'Profile #' + profile.id})),
-            line, saveAll);
+            line, saveAll, reload);
         $('[data-pf-delete]').replaceWith(remove);
         metadataButton.hidden = false;
         const actions = h('div', {class: 'pf-actions'}, metadataButton, testButton);
@@ -334,7 +389,7 @@ SynthUi.page('profiles', ctx => {
 
         saveAll.addEventListener('click', async () => {
             const body = changes();
-            if (busy || !Object.keys(body).length) return;
+            if (busy || !reload.hidden || !Object.keys(body).length) return;
             if (body.label === '') { status(line, 'A profile needs a name.', 'error'); label.focus(); return; }
             const empty = [...overrideRows].find(([key, row]) => row.read() === '' && ['integer', 'number'].includes(definitions[key]?.type));
             if (empty) {
@@ -351,7 +406,7 @@ SynthUi.page('profiles', ctx => {
                     const check = await api.json(url.edit('/profile') + '?limit=10&filter[slot]=' + body.slot, {signal});
                     if ((check.items || []).some(item => item.id !== id)) throw Object.assign(new Error(`Slot ${body.slot} is already assigned to another profile.`), {unknown: false});
                 }
-                const answer = await api.json(url.edit('/profile/' + id), {method: 'PATCH', body, purpose: api.EDIT, signal});
+                const answer = await api.json(patchPath(profile), {method: 'PATCH', body, purpose: api.EDIT, signal});
                 profiles = profiles.map(item => (item.id === id ? answer.item : item));
                 setBusy(false);
                 current = null;
@@ -360,7 +415,9 @@ SynthUi.page('profiles', ctx => {
             } catch (error) {
                 if (error?.name === 'AbortError') return;
                 setBusy(false);
+                if (error.code === 'stale_revision') reload.hidden = false;
                 changed();
+                if (!reload.hidden) return status(line, conflict, 'error');
                 status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
             }
         });
@@ -397,9 +454,10 @@ SynthUi.page('profiles', ctx => {
         const metadata = metadataOf(profile);
         const ids = new Set([...LLM_REFS.map(column => profile[column]), ...LLM_META_REFS.map(key => metadata[key])]
             .filter(id => id !== null && id !== undefined && id !== '' && Number(id) > 0).map(String));
-        const file = {export_version: '1.0', export_date: new Date().toISOString(), profile,
+        const file = {export_version: '1.0', export_date: new Date().toISOString(), profile: {...profile},
             llm_connectors: llm.filter(item => ids.has(String(item.id))),
             tts_connector: tts.find(item => String(item.id) === String(profile.tts_connector_id ?? '')) ?? null, api_badges: []};
+        delete file.profile.revision;
         download(String(profile.label || 'profile').toLowerCase().replace(/[^a-z0-9_-]+/g, '_') + '_export.json', JSON.stringify(file, null, 2));
     });
 
@@ -525,19 +583,25 @@ SynthUi.page('profiles', ctx => {
     const metaStatus = metaDialog.querySelector('[data-pf-meta-status]');
     const metaClose = metaDialog.querySelector('[data-close]');
     const metaSave = metaDialog.querySelector('[type="submit"]');
-    metaClose.addEventListener('click', () => metaDialog.close());
-    metaDialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+    const metaReload = reloadButton(metaStatus);
+    metaStatus.after(metaReload);
+    const release = guard(() => Boolean(current?.dirty()) || (metaDialog.open && !metaReload.hidden));
+    const canClose = () => !busy && (metaReload.hidden || window.confirm('Discard this metadata draft?'));
+    metaClose.addEventListener('click', () => { if (canClose()) metaDialog.close(); });
+    metaDialog.addEventListener('cancel', event => { if (!canClose()) event.preventDefault(); });
     metadataButton.addEventListener('click', () => {
         if (busy) return;
         if (!current?.profile) { toast('Choose a profile first.', {kind: 'error'}); return; }
         if (current.dirty()) { toast('Save All or discard the open changes first.', {kind: 'error'}); return; }
+        metaReload.hidden = true;
+        metaSave.disabled = false;
         metaText.value = JSON.stringify(metadataOf(current.profile), null, 2);
         status(metaStatus, '');
         metaDialog.showModal();
     });
     metaDialog.querySelector('[data-pf-meta-form]').addEventListener('submit', async event => {
         event.preventDefault();
-        if (busy || !metaDialog.open) return;
+        if (busy || !metaDialog.open || !metaReload.hidden) return;
         let metadata;
         try { metadata = JSON.parse(metaText.value); } catch (error) { status(metaStatus, 'This is not valid JSON: ' + error.message, 'error'); return; }
         if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) { status(metaStatus, 'Metadata must be a JSON object.', 'error'); return; }
@@ -546,17 +610,21 @@ SynthUi.page('profiles', ctx => {
         metaText.readOnly = metaSave.disabled = metaClose.disabled = true;
         status(metaStatus, 'Saving…');
         try {
-            const answer = await api.json(url.edit('/profile/' + id), {method: 'PATCH', body: {metadata}, purpose: api.EDIT, signal});
+            const answer = await api.json(patchPath(current.profile), {method: 'PATCH', body: {metadata}, purpose: api.EDIT, signal});
             profiles = profiles.map(item => (item.id === id ? answer.item : item));
             current = null;
             open(id);
             metaDialog.close();
             toast('Metadata saved.');
         } catch (error) {
-            if (error?.name !== 'AbortError') status(metaStatus, error.message || 'The metadata could not be saved.', 'error');
+            if (error.code === 'stale_revision') {
+                metaReload.hidden = false;
+                status(metaStatus, conflict, 'error');
+            } else if (error?.name !== 'AbortError') status(metaStatus, error.message || 'The metadata could not be saved.', 'error');
         } finally {
             setBusy(false);
-            metaText.readOnly = metaSave.disabled = metaClose.disabled = false;
+            metaText.readOnly = metaClose.disabled = false;
+            metaSave.disabled = !metaReload.hidden;
         }
     });
 

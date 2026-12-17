@@ -15,6 +15,8 @@ declare(strict_types=1);
  * - POST   /edit/{entity}                creates a record from a JSON object of column => value.
  * - GET    /edit/{entity}/{key...}       reads one record; a composite key uses one segment per key column.
  * - PATCH  /edit/{entity}/{key...}       changes the columns given in a JSON object.
+ *                                        For profile, pass ?expected_revision= from the list or read result.
+ *                                        A stale profile returns 409 stale_revision. Read it again before editing.
  * - DELETE /edit/{entity}/{key...}       deletes the record.
  * - GET    /edit/{kind}-connector/_setup describes what an llm, tts, stt or itt connector needs (ConnectorReadiness).
  * - GET    /edit/{kind}-connector/{id}/readiness
@@ -379,7 +381,9 @@ function synthEditServeEntity(array $parts, string $method): void
             return;
         }
         $revision = null;
-        if ($entityName === 'item-description-custom' && in_array($method, ['PATCH', 'DELETE'], true)
+        // Profile PATCH needs the revision returned with the list or single record.
+        if ((($entityName === 'profile' && $method === 'PATCH')
+                || ($entityName === 'item-description-custom' && in_array($method, ['PATCH', 'DELETE'], true)))
             && is_string($query['expected_revision'] ?? null)) {
             $revision = $query['expected_revision'];
             unset($query['expected_revision']);
