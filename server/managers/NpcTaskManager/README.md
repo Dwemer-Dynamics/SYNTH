@@ -81,7 +81,14 @@ On flat, Drop commitment confirms one open reminder. POST to the same route requ
 write access, the edit marker, the displayed ID, load digest, revision and explicit DROP confirmation.
 The live quest read verifies the session and generation before locking. Under lock the server checks
 the load, saved player, game clock and row revision including actor form and origin plugin. A drop
-closes the reminder permanently. It cannot interrupt movement. Visits and routines stay read-only.
+closes the reminder permanently. It cannot interrupt movement. Visits stay read-only.
+
+Cancel routine uses the same confirmation route with CANCEL_ROUTINE and a separate revision digest.
+It requires a saved flat v2 context with npc.schedules and a matching persisted actor identity.
+The server rechecks the live load, then locks and verifies one activity, including its origin,
+window, destination and row version. Removal is permanent. The game replaces its list on receiving
+an updated schedule status. Travel or sleep already started can continue. A later entry beyond
+the 32-entry limit can now enter the list. There is no execution or interruption receipt.
 
 ## Not proven
 

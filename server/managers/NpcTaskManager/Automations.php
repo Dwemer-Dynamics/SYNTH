@@ -10,15 +10,29 @@ use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\Automation;
 use Synth\Managers\GameRpc\ActiveQuests;
 
-/** Inspect stored work and withdraw individual commitments. */
+/** Inspect stored work and withdraw one routine or commitment. */
 final class Automations {
     /** Check the displayed load before the live probe. No database lock is held while waiting for the game. */
-    public static function drop(array $body): bool {
+    private static function verifiedLoad(array $body): ?array {
         $load = AiQuest::loadedSession();
 
         return $load !== null && hash('sha256', json_encode($load, JSON_THROW_ON_ERROR)) === $body['load']
             && ActiveQuests::verifiesLoad($load['session_id'], $load['playthrough_id'], (int) $load['active_generation'])
-            && Automation::drop($load, $body['id'], $body['revision']);
+            ? $load : null;
+    }
+
+    /** Verify the current game before closing a commitment. */
+    public static function drop(array $body): bool {
+        $load = self::verifiedLoad($body);
+
+        return $load !== null && Automation::drop($load, $body['id'], $body['revision']);
+    }
+
+    /** Verify the current game before removing a single saved routine. */
+    public static function cancelRoutine(array $body): bool {
+        $load = self::verifiedLoad($body);
+
+        return $load !== null && Automation::cancelRoutine($load, $body['id'], $body['revision']);
     }
 
     /** Discard the overview if the active load changes during the read. */

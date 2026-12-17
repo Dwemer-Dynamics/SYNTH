@@ -10,6 +10,8 @@ SynthUi.page('automations', ctx => {
     const work = $('[data-work]');
     const refresh = $('[data-refresh]');
     const groups = {visits: 'Social visits', routines: 'Daily routines', commitments: 'Open commitments'};
+    const effect = 'The game stops scheduling this routine when it receives the updated list. '
+        + 'Travel or sleep already underway may continue.';
     const phases = {waiting_departure: 'Waiting for departure', waiting_return: 'Waiting for return',
         ready: 'Ready', travelling: 'Travelling', arrived: 'Arrived', conversing: 'Conversing'};
     const pad = n => String(n).padStart(2, '0');
@@ -41,22 +43,28 @@ SynthUi.page('automations', ctx => {
                 + (row.when === 'on_return' ? ' · On return' : ' · Requested immediately')
                 + ' · Revision ' + row.revision + ' · Recorded ' + stamp(row.recorded_at);
         }
-        const drop = group === 'commitments' && row.revision
-            ? h('button', {type: 'button', text: 'Drop commitment'}) : null;
-        if (drop) drop.addEventListener('click', () => withdraw(row, identity));
+        const routine = group === 'routines' && row.cancel_revision;
+        const action = routine || (group === 'commitments' && row.revision)
+            ? h('button', {type: 'button', text: routine ? 'Cancel routine' : 'Drop commitment'}) : null;
+        if (action) action.addEventListener('click', () => withdraw(group, row, identity, title));
         return h('details', {'data-key': JSON.stringify([group, row.id, row.npc_form_id, row.npc_plugin.toLowerCase()]),
             'data-claimed': row.claimed || false},
             h('summary', {}, h('strong', {text: row.npc_name}), h('span', {text: title})),
-            h('p', {text: identity + ' · ' + row.id}), h('p', {class: 'synth-muted', text: detail}), drop);
+            h('p', {text: identity + ' · ' + row.id}), h('p', {class: 'synth-muted', text: detail}), action);
     }
 
-    // Confirm the displayed actor and task. Never retry a write after an uncertain response.
-    async function withdraw(row, identity) {
-        if (!data?.commitments.includes(row) || signal.aborted || document.hidden) return;
-        if (!window.confirm('Drop this commitment for ' + row.npc_name + '?\n' + identity + ' · #' + row.id
-            + '\n' + row.task_text + '\n\nThis closes the reminder permanently. It cannot stop movement.')) return;
+    // Confirm the displayed row. Never retry a write after an uncertain response.
+    async function withdraw(group, row, identity, title) {
+        const currentRow = () => data?.[group].includes(row) && !signal.aborted && !document.hidden;
+        const routine = group === 'routines';
+        const question = routine ? 'Permanently cancel this daily routine for ' : 'Drop this commitment for ';
+        if (!currentRow() || !window.confirm(question + row.npc_name + '?\n' + identity + ' · #' + row.id
+            + '\n' + (routine ? title + ' · Revision ' + row.revision : row.task_text)
+            + '\n\n' + (routine ? effect : 'This closes the reminder permanently. It cannot stop movement.'))
+            || !currentRow()) return;
         request?.abort();
-        const body = {id: row.id, revision: row.revision, load: data.load, confirm: 'DROP'};
+        const body = {id: row.id, revision: routine ? row.cancel_revision : row.revision, load: data.load,
+            confirm: routine ? 'CANCEL_ROUTINE' : 'DROP'};
         clearTimeout(timer);
         const current = request = new AbortController();
         const timeout = setTimeout(() => current.abort(), 12000);
@@ -65,12 +73,15 @@ SynthUi.page('automations', ctx => {
             const reply = await api.json(url.root('/edit/automations'), {
                 method: 'POST', purpose: api.EDIT, body, signal: current.signal,
             });
-            if (!reply.ok || !reply.dropped) throw new Error();
-            if (current === request) status(result, 'Commitment dropped.');
+            if (reply.ok !== true || (routine ? reply.cancelled : reply.dropped) !== true) throw new Error();
+            if (current === request) status(result, routine ? 'Routine removed. ' + effect : 'Commitment dropped.');
         } catch (error) {
-            if (current === request) status(result, error.status === 409
-                ? 'Game or commitment could not be verified. Nothing was dropped.'
-                : 'Drop unconfirmed. Check the refreshed list.', 'error');
+            if (current === request) {
+                const conflict = routine ? 'Game or routine could not be verified. Nothing was cancelled.'
+                    : 'Game or commitment could not be verified. Nothing was dropped.';
+                const uncertain = routine ? 'Cancellation unconfirmed.' : 'Drop unconfirmed.';
+                status(result, error.status === 409 ? conflict : uncertain + ' Check the refreshed list.', 'error');
+            }
         } finally {
             clearTimeout(timeout);
             if (current === request) {
