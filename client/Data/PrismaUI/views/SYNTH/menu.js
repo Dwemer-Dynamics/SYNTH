@@ -93,12 +93,13 @@
             innerHeight * .70, innerWidth * .86) + 'px');
     }
     fitMenu();
-    window.addEventListener('resize', () => {
+    // Both zoom packing and a change in column count can move focus below the viewport.
+    function refitMenu() {
         fitMenu();
-        // A change in column count can move the focused shortcut below the grid viewport.
         const focused = document.activeElement;
         if (byId('shortcuts').contains(focused)) focused.scrollIntoView({block: 'nearest'});
-    });
+    }
+    window.addEventListener('resize', refitMenu);
 
     // Native accepts only one mutation at a time, including an undecided send.
     function syncControls() {
@@ -1116,7 +1117,7 @@
                 }
                 if (menuScale !== data.percent && savedRequest && phase !== 'submitting') endSaved();
                 menuScale = data.percent;
-                fitMenu();
+                refitMenu();
             }
             return;
         }

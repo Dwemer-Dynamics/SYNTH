@@ -61,7 +61,7 @@
 }
 #utilities {
     container-type: inline-size;
-    width: min(90vw, 870px);
+    width: min(870px, 94vw);
     max-height: 90vh;
     display: flex;
     flex-direction: column;
@@ -70,13 +70,15 @@
 #utilities header {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
-    padding: 13px 24px;
+    flex: none;
+    gap: 0;
+    padding: 16px 24px;
     border-bottom: 2px solid var(--line);
 }
-#utilities-back { padding-block: 3px; grid-column: 2; font-size: 1.25em; letter-spacing: .16em; }
-#utilities [data-close] { justify-self: end; }
-#utilities h2 { color: var(--accent); font-size: 1.2em; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
-#utilities .tools { display: grid; gap: 10px; padding: 24px; overflow-y: auto; }
+#utilities-back { height: 32px; padding-block: 0; grid-column: 2; font-size: 1.25em; letter-spacing: .16em; }
+#utilities [data-close] { justify-self: end; width: 28px; height: 28px; padding: 0; line-height: 1; }
+#utilities h2 { color: var(--accent); font-size: 1.2em; line-height: 23px; padding-bottom: 8px; border-bottom: 2px solid var(--line); }
+#utilities .tools { display: grid; gap: 12px; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
 #utilities .tools > div {
     display: grid;
     grid-template-columns: minmax(125px, 1fr) minmax(0, 2fr) minmax(106px, auto);
@@ -87,17 +89,30 @@
     border-radius: 7px;
     background: #28282ca6;
 }
-#utilities .tools button { padding: 12px 18px; line-height: 22px; }
-#utilities .tools span { font-size: 14px; color: var(--muted); }
-#utilities footer { text-align: center; font-size: 14px; border-top: 1px solid var(--line); padding: 16px 24px; color: var(--muted); }
-@container (max-width: 570px) {
+/* Both commands stay available in the same action track. */
+#utilities .tools .row { gap: 6px; min-width: 106px; }
+#utilities .tools button { flex: auto; padding: 12px 3px; font-size: 14px; line-height: 22px; white-space: nowrap; }
+#utilities .tools span { font-size: 14px; line-height: 20px; color: var(--muted); }
+#utilities footer {
+    display: grid;
+    flex: none;
+    align-items: center;
+    min-height: 50px;
+    padding: 4px 24px;
+    border-top: 2px solid var(--line);
+    text-align: center;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--muted);
+}
+@media (max-width: 630px) {
     #utilities .tools > div { grid-template-columns: 1fr auto; gap: 6px; }
     #utilities .tools span { grid-area: 2 / 1 / 3 / 3; }
 }
 @container (max-width: 400px) {
     #utilities .tools { padding: 10px; }
     #utilities .tools > div { display: flex; flex-direction: column; align-items: stretch; }
-    #utilities .tools button { padding-inline: 8px; }
+    #utilities .tools .row { flex-wrap: wrap; }
 }
 
 /* Keep the same grid positions when intervening destinations are unavailable. */
@@ -107,16 +122,35 @@
 #browser-home-button { grid-area: 3 / 3; }
 #server-plugins-button { grid-area: 4 / 1; }
 #master-settings-button { grid-area: 5 / 1; }
-/* Pack granted shortcuts in DOM order only when zoom leaves less than five
-   rows (seven in two columns). Allow half a pixel for scroll rounding. */
+/* At enlarged scale, pack only if a granted slot falls below the viewport.
+   Each row adds 54px plus a 10px gap. Allow half a pixel for rounding.
+   One-column windows are below the minimum width for zoom. */
 .enlarged #master-modal .choices { container: launcher / size; }
 @media (max-width: 840px) {
     .enlarged #master-modal .choices { container-name: narrow-launcher; }
 }
 @container launcher (height < 309.5px) {
+    #shortcuts:has(#master-settings-button) > .setting-btn { grid-area: auto; }
+}
+@container launcher (height < 245.5px) {
+    #shortcuts:has(#server-plugins-button) > .setting-btn { grid-area: auto; }
+}
+@container launcher (height < 181.5px) {
+    #shortcuts:has(#utilities-button, #browser-home-button) > .setting-btn { grid-area: auto; }
+}
+@container launcher (height < 117.5px) {
     #shortcuts > .setting-btn { grid-area: auto; }
 }
 @container narrow-launcher (height < 437.5px) {
+    #shortcuts:has(#master-settings-button) > .setting-btn { grid-area: auto; }
+}
+@container narrow-launcher (height < 309.5px) {
+    #shortcuts:has(#browser-home-button, #server-plugins-button) > .setting-btn { grid-area: auto; }
+}
+@container narrow-launcher (height < 245.5px) {
+    #shortcuts:has(#utilities-button) > .setting-btn { grid-area: auto; }
+}
+@container narrow-launcher (height < 181.5px) {
     #shortcuts > .setting-btn { grid-area: auto; }
 }
 #master-modal .setting-btn {
@@ -221,13 +255,15 @@
     #master-modal .prisma-panels-layout { grid-template-columns: 1fr; }
 }
 @media (max-height: 560px) {
-    #master-modal header { padding-block: 6px; }
+    #utilities header, #master-modal header { padding-block: 6px; }
+    #utilities .tools { padding-block: 12px; }
+    #utilities footer { min-height: 36px; }
     #master-modal .choices { --inset: 12px; }
     #master-modal .menu-footer { height: 36px; padding-block: 0; }
     #hover-description { line-height: 16px; }
 }
 .enlarged #utilities {
     zoom: var(--scale);
-    max-width: calc(90vw / var(--scale));
+    max-width: calc(94vw / var(--scale));
     max-height: calc(90vh / var(--scale));
 }
