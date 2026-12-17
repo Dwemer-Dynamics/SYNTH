@@ -26,17 +26,22 @@ SynthUi.page('settings', ctx => {
     // [category, [[card title, note, [setting or [setting, {min, max, values}]]]]]
     const LAYOUT = {
         'prompt-rechat': [
-            ['Prompt & Rechat', 'The roleplay rules every NPC follows and how NPCs answer one another.', ['PROMPT_HEAD', 'EMOTEMOODS',
-                'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED',
+            ['Prompt', 'The roleplay rules every NPC follows.', ['PROMPT_HEAD', 'EMOTEMOODS',
+                'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED']],
+            ['Rechat', 'How NPCs answer one another.', [
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
         ],
         'global-connectors': [
-            ['Global Connectors', 'The language models behind background tasks. Dialogue models are chosen per profile.', [
-                'JEV_ACTIONS_ENABLED', 'CORE_CONNECTOR_DECISION', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE',
-                'TWO_STEP_ACTIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP', ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000}],
+            ['Decision', 'Choose how NPCs select actions. Dialogue models are chosen per profile.', [
+                'JEV_ACTIONS_ENABLED', 'CORE_CONNECTOR_DECISION', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE']],
+            ['Two-step actions', 'Choose the model and time limit for two-step actions.', [
+                'TWO_STEP_ACTIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP', ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000}]]],
+            ['Background tasks', 'Models for player text, diaries, memory and scene processing.', [
                 'CORE_CONNECTOR_PLAYER', 'CORE_CONNECTOR_DIARY', 'CORE_CONNECTOR_SUMMARY', 'CORE_CONNECTOR_MEDIUMTERM',
-                'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR',
-                'RELATIONSHIP_SYSTEM_ENABLED', 'RELLLM_CONNECTOR', 'NEVER_CLEAR_RELATIONSHIP_DATA',
+                'SCENE_CLASSIFIER_ENABLED', 'CORE_CONNECTOR_SCENECLASSIFIER', 'CORE_CONNECTOR_PROFILES', 'CORE_CONNECTOR_DIRECTOR']],
+            ['Relationships', 'Manage relationship updates and retention.', [
+                'RELATIONSHIP_SYSTEM_ENABLED', 'RELLLM_CONNECTOR', 'NEVER_CLEAR_RELATIONSHIP_DATA']],
+            ['World knowledge', 'Choose the model for custom world knowledge.', [
                 'WORLDKNOWLEDGE_CUSTOM', 'CORE_CONNECTOR_WORLDKNOWLEDGE_CUSTOM']],
         ],
         'ai-memory': [
@@ -62,14 +67,22 @@ SynthUi.page('settings', ctx => {
                 'ITEM_BLACKLIST', 'SHORTER_NEARBY_ITEM_LIST', 'EVENT_TYPE_FILTER']],
             ['Background Life', 'NPCs that live their own day while you are elsewhere. The roster is on the Background Life page.', [
                 'BGL_ENABLED', 'BGL_MAP_REVEAL_ALL', 'BGL_AUTO_ENROLL', ['BGL_AUTO_ENROLL_MIN_LINES', {min: 3, max: 200}], ['BGL_ROSTER_MAX', {min: 1, max: 50}],
-                ['BGL_TRACK_MINUTES', {min: 1, max: 60}], 'BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
+                ['BGL_TRACK_MINUTES', {min: 1, max: 60}]]],
+            ['Activity & letters', 'Background activity, letters and travel times.', ['BGL_LIFE_ENABLED', 'BGL_LIFE_LETTERS',
                 ['BGL_LIFE_PERIOD_HOURS', {min: 2, max: 72}], ['BGL_LIFE_NPCS_PER_RUN', {min: 1, max: 10}],
                 ['BGL_LIFE_CALLS_PER_HOUR', {min: 1, max: 120}], 'BGL_LIFE_CONNECTOR', ['BGL_LETTER_TRAVEL_HOURS', {min: 0, max: 72}],
-                'BGL_LETTER_ROUTES', 'BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
+                'BGL_LETTER_ROUTES']],
+            ['Encounters & trade', 'Conversations, encounters and trading limits.', ['BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
                 ['BGL_CAPS_MAX', {min: 100, max: 20000}], ['BGL_TRADES_PER_DAY', {min: 1, max: 10}],
                 ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}]]],
         ],
     };
+    const MORE = new Set([
+        'JEV_ACTION_TIMEOUT_MS', 'JEV_ACTION_MIN_CONFIDENCE', 'TWO_STEP_ACTION_TIMEOUT_MS',
+        'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', 'BGL_AUTO_ENROLL_MIN_LINES', 'BGL_ROSTER_MAX', 'BGL_TRACK_MINUTES',
+        'BGL_LIFE_PERIOD_HOURS', 'BGL_LIFE_NPCS_PER_RUN', 'BGL_LIFE_CALLS_PER_HOUR', 'BGL_LETTER_TRAVEL_HOURS',
+        'BGL_CAPS_MAX', 'BGL_TRADES_PER_DAY', 'BGL_TRADE_MAX_CAPS',
+    ]);
     const BUCKETS = {enabled_sections: 'Top-level sections', enabled_character_subsections: 'Character', enabled_appearance_subsections:
         'Appearance & state', enabled_general_subsections: 'General instructions', enabled_nearby_actor_subsections: 'Nearby actor details'};
 
@@ -159,6 +172,7 @@ SynthUi.page('settings', ctx => {
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const dirtyRows = () => rows.filter(row => !same(row.read(), row.saved));
     let updatePreview;
+    const disclosures = [];
     const refresh = () => {
         const dirty = dirtyRows();
         saveAll.disabled = busy || dirty.length === 0;
@@ -171,6 +185,13 @@ SynthUi.page('settings', ctx => {
             badge.textContent = count ? ' ' + count : '';
         }
         for (const row of rows) row.node.classList.toggle('is-dirty', !same(row.read(), row.saved));
+        for (const {details, summary, editors} of disclosures) {
+            const changed = editors.filter(row => row.node.classList.contains('is-dirty')).length;
+            const invalid = editors.some(row => row.node.querySelector(':invalid, .st-row-error:not([hidden])'));
+            summary.textContent = 'More settings (' + editors.length + ')' + (changed ? ' · ' + changed + ' unsaved' : '') +
+                (invalid ? ' · Check settings' : '');
+            if (invalid || changed) details.open = true;
+        }
         updatePreview?.();
     };
     const release = guard(() => dirtyRows().length > 0);
@@ -202,7 +223,9 @@ SynthUi.page('settings', ctx => {
     let active = -1;
 
     const reveal = item => {
-        activate(item.category, false, '#' + item.id);
+        activate(item.category, false, item.id ? '#' + item.id : '');
+        const details = item.node.closest('.st-more');
+        if (details) details.open = true;
         const control = item.node.querySelector('input:enabled, select:enabled, textarea:enabled');
         control.focus({preventScroll: true});
         control.scrollIntoView({block: 'center'});
@@ -347,6 +370,7 @@ SynthUi.page('settings', ctx => {
             const panel = h('div', {class: 'st-panel', id: 'st-panel-' + category, role: 'tabpanel', 'aria-labelledby': tab.id, 'data-category': category, hidden: true});
             for (const [title, note, keys] of cards) {
                 const list = h('div', {class: 'st-rows'});
+                const editors = [];
                 for (const entry of keys) {
                     const [key, extra] = Array.isArray(entry) ? entry : [entry, {}];
                     const definition = byKey[key];
@@ -373,12 +397,37 @@ SynthUi.page('settings', ctx => {
                         const text = [label, key, where, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
                         catalog.push({id, category, node, label, where, text});
                     }
-                    list.append(node);
+                    if (MORE.has(key)) editors.push(row);
+                    else list.append(node);
                 }
-                if (list.children.length) panel.append(h('section', {class: 'synth-card st-card'}, h('h2', {text: title}), h('p', {class: 'synth-muted st-note', text: note}), list));
+                if (!list.children.length && !editors.length) continue;
+                const card = h('section', {class: 'synth-card st-card'}, h('h2', {text: title}), h('p', {class: 'synth-muted st-note', text: note}), list);
+                if (editors.length && list.children.length) {
+                    const summary = h('summary');
+                    const details = h('details', {class: 'st-more'}, summary, h('div', {class: 'st-rows'}, editors.map(row => row.node)));
+                    disclosures.push({details, summary, editors});
+                    card.append(details);
+                } else {
+                    list.append(...editors.map(row => row.node));
+                }
+                panel.append(card);
             }
             if (category === 'context-knowledge') {
                 updatePreview = SynthUi.settingsPreview(panel, rows, contextOptions.catalog || {}, BUCKETS);
+            }
+            const headings = panel.querySelectorAll('.st-card > h2');
+            if (headings.length > 1) {
+                const jumps = h('nav', {class: 'st-jumps', 'aria-label': 'Jump to section'}, 'Jump to');
+                for (const heading of headings) {
+                    heading.tabIndex = -1;
+                    const jump = h('button', {type: 'button', text: heading.textContent});
+                    jump.addEventListener('click', () => {
+                        heading.focus({preventScroll: true});
+                        heading.scrollIntoView({block: 'center'});
+                    });
+                    jumps.append(jump);
+                }
+                panel.prepend(jumps);
             }
             tab.hidden = !panel.children.length;
             if (!tab.hidden) panelsBox.append(panel);
@@ -414,8 +463,8 @@ SynthUi.page('settings', ctx => {
         });
         if (invalid.length) {
             status(statusLine, 'Nothing was saved. Fix the marked setting' + (invalid.length === 1 ? '' : 's') + ' first.', 'error');
-            activate(invalid[0].category);
-            invalid[0].node.scrollIntoView({block: 'center'});
+            refresh();
+            reveal(invalid[0]);
             return;
         }
         // Keep the validated batch stable while earlier requests are in flight.
@@ -447,7 +496,7 @@ SynthUi.page('settings', ctx => {
         if (failed) {
             status(statusLine, `${failed} setting${failed === 1 ? ' was' : 's were'} unconfirmed. Each one says why.`, 'error');
             const first = rows.find(row => !row.node.querySelector('.st-row-error').hidden);
-            if (first) { activate(first.category); first.node.scrollIntoView({block: 'center'}); }
+            if (first) reveal(first);
         } else {
             status(statusLine, '');
             toast('Settings saved. Dialogue uses them from its next request.');
