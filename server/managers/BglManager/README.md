@@ -115,7 +115,9 @@ and location the game names. An unloaded persistent NPC keeps the cell and coord
 | `unknown` | never read | none |
 
 The game's current minute comes from the playthrough's newest context (10,000,000 game time per game day, as
-`NpcTaskManager` counts it).
+`NpcTaskManager` counts it). A routine must match the roster NPC's playthrough, form ID and origin plugin
+(case-insensitive). Its place is a prediction. The flat client follows the schedule locally and sends no trip progress.
+A position read carries no schedule revision or occurrence. An off-roster routine therefore adds no map marker.
 
 ## Inner life
 
