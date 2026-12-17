@@ -141,7 +141,7 @@ SynthUi.page('locations', ctx => {
         reading++;
         dialog.close();
         remember(null);
-        (opener?.isConnected ? opener : root).focus?.();
+        (opener?.isConnected ? opener : form.elements.q).focus();
     };
     dialog.querySelector('[data-close]').addEventListener('click', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
