@@ -111,6 +111,7 @@ SynthUi.page('questgen', ctx => {
             button.addEventListener('click', () => {
                 if (dirty && !window.confirm('Discard the unsaved changes?')) return;
                 fill(quest);
+                form.elements.title.focus();
                 history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'questgen', playthrough: pt, quest: quest.quest_id}));
             });
             return h('li', {}, button);
