@@ -166,6 +166,9 @@ Settings, Profiles and the Prompts Manager followed (P35), styled by `assets/set
   `/api/v1/edit/profile`, including the backup dialogue connectors and setting overrides. The default NPC profile is shown as
   the protected NPC defaults. Neither it nor the default Narrator profile can be deleted (the server refuses it too);
   Make NPC default and Make Narrator default move them with `PUT /api/v1/edit/profile/{id}/default`.
+  Editing stays locked until the previous default is read again. Retry refresh repeats only the read.
+  Save All and Metadata JSON send the revision from the draft's original row as `expected_revision`
+  in the PATCH query. On conflict, copy any edits you need before choosing Discard draft and reload.
 - `/ui/configuration?tab=prompts` (`prompts.twig`, `assets/prompts.js`): `GET /api/v1/prompts` and
   `PATCH /api/v1/prompts/{prompt_key}` (custom wording; null clears it).
 

@@ -49,6 +49,9 @@ The client's default `BaseUrl=http://127.0.0.1:8087/synth/` matches the Apache s
 is not loopback, an IP address or this machine's name; to open it by another name, list that name in
 `SYNTH_ALLOWED_HOSTS` (see [docs/HANDOFF.md](docs/HANDOFF.md), Dashboard request safety).
 
+Clients editing profiles must send the revision from the same read with every PATCH.
+See the [API v1 profile routes](api/v1/README.md) for the query parameter and conflict handling.
+
 ## Install
 
 1. **WSL environment.** You need a WSL 2 distribution with `sudo`, `rsync`, Apache 2, PHP 8

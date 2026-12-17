@@ -49,6 +49,9 @@ final class EntityEditor
     // Compare the exact authored content in the mutation itself, including nulls and provenance.
     private const ITEM_REVISION = "encode(sha256(convert_to(json_build_array(plugin, baseid, name, description, origin)::text, 'UTF8')), 'hex')";
 
+    // Bind a web draft to one PostgreSQL row version without hashing any stored secrets.
+    private const PROFILE_REVISION = "encode(sha256(convert_to(json_build_array(id, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
+
     /** Query parameters a list accepts; anything else is refused. */
     private const LIST_PARAMETERS = ['limit', 'offset', 'order', 'q', 'filter', 'prefix', 'exclude'];
 
@@ -336,6 +339,15 @@ final class EntityEditor
         if ($set === []) {
             throw EditError::invalid('Send at least one column to change.', 'empty_change');
         }
+        if ($name === 'profile') {
+            if ($expectedRevision === null || !preg_match('/^[a-f0-9]{64}$/D', $expectedRevision)) {
+                throw EditError::invalid('Supply the current expected_revision.', 'invalid_revision');
+            }
+            // Use the same predicate for secret restoration and the final UPDATE.
+            $whereSql .= ' AND ' . self::PROFILE_REVISION . ' = ?';
+            $keyParams[] = $expectedRevision;
+            $keyTypes[] = 'text';
+        }
         if ($name === 'item-description-custom') {
             $whereSql .= self::itemGuard($expectedRevision);
             $keyParams[] = $expectedRevision;
@@ -366,6 +378,9 @@ final class EntityEditor
             [...array_column(array_values($set), 1), ...$keyTypes]
         )['count'];
         if ($changed === 0) {
+            if ($name === 'profile') {
+                throw EditError::conflict('The profile changed. Reload before saving.', 'stale_revision');
+            }
             if ($name === 'item-description-custom') {
                 throw EditError::conflict('Reload the changed description.', 'stale_revision');
             }
@@ -787,6 +802,9 @@ final class EntityEditor
             $record[$column['column']] = $value;
         }
 
+        if ($name === 'profile') {
+            $record['revision'] = $row['revision'];
+        }
         if ($name === 'item-description-custom' || $name === 'item-description') {
             $record['origin'] = $row['origin'];
             $record['revision'] = $row['revision'] ?? null;
@@ -1016,7 +1034,9 @@ final class EntityEditor
             }
         }
 
-        if ($name === 'item-description-custom') {
+        if ($name === 'profile') {
+            $list[] = self::PROFILE_REVISION . ' AS revision';
+        } elseif ($name === 'item-description-custom') {
             $list[] = 'origin';
             $list[] = self::ITEM_REVISION . ' AS revision';
         } elseif ($name === 'item-description') {

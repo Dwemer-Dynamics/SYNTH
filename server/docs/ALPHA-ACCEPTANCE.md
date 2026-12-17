@@ -824,6 +824,11 @@ evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/desi
 
 ## Configuration and UI
 
+- [ ] Move the NPC default and then the Narrator default. After each move, edit the former default
+      without reloading the page and check that unrelated metadata survives. Fail the refresh and
+      verify that retry only reads. Check Save All and Metadata JSON in two tabs. A stale draft must
+      remain available after a 409 until explicitly discarded. Verify clone and import still create profiles.
+
 - [x] Disposable rendered-page checks: installed biography/DLC lore visibility in
       the canonical schema, distinct library/encountered-profile home counters,
       effective custom overrides, alias/tag search and lossless article editing.
