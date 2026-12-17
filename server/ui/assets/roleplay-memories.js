@@ -116,8 +116,14 @@ SynthUi.page('roleplay-memories', ctx => {
     // ---- Edit ----
     let editing = null;
     const editStatus = editDialog.querySelector('[data-edit-status]');
+    const lockEdit = busy => {
+        for (const field of ['summary', 'companions', 'tags']) editForm.elements[field].readOnly = busy;
+        editForm.querySelector('[type="submit"]').disabled = busy;
+    };
     const openEdit = item => {
-        editing = item;
+        // A reopened record starts a new edit even when its row ID is unchanged.
+        editing = {...item};
+        lockEdit(false);
         editDialog.querySelector('[data-edit-title]').textContent = 'Edit memory ' + item.rowid;
         editForm.elements.summary.value = item.summary ?? '';
         editForm.elements.companions.value = item.companions ?? '';
@@ -128,15 +134,19 @@ SynthUi.page('roleplay-memories', ctx => {
     editDialog.querySelector('[data-close]').addEventListener('click', () => editDialog.close());
     editForm.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!editing) return;
+        if (!editing || !editDialog.open || editForm.querySelector('[type="submit"]').disabled) return;
+        const session = editing;
+        lockEdit(true);
         status(editStatus, 'Saving…');
         try {
             const result = await admin({action: 'edit', id: Number(editing.rowid), revision: Number(editing.revision ?? 0), fields: {
                 summary: editForm.elements.summary.value, companions: editForm.elements.companions.value, tags: editForm.elements.tags.value,
             }});
-            editDialog.close();
+            if (editing === session && editDialog.open) editDialog.close();
             done('Memory saved. Its embedding is refreshed by the memory workers.', result);
         } catch (error) {
+            if (editing !== session || !editDialog.open) return;
+            lockEdit(false);
             if (error?.name === 'AbortError') return;
             status(editStatus, error.status === 409 ? 'Someone changed this memory in the meantime. Close, reload and edit again.' : error.message || 'The memory could not be saved.', 'error');
         }
@@ -294,16 +304,25 @@ Type ${words} to continue.`);
         next.href = pageUrl({offset: state.offset + LIMIT});
         pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / LIMIT) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / LIMIT));
     };
+    let listVersion = 0;
     const load = async () => {
+        const version = ++listVersion;
+        selectAll.disabled = true;
+        region.hidden = inspector.hidden = pager.hidden = true;
+        items = [];
+        rows.replaceChildren();
+        details.replaceChildren();
+        refreshChoice();
         const query = new URLSearchParams({limit: String(LIMIT), offset: String(state.offset), order: '-rowid'});
         if (state.status !== 'all') query.set('filter[status]', state.status);
         if (state.q) query.set('q', state.q);
         try {
             const list = await api.json(url.edit('/memory?' + query), {signal});
+            if (version !== listVersion) return;
             if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Memories could not be read.');
             render(list);
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Memories could not be read.', 'error');
+            if (version === listVersion && error?.name !== 'AbortError') status(line, error.message || 'Memories could not be read.', 'error');
         }
     };
 
