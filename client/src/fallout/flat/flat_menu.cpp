@@ -106,6 +106,7 @@ void start_portraits(bool group) {
 struct Event {
     PrismaView dom{};
     std::string command;
+    bool edit{};
 };
 std::mutex gate;
 std::deque<Event> events;
@@ -120,7 +121,12 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     if (settings && !size) return;
     if (dom && settings_dom && dom != settings_dom) return;
     if (dom && dom == settings_dom) mcm::revoke(); // a second DOM retires any live editor
-    const bool edit = settings && !std::string_view{text, size}.starts_with(R"({"type":"mcmProbe",)");
+    // Panel reads share the bounded FIFO. Only a canonical Globals save includes a base revision.
+    // The pump still validates the complete command before dispatch.
+    const std::string_view command{text ? text : "", size};
+    const bool panelRead = command.starts_with(R"({"type":"settings.profiles.v1",)") ||
+        (command.starts_with(R"({"type":"settings.globals.v1",)") && command.find(R"(,"base":)") == std::string_view::npos);
+    const bool edit = settings && !panelRead && !command.starts_with(R"({"type":"mcmProbe",)");
     if (events.size() >= 16 || size > limit || (edit && edit_queued)) {
         if (settings_inbox) mcm::revoke();
         overflow = true;
@@ -128,7 +134,7 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     }
     try {
         if (edit) edit_queued = true;
-        events.push_back({dom, text ? std::string{text, size} : std::string{}});
+        events.push_back({dom, std::string{command}, edit});
     } catch (...) {
         if (settings_inbox) mcm::revoke();
         overflow = true;
@@ -641,7 +647,7 @@ static bool pump_settings(client::PluginSession& argOwner) {
         if (!events.empty()) {
             event = std::move(events.front());
             events.pop_front();
-            if (!event.dom && !event.command.starts_with(R"({"type":"mcmProbe",)")) edit_queued = false;
+            if (event.edit) edit_queued = false;
         }
     }
     if (event.dom) {
