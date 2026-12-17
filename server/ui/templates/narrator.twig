@@ -16,7 +16,7 @@
 {% import 'components/ui.twig' as ui %}
 <p class="synth-status" data-status role="status">Loading the narrator…</p>
 <section class="nr-library" id="private-narrators" aria-labelledby="nr-private-title" data-private hidden>
-    <h2 id="nr-private-title">Private narrators</h2>
+    <h2 id="nr-private-title" tabindex="-1">Private narrators</h2>
     <p class="synth-status" data-private-status role="status"></p>
     <div data-private-list hidden>
         <div class="synth-card nr-search">
@@ -28,8 +28,9 @@
     <p class="synth-muted st-note">Named narrators that only the player hears. Each save stores the narrator revisions it applied, the selection and the private transcript, and loading it restores them. Saving here creates a new revision; select the narrator again in game to apply it. Private lines never enter NPC dialogue, diaries or memories.</p>
     <p class="synth-status" data-record-status role="status"></p>
     <button type="button" data-private-new hidden>New private narrator</button>
+    <dialog class="nr-editor" aria-labelledby="nr-editor-title"></dialog>
     <form class="synth-card nr-private-form" data-private-form hidden novalidate>
-        <h3 data-private-form-title>New private narrator</h3>
+        <h3 id="nr-editor-title" tabindex="-1" data-private-form-title>New private narrator</h3>
         <small class="synth-muted" data-private-id hidden></small>
         <div class="nr-private-grid">
             <label>Name <input type="text" name="name" maxlength="64" required></label>

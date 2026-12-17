@@ -47,3 +47,18 @@
 @media (max-width: 720px) {
     .narrator-page .nr-portrait { width: 72px; font-size: 2rem; }
 }
+
+.narrator-page .nr-editor { width: min(1180px, 100vw - 2rem); max-height: 92dvh; padding: 0; overscroll-behavior: contain; }
+.nr-editor .nr-private-form { margin: 0; padding: 0 16px 16px; border: 0; grid-template-columns: minmax(0, 1fr); }
+.nr-editor-bar {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center; flex-wrap: wrap;
+    gap: 8px; margin: 0 -16px; padding: 12px 16px; overflow-wrap: anywhere;
+    background: var(--synth-surface-2); border-bottom: 1px solid var(--synth-border);
+}
+.nr-editor-bar h3 { margin-right: auto; color: var(--synth-accent); }
+.nr-editor-bar .synth-status { flex-basis: 100%; margin: 0; max-height: 18dvh; overflow: auto; }
+.nr-editor-bar .synth-status:empty { display: none; }
+.nr-editor :is(label, input, select, small) { min-width: 0; overflow-wrap: anywhere; }
+@media (max-height: 560px) {
+    .nr-editor-bar { position: static; }
+}
