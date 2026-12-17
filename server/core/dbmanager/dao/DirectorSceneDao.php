@@ -92,6 +92,11 @@ final class DirectorSceneDao
             ) === false ? null : true;
         }
 
+        // The session lock serializes both carriers, including the gap during recognition.
+        if ($type === 'input_text' && $db->fetchOne(
+            'SELECT 1 FROM public.core_director_audio_attempt WHERE session_id = ? AND request_id = ?',
+            [$session, $request]
+        )) return null;
         if ($type === 'input_audio') {
             if ($attempt === null) return null;
             $attempts = DirectorAudioAttemptDao::using($em);
@@ -218,13 +223,13 @@ final class DirectorSceneDao
                     AND d.execution_mode = 'DIRECTOR'
                     AND jsonb_typeof(p.canonical_event->'payload'->'director_cast') = 'array'
                     AND c.received_at <= e.claimed_at
-                    AND (e.event_type <> 'input_audio' OR NOT EXISTS (
+                    AND NOT EXISTS (
                         SELECT 1 FROM public.core_protocol_event x
                         WHERE x.session_id = e.session_id AND x.generation = e.generation AND x.event_type = 'cancel'
                           AND (x.canonical_event #>> '{payload,cancel_request_id}' = e.request_id
                             OR (x.canonical_event #>> '{payload,scope}' = 'conversation'
                               AND x.canonical_event #>> '{payload,conversation_id}' = p.canonical_event #>> '{payload,conversation_id}'))
-                    ))
+                    )
                     AND NOT EXISTS (
                         SELECT 1 FROM public.core_protocol_event cp
                         JOIN public.core_request_execution ce USING (session_id, request_id)

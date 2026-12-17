@@ -56,7 +56,7 @@ final class DirectorAdmission
                 $failure = 'pending_or_uncertain';
                 $owner = $input;
                 $text = $transcribe($bytes, $media['content_type'], $owner);
-                return is_string($text) ? self::attempt($em, $input, $binding, $settings, $text, false, $attempt) : null;
+                return is_string($text) ? self::attempt($em, $input, $binding, $settings, $text, false, $attempt, $trial['admission']) : null;
             });
         if ($result !== null) {
             $failure = null;
@@ -70,7 +70,7 @@ final class DirectorAdmission
 
     private static function attempt(EntityManager $em, DirectorSubmission $input,
         #[\SensitiveParameter] string $binding, array $settings, #[\SensitiveParameter] ?string $transcript,
-        bool $trial = false, ?string $attempt = null): ?array
+        bool $trial = false, ?string $attempt = null, ?array $expectedAdmission = null): ?array
     {
         $event = $input->event;
         $policy = \synth_dialogue_origin_policy($settings, 'DIRECTOR');
@@ -106,8 +106,14 @@ final class DirectorAdmission
             if ($result !== null && $result['replay'] !== $replay) {
                 throw new LogicException('Director claim and journal disagree.');
             }
+            // Recognition runs outside the transaction. Pin the original capture and ordered cast.
+            if ($expectedAdmission !== null && ($result['admission'] ?? null) !== $expectedAdmission) {
+                $db->rollBack();
+                return null;
+            }
             if ($trial && !$replay) $db->rollbackSavepoint('director_trial');
             $db->commit();
+            if ($trial && !$replay) return $result;
             return $result === null ? null : ['scene_id' => $scene, 'replay' => $replay];
         } catch (\Throwable $error) {
             if ($db->isTransactionActive()) $db->rollBack();

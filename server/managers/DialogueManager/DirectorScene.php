@@ -273,7 +273,7 @@ final class DirectorScene
                 }
                 $journal = ['version' => 2, 'owner' => $owner, 'admission' => $admission, 'context' => $context,
                     'selected' => $selected, 'plan' => null, 'events' => []];
-                return [$journal, ['replay' => false, 'outcome' => true], false];
+                return [$journal, ['replay' => false, 'outcome' => true, 'admission' => $admission], false];
             }
             if (array_keys($journal) !== ['version','owner','admission','context','selected','plan','events']
                 || $journal['version'] !== 2 || !is_array($journal['events']) || !array_is_list($journal['events'])
