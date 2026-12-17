@@ -93,10 +93,10 @@ document.addEventListener('synth:menu-help', function () {
         if (panel.matches(':popover-open')) { render(); }
     });
     var toggle = root.querySelector('.synth-help-toggle');
-    // Keep every existing link in place. Do not expose an unstyled control if the stylesheet fails.
+    // Do not expose an unstyled control if the stylesheet fails.
     var stylesheet = fragment.querySelector('link');
     stylesheet.addEventListener('load', function () {
-        nav.appendChild(toggle);
+        nav.prepend(toggle);
         root.hidden = false;
     }, {once: true});
     document.body.appendChild(fragment);

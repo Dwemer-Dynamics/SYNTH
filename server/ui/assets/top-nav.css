@@ -2,7 +2,7 @@
   The SYNTH top bar and the section row under it, for the Slim/Twig layouts/shell.twig
   (components/top-nav.twig, components/synth-nav.twig). The fixed, animated banner behind the bar is .synth-navbar-wrapper in ui/css/navbar.css.
 
-  The bar uses the page gutter of page-shell.css, so the brand lines up with the page header below it. The page's
+  The bar uses the page gutter of page-shell.css, so the first control lines up with the page header below it. The page's
   menu and tab are marked by colour and an inset underline only, never by a size or weight change, so marking one
   moves nothing.
 */
@@ -204,11 +204,6 @@
     grid-template-columns: 1fr;
 }
 
-.synth-top-out {
-    margin-left: auto;
-    font-size: 0.82rem;
-}
-
 @media (max-width: 1000px) {
     .synth-top-menus {
         display: none;
@@ -216,10 +211,6 @@
 
     .synth-top-all {
         display: block;
-    }
-
-    .synth-top-out {
-        margin-left: 0;
     }
 
     /* Below the bar, inside the page gutters, whatever sits to the right of the Pages button. */
@@ -249,13 +240,6 @@
     .synth-top-link {
         padding: 6px 8px;
         font-size: 0.82rem;
-    }
-
-    .synth-top-out {
-        font-size: 0.72rem;
-        white-space: normal;
-        line-height: 1.1;
-        text-align: center;
     }
 }
 

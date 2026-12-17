@@ -20,12 +20,13 @@
         <p class="hd-name" data-home-character>…</p>
         <p class="hd-welcome" data-home-welcome hidden>Load a save in Fallout 4 to begin.</p>
         <p class="hd-meta"><span data-home-gametime></span><span data-home-location></span><span data-home-activity></span></p>
-        <nav class="hd-actions" aria-label="Playthrough links">
+        <nav class="hd-actions" aria-label="Home links">
             <a class="button btn-primary" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
             <a class="button" href="{{ ui_base_path }}/configuration?tab=player">Player</a>
             <a class="button" href="{{ ui_base_path }}/quickstart">Quickstart</a>
             <button type="button" data-home-saves aria-haspopup="dialog">Browse saves</button>
             <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=playthrough">Manage saves</a>
+            <a class="button" href="{{ nav.distro_home|default('/Dwemer-Dashboard/index.php')|e }}">DwemerDistro Home<span aria-hidden="true"> ↗</span></a>
         </nav>
     </div>
     <div class="hd-hero-side">
