@@ -202,7 +202,10 @@ SynthUi.page('pronunciations', ctx => {
         // Keep edits typed while the save and list refresh were in flight.
         const current = values();
         if (saved && FIELDS.every(name => current[name] === body[name]) && form.elements.enabled.checked === body.enabled) startEdit(null);
-        else if (!saved) statusLine.focus();
+        else if (saved && editing) {
+            // A newer draft may equal the old rule. Compare it to the acknowledged edit from now on.
+            editing = {...editing, ...body};
+        } else if (!saved) statusLine.focus();
     });
     filter.addEventListener('input', render);
     builtinFilter.addEventListener('input', render);
