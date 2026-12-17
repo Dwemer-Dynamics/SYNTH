@@ -59,3 +59,6 @@
 .nr-editor-bar .synth-status { flex-basis: 100%; margin: 0; max-height: 18dvh; overflow: auto; }
 .nr-editor-bar .synth-status:empty { display: none; }
 .nr-editor :is(label, input, select, small) { min-width: 0; overflow-wrap: anywhere; }
+@media (max-height: 480px) {
+    .nr-editor-bar:has(.synth-status:not(:empty)) { position: static; }
+}
