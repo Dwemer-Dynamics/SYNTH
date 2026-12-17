@@ -701,6 +701,8 @@ SynthUi.page('npcs', ctx => {
         const pictureLine = $('[data-pictures-status]');
         grid.replaceChildren();
         status(pictureLine, 'Loading the gallery…');
+        // The Picture button is hidden once More closes. Return to its visible summary.
+        more.querySelector('summary').focus({preventScroll: true});
         pictures.showModal();
         try {
             const data = await api.json(url.root('/npcs/pictures'), {signal});
@@ -1117,6 +1119,10 @@ SynthUi.page('npcs', ctx => {
     const knowledge = h('button', {type: 'button', text: 'World Knowledge', disabled: true});
     tabsBox.after(knowledge);
     const more = $('.npcs-more');
+    document.addEventListener('focusin', event => {
+        if (more.open && !more.contains(event.target)) more.open = false;
+    }, {signal});
+    $('[data-choose-import]').addEventListener('click', () => $('[data-editor-import]').click());
     dialog.addEventListener('click', event => {
         if (!event.target.closest('.npcs-more summary')) more.open = false;
     });
