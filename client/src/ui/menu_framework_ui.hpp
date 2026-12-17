@@ -890,13 +890,11 @@ inline void request_chat_panel_read() {
 
 // Render-thread display preferences only. Neither changes capture, history or the game subtitle setting.
 inline bool recent_on_hud = false;
-inline bool recent_show_vanilla = false;
 
 inline void draw_recent_context(const ChatPanel::Recent& lines, bool passive) {
     unsigned shown = 0;
     for (const auto& line : lines) {
         if (!line) break;
-        if (line->vanilla && !recent_show_vanilla) continue;
         ImGuiMCP::TextWrapped("%s%s%s%s", line->vanilla ? "[Vanilla] " : "", line->speaker.c_str(),
                               line->speaker.empty() ? "" : ": ", line->text.c_str());
         if (++shown == 3 && passive) break;
@@ -1106,7 +1104,9 @@ inline void __stdcall render_chatbox() {
         } else if (tab == 3) {
             ImGuiMCP::Checkbox("Show on HUD##SYNTH.Chat.Recent", &recent_on_hud);
             ImGuiMCP::SameLine();
-            ImGuiMCP::Checkbox("Show vanilla dialogue##SYNTH.Chat.Recent", &recent_show_vanilla);
+            auto& preference = ChatPanel::get().showVanilla;
+            bool vanilla = preference.load();
+            if (ImGuiMCP::Checkbox("Show vanilla dialogue##SYNTH.Chat.Recent", &vanilla)) preference.store(vanilla);
             ImGuiMCP::TextDisabled("Newest first. Display only. Capture and AI context stay unchanged.");
             if (ImGuiMCP::BeginChild("SYNTH.Chat.Recent", ImGuiMCP::ImVec2{0.0f, 0.0f}))
                 draw_recent_context(ChatPanel::get().recent(), false);
@@ -1230,7 +1230,7 @@ inline void __stdcall render_status_hud() {
     if (!viewport) return;
     if (show_recent && viewport->WorkSize.x > 0 && viewport->WorkSize.y > 0) {
         const auto lines = ChatPanel::get().recent();
-        if (std::ranges::any_of(lines, [](const auto& line) { return line && (!line->vanilla || recent_show_vanilla); })) {
+        if (lines.front()) {
             ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - 16.0f,
                                                         viewport->WorkPos.y + 16.0f},
                                        ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{1.0f, 0.0f});
