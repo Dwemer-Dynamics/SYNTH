@@ -1,0 +1,53 @@
+<?php
+
+/** Project stored automation progress without advancing gameplay. */
+
+declare(strict_types=1);
+
+namespace Synth\Managers\NpcTaskManager;
+
+use Synth\Core\Entities\System\AiQuest;
+use Synth\Core\Entities\System\Automation;
+
+/** A monitor, never an execution or cancellation authority. */
+final class Automations {
+    /** Discard the overview if the active load changes during the read. */
+    public static function overview(object $db): ?array {
+        $load = AiQuest::loadedSession();
+        if ($load === null || ($data = Automation::read($db, $load)) === null) {
+            return null;
+        }
+        require_once dirname(__DIR__) . '/ListenerManager/Native/synth_ingress.php';
+        $flat = $data['runtime_variant'] === 'flat';
+        $capabilities = $data['capabilities'];
+        $social = $flat && !array_diff(['social.tasks.v1', 'context.saved_anchor', 'dialogue.turn_ownership'], $capabilities);
+        $visits = [];
+        foreach ($social ? Automation::visits($db, $load, $data) : [] as $row) {
+            foreach (['input_origin', 'progress_origin'] as $key) {
+                $origin = json_decode((string) $row[$key], true, 32, JSON_THROW_ON_ERROR);
+                if (!hash_equals($row[$key . '_sha256'], hash('sha256', synth_protocol_canonical_json($origin)))) {
+                    throw new \DomainException('Invalid social task evidence');
+                }
+            }
+            $input = json_decode($row['input_payload'], true, 32, JSON_THROW_ON_ERROR);
+            $actor = $input['performer'];
+            $recipient = $input['recipient'];
+            $visits[] = [
+                'id' => $row['task_id'], 'npc_name' => $actor['display_name'] ?? $actor['form_id'],
+                'npc_form_id' => $actor['form_id'], 'npc_plugin' => $actor['origin_plugin'],
+                'recipient' => $recipient['display_name'] ?? $recipient['form_id'],
+                'recipient_plugin' => $recipient['origin_plugin'], 'recipient_form_id' => $recipient['form_id'],
+                'place_name' => $input['location_name'] ?? '', 'when' => $input['when'],
+                'revision' => (string) $row['history_event_id'], 'recorded_at' => $row['recorded_at'],
+                'status' => $row['status'], 'claimed' => $row['claimed'],
+            ];
+        }
+
+        return AiQuest::loadedSession() !== $load ? null : [
+            'playthrough' => $load['playthrough_id'], 'load' => hash('sha256', json_encode($load, JSON_THROW_ON_ERROR)),
+            'runtime' => $data['runtime_variant'], 'context_at' => $data['received_at'],
+            'schedule_limit' => $flat && in_array(NpcSchedules::CAPABILITY, $capabilities, true) ? NpcSchedules::MAX_ENTRIES : 0,
+            'social' => $social, 'routines' => $data['routines'], 'commitments' => $data['commitments'], 'visits' => $visits,
+        ];
+    }
+}

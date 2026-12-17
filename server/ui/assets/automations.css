@@ -1,0 +1,18 @@
+.automations [data-work], .automations [data-context] { overflow-wrap: anywhere; }
+.automations .work-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    gap: var(--synth-space-3);
+}
+.automations details {
+    min-width: 0;
+    padding: var(--synth-space-3);
+    border: 1px solid var(--synth-border);
+    border-radius: .5rem;
+}
+.automations summary { cursor: pointer; }
+.automations summary:focus-visible { outline: 2px solid currentColor; outline-offset: .25rem; }
+.automations summary span { display: block; margin-top: .4rem; }
+.automations [data-claimed] { border-inline-start: .25rem solid currentColor; }
+.automations .control-filters > label { min-width: 0; max-width: 100%; }
+.automations .control-filters :is(input, select) { width: 100%; min-width: 0; }

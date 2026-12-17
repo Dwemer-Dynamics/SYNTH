@@ -115,6 +115,7 @@ use Synth\Core\DbManager\Dao\QuestShadowDecisionDao;
 use Synth\Core\DbManager\Dao\WorldKnowledgeGameplayDao;
 use Synth\Core\DbManager\Dao\NpcPlaceDao;
 use Synth\Core\DbManager\Dao\NpcScheduleDao;
+use Synth\Core\DbManager\Dao\AutomationDao;
 use Synth\Core\DbManager\Dao\NpcTaskDao;
 use Synth\Core\DbManager\Dao\BglEnrollmentDao;
 use Synth\Core\DbManager\Dao\BglPositionDao;
@@ -268,6 +269,7 @@ final class Database
         WorldKnowledgeGameplayDao::class,
         NpcPlaceDao::class,
         NpcScheduleDao::class,
+        AutomationDao::class,
         NpcTaskDao::class,
         BglEnrollmentDao::class,
         BglPositionDao::class,

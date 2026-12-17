@@ -180,6 +180,7 @@ $configurationPages = [
     'profiles' => ['template' => 'profiles.twig', 'menu' => 'settings', 'tab' => 'profiles', 'no_store' => true, 'loader' => 'settingLabels'],
     'prompts' => ['template' => 'prompts.twig', 'menu' => 'settings', 'tab' => 'prompts', 'no_store' => true],
     // R13b: the last classic Settings and World pages.
+    'automations' => ['template' => 'automations.twig', 'menu' => 'settings', 'tab' => 'automations', 'no_store' => true],
     'serverplugins' => ['template' => 'server-plugins.twig', 'menu' => 'settings', 'tab' => 'serverplugins', 'no_store' => true],
     'extensions' => ['template' => 'extensions.twig', 'menu' => 'settings', 'tab' => 'extensions', 'no_store' => true],
     'narrator' => ['template' => 'narrator.twig', 'menu' => 'world', 'tab' => 'narrator', 'no_store' => true],
@@ -387,6 +388,9 @@ $renderSection = static function (ServerRequestInterface $request, ResponseInter
         $pages = $configurationPages;
     } else {
         $section = $query['section'] ?? 'home';
+        if ($section === 'control' && $tab === 'automations') {
+            return $redirect($response, $synthUiBasePath . '/configuration?tab=automations');
+        }
         $where = is_string($section) && isset($sectionPages[$section]) ? $section : 'home';
         $pages = $sectionPages[$where];
     }

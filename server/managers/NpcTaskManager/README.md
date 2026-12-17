@@ -60,6 +60,19 @@ replaces its list with each one and applies it on its own clock (protocol v2 REA
 entry gets a new revision, so the game applies it again the same day. A VR or v1 event that lists the capability is
 refused at ingress.
 
+## Automations
+
+Settings → Tools → Automations reads GET /api/v1/edit/automations every four seconds while visible.
+The latest unambiguous active load and its saved player identity are required. A different load at
+the final check discards the result. Routines and open commitments retain the stored NPC form and
+origin plugin regardless of roster membership. They are playthrough records, not checkpoint receipts.
+The schedule list includes entries beyond the flat transport limit. Reading never expires a task.
+
+Social visits use the player's saved ancestry and completed request evidence. The page excludes
+private input and omits topics, dialogue and event payloads. A claim requires the current generation
+and an unexpired execution lease. Stored progress alone cannot prove live movement or delivery.
+There are no writes, provider calls or controls for cancelling work.
+
 ## Not proven
 
 - Nothing here has run against a live database or in game.

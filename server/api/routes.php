@@ -244,6 +244,11 @@ if ($route === 'edit/quests' || str_starts_with($route, 'edit/quests/')) {
     return;
 }
 
+if ($route === 'edit/automations') {
+    require __DIR__ . '/v1/editing/automations.php';
+    return;
+}
+
 // The Background Life page (managers/BglManager): the roster of a playthrough and the player's own enrolment; own gates.
 if ($route === 'edit/bgl' || str_starts_with($route, 'edit/bgl/')) {
     require __DIR__ . '/v1/editing/bgl-roster.php';
