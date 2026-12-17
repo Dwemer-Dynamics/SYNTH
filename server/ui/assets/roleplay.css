@@ -150,10 +150,21 @@
 .roleplay-view .pipvision-actions { display: grid; min-width: 0; gap: var(--synth-space-3); margin: var(--synth-space-4) 0 0; padding: var(--synth-space-3) var(--synth-space-4); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
 .roleplay-view .pipvision-action-row { display: flex; flex-wrap: wrap; gap: var(--synth-space-2); }
 /* Looks view: one compact row per place or person; locked looks carry the accent border. */
-.roleplay-view .pipvision-looks { display: grid; gap: var(--synth-space-2); }
-.roleplay-view .pipvision-look { display: grid; gap: var(--synth-space-1); padding: var(--synth-space-3) var(--synth-space-4); text-align: left; background: var(--synth-surface-1); border: 1px solid var(--synth-border); border-radius: var(--synth-radius-sm); }
-.roleplay-view .pipvision-look.is-locked { border-color: var(--synth-accent); }
-.roleplay-view .pipvision-look-text { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.roleplay-view .pipvision-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr)); gap: 8px; }
+.roleplay-view .pipvision-look {
+    display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 6px;
+    min-width: 0; margin: 0 !important; padding: 8px 10px !important; text-align: left; font: inherit; font-size: inherit !important; overflow-wrap: anywhere;
+    background: var(--synth-surface-1) !important; border: 1px solid var(--synth-border) !important; border-radius: 4px !important;
+}
+.roleplay-view .pipvision-look.is-locked { border-color: var(--synth-accent) !important; }
+.roleplay-view .pipvision-look .pipvision-flags { align-items: baseline; gap: 6px; }
+.roleplay-view .pipvision-look .synth-pill { padding: 0 6px; font-size: .78em; border-radius: 3px; }
+.roleplay-view .pipvision-look .pipvision-kind { font-size: .78em; text-transform: uppercase; letter-spacing: .04em; color: var(--synth-text-muted); }
+.roleplay-view .pipvision-look .synth-muted { font-size: .85em; }
+.roleplay-view .pipvision-look .synth-muted:empty { display: none; }
+.roleplay-view .pipvision-look-text { white-space: pre-wrap; }
+.roleplay-view [data-look-dialog] { box-sizing: border-box; overflow-wrap: anywhere; }
+.roleplay-view [data-look-form] textarea { box-sizing: border-box; max-width: 100%; margin-inline: 0 !important; }
 
 @media (max-width: 760px) {
     .roleplay-view .diary-layout { grid-template-columns: minmax(0, 1fr); }
