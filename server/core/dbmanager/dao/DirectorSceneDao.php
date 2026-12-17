@@ -29,7 +29,7 @@ final class DirectorSceneDao
 
         $key = [$owner['session_id'], $owner['request_id']];
         $session = $db->fetchAssociative(
-            "SELECT playthrough_id, runtime_variant, active_generation, active_turn_id, active_turn_sequence,
+            "SELECT capabilities, client_version, runtime_version, playthrough_id, runtime_variant, active_generation, active_turn_id, active_turn_sequence,
                     spectator_epoch, spectator_generation, spectator_applied, state,
                     (spectator_verifier ~ '^[0-9a-f]{64}$' AND capabilities @> '[\"dialogue.spectator.v1\"]'::jsonb)::int AS bound
              FROM public.core_runtime_session WHERE session_id = ? FOR UPDATE", [$key[0]]
@@ -76,29 +76,69 @@ final class DirectorSceneDao
             && (string) $execution['spectator_revision'] === $owner['spectator_revision']
             && $policy['config_value'] === '1' && $policy['spectator_epoch'] === $owner['spectator_epoch']
             && (string) $policy['spectator_revision'] === $owner['spectator_revision']
-            && $db->fetchOne(
-                "SELECT 1 FROM public.core_request_execution e
+            && ($proof = $db->fetchAssociative(
+                "SELECT p.canonical_event, e.event_type, c.player_identity_id,
+                        c.target_identity_id, c.audience_identity_ids,
+                        cp.canonical_event AS context_event, cp.event_sha256 AS context_sha256,
+                        cp.request_id AS context_request_id, cp.turn_id AS context_turn_id
+                 FROM public.core_request_execution e
                  JOIN public.core_protocol_event p USING (session_id, request_id, generation, turn_id, event_type)
                  JOIN public.core_dialogue_origin_policy d USING (session_id, request_id)
                  JOIN public.core_runtime_context c ON c.session_id = e.session_id AND c.generation = e.generation
                     AND c.snapshot_sequence = e.spectator_context_sequence
+                 JOIN public.core_protocol_event cp ON cp.session_id = c.session_id AND cp.generation = c.generation
+                    AND cp.event_type = 'context' AND cp.canonical_event->'payload' = c.context_payload
+                    AND jsonb_typeof(cp.canonical_event->'capabilities') = 'array'
+                 JOIN public.core_request_execution ce ON ce.session_id = cp.session_id AND ce.request_id = cp.request_id
+                    AND ce.generation = cp.generation AND ce.turn_id = cp.turn_id AND ce.event_type = cp.event_type
+                    AND ce.request_sha256 = cp.event_sha256 AND ce.state = 'complete' AND ce.error_code IS NULL
+                 JOIN public.core_actor_identity player ON player.id = c.player_identity_id
+                    AND player.game = 'fo4' AND player.playthrough_id = c.playthrough_id
+                    AND upper(player.full_form_id) = upper(c.context_payload->'player'->>'form_id')
+                    AND lower(player.origin_plugin) = lower(c.context_payload->'player'->>'origin_plugin')
                  WHERE e.session_id = ? AND e.request_id = ? AND c.playthrough_id = ?
                     AND p.event_sha256 = e.request_sha256 AND e.event_type IN ('input_text','input_audio')
                     AND p.canonical_event->>'context_sequence' = e.spectator_context_sequence::text
                     AND d.execution_mode = 'DIRECTOR'
+                    AND jsonb_typeof(p.canonical_event->'payload'->'director_cast') = 'array'
+                    AND c.received_at <= e.claimed_at
                     AND NOT EXISTS (
                         SELECT 1 FROM public.core_protocol_event cp
                         JOIN public.core_request_execution ce USING (session_id, request_id)
                         WHERE cp.session_id = e.session_id AND cp.generation = e.generation AND cp.event_type = 'context'
                           AND cp.canonical_event->'payload'->>'snapshot_sequence' = e.spectator_context_sequence::text
                           AND ce.state = 'cancelled'
-                    ) FOR SHARE OF p, d, c",
+                    ) FOR SHARE OF p, d, c, player, cp, ce",
                 [...$key, $owner['playthrough_id']]
+            ));
+        if ($live) {
+            // Resolve only the explicit selection, in request order, on the same locked connection.
+            $rows = $db->fetchAllAssociative(
+                "SELECT picked.ordinal, a.id AS actor_identity_id, to_jsonb(n) AS npc
+                 FROM public.core_protocol_event p
+                 CROSS JOIN LATERAL jsonb_array_elements(p.canonical_event->'payload'->'director_cast')
+                     WITH ORDINALITY picked(actor, ordinal)
+                 JOIN public.core_actor_identity a ON a.game = 'fo4' AND a.playthrough_id = ?
+                     AND upper(a.full_form_id) = upper(picked.actor->>'form_id')
+                     AND lower(a.origin_plugin) = lower(picked.actor->>'origin_plugin')
+                 JOIN public.core_npc n ON n.actor_identity_id = a.id
+                 JOIN public.core_profiles profile ON profile.id = n.profile_id
+                 WHERE p.session_id = ? AND p.request_id = ?
+                 ORDER BY picked.ordinal LIMIT 7 FOR SHARE OF a, n, profile",
+                [$session['playthrough_id'], ...$key]
             );
+            $proof += array_intersect_key($session, array_flip(['capabilities','client_version','runtime_version']));
+            // Sample database time after potentially blocking cast locks.
+            $proof['age'] = $db->fetchOne(
+                'SELECT EXTRACT(EPOCH FROM clock_timestamp() - c.received_at)
+                 FROM public.core_runtime_context c WHERE session_id = ? AND generation = ? AND snapshot_sequence = ?',
+                [$key[0], $owner['generation'], $owner['context_sequence']]
+            );
+        }
         if (!$live && !$row) return null;
 
         // No stale operation may call the adapter, including an otherwise exact duplicate.
-        [$next, $result, $cancelled] = $live ? $advance($journal) : [$journal, null, true];
+        [$next, $result, $cancelled] = $live ? $advance($journal, $proof, $rows) : [$journal, null, true];
         if ($next === null && !$row) return null;
         if (!is_array($next) || ($next['owner'] ?? null) !== $owner || !is_bool($cancelled)) {
             throw new LogicException('Invalid Director transition.');

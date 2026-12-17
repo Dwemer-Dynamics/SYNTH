@@ -213,13 +213,13 @@ final class DirectorScene
         return ['complete' => $this->completed === count($this->lines), 'actor' => $speaker, 'offer' => $offer];
     }
 
-    // The snapshot reader runs under the owner locks. Commands are internal positional lists, never wire objects.
-    public static function transition(object $db, array $owner, string $id, \Closure $readLive, array $command): ?array
+    // The server supplies the capture lifetime. Commands are internal positional lists, never wire objects.
+    public static function transition(object $db, array $owner, string $id, int $maxAgeSeconds, array $command): ?array
     {
         ksort($owner);
-        return DirectorSceneRecord::transition($db, $owner, $id, static function (?array $journal) use ($owner, $readLive, $command): array {
-            $live = $readLive();
-            if (!is_array($live)) $live = [];
+        return DirectorSceneRecord::transition($db, $owner, $id, static function (?array $journal, array $proof, array $rows) use ($owner, $maxAgeSeconds, $command): array {
+            $live = DirectorSceneSnapshot::fromLocked($owner, $proof, $rows, $maxAgeSeconds);
+            if ($live === null) return [$journal, null, true];
             if ($journal === null) {
                 if (array_keys($command) !== [0, 1] || $command[0] !== 'plan') throw new DomainException('director_missing');
                 $scene = self::plan($live, $command[1]);
