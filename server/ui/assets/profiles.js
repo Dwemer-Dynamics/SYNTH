@@ -427,6 +427,7 @@ SynthUi.page('profiles', ctx => {
         if (!file || busy) return;
         setBusy(true);
         status(sideStatus, 'Importing ' + file.name + '…');
+        let created;
         const made = [];
         const edit = (path, options) => api.json(url.edit(path), {...options, purpose: api.EDIT, signal});
         try {
@@ -462,14 +463,18 @@ SynthUi.page('profiles', ctx => {
             let label = String(values.label || file.name.replace(/(_export)?\.json$/i, '') || 'Imported profile').trim().slice(0, 200);
             for (let n = 2; taken.has(label.toLowerCase()); n++) label = String(values.label || 'Imported profile').slice(0, 180) + ' (' + n + ')';
             values.label = label;
-            const created = (await edit('/profile', {method: 'POST', body: values})).item;
-            window.location.assign(url.ui('/configuration', {tab: 'profiles', profile: created.id}));
+            created = (await edit('/profile', {method: 'POST', body: values})).item;
         } catch (error) {
             if (error?.name === 'AbortError') return;
             for (const path of made.reverse()) await edit(path, {method: 'DELETE'}).catch(() => {});
             setBusy(false);
             status(sideStatus, 'Not imported: ' + (error.message || 'the server refused it') + (made.length ? ' The connectors it had made were removed.' : ''), 'error');
+            return;
         }
+        // Navigation may be cancelled. Keep the current draft usable and the imported connectors intact.
+        setBusy(false);
+        status(sideStatus, 'Profile imported. Reload to see it if you stay on this page.');
+        window.location.assign(url.ui('/configuration', {tab: 'profiles', profile: created.id}));
     });
 
     // Clone: a new profile with the same columns and metadata (not the slot or the default flags), named "(copy)".
