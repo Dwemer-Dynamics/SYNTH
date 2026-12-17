@@ -16,8 +16,13 @@ SynthUi.page('prompts', ctx => {
     const customOnly = $('[data-pm-custom-only]');
     const count = $('[data-pm-count]');
 
+    const layout = $('.pm-layout');
+    const narrow = window.matchMedia('(max-width: 900px)');
+    const clearSearch = $('.pm-search-clear');
+    const badge = item => h('span', {class: 'synth-pill' + (isCustom(item) ? ' is-ok' : ''), text: isCustom(item) ? 'Custom' : 'Default'});
+
     let prompts = [];
-    let current = null; // {item, draft (textarea), dirty()}
+    let current = null; // {item, dirty(), changed()}
     let busy = false;
     const release = guard(() => Boolean(current?.dirty()));
     const isCustom = item => typeof item.custom_prompt === 'string' && item.custom_prompt !== '';
@@ -27,42 +32,101 @@ SynthUi.page('prompts', ctx => {
         const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const shown = prompts.filter(item => (!customOnly.checked || isCustom(item))
             && words.every(word => (item.prompt_key + ' ' + (item.description || '')).toLowerCase().includes(word)));
-        count.textContent = `${shown.length} of ${prompts.length} prompts · ${prompts.filter(isCustom).length} customised`;
+        count.textContent = prompts.length ? `${shown.length} of ${prompts.length} prompts · ${prompts.filter(isCustom).length} customised` : 'No prompts are stored yet.';
+        clearSearch.hidden = !search.value;
+        $('.pm-empty').hidden = shown.length > 0 || !prompts.length;
         listBox.removeAttribute('aria-busy');
         listBox.replaceChildren(...shown.map(item => {
             const on = current?.item.prompt_key === item.prompt_key;
-            const button = h('button', {type: 'button', class: 'pf-item' + (on ? ' is-current' : '') + (on && current.dirty() ? ' is-dirty' : ''), 'aria-current': on ? 'true' : null},
-                h('span', {class: 'pf-item-name', text: item.prompt_key}),
-                isCustom(item) ? h('span', {class: 'synth-pill is-ok', text: 'Custom'}) : '',
-                h('span', {class: 'pf-item-meta', text: item.description || 'No description'}));
-            button.addEventListener('click', () => { if (!on && leaveCurrent()) open(item.prompt_key); });
+            const button = h('button', {type: 'button', class: 'synth-btn pm-item', 'aria-current': on ? 'true' : null},
+                h('span', {class: 'pm-item-label', text: item.prompt_key}),
+                h('span', {class: 'pm-item-meta', text: item.description || 'No description'}),
+                h('span', {class: 'pm-item-status'}, badge(item),
+                    h('span', {class: 'synth-pill pm-unsaved', hidden: !on || !current.dirty(), text: 'Unsaved'})));
+            button.addEventListener('click', () => {
+                if (!on && (busy || !leaveCurrent())) return;
+                if (!on) open(item.prompt_key);
+                layout.dataset.pane = 'detail';
+                $('.pm-title').focus();
+            });
             return h('li', {}, button);
         }));
+        const stop = listBox.querySelector('[aria-current]') || listBox.querySelector('.pm-item');
+        for (const button of listBox.querySelectorAll('.pm-item')) button.tabIndex = button === stop ? 0 : -1;
     };
+    search.addEventListener('keydown', event => {
+        if (event.isComposing) return;
+        if (event.key === 'Escape' && search.value) {
+            event.preventDefault();
+            clearSearch.click();
+        } else if (event.key === 'ArrowDown') {
+            listBox.querySelector('.pm-item')?.focus();
+            event.preventDefault();
+        }
+    });
+    listBox.addEventListener('keydown', event => {
+        const buttons = [...listBox.querySelectorAll('.pm-item')];
+        const index = buttons.indexOf(event.target);
+        if (index < 0 || event.isComposing) return;
+        let next;
+        if (event.key === 'ArrowUp') next = index ? buttons[index - 1] : search;
+        else if (event.key === 'ArrowDown') next = buttons[index + 1];
+        else if (event.key === 'Home') next = buttons[0];
+        else if (event.key === 'End') next = buttons[buttons.length - 1];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+    });
+    listBox.addEventListener('focusin', event => {
+        for (const button of listBox.querySelectorAll('.pm-item')) button.tabIndex = button === event.target ? 0 : -1;
+    });
     search.addEventListener('input', drawList);
     customOnly.addEventListener('change', drawList);
+
+    clearSearch.addEventListener('click', () => {
+        search.value = '';
+        drawList();
+        search.focus();
+    });
+    $('.pm-back').addEventListener('click', () => {
+        layout.dataset.pane = 'list';
+        (listBox.querySelector('[aria-current]') || search).focus();
+    });
+
+    narrow.addEventListener('change', () => {
+        if (!narrow.matches && !current && prompts.length) {
+            const first = listBox.querySelector('.pm-item-label');
+            if (first) open(first.textContent);
+        }
+    });
 
     const open = key => {
         const item = prompts.find(entry => entry.prompt_key === key);
         if (!item) { current = null; editorBox.replaceChildren(h('p', {class: 'synth-muted', text: 'Choose a prompt.'})); drawList(); return; }
         const saved = item.custom_prompt ?? '';
-        const draft = h('textarea', {id: 'pm-draft', rows: 12, spellcheck: 'true', placeholder: 'Empty: the default prompt is used.'});
+        const draft = h('textarea', {id: 'pm-draft', rows: 10, spellcheck: 'true', placeholder: 'Empty: the default prompt is used.'});
         draft.value = saved;
         const line = h('p', {class: 'synth-status', role: 'status'});
-        const size = h('span', {class: 'synth-muted'});
-        const save = h('button', {type: 'button', class: 'btn-save', text: 'Save Custom Prompt', disabled: true});
-        const discard = h('button', {type: 'button', text: 'Discard', disabled: true});
-        const clear = h('button', {type: 'button', class: 'danger', text: 'Clear', disabled: !isCustom(item)});
-        const copy = h('button', {type: 'button', class: 'btn-sm', text: 'Copy the default into the custom prompt'});
-        current = {item, dirty: () => draft.value !== saved};
+        const size = h('span', {class: 'pm-draft-count'});
+        const save = h('button', {type: 'button', class: 'btn-save', text: 'Save custom prompt', disabled: true});
+        const discard = h('button', {type: 'button', text: 'Discard changes', hidden: true});
+        const clear = h('button', {type: 'button', class: 'danger', text: 'Clear…', disabled: !isCustom(item)});
+        const copy = h('button', {type: 'button', class: 'synth-btn pm-link-button', text: 'Copy the default into the custom prompt'});
+        const unsaved = h('span', {class: 'synth-pill pm-unsaved', text: 'Unsaved'});
         const changed = () => {
             const dirty = current.dirty();
+            draft.readOnly = busy;
+            copy.disabled = busy;
+            discard.hidden = !dirty;
+            unsaved.hidden = !dirty;
             save.disabled = busy || !dirty;
             discard.disabled = busy || !dirty;
             clear.disabled = busy || !isCustom(item);
             size.textContent = `${draft.value.length.toLocaleString()} characters`;
-            listBox.querySelector('.pf-item.is-current')?.classList.toggle('is-dirty', dirty);
+            const marker = listBox.querySelector('[aria-current] .pm-unsaved');
+            if (marker) marker.hidden = !dirty;
         };
+        current = {item, dirty: () => draft.value !== saved, changed};
         draft.addEventListener('input', changed);
         copy.addEventListener('click', () => { draft.value = item.default_prompt ?? ''; changed(); draft.focus(); });
         discard.addEventListener('click', () => { draft.value = saved; status(line, ''); changed(); });
@@ -95,16 +159,18 @@ SynthUi.page('prompts', ctx => {
         });
 
         editorBox.replaceChildren(
-            h('div', {class: 'pf-editor-head'}, h('h2', {text: item.prompt_key}),
-                h('span', {class: 'synth-pill' + (isCustom(item) ? ' is-ok' : ''), text: isCustom(item) ? 'Custom' : 'Default'})),
-            item.description ? h('p', {class: 'synth-muted', text: item.description}) : '',
-            line,
-            h('section', {class: 'pf-section'}, h('h3', {id: 'pm-default-label', text: 'Default Prompt'}),
-                h('pre', {class: 'pm-text', tabindex: '0', 'aria-labelledby': 'pm-default-label', text: item.default_prompt ?? ''}),
-                h('div', {class: 'pm-actions'}, copy)),
-            h('section', {class: 'pf-section'}, h('label', {for: 'pm-draft', text: 'Custom Prompt'}), draft,
-                h('p', {class: 'st-help', text: 'Used instead of the default. Placeholders and tags are sent as written.'}),
-                h('div', {class: 'pm-actions'}, size, clear, discard, save)));
+            h('div', {class: 'pm-detail-head'},
+                h('div', {class: 'pm-title-row'}, h('h2', {class: 'pm-title', tabindex: '-1', text: item.prompt_key}),
+                    h('div', {class: 'pm-badges'}, badge(item), unsaved)),
+                item.description ? h('p', {class: 'pm-use', text: item.description}) : ''),
+            h('section', {class: 'pm-field'}, h('h3', {class: 'pm-field-label', id: 'pm-default-label', text: 'Default prompt'}),
+                h('pre', {class: 'pm-text', tabindex: '0', 'aria-labelledby': 'pm-default-label', text: item.default_prompt ?? ''})),
+            h('section', {class: 'pm-field'}, h('label', {class: 'pm-field-label', for: 'pm-draft', text: 'Custom prompt'}),
+                h('p', {class: 'pm-help', text: isCustom(item) ? 'Custom wording is saved.' : 'The default prompt is in use.'}), draft,
+                h('div', {class: 'pm-draft-foot'}, copy, size),
+                h('p', {class: 'pm-draft-help', text: 'Used instead of the default. Placeholders and tags are sent as written.'})),
+            h('div', {class: 'pm-actionbar'}, line,
+                h('div', {class: 'pm-actionbar-row'}, clear, h('span', {class: 'pm-actionbar-spacer'}), discard, save)));
         changed();
         drawList();
     };
@@ -138,7 +204,7 @@ SynthUi.page('prompts', ctx => {
         return rows;
     };
     const importFile = $('[data-pm-import-file]');
-    $('[data-pm-import]').addEventListener('click', () => { if (!busy && leaveCurrent()) importFile.click(); });
+    $('[data-pm-import]').addEventListener('click', () => { if (!busy) importFile.click(); });
     importFile.addEventListener('change', async () => {
         const file = importFile.files[0];
         importFile.value = '';
@@ -151,18 +217,26 @@ SynthUi.page('prompts', ctx => {
             toast('Not imported: ' + error.message + '.', {kind: 'error'});
             return;
         }
+        if (busy || signal?.aborted) return;
         const known = new Set(prompts.map(item => item.prompt_key));
         const unknown = rows.filter(row => !known.has(row[0].trim())).map(row => row[0].trim());
         const wanted = rows.filter(row => known.has(row[0].trim()));
         if (!wanted.length) { toast('No prompt in the file matches a prompt here.' + (unknown.length ? ' Unknown: ' + unknown.slice(0, 5).join(', ') : ''), {kind: 'error'}); return; }
+        // File reading can outlast an edit. Only a successful replacement may discard that draft.
+        const key = current?.item.prompt_key;
+        const replacing = wanted.some(row => row[0].trim() === key);
+        if (replacing && !leaveCurrent()) return;
         if (!window.confirm(`Replace the custom wording of ${wanted.length} prompt${wanted.length === 1 ? '' : 's'} from ${file.name}?`)) return;
         busy = true;
+        current?.changed();
         let done = 0;
+        let replacedCurrent = false;
         const failed = [];
         for (const [key, text] of wanted) {
             try {
                 const answer = await api.json(url.root('/prompts/' + encodeURIComponent(key.trim())), {method: 'PATCH', body: {custom_prompt: text.trim() === '' ? null : text}, purpose: api.EDIT, signal});
                 prompts = prompts.map(entry => (entry.prompt_key === key.trim() ? {...entry, custom_prompt: answer.item?.custom_prompt ?? null} : entry));
+                if (key.trim() === current?.item.prompt_key) replacedCurrent = true;
                 done += 1;
             } catch (error) {
                 if (error?.name === 'AbortError') return;
@@ -170,9 +244,11 @@ SynthUi.page('prompts', ctx => {
             }
         }
         busy = false;
-        const key = current?.item.prompt_key;
-        current = null;
-        if (key) open(key); else drawList();
+        if (replacedCurrent) open(key);
+        else {
+            current?.changed();
+            drawList();
+        }
         toast(`Imported ${done} prompt${done === 1 ? '' : 's'}.` + (failed.length ? ` Refused: ${failed.slice(0, 5).join(', ')}.` : '')
             + (unknown.length ? ` Unknown keys skipped: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? '…' : ''}.` : ''), {kind: failed.length ? 'error' : undefined});
     });
@@ -184,11 +260,15 @@ SynthUi.page('prompts', ctx => {
         } catch (error) {
             if (error?.name === 'AbortError') return;
             listBox.removeAttribute('aria-busy');
+            layout.dataset.pane = 'detail';
             editorBox.replaceChildren(h('p', {class: 'error', role: 'alert', text: error.message || 'The prompts could not be read.'}));
             return;
         }
         const wanted = new URLSearchParams(window.location.search).get('prompt');
-        if (prompts.some(item => item.prompt_key === wanted)) open(wanted);
+        if (prompts.some(item => item.prompt_key === wanted)) {
+            open(wanted);
+            layout.dataset.pane = 'detail';
+        } else if (prompts.length && !narrow.matches) open(prompts[0].prompt_key);
         else { editorBox.replaceChildren(h('p', {class: 'synth-muted', text: prompts.length ? 'Choose a prompt to see its wording.' : 'No prompts are stored yet.'})); drawList(); }
     })();
 
