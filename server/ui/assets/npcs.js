@@ -824,7 +824,9 @@ SynthUi.page('npcs', ctx => {
     $('[data-editor-ai]').addEventListener('click', async () => {
         if (!editor || editor.id === null) { status(editorLine, 'Save the NPC before generating its profile.', 'error'); return; }
         if (dirty()) { status(editorLine, 'Save or discard your changes first: AI Generate rewrites the saved profile.', 'error'); return; }
-        aiState = {id: editor.id, all: [], events: [], total: 0, memory: false};
+        const current = editor;
+        const opening = {id: editor.id, all: [], events: [], total: 0, memory: false};
+        aiState = opening;
         $('[data-ai-title]').textContent = 'AI Generate Profile: ' + (editor.record.npc_name || 'NPC ' + editor.id);
         $('[data-ai-prompt]').value = '';
         aiEvents.replaceChildren();
@@ -836,6 +838,9 @@ SynthUi.page('npcs', ctx => {
                 if (error?.name === 'AbortError') return;
             }
         }
+        // Connector discovery may finish after the originating editor has gone away.
+        if (editor !== current || aiState !== opening || !dialog.open || dirty()) return;
+        more.querySelector('summary').focus({preventScroll: true});
         ai.showModal();
         loadAiPreview();
     });
