@@ -118,7 +118,10 @@ SynthUi.page('server-logs', ctx => {
                     h('span', {class: 'slv-time synth-mono', text: time(row.ts)}),
                     h('span', {class: 'slv-level-tag', text: LEVEL_SHORT[severity]}),
                     state.source ? null : h('span', {class: 'slv-source', text: labels[row.source] ?? row.source}),
-                    h('span', {class: 'slv-message', text: row.message || (row.detail ?? '').split('\n')[0] || '(no text)'})),
+                    h('span', {class: 'slv-message'},
+                        row.message || (row.detail ?? '').split('\n')[0] || '(no text)',
+                        row.request_id ? h('small', {class: 'synth-muted', text: '  Request ' + row.request_id}) : null,
+                        row.detail ? h('span', {class: 'slv-detail-hint synth-muted', text: 'Entry details'}) : null)),
                 h('div', {class: 'slv-body'},
                     h('dl', {class: 'control-summary'}, facts.map(([name, value]) => h('div', {}, h('dt', {text: name}), h('dd', {text: value})))),
                     row.detail ? h('pre', {class: 'control-pre', text: row.detail}) : null,
@@ -165,7 +168,8 @@ SynthUi.page('server-logs', ctx => {
     let liveSince = 0;
     let failures = 0;
     let held = [];
-    const atTop = () => window.scrollY < list.offsetTop;
+    const viewport = root.querySelector('.slv-scroll');
+    const atTop = () => viewport.scrollTop <= 0;
     const setLive = on => {
         window.clearTimeout(liveTimer);
         liveButton.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -181,7 +185,7 @@ SynthUi.page('server-logs', ctx => {
         trim();
         empty.hidden = list.children.length > 0;
     };
-    newButton.addEventListener('click', () => { release(); list.scrollIntoView({block: 'start'}); });
+    newButton.addEventListener('click', () => { release(); viewport.scrollTop = 0; });
     const poll = async () => {
         if (!liveSince) return;
         if (Date.now() - liveSince > LIVE_LIMIT) { setLive(false); status(line, 'Live updates paused after 15 minutes. Turn Live on to continue.'); return; }
@@ -209,6 +213,22 @@ SynthUi.page('server-logs', ctx => {
 
     // ---- Diagnose ----
     const chat = root.querySelector('[data-chat]');
+    const panel = root.querySelector('#slv-panel');
+    const toggle = root.querySelector('[data-diagnose]');
+    toggle.addEventListener('click', () => {
+        if (panel.open) return panel.close();
+        if (window.matchMedia('(min-width: 1280px)').matches) panel.show();
+        else panel.showModal();
+        toggle.setAttribute('aria-expanded', 'true');
+    });
+    panel.querySelector('[data-close]').addEventListener('click', () => panel.close());
+    panel.addEventListener('keydown', event => {
+        if (event.key === 'Escape') panel.close();
+    });
+    panel.addEventListener('close', () => {
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.focus();
+    });
     const ask = root.querySelector('[data-ask]');
     const askButton = root.querySelector('[data-ask-button]');
     const connectorLine = root.querySelector('[data-connector]');
