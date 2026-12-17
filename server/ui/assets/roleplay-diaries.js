@@ -421,6 +421,8 @@ SynthUi.page('roleplay-diaries', ctx => {
     root.querySelector('[data-refresh]').addEventListener('click', () => open(book.npc, at));
 
     const open = async (npc, entry) => {
+        // The selected row can move when another entry is deleted during a refresh.
+        const selected = book?.npc === npc ? book.entries[at]?.rowid : null;
         const sequence = ++reading;
         book = {npc, entries: []};
         shelf.replaceChildren(...authors.map(author => h('option', {value: author.name, text: author.name + ' (' + author.entries + ')'})));
@@ -439,7 +441,9 @@ SynthUi.page('roleplay-diaries', ctx => {
             status(bookStatus, !book.entries.length ? npc + ' has not written anything yet.'
                 : data.truncated ? 'Only the newest ' + book.entries.length + ' entries are shown.' : '');
             if (!book.entries.length) return;
-            selectEntry(Number.isInteger(entry) ? Math.max(0, Math.min(entry, book.entries.length - 1)) : book.entries.length - 1);
+            const retained = selected == null ? -1 : book.entries.findIndex(item => item.rowid === selected);
+            const fallback = Number.isInteger(entry) ? Math.max(0, Math.min(entry, book.entries.length - 1)) : book.entries.length - 1;
+            selectEntry(retained >= 0 ? retained : fallback);
             const count = book.entries.length;
             const latest = dateOf(book.entries[count - 1]).split(', ')[0];
             root.querySelector('[data-count]').textContent = count + (count === 1 ? ' entry' : ' entries') + (latest ? ' · latest ' + latest : '');

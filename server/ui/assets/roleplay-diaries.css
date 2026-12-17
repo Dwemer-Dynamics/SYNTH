@@ -14,7 +14,7 @@
 
 /* ---- Entry meta in the list ---- */
 [data-requested-diary] .rd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: var(--synth-text-muted); font-size: 0.8rem; }
-[data-requested-diary] .rd-time { color: var(--synth-text); font-weight: 600; }
+[data-requested-diary] .rd-time { min-width: 0; overflow-wrap: anywhere; color: var(--synth-text); font-weight: 600; }
 [data-requested-diary] .rd-src { min-height: 0 !important; padding: 0 7px !important; border: 1px solid currentColor; border-radius: 4px; font-size: 0.72rem !important; line-height: 1.5 !important; }
 
 /* Newest entries first, grouped by day. */
