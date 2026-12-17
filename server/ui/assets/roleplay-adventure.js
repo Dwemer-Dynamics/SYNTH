@@ -9,6 +9,13 @@ SynthUi.page('roleplay-adventure', ctx => {
     const line = root.querySelector('[data-status]');
     const layout = root.querySelector('[data-layout]');
     const calendar = root.querySelector('[data-calendar]');
+    const picker = root.querySelector('[data-picker]');
+    const choose = root.querySelector('[data-choose]');
+    choose.addEventListener('click', () => {
+        picker.showModal();
+        calendar.querySelector('[aria-current="date"]')?.focus();
+    });
+    picker.querySelector('[data-close]').addEventListener('click', () => picker.close());
     const title = root.querySelector('[data-chapter-title]');
     const chapterStatus = root.querySelector('[data-chapter-status]');
     const entries = root.querySelector('[data-entries]');
@@ -54,7 +61,10 @@ SynthUi.page('roleplay-adventure', ctx => {
                 h('div', {class: 'adventure-weekdays', 'aria-hidden': 'true'}, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(name => h('span', {text: name}))),
                 h('div', {class: 'adventure-grid'}, ...cells));
         }));
-        calendar.querySelectorAll('[data-day]').forEach(button => button.addEventListener('click', () => open(Number(button.dataset.day), true)));
+        calendar.querySelectorAll('[data-day]').forEach(button => button.addEventListener('click', () => {
+            picker.close();
+            open(Number(button.dataset.day), true);
+        }));
     };
 
     const open = async (day, focus = false) => {
@@ -67,6 +77,7 @@ SynthUi.page('roleplay-adventure', ctx => {
         previous.disabled = index === 0;
         next.disabled = index === days.length - 1;
         title.textContent = 'Day ' + (day + 1) + ' · ' + longDate(days[index].date);
+        if (focus) choose.focus();
         entries.replaceChildren();
         status(chapterStatus, 'Loading the chapter…');
         try {
@@ -80,7 +91,6 @@ SynthUi.page('roleplay-adventure', ctx => {
                     event.people || event.location ? h('p', {class: 'synth-muted', text: [event.location, event.people].filter(Boolean).join(' · ')}) : ''))));
             status(chapterStatus, chapter.truncated ? 'This day has more entries than one chapter shows; the first ' + chapter.events.length + ' are listed.'
                 : (chapter.events ?? []).length ? '' : 'No entries for this day any more.');
-            if (focus) title.focus();
         } catch (error) {
             if (error?.name !== 'AbortError' && sequence === reading) status(chapterStatus, error.message || 'The chapter could not be read.', 'error');
         }
@@ -104,6 +114,7 @@ SynthUi.page('roleplay-adventure', ctx => {
             return;
         }
         status(line, days.length + (days.length === 1 ? ' day' : ' days') + ' in the Commonwealth so far.');
+        chapterStatus.before(line);
         layout.hidden = false;
         const asked = Number(new URLSearchParams(window.location.search).get('day'));
         open(days.some(item => item.day === asked) && /^\d+$/.test(new URLSearchParams(window.location.search).get('day') ?? '') ? asked : days[days.length - 1].day);
