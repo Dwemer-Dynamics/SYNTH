@@ -119,6 +119,8 @@ if(SYNTH_BUILD_CORE_TESTS)
     endif()
     if(MSVC)
       target_compile_options("${_synth_test_target}" PRIVATE /W4 /permissive- /EHsc /bigobj)
+      # The session suites keep every case in one main(), whose optimized frame outgrows the 1 MiB default stack.
+      target_link_options("${_synth_test_target}" PRIVATE /STACK:8388608)
     else()
       target_compile_options("${_synth_test_target}" PRIVATE -Wall -Wextra -Wpedantic)
     endif()
