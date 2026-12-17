@@ -83,7 +83,12 @@
             innerHeight * .70, innerWidth * .86) + 'px');
     }
     fitMenu();
-    window.addEventListener('resize', fitMenu);
+    window.addEventListener('resize', () => {
+        fitMenu();
+        // A change in column count can move the focused shortcut below the grid viewport.
+        const focused = document.activeElement;
+        if (byId('shortcuts').contains(focused)) focused.scrollIntoView({block: 'nearest'});
+    });
 
     // Native accepts only one mutation at a time, including an undecided send.
     function syncControls() {
