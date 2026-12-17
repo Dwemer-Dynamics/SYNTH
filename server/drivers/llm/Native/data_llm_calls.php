@@ -569,6 +569,9 @@ function call_llm_internal() {
             return synth_try_llm_fallback("empty_response") ?? false;
         }
     }
+    // A reply without speech whose commands the server all refused falls through to the backup model below.
+    $commandOnlyReply = trim($buffer) === '' && empty($turnState->replyStarted) && count($talkedSoFar ?? []) == 0 && count($alreadysent ?? []) == 0;
+    $commandDelivered = $commandRefused = false;
 
 
     if (trim($buffer)) {
@@ -1068,7 +1071,11 @@ function call_llm_internal() {
                             }
                         }
                     }
-                    synth_buffer_command_response_line($speaker, $payload, $responseMetadata);
+                    if (synth_buffer_command_response_line($speaker, $payload, $responseMetadata)) {
+                        $commandDelivered = true;
+                    } else {
+                        $commandRefused = true;
+                    }
                     $decodedCommand = synthDecodeCommandAction($payload);
                     $commandPayload = $decodedCommand["command_payload"];
                     $pluginOutputLogLines[] = json_encode([
@@ -1103,6 +1110,15 @@ function call_llm_internal() {
 
         }
         \Synth\Bootstrap::set('FUNCTIONS_ARE_ENABLED', $functionsEnabledBeforeActionProcessing);
+    }
+
+    if ($commandOnlyReply && $commandRefused && !$commandDelivered) {
+        // processActions() marked the refused commands as sent; nothing reached the game, so the fallback may answer.
+        $alreadysent = [];
+        if (method_exists($connectionHandler, "close")) {
+            $connectionHandler->close("empty-response-before-fallback");
+        }
+        return synth_try_llm_fallback("empty_response") ?? false;
     }
 
     if (\Synth\Bootstrap::has('CLEAN_CONTEXT_FOCUS_CHAT') && \Synth\Bootstrap::config("CLEAN_CONTEXT_FOCUS_CHAT")) {

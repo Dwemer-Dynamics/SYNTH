@@ -1135,7 +1135,8 @@ function synth_buffer_speech_response_line(
     synth_buffer_response_line($speaker, "say", $subtitle, $metadata, $speechRole);
 }
 
-function synth_buffer_command_response_line(string $speaker, string $command, array $args = []): void
+// True when the command was buffered for the game or carried out by the server; false when dropped or refused.
+function synth_buffer_command_response_line(string $speaker, string $command, array $args = []): bool
 {
     $decodedCommand = synthDecodeCommandAction($command, $args);
     $metadata = $decodedCommand["metadata"];
@@ -1146,15 +1147,15 @@ function synth_buffer_command_response_line(string $speaker, string $command, ar
         if (class_exists('Logger')) {
             Logger::warn('[plugin-response] Dropped command response without a command name');
         }
-        return;
+        return false;
     }
     // ReadBook is read aloud by the server (ReadingManager), never sent to the game.
     if (\Synth\Managers\ReadingManager\ReadBookAction::consume($speaker, $commandName, strval($args['target'] ?? $commandArgs[0] ?? ''))) {
-        return;
+        return true;
     }
     // Create_Task, Resolve_Task, Remember_Place and Set_Schedule are the server's own (NpcTaskManager), never sent to the game.
-    if (\Synth\Managers\NpcTaskManager\NpcTaskActions::consume($speaker, $commandName, $args, strval($commandArgs[0] ?? ''))) {
-        return;
+    if (\Synth\Managers\NpcTaskManager\NpcTaskActions::consume($speaker, $commandName, $args, strval($commandArgs[0] ?? ''), $applied)) {
+        return $applied;
     }
     if ($commandPayload !== "") {
         $metadata["command"] = $commandPayload;
@@ -1236,6 +1237,7 @@ function synth_buffer_command_response_line(string $speaker, string $command, ar
         }
     }
     synth_buffer_response_line($speaker, "rolecommand", $commandName, $metadata);
+    return true;
 }
 
 function synth_capture_response_output(string $chunk): string
