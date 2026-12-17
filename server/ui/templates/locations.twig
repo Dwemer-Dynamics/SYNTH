@@ -8,31 +8,39 @@
   API's location entities are read-only and custom locations are a later feature), so a resync is the only change.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Places SYNTH synced from the Commonwealth, Far Harbor and Nuka-World, with each playthrough\'s cleared and discovered state.'} %}
+{% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations and their discovered and cleared states by playthrough'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css">{% endblock %}
 {% block page_body %}
-<section class="synth-card locations-sync" aria-label="Location sync" data-sync>
+<section class="locations-sync" aria-label="Location sync" data-sync>
     <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
     <p class="synth-callout is-warning" data-sync-warning hidden></p>
 </section>
-<form class="control-filters" data-filters role="search" aria-label="Filter locations">
-    <label class="control-grow">Search<input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Name or editor ID"></label>
-    <label>Map<select name="worldspace"><option value="">Any map</option></select></label>
-    <label>Region<select name="region"><option value="">Any region</option></select></label>
-    <label>Type<select name="tag"><option value="">Any type</option></select></label>
-    <label>State<select name="state"><option value="">Any</option><option value="discovered">Discovered</option><option value="undiscovered">Not discovered</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
-    <label>Playthrough<select name="playthrough"><option value="">Latest</option></select></label>
-    <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
+<h2 class="locations-heading">All locations</h2>
+<form class="locations-toolbar" data-filters role="search" aria-label="Filter locations">
+    <div class="locations-filters">
+        <label>Map: <select name="worldspace"><option value="">Any map</option></select></label>
+        <label>Region: <select name="region"><option value="">Any region</option></select></label>
+        <label>Type: <select name="tag"><option value="">Any type</option></select></label>
+        <label>State: <select name="state"><option value="">Any</option><option value="discovered">Discovered</option><option value="undiscovered">Not discovered</option><option value="cleared">Cleared</option><option value="not_cleared">Not cleared</option></select></label>
+    </div>
+    <div class="locations-actions">
+        <label>Playthrough: <select name="playthrough"><option value="">Latest</option></select></label>
+        <div class="locations-search">
+            <input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Search locations..." aria-label="Search name or editor ID">
+            <button type="submit">Search</button>
+            <a class="button" data-clear hidden>Clear</a>
+        </div>
+    </div>
 </form>
 <p class="synth-status" data-status role="status" tabindex="-1">Loading locations…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Locations" data-region hidden>
     <table class="synth-table control-table">
-        <thead><tr><th scope="col">Name</th><th scope="col">Map</th><th scope="col">Region</th><th scope="col">Type</th><th scope="col">Discovered</th><th scope="col">Cleared</th><th scope="col"><span class="visually-hidden">Details</span></th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Map</th><th scope="col">Region</th><th scope="col">Type</th><th scope="col">Discovered</th><th scope="col">Cleared</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>
-<nav class="synth-toolbar" aria-label="Location pages" data-pager hidden>
-    <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
+<nav class="locations-pager" aria-label="Location pages" data-pager hidden>
+    <a class="button" data-previous>&laquo; Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next &raquo;</a>
 </nav>
 <dialog class="control-dialog" data-dialog aria-labelledby="location-title">
     <div class="control-dialog-head">

@@ -84,9 +84,11 @@ SynthUi.page('locations', ctx => {
     // ---- Details dialog ----
     let opener = null, reading = 0;
     const remember = id => history.replaceState(null, '', pageUrl({location: id || ''}));
+    // Unnamed records still need a visible link and a matching dialog title.
+    const locationName = item => item.name?.trim() || 'Location ' + item.location_id;
     const summary = item => {
         const row = (label, value) => h('div', {}, h('dt', {text: label}), h('dd', {}, value));
-        const link = place => place ? h('a', {href: pageUrl({location: place.location_id}), 'data-open': place.location_id, text: place.name}) : h('span', {class: 'synth-muted', text: '—'});
+        const link = place => place ? h('a', {href: pageUrl({location: place.location_id}), 'data-open': place.location_id, text: locationName(place)}) : h('span', {class: 'synth-muted', text: '—'});
         const position = item.map_x === null ? 'None' : coordinate(item.map_x) + ', ' + coordinate(item.map_y) + ' on ' + (item.worldspace?.name || 'its map');
         return [
             row('Reference', h('span', {class: 'synth-mono', text: ref(item.plugin, item.baseid)})),
@@ -116,7 +118,7 @@ SynthUi.page('locations', ctx => {
             const data = await api.json(url.root('/locations/catalog/' + id + (state.playthrough ? '?' + new URLSearchParams({playthrough: state.playthrough}) : '')), {signal});
             if (sequence !== reading) return;
             const item = data.item;
-            dialog.querySelector('[data-dialog-title]').textContent = item.name;
+            dialog.querySelector('[data-dialog-title]').textContent = locationName(item);
             dialog.querySelector('[data-summary]').replaceChildren(...summary(item));
             dialog.querySelector('[data-markers]').replaceChildren(...(item.markers.length ? item.markers.map(marker => h('tr', {},
                 h('td', {}, MARKER[marker.marker_type] ?? marker.marker_type, marker.disabled ? h('span', {class: 'synth-muted', text: ' (disabled)'}) : null),
@@ -125,7 +127,7 @@ SynthUi.page('locations', ctx => {
                 h('td', {class: 'synth-mono control-nowrap', text: marker.x === null ? '—' : [marker.x, marker.y, marker.z].map(coordinate).join(', ')})))
                 : [h('tr', {}, h('td', {colspan: '4', class: 'synth-muted', text: 'No markers were sent for this location.'}))]));
             dialog.querySelector('[data-children]').replaceChildren(...(item.children.length
-                ? item.children.map(child => h('a', {class: 'control-chip', href: pageUrl({location: child.location_id}), 'data-open': child.location_id, text: child.name}))
+                ? item.children.map(child => h('a', {class: 'control-chip', href: pageUrl({location: child.location_id}), 'data-open': child.location_id, text: locationName(child)}))
                 : [h('span', {class: 'synth-muted', text: 'None.'})]));
             body.hidden = false;
             status(dialog.querySelector('[data-dialog-status]'), '');
@@ -139,7 +141,7 @@ SynthUi.page('locations', ctx => {
         reading++;
         dialog.close();
         remember(null);
-        (opener?.isConnected ? opener : root).focus?.();
+        (opener?.isConnected ? opener : form.elements.q).focus();
     };
     dialog.querySelector('[data-close]').addEventListener('click', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -160,15 +162,13 @@ SynthUi.page('locations', ctx => {
             paintSync(data.sync);
             paintFilters(data);
             root.querySelector('[data-rows]').replaceChildren(...items.map(item => h('tr', {},
-                h('td', {}, h('div', {text: item.name}), item.editor_id ? h('div', {class: 'synth-mono synth-muted', text: item.editor_id}) : null),
+                h('td', {}, h('button', {type: 'button', 'data-details': item.location_id, 'aria-label': 'Details of ' + locationName(item), text: locationName(item)}), item.editor_id ? h('div', {class: 'synth-mono synth-muted', text: item.editor_id}) : null),
                 h('td', {text: item.worldspace || '—'}),
                 h('td', {text: item.region || '—'}),
                 h('td', {}, tags(item.tags)),
                 h('td', {}, yesNo(item.discovered)),
-                h('td', {}, yesNo(item.cleared)),
-                h('td', {}, h('button', {type: 'button', 'data-details': item.location_id, 'aria-label': 'Details of ' + item.name, text: 'Details'})))));
+                h('td', {}, yesNo(item.cleared)))));
             root.querySelector('[data-region]').hidden = items.length === 0;
-            status(line, items.length ? '' : filtered ? 'No locations match these filters.' : emptyText(data));
             const pager = root.querySelector('[data-pager]');
             pager.hidden = state.offset === 0 && total <= LIMIT;
             const previous = pager.querySelector('[data-previous]');
@@ -177,8 +177,10 @@ SynthUi.page('locations', ctx => {
             previous.href = pageUrl({offset: Math.max(0, state.offset - LIMIT) || ''});
             next.hidden = state.offset + items.length >= total;
             next.href = pageUrl({offset: state.offset + LIMIT});
-            pager.querySelector('[data-range]').textContent = total
+            const range = items.length
                 ? (state.offset + 1) + '–' + (state.offset + items.length) + ' of ' + total.toLocaleString() : '';
+            pager.querySelector('[data-range]').textContent = range;
+            status(line, range ? 'Showing ' + range + ' locations.' : filtered ? 'No locations match these filters.' : emptyText(data));
         } catch (error) {
             if (error?.name === 'AbortError') return;
             status(line, error.message || 'The locations could not be read.', 'error');
