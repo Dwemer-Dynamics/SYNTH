@@ -13,9 +13,7 @@ SynthUi.page('keys', ctx => {
     const endpoint = url.edit('/api-badge');
     const statusLine = root.querySelector('[data-keys-status]');
     // Keep errors and action feedback visible even after a successful list refresh.
-    let invalidLabel = null;
     const showStatus = (text, kind) => {
-        invalidLabel = null;
         statusLine.classList.remove('visually-hidden');
         ctx.status(statusLine, text, kind);
     };
@@ -118,15 +116,21 @@ SynthUi.page('keys', ctx => {
         const taken = [...localBox.querySelectorAll('.keys-label')].some(other =>
             other !== input && other.defaultValue === input.value.trim());
         if (taken || !input.value.trim()) {
-            showStatus(taken ? 'A SYNTH-only key already has this name.' : 'Enter a key name.', 'error');
-            invalidLabel = input;
+            clearNameError(input);
+            const warning = h('span', {class: 'synth-status is-error', role: 'alert', 'data-name-error': 'true',
+                text: taken ? 'A SYNTH-only key already has this name.' : 'Enter a key name.'});
+            input.setAttribute('aria-invalid', 'true');
+            input.after(warning);
             input.focus();
+            warning.scrollIntoView({block: 'nearest'});
         }
         return taken || !input.value.trim();
     }
 
     function clearNameError(input) {
-        if (invalidLabel === input) showStatus('');
+        if (!input.nextElementSibling?.hasAttribute('data-name-error')) return;
+        input.nextElementSibling.remove();
+        input.removeAttribute('aria-invalid');
     }
     root.addEventListener('input', event => clearNameError(event.target));
 

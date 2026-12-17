@@ -40,3 +40,4 @@
     .keys-actions { margin-left: 0; }
     .keys-page :is(.keys-row, .keys-add) input[type="password"] { max-width: none; }
 }
+.keys-page [data-name-error] { flex: 1 0 100%; min-width: 0; margin: 0; overflow-wrap: anywhere; }
