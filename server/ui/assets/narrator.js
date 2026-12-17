@@ -205,6 +205,14 @@ SynthUi.page('narrator', ctx => {
         $('[data-private-count]').textContent = count ? count + ' of ' + privateRows.childElementCount : 'No matching narrators';
     };
     search.addEventListener('input', filterDirectory);
+    // Fragment history can restore an older definition URL while the same editor stays mounted.
+    window.addEventListener('popstate', () => {
+        if (!baseline || privateForm.hidden) return;
+        const current = new URL(location.href);
+        if (editingId) current.searchParams.set('narrator_definition', editingId);
+        else current.searchParams.delete('narrator_definition');
+        if (current.href !== location.href) history.replaceState(history.state, '', current);
+    }, {signal});
     const privatePost = (path, body) => api.json(url.root('/narrator/private' + path),
         {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: root.dataset.csrf || ''}, signal});
     const chooseProfile = value => {
