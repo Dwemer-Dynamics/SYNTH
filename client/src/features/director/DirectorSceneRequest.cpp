@@ -190,6 +190,8 @@ std::optional<Admission> DirectorSceneRequest::run(const core::GenerationClock& 
                 std::scoped_lock guard{owner.mutex};
                 return !valid();
             });
+            // Transport cleanup may take the ownership mutex or invalidate the selection.
+            finish = nullptr;
             lock.lock();
             if (!valid() || reply.status != 200 || reply.body.size() > Post::RESPONSE_LIMIT) return {};
             return reply.body;
