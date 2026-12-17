@@ -5,6 +5,7 @@
 #include "client/menu_panels.hpp"
 #include "integration/prompt_target.hpp"
 
+#include <charconv>
 #include <optional>
 
 namespace synth::client {
@@ -57,7 +58,16 @@ public:
             owner.reset();
             names.clear();
         }
-        if (!argCommand.empty() && argCommand == json::write(envelope(argOpening, argGeneration, request + 1))) ++request;
+        // A bridge failure may skip a read. Accept a newer safe integer only in the exact envelope.
+        std::uint64_t next{};
+        const auto separator = argCommand.rfind(':');
+        if (separator != std::string_view::npos && argCommand.back() == '}') {
+            const auto end = argCommand.data() + argCommand.size() - 1;
+            const auto parsed = std::from_chars(argCommand.data() + separator + 1, end, next);
+            if (parsed.ec != std::errc{} || parsed.ptr != end) next = 0;
+        }
+        if (next > request && next <= 9007199254740991ULL &&
+            argCommand == json::write(envelope(argOpening, argGeneration, next))) request = next;
         else if (!revoked || !request) return {};
         auto reply = envelope(argOpening, argGeneration, request);
         reply.emplace_back("ok", owner && argCurrent.has_value());
