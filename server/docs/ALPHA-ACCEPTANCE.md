@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Automations
+
+- [ ] Flat: check overnight schedules, more than 32 entries, same form across plugins, deadlines, expired visit claims and reloading an older checkpoint. Confirm private visits stay hidden.
+- [ ] VR: confirm stored work stays inspectable without flat scheduling or visit execution claims. Check a load switch while hidden, keyboard details, retry and the old Control bookmark.
+
 ## Auto Chat
 
 See [AUTO-CHAT.md](AUTO-CHAT.md#automated-checks).

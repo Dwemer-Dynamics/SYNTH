@@ -52,6 +52,7 @@ $navigation['hub'] = [
         ['key' => 'locations', 'icon' => '📍', 'label' => 'Locations', 'href' => '/configuration?tab=locations', 'route' => true],
         ['key' => 'actioncatalog', 'icon' => '📋', 'label' => 'Action Catalog', 'href' => '/configuration?tab=actioncatalog', 'route' => true],
         ['key' => 'prompts', 'icon' => '💬', 'label' => 'Prompts Manager', 'href' => '/configuration?tab=prompts', 'route' => true],
+        ['key' => 'automations', 'icon' => '⏱', 'label' => 'Automations', 'href' => '/configuration?tab=automations', 'route' => true],
         ['key' => 'serverplugins', 'icon' => '🧩', 'label' => 'Server Plugins', 'href' => '/configuration?tab=serverplugins', 'route' => true],
         ['key' => 'extensions', 'icon' => '🔌', 'label' => 'Extensions', 'href' => '/configuration?tab=extensions', 'route' => true],
     ]],
@@ -176,7 +177,7 @@ $navigation['synth'] = [
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick('hub',
         ['llm', 'chatmodes', 'ttscfg', 'xtts', 'sttcfg', 'pipvision', 'keys'])],
     ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick('hub',
-        ['prompts', 'serverplugins', 'extensions'])],
+        ['prompts', 'automations', 'serverplugins', 'extensions'])],
 ];
 
 // The top bar's menus in bar order (components/top-nav.twig), each with its icon and sections.

@@ -5,6 +5,10 @@
 See [Where the NPC is now](../managers/BglManager/README.md#where-the-npc-is-now) for actor matching and the
 difference between a predicted routine place and an observed position.
 
+## Automations
+
+Settings → Tools → Automations reads the loaded playthrough only. See [NpcTaskManager](../managers/NpcTaskManager/README.md#automations).
+
 ## Background Life history
 
 See [BglManager](../managers/BglManager/README.md#history) for the history page, route and visibility rules.
