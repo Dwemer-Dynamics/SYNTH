@@ -25,4 +25,14 @@ final class Plugins extends AbstractPlugins
     {
         return PluginsDao::current()->dashboardCount();
     }
+
+    /** Home counts shared plugin records independent of any playthrough manifest revision. */
+    public static function dashboardPage(int $limit, int $offset): array {
+        if ($limit < 1 || $limit > 50 || $offset < 0) {
+            throw new \InvalidArgumentException('Invalid mod page.');
+        }
+
+        return ['scope' => 'shared_plugins', 'playthrough_id' => null, 'limit' => $limit, 'offset' => $offset]
+            + PluginsDao::current()->dashboardPage($limit, $offset);
+    }
 }

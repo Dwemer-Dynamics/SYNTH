@@ -1063,6 +1063,10 @@ compact (compact calls the AI connector); profile create, clone, delete and defa
 connector create, clone and delete; NPC delete; and API key delete (transport only). Old links answer 400 and
 token failures answer 403, both before bootstrap. Array values for action keys answer 400. `bin/install-db.php` has no web route.
 
+Home's Mods count and detail list include every shared plugin record. Older records can remain
+after a load change. Each page returns a fresh total, so the order may change between reads.
+Use the list for inspection only. It cannot establish the active load order for a save.
+
 Home's Locations button reads the shared legacy export behind the count in pages of 50.
 Each page and its total come from one query. A new export can reorder records between pages.
 The list has no save ownership or visit history. Opening it never initiates travel.

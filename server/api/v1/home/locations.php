@@ -1,21 +1,23 @@
 <?php
 
-/** Read the shared rows behind Home's location count. No save selection or travel resolution. */
+/** Read the shared rows behind Home's location and mod counts. No save selection or travel resolution. */
 declare(strict_types=1);
 
 use Synth\Core\DbManager\Database;
 use Synth\Core\Entities\System\LocationLegacy;
+use Synth\Core\Entities\System\Plugins;
 
 require_once dirname(__DIR__, 3) . '/lib/autoload.php';
 require_once dirname(__DIR__, 3) . '/lib/management_request_guard.php';
 require_once dirname(__DIR__, 3) . '/lib/runtime_bootstrap.php';
 
-if (!isset($route, $method) || $route !== 'home/locations' || !in_array($method, ['GET', 'HEAD'], true)) {
+if (!isset($route, $method) || !in_array($route, ['home/locations', 'home/mods'], true)
+    || !in_array($method, ['GET', 'HEAD'], true)) {
     http_response_code(404);
     return;
 }
 
-(static function (): void {
+(static function (bool $mods): void {
     if (!headers_sent()) {
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
@@ -35,7 +37,7 @@ if (!isset($route, $method) || $route !== 'home/locations' || !in_array($method,
         if (!in_array($key, ['limit', 'offset'], true) || isset($page[$key])
             || !preg_match('/\A(?:0|[1-9][0-9]{0,18})\z/', $value) || (string) (int) $value !== $value
             || ($key === 'limit' && ((int) $value < 1 || (int) $value > 50))) {
-            synthApiRefuse(400, 'Invalid location page.', 'invalid');
+            synthApiRefuse(400, $mods ? 'Invalid mod page.' : 'Invalid location page.', 'invalid');
             return;
         }
         $page[$key] = (int) $value;
@@ -46,11 +48,12 @@ if (!isset($route, $method) || $route !== 'home/locations' || !in_array($method,
             'run_db_updates' => false, 'load_general_settings' => false, 'load_stt_connector' => false,
         ]);
         Database::boot(\Synth\Bootstrap::db());
-        $answer = LocationLegacy::dashboardPage($page['limit'] ?? 50, $page['offset'] ?? 0);
+        $source = $mods ? Plugins::class : LocationLegacy::class;
+        $answer = $source::dashboardPage($page['limit'] ?? 50, $page['offset'] ?? 0);
     } catch (\Throwable $error) {
-        \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'home', 'Location read failed: ' . get_class($error));
-        synthApiRefuse(503, 'Locations could not be read.', 'unavailable');
+        \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'home', ($mods ? 'Mod' : 'Location') . ' read failed: ' . get_class($error));
+        synthApiRefuse(503, $mods ? 'Mods could not be read.' : 'Locations could not be read.', 'unavailable');
         return;
     }
     synthApiSend(200, ['ok' => true] + $answer);
-})();
+})($route === 'home/mods');

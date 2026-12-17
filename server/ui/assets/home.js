@@ -185,8 +185,9 @@ SynthUi.page('home', ctx => {
         if (manual || !data) return;
 
         status(line, '');
-        if (locationTotal === null) $('[data-count="locations"]').textContent = number(data.locations);
-        for (const key of ['events', 'mods']) $(`[data-count="${key}"]`).textContent = number(data[key]);
+        for (const key of ['events', 'locations', 'mods']) {
+            if (detailTotals[key] === undefined) $(`[data-count="${key}"]`).textContent = number(data[key]);
+        }
 
         const world = data.world ?? {};
         $('[data-home-gametime]').textContent = gameTime(world.game_time);
@@ -244,115 +245,133 @@ SynthUi.page('home', ctx => {
     };
 
     // The summary can finish after a newer detail read. Keep the verified page total in that case.
-    let locationTotal = null;
-    const locations = $('[data-locations-dialog]');
-    const opener = $('[data-home-locations]');
-    const previous = locations.querySelector('[data-prev]');
-    const next = locations.querySelector('[data-next]');
-    const restart = locations.querySelector('[data-refresh]');
-    const message = locations.querySelector('[role="status"]');
-    const region = locations.querySelector('[role="region"]');
-    const rows = region.querySelector('tbody');
-    let pending = null, offset = 0;
-
+    const detailTotals = {};
     // Both identifiers are PostgreSQL bigint strings. Never round them through a JS number.
     const bigint = value => typeof value === 'string' && /^(?:0|-?[1-9]\d{0,18})$/.test(value)
         && BigInt(value) >= -9223372036854775808n && BigInt(value) <= 9223372036854775807n;
     const text = value => value === null || typeof value === 'string';
-    const validPage = (page, start) => {
-        if (page?.ok !== true || page.scope !== 'shared_legacy' || page.playthrough_id !== null
-            || page.limit !== 50 || page.offset !== start || !Number.isSafeInteger(page.total) || page.total < 0
-            || !Array.isArray(page.items) || page.items.length !== Math.min(50, Math.max(0, page.total - start))) return false;
-        const ids = new Set();
-        for (const row of page.items) {
-            if (!bigint(row?.rowid) || ids.has(row.rowid) || !text(row.name) || !text(row.worldspace)
-                || !(row.formid === null || bigint(row.formid))) return false;
-            ids.add(row.rowid);
-        }
-        return true;
-    };
 
-    // Keep keyboard focus on the paging button while it is temporarily unavailable.
-    const controls = () => {
-        previous.setAttribute('aria-disabled', String(!!pending || region.hidden || offset === 0));
-        next.setAttribute('aria-disabled', String(!!pending || region.hidden || offset + 50 >= locationTotal));
-        restart.setAttribute('aria-disabled', String(!!pending));
-        region.setAttribute('aria-busy', String(!!pending));
-    };
-    const loadLocations = async start => {
-        if (pending || signal.aborted || !locations.open) return;
-        const read = pending = new AbortController();
-        controls();
-        status(message, 'Loading locations…');
-        try {
-            for (let attempt = 0; attempt < 2; attempt++) {
-                const path = url.root('/home/locations?limit=50&offset=' + start);
-                const page = await api.json(path, {signal: read.signal});
-                if (pending !== read || !locations.open) return;
-                if (!validPage(page, start)) throw new Error();
-                // A new export may have removed the requested page. Restart once.
-                if (start && (page.total !== locationTotal || start >= page.total)) {
-                    start = 0;
+    // Each dialog owns its request and cursor, including while the other dialog opens.
+    for (const key of ['locations', 'mods']) {
+        const mods = key === 'mods';
+        const scope = mods ? 'shared_plugins' : 'shared_legacy';
+        const catalog = $(`[data-${key}-dialog]`);
+        const opener = $(`[data-home-${key}]`);
+        const previous = catalog.querySelector('[data-prev]');
+        const next = catalog.querySelector('[data-next]');
+        const restart = catalog.querySelector('[data-refresh]');
+        const message = catalog.querySelector('[role="status"]');
+        const region = catalog.querySelector('[role="region"]');
+        const rows = region.querySelector('tbody');
+        let pending = null, offset = 0;
+
+        const validPage = (page, start) => {
+            if (page?.ok !== true || page.scope !== scope || page.playthrough_id !== null
+                || page.limit !== 50 || page.offset !== start || !Number.isSafeInteger(page.total) || page.total < 0
+                || !Array.isArray(page.items) || page.items.length !== Math.min(50, Math.max(0, page.total - start))) return false;
+            const ids = new Set();
+            for (const row of page.items) {
+                if (mods) {
+                    if (typeof row?.plugin_name !== 'string' || ids.has(row.plugin_name)
+                        || typeof row.is_light !== 'boolean' || typeof row.formid_prefix !== 'string'
+                        || !Number.isSafeInteger(row.compile_index) || !Number.isSafeInteger(row.small_file_compile_index)) return false;
+                    ids.add(row.plugin_name);
                     continue;
                 }
-                rows.replaceChildren(...page.items.map(row => h('tr', {},
-                    h('td', {}, row.name?.trim() || 'Unnamed'), h('td', {}, row.worldspace?.trim() || '—'),
-                    h('td', {}, row.formid ?? '—'))));
-                region.hidden = !page.total;
-                region.scrollTop = 0;
-                locationTotal = page.total;
-                offset = start;
-                $('[data-count="locations"]').textContent = number(page.total);
-                status(message, page.total ? (start + 1) + '–' + (start + page.items.length) + ' of ' + number(page.total)
-                    : 'No shared legacy locations.');
-                return;
+                if (!bigint(row?.rowid) || ids.has(row.rowid) || !text(row.name) || !text(row.worldspace)
+                    || !(row.formid === null || bigint(row.formid))) return false;
+                ids.add(row.rowid);
             }
-        } catch (error) {
-            if (pending !== read || !locations.open) return;
-            if (error.status === 403 || error.status === 401) {
-                rows.replaceChildren();
-                region.hidden = true;
-                status(message, 'Management access required.', 'error');
-            } else {
-                status(message, 'Locations unavailable. ' + (region.hidden ? '' : 'Previous results shown. ') + 'Refresh to retry.', 'error');
-            }
-        } finally {
-            if (pending === read) {
-                pending = null;
-                controls();
-            }
-        }
-    };
-    const retire = () => {
-        pending?.abort();
-        pending = null;
-        rows.replaceChildren();
-        region.hidden = true;
-    };
-    signal.addEventListener('abort', retire);
-    locations.addEventListener('close', () => {
-        if (!locations.open) {
-            retire();
-            opener.focus();
-        }
-    });
-    locations.querySelector('[data-close]').addEventListener('click', () => locations.close());
-    locations.addEventListener('click', event => {
-        if (event.target !== locations) return;
-        const box = locations.getBoundingClientRect();
-        if (event.clientX < box.left || event.clientX > box.right
-            || event.clientY < box.top || event.clientY > box.bottom) locations.close();
-    });
-    previous.addEventListener('click', () => { if (!region.hidden && offset) loadLocations(offset - 50); });
-    next.addEventListener('click', () => { if (!region.hidden && offset + 50 < locationTotal) loadLocations(offset + 50); });
-    restart.addEventListener('click', () => loadLocations(0));
-    opener.addEventListener('click', () => {
-        if (signal.aborted || locations.open) return;
-        retire();
-        locations.showModal();
-        loadLocations(0);
-    });
+            return true;
+        };
 
+        // Display the stored prefix verbatim. Even a valid index cannot establish a missing prefix.
+        const renderRow = row => {
+            const cells = mods
+                ? [String(row.is_light ? row.small_file_compile_index : row.compile_index),
+                    row.plugin_name || '—', row.formid_prefix || '—', row.is_light ? 'Light' : 'Full']
+                : [row.name?.trim() || 'Unnamed', row.worldspace?.trim() || '—', row.formid ?? '—'];
+            return h('tr', {}, ...cells.map(value => h('td', {}, value)));
+        };
+        // Keep keyboard focus on the paging button while it is temporarily unavailable.
+        const controls = () => {
+            previous.setAttribute('aria-disabled', String(!!pending || region.hidden || offset === 0));
+            next.setAttribute('aria-disabled', String(!!pending || region.hidden || offset + 50 >= detailTotals[key]));
+            restart.setAttribute('aria-disabled', String(!!pending));
+            region.setAttribute('aria-busy', String(!!pending));
+        };
+        const loadPage = async start => {
+            if (pending || signal.aborted || !catalog.open) return;
+            const read = pending = new AbortController();
+            controls();
+            status(message, 'Loading ' + key + '…');
+            try {
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    const path = url.root('/home/' + key + '?limit=50&offset=' + start);
+                    const page = await api.json(path, {signal: read.signal});
+                    if (pending !== read || !catalog.open) return;
+                    if (!validPage(page, start)) throw new Error();
+                    // A new export may have removed the requested page. Restart once.
+                    if (start && (page.total !== detailTotals[key] || start >= page.total)) {
+                        start = 0;
+                        continue;
+                    }
+                    rows.replaceChildren(...page.items.map(renderRow));
+                    region.hidden = !page.total;
+                    region.scrollTop = 0;
+                    detailTotals[key] = page.total;
+                    offset = start;
+                    $(`[data-count="${key}"]`).textContent = number(page.total);
+                    status(message, page.total ? (start + 1) + '–' + (start + page.items.length) + ' of ' + number(page.total)
+                        : mods ? 'No shared plugin records.' : 'No shared legacy locations.');
+                    return;
+                }
+            } catch (error) {
+                if (pending !== read || !catalog.open) return;
+                if (error.status === 403 || error.status === 401) {
+                    rows.replaceChildren();
+                    region.hidden = true;
+                    status(message, 'Management access required.', 'error');
+                } else {
+                    status(message, (mods ? 'Mods' : 'Locations') + ' unavailable. ' + (region.hidden ? '' : 'Previous results shown. ') + 'Refresh to retry.', 'error');
+                }
+            } finally {
+                if (pending === read) {
+                    pending = null;
+                    controls();
+                }
+            }
+        };
+        const retire = () => {
+            pending?.abort();
+            pending = null;
+            rows.replaceChildren();
+            region.hidden = true;
+        };
+        signal.addEventListener('abort', retire);
+        catalog.addEventListener('close', () => {
+            if (!catalog.open) {
+                retire();
+                if (document.activeElement === document.body) opener.focus();
+            }
+        });
+        catalog.querySelector('[data-close]').addEventListener('click', () => catalog.close());
+        catalog.addEventListener('click', event => {
+            if (event.target !== catalog) return;
+            const box = catalog.getBoundingClientRect();
+            if (event.clientX < box.left || event.clientX > box.right
+                || event.clientY < box.top || event.clientY > box.bottom) catalog.close();
+        });
+        previous.addEventListener('click', () => { if (!region.hidden && offset) loadPage(offset - 50); });
+        next.addEventListener('click', () => { if (!region.hidden && offset + 50 < detailTotals[key]) loadPage(offset + 50); });
+        restart.addEventListener('click', () => loadPage(0));
+        opener.addEventListener('click', () => {
+            if (signal.aborted || catalog.open) return;
+            retire();
+            catalog.showModal();
+            loadPage(0);
+        });
+    }
 
     // Browse saves: every saved playthrough, read-only.
     const dialog = $('[data-saves-dialog]');
