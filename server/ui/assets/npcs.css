@@ -129,6 +129,7 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
     .npcs-page .npcs-editor[open]:not(:modal) .npcs-editor-head { top: var(--synth-bar-height, 64px); }
     .npcs-page .npcs-editor .npcs-tools button { scroll-margin-top: 0; }
     .npcs-page .npcs-editor[open]:not(:modal) .npcs-tools { max-height: min(55dvh, calc(100dvh - 12rem)); }
+    .npcs-page .npcs-editor[open]:not(:modal) .npcs-nav button,
     .npcs-page .npcs-editor[open]:not(:modal) .npcs-panels :is(input, select, textarea, button, summary) { scroll-margin-top: 12rem; }
 }
 @media (max-height: 359px) {
