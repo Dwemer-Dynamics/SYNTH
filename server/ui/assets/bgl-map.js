@@ -100,7 +100,7 @@ SynthUi.page('bglmap', ctx => {
         const trip = marker.trip ? 'Went to ' + marker.trip.place + (marker.trip.with ? ' (to see ' + marker.trip.with + ')' : '') + (marker.trip.date ? ', ' + marker.trip.date : '')
             + (!marker.trip.position ? ' · not on a map' : '') : '';
         detail.replaceChildren(
-            h('h2', {text: npc.name}),
+            h('h2', {text: npc.name, tabindex: -1}),
             h('p', {text: (REASONS[npc.reason] || npc.reason) + ' · ' + whereText(npc, marker)}),
             h('p', {class: 'synth-muted', text: 'Marker: ' + onMapText(marker) + (npc.seen ? ' · read ' + new Date(npc.seen.at).toLocaleString() : '')
                 + (npc.track_misses > 0 ? ' · not found in the game ' + npc.track_misses + '×' : '')}),
@@ -124,7 +124,11 @@ SynthUi.page('bglmap', ctx => {
         $('[data-list]').replaceChildren(...state.body.markers.map(marker => {
             const button = h('button', {type: 'button', 'aria-pressed': String(marker.form_id === state.npc)},
                 h('span', {text: marker.name}), h('span', {class: 'synth-muted', text: onMapText(marker)}));
-            button.addEventListener('click', () => choose(marker.form_id, true));
+            button.addEventListener('click', event => {
+                choose(marker.form_id, true);
+                // Choosing rebuilds the roster and removes the activated button.
+                if (event.detail === 0) $('[data-detail] h2')?.focus();
+            });
             return h('li', {}, button);
         }));
     };
