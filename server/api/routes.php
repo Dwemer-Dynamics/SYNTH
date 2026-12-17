@@ -23,6 +23,7 @@ $synthApiRoutes = [
     'context/history' => [['POST'], 'context/history.php'],
     // The in-game chat panel (P48): delete history lines of the active load, and the player's scene note.
     'context/history-delete' => [['POST'], 'context/history-delete.php'],
+    'context/history-recent-delete' => [['POST'], 'context/history-recent-delete.php'],
     'dialogue/request' => [['POST'], 'dialogue/request.php'],
     'dialogue/spoken' => [['POST'], 'dialogue/spoken.php'],
     'dialogue/cancel' => [['POST'], 'dialogue/cancel.php'],

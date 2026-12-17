@@ -88,7 +88,7 @@ use Synth\Managers\ContextManager\EventLogEdits;
     } catch (EventEditRefused $refused) {
         $status = match ($refused->reason) {
             EventEditRefused::NOT_FOUND => 404,
-            EventEditRefused::ALREADY_UNDONE => 409,
+            EventEditRefused::CONFLICT, EventEditRefused::ALREADY_UNDONE => 409,
             default => 400,
         };
         synthApiRefuse($status, $refused->getMessage(), $refused->reason);

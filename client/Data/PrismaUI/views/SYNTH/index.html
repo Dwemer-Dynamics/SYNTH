@@ -93,11 +93,28 @@
                     <button data-close aria-label="Close">×</button>
                 </header>
                 <div id="context-bar" class="row" hidden>
-                    <h2>Recent context</h2>
+                    <h2>Local captions</h2>
                     <output id="context-status"></output>
                     <button id="context-toggle" aria-controls="lines" aria-expanded="true">Minimize</button>
                 </div>
-                <div id="lines" role="log" aria-label="Recent context"></div>
+                <div id="lines" role="log" aria-label="Local captions"></div>
+                <div id="saved-tools" hidden>
+                    <button id="saved-toggle" aria-expanded="false" aria-controls="saved-options">Saved conversation…</button>
+                    <div id="saved-options" hidden>
+                        <div class="row" id="saved-counts">
+                            <button id="last-5">Last 5</button><button id="last-10">Last 10</button>
+                            <button id="last-20">Last 20</button><button id="last-50">Last 50</button>
+                            <button id="last-100">Last 100</button>
+                        </div>
+                        <output id="saved-warning" aria-live="polite"></output>
+                        <div class="row">
+                            <button id="saved-cancel">Cancel</button>
+                            <button id="saved-offer" disabled>Delete</button>
+                            <button id="saved-delete" hidden disabled>Confirm deletion</button>
+                        </div>
+                    </div>
+                    <output id="saved-result" aria-live="polite"></output>
+                </div>
                 <output id="send-status"></output>
                 <div id="chat-controls" class="row" hidden>
                     <div id="chat-speech" class="row" role="group" aria-label="Speech"></div>

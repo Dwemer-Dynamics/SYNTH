@@ -381,6 +381,59 @@ public:
         return accepted;
     }
 
+    // Reuse the paired flat v2 receipt checks, without requiring either diary permission.
+    [[nodiscard]] std::optional<SynthClient::ContextReceipt> saved_receipt(const core::CancellationToken& session) const {
+        auto receipt = diary_receipt(session);
+        if (receipt && !client_.diary_opening(*receipt).receipt) return SynthClient::ContextReceipt{};
+        return receipt;
+    }
+
+    // Game thread owns the opening. Workers see only copied bindings and a revocable child.
+    struct SavedWork {
+        core::CancellationToken session, child;
+        SynthClient::ContextReceipt receipt;
+        std::uint64_t count{};
+        core::SnapshotClock::time_point deadline;
+        SynthClient::RecentPreview preview;
+        std::string name;
+        bool deleted{}, refreshed{};
+        std::atomic_bool done{};
+    };
+
+    [[nodiscard]] bool queue_saved(std::shared_ptr<SavedWork> job) {
+        const auto token = job->child;
+        if (!token.child_of(job->session) || token.is_cancelled() || !job->receipt ||
+            saved_receipt(job->session) != job->receipt) return false;
+        return network_.try_submit("network", tasks::TaskClass::background, job->deadline, token,
+            [this, job, token](const core::CancellationToken&) {
+                const auto current = [&] {
+                    return !token.is_cancelled() && saved_receipt(job->session) == job->receipt;
+                };
+                auto preview = std::move(job->preview);
+                try {
+                    const bool editable = current() && core::SnapshotClock::now() < job->deadline &&
+                        (!preview || preview->count == job->count);
+                    if (editable && preview) {
+                        job->deleted = client_.confirm_recent(job->receipt, token, std::move(preview), editable, true);
+                        // Refresh only the existing History cache, even on an indeterminate write.
+                        if (current()) {
+                            const auto& session = job->receipt->session_id;
+                            const auto [status, body] = client_.post_chat_panel("context/history",
+                                ChatPanel::encodeHistoryRead(job->receipt->playthrough_id, session));
+                            auto history = status == 200 ? ChatPanel::decodeHistory(body, session) : std::nullopt;
+                            if (history && history->target == job->name && current()) {
+                                ChatPanel::get().publishHistory(token.generation().value(), std::move(*history));
+                                job->refreshed = true;
+                            }
+                        }
+                    } else if (editable) {
+                        job->preview = client_.offer_recent(job->receipt, token, job->count, editable);
+                    }
+                } catch (...) {}
+                job->done.store(true, std::memory_order_release);
+            }) == tasks::SubmitResult::accepted;
+    }
+
     [[nodiscard]] bool queue_menu_panel(std::shared_ptr<MenuPanels<SynthClient::ContextReceipt>::Work> work) {
         const auto token = work->cancellation.token();
         if (menu_receipt(token) != work->receipt) return false;

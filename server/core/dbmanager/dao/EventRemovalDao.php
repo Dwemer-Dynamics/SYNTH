@@ -1,7 +1,6 @@
 <?php
 
-// Deletes Event Log lines into core_event_removal and puts them back (managers/ContextManager/EventLogEdits). Each write is one
-// statement, so a delete and its archive row, or a restore and its mark, commit together.
+// Deletes Event Log lines into core_event_removal and puts them back (managers/ContextManager/EventLogEdits). Game edits use a transaction so a delete and its archive row, or a restore and its mark, commit together.
 
 declare(strict_types=1);
 
@@ -51,6 +50,93 @@ final class EventRemovalDao
         return $row === false ? null : ['id' => (int) $row['id'], 'count' => (int) $row['event_count']];
     }
 
+    // M09 proved event_payload is the entire context row. Keep it once, inside its history owner.
+    // Version pins deliberately refuse even a same-value rewrite of an owner or receipt.
+    private const GAME_ROWS = <<<'SQL'
+        SELECT jsonb_agg(item ORDER BY history_id)
+        FROM (
+            SELECT h.id AS history_id, jsonb_build_object(
+                'history', to_jsonb(h), 'reader', reader.snapshot_sequence, 'receipt', receipt.request_id,
+                'player', origin.player_identity_id, 'target', origin.target_identity_id,
+                'versions', jsonb_build_array(s.xmin, reader.xmin, origin.xmin, pc.xmin, npc.xmin,
+                    receipt.xmin, ack.xmin, ingress.xmin, execution.xmin)
+            ) AS item
+            FROM public.core_history_event h
+            JOIN public.core_context_event e ON e.rowid = h.eventlog_rowid AND h.event_payload = to_jsonb(e)
+                AND e.synth_session_id = h.session_id AND e.synth_generation = h.generation
+                AND e.synth_request_id = h.request_id AND e.synth_context_sequence = h.context_sequence
+            JOIN public.core_runtime_session s ON s.session_id = h.session_id AND s.active_generation = h.generation
+                AND s.playthrough_id = h.playthrough_id AND s.state = 'active' AND s.active_turn_id IS NULL
+            JOIN public.core_runtime_context origin ON origin.session_id = h.session_id AND origin.generation = h.generation
+                AND origin.playthrough_id = h.playthrough_id
+            JOIN public.core_runtime_context reader ON reader.session_id = h.session_id AND reader.generation = h.generation
+                AND reader.playthrough_id = h.playthrough_id AND reader.snapshot_sequence = ?
+            JOIN public.core_actor_identity pc ON pc.id = origin.player_identity_id
+            JOIN public.core_actor_identity npc ON npc.id = origin.target_identity_id
+            JOIN public.core_protocol_event receipt ON receipt.session_id = h.session_id AND receipt.generation = h.generation
+                AND receipt.request_id = ?
+            JOIN public.core_request_execution ack ON ack.session_id = h.session_id AND ack.request_id = receipt.request_id
+            JOIN public.core_protocol_event ingress ON ingress.session_id = h.session_id AND ingress.request_id = h.request_id
+            JOIN public.core_request_execution execution ON execution.session_id = h.session_id AND execution.request_id = h.request_id
+            WHERE origin.snapshot_sequence = h.context_sequence AND h.id = ANY(CAST(? AS bigint[]))
+              AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context c WHERE c.playthrough_id = h.playthrough_id
+                  AND ((c.session_id = h.session_id AND c.generation = h.generation AND c.snapshot_sequence > reader.snapshot_sequence)
+                    OR (c.context_payload#>>'{loaded_context,session_id}' = h.session_id
+                        AND c.context_payload#>>'{loaded_context,generation}' = h.generation::text)))
+            FOR SHARE OF s, reader, origin, pc, npc, receipt, ack, ingress, execution
+        ) locked
+        SQL;
+
+    /** Caller holds the checked history and context rows and owns the transaction. */
+    public static function archiveGame(\Doctrine\DBAL\Connection $db, array $ids, int $sequence, string $receipt): void
+    {
+        $db->executeStatement("DELETE FROM public.core_event_removal WHERE channel = 'game'
+            AND created_at < clock_timestamp() - interval '".self::KEEP."'");
+        $keys = '{'.implode(',', array_map('intval', $ids)).'}';
+        $count = $db->fetchOne(
+            "INSERT INTO public.core_event_removal(channel, event_count, event_rows, game_archive)
+             SELECT 'game', jsonb_array_length(items), '[]', items FROM (".self::GAME_ROWS.") AS batch(items)
+             RETURNING event_count", [$sequence, $receipt, $keys]);
+        if ((int) $count !== count($ids)) throw new \RuntimeException('Incomplete game archive');
+    }
+
+    /** Reuse the Events undo entry point, but never skip a collision or leave half a pair. */
+    private function restoreGame(int $id, string $session, string $playthrough): array
+    {
+        $db = $this->connection();
+        return $this->inTransaction(static function () use ($db, $id, $session, $playthrough): array {
+            $db->executeStatement("SET LOCAL lock_timeout = '2s'");
+            $db->fetchOne('SELECT pg_advisory_xact_lock(hashtext(?))', [$session]);
+            $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-save-rollback:' || ?, 0))", [$playthrough]);
+            $row = $db->fetchAssociative(
+                "SELECT event_count, game_archive#>>'{0,reader}' AS reader, game_archive#>>'{0,receipt}' AS receipt,
+                    ARRAY(SELECT i#>>'{history,id}' FROM jsonb_array_elements(game_archive) i)::text AS ids
+                 FROM public.core_event_removal WHERE id = ? AND channel = 'game' AND restored_at IS NULL
+                   AND invalidated_at IS NULL AND created_at >= clock_timestamp() - interval '".self::KEEP."'
+                   AND game_archive#>>'{0,history,session_id}' = ? AND game_archive#>>'{0,history,playthrough_id}' = ?
+                 FOR UPDATE", [$id, $session, $playthrough]);
+            if (!$row) return ['found' => 0, 'restored' => 0, 'total' => 0];
+
+            // Exclude a concurrently published newer scene or loaded anchor during the comparison.
+            ChatPanelDao::lockRecentWriters($db, $playthrough, $session);
+            $total = (int) $row['event_count'];
+            foreach (['core_context_event' => "item->'history'->'event_payload'", 'core_history_event' => "item->'history'"] as $table => $json) {
+                $written = $db->executeStatement(
+                    "INSERT INTO public.{$table} SELECT r.* FROM public.core_event_removal a
+                     CROSS JOIN LATERAL jsonb_array_elements(a.game_archive) item
+                     CROSS JOIN LATERAL jsonb_populate_record(NULL::public.{$table}, {$json}) r
+                     WHERE a.id = ? ON CONFLICT DO NOTHING", [$id]);
+                if ((int) $written !== $total) throw new \DomainException('Game history collision');
+            }
+            $marked = $db->executeStatement(
+                "UPDATE public.core_event_removal SET restored_at = clock_timestamp()
+                 WHERE id = ? AND game_archive = (".self::GAME_ROWS.")",
+                [$id, $row['reader'], $row['receipt'], $row['ids']]);
+            if ((int) $marked !== 1) throw new \DomainException('Game history changed');
+            return ['found' => 1, 'restored' => $total, 'total' => $total];
+        });
+    }
+
     /**
      * Puts the events of one removal back, skipping any rowid in use again, and marks the removal restored. found is 0 when
      * the removal is missing, already restored or expired; restored counts the events written back, of total.
@@ -59,10 +145,21 @@ final class EventRemovalDao
      */
     public function restore(int $id): array
     {
+        $owner = $this->connection()->fetchAssociative(
+            "SELECT game_archive#>>'{0,history,session_id}' AS session_id,
+                    game_archive#>>'{0,history,playthrough_id}' AS playthrough_id
+             FROM public.core_event_removal WHERE id = ? AND channel = 'game'", [$id]);
+        if ($owner) {
+            try {
+                return $this->restoreGame($id, $owner['session_id'], $owner['playthrough_id']);
+            } catch (\DomainException) {
+                return ['found' => -1, 'restored' => 0, 'total' => 0];
+            }
+        }
         $row = $this->connection()->fetchAssociative(
             "WITH target AS (
                  UPDATE public.core_event_removal SET restored_at = clock_timestamp()
-                 WHERE id = ? AND restored_at IS NULL AND created_at >= clock_timestamp() - interval '" . self::KEEP . "'
+                 WHERE id = ? AND channel IN ('web','cli') AND restored_at IS NULL AND created_at >= clock_timestamp() - interval '" . self::KEEP . "'
                  RETURNING event_rows),
              back AS (
                  INSERT INTO public.core_context_event
@@ -77,11 +174,11 @@ final class EventRemovalDao
         return ['found' => (int) ($row['found'] ?? 0), 'restored' => (int) ($row['restored'] ?? 0), 'total' => (int) ($row['total'] ?? 0)];
     }
 
-    /** Why a removal cannot be restored: 'missing', 'restored' or 'expired'; null when it still can. */
+    /** Why a removal cannot be restored: 'missing', 'restored', 'invalidated' or 'expired'; null when it still can. */
     public function refusal(int $id): ?string
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT restored_at IS NOT NULL AS restored, created_at < clock_timestamp() - interval '" . self::KEEP . "' AS expired
+            "SELECT invalidated_at IS NOT NULL AS invalidated, restored_at IS NOT NULL AS restored, created_at < clock_timestamp() - interval '" . self::KEEP . "' AS expired
              FROM public.core_event_removal WHERE id = ?",
             [$id]
         );
@@ -89,6 +186,7 @@ final class EventRemovalDao
             return 'missing';
         }
 
+        if ($row['invalidated']) return 'invalidated';
         return $row['restored'] ? 'restored' : ($row['expired'] ? 'expired' : null);
     }
 
@@ -103,9 +201,11 @@ final class EventRemovalDao
         $rows = $this->connection()->fetchAllAssociative(
             "SELECT id, created_at, channel, event_count, restored_at,
                     (SELECT jsonb_agg(jsonb_build_object('rowid', e->'rowid', 'type', e->>'type', 'text', left(e->>'data', 160)) ORDER BY n)
-                     FROM jsonb_array_elements(event_rows) WITH ORDINALITY AS t(e, n) WHERE n <= 3) AS preview
+                     FROM jsonb_array_elements(coalesce(game_archive, event_rows)) WITH ORDINALITY AS t(item, n)
+                     CROSS JOIN LATERAL (SELECT CASE WHEN channel = 'game' THEN item#>'{history,event_payload}' ELSE item END AS e) preview_row
+                     WHERE n <= 3) AS preview
              FROM public.core_event_removal
-             WHERE created_at >= clock_timestamp() - interval '" . self::KEEP . "'
+             WHERE invalidated_at IS NULL AND created_at >= clock_timestamp() - interval '" . self::KEEP . "'
              ORDER BY id DESC LIMIT " . max(1, $limit)
         );
         foreach ($rows as &$row) {

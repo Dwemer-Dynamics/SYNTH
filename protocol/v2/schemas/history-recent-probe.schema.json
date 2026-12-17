@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/history-recent-probe.schema.json",
+  "title": "SYNTH v2 recent history stateless discovery and successful echo",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "version", "nonce"],
+  "properties": {
+    "type": {"const": "history.recent.probe"},
+    "version": {"const": 1},
+    "nonce": {"type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32},
+    "ok": {"const": true},
+    "supported": {"const": true}
+  },
+  "dependentRequired": {"ok": ["supported"], "supported": ["ok"]}
+}

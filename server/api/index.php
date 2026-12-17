@@ -66,6 +66,7 @@ $synthApiBodyLimits = [
     'narrator/transcribe' => 16777216 + 65536, // the private narrator's recording, bounded like speech/transcribe
     'context/history' => 1024,               // a history.read request
     'context/history-delete' => 1024,        // a history.delete request: at most 50 ids
+    'context/history-recent-delete' => 1024,
     'diary/page' => 1024,
     'dialogue/profile' => 20480,
     'dialogue/scene-note' => 4096,           // a scene.note request: a note of at most 500 characters
@@ -107,8 +108,8 @@ if ($method === 'POST' && isset($synthApiBodyLimits[$route])) {
     \Synth\Lib\RequestBody::limit($synthApiBodyLimits[$route]);
 }
 
-// Keep private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
-if (in_array($route, ['assistant/settings', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync'], true)) {
+// Keep deletion tickets, private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
+if (in_array($route, ['context/history-recent-delete', 'assistant/settings', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

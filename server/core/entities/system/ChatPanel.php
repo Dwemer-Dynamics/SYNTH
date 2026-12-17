@@ -30,6 +30,12 @@ final class ChatPanel
         return ChatPanelDao::current()->deleteEvents($sessionId, $generation, $playthroughId, $ids, $context);
     }
 
+    /** Read the panel on the same session as the offer or deletion. */
+    public static function recentDelete(object $db, array $request, \Closure $read): array
+    {
+        return ChatPanelDao::current($db)->recentDelete($request, $read);
+    }
+
     public static function recordMood(string $sessionId, int $generation, string $name, string $mood): void
     {
         ChatPanelDao::current()->recordMood($sessionId, $generation, $name, $mood);

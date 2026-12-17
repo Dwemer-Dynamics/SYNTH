@@ -175,6 +175,9 @@
     }
 
     function reset() {
+        endSaved('', false);
+        savedToggle.disabled = false;
+        byId('saved-tools').hidden = true;
         clearTimeout(controlTimer);
         clearMood();
         controlRequest = 0;
@@ -512,6 +515,117 @@
         return line;
     }
 
+    const savedToggle = byId('saved-toggle'), options = byId('saved-options'), cancel = byId('saved-cancel');
+    const offer = byId('saved-offer'), remove = byId('saved-delete'), warning = byId('saved-warning');
+    const counts = [5, 10, 20, 50, 100];
+    let savedRequest = 0, savedTimer, phase = '', selectedCount, until = 0;
+    const uncertain = 'Deletion uncertain. Check History before taking further action.';
+
+    function endSaved(result = '', notify = true) {
+        if (notify && savedRequest) command('savedCancel');
+        if (notify && phase === 'submitting') result = uncertain;
+        clearTimeout(savedTimer);
+        phase = '';
+        savedRequest = until = 0;
+        if (result === uncertain) savedToggle.disabled = true;
+        options.hidden = remove.hidden = offer.disabled = remove.disabled = true;
+        savedToggle.setAttribute('aria-expanded', 'false');
+        warning.textContent = '';
+        byId('saved-result').textContent = result;
+    }
+
+    function savedCommand(action, next, fields = {previous: savedRequest}) {
+        clearTimeout(savedTimer);
+        phase = next;
+        offer.disabled = remove.disabled = true;
+        const n = savedRequest = ++request;
+        savedTimer = setTimeout(() => {
+            if (savedRequest === n) endSaved('Saved conversation unavailable.');
+        }, next === 'submitting' ? 28000 : 19000);
+        command(action, fields, n);
+    }
+
+    function selectCount(count) {
+        if (phase === 'submitting') return;
+        if (disconnected || pendingSend || controlsBusy) return endSaved();
+        selectedCount = count;
+        for (const n of counts) byId('last-' + n).setAttribute('aria-pressed', String(count === n));
+        byId('saved-result').textContent = '';
+        warning.textContent = 'Checking saved conversation…';
+        options.hidden = offer.hidden = false;
+        remove.hidden = true;
+        savedToggle.setAttribute('aria-expanded', 'true');
+        savedCommand('savedSelect', 'selecting', {count});
+    }
+    for (const n of counts) byId('last-' + n).onclick = () => selectCount(n);
+    savedToggle.onclick = () => options.hidden ? selectCount(5) : endSaved();
+    cancel.onclick = () => { endSaved(); savedToggle.focus(); };
+    window.addEventListener('blur', () => { if (savedRequest) endSaved(); });
+    byId('saved-tools').addEventListener('focusout', event => {
+        if (savedRequest && !event.currentTarget.contains(event.relatedTarget)) endSaved();
+    });
+
+    // Separate buttons prevent a repeated key or a delayed double click from crossing the warning.
+    function deliberate(button, expected, run) {
+        let down = 0;
+        button.onpointerdown = e => { down = e.isTrusted && e.button === 0 ? savedRequest : 0; };
+        button.onpointercancel = () => { down = 0; };
+        button.onclick = e => {
+            const pressed = down;
+            down = 0;
+            if (e.isTrusted && e.detail === 1 && pressed === savedRequest && phase === expected) run();
+        };
+        button.onkeydown = e => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            if (e.isTrusted && !e.repeat && !e.isComposing && phase === expected) run();
+        };
+    }
+    deliberate(offer, 'selected', () => {
+        warning.textContent = 'Checking saved lines…';
+        cancel.focus();
+        savedCommand('savedOffer', 'offering');
+    });
+    deliberate(remove, 'armed', () => {
+        if (document.hidden || !warning.offsetWidth || performance.now() >= until || pendingSend || controlsBusy || disconnected) return endSaved();
+        warning.textContent = 'Deleting saved lines…';
+        cancel.focus();
+        savedCommand('savedDelete', 'submitting');
+    });
+
+    function showSaved(data) {
+        if (!savedRequest || data.request !== savedRequest || disconnected || pendingClose) return;
+        if (data.status === 'unavailable') return endSaved('Saved conversation unavailable.');
+        if (phase === 'submitting') {
+            if (data.status === 'deleted') return endSaved('Saved lines deleted. Local captions are unchanged.', false);
+            if (data.status === 'refreshFailed') return endSaved('Saved lines deleted. Reopen History to refresh.', false);
+            return endSaved(uncertain);
+        }
+        if (phase === 'selecting' && data.status === 'selected') {
+            clearTimeout(savedTimer);
+            phase = 'selected';
+            warning.textContent = 'Last ' + selectedCount + ' saved lines with ' + session.name + '. Local captions are separate.';
+            offer.disabled = false;
+        } else if (phase === 'offering' && data.status === 'preview') {
+            const n = data.found;
+            if (!Number.isInteger(n) || n < 1 || n > selectedCount) return endSaved();
+            warning.textContent = 'Delete ' + n + ' saved ' + (n === 1 ? 'line' : 'lines') +
+                ' from your conversation with ' + session.name + '? Undo may be unavailable. Check Events > Recently deleted on the dashboard.';
+            offer.hidden = true;
+            remove.hidden = false;
+            cancel.focus();
+            if (document.hidden || !warning.offsetWidth || !warning.offsetHeight) return endSaved();
+            until = performance.now() + 4000;
+            savedCommand('savedShown', 'showing');
+            clearTimeout(savedTimer);
+            const nShown = savedRequest;
+            savedTimer = setTimeout(() => { if (savedRequest === nShown) endSaved('Confirmation expired.'); }, 4000);
+        } else if (phase === 'showing' && data.status === 'armed' && performance.now() < until) {
+            phase = 'armed';
+            remove.disabled = false;
+        }
+    }
+
     // Replace only the local preview. Live lines retain their arrival order and identity.
     function showRecent(data) {
         const list = byId('lines');
@@ -563,6 +677,7 @@
         const list = byId('chat-target-list');
         if (list.children.length || !Array.isArray(targets) || !targets.length || targets.length > 16 ||
             targets.some((row, i) => row?.rid !== i + 1 || typeof row.name !== 'string')) return;
+        byId('saved-tools').hidden = targets[0].name !== session.name || targets.slice(1).some(row => row.name === session.name) || !can('controlSet') || !can('send');
         for (const {rid, name, role} of targets) {
             const row = document.createElement('li');
             row.className = 'scene-row';
@@ -721,6 +836,7 @@
     }
 
     function send() {
+        if (savedRequest) return;
         if (!session || disconnected || controlsBusy || savingNote || pendingSend || !can('send') || !message.value.trim()) return;
         if (new TextEncoder().encode(message.value).length > 4096) {
             byId('send-status').textContent = 'Message too long. Shorten it and try again.';
@@ -807,6 +923,8 @@
             return showGroup(data.targets);
         case 'chatSetProfile':
             return showProfile(data);
+        case 'savedState':
+            return showSaved(data);
         case 'chatSetRecent':
             return showRecent(data);
         case 'chatAddLine': {
@@ -934,6 +1052,7 @@
             event.preventDefault();
             if (event.repeat) return;
             if (disconnected || pendingClose) close();
+            else if (savedRequest) cancel.click();
             else if (!dialog.hidden) byId('profile-close').click();
             else if (!editor.hidden && !controlsBusy) byId('mood-cancel').click();
             else if (!advanced.hidden) {

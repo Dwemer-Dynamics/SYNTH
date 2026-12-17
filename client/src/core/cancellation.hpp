@@ -34,6 +34,14 @@ public:
         return false;
     }
 
+    [[nodiscard]] bool child_of(const CancellationToken& parent) const noexcept {
+        return state_ && parent.state_ && state_->parent == parent.state_;
+    }
+
+    [[nodiscard]] bool same_owner(const CancellationToken& other) const noexcept {
+        return state_ && state_ == other.state_;
+    }
+
     [[nodiscard]] bool is_current(const GenerationClock& clock) const noexcept {
         return !is_cancelled() && clock.is_current(generation());
     }
