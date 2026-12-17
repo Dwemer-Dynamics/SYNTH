@@ -230,11 +230,13 @@ SynthUi.page('prompts', ctx => {
         busy = true;
         current?.changed();
         let done = 0;
+        let replacedCurrent = false;
         const failed = [];
         for (const [key, text] of wanted) {
             try {
                 const answer = await api.json(url.root('/prompts/' + encodeURIComponent(key.trim())), {method: 'PATCH', body: {custom_prompt: text.trim() === '' ? null : text}, purpose: api.EDIT, signal});
                 prompts = prompts.map(entry => (entry.prompt_key === key.trim() ? {...entry, custom_prompt: answer.item?.custom_prompt ?? null} : entry));
+                if (key.trim() === current?.item.prompt_key) replacedCurrent = true;
                 done += 1;
             } catch (error) {
                 if (error?.name === 'AbortError') return;
@@ -242,7 +244,7 @@ SynthUi.page('prompts', ctx => {
             }
         }
         busy = false;
-        if (replacing && !failed.includes(key)) open(key);
+        if (replacedCurrent) open(key);
         else {
             current?.changed();
             drawList();
