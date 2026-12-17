@@ -41,8 +41,9 @@
 #  pragma warning(pop)
 #endif
 
-#include <algorithm>
+#include "ui/prompt_layout.hpp"
 #include <atomic>
+#include <string>
 #endif
 
 namespace synth::ui::detail {
@@ -63,29 +64,23 @@ inline void __stdcall render_trade_prompt() {
     const auto* viewport = ImGuiMCP::GetMainViewport();
     if (!viewport || viewport->WorkSize.x <= 0.0f || viewport->WorkSize.y <= 0.0f) return;
     const auto scale = std::clamp(viewport->WorkSize.y / 1080.0f, 1.0f, 1.5f);
-    const auto width = std::min(640.0f * scale, std::max(1.0f, viewport->WorkSize.x - 48.0f));
-    ImGuiMCP::SetNextWindowPos(
-        ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f},
-        ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{0.5f, 0.5f});
-    ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{width, 0.0f}, ImGuiMCP::ImGuiCond_Always);
 
     std::optional<trade::Answer> chosen;
     bool keep_open = true;
     const auto title = view->title + "##SYNTH.Trade";
-    if (ImGuiMCP::Begin(title.c_str(), &keep_open,
-                        ImGuiMCP::ImGuiWindowFlags_NoSavedSettings | ImGuiMCP::ImGuiWindowFlags_NoMove |
-                            ImGuiMCP::ImGuiWindowFlags_NoResize | ImGuiMCP::ImGuiWindowFlags_NoCollapse |
-                            ImGuiMCP::ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGuiMCP::SetWindowFontScale(1.25f * scale);
-        ImGuiMCP::PushTextWrapPos(0.0f);
-        ImGuiMCP::TextWrapped("%s", view->body.c_str());
-        ImGuiMCP::PopTextWrapPos();
-        ImGuiMCP::Separator();
-        if (ImGuiMCP::Button("Yes##SYNTH.Trade.Yes")) chosen = trade::Answer::yes;
-        ImGuiMCP::SameLine();
+    if (begin_prompt_window(title.c_str(), &keep_open, *viewport, scale)) {
+        static unsigned message_slot = 0;  // render thread only
+        const bool opening = view->token != trade_drawn_token;
+        const auto footer = draw_prompt_body(view->body.c_str(), opening, message_slot,
+                                             viewport->WorkSize.y, scale);
+        // A press begun on a previous offer must not activate this offer on release.
+        ImGuiMCP::PushID(std::to_string(view->token).c_str());
         // A new box starts on Cancel, so Enter or a gamepad press cannot buy by accident.
-        if (view->token != trade_drawn_token) { ImGuiMCP::SetKeyboardFocusHere(); trade_drawn_token = view->token; }
-        if (ImGuiMCP::Button("Cancel##SYNTH.Trade.Cancel")) chosen = trade::Answer::cancel;
+        if (opening) { ImGuiMCP::SetKeyboardFocusHere(); trade_drawn_token = view->token; }
+        if (ImGuiMCP::Button("Cancel##SYNTH.Trade.Cancel", footer.button)) chosen = trade::Answer::cancel;
+        if (!footer.stacked) ImGuiMCP::SameLine(0.0f, 10.0f * scale);
+        if (ImGuiMCP::Button("Yes##SYNTH.Trade.Yes", footer.button) && !chosen.has_value()) chosen = trade::Answer::yes;
+        ImGuiMCP::PopID();
         if (ImGuiMCP::IsWindowFocused(ImGuiMCP::ImGuiFocusedFlags_RootAndChildWindows) &&
             ImGuiMCP::IsKeyPressed(ImGuiMCP::ImGuiKey_Escape, false)) chosen = trade::Answer::cancel;
     }
