@@ -6,10 +6,11 @@
   Saved API keys are never sent to this page: a connector names a key by reference, set through /<entity>/<id>/key.
   Test opens the kind's test page (the classic popup tool) in the dialog below, only when pressed.
 #}
-{% extends 'layouts/page.twig' %}
+{% extends connector.tab == 'ttscfg' ? 'layouts/tts-studio.twig' : 'layouts/page.twig' %}
 {% set page = {key: 'connectors', class: 'connectors-page connectors-' ~ connector.tab, title: connector.kind ~ ' Connectors', note: connector.note} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css">{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note) }}{% endblock %}
+{% block styles %}{% if connector.tab == 'ttscfg' %}{{ parent() }}{% endif %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/connectors.css">{% endblock %}
+{# TTS shares the section links with Studio, without its provider tabs. #}
+{% block page_tabs %}{% endblock %}
 {% block page_attrs %} data-entity="{{ connector.entity }}" data-kind="{{ connector.kind }}" data-tab="{{ connector.tab }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
