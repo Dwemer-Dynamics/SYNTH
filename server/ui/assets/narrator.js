@@ -383,7 +383,7 @@ SynthUi.page('narrator', ctx => {
                 if (!window.confirm('Retire ' + narrator.name + '? Saves that already use it keep their revision.')) return;
                 privateBusy = privateForm.inert = retire.disabled = true;
                 try {
-                    await privatePost('/' + encodeURIComponent(narrator.definition_id) + '/retire', {});
+                    await privatePost('/' + encodeURIComponent(narrator.definition_id) + '/retire', {expected_revision: narrator.revision_id});
                     if (editingId === id) {
                         history.replaceState(history.state, '', recordUrl());
                         editPrivate(null);
@@ -506,7 +506,10 @@ SynthUi.page('narrator', ctx => {
         }
         const body = Object.fromEntries(PRIVATE_FIELDS.map(field => [field, privateForm.elements[field].value]));
         body.profile_id = privateForm.elements.profile_id.value === '' ? null : Number(privateForm.elements.profile_id.value);
-        if (editingId) body.definition_id = editingId;
+        if (editingId) {
+            body.definition_id = editingId;
+            body.expected_revision = editingRevision;
+        }
         privateBusy = privateForm.inert = true;
         try {
             const answer = await privatePost('', body);
