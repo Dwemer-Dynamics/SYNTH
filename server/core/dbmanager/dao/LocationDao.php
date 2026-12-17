@@ -433,7 +433,8 @@ final class LocationDao
     }
 
     /**
-     * Filter before limiting. An observed place includes its descendants, even when they share its point.
+     * Filter before limiting. An observed place, or one the save reports discovered, includes its descendants, even when they
+     * share its point.
      *
      * @param list<array{plugin: string, baseid: int}>|null $visits null leaves visits unrestricted.
      *
@@ -442,7 +443,7 @@ final class LocationDao
      */
     public function mapPlaces(array $mapIds, string $playthroughId, int $limit, ?array $visits = null, bool $revealAll = false): array
     {
-        if ($mapIds === [] || $visits === []) {
+        if ($mapIds === []) {
             return [];
         }
 
@@ -454,10 +455,17 @@ final class LocationDao
             $params['depth'] = self::MAX_ANCESTRY;
             $filter = "AND l.location_id IN (
                 WITH RECURSIVE visible(id, depth) AS (
-                    SELECT root.location_id, 1 FROM public.core_location root
-                      JOIN jsonb_to_recordset(CAST(:visits AS jsonb)) AS v(plugin text, baseid integer)
-                        ON root.plugin = v.plugin AND root.baseid = v.baseid
-                     WHERE root.kind = 'game'
+                    SELECT seed.location_id, 1 FROM (
+                        SELECT root.location_id FROM public.core_location root
+                          JOIN jsonb_to_recordset(CAST(:visits AS jsonb)) AS v(plugin text, baseid integer)
+                            ON root.plugin = v.plugin AND root.baseid = v.baseid
+                         WHERE root.kind = 'game'
+                        UNION
+                        SELECT root.location_id FROM public.core_location root
+                          JOIN public.core_location_state d ON d.location_id = root.location_id
+                               AND d.playthrough_id = :playthrough AND d.discovered
+                         WHERE root.kind = 'game'
+                    ) seed
                     UNION
                     SELECT child.location_id, v.depth + 1 FROM visible v
                       JOIN public.core_location child ON child.parent_location_id = v.id
