@@ -109,6 +109,11 @@ if ($method === 'POST' && isset($synthApiBodyLimits[$route])) {
     \Synth\Lib\RequestBody::limit($synthApiBodyLimits[$route]);
 }
 
+if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
+    require __DIR__ . '/v1/editing/factions.php';
+    return;
+}
+
 // Keep deletion tickets, private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
 if (in_array($route, ['context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';

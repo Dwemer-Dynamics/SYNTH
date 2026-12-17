@@ -1,0 +1,47 @@
+{% extends 'layouts/page.twig' %}
+{% set page = {key: 'factions', class: 'factions-page', title: 'Factions', note: 'Manage Commonwealth faction names and who can hear about membership.'} %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/factions.css">{% endblock %}
+{% block page_body %}
+    <p>Public groups can appear in nearby profiles when enabled. Secret groups appear only in the member’s own profile. Hidden groups appear in neither. Unnamed groups stay hidden.</p>
+    <p>Counts include recorded actor identities across playthroughs, including base records. Mod factions need an actor record with a plugin and local FormID.</p>
+    <form class="factions-filters" role="search" data-faction-filters>
+        <label class="factions-search"><span>Search</span><input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Name, plugin or FormID"></label>
+        <label><span>Plugin</span><select name="plugin"><option value="">Any plugin</option></select></label>
+        <label><span>Visibility</span><select name="visibility"><option value="">Any</option><option value="public">Public</option><option value="secret">Secret</option><option value="hidden">Hidden</option></select></label>
+        <label><span>Visibility set by</span><select name="source"><option value="">Anyone</option><option value="user">You</option><option value="shipped">SYNTH defaults</option><option value="automatic">Automatic rules</option></select></label>
+        <label><span>NPCs</span><select name="used"><option value="">Any</option><option value="yes">With NPCs</option><option value="no">Without NPCs</option></select></label>
+        <label><span>Order</span><select name="order"><option value="name">Name</option><option value="members">Most members</option></select></label>
+        <div class="factions-filter-buttons"><button type="submit" class="btn-cancel">Search</button><button type="button" data-faction-clear>Clear</button></div>
+    </form>
+    <div class="factions-bulk">
+        <label><span>Set every faction found to</span><select data-faction-bulk-value><option value="hidden">Hidden</option><option value="secret">Secret</option><option value="public">Public</option><option value="">Default</option></select></label>
+        <button type="button" class="btn-primary" data-faction-bulk disabled>Apply to all found</button>
+    </div>
+    <p class="factions-status" data-faction-status role="status" tabindex="-1">Loading factions…</p>
+    <div class="factions-table" tabindex="0" role="region" aria-label="Factions">
+        <table>
+            <thead><tr><th scope="col">Faction</th><th scope="col">Record</th><th scope="col">NPCs</th><th scope="col">Visibility</th><th scope="col"><span class="factions-sr">Edit</span></th></tr></thead>
+            <tbody data-faction-list></tbody>
+        </table>
+    </div>
+    <nav class="factions-pages" aria-label="Faction pages">
+        <button type="button" data-faction-prev disabled>&laquo; Previous</button>
+        <span data-faction-range></span>
+        <button type="button" data-faction-next disabled>Next &raquo;</button>
+    </nav>
+    <dialog class="factions-dialog" data-faction-dialog aria-labelledby="faction-dialog-title">
+        <form data-faction-form>
+            <h2 id="faction-dialog-title" data-faction-title></h2>
+            <p class="factions-muted" data-faction-record></p>
+            <label for="faction-name">Name in prompts</label>
+            <input id="faction-name" name="name" type="text" maxlength="128" autocomplete="off">
+            <small>Leave empty to use the default name. A faction without any name stays hidden.</small>
+            <label for="faction-description">Description</label>
+            <textarea id="faction-description" name="description" rows="4" maxlength="480"></textarea>
+            <small>One line told with the name. Leave empty to use the default, if available.</small>
+            <p data-faction-form-status role="status" tabindex="-1"></p>
+            <div class="factions-dialog-buttons"><button type="button" data-faction-close>Cancel</button><button type="submit" class="btn-primary">Save</button></div>
+        </form>
+    </dialog>
+{% endblock %}
+{% block scripts %}{{ parent() }}<script src="{{ ui_base_path|e }}/assets/factions.js" defer></script>{% endblock %}

@@ -695,21 +695,7 @@ function buildDynamicBiography(array $FOLLOWER_CONF, bool $forLetter = false, bo
             if ($fieldName=="SYNTH_BACKGROUND") {
                 $extendedData = $npcMaster->getExtendedData($currentNpcData);
                 if (isset($extendedData['factions']) && is_array($extendedData['factions']) && count($extendedData['factions']) > 0) {
-                    $factionLines = [];
-                    foreach ($extendedData['factions'] as $faction) {
-                        if (isset($faction['formid'])) {
-                            // Lookup faction using helper function (supports XX prefix)
-                            $factionRecord = lookupDescriptionByFormID($faction['formid']);
-
-                            // Only add to prompt if found in descriptions table
-                            if ($factionRecord && !empty($factionRecord['name'])) {
-                                $factionName = $factionRecord['name'];
-                                $factionDesc = !empty($factionRecord['description']) ? $factionRecord['description'] : '';
-                                $factionLines[] = "{$factionName} - {$factionDesc}";
-                            }
-                        }
-                    }
-
+                    $factionLines = \Synth\Managers\FactionManager\FactionCatalog::prompt($extendedData, false);
                     if (count($factionLines) > 0) {
                         $dynamicBio .= "\n<groups>\n" . synth_protocol_faction_prompt_label($extendedData, count($factionLines)) . ":\n" . implode("\n", $factionLines) . "\n</groups>";
                     }

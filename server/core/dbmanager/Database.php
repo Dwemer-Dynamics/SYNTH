@@ -47,6 +47,7 @@ use Synth\Core\DbManager\Dao\DiaryJobResultDao;
 use Synth\Core\DbManager\Dao\DiaryResultDao;
 use Synth\Core\DbManager\Dao\DirectorNoteDao;
 use Synth\Core\DbManager\Dao\FactionDao;
+use Synth\Core\DbManager\Dao\FactionOverrideDao;
 use Synth\Core\DbManager\Dao\HistoryEventDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionCustomDao;
 use Synth\Core\DbManager\Dao\ItemDescriptionDao;
@@ -321,6 +322,7 @@ final class Database
         ItemDescriptionCustomDao::class,
         ItemDescriptionDao::class,
         FactionDao::class,
+        FactionOverrideDao::class,
         ConfigPresetDao::class,
         WorldknowledgeAuditDao::class,
         WorldknowledgeCatalogDao::class,

@@ -1,0 +1,18 @@
+.factions-page :is(.factions-filters,.factions-filter-buttons,.factions-bulk,.factions-pages,.factions-dialog-buttons) {
+    display: flex;
+    gap: var(--synth-space-3);
+    align-items: end;
+    flex-wrap: wrap;
+    margin-block: var(--synth-space-4);
+}
+.factions-page label, .factions-dialog form { display: grid; gap: var(--synth-space-2); min-width: 0; }
+.factions-search { flex: 1 1 16rem; }
+.factions-page :is(select,input,textarea) { min-width: 0; max-width: 100%; }
+.factions-table { overflow: auto; border: 1px solid var(--synth-border); }
+.factions-table table { width: 100%; border-collapse: collapse; }
+.factions-table :is(th,td) { padding: var(--synth-space-3); border-bottom: 1px solid var(--synth-border-soft); text-align: left; }
+.factions-table th, .factions-badge { color: var(--synth-accent); }
+.factions-page :is(small,code,.factions-muted) { display: block; color: var(--synth-text-muted); overflow-wrap: anywhere; }
+.factions-pages, .factions-dialog-buttons { justify-content: center; align-items: center; }
+.factions-dialog { width: min(32rem,90vw); border: 1px solid var(--synth-accent); }
+.factions-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

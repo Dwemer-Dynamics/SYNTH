@@ -1,0 +1,31 @@
+# FactionManager
+
+The Factions page at `/ui/configuration?tab=factions` lists the global Fallout 4 catalogue.
+`FactionEditor` filters it and checks revisions for single edits and reviewed bulk visibility changes.
+The edit API uses `/api/v1/edit/factions`. Clearing a field restores its inherited value.
+Overrides survive world refreshes and leave vendor stock, caps and player rank alone.
+
+## Evidence and identity
+
+`FactionCatalog` uses the system `Faction` entity. The key is the lowercased origin plugin and
+eight-digit local FormID. Only a unique Fallout4.esm mapping in slot 00 can supply world data.
+Movable slots need actor evidence because the world feed has no historical plugin owner.
+The editor counts distinct non-player actor identities across playthroughs.
+
+Effective and base-only samples accept complete or partial lists. Omitted completeness means
+legacy partial data. Missing or unknown observation modes and invalid or unavailable quality
+supply no memberships. Negative ranks and inconsistent stable identities are excluded.
+
+## Prompt visibility
+
+Names and descriptions resolve independently from faction edits, manual or imported text,
+stock text and available defaults. Plugin spelling is case-insensitive in both text sources.
+Within each source, conflicting nonempty values skip that field and hide the faction by default.
+An explicit visibility wins. Otherwise all eligible aliases
+for a key, including the current prompt batch, share the strictest automatic decision.
+Hidden excludes both views. Secret appears only in the member's own profile. Public can also
+appear nearby. Other actors' labels never supply a member's prompt text.
+
+One grouped read checks stored evidence for the requested keys. A profile shows up to eight
+memberships with inline descriptions. Nearby actors show up to three names each. The optional
+group descriptions section includes each displayed public key once.

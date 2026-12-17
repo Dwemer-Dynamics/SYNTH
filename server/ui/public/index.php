@@ -163,6 +163,7 @@ $configurationPages = [
     // C01b: the named NPC chat modes and their global selection, over /api/v1/edit/chat-mode.
     'chatmodes' => ['template' => 'chat-modes.twig', 'menu' => 'settings', 'tab' => 'chatmodes', 'no_store' => true],
     // The library pages (P38): World > Characters and World > Places & Lore.
+    'factions' => ['template' => 'factions.twig', 'menu' => 'world', 'tab' => 'factions', 'no_store' => true],
     'npcbio' => ['template' => 'biographies.twig', 'menu' => 'world', 'tab' => 'npcbio', 'no_store' => true],
     'worldknowledge' => ['template' => 'worldknowledge.twig', 'menu' => 'world', 'tab' => 'worldknowledge', 'no_store' => true],
     'items' => ['template' => 'descriptions.twig', 'menu' => 'world', 'tab' => 'items', 'no_store' => true],
