@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
@@ -107,7 +108,7 @@ public:
         core::SnapshotClock::time_point now, bool suspended) {
         if (terminal_.load(std::memory_order_acquire) || suspended) return {};
         auto candidate = playback_.validation_candidate(now);
-        return candidate ? candidate : captions_.validation_candidate(now);
+        return candidate && !candidate->waiting_for_player() ? candidate : captions_.validation_candidate(now);
     }
 
     enum class PresentationCheck { ignored, accepted, rejected, rejected_combat, rejected_owned };
@@ -173,7 +174,17 @@ public:
             holds.add(facing->listener,cancellation);
         }
         auto on_terminal = private_terminal ? std::move(private_terminal) : receipt_hook(line, dialogue, snapshot);
-        return std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
+        // A fast NPC caption may bypass the media lane. Bind it to this request's queued player line.
+        std::scoped_lock lock{player_mutex_};
+        std::weak_ptr<const presentation::DialogueCaption> preceding_player;
+        std::erase_if(queued_players_, [&](const auto& weak) {
+            const auto player = weak.lock();
+            if (!player || player->cancellation.is_cancelled()) return true;
+            if (player->generation == line.generation && player->request_id == line.request_id)
+                preceding_player = player;
+            return false;
+        });
+        auto caption = std::make_shared<const presentation::DialogueCaption>(presentation::DialogueCaption{
             .generation = line.generation,
             .speaker = std::visit([](const auto& value) {
                 return value.display_name.empty() ? std::string{"SYNTH"} : value.display_name;
@@ -182,7 +193,12 @@ public:
             .facing = facing,
             .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
             .admission = std::move(admission), .on_terminal = std::move(on_terminal),
-            .recent_npc_pending = recent_npc});
+            .recent_npc_pending = recent_npc, .preceding_player = preceding_player});
+        if (dialogue.speech && dialogue.speech->message_id && dialogue.speech->utterance_id.starts_with("autochat.") &&
+            snapshot && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
+            wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player())))
+            queued_players_.emplace_back(caption);
+        return caption;
     }
 
     [[nodiscard]] presentation::DialogueCaptions::Caption subtitle_frame(
@@ -605,6 +621,8 @@ private:
     std::atomic_size_t speech_jobs_{};
     std::shared_ptr<SpeechReceiptOutbox> speech_receipts_{std::make_shared<SpeechReceiptOutbox>()};
     audio::NativeAudioPlayback playback_;
+    std::mutex player_mutex_;
+    std::vector<std::weak_ptr<const presentation::DialogueCaption>> queued_players_;
     presentation::DialogueCaptions captions_;
     presentation::DialogueCaptions::Caption failed_playback_caption_;
     core::SnapshotClock::time_point last_spatial_capture_{};

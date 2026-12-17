@@ -55,9 +55,13 @@ Open checks are in [ALPHA-ACCEPTANCE.md](ALPHA-ACCEPTANCE.md#auto-chat).
 - The line is emitted once with `speech_role` `player`, the canonical player as speaker and the
   exact target as listener (`addressed` route), under utterance id `autochat.<sha256>` of the
   session, request, generation, turn and context sequence.
-- With a configured player TTS connector, audio for the line is synthesized synchronously before
-  buffering; synthesis is not playback. A synthesis failure keeps the line visible with a failed
-  speech status. Otherwise it is text-only.
+- Streaming turns with both `message.queue` and `message.outbox` can queue a portable player
+  voice plan. The player line carries its pending speech message ID before the worker starts.
+  The NPC reply can generate in parallel. Its audio and captions wait for the player line.
+  After a disconnect the client can recover the completed reply through the outbox.
+- Buffered turns, older clients and nonportable plans keep synchronous synthesis. With no player
+  connector or a failed synthesis the accepted text remains available. An expired player attempt
+  cannot start another synthesis. Synthesis alone never proves playback.
 - It counts as published only once buffered; a buffering failure ends the root before the NPC call.
 - The history row (`synth_autochat_freeze_input`, `sql::insertNativeHistoryOnce`) holds exactly
   `<player>: <line> (Talking to <target>)` with `delivery_state` `received`: accepted as this turn's

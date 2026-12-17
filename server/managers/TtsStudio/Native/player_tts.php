@@ -117,6 +117,8 @@ if (!class_exists(\Synth\Core\DbManager\Settings\Player::class)) {
 if (!class_exists(\Synth\Core\DbManager\Connectors\TTSConnector::class)) {
     }
 
+// setOldGlobals also overwrites the provider settings and language, including for a shared driver.
+$autoChatSettings = $autoChatLine === null ? [] : array_intersect_key(\Synth\Bootstrap::snapshot(), ['TTS' => true, 'LLM_LANG' => true]);
 $origTTS = \Synth\Bootstrap::config("TTSFUNCTION") ?? '';
 $hadTtsFunctionAlias = \Synth\Bootstrap::exists('TTS_FUNCTION');
 $origTtsFunctionAlias = \Synth\Bootstrap::config("TTS_FUNCTION") ?? null;
@@ -162,6 +164,12 @@ try {
     $hasPlayerTtsConnector = $currentConnector && strtolower(trim(strval($currentConnector['driver'] ?? 'none'))) !== 'none';
 
     if ($hasPlayerTtsConnector) {
+        if ($autoChatLine !== null && synth_json_streaming_enabled()
+            && in_array('message.queue', $requestEvent['capabilities'] ?? [], true)
+            && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($requestEvent)) {
+            \Synth\Bootstrap::set('TTS', []);
+            \Synth\Bootstrap::forget('PATCH_OVERRIDE_TTS_OPTIONS');
+        }
         $ttsConnector->setOldGlobals($currentConnector);
         \Synth\Bootstrap::set('TTSFUNCTION_PLAYER', strval($currentConnector['driver'] ?? ''));
         $playerDriver = strtolower(trim(strval($currentConnector['driver'] ?? '')));
@@ -288,6 +296,12 @@ try {
         $playerTtsStatus = "ok";
     }
 } finally {
+    if ($autoChatLine !== null) {
+        foreach (['TTS', 'LLM_LANG'] as $key) {
+            if (array_key_exists($key, $autoChatSettings)) \Synth\Bootstrap::set($key, $autoChatSettings[$key]);
+            else \Synth\Bootstrap::forget($key);
+        }
+    }
     if ($hadSpeechRole) \Synth\Bootstrap::set('SYNTH_SPEECH_ROLE', $origSpeechRole);
     else \Synth\Bootstrap::forget('SYNTH_SPEECH_ROLE');
     if ($hadPatchOverrideVoice) {

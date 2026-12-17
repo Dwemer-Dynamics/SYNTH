@@ -362,7 +362,17 @@ function synth_provider_fetch(string $url, $context, ?array &$responseHeaders = 
 // Speech responses can contain base64 or uncompressed audio larger than the published media limit.
 function synth_speech_fetch(string $url, $context = null, ?array &$responseHeaders = null): string|false
 {
-    return synth_provider_fetch($url, $context ?? stream_context_get_default(), $responseHeaders, 64 * 1024 * 1024);
+    $context ??= stream_context_get_default();
+    $plan = \Synth\Bootstrap::config('SYNTH_ACTIVE_TTS_PLAN');
+    if (is_array($plan) && function_exists('synth_tts_requires_single_attempt')
+        && synth_tts_requires_single_attempt($plan, \Synth\Bootstrap::requestEvent()['json'] ?? [])) {
+        // A 307 or 308 can repeat a synthesis POST. Leave the caller's context untouched.
+        $options = stream_context_get_options($context);
+        $options['http']['follow_location'] = false;
+        $options['http']['max_redirects'] = 0;
+        $context = stream_context_create($options);
+    }
+    return synth_provider_fetch($url, $context, $responseHeaders, 64 * 1024 * 1024);
 }
 
 // Runs the speech drivers' RETURNTRANSFER handles without changing uploads, authentication or HTTP error semantics.

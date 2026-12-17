@@ -155,6 +155,9 @@ function synth_tts_run_job($db, int $jobId, string $root, callable $generate): b
         if ($attempt===null) return false;
         $token=$attempt['lease_token'];
         \Synth\Bootstrap::set('SYNTH_TTS_JOB_LEASE', ['id'=>$jobId,'token'=>$token,'heartbeat_at'=>microtime(true)]);
+        // An expired lease cannot tell us whether the player provider already accepted the request.
+        $autoChat = synth_tts_requires_single_attempt($input['tts_plan'], $event);
+        if ($autoChat && intval($attempt['attempts']) !== 1) throw new LogicException('Uncertain player speech attempt');
         if (!$generate($input)) throw new RuntimeException('Speech generation failed');
         return $db->withNativeRequestLock(static function($connection) use($db,$jobId,$token,$input,$root): bool {
             $status=\Synth\Drivers\Tts\SpeechStorage::completedStatus($input['cache_key'],$root,$db);
@@ -165,7 +168,7 @@ function synth_tts_run_job($db, int $jobId, string $root, callable $generate): b
     } catch (Throwable $error) {
         if ($token!==null) {
             $ownerCancelled=$error instanceof SYNTHProtocolCancelled && $error->getMessage()!=='speech_lease_lost';
-            $terminal=$ownerCancelled || $error instanceof LogicException || $error instanceof JsonException;
+            $terminal=($autoChat ?? false) || $ownerCancelled || $error instanceof LogicException || $error instanceof JsonException;
             $state=$ownerCancelled ? 'cancelled' : 'failed';
             try { \Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->failTtsAttempt(intval($jobId),$token,$terminal,$state); }
             catch (Throwable $failure) { throw new RuntimeException('Unable to record speech failure', 0, $failure); }

@@ -889,7 +889,13 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                 ];
                 $textOnly = !empty($line['text_only']) || !empty($line['metadata']['text_only']);
                 $cacheKey = $textOnly ? '' : synth_npc_tts_status_key(strval($line['tts_cache_key'] ?? ''));
-                if ($cacheKey !== '') {
+                $autoMessage = $line['metadata']['autochat_message_id'] ?? null;
+                if ($cacheKey !== '' && ($line['speech_role'] ?? '') === 'player' && is_int($autoMessage)
+                    && $autoMessage > 0 && ($line['utterance_id'] ?? '') === (synth_autochat_line()['utterance_id'] ?? null)) {
+                    // This message owns the result, even if another request already populated the same cache key.
+                    $payload['speech'] = ['schema' => 'synth.speech.v1', 'utterance_id' => $line['utterance_id'],
+                        'cache_key' => $cacheKey, 'status' => 'pending', 'deadline_ms' => 30000, 'message_id' => $autoMessage];
+                } elseif ($cacheKey !== '') {
                     $ttsStatus = synth_read_npc_tts_status($cacheKey, dirname(__DIR__, 3));
                     if (isset($ttsStatus['_job_id'])) {
                         require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_tts_worker.php';

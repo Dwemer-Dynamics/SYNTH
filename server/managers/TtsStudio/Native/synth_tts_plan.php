@@ -177,6 +177,13 @@ function synth_validate_tts_plan(array $plan, string $seed, string $speaker, str
     }
 }
 
+// A missing player reply cannot establish that the provider did not synthesize it.
+function synth_tts_requires_single_attempt(array $plan, array $event): bool
+{
+    return ($plan['inputs']['SYNTH_SPEECH_ROLE'] ?? '') === 'player'
+        && ($event['payload']['control']['mode'] ?? '') === 'AUTOCHAT';
+}
+
 // Restore every input even on cancellation/failure; consecutive queued speakers must not share settings.
 function synth_with_tts_plan(array $plan, string $seed, string $speaker, string $root, callable $generate): mixed
 {
@@ -195,7 +202,8 @@ function synth_with_tts_plan(array $plan, string $seed, string $speaker, string 
         \Synth\Bootstrap::setAt('HOOKS', 'XTTS_TEXTMODIFIER', $plan['local_callbacks']['text_hooks'] ?? []);
         \Synth\Bootstrap::setAt('HOOKS', 'OMNIVOICE_TEXTMODIFIER', $plan['local_callbacks']['omni_text_hooks'] ?? []);
         \Synth\Bootstrap::forget('TTS_FALLBACK_FNCT');
-        if (isset($plan['local_callbacks']['fallback'])) {
+        if (isset($plan['local_callbacks']['fallback'])
+            && !synth_tts_requires_single_attempt($plan, \Synth\Bootstrap::requestEvent()['json'] ?? [])) {
             \Synth\Bootstrap::set('TTS_FALLBACK_FNCT', $plan['local_callbacks']['fallback']);
         }
         return $generate();
