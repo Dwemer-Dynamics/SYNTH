@@ -4,6 +4,7 @@
     const byId = id => document.getElementById(id);
     const master = byId('master-modal');
     const utilities = byId('utilities');
+    let utilitiesClick;
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
     const drawer = byId('chat-scene-drawer');
@@ -325,9 +326,10 @@
             path.setAttribute('d', icon);
             svg.append(path);
             button.append(svg, label);
-            button.onclick = () => {
+            button.onclick = event => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose || !can(action)) return;
                 if (action === 'voiceUtilities') {
+                    utilitiesClick = event.detail ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
                     master.hidden = true;
                     utilities.hidden = false;
                     byId('utilities-back').focus();
@@ -361,6 +363,9 @@
         byId(id).onclick = event => {
             if (!event.isTrusted || !document.hasFocus() || utilities.hidden || !session || destination ||
                 disconnected || pendingClose || !can('voiceUtilities')) return;
+            // A double-click can land on a different button after the launcher disappears.
+            if (event.detail && utilitiesClick && event.timeStamp - utilitiesClick.time < 800 &&
+                Math.hypot(event.clientX - utilitiesClick.x, event.clientY - utilitiesClick.y) < 12) return;
             destination = action;
             command(action);
         };

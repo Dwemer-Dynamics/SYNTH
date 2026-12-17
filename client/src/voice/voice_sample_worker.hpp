@@ -56,8 +56,9 @@ public:
     }
 
     void cancel() {
-        epoch_.fetch_add(1, std::memory_order_release);
+        // Dequeue and epoch capture share this lock. A retired job must never see the new epoch.
         std::scoped_lock lock{mutex_};
+        epoch_.fetch_add(1, std::memory_order_release);
         jobs_.clear();
         attempted_.clear();
         status_ = "Cancelling voice import; saved samples are kept.";
