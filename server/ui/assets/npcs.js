@@ -833,6 +833,7 @@ SynthUi.page('npcs', ctx => {
         if (aiConnector.options.length <= 1) {
             try {
                 const data = await api.json(url.edit('/llm-connector') + '?limit=500&order=label', {signal});
+                if (aiState !== opening) return;
                 aiConnector.append(...(data.items || []).map(item => h('option', {value: String(item.id), text: item.label || 'Connector ' + item.id})));
             } catch (error) {
                 if (error?.name === 'AbortError') return;
