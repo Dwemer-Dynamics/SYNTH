@@ -1,7 +1,7 @@
 /**
  * Response Queue (templates/control-response-queue.twig): the response log's totals and newest lines
- * (GET /api/v1/control/response-queue) and the newest entries of the durable speech message queue
- * (GET /api/v1/edit/message-queue). Read-only; the row count lives in the address (?limit=).
+ * (GET /api/v1/control/response-queue) and filtered pages of the durable speech message queue
+ * (GET /api/v1/edit/message-queue). Read-only; the log limit and queue filters live in the address.
  */
 SynthUi.page('response-queue', ctx => {
     'use strict';
@@ -11,7 +11,48 @@ SynthUi.page('response-queue', ctx => {
     const limit = LIMITS.includes(Number(params.get('limit'))) ? Number(params.get('limit')) : 100;
     const select = root.querySelector('[data-limit]');
     select.value = String(limit);
-    select.addEventListener('change', () => window.location.assign(url.ui('/', {section: 'control', tab: 'responses', limit: select.value === '100' ? '' : select.value})));
+    const meanings = {
+        pending: 'Work is pending.',
+        completed: 'Ready for retrieval by the game.',
+        delivered: 'Retrieved by the game. Speech may still be playing.',
+        cancelled: 'Cancelled before delivery.',
+        expired: 'The delivery window has closed.',
+    };
+    const text = name => (params.get(name) ?? '').trim().slice(0, 200);
+    const filters = {
+        status: Object.hasOwn(meanings, text('status')) ? text('status') : '',
+        q: text('q'), request: text('request'), order: text('order') === 'oldest' ? 'oldest' : 'newest',
+    };
+    const filtered = Boolean(filters.status || filters.q || filters.request);
+    // Keep the existing log limit independent of the speech queue's original 50-row default.
+    const size = [50, 100, 200].includes(Number(params.get('size'))) ? Number(params.get('size')) : 50;
+    const offset = /^[0-9]{1,9}$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0;
+    const pageUrl = changes => url.ui('/', {section: 'control', tab: 'responses', limit, size, ...filters, ...changes});
+    select.addEventListener('change', () => window.location.assign(pageUrl({limit: select.value, offset})));
+    const form = root.querySelector('[data-filters]');
+    for (const [state, meaning] of Object.entries(meanings)) {
+        form.elements.status.append(h('option', {value: state, text: state}));
+        root.querySelector('[data-states]').append(h('dt', {text: state}), h('dd', {text: meaning}));
+    }
+    for (const [key, value] of Object.entries(filters)) form.elements[key].value = value;
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        const data = new FormData(form);
+        window.location.assign(pageUrl({status: data.get('status'), order: data.get('order'),
+            q: data.get('q').trim(), request: data.get('request').trim()}));
+    });
+    const clear = root.querySelector('[data-clear]');
+    clear.hidden = !filtered;
+    clear.href = pageUrl({status: '', q: '', request: ''});
+    root.querySelectorAll('[data-size]').forEach(link => {
+        link.href = pageUrl({size: link.dataset.size});
+        if (Number(link.dataset.size) === size) link.setAttribute('aria-current', 'true');
+    });
+    const previous = root.querySelector('[data-previous]');
+    previous.hidden = offset === 0;
+    previous.href = pageUrl({offset: Math.max(0, offset - size)});
+    const next = root.querySelector('[data-next]');
+    next.href = pageUrl({offset: offset + size});
 
     // localts is the server's Unix time of the line, shown in the browser's own time zone.
     const localTime = seconds => {
@@ -48,27 +89,89 @@ SynthUi.page('response-queue', ctx => {
         }
     };
 
+    // Inspect one stored message through the read-only editor without claiming delivery.
+    const dialog = root.querySelector('[data-dialog]');
+    const payload = dialog.querySelector('[data-payload]');
+    const summary = dialog.querySelector('[data-summary]');
+    const notice = dialog.querySelector('[data-dialog-status]');
+    let reading = 0;
+    const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
+    const inspect = async id => {
+        history.replaceState(null, '', pageUrl({offset, record: id}));
+        const sequence = ++reading;
+        dialog.querySelector('h2').textContent = 'Stored message (ID ' + id + ')';
+        status(notice, 'Loading message…');
+        payload.textContent = '';
+        summary.replaceChildren();
+        dialog.showModal();
+        try {
+            const {item} = await api.json(url.edit('/message-queue/' + id), {signal});
+            if (sequence !== reading || !dialog.open) return;
+            if (String(item?.id) !== id) throw new Error('The returned message does not match this row.');
+            status(notice, '');
+            for (const [key, value] of [['State', item.status], ['Type', item.message_type], ['Request ID', item.request_id],
+                ['Created (UTC)', utcTime(item.created_at)], ['Completed (UTC)', utcTime(item.completed_at)],
+                ['Delivered (UTC)', utcTime(item.delivered_at)], ['Cancelled (UTC)', utcTime(item.cancelled_at)], ['Notification attempts', item.notify_attempts], ['Error', item.last_error]]) {
+                // A queue request ID need not match the log correlation ID.
+                summary.append(h('dt', {text: key}), h('dd', {text: String(value ?? '') || '—'}));
+            }
+            payload.textContent = JSON.stringify(item.payload ?? null, null, 2);
+        } catch (error) {
+            if (sequence === reading && dialog.open && error?.name !== 'AbortError') status(notice, error.message || 'Cannot read message.', 'error');
+        }
+    };
+    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+    dialog.addEventListener('close', () => {
+        if (dialog.open) return;
+        reading++;
+        history.replaceState(null, '', pageUrl({offset}));
+        payload.textContent = '';
+        summary.replaceChildren();
+    });
+
     const loadQueue = async () => {
         const line = root.querySelector('[data-queue-status]');
+        const query = new URLSearchParams({limit: size, offset, order: filters.order === 'newest' ? '-id' : 'id'});
+        if (filters.status) query.set('filter[status]', filters.status);
+        if (filters.request) query.set('filter[request_id]', filters.request);
+        if (filters.q) query.set('q', filters.q);
         try {
-            const list = await api.json(url.edit('/message-queue?limit=50&order=-id'), {signal});
-            const items = Array.isArray(list.items) ? list.items : [];
-            const tone = value => (value === 'delivered' ? ' is-ok' : ['failed', 'expired', 'cancelled'].includes(value) ? ' is-error' : ' is-warning');
-            root.querySelector('[data-queue-rows]').replaceChildren(...items.map(item => h('tr', {},
-                h('td', {class: 'synth-mono', text: item.id}),
-                h('td', {}, h('span', {class: 'synth-pill' + tone(item.status), text: String(item.status ?? '')})),
-                h('td', {class: 'control-nowrap', text: utcTime(item.created_at)}),
-                h('td', {text: item.message_type ?? ''}), h('td', {class: 'synth-mono', text: item.request_id ?? ''}),
-                h('td', {class: 'control-nowrap', text: utcTime(item.delivered_at)}),
-                h('td', {class: 'control-error', text: item.last_error ?? ''}))));
-            root.querySelector('[data-queue-region]').hidden = items.length === 0;
-            status(line, items.length ? `The newest ${items.length} of ${list.total} speech messages.` : 'The speech message queue is empty.');
+            const list = await api.json(url.edit('/message-queue?' + query), {signal});
+            if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Cannot read message queue.');
+            const rows = root.querySelector('[data-queue-rows]');
+            rows.replaceChildren(...list.items.map(item => {
+                const id = String(item.id);
+                const valid = validId(id);
+                const view = h('button', {type: 'button', class: 'record-view', text: 'View', 'aria-label': 'View message ' + id});
+                if (valid) view.addEventListener('click', () => inspect(id));
+                return h('tr', {},
+                    h('td', {class: 'synth-mono', text: id}),
+                    h('td', {title: item.created_at, text: utcTime(item.created_at)}),
+                    h('td', {text: item.message_type ?? ''}), h('td', {text: item.status ?? ''}),
+                    h('td', {class: 'synth-mono', text: item.request_id ?? ''}),
+                    h('td', {text: utcTime(item.delivered_at)}),
+                    h('td', {text: item.notify_attempts ?? ''}),
+                    h('td', {class: 'control-error', text: item.last_error ?? ''}), h('td', {}, valid ? view : ''));
+            }));
+            next.hidden = offset + list.items.length >= list.total;
+            root.querySelector('[data-queue-region]').hidden = !list.items.length;
+            status(line, list.items.length
+                ? `Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}messages. Page ${Math.floor(offset / size) + 1} / ${Math.max(1, Math.ceil(list.total / size))}. ${filters.order === 'newest' ? 'Highest' : 'Lowest'} ID first.`
+                : offset ? 'No messages on this page. Use Previous to return.' : filtered ? 'No messages match these filters.' : 'The speech message queue is empty.');
         } catch (error) {
             if (error?.name !== 'AbortError') status(line, error.message || 'The speech message queue could not be read.', 'error');
         }
     };
 
-    const refresh = () => { loadLog(); loadQueue(); };
-    root.querySelector('[data-refresh]').addEventListener('click', refresh);
+    const refreshButton = root.querySelector('[data-refresh]');
+    const refresh = async () => {
+        refreshButton.disabled = true;
+        await Promise.all([loadQueue(), loadLog()]);
+        refreshButton.disabled = false;
+    };
+    refreshButton.addEventListener('click', refresh);
     refresh();
+    if (validId(params.get('record'))) inspect(params.get('record'));
+    return () => { reading++; };
 });

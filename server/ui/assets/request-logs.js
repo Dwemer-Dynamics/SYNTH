@@ -45,9 +45,12 @@ SynthUi.page('request-logs', ctx => {
         window.location.assign(pageUrl({purpose: String(data.get('purpose') ?? ''), status: String(data.get('status') ?? ''),
             q: String(data.get('q') ?? '').trim(), request: String(data.get('request') ?? '').trim()}));
     });
-    const limitSelect = root.querySelector('[data-limit]');
-    limitSelect.value = String(state.limit);
-    limitSelect.addEventListener('change', () => window.location.assign(pageUrl({limit: limitSelect.value === '50' ? '' : limitSelect.value})));
+    pager.querySelectorAll('[data-size]').forEach(link => {
+        const limit = Number(link.dataset.size);
+        link.href = pageUrl({limit: limit === 50 ? '' : limit});
+        if (limit === state.limit) link.setAttribute('aria-current', 'true');
+    });
+    pager.querySelector('[data-refresh]').href = pageUrl({offset: state.offset || ''});
 
     // The purpose list; a purpose named in the address stays selectable even when the log no longer holds it.
     const loadPurposes = async () => {
@@ -68,12 +71,13 @@ SynthUi.page('request-logs', ctx => {
     const tokens = item => [item.prompt_tokens, item.completion_tokens, item.total_tokens].some(n => n !== null && n !== undefined)
         ? [item.prompt_tokens, item.completion_tokens, item.total_tokens].map(n => n ?? '-').join(' / ') : '';
     const duration = ms => (ms === null || ms === undefined ? '' : Number(ms) >= 1000 ? (Number(ms) / 1000).toFixed(1) + ' s' : Number(ms) + ' ms');
-    const validId = id => Number.isSafeInteger(Number(id)) && Number(id) > 0;
+    const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
 
     // ---- Details dialog: the record's own summary, then the request or result payload, read once per opening. ----
     let reading = 0;
     let record = null;
-    let shown = 'request';
+    let selectedId = null;
+    let shown = params.get('payload') === 'result' ? 'result' : 'request';
     let opener = null;
     const payloadOf = (item, kind) => kind === 'request'
         ? {call_kind: item.call_kind, purpose: item.purpose, correlation_id: item.correlation_id, replay_of_id: item.replay_of_id,
@@ -100,13 +104,14 @@ SynthUi.page('request-logs', ctx => {
     ].map(([label, value]) => h('div', {}, h('dt', {text: label}), h('dd', {}, value)));
     const show = kind => {
         shown = kind;
-        dialog.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
+        dialog.querySelectorAll('button[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
         dialog.querySelector('[data-payload]').textContent = record ? JSON.stringify(payloadOf(record, kind), null, 2) : '';
     };
-    const remember = id => history.replaceState(null, '', pageUrl({offset: state.offset || '', record: id || ''}));
+    const remember = id => history.replaceState(null, '', pageUrl({offset: state.offset || '', record: id || '', payload: id && shown === 'result' ? shown : ''}));
     const open = async (id, from) => {
         if (!validId(id)) return;
         opener = from ?? null;
+        selectedId = id;
         record = null;
         const sequence = ++reading;
         dialog.querySelector('[data-dialog-title]').textContent = 'Request ' + Number(id);
@@ -133,38 +138,42 @@ SynthUi.page('request-logs', ctx => {
     const close = () => {
         reading++;
         dialog.close();
+        selectedId = null;
         remember(null);
         (opener?.isConnected ? opener : root).focus?.();
     };
-    dialog.querySelectorAll('[data-kind]').forEach(button => button.addEventListener('click', () => show(button.dataset.kind)));
+    dialog.querySelectorAll('button[data-kind]').forEach(button => button.addEventListener('click', () => { show(button.dataset.kind); if (selectedId) remember(selectedId); }));
     dialog.querySelector('[data-close]').addEventListener('click', close);
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
 
+    const view = (id, kind) => h('td', {}, validId(id) ? h('button', {
+        type: 'button', class: 'record-view', 'data-open': id, 'data-view': kind,
+        'aria-label': 'View ' + kind + ' payload for log ' + id, text: 'View',
+    }) : '');
     const render = list => {
         rows.replaceChildren(...list.items.map(item => h('tr', {}, h('td', {class: 'synth-mono', text: item.id}),
-            h('td', {class: 'control-nowrap', title: item.created_at, text: time(item.created_at)}),
+            h('td', {title: item.created_at, text: time(item.created_at)}),
             h('td', {}, h('div', {text: item.driver}), h('div', {class: 'synth-mono synth-muted', text: item.model})),
-            h('td', {text: item.purpose || '—'}),
             h('td', {}, pill(item.status)),
-            h('td', {class: 'synth-mono control-nowrap', text: tokens(item)}),
-            h('td', {class: 'control-nowrap', text: duration(item.duration_ms)}),
-            h('td', {class: 'control-error', text: item.error_message ?? ''}),
-            h('td', {}, validId(item.id) ? h('button', {type: 'button', class: 'btn-sm', 'data-open': item.id, 'aria-label': 'Details of request ' + item.id, text: 'Details'}) : ''))));
-        rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => open(button.dataset.open, button)));
+            h('td', {class: 'synth-mono', text: tokens(item)}),
+            h('td', {}, h('div', {text: item.purpose || '—'}), h('div', {class: 'synth-muted', text: duration(item.duration_ms)})),
+            view(item.id, 'request'), view(item.id, 'result'),
+            h('td', {class: 'control-error', text: item.error_message ?? ''}))));
+        rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => {
+            shown = button.dataset.view;
+            open(button.dataset.open, button);
+        }));
         region.hidden = list.items.length === 0;
-        const first = list.items.length ? state.offset + 1 : 0;
         status(line, list.items.length === 0
             ? (state.offset > 0 ? 'No records on this page.' : filtered ? 'No request logs match these filters.' : 'No language-model requests have been logged yet.')
-            : `Showing ${first}–${state.offset + list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}requests.`);
-        pager.hidden = list.total <= LIMITS[0] && state.offset === 0;
+            : `Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}records. Page ${Math.floor(state.offset / state.limit) + 1} / ${Math.max(1, Math.ceil(list.total / state.limit))}.`);
         const previous = pager.querySelector('[data-previous]');
         const next = pager.querySelector('[data-next]');
         previous.hidden = state.offset === 0;
         previous.href = pageUrl({offset: Math.max(0, state.offset - state.limit) || ''});
         next.hidden = state.offset + list.items.length >= list.total;
         next.href = pageUrl({offset: state.offset + state.limit});
-        pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
     };
 
     const load = async () => {
