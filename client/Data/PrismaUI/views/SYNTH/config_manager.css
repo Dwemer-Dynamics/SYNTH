@@ -32,6 +32,34 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .status-line { min-height: 27px; padding: 5px 15px; color: var(--muted); font-size: .76rem; border-bottom: 1px solid #303035; }
 :where(.synth-mcm) .status-line.error { color: #ff9ca4; }
 :where(.synth-mcm) .page { min-height: 0; overflow: auto; padding: 12px 14px 18px; }
+.synth-mcm .global-pages { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.synth-mcm .global-search {
+    display: grid;
+    grid-template-columns: auto minmax(0, 260px) 1fr;
+    align-items: center;
+    gap: 7px 10px;
+    margin-bottom: 11px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel-soft);
+}
+.synth-mcm .global-search small { grid-column: 1 / -1; }
+.synth-mcm .global-search small, .synth-mcm #global-count, .synth-mcm #profile-summary,
+.synth-mcm #profile-list small { color: var(--muted); font-size: .75rem; }
+.synth-mcm #global-rows:empty, .synth-mcm #profile-detail:empty { display: none; }
+.synth-mcm #global-rows .settings-section { background: var(--panel-raised); }
+.synth-mcm #global-rows .toggle-field { width: 100%; text-align: left; background: var(--panel-soft); }
+.synth-mcm #global-rows .toggle-field:enabled { cursor: pointer; }
+.synth-mcm #global-rows .toggle-field:focus-visible { outline: 2px solid var(--accent); }
+.synth-mcm #global-rows .toggle-field:enabled:hover { border-color: var(--accent); }
+.synth-mcm #global-rows .toggle-field strong { width: 32px; color: var(--muted); font-size: .8rem; }
+.synth-mcm #global-rows [aria-checked="true"] strong { color: var(--accent); }
+.synth-mcm #global-rows .edited span::after { content: " (edited)"; color: var(--accent); }
+.synth-mcm .global-actions { display: flex; flex-wrap: wrap; gap: 9px; justify-content: flex-end; margin-top: 10px; }
+.synth-mcm #globals-save:enabled { border-color: var(--accent); background: #294636; }
+.synth-mcm #globals-page { overflow-wrap: anywhere; }
+.synth-mcm .status-line span { min-width: 0; }
 :where(.synth-mcm) .page[hidden] { display: none; }
 :where(.synth-mcm) .settings-section { min-width: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-soft); padding: 13px; }
 :where(.synth-mcm) .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
@@ -112,4 +140,21 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
     line-height: 1.35;
     overflow-wrap: anywhere;
     pointer-events: none;
+}
+
+.synth-mcm #profiles-page { display: grid; grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); gap: 14px; align-items: start; overflow-wrap: anywhere; }
+.synth-mcm #profile-summary { margin-bottom: 9px; }
+.synth-mcm #profile-list { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); }
+.synth-mcm #profile-list small { display: block; margin-top: 5px; }
+.synth-mcm #profile-list button { padding: 9px; text-align: left; white-space: normal; height: auto; overflow-wrap: anywhere; }
+.synth-mcm #profile-list [aria-pressed=true] { background: #294636; border-color: var(--accent); color: var(--accent); }
+.synth-mcm #profiles-page button:focus-visible { outline: 2px solid var(--accent); }
+.synth-mcm #profile-detail p { border-top: 1px solid var(--line); padding: 8px 0; line-height: 1.4; font-size: .875rem; }
+@media (max-width: 950px) {
+    .synth-mcm #profiles-page { grid-template-columns: 230px minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+    .synth-mcm .global-search { grid-template-columns: auto minmax(0, 1fr); }
+    .synth-mcm #global-count { grid-column: 1 / -1; }
+    .synth-mcm #profiles-page { grid-template-columns: minmax(0, 1fr); }
 }

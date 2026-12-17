@@ -53,6 +53,16 @@ The coordinator loads local configuration without accessing game objects. Valid 
 
 `control.menu` adds a closed v2 control RPC with no dialogue context sequence. Mode/model preferences reuse `conf_opts`. Text/audio requests carry their copied selection. Old or malformed control requests are rejected by the initialized-session/generation checks. Existing dialogue cancellation and response envelopes remain authoritative.
 
+The flat settings view also uses two direct server requests independent of the local draft and
+control RPC. Both require the paired menu grant and the latest acknowledged context. Each page
+numbers its own requests within an opening. Only the current request can publish a result.
+
+- Globals shows eight Background Life switches. The native host keeps the edit revision and
+  accepts a save only against its preceding snapshot. A confirmed save must echo all eight
+  requested values. Choose Discard to reload after an uncertain result. The server may have committed.
+- Profiles shows the published target's assignment or default, model availability and profile
+  options. Browsing the roster is read-only. Neither page is available in VR.
+
 ## Everyone audience
 
 The flat root menu has an Audience row: Normal is the existing automatic and targeted behavior; Everyone addresses eligible NPCs within Standard or Shout hearing range, and one NPC replies. VR has no in-game picker: choose the audience in the server dashboard, then press `SYNTHControl`; each completed refresh reports the acknowledged audience, and the `Server settings confirmed` status that opens VR dialogue is unchanged.

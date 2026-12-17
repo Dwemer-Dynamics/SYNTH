@@ -1,5 +1,13 @@
 # SYNTH developer handoff
 
+## Flat Global Settings
+
+The flat configuration menu keeps the local draft separate from two paired server pages.
+Globals shows eight Background Life switches. Save requires a matching edit acknowledgement.
+Profiles inspects the published target's assignment or default and the available slots.
+It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
+Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
+
 ## Flat Background Life
 
 The [roster and history menu](BACKGROUND-LIFE.md#flat-menu) retains actor handles in the client.

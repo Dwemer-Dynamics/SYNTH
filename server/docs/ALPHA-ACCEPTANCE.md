@@ -39,6 +39,16 @@ See `managers/ContextManager/README.md` ("NpcPerception").
   right side and at rough distances; a stored scan is reused only in the same session and for 60 seconds.
 - [ ] VR: no `actor.perception` call and no section.
 
+## Global Settings in the flat menu
+
+- [ ] Compare all eight switches with storage and defaults. An unmarked read returns no edit
+      revision. Reject an unmarked save and any client-selected key.
+- [ ] Verify a confirmed save changes only requested switches. Reject stale revisions, replaced
+      loads and replay after a successful change. Confirm rollback leaves no partial update.
+- [ ] Check assigned and default profiles against the placed target. Refuse missing or ambiguous
+      targets and actor overrides. Verify no credentials, connector details or edit revision appear.
+- [ ] Refuse stale contexts, active turns, browser or proxy requests and VR on both routes.
+
 ## Background Life history
 
 - [ ] On flat, select two enrolled NPCs with the same name by form ID. Append older entries for each and refresh to see the latest.

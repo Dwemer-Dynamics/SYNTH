@@ -8,6 +8,32 @@ A flat v2 client may list `menu.profile_scene.v1`. Only an accepted init with th
 The grant belongs to that session and generation and expires on cancellation, halt or replacement.
 It conveys no permission to edit and says nothing about transport routing. Check direct transport
 eligibility and current context independently before using either route.
+
+Flat Global Settings requires the paired grant, `control.menu` and the latest completed player context.
+Only a successful matching reply acknowledges this explicit read. No capability or init field is added.
+A missing route, stale owner or malformed reply leaves the panel unavailable. Never retry via a proxy.
+Direct POST `/api/v1/settings/globals` reads a fixed snapshot. Send only `type=settings.globals.v1`,
+`session_id`, `playthrough_id`, `generation`, `context_request_id`, `context_sequence`, `opening`
+and `request_id`. A success echoes those fields with `ok=true`, eight boolean Background Life
+switches in `values` and `revision` (SHA-256 of the ordered JSON values). The revision identifies
+the displayed values only. Plain reads grant no edits.
+
+The direct flat host requests edit negotiation with X-Synth-Request: edit-api on this route alone.
+The server requires the native direct-local gate, management access, same-origin checks, all eight
+editable definitions and the latest completed flat init. A matching response can then add "edit",
+a 64-character lowercase hex comparison revision bound to that load, publication, opening, stored
+row versions, presence and values. Neither this revision nor the marker authenticates the caller.
+Keep it in the host. Missing acknowledgement leaves the switches read-only.
+
+Save once against that receipt with the same POST, marker and owner fields, a fresh request_id,
+type=settings.globals.save.v1, expected (the acknowledged edit revision) and switches (eight ASCII
+digits, 0 off or 1 on, in this BGL_ order: ENABLED, AUTO_ENROLL, ENCOUNTERS, LIFE_ENABLED,
+LIFE_LETTERS, CONVERSATIONS, DRIVE, ECONOMY). No other fields. Limits remain 1024 and 2048 bytes.
+Under lock recheck the owner and revision and store changed booleans only. Success echoes the eight
+owner fields including the save type plus ok, values, revision and a fresh edit revision. Accept
+only exact desired values. On failure or lost acknowledgement discard and refresh before retrying.
+No new init grants, VR access, profile data, client-selected keys or credentials.
+
 Portrait reads also require the flat client to list `menu.portrait.v1` and receive `menu_portraits: true`.
 Both handlers verify the stored session listing under the current context lock.
 
@@ -1222,3 +1248,16 @@ declares one), `deadline_ms` 30000. A rechat or narrator turn never sends one. T
 no loaded plugin registered, hands the rest to the registering plugin and reports its answer as an ordinary
 `synth.action.result.v1`; no answer before the deadline is `timed_out`. Plugin actions have no receipt, cooldown or
 catalog row.
+
+### Flat profile inspection
+
+Direct POST /api/v1/settings/profiles uses the Globals owner, direct transport, 1024-byte request,
+flat session, grants and publication checks with type settings.profiles.v1. No actor or profile input.
+Require a unique placed scene target. Success echoes the eight fields plus ok=true, revision (SHA-256
+of projected values) and values. Limit 524288 bytes. No new init flag. Failure leaves the panel empty.
+
+Values contain assigned (boolean), stored slot (1–4), mode (slots, named or rotate), profiles (1–257).
+Each profile contains positive id, label (128 characters), slot (zero for unslotted), current, default,
+rotation and memory booleans, models (four connector presence booleans) and backups (0–3 configured
+distinct alternatives to primary). One current row, the assignment or display default. Up to 256
+slotted choices plus the current row. Page locally within one revision. No dialogue is executed.

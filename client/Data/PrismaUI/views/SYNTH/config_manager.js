@@ -183,11 +183,23 @@
     // Serialize edits against the last native readback. Never construct a local success.
     function send(op, setting, value) {
         if (!confirmed || pending || (expired && op !== 'close')) return;
+        if (op === 'close' && !globalPanel.hidden && (saving || dirtyGlobals())) {
+            message(saving ? 'Saving global settings…' : 'Save or discard your changes before closing.', true);
+            return;
+        }
         const { opening, generation, revision } = confirmed;
         const current = document.activeElement;
         const row = current.closest('[data-setting]');
         restoreFocus = row && { key: row.dataset.setting, index: [...row.querySelectorAll('button,input,select')].indexOf(current) };
         pending = { schema: 1, opening, generation, request: ++request, revision, op };
+        if (op === 'close') {
+            clearProfiles();
+            clearTimeout(globalTimer);
+            waiting = 0;
+            restoreRefresh = false;
+            snapshot = null;
+            showGlobals();
+        }
         if (setting) pending.setting = setting;
         if (op === 'set') {
             pending.value = value;
@@ -221,9 +233,11 @@
     let retired = false;
     let origin = null;
     window.synthMcmReceive = json => {
-        if (retired) return;
+        if (retired || pending?.op === 'close') return;
         let data;
         try { data = JSON.parse(json); } catch { return; }
+        if (data?.type === 'settings.profiles.v1') return receiveProfiles(data);
+        if (data?.type === 'settings.globals.v1') return receiveGlobals(data);
         if (data?.type === 'mcmProbe') {
             if (![data.opening, data.generation, data.nonce].every(id => typeof id === 'string' && /^\d+$/.test(id))) return;
             if (!origin && !expired && data.revision === '0') origin = data;
@@ -252,6 +266,10 @@
                 'Changes save automatically. Values shown are confirmed by SYNTH.');
         }
         render();
+        if (document.activeElement === document.body) {
+            if (!command) localTab.focus();
+            else if (command.op === 'read') refresh.focus({ preventScroll: true });
+        }
         if (restoreFocus && document.activeElement === document.body) {
             const row = sections.querySelector('[data-setting="' + restoreFocus.key + '"]');
             row?.querySelectorAll('button,input,select')[restoreFocus.index]?.focus({ preventScroll: true });
@@ -422,6 +440,7 @@
         const focus = document.activeElement;
         const previous = focus.closest('[data-setting]');
         const index = previous ? [...previous.querySelectorAll('button,input,select')].indexOf(focus) : -1;
+        profilesTab.disabled = globalsTab.disabled = !confirmed || expired || !!pending || !!capture;
         refresh.disabled = !confirmed || expired || !!pending;
         close.disabled = !confirmed || !!pending;
         for (const tab of tabs.children) {
@@ -470,11 +489,297 @@
         };
         tabs.append(tab);
     }
-    refresh.onclick = () => send('read');
+    // Keep the local controls mounted, including unconfirmed drafts and the selected subpage.
+    const globalsTab = byId('tab-globals'), localTab = byId('tab-mcm');
+    const globalPanel = byId('globals-page'), globalRows = byId('global-rows');
+    const search = byId('global-search'), lifeTab = byId('global-life');
+    const switches = {
+        BGL_ENABLED: 'Background Life', BGL_AUTO_ENROLL: 'Automatic roster',
+        BGL_ENCOUNTERS: 'Encounters', BGL_LIFE_ENABLED: 'Inner life',
+        BGL_LIFE_LETTERS: 'Companion letters', BGL_CONVERSATIONS: 'Conversations',
+        BGL_DRIVE: 'Drive mode', BGL_ECONOMY: 'Caps economy'
+    };
+    let restoreRefresh = false;
+    let snapshot, globalTimer, localMessage, waiting = 0, globalRequest = 0;
+
+    const saveGlobals = byId('globals-save'), discardGlobals = byId('globals-discard');
+    const keys = Object.keys(switches);
+    let draft, saving = false, uncertain = false;
+
+    function dirtyGlobals() {
+        return snapshot && keys.some(key => draft[key] !== snapshot.values[key]);
+    }
+
+    function globalActions() {
+        const dirty = dirtyGlobals();
+        saveGlobals.disabled = !dirty || saving || uncertain;
+        discardGlobals.disabled = !dirty || saving;
+        refresh.disabled = !!waiting || !!dirty || expired;
+        profilesTab.disabled = localTab.disabled = !!dirty || saving;
+        close.disabled = saving;
+        if (uncertain) message('Save unconfirmed. Discard to reload server settings.', true);
+        else if (saving) message('Saving global settings…');
+        else if (dirty) message('Unsaved changes · Save or discard before leaving.');
+        else if (snapshot) message((snapshot.editable === true ? 'Revision ' : 'Read only · Revision ') + snapshot.revision.slice(0, 12));
+    }
+
+    // Filtering changes only the visible cards. Saves always use the full ordered draft.
+    function filterGlobals() {
+        const query = search.value.trim().toLowerCase();
+        let count = 0;
+        for (const card of globalRows.children) {
+            let matches = 0;
+            for (const toggle of card.querySelectorAll('[role="switch"]')) {
+                toggle.hidden = !toggle.getAttribute('aria-label').toLowerCase().includes(query);
+                if (!toggle.hidden) matches++;
+            }
+            card.hidden = !matches;
+            count += matches;
+        }
+        byId('global-count').textContent = !snapshot ? '' : count ? count + ' of ' + keys.length : 'No matching settings';
+    }
+
+    search.oninput = filterGlobals;
+    lifeTab.onclick = () => {
+        search.value = '';
+        filterGlobals();
+        (globalRows.querySelector('button:enabled') || globalRows).focus();
+    };
+
+    function showGlobals() {
+        globalRows.replaceChildren();
+        search.disabled = lifeTab.disabled = !snapshot || saving;
+        globalRows.tabIndex = snapshot && snapshot.editable !== true ? 0 : -1;
+        globalActions();
+        if (snapshot) {
+            for (const [title, group] of [['Life and roster', keys.slice(0, 4)], ['Activities', keys.slice(4)]]) {
+                const card = element('section', 'settings-section');
+                card.append(element('h2', '', title));
+                for (const key of group) {
+                    const toggle = element('button', 'toggle-field');
+                    const state = element('strong', '');
+                    toggle.type = 'button';
+                    toggle.disabled = snapshot.editable !== true || saving || uncertain;
+                    toggle.setAttribute('role', 'switch');
+                    toggle.setAttribute('aria-label', switches[key]);
+                    toggle.append(state, element('span', '', switches[key]));
+                    const update = () => {
+                        state.textContent = draft[key] ? 'On' : 'Off';
+                        toggle.setAttribute('aria-checked', String(draft[key]));
+                        toggle.classList.toggle('edited', draft[key] !== snapshot.values[key]);
+                    };
+                    update();
+                    toggle.onclick = () => {
+                        draft[key] = !draft[key];
+                        update();
+                        globalActions();
+                    };
+                    card.append(toggle);
+                }
+                globalRows.append(card);
+            }
+        }
+        filterGlobals();
+    }
+
+    function restoreReadFocus() {
+        refresh.disabled = false;
+        if (restoreRefresh && document.activeElement === document.body) refresh.focus({ preventScroll: true });
+        restoreRefresh = false;
+    }
+
+    function receiveGlobals(data) {
+        if (!waiting || globalPanel.hidden || data.request !== waiting ||
+            data.opening !== confirmed.opening || data.generation !== confirmed.generation) return;
+        clearTimeout(globalTimer);
+        waiting = 0;
+        restoreReadFocus();
+        const saved = saving;
+        const focusAfterSave = saved && (document.activeElement === document.body || document.activeElement === saveGlobals);
+        saving = false;
+        if (data.ok !== true || typeof data.revision !== 'string' || !/^[a-f0-9]{64}$/.test(data.revision) ||
+            !data.values || Object.keys(data.values).length !== keys.length ||
+            !keys.every(key => typeof data.values[key] === 'boolean') ||
+            (saved && (data.editable !== true || keys.some(key => draft[key] !== data.values[key])))) {
+            uncertain = saved;
+            showGlobals();
+            if (focusAfterSave) discardGlobals.focus();
+            if (!saved) message('Global settings unavailable. Refresh or return to SYNTH MCM.', true);
+            return;
+        }
+        snapshot = data;
+        draft = { ...data.values };
+        showGlobals();
+        if (saved) {
+            message('Global settings saved.');
+            if (focusAfterSave) (globalRows.querySelector('button:not([hidden])') || search).focus();
+        }
+    }
+
+    function requestGlobals(save = false) {
+        if (waiting || !confirmed || pending || expired || uncertain || (save ? !dirtyGlobals() : dirtyGlobals())) return;
+        const command = { type: 'settings.globals.v1', opening: confirmed.opening,
+            generation: confirmed.generation, request: ++globalRequest };
+        restoreRefresh = !save && document.activeElement === refresh;
+        if (save) {
+            saving = true;
+            command.base = snapshot.request;
+            command.switches = keys.map(key => draft[key] ? '1' : '0').join('');
+        } else {
+            snapshot = null;
+            message('Reading global settings…');
+        }
+        waiting = command.request;
+        showGlobals();
+        globalTimer = setTimeout(() => receiveGlobals(command), 10000);
+        try { window.synthMcmCommand(JSON.stringify(command)); }
+        catch { receiveGlobals(command); }
+    }
+
+    saveGlobals.onclick = () => requestGlobals(true);
+    discardGlobals.onclick = () => {
+        draft = { ...snapshot.values };
+        if (uncertain) {
+            uncertain = false;
+            globalsTab.focus();
+            requestGlobals();
+        } else {
+            showGlobals();
+            (globalRows.querySelector('button:not([hidden])') || search).focus();
+        }
+    };
+
+    const profilesTab = byId('tab-profiles'), profilesPanel = byId('profiles-page');
+    const list = byId('profile-list'), detail = byId('profile-detail');
+    const back = byId('profile-back'), forward = byId('profile-next');
+    const panelTabs = [globalsTab, profilesTab, localTab];
+    let profileRequest = 0, awaitingProfile = 0, profileTimer, inspection;
+
+    // Viewing a card only moves the local selection. It never assigns a profile.
+    function showProfile(index, focus = false) {
+        const { profiles, assigned, slot, mode } = inspection;
+        const start = index - index % 4;
+        const row = profiles[index];
+        const current = profiles.find(item => item.current);
+        byId('profile-summary').textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
+            (current.label || '#' + current.id);
+        list.replaceChildren();
+        profiles.slice(start, start + 4).forEach((item, i) => {
+            const card = element('button', 'button secondary');
+            card.append(element('strong', '', item.label || '#' + item.id),
+                element('small', '', (item.slot ? 'Slot ' + item.slot : 'Unslotted') +
+                    (item.current ? (assigned ? ' · Assigned' : ' · Display default') : '')));
+            card.type = 'button';
+            card.setAttribute('aria-pressed', String(start + i === index));
+            card.onclick = () => showProfile(start + i, true);
+            list.append(card);
+        });
+        back.disabled = !start;
+        forward.disabled = start + 4 >= profiles.length;
+        byId('profile-position').textContent = (start / 4 + 1) + ' of ' + Math.ceil(profiles.length / 4);
+        back.onclick = () => showProfile(start - 4, true);
+        forward.onclick = () => showProfile(start + 4, true);
+        detail.replaceChildren(element('h2', '', (row.label || '#' + row.id) + (row.default ? ' · NPC default' : '')));
+        const line = text => detail.append(element('p', '', text));
+        line('Profile memory · Middle term ' + (row.memory ? 'on' : 'off') + ' before NPC overrides');
+        line('Model slots · 1 is primary · ' + row.models.map((on, i) => (i + 1) + (on ? ' linked' : ' empty')).join(' · '));
+        line('Rotation ' + (row.rotation ? 'enabled' : 'disabled') + ' · Configured backups to primary: ' + row.backups);
+        line('Stored control · ' + (mode === 'slots' ? 'Model slot ' + slot :
+            mode === 'rotate' ? 'Rotate' : 'Named mode') + '. A turn can carry its own choice.');
+        line('Native /talk requires an assigned profile with a primary connector. Without a named mode it uses primary.');
+        line('Named modes fall back to Standard, then primary. Rotation is picked per exchange. Profiles outside rotation use Standard.');
+        line('Without randomization or a forced override, slot dialogue rejects an empty requested slot. An empty stored slot falls back to the first configured slot.');
+        if (focus) list.children[index - start].focus();
+    }
+
+    function clearProfiles() {
+        clearTimeout(profileTimer);
+        back.onclick = forward.onclick = null;
+        awaitingProfile = 0;
+        inspection = null;
+        list.replaceChildren();
+        detail.replaceChildren();
+        byId('profile-summary').textContent = byId('profile-position').textContent = '';
+        back.disabled = forward.disabled = true;
+    }
+
+    function receiveProfiles(data) {
+        if (!awaitingProfile || profilesPanel.hidden || expired || data.request !== awaitingProfile ||
+            data.opening !== confirmed.opening || data.generation !== confirmed.generation) return;
+        clearProfiles();
+        restoreReadFocus();
+        const rows = data.values?.profiles;
+        if (data.ok !== true || typeof data.revision !== 'string' || !/^[a-f0-9]{64}$/.test(data.revision) ||
+            !Array.isArray(rows) || rows.length > 257 || !rows.every(row => row && typeof row.label === 'string' &&
+                Array.isArray(row.models) && row.models.length === 4 && row.models.every(value => typeof value === 'boolean')) ||
+            rows.filter(row => row.current === true).length !== 1) {
+            message('Profiles unavailable. Target a registered NPC and refresh.', true);
+            return;
+        }
+        inspection = data.values;
+        showProfile(rows.findIndex(row => row.current === true));
+        message('Read only · Revision ' + data.revision.slice(0, 12));
+    }
+
+    function readProfiles() {
+        if (awaitingProfile || !confirmed || pending || expired) return;
+        restoreRefresh = document.activeElement === refresh;
+        clearProfiles();
+        message('Reading profiles…');
+        refresh.disabled = true;
+        const command = { type: 'settings.profiles.v1', opening: confirmed.opening,
+            generation: confirmed.generation, request: ++profileRequest };
+        awaitingProfile = command.request;
+        profileTimer = setTimeout(() => receiveProfiles(command), 10000);
+        try { window.synthMcmCommand(JSON.stringify(command)); }
+        catch { receiveProfiles(command); }
+    }
+
+    function selectPanel(target) {
+        if (dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
+        hideHelp();
+        if (!byId('mcm-page').hidden) localMessage = [status.textContent, status.parentElement.classList.contains('error')];
+        clearTimeout(globalTimer);
+        waiting = 0;
+        snapshot = null;
+        restoreRefresh = false;
+        search.value = '';
+        showGlobals();
+        clearProfiles();
+        refresh.disabled = false;
+        for (const tab of panelTabs) {
+            const active = tab === target;
+            byId(tab.getAttribute('aria-controls')).hidden = !active;
+            tab.classList.toggle('active', active);
+            tab.tabIndex = active ? 0 : -1;
+            tab.setAttribute('aria-selected', String(active));
+        }
+        if (target === globalsTab) requestGlobals();
+        else if (target === profilesTab) readProfiles();
+        else message(...localMessage);
+    }
+
+    for (const tab of panelTabs) {
+        tab.onclick = () => selectPanel(tab);
+        tab.onkeydown = event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) || capture) return;
+            event.preventDefault();
+            const step = event.key === 'ArrowLeft' ? -1 : 1;
+            const target = event.key === 'Home' ? globalsTab : event.key === 'End' ? localTab :
+                panelTabs[(panelTabs.indexOf(tab) + step + panelTabs.length) % panelTabs.length];
+            target.click();
+            target.focus();
+        };
+    }
+    refresh.onclick = () => !profilesPanel.hidden ? readProfiles() : globalPanel.hidden ? send('read') : requestGlobals();
     close.onclick = () => send('close');
     window.addEventListener('pagehide', () => {
         hideHelp();
         retired = true;
+        clearProfiles();
+        clearTimeout(globalTimer);
+        waiting = 0;
+        snapshot = null;
         clearTimeout(timer);
         pending = null;
         expired = true;

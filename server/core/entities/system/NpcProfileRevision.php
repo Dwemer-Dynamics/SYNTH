@@ -102,4 +102,10 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
     {
         return NpcProfileRevisionDao::current()->chatProfile($request);
     }
+
+    /** Resolve the settings target inside the acknowledged scene. */
+    public static function inspectProfiles(array $request): array
+    {
+        return NpcProfileRevisionDao::current()->inspectProfiles($request);
+    }
 }
