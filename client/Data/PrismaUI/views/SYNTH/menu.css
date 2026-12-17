@@ -218,8 +218,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 .advanced-body .row button { flex: 1; padding: 4px 6px; }
 .advanced-body [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .advanced-body small { color: var(--muted); }
-#focus-chatbox-modal.pos-top { align-self: start; margin-top: 20px; }
-#focus-chatbox-modal.pos-bottom { align-self: end; margin-bottom: 20px; }
+#focus-chatbox-modal.pos-top { align-self: start; margin-top: min(1vh, 12px); }
+#focus-chatbox-modal.pos-bottom { align-self: end; margin-bottom: min(1vh, 12px); }
 .npc-wheel-caption, .npc-wheel-hints {
     position: absolute;
     left: 0;
@@ -314,6 +314,8 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 }
 .thread, aside { display: flex; flex-direction: column; }
 .thread { width: 700px; max-width: 96vw; }
+.thread header { flex-wrap: wrap; }
+.thread header button { flex-shrink: 0; }
 aside { width: 300px; flex-shrink: 0; font-size: 14px; }
 aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing: .09em; text-transform: uppercase; }
 #hide-scene, #chat-scene-toggle, #profile-close { margin-left: auto; }
@@ -451,7 +453,7 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     aside, .thread { width: 100%; }
     aside { max-height: 49vh; }
     .thread { flex: 1; }
-    .thread header { gap: 5px; padding: 6px; flex-wrap: wrap; }
+    .thread header { gap: 5px; padding: 6px; }
     #chat-advanced-drawer { width: 100%; }
     .thread h1 { font-size: 13px; white-space: nowrap; }
     .scene-body { padding: 6px 10px; }
