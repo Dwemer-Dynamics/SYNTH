@@ -109,7 +109,17 @@
     .worldknowledge-page .library-fields { padding-inline: 20px; }
 }
 .worldknowledge-page .library-dialog-head { padding: 16px 24px; background: var(--synth-surface-2); }
-.worldknowledge-page .library-dialog-head h2 { font-size: 1.4rem; }
+/* Keep the editor usable for long titles. The topic field shows the full value. */
+.worldknowledge-page .library-dialog-head h2 {
+    font-size: 1.4rem;
+    line-height: 1.25;
+    min-width: 0;
+    max-height: 2.5em;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
 .worldknowledge-page .knowledge-intro {
     margin: 0 0 14px;
     padding: 12px 14px;
