@@ -13,6 +13,7 @@ namespace Synth\Managers\BglManager;
 
 use Synth\Core\Entities\System\BglEnrollment;
 use Synth\Core\Entities\System\BglLife;
+use Synth\Core\Entities\System\BglPosition;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\GameRpcClient;
 use Synth\Managers\GameRpc\GameRpcMethods;
@@ -28,6 +29,8 @@ final class BglLetters
     public const MAX_AGE_DAYS = 14;
     /** The game's answers; `unknown` only to a status call. */
     public const STATES = ['queued', 'delivered', 'read', 'unknown'];
+    /** Longest routed walk a player's letter takes, in game hours. */
+    private const MAX_ROUTED_HOURS = 72;
 
     /** Whether the courier carries NPC letters: Companion Letters (BGL_LIFE_LETTERS) with Background Life on. */
     public static function courierEnabled(): bool
@@ -45,6 +48,15 @@ final class BglLetters
     public static function travel(): int
     {
         return (int) round(self::travelHours() * NpcTaskActions::GAMETS_PER_HOUR);
+    }
+
+    /**
+     * Whether a player's letter takes the walk from the player to the NPC when that is longer (BGL_LETTER_ROUTES, off by
+     * default; needs a stored navigation graph, see BglRoutes).
+     */
+    public static function routesEnabled(): bool
+    {
+        return BglRoster::setting('BGL_LETTER_ROUTES') === true;
     }
 
     /** Whether the session's game has a courier (a flat client that registered bgl.letter.deliver). */
@@ -105,10 +117,15 @@ final class BglLetters
 
     /**
      * Stores a letter from the player to an enrolled NPC of the playthrough. It arrives travel() game time after the
-     * playthrough's newest game time, and the NPC reads it on its next inner-life run. Returns the letter id, or the refusal:
-     * `disabled`, `not_on_roster`, `no_game_time`, `bad_body` or `letter_pending` (the NPC has not read the last one yet).
+     * playthrough's newest game time, or later when routesEnabled() and the walk from where the running flat game says the
+     * player is to the NPC's newest position is longer on the stored graph (at most MAX_ROUTED_HOURS); the time is fixed when
+     * the letter is sent. The NPC reads it on its next inner-life run. Returns the letter id and its travel hours, or the
+     * refusal: `disabled`, `not_on_roster`, `no_game_time`, `bad_body` or `letter_pending` (the NPC has not read the last one
+     * yet).
+     *
+     * @return array{letter_id: int, travel_hours: float}|string
      */
-    public static function write(string $playthroughId, string $npcFormId, string $body): int|string
+    public static function write(string $playthroughId, string $npcFormId, string $body): array|string
     {
         if (!BglRoster::enabled()) {
             return 'disabled';
@@ -130,8 +147,25 @@ final class BglLetters
         if ($load === null || $load['gamets'] <= 0) {
             return 'no_game_time';
         }
+        $travel = self::travel();
+        if (self::routesEnabled()) {
+            try {
+                $player = BglTracker::livePlayer($playthroughId, BglMap::PLAYER_TIMEOUT_MS);
+                $recipient = BglPosition::newest(null, $playthroughId, $npcFormId);
+                $hours = $player === null || $recipient === null ? null : BglRoutes::hours(['interior' => $player['interior'],
+                    'x' => $player['x'], 'y' => $player['y'], 'z' => $player['z'], 'cell_form_id' => $player['cell']['form_id'] ?? null,
+                    'cell_plugin' => $player['cell']['plugin'] ?? null, 'worldspace_form_id' => $player['worldspace']['form_id'] ?? null,
+                    'worldspace_plugin' => $player['worldspace']['plugin'] ?? null], $recipient);
+            } catch (\Throwable) {
+                $hours = null; // An estimate that cannot be made leaves the fixed time.
+            }
+            if ($hours !== null) {
+                $travel = max($travel, (int) ceil(min($hours, self::MAX_ROUTED_HOURS) * NpcTaskActions::GAMETS_PER_HOUR));
+            }
+        }
+        $id = BglLife::writePlayerLetter(null, $playthroughId, $npcFormId, (string) $npc['npc_name'], $body, $load,
+            $load['gamets'] + $travel);
 
-        return BglLife::writePlayerLetter(null, $playthroughId, $npcFormId, (string) $npc['npc_name'], $body, $load,
-            $load['gamets'] + self::travel()) ?? 'letter_pending';
+        return $id === null ? 'letter_pending' : ['letter_id' => $id, 'travel_hours' => round($travel / NpcTaskActions::GAMETS_PER_HOUR, 2)];
     }
 }

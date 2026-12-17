@@ -19,8 +19,8 @@ declare(strict_types=1);
  * - POST edit/bgl/{pt}/remove   body {"form_id": "0x........"}: takes the NPC off the roster; automatic enrolment never
  *        adds it back.
  * - POST edit/bgl/{pt}/letter   body {"form_id": "0x........", "body": "..."}: the player's letter to an enrolled NPC
- *        (BglLetters::write, 1 to 2000 characters). 409 letter_pending while the NPC has not read the last one, not_on_roster,
- *        no_game_time or disabled (Background Life off).
+ *        (BglLetters::write, 1 to 2000 characters); answers its letter_id and travel_hours. 409 letter_pending while the NPC has
+ *        not read the last one, not_on_roster, no_game_time or disabled (Background Life off).
  * - POST edit/bgl/{pt}/rules    body {"form_id": "0x........", "drive": "...", "job": "...", "merchant": "..."}: the NPC's drive
  *        mode, job and shop (BglDrive::setRule; the words are the GET's settings.choices). 409 not_on_roster, 400 bad_rule.
  *
@@ -212,7 +212,7 @@ if (!isset($route, $method)) {
                 }, $outcome);
                 return;
             }
-            synthApiSend(200, ['ok' => true, 'letter_id' => $outcome, 'travel_hours' => BglLetters::travelHours()]);
+            synthApiSend(200, ['ok' => true] + $outcome);
             return;
         }
         synthApiSend(200, ['ok' => true, 'removed' => BglRoster::remove($pt, $body['form_id'])]);

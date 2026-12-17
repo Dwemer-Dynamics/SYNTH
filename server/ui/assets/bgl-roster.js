@@ -109,8 +109,8 @@ SynthUi.page('bgl', ctx => {
             if (!text.value.trim()) return;
             send.disabled = true;
             try {
-                await api.json(base() + '/letter', {method: 'POST', body: {form_id: npc.form_id, body: text.value}, purpose: api.EDIT, signal});
-                toast('Your letter to ' + npc.name + ' is on its way (' + settings.letter_hours + ' game hours).');
+                const sent = await api.json(base() + '/letter', {method: 'POST', body: {form_id: npc.form_id, body: text.value}, purpose: api.EDIT, signal});
+                toast('Your letter to ' + npc.name + ' is on its way (' + (sent?.travel_hours ?? settings.letter_hours) + ' game hours).');
                 await load();
             } catch (error) {
                 if (error?.name !== 'AbortError') status(line, error.message || 'The letter was not sent.', 'error');
