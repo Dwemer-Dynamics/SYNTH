@@ -1955,7 +1955,7 @@ public:
                     cp = (cp << 6) | (static_cast<unsigned char>(draft[i++]) & 63U);
                 if (cp < 32 || (cp >= 127 && cp <= 159) || cp == 0x2028 || cp == 0x2029) return false;
                 if (cp != 32 && cp != 0xa0 && cp != 0x1680 && !(cp >= 0x2000 && cp <= 0x200a) &&
-                    cp != 0x202f && cp != 0x205f && cp != 0x3000) visible = true;
+                    cp != 0x202f && cp != 0x205f && cp != 0x3000 && cp != 0xfeff) visible = true;
             }
             if (!visible) return false;
         } else if (!draft.empty() || std::ranges::find(listed, key) == std::end(listed)) return false;

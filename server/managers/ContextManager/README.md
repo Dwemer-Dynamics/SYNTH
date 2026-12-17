@@ -5,7 +5,8 @@ latest diary and quest knowledge.
 
 ## Player mood
 
-With v2 control.menu and control.player_mood, wait for player_mood true on init_accepted.
+With v2 control.menu and control.player_mood, wait for player_mood true on an accepted init response.
+This includes init_accepted and the specialized inventory, actor, player and quest acknowledgements.
 On direct typed or spoken input, payload.control may carry either player_mood (see PlayerMood::MOODS)
 or player_mood_custom (one UTF-8 line of 1 to 80 characters after trimming spaces, 320 before).
 Neutral and omission leave the prompt unchanged. Only STANDARD, WHISPER, CLOSE and SHOUT accept mood.

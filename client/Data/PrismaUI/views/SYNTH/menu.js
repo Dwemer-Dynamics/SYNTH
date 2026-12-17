@@ -416,7 +416,7 @@
         if (editor.hidden || controlsBusy || disconnected || pendingSend) return;
         const raw = draft.value, text = raw.length > 640 ? '' : raw.replace(/^ +| +$/g, '');
         if (!text || [...raw].length > 320 || [...text].length > 80 ||
-            !/\P{White_Space}/u.test(text) || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(raw)) {
+            !/\S/u.test(text) || /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(raw)) {
             moodStatus.textContent = 'Describe the mood in 1–80 characters on one line.';
             return;
         }

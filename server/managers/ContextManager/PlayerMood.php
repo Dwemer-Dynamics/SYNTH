@@ -36,7 +36,7 @@ final class PlayerMood
         return is_string($text) && strlen($text) <= 1280
             && preg_match('/[\p{Cc}\p{Zl}\p{Zp}]/u', $text) === 0
             && mb_strlen($text, 'UTF-8') <= 320
-            && preg_match('/\S/u', $text) === 1 && mb_strlen(trim($text), 'UTF-8') <= 80;
+            && preg_match('/[^\s\x{FEFF}]/u', $text) === 1 && mb_strlen(trim($text), 'UTF-8') <= 80;
     }
 
     // Decorate only the final user message. Preserve the transcript, history and speech verbatim.
