@@ -13,6 +13,15 @@ final class DirectorSceneSnapshot
     public static function fromLocked(array $owner, array $proof, array $rows, int $maxAgeSeconds): ?array
     {
         $event = json_decode($proof['canonical_event'], true);
+        $caps = json_decode($proof['capabilities'], true);
+        if (!is_array($event) || !is_array($caps) || !DirectorCast::valid($event, $caps)) return null;
+        return self::submission($owner, $proof, $rows, $maxAgeSeconds);
+    }
+
+    // Only the journal reducer may use this projection for the separately bound operation.
+    public static function submission(array $owner, array $proof, array $rows, int $maxAgeSeconds): ?array
+    {
+        $event = json_decode($proof['canonical_event'], true);
         $capture = json_decode($proof['context_event'], true);
         if (!self::validCapture($capture, $owner, $proof)) return null;
         $context = $capture['payload'];
@@ -36,13 +45,8 @@ final class DirectorSceneSnapshot
         foreach (['session_id','request_id','turn_id','runtime_variant','generation','context_sequence'] as $field) {
             if (($event[$field] ?? null) !== $owner[$field]) return null;
         }
-        foreach ([$caps, $event['capabilities'] ?? null] as $manifest) {
-            if (!is_array($manifest) || !array_is_list($manifest) || count(array_filter($manifest, 'is_string')) !== count($manifest)) return null;
-            foreach (['dialogue.director_scene.v1','dialogue.spectator.v1','dialogue.listener_identity',
-                'dialogue.turn_ownership','dialogue.delivery_receipts'] as $required) {
-                if (!in_array($required, $manifest, true)) return null;
-            }
-        }
+        if (!is_array($caps) || !DirectorCast::submission($event, $caps)
+            || array_diff($event['capabilities'], $caps)) return null;
         // Only a direct, previously validated input can carry an explicit selection.
         $input = match ($event['type']) {
             'input_text' => is_string($payload['text'] ?? null) && trim($payload['text']) !== '' && strlen($payload['text']) <= 4096 ? 'text' : null,

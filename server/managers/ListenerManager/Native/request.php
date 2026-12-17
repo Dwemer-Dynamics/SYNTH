@@ -218,11 +218,16 @@ function synth_decode_wire_event(): array
 {
     $json = synth_decode_json_body();
     if (empty($json)) return [];
+    // No scene dispatcher yet. Never let a filter erase a selection or introduce one into ordinary input.
+    if (is_array($json['payload'] ?? null) && array_key_exists('director_cast', $json['payload']))
+        synth_protocol_fail('director_scene_unavailable', 422);
     // Extension filter (API 1.1 game.event.received): runs before the closed-contract validation, which then checks the
     // result exactly as it checks a client's event (an invalid change answers 422 like an invalid event). The event's
     // identity (ids, type, schema, generation) cannot change, and an event cannot be dropped.
     require_once dirname(__DIR__, 3).'/managers/ExtensionManager/ExtensionManager.php';
     $json = \Synth\Managers\ExtensionManager\ExtensionManager::filterHook(\Synth\Managers\ExtensionManager\Hooks::GAME_EVENT_RECEIVED, ['event' => $json])['event'];
+    if (is_array($json['payload'] ?? null) && array_key_exists('director_cast', $json['payload']))
+        synth_protocol_fail('director_scene_unavailable', 422);
     return synth_protocol_validate_event($json);
 }
 
