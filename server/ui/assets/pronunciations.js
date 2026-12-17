@@ -103,7 +103,9 @@ SynthUi.page('pronunciations', ctx => {
             && (!needle || [rule.source_text, rule.spoken_text, rule.npc_names, rule.races, rule.tags].some(value => String(value || '').toLowerCase().includes(needle))));
         counter.textContent = (shown.length === entries.length ? '' : shown.length + ' of ') + entries.length + (entries.length === 1 ? ' entry' : ' entries');
         container.replaceChildren(...(shown.length ? shown.map(rule => {
-            const toggle = h('button', {type: 'button', text: rule.enabled ? 'Turn off' : 'Turn on', disabled: !available || !rule.id});
+            const inEditor = editing && editing.id === rule.id;
+            const toggle = h('button', {type: 'button', text: inEditor ? 'Editing' : (rule.enabled ? 'Turn off' : 'Turn on'),
+                disabled: !available || !rule.id || Boolean(inEditor)});
             toggle.addEventListener('click', () => write(base + '/' + rule.id, {method: 'PATCH', body: {enabled: !rule.enabled}},
                 (rule.enabled ? 'Turned off ' : 'Turned on ') + '"' + rule.source_text + '".'));
             const actions = [];
@@ -189,6 +191,7 @@ SynthUi.page('pronunciations', ctx => {
         cancelButton.hidden = !rule;
         scope.open = Boolean(rule && (rule.npc_names || rule.races || rule.tags));
         updateScope();
+        render();
         formTitle.focus();
     };
     cancelButton.addEventListener('click', () => startEdit(null));
