@@ -405,6 +405,11 @@
 
     function editProfile(action, fields) {
         if (!selected || settings.disabled || writing || !revision) return;
+        if (action !== 'profileRoleplay' && Array.from(byId('roleplay-section').querySelectorAll('[data-roleplay]'))
+            .some(field => field.value !== field.dataset.saved)) {
+            byId('profile-problem').textContent = 'Save or undo your roleplay edits first.';
+            return;
+        }
         writing = true;
         byId('profile-close').textContent = 'Close chat';
         settings.disabled = byId('profile-refresh').disabled = true;
@@ -422,7 +427,13 @@
                 byId('roleplay-status').textContent = field.previousElementSibling.textContent + ' is too long.';
                 return field.focus();
             }
-            fields[field.dataset.roleplay] = field.value;
+            // Match PHP trim for blank fields only. Keep surrounding whitespace on real text.
+            fields[field.dataset.roleplay] = /[^ \t\n\r\v]/.test(field.value) ? field.value : '';
+        }
+        // Reserve 1,536 bytes for the native IDs, escaped plugin, revision and JSON envelope.
+        if (new TextEncoder().encode(JSON.stringify(fields)).length + 1536 > 20480) {
+            byId('roleplay-status').textContent = 'Roleplay is too large to send. Shorten the text and try again.';
+            return;
         }
         if (can('profileRoleplay')) editProfile('profileRoleplay', fields);
     };
@@ -485,6 +496,7 @@
         byId('roleplay-section').hidden = roleplay === undefined || !can('profileRoleplay');
         fields.forEach(field => {
             field.value = typeof roleplay?.[field.dataset.roleplay] === 'string' ? roleplay[field.dataset.roleplay] : '';
+            field.dataset.saved = field.value;
             field.readOnly = !roleplay;
         });
         byId('roleplay-save').disabled = !roleplay;

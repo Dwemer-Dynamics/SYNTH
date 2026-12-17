@@ -222,7 +222,10 @@ public:
                     for (std::size_t i = 0; i < fields.size(); ++i) {
                         const auto* value = data->find(roleplay_keys[i]);
                         if (!value || !value->is_string()) return {};
-                        fields[i] = value->as_string();
+                        const auto& text = value->as_string();
+                        if (text.size() > Bridge::roleplay_limit || text.contains('\0')) return {};
+                        // Normalize before the ticket is copied so both echo checks see the stored value.
+                        if (text.find_first_not_of(" \t\n\r\v") != std::string::npos) fields[i] = text;
                     }
                     cmd.roleplay = std::move(fields);
                 } else if (action == "profileSetting" && count == 11) {

@@ -163,7 +163,7 @@ final class NpcProfileRevisionDao
              FROM public.core_npc WHERE id = ?", [$id]
         );
         // Older clients keep their seven-field snapshot; only a client that lists menu.profile_edit.v1 sees the text.
-        $editable = (bool) $db->fetchOne(
+        $editable = $db->fetchOne(
             "SELECT jsonb_exists(capabilities, 'menu.profile_edit.v1') FROM public.core_runtime_session WHERE session_id = ?",
             [$request['session_id']]
         );
@@ -209,7 +209,7 @@ final class NpcProfileRevisionDao
             'slots' => $slots, 'locked' => (int) $npc['lock_profile'] !== 0, 'connectors' => $connectors,
             'middleTerm' => ['on' => in_array($middle, ['1', 'true', 't', 'yes', 'on'], true)],
             'random' => ['on' => in_array(strtolower(trim($current['random'] ?? '')), ['1', 'true', 'yes', 'on'], true)]];
-        if ($editable) {
+        if (in_array($editable, [true, 1, '1', 't', 'true'], true)) {
             // Null when any field is too long for the in-game editor, so a save can never truncate it.
             $roleplay = array_map(static fn (string $column): string => (string) ($npc[$column] ?? ''), NpcProfileRevision::ROLEPLAY);
             $fits = max(array_map('strlen', $roleplay)) <= NpcProfileRevision::ROLEPLAY_LIMIT;
