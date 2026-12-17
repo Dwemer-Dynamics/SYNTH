@@ -27,6 +27,6 @@ final class Version20261229150000 extends AbstractMigration {
 
     // Downgrade revokes outstanding drafts. No settings or session data live here.
     public function down(Schema $schema): void {
-        $this->addSql('DROP TABLE public.core_native_globals_edit');
+        $this->addSql('DELETE FROM public.core_native_globals_edit');
     }
 }

@@ -5,8 +5,6 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
-use Synth\Core\Entities\System\Profile;
-
 trait ProfileInspection
 {
     /** Bind to the published target only. The settings view cannot choose an actor or database id. */
@@ -66,22 +64,7 @@ trait ProfileInspection
             if ((!$active && !$default) || $slots > 256 || count($rows) >= 259) {
                 throw new \DomainException();
             }
-            $profiles = [];
-            foreach ($rows as $row) {
-                $id = (int) $row['id'];
-                if ($row['slot'] <= 0 && $id !== ($active ?: $default)) {
-                    continue;
-                }
-                $profiles[] = [
-                    'id' => $id, 'label' => (string) $row['label'], 'slot' => max(0, (int) $row['slot']),
-                    'current' => $id === ($active ?: $default), 'default' => $id === $default,
-                    'models' => [isset($row['first']), isset($row['second']), isset($row['third']), isset($row['fourth'])],
-                    'rotation' => filter_var($row['rotation'], FILTER_VALIDATE_BOOLEAN),
-                    'memory' => in_array(strtolower(trim($row['memory'] ?? '')), ['1','t','true','yes','on'], true),
-                    'backups' => count(Profile::dialogueFallbackConnectorIds($row)),
-                ];
-            }
-            return ['assigned' => $active !== 0, 'profiles' => $profiles];
+            return ['active' => $active, 'default' => $default, 'rows' => $rows];
         });
     }
 }
