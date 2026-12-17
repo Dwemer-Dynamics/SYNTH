@@ -1,5 +1,11 @@
 # SYNTH server open-alpha acceptance
 
+## Home mods
+
+- [ ] Compare the total with the Home count using more than 250 records, including light plugins and empty prefixes.
+- [ ] Switch saves and confirm the list still describes shared records. Check an empty page after an export shrinks.
+- [ ] Open Mods, close it during a read and open Locations. Verify the late Mods reply leaves Locations unchanged.
+
 ## Home locations
 
 - [ ] Open Locations with no save and after switching saves. Verify the same shared records and total.

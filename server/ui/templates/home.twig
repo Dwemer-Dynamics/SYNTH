@@ -71,7 +71,7 @@
             <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
             <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests (24h)</span><span class="hd-number-note" data-llm-note></span></button>
             <button type="button" class="hd-number" data-home-locations aria-haspopup="dialog"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span><span class="hd-number-note">Shared legacy records</span></button>
-            <div class="hd-number"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></div>
+            <button type="button" class="hd-number" data-home-mods aria-haspopup="dialog"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span><span class="hd-number-note">Shared plugin records</span></button>
         </div>
         <p id="home-llm-hint" class="visually-hidden">Recorded LLM requests that answered, of all recorded. Press to cycle 24 hours, 72 hours, 7 days and lifetime.</p>
         <p class="synth-status" data-llm-status role="status"></p>
@@ -106,26 +106,35 @@
     </section>
 </div>
 
-<dialog class="hd-locations" data-locations-dialog aria-labelledby="locations-title" aria-describedby="locations-scope">
+{% for key in ['locations', 'mods'] %}
+{% set mods = key == 'mods' %}
+{% set title = mods ? 'Recorded mods' : 'Recorded locations' %}
+{% set label = mods ? 'Shared plugin records' : 'Shared legacy locations' %}
+{% set note = mods
+    ? 'Plugin records are shared across all saves and may be out of date. They do not show which mods are active. Indices are decimal.'
+    : 'Legacy records shared across all saves. This list does not track visits. Form IDs are raw decimal values.' %}
+{% set columns = mods ? ['Index', 'Plugin', 'Form ID prefix', 'Type'] : ['Name', 'Worldspace', 'Form ID'] %}
+<dialog class="hd-catalog" data-{{ key }}-dialog aria-labelledby="{{ key }}-title" aria-describedby="{{ key }}-scope">
     <div class="hd-card-head">
-        <h2 id="locations-title">Recorded locations</h2>
+        <h2 id="{{ key }}-title">{{ title }}</h2>
         <button type="button" class="hd-btn hd-btn-small" data-close aria-label="Close" autofocus>×</button>
     </div>
-    <p id="locations-scope" class="synth-muted">Legacy records shared across all saves. This list does not track visits. Form IDs are raw decimal values.</p>
-    <div class="hd-location-pages" role="group" aria-label="Location pages">
+    <p id="{{ key }}-scope" class="synth-muted">{{ note }}</p>
+    <div class="hd-catalog-pages" role="group" aria-label="{{ title }} pages">
         <p role="status" class="synth-status"></p>
         <button type="button" class="hd-btn hd-btn-small" data-prev>Previous</button>
         <button type="button" class="hd-btn hd-btn-small" data-next>Next</button>
         <button type="button" class="hd-btn hd-btn-small" data-refresh>Refresh</button>
     </div>
-    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Shared legacy locations" hidden>
+    <div class="synth-table-scroll" tabindex="0" role="region" aria-label="{{ label }}" hidden>
         <table class="synth-table">
-            <caption class="visually-hidden">Shared legacy locations</caption>
-            <thead><tr><th scope="col">Name</th><th scope="col">Worldspace</th><th scope="col">Form ID</th></tr></thead>
+            <caption class="visually-hidden">{{ label }}</caption>
+            <thead><tr>{% for column in columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr></thead>
             <tbody></tbody>
         </table>
     </div>
 </dialog>
+{% endfor %}
 
 {# Browse saves: the saved playthroughs, read-only. #}
 <dialog class="hd-saves" data-saves-dialog aria-labelledby="home-saves-heading">

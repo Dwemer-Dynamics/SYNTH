@@ -85,6 +85,7 @@ $synthApiRoutes = [
     'control/server-logs/assist' => [['GET', 'HEAD', 'POST'], 'control/server-logs.php'],
     // Home and the Player page (P40): their reads, and the player background save.
     'home/locations' => [['GET', 'HEAD'], 'home/locations.php'],
+    'home/mods' => [['GET', 'HEAD'], 'home/locations.php'],
     'home/summary' => [['GET', 'HEAD'], 'home/summary.php'],
     'player/summary' => [['GET', 'HEAD'], 'home/summary.php'],
     'player/background' => [['PATCH'], 'player/background.php'],

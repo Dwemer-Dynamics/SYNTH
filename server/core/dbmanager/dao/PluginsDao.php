@@ -47,6 +47,36 @@ class PluginsDao
         return $this->connection()->fetchAllAssociative('SELECT '.$select.' FROM core_plugins'.$order.' LIMIT 250');
     }
 
+    /** Keep the count and ordered page in one snapshot, including pages beyond the last row. */
+    public function dashboardPage(int $limit, int $offset): array {
+        // Match Home even when a stored prefix is empty or more than one name has the same indices.
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT counts.total, page.*
+               FROM (SELECT count(*) AS total FROM core_plugins) counts
+               LEFT JOIN (
+                   SELECT plugin_name, is_light, compile_index, small_file_compile_index, formid_prefix
+                     FROM core_plugins
+                    ORDER BY is_light, compile_index, small_file_compile_index, plugin_name LIMIT ? OFFSET ?
+               ) page ON true
+              ORDER BY page.is_light, page.compile_index, page.small_file_compile_index, page.plugin_name',
+            [$limit, $offset]
+        );
+        $items = [];
+        foreach ($rows as $row) {
+            if ($row['plugin_name'] !== null) {
+                $items[] = [
+                    'plugin_name' => $row['plugin_name'],
+                    'is_light' => in_array($row['is_light'], [true, 1, '1', 't'], true),
+                    'compile_index' => (int) $row['compile_index'],
+                    'small_file_compile_index' => (int) $row['small_file_compile_index'],
+                    'formid_prefix' => $row['formid_prefix'],
+                ];
+            }
+        }
+
+        return ['total' => (int) $rows[0]['total'], 'items' => $items];
+    }
+
     /** The loaded plugin with this name (case-insensitive), or null. @return array<string, mixed>|null */
     public function findRowByName(string $pluginName): ?array
     {
