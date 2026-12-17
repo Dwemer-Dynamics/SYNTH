@@ -96,6 +96,7 @@ SynthUi.page('roleplay-responses', ctx => {
     };
     const close = () => {
         reading++;
+        record = null;
         dialog.close();
         remember(null);
         (opener?.isConnected ? opener : root).focus?.();
@@ -104,14 +105,18 @@ SynthUi.page('roleplay-responses', ctx => {
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
 
     const rate = async (method, payload) => {
-        if (!record) return;
+        if (!record || !dialog.open) return;
+        const sequence = reading;
+        const id = Number(record.rowid);
         try {
-            const item = (await api.json(url.edit('/reply-ratings/' + record.rowid), {method, body: payload, purpose: api.EDIT, signal})).item;
+            const item = (await api.json(url.edit('/reply-ratings/' + id), {method, body: payload, purpose: api.EDIT, signal})).item;
+            if (sequence !== reading || Number(record?.rowid) !== id) return;
+            if (Number(item?.rowid) !== id) throw new Error('The returned rating does not match this reply.');
             fill(item);
             toast(method === 'PUT' ? 'Rating saved.' : 'Rating cleared.');
             load();
         } catch (error) {
-            if (error?.name !== 'AbortError') toast(error.message || 'The rating could not be saved.', {kind: 'error'});
+            if (sequence === reading && error?.name !== 'AbortError') toast(error.message || 'The rating could not be saved.', {kind: 'error'});
         }
     };
     ratingForm.addEventListener('submit', event => {
@@ -170,6 +175,7 @@ SynthUi.page('roleplay-responses', ctx => {
 
     // ---- List ----
     const render = list => {
+        const focusedId = rows.contains(document.activeElement) ? document.activeElement.dataset.open : null;
         rows.replaceChildren(...list.items.map(item => {
             const stamp = time(item.localts);
             const valid = validId(item.rowid);
@@ -192,6 +198,10 @@ SynthUi.page('roleplay-responses', ctx => {
             }
             return row;
         }));
+        // Refresh replaces the original focus target, including while its dialog is open.
+        const currentRows = [...rows.querySelectorAll('[data-open]')];
+        if (opener) opener = currentRows.find(row => row.dataset.open === opener.dataset.open) ?? null;
+        if (focusedId) currentRows.find(row => row.dataset.open === focusedId)?.focus();
         region.hidden = list.items.length === 0;
         const first = list.items.length ? state.offset + 1 : 0;
         status(line, list.items.length === 0
