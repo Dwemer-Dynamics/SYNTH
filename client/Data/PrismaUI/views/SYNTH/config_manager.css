@@ -91,6 +91,10 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .sub-tab { text-transform: capitalize; }
 :where(.synth-mcm) .mcm-column { display: grid; gap: 10px; min-width: 0; }
 :where(.synth-mcm) .mcm-column > .settings-section h2 { color: var(--accent); font-size: .9rem; margin-bottom: 8px; }
+:where(.synth-mcm) .mcm-confirm {
+    display: grid; gap: 7px; margin-bottom: 9px; padding: 9px;
+    border: 1px solid var(--accent-soft); border-radius: 6px; background: var(--panel-raised); font-size: .78rem;
+}
 :where(.synth-mcm) .mcm-control { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 0; }
 :where(.synth-mcm) .mcm-control select { flex: 1 1 180px; min-width: 0; width: auto; }
 :where(.synth-mcm) .mcm-key { min-width: 150px; text-align: left; }

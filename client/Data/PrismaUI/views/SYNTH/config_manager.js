@@ -142,6 +142,7 @@
     let pending = null;
     let restoreFocus = null;
     let capture = '';
+    let keyConflict = null;
     let request = 0;
     let expired = false;
     let timer = setTimeout(timeout, 10000);
@@ -168,6 +169,62 @@
     const names = new Map([...scan].map(([code, n]) => [n, code.replace(/^(Key|Digit)/, '')]));
     const keyName = n => n ? names.get(n) || 'Scan ' + n : 'Unbound';
 
+    // All framework bindings are Hotkeys rows. Consult only the latest native values.
+    function requestKey(key, code) {
+        capture = '';
+        if (!code || !key.startsWith('Hotkeys.')) return send('set', key, code);
+        if (confirmed.values[key] === code) {
+            message('Binding unchanged.');
+            render();
+            return;
+        }
+        const owner = rows.find(([id, , kind]) => kind === 'keybind' && id.startsWith('Hotkeys.') &&
+            id !== key && confirmed.values[id] === code);
+        if (!owner) return send('set', key, code);
+
+        const target = rows.find(row => row[0] === key);
+        keyConflict = { target, owner, code, visiting: false };
+        message('No bindings changed. Press Esc to cancel.');
+        render();
+        const box = element('div', 'mcm-confirm');
+        box.setAttribute('role', 'alertdialog');
+        box.setAttribute('aria-labelledby', 'mcm-question');
+        const question = element('span', '', keyName(code) + ' is used by ' + owner[1] +
+            '. Go to that binding before assigning it to ' + target[1] + '?');
+        question.id = 'mcm-question';
+        const actions = element('div', 'mcm-control');
+        const visit = element('button', 'button secondary compact', 'Go to binding');
+        const cancel = element('button', 'button secondary compact', 'Cancel');
+        visit.onclick = () => {
+            keyConflict.visiting = true;
+            message('Choose Unbind to clear ' + owner[1] + ', or press Esc to go back.');
+            focusBinding(owner);
+        };
+        cancel.onclick = cancelConflict;
+        actions.append(visit, cancel);
+        box.append(question, actions);
+        sections.before(box);
+        cancel.focus();
+        box.scrollIntoView({ block: 'center' });
+    }
+
+    function focusBinding(binding) {
+        page = Object.keys(pages).find(name => pages[name].some(column =>
+            Object.values(column).some(items => items.includes(binding))));
+        render();
+        const button = sections.querySelector('[data-setting="' + binding[0] + '"] .mcm-key');
+        button.focus();
+        button.closest('.mcm-row').scrollIntoView({ block: 'center' });
+        hideHelp();
+    }
+
+    function cancelConflict() {
+        const { target } = keyConflict;
+        keyConflict = null;
+        message('Key change cancelled.');
+        focusBinding(target);
+    }
+
     function message(text, error = false) {
         status.textContent = text;
         status.parentElement.classList.toggle('error', error);
@@ -192,6 +249,7 @@
             message(saving ? 'Saving global settings…' : 'Save or discard your changes before closing.', true);
             return;
         }
+        if (!keyConflict?.visiting || setting !== keyConflict.owner[0] || op !== 'set' || value !== 0) keyConflict = null;
         const { opening, generation, revision } = confirmed;
         const current = document.activeElement;
         const row = current.closest('[data-setting]');
@@ -265,6 +323,20 @@
         const command = pending;
         pending = null;
         confirmed = data;
+        // Only an acknowledged explicit Unbind returns to the target. Never replay the captured key.
+        if (keyConflict && data.outcome === 'ok' && data.values[keyConflict.owner[0]] === 0) {
+            const { target, owner } = keyConflict;
+            drafts.delete(owner[0]);
+            keyConflict = restoreFocus = null;
+            message(owner[1] + ' cleared. Select ' + target[1] + ' and press a key.');
+            focusBinding(target);
+            return;
+        }
+        if (keyConflict && data.values[keyConflict.owner[0]] !== keyConflict.code) {
+            // A stale readback can disable Unbind. Keep the changed owner in focus for review.
+            restoreFocus = { key: keyConflict.owner[0], index: 0 };
+            keyConflict = null;
+        }
         if (data.outcome === 'error') {
             message('SYNTH could not confirm the request (' + data.code + '). Showing native values.', true);
         } else {
@@ -281,6 +353,7 @@
             const row = sections.querySelector('[data-setting="' + restoreFocus.key + '"]');
             row?.querySelectorAll('button,input,select')[restoreFocus.index]?.focus({ preventScroll: true });
         }
+        if (keyConflict) hideHelp();
         restoreFocus = null;
     };
 
@@ -372,6 +445,8 @@
         if (kind === 'keybind') {
             const listening = capture === key;
             const bind = button(listening ? 'Press a key… (Esc cancels)' : keyName(value), () => {
+                if (keyConflict) message('Key change cancelled.');
+                keyConflict = null;
                 capture = listening ? '' : key;
                 render();
             });
@@ -433,6 +508,7 @@
             }
         }
         if (kind !== 'action') button('Default', () => send('default', key));
+        if (keyConflict?.visiting && keyConflict.owner[0] === key) button('Back', cancelConflict);
         if (drafts.has(key)) {
             const draft = drafts.get(key);
             const text = kind === 'keybind' ? keyName(draft) : kind === 'microphone' ?
@@ -443,6 +519,7 @@
     }
 
     function render() {
+        document.querySelector('.mcm-confirm')?.remove();
         hideHelp();
         const focus = document.activeElement;
         const previous = focus.closest('[data-setting]');
@@ -480,6 +557,8 @@
         tab.setAttribute('aria-controls', 'mcm-sections');
         tab.onclick = () => {
             if (name === page) return;
+            if (keyConflict) message('Key change cancelled.');
+            keyConflict = null;
             page = name;
             capture = '';
             byId('mcm-page').scrollTop = 0;
@@ -956,6 +1035,11 @@
     function selectPanel(target) {
         if (profileDirty || dirtyGlobals() || saving || !byId(target.getAttribute('aria-controls')).hidden || pending || capture || expired || !confirmed) return;
         hideHelp();
+        if (keyConflict) {
+            keyConflict = null;
+            message('Key change cancelled.');
+            render();
+        }
         if (!byId('mcm-page').hidden) localMessage = [status.textContent, status.parentElement.classList.contains('error')];
         clearTimeout(globalTimer);
         waiting = 0;
@@ -1006,20 +1090,26 @@
         pending = null;
         expired = true;
         capture = '';
+        keyConflict = null;
         confirmed = null;
     });
     window.addEventListener('keydown', event => {
+        if (event.repeat && (capture || event.key === 'Escape' ||
+            (event.key === 'Enter' && document.activeElement.closest('.mcm-confirm, [data-setting^="Hotkeys."]')))) {
+            event.preventDefault();
+            return;
+        }
         if (!capture && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
-        if (event.repeat) return;
+        if (keyConflict && !pending && !expired) return cancelConflict();
         if (!capture) return send('close');
         if (event.key === 'Escape') {
             capture = '';
             message('Key capture cancelled.');
             render();
         } else if (scan.has(event.code)) {
-            send('set', capture, scan.get(event.code));
+            requestKey(capture, scan.get(event.code));
         } else {
             message('Unsupported key. Choose another key or press Esc to cancel.', true);
         }
