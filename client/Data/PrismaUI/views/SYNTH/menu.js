@@ -56,8 +56,8 @@
     function fitMenu() {
         const root = document.documentElement;
         const scale = Math.max(1, Math.min(menuScale / 100, innerWidth / 740, innerHeight / 390));
-        // Two drawers and their gaps need 520px. Show both only if the composer gets at least 480px.
-        compactDrawers = innerWidth * .96 / scale < 1000;
+        // Two drawers and their gaps need 620px. Show both only if the composer gets at least 480px.
+        compactDrawers = innerWidth * .96 / scale < 1100;
         if (compactDrawers && !drawer.hidden && !advanced.hidden) {
             if (advanced.contains(document.activeElement)) showScene(false);
             else showAdvanced(false);
@@ -81,7 +81,7 @@
         const busy = savingNote || !!pendingSend;
         message.disabled = busy;
         byId('send').disabled = busy || controlsBusy;
-        byId('chat-controls').querySelectorAll('button,select,input').forEach(node => {
+        chat.querySelectorAll('#chat-controls :is(button,select,input), #advanced-ai :is(button,select)').forEach(node => {
             node.disabled = controlsBusy || !!pendingSend || (node.id === 'chat-model' && !node.querySelector('option:not([disabled])'));
         });
         note.disabled = busy || !!pendingNote;
@@ -206,7 +206,8 @@
         message.disabled = byId('send').disabled = byId('send').hidden = false;
         byId('query').hidden = true;
         disarmHalt();
-        byId('chat-controls').hidden = true;
+        byId('chat-controls').hidden = byId('chat-ai').hidden = true;
+        byId('controls-status').textContent = '';
         byId('chat-vanilla-dialogue').hidden = true;
         byId('chat-vanilla-dialogue').onclick = null;
         showAdvanced(false);
@@ -216,13 +217,12 @@
         if (open && compactDrawers) showScene(false);
         advanced.hidden = !open;
         byId('chat-advanced-toggle').setAttribute('aria-expanded', String(open));
-        byId('chat-advanced-toggle').textContent = open ? 'Advanced ◀' : 'Advanced ▶';
     }
 
     function disarmHalt() {
         clearTimeout(haltTimer);
         byId('chat-halt').classList.remove('armed');
-        byId('chat-halt').textContent = 'Stop';
+        byId('chat-halt').textContent = 'Halt AI Actions';
     }
 
     function close() {
@@ -444,16 +444,18 @@
         controlsBusy = busy;
         showMood(data);
         if (busy) awaitControls();
-        const buttons = byId('chat-speech');
-        buttons.replaceChildren();
+        const delivery = byId('chat-speech');
+        delivery.replaceChildren();
         for (const value of Object.keys(speech)) {
-            if (!data.modes.some(row => row.value === value)) continue;
-            const button = document.createElement('button');
-            button.textContent = speech[value];
-            button.setAttribute('aria-pressed', String(data.mode === value));
-            button.onclick = () => { if (data.mode !== value) setControl('mode', value); };
-            buttons.append(button);
+            if (data.modes.some(row => row.value === value)) delivery.append(new Option(speech[value], value));
         }
+        delivery.parentElement.hidden = !delivery.options.length;
+        delivery.value = data.mode;
+        delivery.onchange = () => {
+            const value = delivery.value;
+            delivery.value = data.mode;
+            if (value && value !== data.mode) setControl('mode', value);
+        };
         const mode = byId('chat-mode');
         mode.replaceChildren(new Option('Conversation', ''));
         const groups = new Map();
@@ -471,7 +473,7 @@
         model.value = data.model;
         model.onchange = () => setControl('model', model.value);
         const vanilla = byId('chat-vanilla-dialogue');
-        vanilla.hidden = typeof data.vanillaDialogue !== 'boolean';
+        byId('vanilla-section').hidden = vanilla.hidden = typeof data.vanillaDialogue !== 'boolean';
         vanilla.onclick = null;
         if (!vanilla.hidden) {
             vanilla.setAttribute('aria-checked', String(data.vanillaDialogue));
@@ -479,7 +481,15 @@
             vanilla.onclick = () => setControl('vanillaDialogue', !data.vanillaDialogue);
         }
         byId('controls-status').textContent = busy ? 'Saving…' : typeof data.status === 'string' ? data.status : '';
-        byId('chat-controls').hidden = false;
+        for (const chip of [delivery, mode, mood]) {
+            const value = chip.selectedOptions[0]?.textContent;
+            chip.title = chip.getAttribute('aria-label') + (value ? ' · ' + value : '');
+            chip.classList.toggle('changed', !!chip.value && chip.value !== 'STANDARD' && chip.value !== 'neutral');
+        }
+        // Keep model and vanilla controls available on hosts without an Advanced drawer.
+        const host = byId(can('chatAdvanced') ? 'advanced-ai' : 'chat-controls');
+        if (byId('chat-ai').parentElement !== host) host.append(byId('chat-ai'));
+        byId('chat-controls').hidden = byId('chat-ai').hidden = false;
         syncControls();
     }
 
@@ -493,8 +503,8 @@
         byId('chat-advanced-toggle').hidden = !can('chatAdvanced');
         byId('description').hidden = !can('standingNoteRead');
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
-        showScene(true);
-        showDescription(intent !== 'talk');
+        showScene(intent !== 'talk' || !can('send'));
+        showDescription(intent === 'scene');
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
         if (can('standingNoteRead')) readNote();
         byId('context-bar').hidden = false;
@@ -502,7 +512,7 @@
 
     function showContext(open) {
         byId('lines').classList.toggle('collapsed', !open);
-        byId('context-toggle').textContent = open ? 'Minimize' : 'Expand';
+        byId('context-toggle').textContent = open ? 'Minimize captions' : 'Expand captions';
         byId('context-toggle').setAttribute('aria-expanded', String(open));
     }
 
@@ -571,6 +581,11 @@
     function selectCount(count) {
         if (phase === 'submitting') return;
         if (disconnected || pendingSend || controlsBusy) return endSaved();
+        // Give the warning and both confirmation buttons the full compact workspace.
+        if (compactDrawers && options.hidden) {
+            showScene(false);
+            showAdvanced(false);
+        }
         selectedCount = count;
         for (const n of counts) byId('last-' + n).setAttribute('aria-pressed', String(count === n));
         byId('saved-result').textContent = '';
@@ -1003,6 +1018,7 @@
     // Keep profiles reachable while editing a scene description.
     function showDescription(open) {
         const expanded = open && can('standingNoteRead');
+        byId('chat-target-list').hidden = expanded;
         byId('notes').hidden = !expanded;
         byId('description').setAttribute('aria-expanded', String(expanded));
         byId('show-npcs').setAttribute('aria-pressed', String(!expanded));
@@ -1017,11 +1033,7 @@
     };
     byId('show-npcs').onclick = () => showDescription(false);
     byId('description').onclick = () => showDescription(byId('notes').hidden);
-    byId('chat-scene-toggle').onclick = () => {
-        if (!drawer.hidden && (!byId('notes').hidden || !can('standingNoteRead'))) return showScene(false);
-        showScene(true);
-        showDescription(true);
-    };
+    byId('chat-scene-toggle').onclick = () => showScene(drawer.hidden);
     byId('profile-close').onclick = () => writing ? close() : closeProfile();
     byId('profile-refresh').onclick = () => readProfile();
     note.oninput = () => { byId('note-status').textContent = ''; };
@@ -1068,11 +1080,26 @@
         if (pendingSend) command('query', {}, pendingSend);
     };
     message.onkeydown = event => {
-        if (!event.isComposing && !event.repeat && event.key === 'Enter') send();
+        if (!event.isComposing && event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            if (!event.repeat) send();
+        }
     };
 
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
+        if (!chat.hidden && dialog.hidden && !savedRequest && !pendingClose && !disconnected &&
+            event.ctrlKey && !event.altKey && !event.shiftKey && ['[', ']'].includes(event.key)) {
+            const toggle = byId(event.key === '[' ? 'chat-scene-toggle' : 'chat-advanced-toggle');
+            if (!toggle.hidden) {
+                event.preventDefault();
+                if (!event.repeat) {
+                    toggle.focus();
+                    toggle.click();
+                }
+            }
+            return;
+        }
         if (!wheel.hidden && ['ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown'].includes(event.key)) {
             event.preventDefault();
             const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
@@ -1095,7 +1122,7 @@
             } else close();
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, master].find(node => !node.hidden);
-            const controls = Array.from(root.querySelectorAll('button,input,textarea,select'))
+            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];
             const last = controls[controls.length - 1];
