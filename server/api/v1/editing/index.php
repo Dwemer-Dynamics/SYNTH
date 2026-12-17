@@ -210,6 +210,20 @@ function synthEditServeEntity(array $parts, string $method): void
             return;
         }
 
+        if ($entityName === 'npc' && count($key) === 2 && $key[1] === 'observations') {
+            if (!$answerMethods(['GET', 'HEAD'])) return;
+            if (preg_match('/^[1-9][0-9]{0,9}$/D', $key[0]) !== 1 || (int) $key[0] > 2147483647) {
+                throw EditError::invalid('An NPC is named by its numeric id.', 'invalid_key');
+            }
+            if ($_GET !== []) throw EditError::invalid('This route accepts no query parameters.', 'unknown_parameter');
+            header('Cache-Control: no-store');
+            synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+            $data = \Synth\Managers\CharacterManager\NpcObservations::read((int) $key[0]);
+            synthApiSend(200, ['ok' => true, 'observation' => $data]);
+            return;
+        }
+
         // NPC profile history and Update now (P13b): GET profile-revisions lists the recorded changes and the Update now
         // state, POST profile-revisions puts back the profile from before one change, POST profile-refresh asks the game
         // to update the dynamic profile now. They take the same write gate as every other edit API write.

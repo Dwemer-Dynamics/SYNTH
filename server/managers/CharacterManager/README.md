@@ -97,3 +97,10 @@ edit API's NPC PATCH (`NpcProfileRevision::recordedEdit`) and `NpcMaster`'s ID-b
 transaction as the change; at most 30 changes are kept per NPC. `NpcProfileRevision::revert()` puts back the profile
 from before one change while the list's witness (`revision`) is still current and the NPC is unlocked, and records the
 revert. The save-bound dynamic profile revisions (`core_character_generation_revision`) are not touched.
+
+## NPC editor observations
+
+GET /edit/npc/{id}/observations reads up to eight addressed snapshots from the latest initialized load.
+Only completed, owned player speech with an explicit dialogue mode qualifies. Each fact keeps its source time.
+A partial inventory replaces the older inventory as a unit. An unavailable one leaves an earlier reading visible.
+This view writes nothing and grants no item or dialogue permissions.

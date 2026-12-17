@@ -14,6 +14,61 @@ class RuntimeContextDao
     use UsesEntityManager;
     use FailSoftQueries;
 
+    /** Read only the newest load. Never fall through to a previous save when its replacement has no observations. */
+    public function addressedSnapshots(int $npcId): array
+    {
+        return $this->connection()->fetchAllAssociative(<<<'SQL'
+            WITH last_init AS (
+                SELECT session_id, generation, canonical_event->>'runtime_variant' AS variant
+                FROM public.core_protocol_event WHERE event_type='init' ORDER BY id DESC LIMIT 1
+            )
+            SELECT a.id AS actor_id, a.full_form_id, a.origin_plugin, a.playthrough_id,
+                   c.received_at,
+                   jsonb_build_object('playthrough_id', c.context_payload->'playthrough_id',
+                       'target', c.context_payload->'target',
+                       'actor_states', (SELECT jsonb_agg(actor_state)
+                           FROM jsonb_array_elements(c.context_payload->'actor_states') AS states(actor_state)
+                           WHERE upper(actor_state#>>'{actor,form_id}')=upper(a.full_form_id)
+                             AND lower(actor_state#>>'{actor,origin_plugin}')=lower(a.origin_plugin)
+                             AND actor_state#>>'{actor,playthrough_id}'=a.playthrough_id)) AS context_payload
+            FROM last_init i
+            JOIN public.core_runtime_session r ON r.session_id=i.session_id AND r.active_generation=i.generation
+                AND r.game='fo4' AND r.state='active' AND r.runtime_variant=i.variant
+            JOIN public.core_npc n ON n.id=? AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id=r.playthrough_id)
+            JOIN public.core_actor_identity a ON a.id=n.actor_identity_id AND a.game=r.game AND a.playthrough_id=r.playthrough_id
+            JOIN LATERAL (
+                SELECT player_identity_id, playthrough_id, context_payload->'loaded_context' AS anchor
+                FROM public.core_runtime_context WHERE session_id=i.session_id AND generation=i.generation
+                ORDER BY snapshot_sequence DESC LIMIT 1
+            ) latest ON latest.playthrough_id=r.playthrough_id
+            JOIN public.core_runtime_context c ON c.session_id=i.session_id AND c.generation=i.generation
+                AND c.playthrough_id=r.playthrough_id AND c.target_identity_id=a.id AND c.player_identity_id<>a.id
+                AND c.player_identity_id=latest.player_identity_id
+                AND (c.context_payload->'loaded_context') IS NOT DISTINCT FROM latest.anchor
+                AND c.context_payload->>'snapshot_sequence'=c.snapshot_sequence::text
+            WHERE NOT EXISTS (
+                SELECT 1 FROM public.core_actor_identity other
+                WHERE other.game=a.game AND other.playthrough_id=a.playthrough_id AND other.id<>a.id
+                  AND lower(other.origin_plugin)=lower(a.origin_plugin)
+                  AND upper(other.full_form_id) NOT LIKE '0XFF%'
+                  AND right(upper(other.full_form_id), CASE WHEN upper(other.full_form_id) LIKE '0XFE%' THEN 3 ELSE 6 END)
+                    = right(upper(a.full_form_id), CASE WHEN upper(a.full_form_id) LIKE '0XFE%' THEN 3 ELSE 6 END)
+            ) AND (c.snapshot_sequence::text IN (
+                SELECT p.canonical_event->>'context_sequence'
+                FROM last_init i JOIN public.core_protocol_event p ON p.session_id=i.session_id AND p.generation=i.generation
+                JOIN public.core_request_execution e ON e.session_id=p.session_id AND e.request_id=p.request_id
+                    AND e.generation=p.generation AND e.turn_id=p.turn_id AND e.event_type=p.event_type
+                    AND e.request_sha256=p.event_sha256 AND e.state='complete' AND COALESCE(e.error_code,'')=''
+                WHERE p.event_type IN ('input_text','input_audio')
+                  AND p.canonical_event->>'protocol_version'='2' AND p.canonical_event->>'runtime_variant'=i.variant
+                  AND jsonb_exists(p.canonical_event->'capabilities','dialogue.turn_ownership')
+                  AND NOT jsonb_exists(p.canonical_event->'payload','audience_intent')
+                  AND p.canonical_event#>>'{payload,control,mode}' IN ('STANDARD','WHISPER','CLOSE','SHOUT')
+            )) IS TRUE
+            ORDER BY c.snapshot_sequence DESC LIMIT 8
+            SQL, [$npcId]);
+    }
+
     /** One row by its primary key, or null. */
     public function find(string $sessionId, int|string $generation, int|string $snapshotSequence): ?AbstractRuntimeContext
     {

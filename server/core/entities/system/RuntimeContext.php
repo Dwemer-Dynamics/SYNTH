@@ -20,6 +20,12 @@ final class RuntimeContext extends AbstractRuntimeContext
         return RuntimeContextDao::current()->savedPlayerIdentityId($sessionId, $generation, $sequence);
     }
 
+    /** Recent snapshots for the addressed NPC in the latest initialized load. */
+    public static function addressedSnapshots(int $npcId): array
+    {
+        return RuntimeContextDao::current()->addressedSnapshots($npcId);
+    }
+
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractRuntimeContext $mapped): self
     {
