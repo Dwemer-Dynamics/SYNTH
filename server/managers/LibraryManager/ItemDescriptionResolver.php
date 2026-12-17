@@ -38,11 +38,13 @@ final class ItemDescriptionResolver
             $name = $plugin['plugin_name'] ?? null;
             $light = $plugin['is_light'] ?? null;
             $index = $plugin['partial_index'] ?? null;
+            $small = $plugin['small_file_compile_index'] ?? null;
             if (!is_string($name) || strlen($name) > 255 || trim($name) !== $name
                 || !preg_match('~^[^/\\\\|\x00-\x1f\x7f]+\.(esp|esm|esl)$~iuD', $name)
                 || !is_bool($light) || !is_int($index) || $index < 0 || $index > ($light ? 4095 : 253)
                 || ($plugin['compile_index'] ?? null) !== ($light ? 254 : $index)
-                || ($light && ($plugin['small_file_compile_index'] ?? null) !== $index)) {
+                || !is_int($small) || $small < 0 || $small > 4095
+                || ($light && $small !== $index)) {
                 return self::BLOCKED;
             }
             $slot = sprintf($light ? 'FE%03X' : '%02X', $index);
@@ -126,6 +128,9 @@ final class ItemDescriptionResolver
             }
         }
 
-        return ['description' => null, 'origin' => null, 'eligible' => !$blocked && ($matches[2][0]['origin'] ?? null) !== 'game'];
+        // Only a literal empty picture placeholder can yield to future game text.
+        $generated = $matches[2][0] ?? null;
+        $available = $generated === null || (($generated['origin'] ?? null) === 'picture' && $generated['description'] === '');
+        return ['description' => null, 'origin' => null, 'eligible' => !$blocked && $available];
     }
 }
