@@ -101,6 +101,89 @@ SynthUi.page('prompts', ctx => {
         }
     });
 
+    // Exact reader keys only. Fixed samples contain no tokens, so replacement never needs a second pass.
+    const names = {SYNTH_NAME: 'Ash', NARRATOR_NAME: 'Echo'};
+    const player = {PLAYER_NAME: 'Kit'};
+    const listener = {...names, PREVIOUS_SPEAKER: 'Lee'};
+    const dialogue = {...names, MAXIMUM_WORDS: '(Maximum 25 words)'};
+    const rewrite = {...player, SPEECH: 'Hi'};
+    const director = {...player, FUNCTION_LIST: 'Wave, sit.'};
+    const samples = new Map([
+        ['dialogue_line_response', dialogue],
+        ['dialogue_line_inline_response_npc', dialogue],
+        ['dialogue_line_inline_response_narrator', dialogue],
+        ['narrator_bored_prompt', {...names, ...player, TEMPLATE_DIALOG: 'Say one line.'}],
+        ['quest_comment_prompt', names],
+        ['player_speech_style_prompt', {...player, PLAYER_GUIDANCE: 'Keep it brief.', CURRENT_SPEECH_STYLE: 'Direct.', DIALOGUE_SAMPLES: 'Ready?'}],
+        ['character_profile_generation', {SYNTH_NAME: 'Ash', CHARACTER_SEED: 'A travelling medic.'}],
+        ['director_instruction_rules', director],
+        ['directorSuggestionSystem', director],
+        ['memory_subsystem_summary', {...player, COMPANIONS_LINE: '', SUMMARY_PROMPT: 'Recall the meeting.'}],
+        ['memory_subsystem_summary_individual', {NPC_NAME: 'Ash', NPC_BIO: 'A medic.', SUMMARY_PROMPT: 'Recall the meeting.'}],
+        ['middleterm_narrative_request', {SYNTH_NAME: 'Ash'}],
+        ['middleterm_narrative_summarizer', {SYNTH_NAME: 'Ash'}],
+        ['rel_llm_analysis', player],
+    ]);
+    for (const mode of ['strict', 'relaxed']) {
+        samples.set('rechat_listener_prompt_' + mode, listener);
+        for (const number of [1, 2, 3]) {
+            samples.set('rechat_response_prompt_' + mode + '_' + number, {...listener, TEMPLATE_DIALOG: 'Say one line.'});
+        }
+    }
+    for (const field of ['personality', 'occupation', 'skills', 'speechstyle', 'goals']) samples.set('dynamic_prompt_' + field, names);
+    for (const field of ['rewrite', 'output', 'rewrite_strip', 'output_strip']) samples.set('player_respeech_' + field + '_prompt', rewrite);
+    for (const key of ['summary_prompt', 'rel_llm_evaluation', 'rel_llm_npc_to_npc', 'narrator_welcome_prompt',
+        'inline_narration_prompt_npc', 'inline_narration_prompt_narrator', 'random_narration_prompt', 'director_system_prompt',
+        'director_examples_prompt', 'custom_worldknowledge', 'height_descriptions', 'rel_tier_reference']) samples.set(key, {});
+
+    // Check the same JSON body as Save, counting Unicode code points for the server's character limit.
+    const previewError = value => {
+        if (/[\0\uD800-\uDFFF]/u.test(value)) return 'Invalid text or NUL character.';
+        if (value.length > 65536 && (value.length > 131072 || Array.from(value).length > 65536)) return 'Draft exceeds 65,536 characters.';
+        if (new TextEncoder().encode(JSON.stringify({custom_prompt: value})).length > 262144) return 'Draft exceeds the request size limit.';
+        return '';
+    };
+
+    // Model the open row before turn assembly. Some readers use SQL COALESCE instead of PHP !empty.
+    const preview = (item, value, dirty, tag, output) => {
+        const key = item.prompt_key;
+        const tokens = samples.get(key);
+        const structured = key === 'height_descriptions' || key === 'rel_tier_reference';
+        const native = ['middleterm_narrative_request', 'middleterm_narrative_summarizer', 'memory_subsystem_summary', 'summary_prompt'].includes(key);
+        const clear = dirty && !value.trim();
+        const error = dirty && !clear ? previewError(value) : '';
+        const draft = dirty && !error && !clear;
+        const custom = clear ? null : draft ? value : item.custom_prompt;
+        const isRewrite = tokens === rewrite;
+        const coalesce = isRewrite || structured;
+        const useCustom = coalesce ? custom != null : Boolean(custom) && (!tokens || custom !== '0');
+        let text = (useCustom ? custom : item.default_prompt) ?? '';
+        let source = useCustom ? (draft ? 'Showing your unsaved draft.' : 'Showing the saved custom prompt.') : 'Showing the default prompt.';
+        if (clear) source = 'After save · default (custom will clear)';
+        if (!useCustom && custom === '0') source += ' This prompt ignores custom “0”.';
+        if (error) source = error + ' Draft not shown. ' + source;
+        if (!tokens) source += ' Raw wording only. Runtime use is unknown.';
+        if (native) source += ' Native example.';
+        if (structured) source += ' Raw structured text.';
+
+        const relationship = key === 'rel_llm_evaluation' || key === 'rel_llm_npc_to_npc';
+        const blankFallback = (native && key !== 'summary_prompt') || relationship;
+        if (isRewrite || blankFallback) {
+            // PHP trim excludes nonbreaking spaces. Start the trailing match only once per whitespace run.
+            const trimmed = text.replace(/^[ \t\n\r\v\0]+|(?<![ \t\n\r\v\0])[ \t\n\r\v\0]+$/g, '');
+            if (isRewrite || !trimmed) text = trimmed;
+        }
+        const unavailable = !text || (text === '0' && !!tokens && !isRewrite && !native && !relationship && key !== 'rel_llm_analysis');
+        if (unavailable) {
+            text = 'No stored wording · runtime fallback depends on context';
+        } else if (tokens) {
+            text = text.replace(/\{([A-Z_]+)\}/g, (match, token) => Object.hasOwn(tokens, token) ? tokens[token] : match);
+        }
+        tag.textContent = source;
+        output.textContent = text;
+        output.classList.toggle('pm-empty-text', unavailable);
+    };
+
     const open = key => {
         const item = prompts.find(entry => entry.prompt_key === key);
         if (!item) { current = null; editorBox.replaceChildren(h('p', {class: 'synth-muted', text: 'Choose a prompt.'})); drawList(); return; }
@@ -114,6 +197,13 @@ SynthUi.page('prompts', ctx => {
         const clear = h('button', {type: 'button', class: 'danger', text: 'Clear…', disabled: !isCustom(item)});
         const copy = h('button', {type: 'button', class: 'synth-btn pm-link-button', text: 'Copy the default into the custom prompt'});
         const unsaved = h('span', {class: 'synth-pill pm-unsaved', text: 'Unsaved'});
+        const tag = h('p', {class: 'pm-help', id: 'pm-effective-tag'});
+        const output = h('pre', {class: 'pm-text', id: 'pm-effective', tabindex: '0',
+            'aria-label': 'Preview with sample values', 'aria-describedby': 'pm-effective-tag pm-preview-help'});
+        const disclosure = h('details', {class: 'pm-disclosure', id: 'pm-preview', 'aria-live': 'off'},
+            h('summary', {text: 'Preview with sample values'}), tag, output,
+            h('p', {class: 'pm-help', id: 'pm-preview-help', text: 'Before SYNTH adds instructions and live context. Sample values are synthetic. No game data is read.'}));
+        disclosure.open = $('.pm-title')?.textContent === key && $('#pm-preview')?.open;
         const changed = () => {
             const dirty = current.dirty();
             draft.readOnly = busy;
@@ -124,6 +214,7 @@ SynthUi.page('prompts', ctx => {
             discard.disabled = busy || !dirty;
             clear.disabled = busy || !isCustom(item);
             size.textContent = `${draft.value.length.toLocaleString()} characters`;
+            preview(item, draft.value, dirty, tag, output);
             const marker = listBox.querySelector('[aria-current] .pm-unsaved');
             if (marker) marker.hidden = !dirty;
         };
@@ -170,6 +261,7 @@ SynthUi.page('prompts', ctx => {
                 h('p', {class: 'pm-help', text: isCustom(item) ? 'Custom wording is saved.' : 'The default prompt is in use.'}), draft,
                 h('div', {class: 'pm-draft-foot'}, copy, size),
                 h('p', {class: 'pm-draft-help', text: 'Used instead of the default. Placeholders and tags are sent as written.'})),
+            h('div', {class: 'pm-extras'}, disclosure),
             h('div', {class: 'pm-actionbar'}, line,
                 h('div', {class: 'pm-actionbar-row'}, clear, h('span', {class: 'pm-actionbar-spacer'}), discard, save)));
         changed();
