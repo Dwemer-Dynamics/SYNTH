@@ -826,10 +826,68 @@ inline void draw_page(const Page& page) {
 // INI, so a press costs the renderer nothing beyond an atomic store.
 inline void draw_voice_import_controls() {
     const auto ticket = voice_import.ticket();
+    const auto status = voice_import.status();
+    const char* message = status.empty() ? "Voice import: idle." : status.c_str();
+    const char* send = "Send All Voice Samples###SYNTH.Voice.ImportAll";
+    constexpr auto cancel = "Cancel##SYNTH.Voice.Cancel";
     ImGuiMCP::Spacing();
-    ImGuiMCP::SeparatorText("Voice Import");
+    ImGuiMCP::ImVec2 area{}, origin{}, screen{}, title{}, primary{}, secondary{}, readback{};
+    ImGuiMCP::GetContentRegionAvail(&area);
+    ImGuiMCP::GetCursorPos(&origin);
+    ImGuiMCP::GetCursorScreenPos(&screen);
+    const float scale = std::max(1.0f, ImGuiMCP::GetFontSize() / 16.0f);
+    const float inset = std::min(11.0f * scale, std::max(0.0f, area.x * 0.05f));
+    const float left = origin.x + inset;
+    const float inner = std::max(1.0f, area.x - 2.0f * inset);
+    const float gap = (area.x <= 630.0f * scale ? 6.0f : 14.0f) * scale;
 
-    if (ImGuiMCP::Button("Send All Voice Samples##SYNTH.Voice.ImportAll")) {
+    // Both actions stay available. Fit the real labels before sharing a row with the readback.
+    ImGuiMCP::CalcTextSize(&primary, send, nullptr, true, -1.0f);
+    ImGuiMCP::CalcTextSize(&secondary, cancel, nullptr, true, -1.0f);
+    const float primary_width = std::max(106.0f * scale, primary.x + 28.0f * scale);
+    const float secondary_width = std::max(106.0f * scale, secondary.x + 28.0f * scale);
+    const float actions = primary_width + gap + secondary_width;
+    const bool stack = inner < actions;
+    if (inner < primary.x + 8.0f * scale) {
+        send = "Send All\nVoice Samples###SYNTH.Voice.ImportAll";
+        ImGuiMCP::CalcTextSize(&primary, send, nullptr, true, -1.0f);
+    }
+    const float send_width = stack ? inner : primary_width;
+    const float cancel_width = stack ? inner : secondary_width;
+    const float height = std::max(48.0f * scale, primary.y + 12.0f * scale);
+    ImGuiMCP::CalcTextSize(&title, "Voice Import", nullptr, false, inner);
+    const float columns = inner - actions - 2.0f * gap;
+    const float title_width = std::max({125.0f * scale, title.x, columns / 3.0f});
+    const bool wide = area.x > 630.0f * scale && columns >= title_width + 125.0f * scale;
+    const float wrap = wide ? columns - title_width : inner;
+    ImGuiMCP::CalcTextSize(&readback, message, nullptr, false, wrap);
+    const float row = wide ? std::max({height, title.y, readback.y}) : title.y + gap + readback.y;
+    const float top = origin.y + inset;
+    const float buttons_y = top + (wide ? (row - height) * 0.5f : row + gap);
+    const float bottom = wide ? top + row : buttons_y + height + (stack ? height + gap : 0.0f);
+
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.65f, 0.85f, 0.68f, 1.0f});
+    ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{left, top + (wide ? (row - title.y) * 0.5f : 0.0f)});
+    ImGuiMCP::PushTextWrapPos(left + inner);
+    ImGuiMCP::TextUnformatted("Voice Import");
+    ImGuiMCP::PopTextWrapPos();
+    ImGuiMCP::PopStyleColor();
+
+    const float message_x = wide ? left + title_width + gap : left;
+    ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{message_x, top + (wide ? (row - readback.y) * 0.5f : title.y + gap)});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.73f, 0.73f, 0.74f, 1.0f});
+    ImGuiMCP::PushTextWrapPos(message_x + wrap);
+    ImGuiMCP::TextUnformatted(message);
+    ImGuiMCP::PopTextWrapPos();
+    ImGuiMCP::PopStyleColor();
+
+    ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{wide ? left + inner - actions : left, buttons_y});
+    ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_FramePadding, ImGuiMCP::ImVec2{4.0f, 4.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.95f, 0.94f, 0.91f, 1.0f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Button, ImGuiMCP::ImVec4{0.53f, 0.78f, 0.60f, 0.13f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonHovered, ImGuiMCP::ImVec4{0.53f, 0.78f, 0.60f, 0.28f});
+    ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_ButtonActive, ImGuiMCP::ImVec4{0.53f, 0.78f, 0.60f, 0.42f});
+    if (ImGuiMCP::Button(send, ImGuiMCP::ImVec2{send_width, height})) {
         (void)voice_import.request(VoiceAction::import_all,ticket);
     }
     if (ImGuiMCP::IsItemHovered()) {
@@ -837,22 +895,24 @@ inline void draw_voice_import_controls() {
             "Finds one sample per supported voice in active game files and imports missing samples "
             "in the background. Existing samples are kept. Preview imported voices in TTS Studio.");
     }
-    ImGuiMCP::SameLine();
-    if (ImGuiMCP::Button("Cancel##SYNTH.Voice.Cancel")) {
+    if (stack) ImGuiMCP::SetCursorPos(ImGuiMCP::ImVec2{left, buttons_y + height + gap});
+    else ImGuiMCP::SameLine(0.0f, gap);
+    if (ImGuiMCP::Button(cancel, ImGuiMCP::ImVec2{cancel_width, height})) {
         (void)voice_import.request(VoiceAction::cancel,ticket);
     }
     if (ImGuiMCP::IsItemHovered()) {
         ImGuiMCP::SetTooltip(
             "Stops an import that is still running. Samples already uploaded are kept.");
     }
+    ImGuiMCP::PopStyleColor(4);
+    ImGuiMCP::PopStyleVar();
 
-    // One compact line, wrapped so a long message cannot widen the page.
-    const auto status = voice_import.status();
-    if (status.empty()) {
-        ImGuiMCP::TextDisabled("Voice import: idle.");
-    } else {
-        ImGuiMCP::TextWrapped("%s", status.c_str());
-    }
+    const float card_height = bottom + inset - origin.y;
+    ImGuiMCP::ImDrawListManager::AddRect(ImGuiMCP::GetWindowDrawList(), screen,
+        ImGuiMCP::ImVec2{screen.x + area.x, screen.y + card_height},
+        ImGuiMCP::GetColorU32(ImGuiMCP::ImVec4{0.67f, 0.71f, 0.73f, 0.42f}), 4.0f, 0, 1.0f);
+    ImGuiMCP::SetCursorPos(origin);
+    ImGuiMCP::Dummy(ImGuiMCP::ImVec2{area.x, card_height});
 }
 
 inline void __stdcall render_controls() { draw_page(pages[0]); }
