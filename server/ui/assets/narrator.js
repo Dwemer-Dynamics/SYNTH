@@ -188,6 +188,7 @@ SynthUi.page('narrator', ctx => {
     let editingId = '';
     let editingRevision;
     let privateBusy = false;
+    let libraryReady = false;
     let baseline;
     const privateValues = () => [...PRIVATE_FIELDS, 'profile_id'].map(field => privateForm.elements[field].value);
     const privateDirty = () => baseline && !same(baseline, privateValues());
@@ -224,6 +225,15 @@ SynthUi.page('narrator', ctx => {
         }
         select.value = value;
     };
+    const editor = $('.nr-editor');
+    const heading = $('[data-private-form-title]');
+    const buttons = privateSave.parentElement;
+    const saveError = h('p', {class: 'synth-status', role: 'alert', tabindex: '-1'});
+    const bar = h('div', {class: 'nr-editor-bar'});
+    editor.addEventListener('cancel', event => {
+        event.preventDefault();
+        navigate(null);
+    });
     const editPrivate = narrator => {
         newRecord.hidden = true;
         status(recordStatus, '');
@@ -231,16 +241,34 @@ SynthUi.page('narrator', ctx => {
         editingId = narrator ? narrator.definition_id : '';
         PRIVATE_FIELDS.forEach(field => { privateForm.elements[field].value = narrator ? narrator[field] : ''; });
         chooseProfile(narrator?.profile_id == null ? '' : String(narrator.profile_id));
-        $('[data-private-form-title]').textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New private narrator';
+        heading.textContent = narrator ? 'Edit ' + narrator.name + ' (new revision)' : 'New private narrator';
         privateSave.textContent = narrator ? 'Save Revision' : 'Create Narrator';
         privateCancel.hidden = !narrator;
         $('[data-private-id]').textContent = editingId;
         $('[data-private-id]').hidden = !editingId;
         baseline = privateValues();
-        privateForm.hidden = false;
-        privateSave.disabled = false;
+        privateForm.hidden = privateSave.disabled = !libraryReady;
         filterDirectory();
-        if (narrator) privateForm.elements.name.focus();
+        // Keep one form and one revision baseline. Only named edits cover the directory.
+        if (narrator) {
+            status(saveError, '');
+            buttons.prepend(privateCancel);
+            bar.append(heading, buttons, recordStatus, privateStatus, saveError);
+            privateForm.prepend(bar);
+            editor.append(privateForm);
+            editor.showModal();
+            heading.focus();
+        } else if (editor.open) {
+            editor.close();
+            privateForm.prepend(heading);
+            buttons.append(privateCancel);
+            privateForm.append(buttons);
+            newRecord.before(recordStatus);
+            $('[data-private-list]').before(privateStatus);
+            bar.remove();
+            editor.after(privateForm);
+            $('#nr-private-title').focus();
+        }
     };
     // Moving between definitions never changes a save's selection or drops other dashboard drafts.
     const navigate = narrator => {
@@ -339,17 +367,20 @@ SynthUi.page('narrator', ctx => {
         let library;
         try {
             library = await api.json(url.root('/narrator/private'), {signal});
-            if (version !== loadVersion) return;
+            if (signal.aborted || version !== loadVersion) return;
         } catch (error) {
-            if (version !== loadVersion || error?.name === 'AbortError') return;
+            if (signal.aborted || version !== loadVersion || error?.name === 'AbortError') return;
             privateCard.hidden = false;
             status(privateStatus, error.message || 'The private narrators could not be read.', 'error');
             return;
         }
         privateCard.hidden = false;
-        if (!library.ready) {
+        libraryReady = library.ready;
+        if (!libraryReady) {
             newRecord.hidden = true;
-            $('[data-roster-list]').hidden = $('[data-private-list]').hidden = privateForm.hidden = true;
+            $('[data-roster-list]').hidden = $('[data-private-list]').hidden = true;
+            privateForm.hidden = !editor.open;
+            privateSave.disabled = true;
             status(privateStatus, 'Private narrator tables are not installed yet. Run the database update, then reload this page.');
             return;
         }
@@ -508,9 +539,11 @@ SynthUi.page('narrator', ctx => {
     privateForm.addEventListener('submit', async event => {
         event.preventDefault();
         if (privateBusy || privateForm.hidden || privateSave.disabled) return;
-        if (!privateForm.elements.name.value.trim()) { status(privateStatus, 'A narrator needs a name.', 'error'); return; }
+        const feedback = editor.open ? saveError : privateStatus;
+        status(feedback, '');
+        if (!privateForm.elements.name.value.trim()) { status(feedback, 'A narrator needs a name.', 'error'); return; }
         if (privateForm.elements.profile_id.selectedOptions[0]?.disabled) {
-            status(privateStatus, 'Choose an available profile or Server default.', 'error');
+            status(feedback, 'Choose an available profile or Server default.', 'error');
             return;
         }
         const body = Object.fromEntries(PRIVATE_FIELDS.map(field => [field, privateForm.elements[field].value]));
@@ -522,15 +555,17 @@ SynthUi.page('narrator', ctx => {
         privateBusy = privateForm.inert = true;
         try {
             const answer = await privatePost('', body);
+            if (signal.aborted) return;
             toast('Saved ' + body.name.trim() + ' as revision ' + answer.revision_id + '. Select it in game to apply it.');
             history.replaceState(history.state, '', recordUrl());
             editPrivate(null);
             await loadPrivate();
         } catch (error) {
-            if (error?.name === 'AbortError') return;
-            status(privateStatus, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
+            if (signal.aborted || error?.name === 'AbortError') return;
+            status(feedback, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
         } finally {
             privateBusy = privateForm.inert = false;
+            if (!signal.aborted && editor.open && saveError.textContent) saveError.focus();
         }
     });
 
