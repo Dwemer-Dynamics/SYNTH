@@ -1,5 +1,5 @@
 /* Local menu help. Only public navigation labels and reviewed page summaries enter the results. */
-document.addEventListener('synth:menu-help', function mount() {
+document.addEventListener('synth:menu-help', function () {
     'use strict';
 
     var nav = document.querySelector('.synth-top-nav');
@@ -89,23 +89,15 @@ document.addEventListener('synth:menu-help', function mount() {
         }
     });
     search.addEventListener('input', render);
-    var lifetime = new AbortController();
     window.matchMedia('(max-width: 1000px)').addEventListener('change', function () {
         if (panel.matches(':popover-open')) { render(); }
-    }, {signal: lifetime.signal});
+    });
     var toggle = root.querySelector('.synth-help-toggle');
-    document.addEventListener('synth:menu-help-off', function () {
-        lifetime.abort();
-        toggle.remove();
-        root.remove();
-        stylesheet.remove();
-        document.addEventListener('synth:menu-help', mount, {once: true});
-    }, {once: true});
     // Keep every existing link in place. Do not expose an unstyled control if the stylesheet fails.
     var stylesheet = fragment.querySelector('link');
     stylesheet.addEventListener('load', function () {
         nav.appendChild(toggle);
         root.hidden = false;
-    }, {once: true, signal: lifetime.signal});
+    }, {once: true});
     document.body.appendChild(fragment);
 }, {once: true});

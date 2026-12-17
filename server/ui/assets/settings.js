@@ -23,34 +23,6 @@ SynthUi.page('settings', ctx => {
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     const CONTEXT = 'PROMPT_CONTEXT_OPTIONS';
 
-    // Assistant preferences share the page draft, but save under one revision outside generic config and presets.
-    const assistantUrl = url.root('/assistant/settings');
-    const headers = {'X-Synth-CSRF': root.dataset.csrf};
-    let revision;
-    const assistantFields = [
-        ['enabled', 'Show assistant on the dashboard', 'boolean'],
-        ['in_game', 'Allow in-game assistant', 'boolean', 'Preference only. Game access requires separate support.'],
-        ['name', 'Assistant name', 'string', 'Required, up to 40 characters.'],
-        ['brain', 'Who answers', 'engine', 'A SYNTH connector may use a remote provider.'],
-        ['connector_id', 'SYNTH chat model', 'llm', 'Automatic uses the large background model, then the default.'],
-        ['tts_connector_id', 'In-game speech connector', 'tts'],
-        ['voice', 'In-game voice ID', 'string', 'Leave blank for the connector default. Up to 128 characters.'],
-    ];
-    const assistantKey = field => 'assistant.' + field;
-    const assistantData = answer => {
-        const data = answer?.settings;
-        if (answer?.ok !== true || typeof answer.revision !== 'string' || !/^[a-f0-9]{64}$/.test(answer.revision) || !assistantFields.every(([field, , type]) => {
-            const value = data?.[field];
-            if (type === 'engine') return ['local', 'distro'].includes(value);
-            if (type === 'llm' || type === 'tts') return Array.isArray(answer.choices?.[type])
-                && answer.choices[type].every(item => Number.isInteger(item?.id) && item.id > 0
-                    && typeof item.label === 'string' && typeof item.disabled === 'boolean')
-                && (value === null || (Number.isInteger(value) && value > 0));
-            return typeof value === type;
-        })) throw Object.assign(new Error('Assistant settings could not be confirmed.'), {unknown: true});
-        return answer;
-    };
-
     // [category, [[card title, note, [setting or [setting, {min, max, values}]]]]]
     const LAYOUT = {
         'prompt-rechat': [
@@ -59,8 +31,6 @@ SynthUi.page('settings', ctx => {
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
         ],
         'global-connectors': [
-            ['Assistant', 'Saving preferences does not authorize a provider request, start chat or grant edit access.',
-                assistantFields.map(([field]) => assistantKey(field))],
             ['Global Connectors', 'The language models behind background tasks. Dialogue models are chosen per profile.', [
                 'JEV_ACTIONS_ENABLED', 'CORE_CONNECTOR_DECISION', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE',
                 'TWO_STEP_ACTIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP', ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000}],
@@ -311,18 +281,6 @@ SynthUi.page('settings', ctx => {
             return {control: h('label', {class: 'st-switch'}, box, h('span', {text: 'On'})), read: () => box.checked,
                 write: value => { box.checked = value === true || value === 'true' || value === 1 || value === '1'; }};
         }
-        if (definition.choices) {
-            const select = h('select', {id}, ...definition.choices.map(({id: value, label, disabled}) =>
-                h('option', {value: String(value), text: label + (disabled ? ' (disabled)' : ''), disabled})));
-            return {control: select, read: () => type === 'engine' ? select.value : (select.value ? Number(select.value) : null),
-                write: value => {
-                    const text = String(value ?? '');
-                    if (![...select.options].some(option => option.value === text)) {
-                        select.append(h('option', {value: text, text: '#' + text + ' (missing)', disabled: true}));
-                    }
-                    select.value = text;
-                }};
-        }
         const values = extra.values || (Array.isArray(definition.options) ? definition.options.map(String) : null);
         if (type.startsWith('foreign:') || values) {
             const choices = type.startsWith('foreign:')
@@ -400,7 +358,7 @@ SynthUi.page('settings', ctx => {
                         definition.description ? h('p', {class: 'st-help', text: definition.description.replace(/<[^>]*>/g, ' ')}) : '',
                         h('p', {class: 'st-row-error', role: 'alert', hidden: true}));
                     made.write(valueOf[key]?.value ?? definition.default);
-                    const row = {key, field: definition.assistantField, category, node, read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
+                    const row = {key, category, node, read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
                         const label = labels[key] || key;
@@ -459,34 +417,7 @@ SynthUi.page('settings', ctx => {
         refresh();
         status(statusLine, `Saving ${dirty.length} setting${dirty.length === 1 ? '' : 's'}…`);
         let failed = 0;
-        const assistant = dirty.filter(row => row.field);
-        if (assistant.length) {
-            const changes = Object.fromEntries(assistant.map(row => [row.field, submitted.get(row)]));
-            try {
-                const answer = assistantData(await api.json(assistantUrl, {method: 'PATCH', headers, purpose: api.EDIT,
-                    body: {revision, changes}, signal}));
-                revision = answer.revision;
-                if ('enabled' in changes) {
-                    refreshHelp();
-                    if (!signal.aborted) helpChannel?.postMessage('refresh');
-                }
-                for (const row of assistant) {
-                    row.saved = answer.settings[row.field];
-                    if (same(row.read(), changes[row.field])) row.write(row.saved);
-                    row.node.querySelector('.st-row-error').hidden = true;
-                }
-            } catch (problem) {
-                if (problem?.name === 'AbortError') return;
-                failed += assistant.length;
-                for (const row of assistant) {
-                    const error = row.node.querySelector('.st-row-error');
-                    error.textContent = problem.unknown ? 'Save unconfirmed. Copy your drafts and reload to check.' : problem.message;
-                    error.hidden = false;
-                }
-            }
-        }
         for (const row of dirty) {
-            if (row.field) continue;
             const error = row.node.querySelector('.st-row-error');
             const value = submitted.get(row);
             try {
@@ -512,7 +443,7 @@ SynthUi.page('settings', ctx => {
             if (first) { activate(first.category); first.node.scrollIntoView({block: 'center'}); }
         } else {
             status(statusLine, '');
-            toast(assistant.length ? 'Preferences saved.' : 'Settings saved. Dialogue uses them from its next request.');
+            toast('Settings saved. Dialogue uses them from its next request.');
         }
     });
     discard.addEventListener('click', () => {
@@ -522,18 +453,14 @@ SynthUi.page('settings', ctx => {
     });
 
     (async () => {
-        let schema, values, connectors, assistant;
+        let schema, values, connectors;
         try {
-            [schema, values, connectors, assistant] = await Promise.all([
+            [schema, values, connectors] = await Promise.all([
                 api.json(url.edit('/config/_schema'), {signal}),
                 api.json(url.edit('/config'), {signal}),
                 api.json(url.edit('/llm-connector') + '?limit=500&order=id', {signal}).catch(error => {
                     if (error?.name === 'AbortError') throw error;
                     return {items: []};
-                }),
-                api.json(assistantUrl, {headers, signal}).then(assistantData).catch(error => {
-                    if (error?.name === 'AbortError') throw error;
-                    return null;
                 }),
             ]);
         } catch (error) {
@@ -541,21 +468,7 @@ SynthUi.page('settings', ctx => {
             return;
         }
         status(statusLine, '');
-        const definitions = Array.isArray(schema.entity?.settings) ? schema.entity.settings : [];
-        if (assistant) {
-            revision = assistant.revision;
-            for (const [field, label, type, description] of assistantFields) {
-                const key = assistantKey(field);
-                labels[key] = label;
-                const choices = type === 'engine' ? [{id: 'distro', label: 'DwemerDistro Launcher'}, {id: 'local', label: 'SYNTH model'}]
-                    : ['llm', 'tts'].includes(type) ? [{id: '', label: type === 'tts' ? 'Same as NPC voices' : 'Automatic'},
-                        ...assistant.choices[type]] : null;
-                definitions.push({key, type, description, global_only: true, assistantField: field, choices, default: assistant.settings[field]});
-            }
-        } else {
-            status(statusLine, 'Assistant settings unavailable. Reload to retry.', 'error');
-        }
-        render(definitions, Array.isArray(values.items) ? values.items : [],
+        render(Array.isArray(schema.entity?.settings) ? schema.entity.settings : [], Array.isArray(values.items) ? values.items : [],
             Array.isArray(connectors.items) ? connectors.items : []);
         loadPresets();
     })();
@@ -584,34 +497,15 @@ SynthUi.page('settings', ctx => {
         presetSelect.disabled = false;
         syncPresetButtons();
     };
-    // Other tabs can invalidate visibility. Only the guarded GET can grant it.
-    let helpVersion = 0;
-    const showHelp = (answer, version) => {
-        if (version === helpVersion && !signal.aborted && answer.ok === true && answer.menu_help_authorized === true) {
-            document.dispatchEvent(new Event('synth:menu-help'));
-        }
-    };
-    const refreshHelp = async () => {
-        const version = ++helpVersion;
-        document.dispatchEvent(new Event('synth:menu-help-off'));
-        try {
-            showHelp(await api.json(presetEndpoint, {signal}), version);
-        } catch { /* Optional help stays off. Keep the preset selection and drafts. */ }
-    };
-    let helpChannel;
-    try {
-        helpChannel = new BroadcastChannel('synth-menu-help:' + presetEndpoint);
-        helpChannel.onmessage = refreshHelp;
-        signal.addEventListener('abort', () => helpChannel.close(), {once: true});
-    } catch { /* This tab can still refresh after its own saves. */ }
     const loadPresets = async () => {
-        const version = helpVersion;
         try {
             const answer = await api.json(presetEndpoint, {signal});
             presetState.token = String(answer.csrf_token || '');
             presetState.ids = Array.isArray(answer.setting_ids) ? answer.setting_ids : [];
             showPresets(answer.presets, '');
-            showHelp(answer, version);
+            if (!signal.aborted && answer.ok === true && answer.menu_help_authorized === true) {
+                document.dispatchEvent(new Event('synth:menu-help'));
+            }
         } catch (error) {
             if (error?.name !== 'AbortError') { presetSelect.replaceChildren(h('option', {value: '', text: 'Presets unavailable'})); presetNote.textContent = error.message || 'The presets could not be read.'; }
         }
@@ -623,7 +517,7 @@ SynthUi.page('settings', ctx => {
         const settings = {};
         for (const id of presetState.ids) {
             const row = byKey.get(id);
-            if (!row || row.field) continue;
+            if (!row) continue;
             const value = row.read();
             settings[id] = typeof value === 'boolean' ? value : String(value ?? '');
         }
