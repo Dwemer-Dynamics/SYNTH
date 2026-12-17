@@ -224,9 +224,28 @@ final class DirectorScene
                 if (array_keys($command) !== [0, 1] || $command[0] !== 'plan') throw new DomainException('director_missing');
                 $scene = self::plan($live, $command[1]);
                 if ($scene->owner !== $owner) throw new DomainException('director_owner');
-                $context = array_intersect_key($live['context'], array_flip(['player','target','audience','actor_states','audience_observation']));
+                // Replay admission from the selected cast alone. Inventory, coordinates and other
+                // transient state are neither eligibility evidence nor part of the scene identity.
+                $context = ['player' => array_intersect_key($live['context']['player'],
+                    array_flip(['form_id','origin_plugin','playthrough_id'])),
+                    'audience_observation' => $live['context']['audience_observation'],
+                    'audience' => [], 'actor_states' => []];
+                $selected = $keys = [];
+                foreach ($scene->cast as $member) {
+                    $actor = $member['actor'];
+                    if (strlen(json_encode($actor, JSON_THROW_ON_ERROR)) > 3072) throw new DomainException('director_size');
+                    $keys[\synth_rechat_actor_key($actor)] = true;
+                    $context['audience'][] = $actor;
+                    $selected[] = $member + ['eligible' => true];
+                }
+                foreach ($live['context']['actor_states'] as $state) {
+                    if (isset($keys[\synth_rechat_actor_key($state['actor'])])) {
+                        $context['actor_states'][] = array_intersect_key($state,
+                            array_flip(['actor','alive','disabled','life_state','conversation_held','posture']));
+                    }
+                }
                 $journal = ['version' => 1, 'owner' => $owner, 'context' => $context,
-                    'selected' => $live['selected'], 'plan' => $command[1], 'events' => []];
+                    'selected' => $selected, 'plan' => $command[1], 'events' => []];
                 return [$journal, ['replay' => false, 'outcome' => true], false];
             }
             if (array_keys($journal) !== ['version','owner','context','selected','plan','events']

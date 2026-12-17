@@ -114,7 +114,11 @@ final class DirectorSceneDao
             throw new LogicException('Invalid Director history mutation.');
         }
         $bytes = json_encode($next, JSON_THROW_ON_ERROR, 32);
-        if (strlen($bytes) > 262144) throw new DomainException('director_size');
+        // Reserve 192 KiB for five lines, each with six identities, two escaped texts and receipt metadata.
+        if (strlen($bytes) > ($row ? 262144 : 65536)) throw new DomainException('director_size');
+        if (!$row && json_decode($bytes, true, 32, JSON_THROW_ON_ERROR) !== $next) {
+            throw new DomainException('director_journal');
+        }
         if ($row && !$cancelled && $bytes === $row['journal']) return $result;
         $digest = hash('sha256', $scene."\n".$bytes.($cancelled ? "\ncancelled" : ''));
         $values = [$bytes, $digest, $cancelled ? 'true' : 'false', ...$key, $scene];
