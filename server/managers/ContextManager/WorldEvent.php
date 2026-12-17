@@ -42,19 +42,38 @@ final class WorldEvent
      * Checks the list against the closed contract and returns it unchanged.
      *
      * @param mixed $value The decoded payload.world_events.
+     * @param-out string|null $refusal Safe detail only when a specific mod event fails validation.
      * @return list<array<string, mixed>>
      * @throws DomainException When a shape, bound or kind rule is wrong.
      */
-    public static function validate(mixed $value): array
+    public static function validate(mixed $value, ?string &$refusal = null): array
     {
+        $refusal = null;
         if (!is_array($value) || !array_is_list($value) || $value === [] || count($value) > self::EVENT_LIMIT) {
             throw new DomainException('invalid_world_events');
         }
         $seen = [];
-        foreach ($value as $event) {
-            self::validateEvent($event);
-            if (isset($seen[$event['event_id']])) {
-                throw new DomainException('invalid_world_events');
+        foreach ($value as $index => $event) {
+            $reason = 'invalid_fields';
+            try {
+                self::validateEvent($event);
+                if (isset($seen[$event['event_id']])) {
+                    $reason = 'duplicate_id';
+                    throw new DomainException('invalid_world_events');
+                }
+            } catch (DomainException $error) {
+                // Only the failing entry can supply labels. Extensions may have changed either identifier.
+                if (is_array($event) && ($event['kind'] ?? null) === 'mod_event') {
+                    $source = self::validModId($event['source'] ?? null);
+                    $name = self::validModId($event['name'] ?? null);
+                    if (!$source || !$name) {
+                        $reason = !$source ? 'invalid_source' : 'invalid_name';
+                    }
+                    $refusal = "mod_event_refused index=$index reason=$reason"
+                        . ($source ? ' reported_source=' . $event['source'] : '')
+                        . ($name ? ' reported_name=' . $event['name'] : '');
+                }
+                throw $error;
             }
             $seen[$event['event_id']] = true;
         }
