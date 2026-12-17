@@ -19,7 +19,9 @@ supply no memberships. Negative ranks and inconsistent stable identities are exc
 ## Prompt visibility
 
 Names and descriptions resolve independently from faction edits, manual or imported text,
-stock text and available defaults. An explicit visibility wins. Otherwise all eligible aliases
+stock text and available defaults. Plugin spelling is case-insensitive in both text sources.
+Within each source, conflicting nonempty values skip that field and hide the faction by default.
+An explicit visibility wins. Otherwise all eligible aliases
 for a key, including the current prompt batch, share the strictest automatic decision.
 Hidden excludes both views. Secret appears only in the member's own profile. Public can also
 appear nearby. Other actors' labels never supply a member's prompt text.

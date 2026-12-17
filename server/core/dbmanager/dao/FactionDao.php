@@ -166,14 +166,34 @@ class FactionDao
             )
             SQL;
         return $this->connection()->fetchAllAssociative($records . "\n" . <<<'SQL'
+            , variants AS (
+                SELECT plugin,baseid,name,description,origin,true AS authored
+                FROM public.core_item_description_custom WHERE origin IN ('manual','import')
+                UNION ALL
+                SELECT plugin,baseid,name,description,NULL,false FROM public.core_item_description
+            ), inherited AS (
+                -- Reduce each source separately before joining so case variants never multiply rows.
+                SELECT lower(v.plugin) AS owner,v.baseid,v.authored,
+                       CASE WHEN min(nullif(v.name,''))=max(nullif(v.name,'')) THEN min(nullif(v.name,'')) END AS name,
+                       CASE WHEN min(nullif(v.description,''))=max(nullif(v.description,''))
+                           THEN min(nullif(v.description,'')) END AS description,
+                       min(nullif(v.name,'')) IS DISTINCT FROM max(nullif(v.name,''))
+                           OR min(nullif(v.description,'')) IS DISTINCT FROM max(nullif(v.description,'')) AS ambiguous,
+                       -- Include even discarded variants in the editor's reviewed revision.
+                       encode(sha256(convert_to(jsonb_agg(jsonb_build_array(v.plugin,v.origin,v.name,v.description)
+                           ORDER BY v.plugin COLLATE "C")::text,'UTF8')),'hex') AS fingerprint
+                FROM variants v JOIN factions k ON lower(v.plugin)=lower(k.plugin) AND v.baseid=k.local_formid
+                GROUP BY lower(v.plugin),v.baseid,v.authored
+            )
             SELECT f.*, lower(f.plugin) AS owner, o.custom_name,o.custom_description,o.visibility,o.revision,
                    c.name AS authored_name,c.description AS authored_description,
-                   s.name AS stock_name,s.description AS stock_description
+                   s.name AS stock_name,s.description AS stock_description,
+                   c.fingerprint AS authored_revision,s.fingerprint AS stock_revision,
+                   CASE WHEN c.ambiguous OR s.ambiguous THEN 1 ELSE 0 END AS inherited_conflict
             FROM factions f
             LEFT JOIN public.core_faction_override o ON o.plugin=lower(f.plugin) AND o.local_formid=f.local_formid
-            LEFT JOIN public.core_item_description_custom c ON c.plugin=f.plugin AND c.baseid=f.local_formid
-                AND c.origin IN ('manual','import')
-            LEFT JOIN public.core_item_description s ON s.plugin=f.plugin AND s.baseid=f.local_formid
+            LEFT JOIN inherited c ON c.owner=lower(f.plugin) AND c.baseid=f.local_formid AND c.authored
+            LEFT JOIN inherited s ON s.owner=lower(f.plugin) AND s.baseid=f.local_formid AND NOT s.authored
             WHERE f.plugin ~* '^[^/\\|[:cntrl:]]{1,251}\.(esp|esm|esl)$' AND f.local_formid <> '00000000'
             ORDER BY lower(f.plugin),f.local_formid
             SQL, [json_encode($memberships ?? [], JSON_THROW_ON_ERROR)]);

@@ -28,6 +28,9 @@ final class FactionCatalog {
 
     // Resolve real name and editor ID pairs together, even when the editor shows independent maxima.
     private static function automaticVisibility(array $row): string {
+        if (!empty($row['inherited_conflict'])) {
+            return 'hidden';
+        }
         $visibility = 'public';
         foreach (json_decode($row['evidence'], true, 512, JSON_THROW_ON_ERROR) as [$name, $editor]) {
             $candidate = self::resolve(['game_name' => $name, 'editor_id' => $editor] + $row);
