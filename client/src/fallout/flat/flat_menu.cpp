@@ -362,6 +362,16 @@ std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGenerati
             if (!view || serial != epoch) return {};
         }
     }
+    if (focused) {
+        try {
+            const auto epoch = serial;
+            const auto recent = codec.recent_context();
+            if (!recent.empty() && !publish(epoch, recent)) return failure();
+            if (!view || serial != epoch) return {};
+        } catch (...) {
+            return failure();
+        }
+    }
     // Poll even on idle frames. Capture can retire this session and destroy the view.
     if (focused && panels.due()) {
         try {

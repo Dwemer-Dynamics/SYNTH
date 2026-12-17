@@ -121,6 +121,7 @@ public:
         chat_parent_.clear();
         name_.clear();
         group_.clear();
+        displayed_.reset();
         chat_ = editable_ = note_ready_ = controls_ready_ = false;
         controls_ = {};
         control_request_ = send_ = note_ = profile_ = 0;
@@ -335,6 +336,24 @@ public:
         return outcome == Bridge::Outcome::apply ? reply : failure(cmd);
     }
 
+    // The focused chat mirrors this load's display buffer, including withdrawals and deletion.
+    [[nodiscard]] std::string recent_context() {
+        if (!chat_) return {};
+        const auto recent = ChatPanel::get().recent(opening_.generation.value());
+        if (displayed_ == recent) return {};
+        Array lines;
+        for (auto it = recent.rbegin(); it != recent.rend(); ++it) {
+            if (!*it) continue;
+            const auto& line = **it;
+            lines.emplace_back(Object{{"speaker", line.speaker}, {"text", line.text}, {"vanilla", line.vanilla}});
+        }
+        auto reply = message("chatSetRecent", {{"lines", std::move(lines)}});
+        // Escaped text may exceed the page limit. Clear stale rows even on encoding failure.
+        if (reply.empty()) reply = message("chatSetRecent", {{"lines", Array{}}});
+        displayed_ = recent;
+        return reply;
+    }
+
     [[nodiscard]] std::string line(const Snapshot& now, Bridge::Opening opening, std::string_view token,
                                     std::string speaker, std::string body, bool player) {
         if (!chat_ || token != token_ || !bridge_.refresh(now, opening, 1)) return {};
@@ -481,6 +500,7 @@ private:
     Array group_;
     std::string page_, token_, name_, decision_;
     std::string chat_parent_;
+    std::optional<ChatPanel::Recent> displayed_;
     Id last_{}, control_request_{}, send_{}, note_{}, profile_{};
     bool chat_{}, editable_{}, note_ready_{}, controls_ready_{};
     Controls controls_;

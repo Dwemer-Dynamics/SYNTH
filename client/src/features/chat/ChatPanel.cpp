@@ -76,10 +76,11 @@ namespace synth {
     }
 
     void ChatPanel::addRecent(std::uint64_t argGeneration, bool argVanilla, std::string_view argSpeaker,
-                              std::string_view argText) noexcept {
+                              std::string_view argText, core::CancellationToken argOwner) noexcept {
+        if (!argVanilla && (argOwner.generation().value() != argGeneration || argOwner.is_cancelled())) return;
         if (!argGeneration || argText.empty() || argText.size() > 8192 || argSpeaker.size() > 256) return;
         try {
-            auto line = std::make_shared<const RecentLine>(RecentLine{argVanilla, std::string{argSpeaker}, std::string{argText}});
+            auto line = std::make_shared<const RecentLine>(RecentLine{argVanilla, argOwner, std::string{argSpeaker}, std::string{argText}});
             std::scoped_lock lock{mutex};
             if (generation != argGeneration) return;
             std::rotate(recentLines.rbegin(), recentLines.rbegin() + 1, recentLines.rend());
@@ -94,9 +95,18 @@ namespace synth {
         if (generation == argGeneration) recentLines = {};
     }
 
-    ChatPanel::Recent ChatPanel::recent() const {
+    ChatPanel::Recent ChatPanel::recent(std::uint64_t argGeneration) const {
         std::scoped_lock lock{mutex};
-        return recentLines;
+        if (argGeneration && generation != argGeneration) return {};
+        // Spectator can withdraw an already displayed caption after the original admission.
+        Recent visible{};
+        std::size_t count = 0;
+        const bool vanilla = showVanilla.load();
+        for (const auto& line : recentLines) {
+            if (!line) break;
+            if (line->vanilla ? vanilla : !line->owner.is_cancelled()) visible[count++] = line;
+        }
+        return visible;
     }
 
     bool ChatPanel::request(Order argOrder, std::uint64_t argEventId, std::uint32_t argFormId, std::string argText) {

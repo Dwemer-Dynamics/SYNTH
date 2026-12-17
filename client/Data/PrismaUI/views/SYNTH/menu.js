@@ -81,6 +81,9 @@
         const busy = savingNote || !!pendingSend;
         message.disabled = busy;
         byId('send').disabled = busy || controlsBusy;
+        byId('chat-controls').querySelectorAll('button,select').forEach(node => {
+            node.disabled = controlsBusy || !!pendingSend || (node.id === 'chat-model' && !node.querySelector('option:not([disabled])'));
+        });
         note.disabled = busy || !!pendingNote;
         note.readOnly = !can('standingNoteSave');
         byId('save').disabled = note.disabled || note.readOnly;
@@ -183,6 +186,9 @@
         pendingClose = null;
         destination = '';
         pendingSend = pendingNote = 0;
+        byId('context-bar').hidden = true;
+        byId('context-status').textContent = '';
+        showContext(true);
         savingNote = false;
         note.dataset.saved = '';
         byId('description').classList.remove('has-note');
@@ -349,7 +355,6 @@
         if (controlsBusy || disconnected || pendingSend) return;
         controlRequest = ++request;
         awaitControls();
-        byId('chat-controls').querySelectorAll('button,select').forEach(node => { node.disabled = true; });
         byId('controls-status').textContent = 'Saving…';
         command('controlSet', {setting, value}, controlRequest);
     }
@@ -362,7 +367,6 @@
         const busy = data.pending;
         clearTimeout(controlTimer);
         controlsBusy = busy;
-        syncControls();
         if (busy) awaitControls();
         const buttons = byId('chat-speech');
         buttons.replaceChildren();
@@ -371,7 +375,6 @@
             const button = document.createElement('button');
             button.textContent = speech[value];
             button.setAttribute('aria-pressed', String(data.mode === value));
-            button.disabled = busy;
             button.onclick = () => { if (data.mode !== value) setControl('mode', value); };
             buttons.append(button);
         }
@@ -385,16 +388,15 @@
         }
         mode.append(...groups.values());
         mode.value = data.mode in speech ? '' : data.mode;
-        mode.disabled = busy;
         mode.onchange = () => setControl('mode', mode.value || 'STANDARD');
         const model = byId('chat-model');
         model.replaceChildren(...data.models.map(row => new Option(row.label, row.value)));
         if (data.model === '') model.prepend(Object.assign(new Option('Model Slot', ''), {disabled: true}));
         model.value = data.model;
-        model.disabled = busy || !data.models.length;
         model.onchange = () => setControl('model', model.value);
         byId('controls-status').textContent = busy ? 'Saving…' : typeof data.status === 'string' ? data.status : '';
         byId('chat-controls').hidden = false;
+        syncControls();
     }
 
     function showChat(data, intent) {
@@ -411,6 +413,44 @@
         showDescription(intent !== 'talk');
         (can('send') && intent === 'talk' ? message : byId('chat-scene-toggle')).focus();
         if (can('standingNoteRead')) readNote();
+        byId('context-bar').hidden = false;
+    }
+
+    function showContext(open) {
+        byId('lines').classList.toggle('collapsed', !open);
+        byId('context-toggle').textContent = open ? 'Minimize' : 'Expand';
+        byId('context-toggle').setAttribute('aria-expanded', String(open));
+    }
+
+    function chatLine(speaker, text, kind) {
+        const line = document.createElement('p');
+        const name = document.createElement('strong');
+        name.textContent = speaker;
+        if (kind === 'player') line.className = 'player';
+        line.append(name, text);
+        return line;
+    }
+
+    // Replace only the local preview. Live lines retain their arrival order and identity.
+    function showRecent(data) {
+        const list = byId('lines');
+        list.querySelectorAll('.earlier').forEach(line => line.remove());
+        const lines = data.lines;
+        if (!Array.isArray(lines) || lines.length > 12 ||
+            lines.some(row => typeof row?.speaker !== 'string' || typeof row.text !== 'string' ||
+                typeof row.vanilla !== 'boolean')) {
+            byId('context-status').textContent = 'Recent context unavailable.';
+            return;
+        }
+        const room = Math.max(0, 100 - list.children.length);
+        const earlier = (room ? lines.slice(-room) : []).map(row => {
+            const line = chatLine((row.vanilla ? '[Vanilla] ' : '') + row.speaker, row.text, 'npc');
+            line.classList.add('earlier');
+            return line;
+        });
+        list.prepend(...earlier);
+        byId('context-status').textContent = list.children.length ? '' : 'Nothing yet.';
+        list.scrollTop = list.scrollHeight;
     }
 
     function readNote(retrying = false) {
@@ -651,15 +691,13 @@
             return showGroup(data.targets);
         case 'chatSetProfile':
             return showProfile(data);
+        case 'chatSetRecent':
+            return showRecent(data);
         case 'chatAddLine': {
             if (data.context !== session.token || typeof data.text !== 'string') return;
-            const line = document.createElement('p');
-            const speaker = document.createElement('strong');
-            speaker.textContent = data.speaker;
-            if (data.kind === 'player') line.className = 'player';
-            line.append(speaker, data.text);
             const lines = byId('lines');
-            lines.append(line);
+            byId('context-status').textContent = '';
+            lines.append(chatLine(data.speaker, data.text, data.kind));
             if (lines.children.length > 100) lines.firstChild.remove();
             lines.scrollTop = lines.scrollHeight;
             break;
@@ -708,6 +746,7 @@
         else byId('chat-target-list').scrollTop = 0;
     }
 
+    byId('context-toggle').onclick = () => showContext(byId('lines').classList.contains('collapsed'));
     byId('hide-scene').onclick = () => {
         showScene(false);
         byId('chat-scene-toggle').focus();

@@ -92,6 +92,11 @@
                     <button id="chat-halt" title="Stop replies and end every order SYNTH gave an NPC" hidden>Stop</button>
                     <button data-close aria-label="Close">×</button>
                 </header>
+                <div id="context-bar" class="row" hidden>
+                    <h2>Recent context</h2>
+                    <output id="context-status"></output>
+                    <button id="context-toggle" aria-controls="lines" aria-expanded="true">Minimize</button>
+                </div>
                 <div id="lines" role="log" aria-label="Recent context"></div>
                 <output id="send-status"></output>
                 <div id="chat-controls" class="row" hidden>
