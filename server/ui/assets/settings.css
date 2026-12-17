@@ -75,11 +75,23 @@ body .settings-page .st-jumps button[aria-current] { border-color: var(--synth-a
 .settings-page .st-row textarea { width: 100%; }
 .settings-page .st-card { overflow-wrap: anywhere; padding: 10px 14px 12px; border-radius: 10px; }
 .st-card h2 { margin: 0; color: var(--synth-accent); font-size: 1.1rem; }
+.settings-page section.st-card h2 { font-size: 1.18rem; font-weight: 600; line-height: 28px; }
 .settings-page .st-card h2 { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid rgba(var(--synth-accent-rgb), .2); }
 .st-note { margin: var(--synth-space-1) 0 var(--synth-space-4); font-size: .85rem; }
 .st-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--synth-space-4) var(--synth-space-6); }
 .settings-page .st-rows { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.settings-page section.st-card > .st-rows { padding: 4px 12px 12px; border: 1px solid var(--synth-border); border-radius: 8px; }
+.settings-page .st-row { padding: 8px 14px; gap: 8px 16px; border-radius: 8px; }
+.settings-page .st-row .st-label { font-size: 1rem; font-weight: 400; }
+.settings-page .st-row > .st-help { font-size: .75rem; line-height: 1.45; }
+.settings-page .st-row > :is(input[type="text"], input[type="number"], input[type="url"], select) { margin: 0; min-height: 33px; padding: 8px; border-radius: 4px; }
 @media (min-width: 1200px) {
+    .settings-page .st-panel:not([data-category="global-connectors"]) .st-row:not(.is-wide) {
+        grid-template-columns: minmax(130px, 2fr) minmax(0, 3fr);
+        padding: 8px 12px;
+        row-gap: 3px;
+        align-content: start;
+    }
     .settings-page .st-row:not(.is-wide) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
     .settings-page .st-row:not(.is-wide) > :is(.st-help, .st-row-error) { grid-column: 1 / -1; }
     .st-panel:not([data-category="global-connectors"]) .st-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row dense; }
