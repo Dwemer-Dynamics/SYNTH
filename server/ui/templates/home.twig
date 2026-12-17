@@ -92,8 +92,17 @@
 
 <div class="hd-grid hd-grid-stats">
     <section class="hd-card" aria-labelledby="home-stats-heading">
-        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout stats</h2></div>
-        <div class="hd-card-body" data-home-stats><p class="synth-muted">Loading…</p></div>
+        <div class="hd-card-head"><h2 id="home-stats-heading">Fallout stats</h2>
+            <span class="hd-card-tools">
+                <button type="button" class="home-textbutton" data-stats-all aria-controls="home-stats" aria-expanded="false" hidden>Show all</button>
+                <button type="button" class="hd-btn hd-btn-small" data-stats-refresh aria-label="Refresh Fallout stats">Refresh</button>
+            </span>
+        </div>
+        <div class="hd-card-body">
+            <p class="hd-fo-scope">Stored in shared settings</p>
+            <p class="synth-status" data-stats-status role="status">Loading…</p>
+            <div class="hd-fo-stats" id="home-stats" data-home-stats hidden></div>
+        </div>
     </section>
     <section class="hd-card" aria-labelledby="home-words-heading">
         <div class="hd-card-head"><h2 id="home-words-heading">Most used words</h2></div>

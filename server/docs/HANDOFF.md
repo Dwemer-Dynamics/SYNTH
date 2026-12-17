@@ -1,5 +1,11 @@
 # SYNTH server developer handoff
 
+## Shared Fallout counters
+
+Home summary includes `fallout_stats_stored`. For a separate read use
+[Home stats](../managers/WorldKnowledgeManager/README.md#shared-fallout-counters).
+Keep null distinct from zero and label these values as shared settings.
+
 ## Faction export storage
 
 Migration 53 must be installed before catalogue reads. The [faction manager](../managers/FactionManager/README.md#native-catalogue-batches)

@@ -160,13 +160,14 @@ SynthUi.page('home', ctx => {
                 $('[data-home-dialogue]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
                 $('[data-home-quests]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
                 $('[data-home-words]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
-                $('[data-home-stats]').replaceChildren(h('p', {class: 'synth-muted', text: 'Not available.'}));
                 tile('game', 'warn', 'Unknown');
             }
         } finally {
             if (!signal.aborted) refresh.disabled = false;
         }
         if (signal.aborted) return;
+
+        if (!manual && !statsRequested && !showStats(data?.fallout_stats_stored)) statsFailed();
 
         // Replace all four periods together so cycling never mixes reads.
         const counts = data?.llm_requests;
@@ -235,14 +236,80 @@ SynthUi.page('home', ctx => {
                 return item;
             })));
         }
-
-        // Fallout stats (R13e): the game's imported player statistics by category.
-        const stats = data.fallout_stats && typeof data.fallout_stats === 'object' ? Object.entries(data.fallout_stats) : [];
-        $('[data-home-stats]').replaceChildren(stats.length ? h('div', {class: 'hd-fo-stats'}, ...stats.map(([category, values]) => h('section', {class: 'hd-fo-category'},
-            h('h3', {text: category}),
-            h('dl', {}, ...Object.entries(values ?? {}).flatMap(([name, value]) => [h('dt', {text: name}), h('dd', {text: number(value)})])))))
-            : h('p', {class: 'synth-muted', text: 'Load a Fallout save to import player statistics.'}));
     };
+
+    // Only the presence-aware projection distinguishes stored zeroes from missing settings.
+    const stats = $('[data-home-stats]');
+    const statsStatus = $('[data-stats-status]');
+    const statsAll = $('[data-stats-all]');
+    const statsRefresh = $('[data-stats-refresh]');
+    let statsRequested = false;
+    let quiet = 0;
+    const expandStats = expanded => {
+        stats.classList.toggle('is-all', expanded);
+        statsAll.setAttribute('aria-expanded', String(expanded));
+        statsAll.textContent = expanded ? 'Show fewer' : `Show all (${quiet} more)`;
+    };
+    statsAll.addEventListener('click', () => expandStats(!stats.classList.contains('is-all')));
+
+    // Validate the whole response before replacing any previously displayed rows.
+    const showStats = groups => {
+        const map = value => value && typeof value === 'object' && !Array.isArray(value);
+        const categories = [];
+        let hidden = 0;
+        let stored = 0;
+        if (!map(groups)) return false;
+        for (const [category, values] of Object.entries(groups)) {
+            if (!category.trim() || !map(values)) return false;
+            const rows = [];
+            let active = false;
+            for (const [name, value] of Object.entries(values)) {
+                if (!name.trim() || (value !== null && (!Number.isInteger(value) || value < 0 || value > 2147483647))) return false;
+                if (value !== null) stored++;
+                if (value > 0) active = true;
+                else hidden++;
+                rows.push(h('div', {'data-quiet': !value}, h('dt', {text: name}),
+                    h('dd', {'data-missing': value === null, text: value === null ? 'Not recorded' : number(value)})));
+            }
+            if (!rows.length) return false;
+            categories.push(h('section', {class: 'hd-fo-category', 'data-quiet': !active},
+                h('h3', {text: category}), h('dl', {}, rows)));
+        }
+        if (categories.length && !stored) return false;
+        stats.replaceChildren(...categories);
+        stats.hidden = !stored;
+        quiet = hidden;
+        statsAll.hidden = !quiet;
+        expandStats(quiet > 0 && stats.classList.contains('is-all'));
+        status(statsStatus, stored ? '' : 'No stored Fallout stats.');
+        return true;
+    };
+    const statsFailed = () => status(statsStatus, 'Could not read shared stats. '
+        + (stats.hidden ? '' : 'Previous stats are kept. ') + 'Refresh to retry.', 'error');
+
+    statsRefresh.addEventListener('click', async () => {
+        if (signal.aborted || statsRefresh.disabled) return;
+        // Retire the startup summary for this card even if the newer request fails.
+        statsRequested = true;
+        const focused = document.activeElement === statsRefresh;
+        statsRefresh.disabled = true;
+        stats.setAttribute('aria-busy', 'true');
+        status(statsStatus, 'Reading shared stats…');
+        try {
+            const read = AbortSignal.any([signal, AbortSignal.timeout(10000)]);
+            const data = await api.json(url.root('/home/stats'), {signal: read});
+            if (signal.aborted) return;
+            if (read.aborted || data.ok !== true || data.scope !== 'shared_settings' || !showStats(data.fallout_stats_stored)) statsFailed();
+        } catch {
+            if (!signal.aborted) statsFailed();
+        } finally {
+            if (!signal.aborted) {
+                statsRefresh.disabled = false;
+                stats.removeAttribute('aria-busy');
+                if (focused && document.activeElement === document.body) statsRefresh.focus();
+            }
+        }
+    });
 
     // The summary can finish after a newer detail read. Keep the verified page total in that case.
     const detailTotals = {};

@@ -324,29 +324,52 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     opacity: 0.72;
 }
 
-.home-page .hd-fo-stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-    gap: var(--synth-space-4);
+.home-page .hd-fo-scope { margin: 0 0 10px; color: var(--synth-text-muted); font-size: .85rem; }
+.home-page [data-stats-status]:empty,
+.home-page [data-stats-all][hidden],
+.home-page .hd-fo-stats:not(.is-all) [data-quiet] { display: none; }
+.home-page .hd-fo-stats { column-width: 210px; column-gap: 12px; }
+.home-page .hd-fo-stats[aria-busy=true] { opacity: .6; }
+.home-page .hd-fo-category {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border: 1px solid var(--synth-border);
+    border-radius: 10px;
+    background: var(--synth-surface-1);
+    break-inside: avoid;
+    overflow-wrap: anywhere;
 }
-
 .home-page .hd-fo-category h3 {
-    margin: 0 0 var(--synth-space-2);
-    color: var(--synth-accent);
-    font-size: 1rem;
+    margin: 0 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--synth-border-soft);
+    color: var(--synth-text);
+    font: 400 15px/1.3 Arial, sans-serif !important;
 }
-
-.home-page .hd-fo-category dl {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
-    gap: 2px var(--synth-space-3);
-    margin: 0;
+.home-page .hd-fo-category dl { display: grid; gap: 2px; margin: 0; }
+.home-page .hd-fo-category dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    padding: 3px 0;
+    border-bottom: 1px solid var(--synth-border-soft);
+    font-size: .85rem;
 }
-
+.home-page .hd-fo-category dl > div:last-child { border-bottom: 0; }
+.home-page .hd-fo-category dt { min-width: 0; color: var(--synth-text-muted); }
 .home-page .hd-fo-category dd {
+    flex: none;
     margin: 0;
-    font-weight: 600;
-    text-align: right;
+    color: var(--synth-accent);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.home-page .hd-fo-category dd[data-missing] { color: var(--synth-text-muted); font-weight: 400; font-style: italic; }
+
+@media (max-width: 600px) {
+    .home-page .hd-fo-stats { column-width: 200px; column-gap: 10px; }
+    .home-page .hd-fo-category { margin-bottom: 10px; }
 }
 
 @media (max-width: 1099px) {
