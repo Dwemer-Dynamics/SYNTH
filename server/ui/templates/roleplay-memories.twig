@@ -6,7 +6,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-memories', class: 'control-view roleplay-view', title: 'Memories', note: 'What NPCs remember of your time together. Forget what should not come back, correct what came out wrong.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memories.css">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-history-open>Change history</button>'}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -22,19 +22,25 @@
     <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
 </form>
 <div class="synth-toolbar">
+    <label class="control-inline"><input type="checkbox" data-select-all> Select page</label>
     <button type="button" class="danger" data-forget-selected disabled>Forget selected</button>
     <button type="button" data-restore-selected disabled>Restore selected</button>
 </div>
-<p class="synth-status" data-status role="status">Loading memories…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Memories" data-region hidden>
-    <table class="synth-table control-table">
-        <thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="Select every memory on this page"></th><th scope="col">ID</th><th scope="col">Time (UTC)</th><th scope="col">People</th><th scope="col">Memory</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-        <tbody data-rows></tbody>
-    </table>
-</div>
+<div class="memory-layout">
+    <section class="memory-timeline" aria-label="Timeline">
+        <p class="synth-status" data-status role="status">Loading memories…</p>
+        <div class="memory-timeline-list" role="region" aria-label="Memories" data-region hidden>
+            <div data-rows></div>
+        </div>
 <nav class="synth-toolbar" aria-label="Memory pages" data-pager hidden>
     <a class="button" data-previous>Previous</a><span class="synth-muted" data-range></span><a class="button" data-next>Next</a>
 </nav>
+    </section>
+    <aside class="memory-inspector" id="memory-inspector" tabindex="-1" aria-label="Memory details">
+        <h2>Memory details</h2>
+        <div data-details aria-live="polite"></div>
+    </aside>
+</div>
 <dialog class="control-dialog" data-edit-dialog aria-labelledby="memory-edit-title">
     <form method="dialog" data-edit-form>
         <div class="control-dialog-head">

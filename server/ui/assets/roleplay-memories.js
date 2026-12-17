@@ -226,24 +226,58 @@ Type ${words} to continue.`);
     historyDialog.querySelector('[data-close]').addEventListener('click', () => historyDialog.close());
 
     // ---- List ----
+    const inspector = root.querySelector('#memory-inspector');
+    const details = inspector.querySelector('[data-details]');
+    rows.addEventListener('keydown', event => {
+        const buttons = [...rows.querySelectorAll('.memory-row')];
+        const index = buttons.indexOf(event.target);
+        if (index < 0 || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        const target = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+            Math.max(0, Math.min(buttons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
+        buttons[target].focus();
+    });
     const render = list => {
         items = list.items;
-        rows.replaceChildren(...items.map(item => {
+        rows.replaceChildren();
+        details.textContent = items.length ? 'Choose a memory to read its full text and edit it.' : '';
+        inspector.hidden = !items.length;
+        selectAll.disabled = !items.length;
+        let day, group;
+        for (const item of items) {
+            const stamp = time(item.localts);
+            const date = stamp.slice(0, 10) || 'Time not recorded';
+            if (date !== day) {
+                day = date;
+                group = h('ol', {class: 'memory-rows'});
+                rows.append(h('h3', {class: 'memory-day', text: day}), group);
+            }
             const forgotten = item.status === 'forgotten';
-            const edit = h('button', {type: 'button', class: 'btn-sm', text: 'Edit'});
-            edit.addEventListener('click', () => openEdit(item));
-            const toggle = h('button', {type: 'button', class: 'btn-sm' + (forgotten ? '' : ' danger'), text: forgotten ? 'Restore' : 'Forget'});
-            toggle.addEventListener('click', () => setStatus(forgotten ? 'restore' : 'forget', [Number(item.rowid)]));
-            return h('tr', {class: forgotten ? 'roleplay-forgotten' : null},
-                h('td', {}, validId(item.rowid) ? h('input', {type: 'checkbox', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select memory ' + item.rowid}) : ''),
-                h('td', {class: 'synth-mono', text: item.rowid}),
-                h('td', {class: 'control-nowrap', text: time(item.localts)}),
-                h('td', {class: 'roleplay-people', text: item.companions ?? ''}),
-                h('td', {class: 'roleplay-text'}, h('div', {text: item.summary ?? ''}),
-                    item.tags || item.location ? h('div', {class: 'synth-muted', text: [item.location, item.tags].filter(Boolean).join(' · ')}) : ''),
-                h('td', {}, h('span', {class: 'synth-pill' + (forgotten ? '' : ' is-ok'), text: forgotten ? 'Forgotten' : 'Remembered'})),
-                h('td', {class: 'control-nowrap'}, edit, ' ', toggle));
-        }));
+            const button = h('button', {type: 'button', class: 'memory-row', 'aria-pressed': 'false', 'aria-controls': inspector.id},
+                h('span', {class: 'memory-row-meta'}, h('strong', {text: stamp ? stamp.slice(11) + ' UTC' : ''}),
+                    forgotten ? h('span', {text: 'Forgotten'}) : null, item.companions || '#' + item.rowid),
+                h('span', {class: 'memory-row-text', text: item.summary ?? ''}));
+            button.addEventListener('click', () => {
+                rows.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+                button.setAttribute('aria-pressed', 'true');
+                const back = h('button', {type: 'button', class: 'memory-back', text: 'Back to timeline'});
+                back.addEventListener('click', () => button.focus());
+                const edit = h('button', {type: 'button', class: 'btn-sm', text: 'Edit'});
+                edit.addEventListener('click', () => openEdit(item));
+                const toggle = h('button', {type: 'button', class: 'btn-sm' + (forgotten ? '' : ' danger'), text: forgotten ? 'Restore' : 'Forget'});
+                toggle.addEventListener('click', () => setStatus(forgotten ? 'restore' : 'forget', [Number(item.rowid)]));
+                details.replaceChildren(back,
+                    h('div', {class: 'synth-muted', text: ['#' + item.rowid, stamp && stamp + ' UTC', forgotten ? 'Forgotten' : 'Remembered'].filter(Boolean).join(' · ')}),
+                    h('p', {class: 'memory-full', text: item.summary ?? ''}),
+                    h('div', {class: 'synth-muted', text: [item.companions, item.location, item.tags].filter(Boolean).join(' · ')}),
+                    h('div', {class: 'synth-toolbar'}, edit, toggle));
+                inspector.scrollTop = 0;
+                if (window.matchMedia('(max-width: 900px)').matches) inspector.focus();
+            });
+            group.append(h('li', {class: forgotten ? 'roleplay-forgotten' : null},
+                validId(item.rowid) ? h('input', {type: 'checkbox', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select memory ' + item.rowid}) : null,
+                button));
+        }
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
         refreshChoice();
         region.hidden = items.length === 0;
