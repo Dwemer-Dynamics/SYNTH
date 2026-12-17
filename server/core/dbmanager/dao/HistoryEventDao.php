@@ -42,7 +42,8 @@ class HistoryEventDao
                     FROM native_history n JOIN public.core_history_event h ON h.id = n.history_event_id
                     JOIN public.core_protocol_event p ON p.session_id = h.session_id AND p.generation = h.generation
                         AND p.request_id = h.request_id AND p.canonical_event->>'context_sequence' = h.context_sequence::text
-                    WHERE ((n.type = 'inputtext' AND n.delivery_state = 'received')
+                    -- Ordinary typed and transcribed inputs have no delivery state. Replies still need delivery evidence.
+                    WHERE ((n.type = 'inputtext' AND (n.delivery_state IS NULL OR n.delivery_state = 'received'))
                         OR (n.type = 'chat' AND n.delivery_state IN ('emitted', 'spoken', 'presented')))
                       AND p.event_type IN ('input_text', 'input_audio')
                       AND jsonb_typeof(p.canonical_event->'payload') = 'object'
