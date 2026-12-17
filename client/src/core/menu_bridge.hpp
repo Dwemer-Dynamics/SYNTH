@@ -1,14 +1,13 @@
 #pragma once
 
-#include "actions/equipment.hpp"
 #include "core/cancellation.hpp"
 #include "core/runtime_actors.hpp"
 #include "core/snapshot.hpp"
 #include "features/chat/ChatPanel.h"
-#include "targeting/targeting.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -218,9 +217,10 @@ public:
         if (player.base_form_id() != choice->donor.base ||
             player.base_origin_plugin() != choice->donor.base_plugin) return {};
         const auto& item = choice->item;
-        const auto live = actions::select_equipment_item(now.player().inventory(),
-            now.player().inventory_observation(), runtime_form_text(item.form_id));
-        if (!live || live->origin_plugin != item.origin_plugin || live->form_type != item.form_type ||
+        const auto& inventory = now.player().inventory();
+        if (std::ranges::count(inventory, item.form_id, &InventoryItemSnapshot::form_id) != 1) return {};
+        const auto live = std::ranges::find(inventory, item.form_id, &InventoryItemSnapshot::form_id);
+        if (!live->valid() || live->origin_plugin != item.origin_plugin || live->form_type != item.form_type ||
             live->display_name != item.display_name || live->count != item.count || live->equipped ||
             live->value != item.value || live->weight != item.weight || session.is_cancelled()) return {};
         const auto evidence = inspect(now, choice->recipient, std::span<const InventoryItemSnapshot>{&item, 1});
@@ -368,10 +368,12 @@ private:
             session.is_cancelled() || !wheel(now, page)) return false;
         const auto& player = now.player();
         const auto& actor = *std::ranges::find(now.actors(), rows_.front().form, &ActorSnapshot::form_id);
+        const auto from = player.position();
+        const auto to = actor.position();
         return player.form_id() == 0x14 && player.origin_plugin() == "Fallout4.esm" &&
                player.alive() && !player.disabled() && !player.in_combat() && !actor.in_combat() &&
                player.inventory_observation() == "complete" && actor.inventory_observation() == "complete" &&
-               targeting::distance(player.position(), actor.position()) <= 512.0;
+               std::hypot(from.x - to.x, from.y - to.y, from.z - to.z) <= 512.0;
     }
 
     Opening opening_{};
