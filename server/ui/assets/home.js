@@ -167,7 +167,7 @@ SynthUi.page('home', ctx => {
         }
         if (signal.aborted) return;
 
-        if (!manual && !statsRequested && !showStats(data?.fallout_stats_stored)) statsFailed();
+        if (statsReady && !manual && !statsRequested && !showStats(data?.fallout_stats_stored)) statsFailed();
 
         // Replace all four periods together so cycling never mixes reads.
         const counts = data?.llm_requests;
@@ -250,7 +250,17 @@ SynthUi.page('home', ctx => {
         statsAll.setAttribute('aria-expanded', String(expanded));
         statsAll.textContent = expanded ? 'Show fewer' : `Show all (${quiet} more)`;
     };
-    statsAll.addEventListener('click', () => expandStats(!stats.classList.contains('is-all')));
+    // An older cached template must not prevent the other Home cards from starting.
+    const statsTools = $('[data-stats-tools]');
+    const statsReady = statsTools && stats && statsStatus && statsAll && statsRefresh;
+    if (statsReady) {
+        statsTools.classList.add('hd-card-tools');
+        statsTools.hidden = false;
+        status(statsStatus, 'Loading…');
+    } else if (stats) {
+        stats.textContent = 'Reload Home to read shared stats.';
+    }
+    if (statsReady) statsAll.addEventListener('click', () => expandStats(!stats.classList.contains('is-all')));
 
     // Validate the whole response before replacing any previously displayed rows.
     const showStats = groups => {
@@ -287,7 +297,7 @@ SynthUi.page('home', ctx => {
     const statsFailed = () => status(statsStatus, 'Could not read shared stats. '
         + (stats.hidden ? '' : 'Previous stats are kept. ') + 'Refresh to retry.', 'error');
 
-    statsRefresh.addEventListener('click', async () => {
+    if (statsReady) statsRefresh.addEventListener('click', async () => {
         if (signal.aborted || statsRefresh.disabled) return;
         // Retire the startup summary for this card even if the newer request fails.
         statsRequested = true;

@@ -7,15 +7,13 @@ namespace Synth\Managers\WorldKnowledgeManager\Fallout;
 
 require_once __DIR__ . '/fallout_stats.php';
 
-final class StoredStats
-{
+final class StoredStats {
     /**
      * Keep missing counters distinct from stored zeros. An empty result must encode as {}.
      *
      * @param array<string, string> $settings
      */
-    public static function grouped(array $settings): array|\stdClass
-    {
+    public static function grouped(array $settings): array|\stdClass {
         $groups = [];
         $hasValue = false;
         foreach (synthFalloutStatCategories() as $category => $names) {
