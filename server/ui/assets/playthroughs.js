@@ -27,13 +27,14 @@ SynthUi.page('playthroughs', ctx => {
             const items = Array.isArray(list.items) ? list.items : [];
             const active = items.find(item => item.is_active === true);
             rows.replaceChildren(...items.map(item => h('tr', {},
-                h('td', {}, h('strong', {text: item.name || 'Unnamed'}), item.is_active ? [' ', h('span', {class: 'synth-pill is-ok', text: 'Active'})] : ''),
-                h('td', {text: [item.player_name, item.game].filter(Boolean).join(' · ')}),
-                h('td', {class: 'control-nowrap', text: gameDay(item.last_gamets)}),
-                h('td', {text: Number(item.eventlog_count ?? 0).toLocaleString()}),
-                h('td', {text: Number(item.worldknowledge_count ?? 0).toLocaleString()}),
-                h('td', {class: 'control-nowrap', text: size(item.size_bytes)}),
-                h('td', {class: 'control-nowrap', text: String(item.created_at ?? '').slice(0, 19).replace('T', ' ')}),
+                h('td', {}, h('strong', {text: item.name || 'Unnamed'}),
+                    item.is_active ? [' ', h('span', {class: 'synth-pill is-ok', text: 'Active'})] : '',
+                    h('div', {class: 'synth-muted', text: [item.player_name, item.game].filter(Boolean).join(' · ')})),
+                h('td', {}, String(item.created_at ?? '').slice(0, 19).replace('T', ' '),
+                    h('div', {class: 'synth-muted', text: gameDay(item.last_gamets)})),
+                h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
+                    h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),
+                    h('div', {class: 'synth-muted', text: size(item.size_bytes)})),
                 h('td', {text: item.notes ?? ''}))));
             region.hidden = items.length === 0;
             status(line, items.length ? `${list.total} saved playthrough${list.total === 1 ? '' : 's'}.` : 'No playthroughs saved yet.');
