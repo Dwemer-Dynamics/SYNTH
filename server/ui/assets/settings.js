@@ -453,13 +453,15 @@ SynthUi.page('settings', ctx => {
             invalid[0].node.scrollIntoView({block: 'center'});
             return;
         }
+        // Keep the validated batch stable while earlier requests are in flight.
+        const submitted = new Map(dirty.map(row => [row, row.read()]));
         busy = true;
         refresh();
         status(statusLine, `Saving ${dirty.length} setting${dirty.length === 1 ? '' : 's'}…`);
         let failed = 0;
         const assistant = dirty.filter(row => row.field);
         if (assistant.length) {
-            const changes = Object.fromEntries(assistant.map(row => [row.field, row.read()]));
+            const changes = Object.fromEntries(assistant.map(row => [row.field, submitted.get(row)]));
             try {
                 const answer = assistantData(await api.json(assistantUrl, {method: 'PATCH', headers, purpose: api.EDIT,
                     body: {revision, changes}, signal}));
@@ -486,11 +488,14 @@ SynthUi.page('settings', ctx => {
         for (const row of dirty) {
             if (row.field) continue;
             const error = row.node.querySelector('.st-row-error');
-            const value = row.read();
+            const value = submitted.get(row);
             try {
                 const answer = await api.json(url.edit('/config/' + encodeURIComponent(row.key)), {method: 'PATCH', body: {value}, purpose: api.EDIT, signal});
-                row.write(answer.item?.value ?? value);
-                row.saved = row.read();
+                row.saved = answer.item?.value ?? value;
+                if (same(row.read(), value)) {
+                    row.write(row.saved);
+                    row.saved = row.read();
+                }
                 error.hidden = true;
             } catch (problem) {
                 if (problem?.name === 'AbortError') return;
