@@ -14,3 +14,12 @@
 .playthroughs-page .control-stats .synth-card { padding: 0; background: none; border: 0; overflow-wrap: anywhere; }
 .playthroughs-page .control-stats .synth-stat-value { font-size: 1rem; }
 .playthroughs-page h2 { margin: 18px 0 8px; padding-top: 16px; border-top: 1px solid var(--synth-border); font-size: 1.15em; color: var(--synth-accent); }
+
+.playthroughs-page [data-impact] summary { cursor: pointer; color: var(--synth-accent); }
+.playthroughs-page .impact-picker { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.playthroughs-page .impact-picker label { min-width: 0; max-width: 100%; }
+.playthroughs-page .impact-picker select { display: block; max-width: 100%; margin-top: 4px; }
+.playthroughs-page [data-impact-status] { overflow-wrap: anywhere; }
+.playthroughs-page [data-impact-counts] { display: grid; grid-template-columns: 1fr auto; max-width: 36rem; }
+.playthroughs-page [data-impact-counts] > * { margin: 0; padding: 6px; border-bottom: 1px solid var(--synth-border); }
+.playthroughs-page [data-impact-counts] dd { text-align: right; font-variant-numeric: tabular-nums; }
