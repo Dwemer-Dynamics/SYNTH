@@ -581,6 +581,11 @@
     function selectCount(count) {
         if (phase === 'submitting') return;
         if (disconnected || pendingSend || controlsBusy) return endSaved();
+        // Give the warning and both confirmation buttons the full compact workspace.
+        if (compactDrawers && options.hidden) {
+            showScene(false);
+            showAdvanced(false);
+        }
         selectedCount = count;
         for (const n of counts) byId('last-' + n).setAttribute('aria-pressed', String(count === n));
         byId('saved-result').textContent = '';
