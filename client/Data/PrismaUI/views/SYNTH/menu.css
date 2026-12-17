@@ -204,6 +204,14 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
     border: 1px solid currentColor;
     color: inherit;
 }
+.npc-wheel-actions { display: flex; gap: 0.5em; margin: 0.9vh 0 0; }
+.npc-wheel-actions button {
+    padding: 0.2em 0.7em;
+    font-size: clamp(10px, 1.3vh, 15px);
+    letter-spacing: 0.06em;
+}
+.npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
+#chat-halt.armed { border-color: #e0a07a; color: #e0a07a; }
 .npc-wheel-caption, .npc-wheel-hints {
     position: absolute;
     left: 0;
@@ -435,7 +443,7 @@ small { display: block; color: var(--muted); font-size: 12px; font-weight: norma
     aside, .thread { width: 100%; }
     aside { max-height: 49vh; }
     .thread { flex: 1; }
-    .thread header { gap: 5px; padding: 6px; }
+    .thread header { gap: 5px; padding: 6px; flex-wrap: wrap; }
     .thread h1 { font-size: 13px; white-space: nowrap; }
     .scene-body { padding: 6px 10px; }
     #chat-target-list { max-height: 15vh; }
