@@ -505,8 +505,8 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
                 if (!in_array($baseID, $seenBaseIDs)) {
                     $seenBaseIDs[] = $baseID;
 
-                    // Look up descriptions through the shared form ID resolver.
-                    $descRecord = lookupDescriptionByFormID($baseID);
+                    // The result is shared by name, so omit identity-bound generated text.
+                    $descRecord = lookupDescriptionRecordByCandidates(synthBuildDescriptionBaseIdCandidates($baseID));
 
                     if ($descRecord && !empty($descRecord['description'])) {
                         // Store description under clean name (without STEALING tag)

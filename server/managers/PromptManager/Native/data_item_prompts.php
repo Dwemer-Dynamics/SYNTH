@@ -206,9 +206,12 @@ function synthBuildInventoryPromptContext(
  * Lookup a description by candidate base IDs while preserving override priority.
  * Custom rows must win across all wildcard/stable candidates before seeded defaults.
  */
-function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requireDescription = false): ?array {
+function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requireDescription = false, ?string $sourceId = null): ?array {
     $db = \Synth\Bootstrap::db();
 
+    // Legacy normalization strips arbitrary characters. Only intact IDs can authorize generated text.
+    $allowGenerated = preg_match('/^(?:[^|]+\|)?(?:0x)?[0-9a-f]{8}$/iD', $sourceId ?? '') === 1;
+    $generated = null;
     $candidateRows = [];
     $pushCandidateRow = function (string $plugin, string $baseid) use (&$candidateRows): void {
         $plugin = trim($plugin);
@@ -241,6 +244,11 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
             $pluginRow = function_exists('synthGetLoadedGamePluginByName')
                 ? synthGetLoadedGamePluginByName($plugin)
                 : null;
+            // Stable syntax alone does not make a runtime alias a local ID.
+            $width = strlen($pluginRow['formid_prefix'] ?? '') === 5 ? 3 : 6;
+            $candidateRows[$parsedStable['stable_key']]['local'] = $baseid !== '00000000'
+                && str_starts_with($baseid, str_repeat('0', 8 - $width))
+                && (!str_contains($sourceId ?? '', '|') || str_starts_with($sourceId, $plugin . '|'));
             if ($pluginRow && !empty($pluginRow['formid_prefix']) && function_exists('synthComputeRuntimeFormIdFromPrefix')) {
                 $runtimeBaseid = synthComputeRuntimeFormIdFromPrefix($pluginRow['formid_prefix'], $baseid);
                 if ($runtimeBaseid !== null && $runtimeBaseid !== $baseid) {
@@ -261,6 +269,23 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
                 continue;
             }
 
+            $origin = $record['origin'] ?? 'stock';
+            unset($record['origin']);
+            if (in_array($origin, ['game', 'picture'], true)) {
+                if ($allowGenerated && !empty($candidateRow['local'])
+                    && preg_match('/\S/u', $record['description'] ?? '')) {
+                    $generated = $record;
+                }
+                continue;
+            }
+            if ($origin !== 'stock') {
+                // An authored blank still vetoes generated text, even when strict reads skip it.
+                $allowGenerated = false;
+                $generated = null;
+            }
+            if ($generated !== null && !preg_match('/\S/u', $record['description'] ?? '')) {
+                continue;
+            }
             if ($requireDescription && empty($record['description'])) {
                 continue;
             }
@@ -269,11 +294,11 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
         }
     }
 
-    return null;
+    return $generated;
 }
 
 /**
- * Lookup description from the merged descriptions view using runtime, wildcard, or stable keys.
+ * Lookup description from the catalogues using runtime, wildcard, or stable keys.
  * Supports:
  * - exact runtime FormIDs (e.g. 020098A0)
  * - wildcard keys (e.g. XX0098A0, FEXXX822)
@@ -283,7 +308,7 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
  * @return array|null Array with 'baseid', 'name', and 'description' keys, or null if not found
  */
 function lookupDescriptionByFormID(string $formId): ?array {
-    return lookupDescriptionRecordByCandidates(synthBuildDescriptionBaseIdCandidates($formId));
+    return lookupDescriptionRecordByCandidates(synthBuildDescriptionBaseIdCandidates($formId), false, $formId);
 }
 
 /**
@@ -348,7 +373,7 @@ function lookupStrictDescriptionByFormID(string $formId): ?array {
         }
     }
 
-    return lookupDescriptionRecordByCandidates($candidates, true);
+    return lookupDescriptionRecordByCandidates($candidates, true, $formId);
 }
 
 /** Catalog text for a captured item, scoped to its observed origin plugin. */

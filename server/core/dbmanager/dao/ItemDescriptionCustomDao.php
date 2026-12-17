@@ -118,7 +118,7 @@ final class ItemDescriptionCustomDao
     public function recordByKey(string $plugin, string $baseid): ?array
     {
         try {
-            $row = $this->connection()->fetchAssociative('SELECT plugin, baseid, name, description FROM public.core_item_description_custom WHERE plugin = ? AND baseid = ? LIMIT 1', [$plugin, $baseid]);
+            $row = $this->connection()->fetchAssociative('SELECT plugin, baseid, name, description, origin FROM public.core_item_description_custom WHERE plugin = ? AND baseid = ? LIMIT 1', [$plugin, $baseid]);
         } catch (DbalException|DriverException $error) {
             return null;
         }
@@ -132,7 +132,14 @@ final class ItemDescriptionCustomDao
      */
     public function descriptionByKey(string $plugin, string $baseid): ?string
     {
-        $value = $this->connection()->fetchOne("SELECT description FROM public.core_item_description_custom WHERE plugin = ? AND baseid = ? AND description <> '' LIMIT 1", [$plugin, $baseid]);
+        $value = $this->connection()->fetchOne("SELECT c.description FROM public.core_item_description_custom c
+            WHERE c.plugin = ? AND c.baseid = ? AND c.description <> ''
+              AND (c.origin IN ('manual', 'import') OR (
+                  c.baseid <> '00000000' AND c.description ~ '[^[:space:]]' AND NOT EXISTS (
+                      SELECT 1 FROM public.core_item_description i
+                      WHERE i.plugin = c.plugin AND i.baseid = c.baseid AND i.description ~ '[^[:space:]]'
+                  )
+              ))", [$plugin, $baseid]);
 
         return is_string($value) ? $value : null;
     }
