@@ -47,7 +47,6 @@ $synthApiRoutes = [
     'narrator/checkpoint' => [['POST'], 'narrator/checkpoint.php'],
     'quests/active' => [['GET'], 'quests/active.php'],
     'narrator/transcribe' => [['POST'], 'narrator/transcribe.php'],
-    'assistant/settings' => [['GET', 'PATCH'], 'assistant/settings.php'],
     // The Narrator page's settings (R13b): read, and save under the edit API write gate.
     'narrator/settings' => [['GET', 'HEAD', 'PATCH'], 'narrator/settings.php'],
     // The Narrator page's private narrator library (R13c): the list and a save; one narrator's retirement below.
