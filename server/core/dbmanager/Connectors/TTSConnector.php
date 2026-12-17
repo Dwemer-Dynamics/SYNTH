@@ -950,7 +950,7 @@ class TTSConnector
         $row['url'] = $normalizedUrl;
         $id = intval($row['id'] ?? 0);
         if ($id > 0) {
-            $this->update($id, [
+            $saved = $this->update($id, [
                 'metadata' => $row['metadata'],
                 'driver' => $driver,
                 'label' => $row['label'] ?? '',
@@ -958,6 +958,10 @@ class TTSConnector
                 'url' => $normalizedUrl,
                 'voice_field' => $row['voice_field'] ?? null,
             ]);
+            // Use the persisted JSON key order on the first read so voice cache keys stay stable.
+            if ($saved === $id) {
+                return $this->readOne($id);
+            }
         }
 
         return $row;
