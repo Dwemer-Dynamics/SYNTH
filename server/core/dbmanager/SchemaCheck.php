@@ -31,6 +31,7 @@ final class SchemaCheck
     public const LIMITS = [
         'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Objects the manifest does not list are allowed and only counted.',
         'Checks the combined_descriptions view definition only. Does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
+        'For public.core_director_audio_attempt only, user triggers and rewrite rules are rejected even when disabled.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
         'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
         'A drift report needs an authored migration and a reviewed manifest update. This tool repairs and generates nothing.',
@@ -235,6 +236,9 @@ final class SchemaCheck
                                 AND i.indisvalid AND i.indisready AND i.indislive
                                 AND NOT c.relrowsecurity AND NOT c.relispartition
                                 AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = c.oid AND contype = 'f')
+                                -- Disabled hooks can be re-enabled after replay. Reject their definitions too.
+                                AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid = c.oid AND NOT tgisinternal)
+                                AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_rewrite WHERE ev_class = c.oid)
                                 AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0
                                                  AND NOT attisdropped AND attcollation <> 'pg_catalog."default"'::regcollation)
                                 AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
