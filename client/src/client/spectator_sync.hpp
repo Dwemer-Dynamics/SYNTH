@@ -94,7 +94,16 @@ public:
         auto reply = std::ranges::find_if(replies_, [&](const Reply& value) { return value.request_id == line.request_id; });
         if (reply == replies_.end()) {
             std::erase_if(replies_, [](const Reply& value) { return value.source->is_cancelled(); });
-            if (replies_.size() >= 64) replies_.pop_front();
+            if (replies_.size() >= 64) {
+                // Keep marked work revocable. If every slot is marked, stop only the oldest child.
+                const auto unmarked = std::ranges::find_if(replies_, [](const Reply& value) { return !value.admitted; });
+                if (unmarked != replies_.end()) {
+                    replies_.erase(unmarked);
+                } else {
+                    replies_.front().source->cancel();
+                    replies_.pop_front();
+                }
+            }
             replies_.push_back(Reply{line.request_id, std::make_shared<core::CancellationSource>(owner), std::nullopt});
             reply = std::prev(replies_.end());
         }
