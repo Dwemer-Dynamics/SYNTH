@@ -1,8 +1,25 @@
 # Diary consent
 
 Standing consent for automatic NPC diaries. An NPC diary written after a wait or a sleep sends that NPC's
-recent history to the profile's diary connector without the player asking, so it needs the player's consent
+recent history to the selected diary connector without the player asking, so it needs the player's consent
 for that exact destination first. Manual diaries, the player's diary and the narrator's diary need none.
+
+## Diary model
+
+Global Settings → Global Connectors → Diary model is optional. None (0 or no setting) preserves the existing
+defaults. The saved general setting is `CORE_CONNECTOR_DIARY`. Profile and NPC metadata cannot override it.
+
+- NPCs use forced Player2 first, then the profile's Diary LLM, then the global diary model. An NPC without
+  an assigned profile needs the global option enabled. No profile is created.
+- Players use their own diary connector first, then the global model. With neither set, the existing summary,
+  player, profiles and legacy driver rules apply. The player diary switch still gates all requests.
+- Narrators keep their own profile rules. An unavailable explicit diary choice never selects a different model.
+- Native automatic NPC jobs bind the reviewed destination, grant ID and exact grant time in the admission fingerprint.
+  Renewing a grant or revoking and granting again cannot revive queued work. Older jobs without this binding cannot
+  send. Changing the global setting invalidates grants made through it, even after switching back.
+- The preview shows the endpoint origin and effective account, including a provider default. The full endpoint,
+  connector settings, model and account revision are bound to the fingerprint. A missing model blocks automatic
+  NPC approval. Player2 and KoboldCpp choose the loaded model themselves.
 
 ## Scopes
 
@@ -19,20 +36,20 @@ for that exact destination first. Manual diaries, the player's diary and the nar
   driver, URL, model, provider, service and key binding.
 - `DiaryConsent::status()` shows that destination and its digest (the consent fingerprint). `grant()` needs
   `consent: true` and the fingerprint the player reviewed; it refuses with `destination_changed` when the live digest differs.
-- Triggers delete a grant as soon as any digest input changes (connector edit, NPC rename or profile switch, the
-  profile's diary connector). Changing the value back does not revive it.
-- The gate runs twice. At admission (`synth_diary_prepare_npc`) a missing grant means no frozen input, no job and no
-  provider call. Before the provider call (`synth_diary_run_job`) a grant revoked or spent since admission closes the job
-  as `no_consent`, with no provider call and no diary row.
+- Triggers delete grants on NPC rename, profile changes and edits to the original destination fields. The fingerprint
+  also checks the connector configuration and the key actually selected at its endpoint.
+- Automatic NPC admission requires a grant. At claim time the worker freezes the approved settings in memory.
+  The native and legacy writers both recheck selection, forced Player2 policy, grant and credential immediately
+  before the driver call. Any mismatch blocks the call. Only the original settings can be sent, outside transactions.
 - Until the client reports wait completion, jobs are queued from the existing `diary_request` (wait maps to
   `party_wait`, sleep to `nearby_sleep`) in `core_worker_job`. Published diaries reach memory through the existing
   diary store and memory sources.
 
 ## Upgrade
 
-Migration `Version20261208130000` keeps existing automatic diaries on: an NPC with automatic diaries on gets
-`nearby_sleep`, and `party_wait` too when wait diaries are on, against its profile's current diary connector
-(`granted_via = 'upgrade'`). New NPCs need an explicit grant.
+Migration `Version20261208130000` recorded upgrade grants for existing automatic diaries. Those fingerprints, and
+any grant stored before the full-destination fingerprint, omit settings such as token limits and the effective account.
+They no longer match and require fresh consent in the NPC editor. New NPCs need an explicit grant.
 
 ## Where to change it
 

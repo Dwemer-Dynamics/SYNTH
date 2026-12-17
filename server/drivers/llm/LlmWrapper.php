@@ -128,11 +128,11 @@ final class LlmWrapper implements LlmDriver
      *
      * @throws \InvalidArgumentException When the name is not a provider in PROVIDER_DRIVERS.
      */
-    public static function legacyConnector(string $driver, ?array $connectorRow = null, bool $logged = true): object
+    public static function legacyConnector(string $driver, ?array $connectorRow = null, bool $logged = true, ?DiaryDispatch $diary = null): object
     {
         $provider = self::loadLegacyConnector($driver);
 
-        return $logged ? new LoggedLegacyConnector($provider, $driver, $connectorRow) : $provider;
+        return $logged || $diary !== null ? new LoggedLegacyConnector($provider, $driver, $connectorRow, diary: $diary) : $provider;
     }
 
     private static function loadLegacyConnector(string $driver): object

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Synth\Drivers\Llm\Logging;
 
+use Synth\Core\DbManager\Connectors\DiaryDispatch;
 use Synth\Core\DbManager\Connectors\LLMConnector;
 
 /**
@@ -24,7 +25,8 @@ final class LoggedLegacyConnector
         private readonly object $driver,
         private readonly string $driverName,
         private readonly ?array $connectorRow = null,
-        ?LlmRequestRecorder $recorder = null
+        ?LlmRequestRecorder $recorder = null,
+        private readonly ?DiaryDispatch $diary = null
     ) {
         $this->log = new LlmCallLog($recorder ?? new DatabaseLlmRequestRecorder());
     }
@@ -93,12 +95,28 @@ final class LoggedLegacyConnector
     public function fast_request($contextData, $customParms, $callName = '')
     {
         $this->log->end('failed', null, null, 'A new request was sent before the previous one was closed.');
+        // Projection can already have substituted a default when the stored model was null.
+        if ($callName === 'diary' && $this->connectorRow !== null
+            && !in_array($this->driverName, ['player2json', 'koboldcppjson'], true)
+            && trim((string) ($this->connectorRow['model'] ?? '')) === '') {
+            throw new \DomainException('provider_unsupported');
+        }
         $purpose = (string) $callName !== '' ? (string) $callName : null;
         $this->log->begin(\Synth\Core\Entities\Base\AbstractLlmRequestLog::KIND_FAST, $this->driverName, $this->model(),
             $this->connectorId(), $purpose, ['call' => 'fast_request', 'messages' => $contextData, 'parameters' => $customParms, 'call_name' => $purpose], $this->secrets());
         try {
-            LLMConnector::assertLegacyTransport($this->driverName, $this->connectorRow, $customParms);
+            if ($this->diary !== null) {
+                if ($purpose !== 'diary' || !$this->diary->current($this->driverName, $this->connectorRow)) {
+                    $this->log->end('failed', null, null, 'Diary destination no longer approved.');
+                    return null;
+                }
+            } else {
+                LLMConnector::assertLegacyTransport($this->driverName, $this->connectorRow, $customParms);
+            }
             $reply = $this->driver->fast_request($contextData, $customParms, $callName);
+            if ($this->diary !== null && !is_string($reply)) {
+                throw new \RuntimeException('Diary provider returned no text.');
+            }
         } catch (\Throwable $error) {
             $this->log->end(LlmCallLog::statusFor($error), null, $error);
             throw $error;
