@@ -442,12 +442,23 @@ final class NavmeshReader
         $report = ['indexed' => count($this->info), 'live_meshes' => count($this->meshes), 'deleted' => count($this->deleted),
             'nodes' => count($nodes), 'exterior' => $exterior, 'frames' => count($frames), 'teleports' => count($this->teleports)];
         $links = [];
+        $meshLinks = 0;
+        $dangling = 0;
         foreach (['first' => $this->info, 'combined' => $this->meshes] as $stage => $source) {
             $directed = [];
             foreach ($nodes as $id => $number) {
                 foreach ($source[$id]['links'] as $target) {
                     if ($target === $id || isset($this->deleted[$target])) {
                         continue;
+                    }
+                    // The shipped Far Harbor and Nuka-World meshes have edges to meshes no plugin defines; the game
+                    // ignores them, so a mesh edge may dangle (counted and capped below). An index link may not.
+                    if ($stage === 'combined') {
+                        ++$meshLinks;
+                        if (!isset($this->meshes[$target])) {
+                            ++$dangling;
+                            continue;
+                        }
                     }
                     self::require(isset($this->meshes[$target]), 'incomplete');
                     if (isset($nodes[$target])) {
@@ -466,6 +477,8 @@ final class NavmeshReader
             $report[$stage . '_edges'] = count($joined);
             $report[$stage . '_asymmetric'] = $asymmetric;
         }
+        self::require($dangling <= min(1024, intdiv($meshLinks, 100)), 'incomplete');
+        $report['dangling_links'] = $dangling;
         $doors = [];
         $attempts = 0;
         foreach ($portals as $door => $sources) {
