@@ -714,6 +714,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
+    // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.
+    if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'
+        && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')) $statusPayload['spectator'] = $detail['spectator'];
     if ($nativeTurn) $statusPayload['native_turn'] = true;
     if ($deliveryReceipts) $statusPayload['delivery_receipts'] = true;
     if ($status === 'init_accepted' && \Synth\Managers\Conversation\ConversationManager::initGranted($event)) $statusPayload['conversation'] = true;
@@ -1321,7 +1324,9 @@ function synth_protocol_send_terminal(string $state, string $tail, string $error
         if ($db && isset($event['session_id'], $event['request_id'], $event['turn_id'], $event['generation'],
             $event['runtime_variant'], $event['protocol_version'])
             && synth_protocol_response_context($event) === synth_protocol_response_context()) {
-            [$state, $tail] = synth_protocol_resolve_terminal($db, $event, $state, $errorCode, $prefix, $tail);
+            $stored = \Synth\Managers\ContextManager\Spectator::withoutGrant($tail);
+            [$state, $resolved] = synth_protocol_resolve_terminal($db, $event, $state, $errorCode, $prefix, $stored);
+            if ($resolved !== $stored) $tail = $resolved;
         } else {
             $state = 'failed';
             $tail = synth_protocol_encode_terminal_error('backend_request_failed', started: $prefix !== '');
@@ -1329,7 +1334,7 @@ function synth_protocol_send_terminal(string $state, string $tail, string $error
     }
     \Synth\Bootstrap::set('SYNTH_JSON_RESPONSE_STREAM_FINAL_EMITTED', true);
     \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_STARTED', true);
-    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $prefix.$tail);
+    \Synth\Bootstrap::set('SYNTH_PROTOCOL_RESPONSE_BODY', $prefix.\Synth\Managers\ContextManager\Spectator::withoutGrant($tail));
     echo $tail;
     synth_protocol_flush_output();
     $timing = \Synth\Managers\DialogueManager\TurnState::current()->timing;

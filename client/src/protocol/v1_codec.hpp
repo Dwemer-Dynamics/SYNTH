@@ -236,7 +236,12 @@ struct Dialogue {
     bool native_turn{}; // Explicit server marker: this line is a receipt-owned native-turn utterance.
     // Explicit server marker: this ordinary NPC line was enrolled for a delivery receipt (dialogue.delivery_receipts).
     bool receipt_required{};
+    // Spectator (dialogue.spectator.v1): an NPC line addressed to the player carries the policy revision its request was
+    // admitted under; the client withdraws the whole reply once a newer revision is applied.
+    std::optional<std::uint64_t> spectator_revision;
 };
+// dialogue.spectator.v1: the policy snapshot and this runtime's private binding, granted only by a v2 init acknowledgement.
+struct SpectatorGrant { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::string binding; };
 // Acknowledged session audience (dialogue.everyone): carried by the negotiated init acknowledgement and control_state.
 struct ControlAudience { bool everyone{}; std::uint64_t reset_epoch{}; };
 // The server's verdict on the stored location catalog (location_sync, beside a granted location_catalog): whether the
@@ -248,7 +253,7 @@ struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncR
 struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Identity actor; bool sleep{};
     std::uint16_t start_minute{}, end_minute{}; std::string location_form_id, location_origin_plugin; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
@@ -439,6 +444,50 @@ inline MessageReplay decode_message_replay(std::string_view wire) {
         replay.messages.push_back(std::move(line));
     }
     return replay;
+}
+// Spectator revisions are canonical decimal strings (spectator-sync.schema.json $defs/revision).
+inline std::uint64_t spectator_revision(const json::Value& value) {
+    const auto& digits = value.as_string();
+    std::uint64_t revision{};
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), revision);
+    if (digits.empty() || digits.size() > 18 || error != std::errc{} || end != digits.data() + digits.size() ||
+        (digits.size() > 1 && digits.front() == '0'))
+        throw std::invalid_argument{"invalid spectator revision"};
+    return revision;
+}
+inline std::string spectator_epoch(const json::Value& value) {
+    const auto& epoch = value.as_string();
+    if (epoch.size() != 36) throw std::invalid_argument{"invalid spectator epoch"};
+    for (std::size_t index = 0; index < epoch.size(); ++index) {
+        const bool dash = index == 8 || index == 13 || index == 18 || index == 23;
+        if (dash ? epoch[index] != '-' : !((epoch[index] >= '0' && epoch[index] <= '9') || (epoch[index] >= 'a' && epoch[index] <= 'f')))
+            throw std::invalid_argument{"invalid spectator epoch"};
+    }
+    return epoch;
+}
+// POST /api/v1/spectator/sync (protocol/v2/schemas/spectator-sync.schema.json): a policy read that also acknowledges the
+// revision this runtime has applied. The binding goes in the X-SYNTH-Binding header, never here.
+inline std::string encode_spectator_sync(std::string_view session_id, std::uint64_t generation, std::string_view epoch,
+                                         std::uint64_t applied_revision) {
+    if (session_id.empty() || session_id.size() > 128 || generation == 0 || generation > 9'007'199'254'740'991ULL ||
+        epoch.size() != 36 || applied_revision > 999'999'999'999'999'999ULL)
+        throw std::invalid_argument{"invalid spectator sync"};
+    return json::write(json::Value{json::Value::Object{{"schema", "synth.spectator.sync.v1"}, {"session_id", std::string{session_id}},
+        {"generation", generation}, {"epoch", std::string{epoch}}, {"applied_revision", std::to_string(applied_revision)}}});
+}
+// The answer of POST /api/v1/spectator/sync (protocol/v2/schemas/spectator-state.schema.json).
+struct SpectatorState { std::string epoch; std::uint64_t revision{}; bool enabled{}; std::optional<std::uint64_t> applied_revision; };
+inline SpectatorState decode_spectator_state(std::string_view wire) {
+    const auto root = json::parse(wire);
+    closed_object(root, {"schema", "epoch", "revision", "enabled", "applied_revision"});
+    if (text(root, "schema") != "synth.spectator.state.v1") throw std::invalid_argument{"invalid spectator state schema"};
+    SpectatorState state{spectator_epoch(required(root, "epoch")), spectator_revision(required(root, "revision")),
+                         required(root, "enabled").as_bool(), std::nullopt};
+    const auto& applied = required(root, "applied_revision");
+    if (!applied.is_null()) state.applied_revision = spectator_revision(applied);
+    if (state.enabled != (state.revision % 2 == 1) || (state.applied_revision && *state.applied_revision > state.revision))
+        throw std::invalid_argument{"invalid spectator state"};
+    return state;
 }
 // POST /api/v1/messages/ack (protocol/v2/schemas/message-ack.schema.json): the reply lines of the listed requests and the
 // listed message ids are acknowledged and never returned again.
@@ -666,7 +715,8 @@ inline Line decode_line(std::string_view wire) {
         line.payload=Start{text(payload,"server_version"), std::move(echoed)};
     }
     else if(type=="dialogue") {
-        if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required"});
+        if (version == 2) closed_object(payload, {"speaker", "text", "media", "speech", "listener", "native_turn", "receipt_required",
+                                                  "player_directed", "spectator_revision"});
         else closed_object(payload, {"speaker", "text", "media", "speech"});
         Dialogue d{speaker(required(payload,"speaker")), text(payload,"text"), std::nullopt,
                    std::nullopt};
@@ -681,6 +731,13 @@ inline Line decode_line(std::string_view wire) {
             if(!marker->as_bool() || d.native_turn || line.context_sequence==0 || !std::holds_alternative<Identity>(d.speaker))
                 throw std::invalid_argument{"receipt_required marker requires a bound ordinary NPC line"};
             d.receipt_required=true;
+        }
+        if (payload.find("player_directed") || payload.find("spectator_revision")) {
+            const auto* marker=payload.find("player_directed");
+            const auto* revision=payload.find("spectator_revision");
+            if(!marker || !revision || !marker->as_bool() || line.context_sequence==0 || !std::holds_alternative<Identity>(d.speaker))
+                throw std::invalid_argument{"player_directed marker requires its revision and an identified NPC speaker"};
+            d.spectator_revision=spectator_revision(*revision);
         }
         if (const auto* listener=payload.find("listener")) {
             d.listener=identity(*listener);
@@ -778,7 +835,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "paired_menu_routes", "menu_portraits", "plugin_actions", "npc_schedules"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "paired_menu_routes", "menu_portraits", "plugin_actions", "npc_schedules", "spectator"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -865,6 +922,15 @@ inline Line decode_line(std::string_view wire) {
             const auto& token = required(*rpc, "token").as_string();
             if (!transport::valid_rpc_token(token)) throw std::invalid_argument{"invalid rpc_game token"};
             std::get<Status>(line.payload).rpc_game_token = token;
+        }
+        if (const auto* spectator = payload.find("spectator")) {
+            closed_object(*spectator, {"epoch", "revision", "enabled", "binding"});
+            SpectatorGrant grant{spectator_epoch(required(*spectator, "epoch")), spectator_revision(required(*spectator, "revision")),
+                                 required(*spectator, "enabled").as_bool(), required(*spectator, "binding").as_string()};
+            if (!std::get<Status>(line.payload).code.starts_with("init_") || grant.enabled != (grant.revision % 2 == 1) ||
+                !transport::valid_rpc_token(grant.binding))
+                throw std::invalid_argument{"invalid spectator grant"};
+            std::get<Status>(line.payload).spectator = std::move(grant);
         }
         if (const auto* routines = payload.find("npc_schedules")) {
             // Only a flat context acknowledgement carries the list (status.schema.json $defs/npc_schedule).

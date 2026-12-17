@@ -89,6 +89,12 @@
         "receipt_required": {
           "const": true
         },
+        "player_directed": {
+          "const": true
+        },
+        "spectator_revision": {
+          "$ref": "spectator-sync.schema.json#/$defs/revision"
+        },
         "companion_combat_comments": {
           "type": "boolean"
         },
@@ -421,6 +427,22 @@
               }
             }
           }
+        }
+      }
+    },
+    {
+      "$comment": "spectator-player-directed: a bound dialogue.spectator.v1 session marks an NPC line addressed to the player with the policy revision its request was admitted under",
+      "if": {
+        "anyOf": [
+          {"properties": {"payload": {"required": ["player_directed"]}}, "required": ["payload"]},
+          {"properties": {"payload": {"required": ["spectator_revision"]}}, "required": ["payload"]}
+        ]
+      },
+      "then": {
+        "properties": {
+          "type": {"const": "dialogue"},
+          "context_sequence": {"minimum": 1},
+          "payload": {"required": ["player_directed", "spectator_revision"]}
         }
       }
     }

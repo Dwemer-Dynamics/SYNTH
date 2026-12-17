@@ -24,6 +24,7 @@
 #include "client/observed_event_delivery.hpp"
 #include "client/diary_requests.hpp"
 #include "client/location_catalog_sync.hpp"
+#include "client/spectator_sync.hpp"
 #include "client/visual_capture.hpp"
 #include "client/server_control.hpp"
 #include "client/private_narrator.hpp"
@@ -115,6 +116,9 @@ public:
                       .protocol_version = 2,
                       .notify_wake_changed = [this](std::uint16_t port) { on_notify_wake(port); },
                       .rpc_game_changed = [this](const std::string& token) { on_rpc_game(token); },
+                      .spectator_changed = [this](std::uint64_t generation, std::optional<protocol_native::SpectatorGrant> grant) {
+                          spectator_.grant(generation, std::move(grant));
+                      },
                   }},
           cancellation_{generation},
           network_({tasks::LaneConfig{"network", configuration_.limits.max_pending_requests, 1, 3}}, 2),
@@ -1192,6 +1196,8 @@ public:
         }
         const bool holding = !external_ready() || !speech_.captions_idle();
         runtime.update_conversation_holds(conversation_holds_.frame(holding,runtime.generation()));
+        // The Spectator barrier: a newer policy revision withdraws stale replies before speech and actions run this frame.
+        spectator_.pump();
         speech_.pump(generation, runtime);
         narrator_.pump(generation);
         if (rechat_.pump_prefetched()) return;
@@ -1698,9 +1704,11 @@ private:
     }
 
     void handle_line(const protocol_native::Line& line, const Snapshot& snapshot,
-                     const core::CancellationToken& cancellation, bool allow_followup = true,
+                     const core::CancellationToken& owner, bool allow_followup = true,
                      const std::shared_ptr<RechatPrefetch>& prefetch = {}, bool combat_bark = false,
                      std::optional<core::SnapshotClock::time_point> companion_start_by = std::nullopt) {
+        // A bound Spectator session runs each reply under its own child token; the owner keeps turn and rollback identity.
+        const auto cancellation = spectator_.reply_token(line, owner);
         if (cancellation.is_cancelled() || !snapshot || line.generation != snapshot->generation().value() || line.context_sequence == 0
             || terminal_.load(std::memory_order_acquire)) return;
         trace_->record(diagnostics::ConversationStage::line_applied,line.generation,line.context_sequence,line.request_id,line.line_id);
@@ -1724,7 +1732,7 @@ private:
         }
         if (const auto* dialogue = std::get_if<protocol_native::Dialogue>(&line.payload)) {
             // An enrolled line has no emission-time server history; only its accepted heard receipt raises the frontier.
-            if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), cancellation);
+            if (!dialogue->receipt_required) context_.note_dialogue_history(snapshot->variant(), owner);
             mark_activity();
             if (const auto* reply_actor = std::get_if<protocol_native::Identity>(&dialogue->speaker))
                 order_replies_.note_reply(line, *reply_actor, cancellation);
@@ -1735,7 +1743,7 @@ private:
             speech_.deliver(line, *dialogue, snapshot, cancellation, caption, prefetch);
             if (!allow_followup||social_reply) return;
             if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue->speaker))
-                rechat_.observe_speaker(line, *actor, snapshot, cancellation, caption, response_binding(line, cancellation));
+                rechat_.observe_speaker(line, *actor, snapshot, cancellation, caption, response_binding(line, cancellation, owner));
             return;
         }
         const auto* action = std::get_if<protocol_native::Action>(&line.payload);
@@ -1749,15 +1757,15 @@ private:
         // A sale offer likewise applies only for the exact reply line it rode on, once: no box for a line never accepted.
         if (action->name == "barter" && !order_replies_.claim(line, *action, cancellation)) return;
         conversation_holds_.suspend(cancellation); // Release participants before any requested action is dispatched.
-        actions_.enqueue(*action, snapshot, response_binding(line, cancellation));
+        actions_.enqueue(*action, snapshot, response_binding(line, cancellation, owner));
     }
 
     // Continuations retain the same rollback owner without reading the latest selected actor.
     [[nodiscard]] ContextBinding response_binding(const protocol_native::Line& line,
-                                                   core::CancellationToken cancellation) {
-        return {line.generation, line.context_sequence, cancellation, line.turn_id, {}, [this, cancellation] {
-            invalidate_response(cancellation);
-        }};
+                                                   core::CancellationToken cancellation, core::CancellationToken owner) {
+        return {line.generation, line.context_sequence, cancellation, line.turn_id, {}, [this, owner] {
+            invalidate_response(owner);
+        }, owner};
     }
 
     [[nodiscard]] static protocol_native::Identity identity(const core::ActorSnapshot& actor) {
@@ -1812,6 +1820,8 @@ private:
     core::CancellationSource cancellation_;
     tasks::TaskLanes network_;
     tasks::TaskLanes control_{{tasks::LaneConfig{"control", 4, 4, 4}}, 1};
+    // Borrows the client and network lane declared above; its sync tasks capture it and ~PluginSession joins the lane first.
+    SpectatorSync spectator_{{client_, network_, cancellation_.token()}};
     std::atomic_bool terminal_{};
     // steady_clock ticks of the last runtime actor flush submission (pump_runtime_actors: at most one a second).
     std::atomic<std::chrono::steady_clock::rep> runtime_actor_submitted_{};

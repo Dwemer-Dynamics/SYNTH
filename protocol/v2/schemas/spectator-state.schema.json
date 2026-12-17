@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/spectator-state.schema.json",
+  "title": "SYNTH Spectator policy state, the answer to POST /api/v1/spectator/sync: the current policy and the last revision this runtime acknowledged (null when none)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "epoch",
+    "revision",
+    "enabled",
+    "applied_revision"
+  ],
+  "properties": {
+    "schema": {
+      "const": "synth.spectator.state.v1"
+    },
+    "epoch": {
+      "$ref": "spectator-sync.schema.json#/$defs/epoch"
+    },
+    "revision": {
+      "$ref": "spectator-sync.schema.json#/$defs/revision"
+    },
+    "enabled": {
+      "type": "boolean"
+    },
+    "applied_revision": {
+      "anyOf": [
+        {
+          "$ref": "spectator-sync.schema.json#/$defs/revision"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  }
+}
