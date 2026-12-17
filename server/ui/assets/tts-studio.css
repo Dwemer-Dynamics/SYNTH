@@ -1,25 +1,15 @@
 /*
-  TTS Studio (templates/tts-studio.twig): the studio tab row, the Voice Library grid, the chosen voice's facts beside
+  TTS Studio (templates/tts-studio.twig): the Voice Library grid, the chosen voice's facts beside
   Audition, the provider connector list, a provider's voice table with its batch log, the upload form and the Fallback
   Voices cards. Cards, buttons, inputs and tables are
   ui/assets/app.css; the studio grids stack at their individual breakpoints.
 */
 .tts-tabs { margin-bottom: var(--synth-space-4); }
-.tts-studio-page :where(input, select, label, button, .tts-section, .tts-tab-list a) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.tts-studio-page :where(input, select, label, button, .tts-section) { box-sizing: border-box; min-width: 0; max-width: 100%; }
 .tts-studio-page [data-status]:empty, .tts-studio-page [hidden] { display: none; }
 .tts-studio-page { --studio-pad: 25px; overflow-wrap: anywhere; }
 .tts-note { margin: 0 0 12px; font-size: .9em; }
-.tts-studio-tabs { display: grid; gap: 8px; margin-bottom: 18px; padding-bottom: 10px; border-bottom: 2px solid var(--synth-border); }
-.tts-tab-group { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center; gap: 8px; }
-.tts-tab-group > span { font-size: .75rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--synth-accent); }
-.tts-tab-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.tts-tab-list a {
-    display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    padding: 8px 4px; border: 2px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-2);
-    color: var(--synth-text); text-decoration: none; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.1;
-}
-.tts-tab-list a:is([aria-current], :hover, :focus-visible), .tts-voice.is-current { border-color: var(--synth-accent); color: var(--synth-accent); }
-.tts-badge { border: 1px solid var(--synth-border); border-radius: 999px; background: var(--synth-surface-3); padding: 2px 5px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.tts-voice.is-current { border-color: var(--synth-accent); color: var(--synth-accent); }
 .tts-section, .tts-detail-grid > div { padding: var(--studio-pad); border-radius: 10px; }
 .tts-section { margin-bottom: 20px; }
 .tts-section-title { margin: 0 0 20px; text-align: center; font-size: 1.8em; word-spacing: 8px; color: var(--synth-accent); }
@@ -64,12 +54,6 @@
 .tts-genders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tts-genders label { font-size: 12px; font-weight: 700; text-transform: uppercase; }
 .tts-genders input { width: 100%; padding: 9px 10px; margin: 5px 0 10px; font-size: 1rem; }
-@media (max-width: 1099px) {
-    .tts-tab-group { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-}
-@media (max-width: 979px) {
-    .tts-tab-list a { flex-basis: calc((100% - 18px) / 4); }
-}
 @media (max-width: 768px) {
     .tts-studio-page { --studio-pad: 15px; }
     .tts-voice-grid, .tts-clone-table tbody { grid-template-columns: minmax(0, 1fr); }
@@ -77,7 +61,6 @@
     .tts-section-title { font-size: 1.6em; }
 }
 @media (max-width: 560px) {
-    .tts-tab-list a { flex-basis: calc(50% - 3px); }
     .tts-genders { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 480px) {

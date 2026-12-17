@@ -1,34 +1,5 @@
 /* Pronunciations dashboard. Grid proportions follow the Voice Management layout. */
 .pron-page [hidden], .pron-page [data-status]:empty { display: none !important; }
-.pron-page .pron-sections, .pron-page .pron-links { display: flex; flex-wrap: wrap; gap: 6px; }
-.pron-page .pron-tabs { display: grid; gap: 8px; padding-bottom: 10px; border-bottom: 2px solid var(--synth-border); margin-bottom: 18px; }
-.pron-page .pron-group { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center; gap: 8px; }
-.pron-page .pron-group > span { color: var(--synth-accent); font-size: .75rem; font-weight: bold; text-transform: uppercase; letter-spacing: .05em; }
-.pron-page .pron-links small { font-size: 10px; text-transform: uppercase; border-radius: 999px; padding: 2px 5px; background: var(--synth-border); }
-.pron-page .pron-links a {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    line-height: 1.1;
-    gap: 4px;
-    flex: 1 1 0;
-    min-width: 0;
-    box-sizing: border-box;
-    padding: 8px 4px;
-    border-radius: 6px;
-}
-@media (max-width: 1099px) { .pron-page .pron-group { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
-@media (max-width: 979px) { .pron-page .pron-links a { flex-basis: calc((100% - 18px) / 4); } }
-@media (max-width: 560px) { .pron-page .pron-links a { flex-basis: calc(50% - 3px); } }
-.pron-page .pron-tabs a, .pron-page .pron-sections a {
-    background: var(--synth-surface-2);
-    border: 2px solid var(--synth-border);
-    color: var(--synth-text);
-    font-weight: 600;
-    text-decoration: none;
-}
-.pron-page .pron-sections a { border-radius: 24px; padding: 4px 12px; }
 .pron-page a:is([aria-current], :hover) { border-color: var(--synth-accent); color: var(--synth-accent); }
 .pron-page .pron-note { margin: 0 0 12px; color: var(--synth-accent); font-size: .9em; }
 .pron-page .content-section {

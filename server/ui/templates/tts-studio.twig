@@ -14,33 +14,12 @@
   Only the buttons that name a provider reach it (Play sample reads the stored file), and only when pressed. The voice
   and cloning routes take the dashboard session token (data-csrf); edit API and cloning writes carry X-Synth-Request: edit-api.
 #}
-{% extends 'layouts/page.twig' %}
+{% extends 'layouts/tts-studio.twig' %}
 {% set page = {key: 'tts-studio', class: 'tts-studio-page', title: 'TTS Studio', note: 'Voice samples, provider voices, fallback voices and pronunciations for SYNTH speech.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css">{% endblock %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/tts-studio.css">{% endblock %}
 {% block page_attrs %} data-studio-tab="{{ studio_tab }}" data-driver="{{ studio_item.driver|default('') }}" data-provider-label="{{ studio_item.label }}" data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block page_tabs %}
+{% block studio_note %}
 <p class="synth-muted tts-note">Samples are stored on this server, one per voice ID. Opening a tab does not contact a speech provider.</p>
-<nav class="tts-studio-tabs" aria-label="TTS Studio">
-    {% set badges = {samples: 'Local', fallbacks: 'Per connector', pronunciations: 'Global', higgs: 'Unavailable'} %}
-    {% for label, keys in {
-        'Connectors': ['pockettts', 'chatterbox', 'xtts', 'higgs', 'omnivoice', 'cartesia', 'inworld'],
-        'Configuration': ['samples', 'fallbacks', 'pronunciations']
-    } %}
-    <div class="tts-tab-group" role="group" aria-label="{{ label }}">
-        <span aria-hidden="true">{{ label }}</span>
-        <div class="tts-tab-list">
-            {% for key in keys %}
-            {% for item in nav.studio[0].items|filter(item => item.key == key) %}
-            <a href="{{ ui_base_path ~ item.href }}" data-tab="{{ key }}"{% if key == studio_tab %} aria-current="page"{% endif %}>
-                <span>{{ item.label }}</span>
-                <span class="tts-badge"{% if item.driver is defined %} data-provider-status{% endif %}>{{ badges[key]|default('Not checked') }}</span>
-            </a>
-            {% endfor %}
-            {% endfor %}
-        </div>
-    </div>
-    {% endfor %}
-</nav>
 {% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -114,8 +93,8 @@
         <div>
             <strong>Status</strong>
             <div class="tts-check-line">
-                <span class="tts-badge" data-check-status>Not checked</span>
-                <button type="button" data-clone-check disabled>{{ studio_tab == 'inworld' ? 'Check workspace' : 'Check connection' }}</button>
+                <span class="tts-badge" data-check-status>{{ studio_tab == 'cartesia' ? 'Guidance only' : 'Not checked' }}</span>
+                <button type="button" data-clone-check disabled>{{ studio_tab == 'inworld' ? 'Check workspace' : (studio_tab == 'cartesia' ? 'Show guidance' : 'Check connection') }}</button>
             </div>
         </div>
     </div>

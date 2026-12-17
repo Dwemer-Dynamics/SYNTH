@@ -1,36 +1,9 @@
-{% extends 'layouts/page.twig' %}
+{% extends 'layouts/tts-studio.twig' %}
 {% set page = {key: 'pronunciations', class: 'tts-studio-page pron-page', title: 'TTS Studio', note: 'Voice samples, provider voices, fallback voices and pronunciations for SYNTH speech.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/pronunciations.css">{% endblock %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/pronunciations.css">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
-{% block page_head %}
-{% import 'components/ui.twig' as ui %}
-{% set sections %}
-<nav class="pron-sections" aria-label="TTS sections">
-    <a href="{{ ui_base_path }}/configuration?tab=ttscfg">Connectors</a>
-    <a href="{{ ui_base_path }}/tts-studio" aria-current="true">Studio</a>
-</nav>
-{% endset %}
-{{ ui.page_head(page.title, page.note, {actions_html: sections}) }}
-{% endblock %}
-{% block page_tabs %}
+{% block studio_note %}
 <p class="pron-note"><strong>Note:</strong> Each Play request sends the selected spelling to your voice provider and may incur a charge. Saved rules do not apply during playback.</p>
-<nav class="pron-tabs" aria-label="TTS Studio">
-{% for label, keys in {'Connectors': ['pockettts', 'chatterbox', 'xtts', 'higgs', 'omnivoice', 'cartesia', 'inworld'], 'Configuration': ['samples', 'fallbacks', 'pronunciations']} %}
-    <div class="pron-group" role="group" aria-label="{{ label }}">
-        <span aria-hidden="true">{{ label }}</span>
-        <div class="pron-links">
-        {% for key in keys %}
-            {% for item in nav.studio[0].items|filter(item => item.key == key) %}
-            <a href="{{ ui_base_path }}{{ item.href }}"{% if key == 'pronunciations' %} aria-current="page"{% endif %}>
-                {{ item.label }}
-                <small>{{ key == 'samples' ? 'Local' : (label == 'Configuration' ? 'Global' : 'Not checked') }}</small>
-            </a>
-            {% endfor %}
-        {% endfor %}
-        </div>
-    </div>
-{% endfor %}
-</nav>
 {% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}

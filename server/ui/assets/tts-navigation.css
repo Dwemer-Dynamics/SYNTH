@@ -1,0 +1,32 @@
+.tts-sections { display: flex; flex-wrap: wrap; gap: 6px; margin: -3px 0; }
+.tts-sections a {
+    display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 4px 14px;
+    border: 1px solid var(--synth-border); border-radius: 7px; background: var(--synth-surface-2);
+    color: var(--synth-text); font-size: 13px; font-weight: 700; line-height: 1.2; text-decoration: none;
+}
+@media (max-width: 760px) {
+    .tts-sections { margin: 0; }
+    .tts-sections a { min-height: 44px; padding-inline: 8px; }
+}
+.tts-tab-list a { box-sizing: border-box; min-width: 0; overflow-wrap: anywhere; }
+.tts-studio-tabs { display: grid; gap: 8px; margin-bottom: 18px; padding-bottom: 10px; border-bottom: 2px solid var(--synth-border); }
+.tts-tab-group { display: grid; grid-template-columns: 8rem minmax(0, 1fr); align-items: center; gap: 8px; }
+.tts-tab-group > span { font-size: .75rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--synth-accent); }
+.tts-tab-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tts-tab-list a {
+    display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    padding: 8px 4px; border: 2px solid var(--synth-border); border-radius: 6px; background: var(--synth-surface-2);
+    color: var(--synth-text); text-decoration: none; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.1;
+}
+.tts-tab-list a:is([aria-current], :hover, :focus-visible), .tts-sections a:is([aria-current], :hover, :focus-visible) { border-color: var(--synth-accent); color: var(--synth-accent); }
+.tts-badge { border: 1px solid var(--synth-border); border-radius: 999px; background: var(--synth-surface-3); padding: 2px 5px; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.pron-page .tts-badge { background: var(--synth-border); }
+@media (max-width: 1099px) {
+    .tts-tab-group { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
+@media (max-width: 979px) {
+    .tts-tab-list a { flex-basis: calc((100% - 18px) / 4); }
+}
+@media (max-width: 560px) {
+    .tts-tab-list a { flex-basis: calc(50% - 3px); }
+}
