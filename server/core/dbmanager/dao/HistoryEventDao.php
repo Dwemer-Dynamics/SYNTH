@@ -15,6 +15,60 @@ class HistoryEventDao
     use TextRows;
     use FailSoftQueries;
 
+    /** Read the loaded player's saved dialogue and its scope in one snapshot, without moving the saved frontier. */
+    public function dashboardDialogue(object $db): ?array {
+        $connection = $this->connection();
+        return $this->inTransaction(function () use ($connection, $db): ?array {
+            $connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            $load = AiQuestDao::shared()->loadedSession();
+            $context = $load ? AutomationDao::shared()->context($load) : null;
+            if (!isset($context['history_event_id'])) {
+                return null;
+            }
+            $session = $load['session_id'];
+            $generation = (int) $load['active_generation'];
+            $sequence = (int) $context['snapshot_sequence'];
+            $player = RuntimeContextDao::shared()->savedPlayerIdentityId($session, $generation, $sequence);
+            if ($player < 1) {
+                return null;
+            }
+
+            // Reuse frozen ancestry and insertion-time player visibility. Require a public input origin.
+            $history = NativeHistorySql::history($db, $session, $context['runtime_variant'], $generation, $sequence,
+                '', null, true, false, null, 'diary', false, false, false, true);
+            $lines = $connection->fetchFirstColumn(JsonbOperatorSql::plain($history) . "
+                , sample AS (
+                    SELECT n.data, jsonb_typeof(h.event_payload->'data') AS kind
+                    FROM native_history n JOIN public.core_history_event h ON h.id = n.history_event_id
+                    JOIN public.core_protocol_event p ON p.session_id = h.session_id AND p.generation = h.generation
+                        AND p.request_id = h.request_id AND p.canonical_event->>'context_sequence' = h.context_sequence::text
+                    -- Ordinary typed and transcribed inputs have no delivery state. Replies still need delivery evidence.
+                    WHERE ((n.type = 'inputtext' AND (n.delivery_state IS NULL OR n.delivery_state = 'received'))
+                        OR (n.type = 'chat' AND n.delivery_state IN ('emitted', 'spoken', 'presented')))
+                      AND p.event_type IN ('input_text', 'input_audio')
+                      AND jsonb_typeof(p.canonical_event->'payload') = 'object'
+                      AND (NOT jsonb_exists(p.canonical_event->'payload', 'control')
+                          OR p.canonical_event#>>'{payload,control,mode}' IN ('STANDARD', 'SHOUT'))
+                      AND NOT jsonb_exists(h.event_payload, 'synth_dialogue_hearer_ids')
+                      AND NOT jsonb_exists(h.event_payload, 'synth_witness_observation')
+                      AND NOT jsonb_exists(h.event_payload, 'synth_wait_consequence')
+                      AND COALESCE(n.data, '') !~* '^(The )?Narrator:|\\((whispering|speaking privately) to '
+                    ORDER BY h.recorded_at DESC, h.id ASC LIMIT 10000
+                )
+                SELECT CASE WHEN SUM(octet_length(data)) OVER () <= 8388608 AND kind = 'string'
+                            THEN data END AS line FROM sample");
+            // A null marker rejects the complete sample before any counts leave the server.
+            if (in_array(null, $lines, true)) {
+                throw new \LengthException('Invalid or oversized dialogue sample.');
+            }
+            return [
+                'playthrough_id' => $load['playthrough_id'],
+                'load_id' => hash('sha256', json_encode([$load, $player, $context['anchor']], JSON_THROW_ON_ERROR)),
+                'lines' => $lines,
+            ];
+        });
+    }
+
     /** One row by its primary key, or null. */
     public function find(int|string $id): ?AbstractHistoryEvent
     {

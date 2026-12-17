@@ -1,5 +1,12 @@
 # SYNTH server developer handoff
 
+## Home dialogue words
+
+The independent `home/dialogue-words` read uses the loaded player's saved history and frozen visibility.
+Count direct public input and delivered replies only. The older Home summary uses a separate sample and
+cannot supply missing results. The cloud and count table use the same 100 most frequent English tokens.
+A missing load or invalid sample returns 409. Storage failures return 503. No source lines are returned.
+
 ## Shared Fallout counters
 
 Home summary includes `fallout_stats_stored`. For a separate read use

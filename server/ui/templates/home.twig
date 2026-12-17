@@ -2,14 +2,14 @@
   Home (/ui/?section=home), the SYNTH dashboard in chevo's home.twig shape: the active playthrough first, anything that
   needs fixing, service status, then the key numbers, recent dialogue and quests. ui/assets/home.js fills it from
   /api/v1/home/summary, the health checks and the read-only edit API (playthroughs, connectors). Loading it reads
-  saved data and cheap checks only: it never calls an AI provider or the game. R13e brought back the classic Home's word
-  cloud of recent dialogue and its Fallout stats (both from /api/v1/home/summary). Test LLM sends one short request to the
+  saved data and cheap checks only: it never calls an AI provider or the game. Word counts come separately from
+  /api/v1/home/dialogue-words. Test LLM sends one short request to the
   default NPC profile's Standard LLM, only when pressed. Home keeps its own hero instead of the page header bar
   (docs/UI-PAGE-SHELL.md). The classic Home (ui/home.php) answers 302 here since R13d.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'home', class: 'home-page', title: 'Home'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=stored-stats">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=dialogue-words">{% endblock %}
 {% block page_head %}<h1 class="visually-hidden">SYNTH Home</h1>{% endblock %}
 {% block page_body %}
 {# Hero: who you are playing, where and when, and whether everything works. Browse saves lists saved playthroughs
@@ -104,13 +104,29 @@
             <div id="home-stats" data-home-stats hidden></div>
         </div>
     </section>
-    <section class="hd-card" aria-labelledby="home-words-heading">
-        <div class="hd-card-head"><h2 id="home-words-heading">Most used words</h2></div>
+    <section class="hd-card" data-public-words aria-labelledby="home-words-heading">
+        <div class="hd-card-head">
+            <h2 id="home-words-heading">Most used words</h2>
+            <span hidden data-words-tools><button type="button" class="hd-btn hd-btn-small" aria-label="Refresh word counts">Refresh</button></span>
+        </div>
         <div class="hd-card-body">
-            <div class="hd-cloud">
-                <div data-word-count aria-live="polite"></div>
-                <div data-home-words><p class="synth-muted">Loading…</p></div>
+            <p class="hd-fo-scope">Public dialogue with the player</p>
+            <p class="synth-status" data-words-status role="status">Reload Home to read word counts.</p>
+            {# Older scripts write the unrelated summary cloud here. Keep that sample hidden. #}
+            <div data-home-words hidden></div>
+            <div class="home-cloud-box" hidden>
+                <p class="home-cloud-readout" data-word-count aria-hidden="true"></p>
+                <p data-layout-status role="status"></p>
+                <svg class="home-word-cloud" role="listbox" aria-label="Public dialogue with the player" aria-describedby="home-cloud-keys" hidden></svg>
+                <p id="home-cloud-keys" class="visually-hidden">Use the arrow keys to move between words, most used first.</p>
             </div>
+            <details class="home-word-table" hidden>
+                <summary>All displayed word counts</summary>
+                <table>
+                    <thead><tr><th scope="col">Word</th><th scope="col">Count</th></tr></thead>
+                    <tbody></tbody>
+                </table>
+            </details>
         </div>
     </section>
 </div>
@@ -159,4 +175,4 @@
     </div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/home.js?v=stored-stats" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/home.js?v=dialogue-words" defer></script>{% endblock %}
