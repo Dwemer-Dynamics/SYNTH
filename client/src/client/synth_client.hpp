@@ -133,7 +133,10 @@ struct VisualOutcome final {
     std::string detail;
 };
 
+namespace director { class DirectorSceneRequest; }
+
 class SynthClient final {
+    friend class director::DirectorSceneRequest;
 public:
     // Identities and sequence come from the same encoded publication, including negotiated runtime IDs.
     struct ContextActor {
@@ -146,6 +149,10 @@ public:
         std::optional<core::SceneIdentity> scene;
         std::vector<ContextActor> actors;
         std::optional<std::pair<std::string, std::string>> target{};
+        // Separate from flat profile access. Only exact context ACKs expose these participants.
+        std::string turn_id;
+        core::CancellationToken turn_owner;
+        std::vector<ContextActor> director_actors;
     };
     using ContextReceipt = std::shared_ptr<const AcknowledgedContext>;
 
@@ -187,6 +194,11 @@ public:
     [[nodiscard]] bool native_turn_ready() const noexcept {
         return native_turn_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Compare the ordered init manifest without taking state_mutex_ from a Spectator callback.
+    [[nodiscard]] bool matches_capabilities(const std::vector<std::string>& capabilities) const noexcept {
+        return options_.capabilities == capabilities;
+    }
+
     // Ordinary NPC delivery receipts are a separate grant of this init; they never select the /talk route.
     [[nodiscard]] bool uses_delivery_receipts_contract() const noexcept {
         return options_.protocol_version == 2 &&
@@ -472,8 +484,11 @@ public:
             generation_ = generation;
             active_turn_anchor_.reset();
             halt_attempted_ = false;
-            context_sequence_ = 0;
-            published_context_.reset();
+            {
+                std::scoped_lock receipt_lock{context_receipt_mutex_};
+                context_sequence_ = 0;
+                published_context_.reset();
+            }
             context_refresh_attempts_.reset();
             publication_sequence_ = 0;
             rechat_scene_negotiated_.store(false, std::memory_order_release);
@@ -882,8 +897,9 @@ public:
         if (options_.protocol_version == 2) {
             // Only a published target or listener with its own base state can authorize a profile.
             std::vector<ContextActor> actors;
-            if (runtime_variant() == "flat") {
-                actors.reserve(negotiated_states.size());
+            std::vector<ContextActor> director_actors;
+            {
+                if (runtime_variant() == "flat") actors.reserve(negotiated_states.size());
                 for (auto& state : negotiated_states) {
                     const auto matches = [&](const protocol_native::Identity& id) {
                         return id.form_id == state.actor.form_id && id.origin_plugin == state.actor.origin_plugin &&
@@ -894,8 +910,12 @@ public:
                                      found != typed_audience.end() ? &*found : nullptr;
                     if (!id || (id->form_id.starts_with("0xFF") &&
                                 (!runtime_actors_ready() || id->runtime_actor_id.empty()))) continue;
-                    actors.push_back({id->form_id, id->origin_plugin, std::move(state.base_form_id),
-                                      std::move(state.base_origin_plugin), id->runtime_actor_id});
+                    ContextActor actor{id->form_id, id->origin_plugin, std::move(state.base_form_id),
+                                       std::move(state.base_origin_plugin), id->runtime_actor_id};
+                    if (state.alive && !state.disabled && !state.in_combat && !state.hostile_to_player &&
+                        id->runtime_actor_id.empty() && state.actor.runtime_actor_id.empty())
+                        director_actors.push_back(actor);
+                    if (runtime_variant() == "flat") actors.push_back(std::move(actor));
                 }
             }
             pending = std::make_shared<const AcknowledgedContext>(AcknowledgedContext{
@@ -903,10 +923,13 @@ public:
                 sequence, negotiated_world ? negotiated_world->scene : std::nullopt, std::move(actors),
                 typed_target && typed_target->playthrough_id == playthrough_id &&
                     typed_target->runtime_actor_id.empty()
-                    ? std::make_optional(std::pair{typed_target->form_id, typed_target->origin_plugin}) : std::nullopt});
+                    ? std::make_optional(std::pair{typed_target->form_id, typed_target->origin_plugin}) : std::nullopt,
+                turn_id, cancellation, std::move(director_actors)});
             std::scoped_lock lock{state_mutex_};
-            if (!halted_.load() && !(cancellation.generation().valid() && cancellation.is_cancelled()))
+            if (!halted_.load() && !(cancellation.generation().valid() && cancellation.is_cancelled())) {
+                std::scoped_lock receipt_lock{context_receipt_mutex_};
                 published_context_ = pending;
+            }
         }
         auto outcome = send_event(request_id, turn_id, generation, std::move(body),
                                   std::move(callback), true, "/main.php", {generation, 0, cancellation});
@@ -917,6 +940,7 @@ public:
         {
             std::scoped_lock state_lock{state_mutex_};
             if (generation_ == generation) {
+                std::scoped_lock receipt_lock{context_receipt_mutex_};
                 if (outcome.status == RequestStatus::complete) {
                     context_sequence_ = sequence;
                     outcome.context_binding = {generation, sequence, cancellation, turn_id, request_id};
@@ -1760,6 +1784,7 @@ public:
             body = protocol_native::encode_cancel(context(request_id, turn_id), std::move(cancel_request_id));
             // The server can revoke a completed context even if the cancel response is lost.
             if (cancels_context) {
+                std::scoped_lock receipt_lock{context_receipt_mutex_};
                 published_context_.reset();
                 if (!context_refresh_attempts_) context_refresh_attempts_ = 2;
             }
@@ -2418,6 +2443,9 @@ private:
     mutable std::mutex state_mutex_;
     std::uint64_t generation_{};
     std::uint64_t context_sequence_{};
+    // Writes take state_mutex_ then this lock. Director checks the retained ACK under this
+    // lock alone so its nonblocking Begin never runs under the general client state lock.
+    mutable std::mutex context_receipt_mutex_;
     ContextReceipt published_context_;
     // Empty is idle. Zero stays exhausted until an exact ACK or a new session.
     std::optional<std::uint8_t> context_refresh_attempts_;

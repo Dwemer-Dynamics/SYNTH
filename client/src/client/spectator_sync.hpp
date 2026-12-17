@@ -34,6 +34,8 @@
 
 namespace synth::client {
 
+namespace director { class DirectorSceneRequest; }
+
 class SpectatorSync final {
 public:
     using Clock = std::chrono::steady_clock;
@@ -64,8 +66,7 @@ public:
     // Only a confirmed enabled policy is usable. The next poll invalidates even an identical snapshot.
     [[nodiscard]] std::optional<Acknowledgement> acknowledged() const {
         std::scoped_lock lock{mutex_};
-        if (!acknowledged_ || !grant_ || !poll_ || poll_->is_cancelled() || applied_ % 2 == 0) return std::nullopt;
-        return Acknowledgement{connection_, grant_serial_, applied_, grant_->epoch, grant_->binding, session_, poll_->token()};
+        return acknowledged_locked();
     }
 
     // A reconnect can replace even a byte-identical grant while the previous read is in flight.
@@ -166,6 +167,16 @@ public:
     }
 
 private:
+    // One session owns the selection serial and poll. No second lock or writable grant mirror.
+    friend class director::DirectorSceneRequest;
+    std::uint64_t director_selection_{};
+
+    // Capture under the same lock as replacement and both nonblocking handoffs.
+    [[nodiscard]] std::optional<Acknowledgement> acknowledged_locked() const {
+        if (!acknowledged_ || !grant_ || !poll_ || poll_->is_cancelled() || applied_ % 2 == 0) return std::nullopt;
+        return Acknowledgement{connection_, grant_serial_, applied_, grant_->epoch, grant_->binding, session_, poll_->token()};
+    }
+
     // Revoke the child only. Session and unrelated turn owners stay live.
     void invalidate_poll() {
         if (poll_) poll_->cancel();
