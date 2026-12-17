@@ -18,4 +18,10 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
     {
         return self::copyOf($mapped);
     }
+
+    /** List inactive runtime ids or read the direct row counts for one of them. */
+    public static function inactiveImpact(?string $id, string $after): ?array
+    {
+        return \Synth\Core\DbManager\Dao\PlaythroughProfileDao::shared()->inactiveImpact($id, $after);
+    }
 }

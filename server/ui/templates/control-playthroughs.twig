@@ -4,11 +4,11 @@
   stay paused by the owner, so the page offers none of them. ui/assets/playthroughs.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Playthrough Manager', note: 'Your saved playthroughs and the one in play.'} %}
+{% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Playthrough Manager', note: 'Saved profiles and inactive runtime records.'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css">{% endblock %}
 {% block page_body %}
 <div class="synth-card playthroughs-panel">
-<p class="snapshot-note">Saving, restoring and switching playthrough snapshots are paused. This page only lists them.</p>
+<p class="snapshot-note">Saving, restoring and switching playthrough snapshots are paused. The active marker belongs to the saved profile.</p>
 <div class="synth-card-grid control-stats" data-stats></div>
 <h2>Saved playthroughs</h2>
 <p class="synth-status" data-status role="status">Loading playthroughs…</p>
@@ -18,6 +18,21 @@
         <tbody data-rows></tbody>
     </table>
 </div>
+<section data-impact aria-labelledby="impact-title">
+    <h2 id="impact-title">Inactive playthrough impact</h2>
+    <p class="snapshot-note">Runtime IDs are separate from saved profiles. Only IDs with halted or expired sessions and no active session appear here. Counts combine flat and VR.</p>
+    <details>
+        <summary>Inspect inactive playthroughs</summary>
+        <p class="snapshot-note">Read-only counts exclude shared profiles, catalogs, global settings, media, private events and indirect history. They cannot determine what is safe to delete.</p>
+        <div class="impact-picker">
+            <label>Runtime ID <select data-impact-id disabled></select></label>
+            <button type="button" class="btn-sm" data-impact-more hidden>Load more</button>
+            <button type="button" class="btn-sm" data-impact-refresh>Refresh</button>
+        </div>
+        <p class="synth-status" role="status" data-impact-status></p>
+        <dl data-impact-counts></dl>
+    </details>
+</section>
 </div>
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path }}/assets/playthroughs.js" defer></script>{% endblock %}
