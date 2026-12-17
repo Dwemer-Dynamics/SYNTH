@@ -220,8 +220,8 @@ public:
             if (count != 9 || !controls_ready_ || controls_.pending) return {};
             auto value = field(*data, "value");
             if (setting == "vanillaDialogue") {
-                const auto* raw = data->find("value");
-                const auto* enabled = raw ? std::get_if<bool>(&raw->storage()) : nullptr;
+                const auto* raw_value = data->find("value");
+                const auto* enabled = raw_value ? std::get_if<bool>(&raw_value->storage()) : nullptr;
                 if (!enabled || !controls_.vanilla_dialogue || *enabled == *controls_.vanilla_dialogue) return {};
                 value = *enabled ? "on" : "off";
             } else {

@@ -43,12 +43,17 @@ inline void save_context_callback(const F4SE::SerializationInterface* serializat
     try {
         std::optional<std::uint8_t> dialogue;
         written = serialization && core::write_saved_context(*serialization, save_context_store, &dialogue);
-        // Runtime actor names follow the identity record; a failed write loses only those names for this save.
-        if (written) written = core::write_runtime_actors(*serialization, core::runtime_actor_store());
-        // Write last, from the same locked snapshot as SCTX. Failure loses only this optional choice.
-        if (written && dialogue)
-            (void)serialization->WriteRecord(core::vanilla_dialogue_record_type, core::vanilla_dialogue_record_version,
-                                             &*dialogue, 1);
+        if (written) {
+            // Both optional records depend on the identity, but neither depends on the other.
+            try {
+                written = core::write_runtime_actors(*serialization, core::runtime_actor_store());
+            } catch (...) {
+                written = false;
+            }
+            if (dialogue)
+                (void)serialization->WriteRecord(core::vanilla_dialogue_record_type, core::vanilla_dialogue_record_version,
+                                                 &*dialogue, 1);
+        }
     } catch (...) {}
     if (!written && !std::exchange(reported, true) && save_context_observer.write_failed) save_context_observer.write_failed();
 }
