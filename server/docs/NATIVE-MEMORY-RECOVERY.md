@@ -15,8 +15,8 @@ Checkpoint reads and writes retain the native request, actor and source-visibili
 locks. Only the current, unexpired attempt may accept text. Recovery rechecks the
 current batch and its saved ancestry, source history and prior-summary dependencies.
 A changed generation, lost lease, hidden input or corrupt checkpoint cannot publish
-or cause the accepted text to be replaced by a new model result. Publication still
-inserts one immutable summary and marks the job ready in the same transaction.
+or cause the accepted text to be replaced by a new model result. Publication writes all summaries
+and marks the job ready in one transaction.
 
 New and older jobs without a checkpoint continue through normal generation. Text
 must be nonempty, valid UTF-8 and no more than 65,536 bytes after trimming before
@@ -43,9 +43,37 @@ payloads, `ts` and `localts` remain unchanged.
 The projected clock must be a positive integer within the context contract's safe
 range, at most 9,007,199,254,740,991. Zero, missing or malformed clocks become SQL
 NULL, with no sequence or wall-clock fallback. They cannot pass game-age filters.
-Native memory retains the strict one-game-hour settlement cutoff of 416,666 ticks
-and the existing five-event minimum, contiguous scene grouping and time buckets.
-The repair does not change which actors or save frontiers can see an event.
+Native memory normally requires five eligible events in a contiguous scene.
+Only events strictly older than one game hour (416,666 ticks) can enter the
+batch. If the conversation continues across that cutoff, capture waits.
+
+## Conversation windows and retries
+
+Capture reads visible history in order. The delivery filter accepts `emitted`,
+`spoken`, `presented` and missing delivery state. Capture eligibility alone
+does not prove that a line was heard. A location change or unusable row
+separates scenes. Within a scene, 208,333 ticks of quiet, an explicit
+conversation boundary or a spoken line with a disjoint set of known NPC
+participants separates conversations. A time bucket alone cannot split
+ongoing speech.
+
+The output budget allows one conversation per 80 tokens, clamped to 1–12.
+A batch holds at most 150 events and 65,536 bytes of packed text. When a
+limit cuts a qualified window, `continue_at` identifies the first omitted
+event. Only a tail starting at that exact event in visible evidence can
+resume below the usual minimum.
+
+For multiple conversations, the batch freezes `conversation_starts`. The
+worker validates one tagged summary per number before checkpointing the
+whole response. On replay it validates the set again before publication.
+The first summary uses the original job and each additional summary gets
+a ready receipt for the same batch. This path skips inline embedding.
+Inputs without numbered starts retain the single-summary path.
+
+A recorded provider failure makes the job eligible again after ten seconds
+if attempts and time remain. An abandoned running attempt must lose its
+lease first. Each claim issues a new token for at most two minutes, capped
+by the original deadline. Neither path resets the three-attempt budget.
 
 A frozen batch is visible only when each source's saved clock agrees with the
 corrected projection and its first/last clocks match those sources. New captures
