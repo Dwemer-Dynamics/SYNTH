@@ -354,7 +354,7 @@ final class EntityEditor
             $keyTypes[] = 'text';
             $set['origin'] = ['manual', 'text'];
         }
-        $jsonColumns = array_keys(array_filter($set, static fn (array $value): bool => $value[1] === 'json' && is_array($value[0])));
+        $jsonColumns = array_keys(array_filter($set, static fn (array $value): bool => $value[1] === 'json'));
         if ($jsonColumns !== []) {
             // The client saw "" for each stored secret; put the stored value back wherever it was left out or sent as "".
             $stored = $this->db()->executeQuery(
@@ -363,8 +363,7 @@ final class EntityEditor
                 $keyTypes
             )->fetchAssociative() ?: [];
             foreach ($jsonColumns as $columnName) {
-                $old = is_string($stored[$columnName] ?? null) ? json_decode($stored[$columnName], true, 512, JSON_THROW_ON_ERROR) : null;
-                $set[$columnName][0] = self::keepSecrets($set[$columnName][0], $old);
+                $set[$columnName][0] = self::restoreSecrets($this->db(), $set[$columnName][0], $stored[$columnName] ?? null);
             }
         }
         foreach (EntityCatalog::get($name)['touch'] ?? [] as $columnName) {
@@ -833,10 +832,37 @@ final class EntityEditor
         return $value;
     }
 
+    // Keep masked objects intact, including {} and objects with only numeric keys. PHP can silently
+    // round PostgreSQL numbers, so verify the original document before reusing any decoded secret.
+    public static function restoreSecrets(Connection $db, ?array $new, ?string $raw): ?array
+    {
+        if ($raw === null) {
+            return $new;
+        }
+        $stored = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+        $kept = false;
+        $result = self::keepSecrets($new, $stored, $kept);
+        if ($kept) {
+            $encoded = json_encode($stored);
+            if ($encoded === false || (int) $db->fetchOne('SELECT (?::jsonb = ?::jsonb)::int', [$raw, $encoded]) !== 1) {
+                throw EditError::invalid('Cannot safely preserve masked data.', 'invalid_value');
+            }
+        }
+
+        return $result;
+    }
+
     // Compare object members independently of key order. Omitted, blank and explicit secret fields
     // have no bearing on identity. Only non-empty stored values need protection.
     private static function publicContent(mixed $value, bool &$hasSecret = false): mixed
     {
+        if (is_object($value)) {
+            $value = (array) $value;
+        }
+        // A browser serializes 1.0 as 1. Never coerce strings or booleans to numbers.
+        if (is_float($value) && abs($value) < PHP_INT_MAX && (float) (int) $value === $value) {
+            return (int) $value;
+        }
         if (!is_array($value)) {
             return $value;
         }
@@ -862,15 +888,11 @@ final class EntityEditor
      * Returns the new JSON value with each stored secret kept where the new value leaves its key out or sends "".
      * Secrets are matched by key at the same path; null in the new value clears one.
      *
-     * @param array<mixed> $new
-     * @return array<mixed>
+     * @param bool $kept Whether the result reuses any stored value.
      */
-    public static function keepSecrets(array $new, mixed $stored): array
+    public static function keepSecrets(mixed $new, mixed $stored, bool &$kept = false): mixed
     {
-        if (!is_array($stored) || $stored === []) {
-            return $new;
-        }
-        if (array_is_list($stored)) {
+        if (is_array($stored) && array_is_list($stored)) {
             // Generic JSON has no declared item ID. Require unchanged public content in the same order
             // and a unique match for each protected item, even when a list sits inside another list.
             $protected = [];
@@ -888,7 +910,7 @@ final class EntityEditor
             if ($protected === []) {
                 return $new;
             }
-            if (!array_is_list($new) || array_map(self::publicContent(...), $new) !== $content) {
+            if (!is_array($new) || !array_is_list($new) || array_map(self::publicContent(...), $new) !== $content) {
                 throw EditError::invalid('Keep list entries unchanged when editing masked data.', 'invalid_value');
             }
             unset($content);
@@ -896,21 +918,22 @@ final class EntityEditor
                 if ($matches[$identity] !== 1) {
                     throw EditError::invalid('Cannot distinguish list entries with masked data.', 'invalid_value');
                 }
-                $new[$index] = self::keepSecrets($new[$index], $stored[$index]);
+                $new[$index] = self::keepSecrets($new[$index], $stored[$index], $kept);
             }
 
             return $new;
         }
-        if ($new !== [] && array_is_list($new)) {
+        if (!is_array($new) || (!is_object($stored) && !is_array($stored)) || ($new !== [] && array_is_list($new))) {
             return $new;
         }
         foreach ($stored as $key => $old) {
             if (is_string($key) && preg_match(self::SECRET_KEY, $key) === 1) {
                 if ((!array_key_exists($key, $new) || $new[$key] === '') && $old !== null && $old !== '') {
+                    $kept = true;
                     $new[$key] = $old;
                 }
-            } elseif (is_array($new[$key] ?? null)) {
-                $new[$key] = self::keepSecrets($new[$key], $old);
+            } elseif (array_key_exists($key, $new)) {
+                $new[$key] = self::keepSecrets($new[$key], $old, $kept);
             }
         }
 

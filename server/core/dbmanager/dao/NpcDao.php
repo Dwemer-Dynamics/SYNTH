@@ -286,8 +286,7 @@ class NpcDao
         if ($row === false) {
             return false;
         }
-        $stored = json_decode($row['relationships'] ?? 'null', true, 512, JSON_THROW_ON_ERROR);
-        $relationships = EntityEditor::keepSecrets($seed, $stored);
+        $relationships = EntityEditor::restoreSecrets($db, $seed, $row['relationships']);
 
         return $db->executeStatement("UPDATE public.core_npc SET extended_data =
                 jsonb_set(COALESCE(extended_data, '{}'::jsonb), '{relationships}', ?::jsonb)
