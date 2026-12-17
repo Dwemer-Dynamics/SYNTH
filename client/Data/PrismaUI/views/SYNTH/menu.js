@@ -361,21 +361,33 @@
         wheel.hidden = false;
         choices = slots.filter(slot => !slot.hidden);
         const sectors = byId('npc-wheel-sectors');
+        const ticks = byId('npc-wheel-ticks');
+        ticks.replaceChildren();
         sectors.replaceChildren();
         const angle = 2 * Math.PI / choices.length;
         const point = (r, i) => [r * Math.sin(i * angle), -r * Math.cos(i * angle)];
+        const svg = tag => document.createElementNS(sectors.namespaceURI, tag);
+        const wedge = (start, end) => 'M' + point(183, start) + ' A183 183 0 0 1 ' + point(183, end) +
+            ' L' + point(117, end) + ' A117 117 0 0 0 ' + point(117, start) + 'Z';
         choices.forEach((slot, i) => {
             const [x, y] = point(150, i);
             slot.style.left = (50 + x / 4) + '%';
             slot.style.top = (50 + y / 4) + '%';
-            const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-            const start = i - 0.5;
-            const end = i + 0.5;
-            path.setAttribute('d', 'M' + point(183, start) + ' A183 183 0 0 1 ' + point(183, end) +
-                ' L' + point(117, end) + ' A117 117 0 0 0 ' + point(117, start) + 'Z');
+            const tick = svg('path');
+            tick.setAttribute('d', 'M' + point(117, i - 0.5) + ' L' + point(183, i - 0.5));
+            ticks.append(tick);
+
+            // Leave a gap around each divider in the artwork only.
+            const group = svg('g');
+            const path = svg('path');
+            path.setAttribute('d', wedge(i - 0.5, i + 0.5));
+            const highlight = svg('path');
+            highlight.setAttribute('class', 'npc-wheel-highlight');
+            highlight.setAttribute('d', wedge(i - 0.47, i + 0.47));
             path.onpointerenter = () => slot.focus();
             path.onclick = () => slot.click();
-            sectors.append(path);
+            group.append(path, highlight);
+            sectors.append(group);
         });
         choices[0].focus();
     };
