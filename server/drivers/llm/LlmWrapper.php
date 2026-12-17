@@ -58,7 +58,7 @@ final class LlmWrapper implements LlmDriver
         return $this->driverFor($connector) !== null;
     }
 
-    public function stream(array $connector, array $messages, callable $onText): void
+    public function stream(array $connector, array $messages, callable $onText, ?int &$callId = null): void
     {
         $driver = $this->driverFor($connector);
         if ($driver === null) {
@@ -68,7 +68,8 @@ final class LlmWrapper implements LlmDriver
         $reply = '';
         $providerUsage = null;
         $name = method_exists($driver, 'getName') ? (string) $driver->getName() : $driver::class;
-        $log->begin('stream', $name, (string) ($connector['model'] ?? ''), isset($connector['id']) ? (int) $connector['id'] : null,
+        // Capture this attempt before any text callback can start a nested provider call.
+        $callId = $log->begin('stream', $name, (string) ($connector['model'] ?? ''), isset($connector['id']) ? (int) $connector['id'] : null,
             $this->purpose, ['call' => 'stream', 'usage_source' => 'provider_trailer_v1',
                 'connector' => self::connectorSummary($connector), 'messages' => $messages]);
         try {

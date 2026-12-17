@@ -15,8 +15,10 @@ Only completed typed streams with valid provider evidence can report counts.
 ## Saved and draft biography estimates
 
 Global Settings compares saved and draft biography choices for the last eligible speaker.
-The browser estimates the selected fields locally. Older stream logs can contain generated counts,
-so the [preview](../managers/PromptManager/README.md) excludes recorded counts.
+The browser estimates the selected fields locally. The [preview](../managers/PromptManager/README.md)
+shows full input usage separately when a delivered reply links to a recent provider report for the
+same primary plan. Older logs never qualify. Migration 55 adds the two nullable evidence fields.
+Downgrade refuses populated evidence and retains empty columns for replay.
 
 ## Global Settings in the flat menu
 

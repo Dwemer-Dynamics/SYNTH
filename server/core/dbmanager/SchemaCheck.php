@@ -365,6 +365,7 @@ final class SchemaCheck
                                       (table_name = 'core_event_removal' AND column_name IN ('game_archive', 'invalidated_at'))
                                       OR (table_name = 'core_item_description_custom' AND column_name = 'origin')
                                       OR (table_name = 'core_dialogue_route' AND column_name = 'spectator_at_issue')
+                                      OR (table_name = 'core_dialogue_utterance' AND column_name IN ('prompt_call_id', 'prompt_plan_sha256'))
                                       OR (table_name = 'core_narrator_offer' AND column_name IN ('target_state_id', 'switch_selection'))
                                       OR (table_name = 'core_narrator_lane_head' AND column_name IN ('invitation', 'superseded'))
                                       OR table_name IN ('core_narrator_conversation', 'core_director_scene', 'core_director_audio_attempt')

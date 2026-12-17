@@ -387,6 +387,13 @@ final class SchemaMigrations
                 if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
                     throw new \RuntimeException('Native Globals storage does not match its migration.');
                 }
+                // A recorded migration skips up(). Refuse missing or altered evidence columns on every bootstrap.
+                $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN ACCESS SHARE MODE');
+                $entry = $check->loadManifest()['migrations']['Version20261229160000'];
+                $expected = $check->expectedStructure(['migrations' => [$entry]]);
+                if (count($expected) !== 2 || array_diff($expected, $check->liveStructure($this->connection))) {
+                    throw new \RuntimeException('Dialogue call evidence does not match its migration.');
+                }
                 $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');
                 if (!SchemaCheck::checkpointGuardValid($this->connection)) {
                     throw new \RuntimeException('Server checkpoint storage guard does not match its migration.');

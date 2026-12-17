@@ -25,15 +25,17 @@ class UtteranceDao
         $this->db->insertClaimedHistory($this->owner, self::historyFields($request->context, 'inputtext', $data, null, 'received'));
     }
 
-    public function recordLine(TurnRequest $request, PlacedCharacter $character, string $lineId, string $text): void
+    public function recordLine(TurnRequest $request, PlacedCharacter $character, string $lineId, string $text,
+        ?int $callId = null, ?string $plan = null): void
     {
         $event = $this->owned($request);
-        $this->db->withClaimedRequestLock($this->owner, static function ($connection) use ($event, $character, $lineId, $text): void {
+        $this->db->withClaimedRequestLock($this->owner, static function ($connection) use ($event, $character, $lineId, $text, $callId, $plan): void {
             $result = @pg_query_params($connection, "INSERT INTO public.core_dialogue_utterance
-                (session_id,request_id,line_id,turn_id,generation,context_sequence,speaker_identity_id,character_id,text,text_sha256)
-                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", [$event['session_id'], $event['request_id'], $lineId,
+                (session_id,request_id,line_id,turn_id,generation,context_sequence,speaker_identity_id,character_id,text,text_sha256,
+                 prompt_call_id, prompt_plan_sha256)
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)", [$event['session_id'], $event['request_id'], $lineId,
                 $event['turn_id'], $event['generation'], $event['context_sequence'], $character->identityId,
-                $character->key, $text, hash('sha256', $text)]);
+                $character->key, $text, hash('sha256', $text), $callId, $callId === null ? null : $plan]);
             if (!$result) throw new \RuntimeException('Unable to record utterance');
         });
     }

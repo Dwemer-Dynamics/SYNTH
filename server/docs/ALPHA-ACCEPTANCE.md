@@ -22,7 +22,9 @@
 ## Saved and draft biography estimates
 
 - [ ] Load the last speaker in Global Settings. Toggle a biography section and verify only the draft estimate changes.
-      Check that saving or leaving the page clears the comparison. No provider count should appear.
+      Check that saving or leaving the page clears the comparison. Verify older replies show no measurement.
+- [ ] Deliver a reply with a verified provider count. Check the full input count stays separate from both
+      estimates. Repeat with a different attempt in the same turn and verify only the delivered call qualifies.
 
 ## Automations
 

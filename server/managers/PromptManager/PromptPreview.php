@@ -34,6 +34,8 @@ final class PromptPreview
             'name' => $row['name'],
             'sections' => $sections,
             'saved' => \synthNormalizePromptContextOptions($row['selection']),
+            // Whole input reported for the delivered call. Never scale biography sections from it.
+            'recorded' => $row['recorded'] === null ? null : (int) $row['recorded'],
             'at' => $row['receipt_at'],
         ];
     }

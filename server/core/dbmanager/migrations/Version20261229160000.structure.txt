@@ -1,0 +1,2 @@
+column|public|core_dialogue_utterance|prompt_call_id|bigint|int8|YES||
+column|public|core_dialogue_utterance|prompt_plan_sha256|text|text|YES||
