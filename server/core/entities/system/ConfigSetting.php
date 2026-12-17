@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Dao\FavoriteSettingsDao;
 use Synth\Core\Entities\Base\AbstractConfigSetting;
 
 
@@ -14,6 +15,16 @@ use Synth\Core\Entities\Base\AbstractConfigSetting;
 final class ConfigSetting extends AbstractConfigSetting
 {
     use CopiesMappedEntity;
+
+    /** Read the preference and its database version together. */
+    public static function favorites(): ?array {
+        return FavoriteSettingsDao::current()->read();
+    }
+
+    /** Compare and transform the full list while the row is locked. */
+    public static function changeFavorites(\Closure $change, bool $join): array {
+        return FavoriteSettingsDao::current()->change($change, $join);
+    }
 
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractConfigSetting $mapped): self

@@ -1,5 +1,17 @@
 # ConfigManager
 
+## Common favorites
+
+The dashboard reads and changes one star at a time through settings/favorites. The ordered
+meta row ui.favorite_settings contains IDs only. Missing uses 16 page shortcuts. Empty stays
+empty. Unknown stored IDs keep their places and count against the 60-entry and 3840-byte limits.
+Reload on conflict. Save All and presets do not write this preference.
+
+FavoriteSettings::flat projects the eight switch positions. Its revision includes hidden entries.
+Only call setFlat after verifying native edit authority and locking the session and switches in
+the same transaction. The preference revision alone confers no authority. No native route
+currently accepts these edits.
+
 ## Flat Global Settings
 
 Both native settings routes accept direct local POST requests from the flat v2 menu. They require

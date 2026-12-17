@@ -8,7 +8,7 @@ namespace Synth\Managers\ConfigManager;
 use Synth\Core\Entities\System\RuntimeContext;
 
 final class NativeGlobals {
-    private const KEYS = [
+    public const KEYS = [
         'BGL_ENABLED', 'BGL_AUTO_ENROLL', 'BGL_ENCOUNTERS', 'BGL_LIFE_ENABLED',
         'BGL_LIFE_LETTERS', 'BGL_CONVERSATIONS', 'BGL_DRIVE', 'BGL_ECONOMY',
     ];

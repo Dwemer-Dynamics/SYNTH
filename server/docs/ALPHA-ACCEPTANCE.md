@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Common favorites
+
+- [ ] Check default order, remove all stars and reopen. Check a stale second editor gets 409.
+- [ ] Verify stars leave pending settings, presets and native switch values unchanged.
+
 ## Home dialogue words
 
 - [ ] Compare the cloud and table after a save change. Verify that public input and delivered replies

@@ -69,6 +69,7 @@ $synthApiBodyLimits = [
     'context/history-recent-delete' => 2048,
     'diary/page' => 1024,
     'bgl/page' => 1024,
+    'settings/favorites' => 512,
     'settings/globals' => 1024,
     'settings/profiles' => 1024,
     'dialogue/profile' => 20480,
@@ -118,7 +119,7 @@ if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
 }
 
 // Keep deletion tickets, private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
-if (in_array($route, ['context/preview', 'context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'bgl/page', 'settings/globals', 'settings/profiles', 'spectator/sync', 'tts/fillers'], true)) {
+if (in_array($route, ['context/preview', 'context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'bgl/page', 'settings/globals', 'settings/favorites', 'settings/profiles', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }
