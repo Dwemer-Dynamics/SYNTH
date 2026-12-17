@@ -94,6 +94,7 @@ final class NativeHistorySql
         // A live request supplies one escaped variant. Offline batches carry their own through each hop.
         $batch = $liveVariant === null ? 'b.id AS batch_id,r.runtime_variant,' : '';
         $parentBatch = $liveVariant === null ? 'n.batch_id,n.runtime_variant,' : '';
+        $parentPlayer = $liveVariant === null ? ' AND p.player_identity_id=n.reader_player_id' : '';
         $variant = $liveVariant ?? 'n.runtime_variant';
         // Stored anchors passed ingress validation. CASE also contains malformed legacy/manual JSON before casting.
         $parentGeneration = "CASE WHEN n.context_payload->'loaded_context'->>'generation' ~ '^[1-9][0-9]{0,15}$'
@@ -112,7 +113,7 @@ final class NativeHistorySql
             FROM native_ancestry n JOIN public.core_runtime_context p
                 ON p.session_id=n.context_payload->'loaded_context'->>'session_id'
                 AND p.generation=({$parentGeneration}) AND p.snapshot_sequence=({$parentSequence})
-                AND p.playthrough_id=n.playthrough_id
+                AND p.playthrough_id=n.playthrough_id{$parentPlayer}
                 AND p.playthrough_id=n.context_payload->'loaded_context'->>'playthrough_id'
             JOIN public.core_runtime_session r ON r.session_id=p.session_id AND r.runtime_variant={$variant}
             WHERE n.depth<64 AND p.history_event_id IS NOT NULL
@@ -215,6 +216,7 @@ final class NativeHistorySql
         $sourceFilter=$relationshipSourceHistory ? " AND h.event_payload->>'type' IN ('inputtext','inputtext_s','chat','backgroundchat','narration')
                 AND h.event_payload->>'delivery_state' IN ('received','emitted','spoken','presented')" : '';
         $sourceColumns = $memorySources ? 's.batch_id,s.session_id,s.generation,' : '';
+        $originPlayer = $memorySources ? ' AND origin.player_identity_id=s.reader_player_id' : '';
         if ($memorySources) $sourceFilter .= ' AND h.id=s.history_event_id';
         // Prompt formatting alone needs role provenance; ordinary recall/relationship readers keep their existing query.
         $roleColumns=$responseRoles ? ',response_owner.role AS response_role,response_owner.actor_identity_id AS response_actor_identity_id' : '';
@@ -292,7 +294,7 @@ final class NativeHistorySql
                 AND h.id<=s.cutoff {$sourceFilter}
             JOIN public.core_runtime_context origin ON origin.session_id=h.session_id
                 AND origin.generation=h.generation AND origin.snapshot_sequence=COALESCE(h.scene_context_sequence,h.context_sequence)
-                AND origin.playthrough_id=h.playthrough_id
+                AND origin.playthrough_id=h.playthrough_id{$originPlayer}
             CROSS JOIN LATERAL jsonb_to_record(h.event_payload) AS original(
                 type text,data text,sess text,gamets bigint,localts bigint,ts bigint,rowid bigint,
                 people text,location text,party text,utterance_id text,delivery_state text)

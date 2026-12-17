@@ -267,14 +267,15 @@ final class MemoryHistorySql
     /** Check each batch against its own saved reader, then check inherited evidence against the pending save. */
     public static function embeddingBatches(string $pendingCte): string
     {
-        return self::batchDependencies($pendingCte.", embedding_lineage(batch_id,source_id) AS (
-            SELECT batch_id,batch_id FROM pending
+        return self::batchDependencies($pendingCte.", embedding_lineage(source_id) AS (
+            -- Visit a shared ancestor once, regardless of how many pending summaries need it.
+            SELECT batch_id FROM pending
             UNION
-            SELECT chain.batch_id,prior.batch_id FROM embedding_lineage chain
+            SELECT prior.batch_id FROM embedding_lineage chain
             JOIN public.core_memory_batch_summary_source d ON d.batch_id=chain.source_id
             JOIN public.core_memory_summary prior ON prior.id=d.summary_id
             JOIN public.core_memory_batch parent ON parent.id=prior.batch_id
-            JOIN public.core_memory_batch owner ON owner.id=chain.batch_id
+            JOIN public.core_memory_batch owner ON owner.id=chain.source_id
                 AND parent.actor_identity_id=owner.actor_identity_id AND parent.playthrough_id=owner.playthrough_id
         ), embedding_roots AS (
             -- Include all replacements of each required source so an older version cannot become latest by omission.
@@ -309,16 +310,37 @@ final class MemoryHistorySql
             WHERE evidence.sources=CASE WHEN jsonb_typeof(b.input_payload->'events')='array'
                 THEN jsonb_array_length(b.input_payload->'events') END
                 AND evidence.first_gamets=b.first_gamets AND evidence.last_gamets=b.last_gamets
-        ) ", true).", eligible AS (
-            -- All priors passed insertion-time visibility for the same actor. Their events must also
-            -- fit the pending save, even when a sibling branch has the same actor and runtime.
-            SELECT p.id FROM pending p JOIN native_memory_batches b ON b.id=p.batch_id
+        ) ", true).", embedding_requirements AS MATERIALIZED (
+            -- A batch has at most one prior. Keep the highest required event per saved scope,
+            -- even if a later conversation draws from an earlier event on the same timeline.
+            SELECT b.id,edge.parent_id,jsonb_object_agg(
+                jsonb_build_array(e.session_id,e.generation,e.reader_player_id)::text,e.last_event) AS events
+            FROM native_memory_batches b JOIN embedding_evidence e ON e.batch_id=b.id
+            LEFT JOIN native_memory_summary_edges edge ON edge.id=b.id
+            GROUP BY b.id,edge.parent_id
+        ), embedding_history(id,events) AS (
+            SELECT id,events FROM embedding_requirements WHERE parent_id IS NULL
+            UNION ALL
+            SELECT child.id,merged.events FROM embedding_history parent
+            JOIN embedding_requirements child ON child.parent_id=parent.id
+            CROSS JOIN LATERAL (
+                SELECT jsonb_object_agg(key,last_event) AS events FROM (
+                    SELECT key,max(value::bigint) AS last_event FROM (
+                        SELECT * FROM jsonb_each_text(parent.events)
+                        UNION ALL SELECT * FROM jsonb_each_text(child.events)
+                    ) combined GROUP BY key
+                ) required
+                -- Native ancestry stops at 64 snapshots. No descendant can cover more scopes.
+                HAVING count(*)<=64
+            ) merged
+        ), eligible AS (
+            -- Check the pending save itself. An intermediate save may have a different cutoff.
+            SELECT p.id FROM pending p JOIN embedding_history h ON h.id=p.batch_id
             WHERE NOT EXISTS (
-                SELECT 1 FROM embedding_lineage chain JOIN embedding_evidence e ON e.batch_id=chain.source_id
-                WHERE chain.batch_id=b.id AND chain.source_id<>b.id AND NOT EXISTS (
-                    SELECT 1 FROM embedding_scopes s WHERE s.batch_id=b.id AND s.reader_identity_id=b.actor_identity_id
-                        AND s.reader_player_id=e.reader_player_id AND s.session_id=e.session_id AND s.generation=e.generation
-                        AND s.playthrough_id=b.playthrough_id AND s.cutoff>=e.last_event))
+                SELECT 1 FROM jsonb_each_text(h.events) required WHERE NOT EXISTS (
+                    SELECT 1 FROM embedding_scopes s WHERE s.batch_id=h.id
+                        AND jsonb_build_array(s.session_id,s.generation,s.reader_player_id)::text=required.key
+                        AND s.cutoff>=required.value::bigint))
         ) ";
     }
 
