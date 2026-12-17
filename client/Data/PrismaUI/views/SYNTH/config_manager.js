@@ -401,6 +401,15 @@
             byId('mcm-page').scrollTop = 0;
             render();
         };
+        tab.onkeydown = event => {
+            if (capture || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+            event.preventDefault();
+            const next = event.key === 'ArrowRight'
+                ? tab.nextElementSibling || tabs.firstElementChild
+                : tab.previousElementSibling || tabs.lastElementChild;
+            next.click();
+            next.focus();
+        };
         tabs.append(tab);
     }
     refresh.onclick = () => send('read');
