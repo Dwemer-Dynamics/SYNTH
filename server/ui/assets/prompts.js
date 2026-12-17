@@ -93,8 +93,9 @@ SynthUi.page('prompts', ctx => {
         (listBox.querySelector('[aria-current]') || search).focus();
     });
 
+    const wanted = new URLSearchParams(window.location.search).get('prompt');
     narrow.addEventListener('change', () => {
-        if (!narrow.matches && !current && prompts.length) {
+        if (!narrow.matches && wanted === null && !current && prompts.length) {
             const first = listBox.querySelector('.pm-item-label');
             if (first) open(first.textContent);
         }
@@ -264,10 +265,15 @@ SynthUi.page('prompts', ctx => {
             editorBox.replaceChildren(h('p', {class: 'error', role: 'alert', text: error.message || 'The prompts could not be read.'}));
             return;
         }
-        const wanted = new URLSearchParams(window.location.search).get('prompt');
         if (prompts.some(item => item.prompt_key === wanted)) {
             open(wanted);
             layout.dataset.pane = 'detail';
+            $('.pm-title').focus();
+        } else if (wanted !== null) {
+            layout.dataset.pane = 'detail';
+            editorBox.replaceChildren(h('p', {class: 'error', role: 'alert',
+                text: 'The requested prompt is unavailable. Choose another prompt from the list.'}));
+            drawList();
         } else if (prompts.length && !narrow.matches) open(prompts[0].prompt_key);
         else { editorBox.replaceChildren(h('p', {class: 'synth-muted', text: prompts.length ? 'Choose a prompt to see its wording.' : 'No prompts are stored yet.'})); drawList(); }
     })();

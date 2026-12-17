@@ -21,6 +21,12 @@ final class Prompt extends AbstractPrompt
         return self::copyOf($mapped);
     }
 
+    /** Search metadata only, in editor order. @return list<array{prompt_key: string, description: ?string}> */
+    public static function catalog(): array
+    {
+        return PromptDao::current()->catalog();
+    }
+
     /**
      * Every prompt, ordered by key, with its default and custom text.
      *

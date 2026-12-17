@@ -18,6 +18,16 @@ wording, and `setCustom()` stores or clears the custom wording of an existing pr
 characters). Defaults and descriptions are seeded by the server and never written here. `api/v1/prompts/texts.php` is its
 HTTP face; the reads go through the `Prompt` system class.
 
+## Prompt catalog
+
+Settings search uses `GET /api/v1/prompt-catalog` with the same browser management guard as the editor.
+The response is `{"items":[{"prompt_key":"example","description":null}],"total":1}`.
+Every stored key appears in editor order with its description (string or null). An empty table returns
+`{"items":[],"total":0}`. The query never selects default or custom wording, timestamps or override status.
+`HEAD` checks the same read without a response body. Responses use `Cache-Control: no-store`.
+Query options and request bodies return 400, refused origins or hosts 403, unsupported methods 405
+and failed reads 503. The editor continues to use `GET /api/v1/prompts` and `PATCH /api/v1/prompts/{prompt_key}`.
+
 ## Dialogue prompt order
 
 On `/talk`, the single leading system message contains instructions and the profile, then quest knowledge,

@@ -67,6 +67,14 @@ final class PromptDao
         return $rows;
     }
 
+    /** Search metadata only, in editor order. @return list<array{prompt_key: string, description: ?string}> */
+    public function catalog(): array
+    {
+        return $this->connection()->fetchAllAssociative(
+            'SELECT prompt_key, description FROM public.core_prompt ORDER BY prompt_key ASC'
+        );
+    }
+
     /** Every prompt as ['prompt_key','default_prompt','custom_prompt','description','created_at','updated_at'], ordered by key. @return list<array<string, mixed>> */
     public function listAll(): array
     {

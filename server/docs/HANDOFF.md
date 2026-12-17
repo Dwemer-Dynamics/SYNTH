@@ -1,5 +1,10 @@
 # SYNTH server developer handoff
 
+## Prompt catalog
+
+[Prompt search metadata](../managers/PromptManager/README.md#prompt-catalog) is a separate read.
+Keep full wording and custom edits on the existing Prompts routes.
+
 ## Common favorites
 
 See [ConfigManager](../managers/ConfigManager/README.md#common-favorites). The dashboard

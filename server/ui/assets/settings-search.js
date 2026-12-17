@@ -14,10 +14,13 @@
     let reveal;
     let active;
     let catalogSource;
+    let promptSource;
 
     const available = link =>
         link.matches('.synth-top-all a.synth-top-item[href]') && link.isConnected &&
         !link.closest('[hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]');
+
+    const current = source => available(source.link) && source.link.href === source.href;
 
     // The compact menu contains one copy of each destination even on desktop.
     const pages = () => {
@@ -54,13 +57,14 @@
     };
 
     // Prefer name matches, preserving menu order for ties and duplicate names.
-    const render = () => {
+    const render = (previous = null) => {
+        const prompts = promptSource && current(promptSource) ? promptSource : null;
         const terms = field.value.toLowerCase().split(/\s+/).filter(Boolean);
         list.replaceChildren();
         field.removeAttribute('aria-activedescendant');
         active = null;
         let count = 0;
-        for (const [kind, items, limit] of [['Settings', catalog, 12], ['Pages', pages(), 8]]) {
+        for (const [kind, items, limit] of [['Settings', catalog, 12], ['Pages', pages(), 8], ['Prompts', prompts?.items ?? [], 6]]) {
             if (!terms.length) break;
             const rank = item => {
                 const name = item.label.toLowerCase();
@@ -74,24 +78,28 @@
             const group = h('div', {role: 'group', 'aria-label': kind},
                 h('div', {class: 'st-nav-search-group', 'aria-hidden': 'true', text: kind}));
             for (const item of matches) {
-                const address = new URL(item.link?.href ?? location.href);
-                if (!item.link) {
+                const source = item.link?.href;
+                const address = new URL(source ?? location.href);
+                if (kind === 'Prompts') address.searchParams.set('prompt', item.label);
+                else if (!item.link) {
                     address.searchParams.set('settings_tab', item.category);
                     address.hash = item.id;
                 }
-                const option = h('a', {role: 'option', id: 'st-option-' + count++, href: address.href, tabindex: -1},
+                const option = h('a', {role: 'option', id: 'st-option-' + count++, href: address.href, tabindex: -1,
+                    title: kind === 'Prompts' ? item.label + ' · ' + item.where : null},
                     h('span', {text: item.icon ? item.icon + ' ' + item.label : item.label}),
                     h('span', {class: 'synth-muted', text: item.where}));
                 const activate = event => {
                     if (!dialog.open || !list.contains(option)) return event.preventDefault();
-                    if (item.link && (!available(item.link) || item.link.href !== option.href)) {
+                    if (option.href !== address.href || (item.link && (!available(item.link) || item.link.href !== source))) {
                         event.preventDefault();
                         render();
                         return;
                     }
                     if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-                    event.preventDefault();
                     dialog.close();
+                    if (kind === 'Prompts') return;
+                    event.preventDefault();
                     // Reuse the original category handler and the browser's leave-page guard.
                     if (item.link) item.link.click();
                     else reveal(item);
@@ -103,14 +111,54 @@
             list.append(group);
         }
         list.scrollTop = 0;
-        select(list.querySelector('[role=option]'));
-        status.textContent = !terms.length ? '' : count ? count + ' shown.' : 'Nothing matches. Try another word.';
+        const prior = previous && document.getElementById(previous.id);
+        select(prior && prior.href === previous.href ? prior : list.querySelector('[role=option]'));
+        const summary = !terms.length ? '' : count ? count + ' shown.'
+            : prompts && !prompts.items ? '' : 'Nothing matches. Try another word.';
+        status.textContent = [summary, prompts?.status].filter(Boolean).join(' ');
     };
+
+    // Only read searchable metadata. Reopening retries an unavailable or older server.
+    const readPrompts = async (source, root) => {
+        const {link, controller} = source;
+        try {
+            const reply = await SynthUi.api.json(SynthUi.url.for(root).root('/prompt-catalog'), {signal: controller.signal});
+            if (promptSource !== source || !dialog.open) return;
+            if (!Array.isArray(reply.items) || reply.total !== reply.items.length) throw new Error();
+            source.items = reply.items.map(({prompt_key: label, description}) => {
+                if (!label || typeof label !== 'string' || (description !== null && typeof description !== 'string')) throw new Error();
+                return {link, label, where: description || 'Prompts Manager', text: (label + ' ' + (description || '')).toLowerCase()};
+            });
+            source.status = '';
+        } catch {
+            if (promptSource !== source || !dialog.open) return;
+            source.items = [];
+            source.status = 'Prompts unavailable.';
+        }
+        if (!current(source)) resetPrompts();
+        render(active);
+    };
+
+    const resetPrompts = () => {
+        promptSource?.controller.abort();
+        promptSource = null;
+    };
+    dialog.addEventListener('close', () => {
+        if (!dialog.open) resetPrompts();
+    });
 
     const open = () => {
         if (document.querySelector('dialog[open]')) return;
         field.value = '';
         dialog.showModal();
+        resetPrompts();
+        const link = [...document.querySelectorAll('.synth-top-all a.synth-top-item[href]')].find(item =>
+            available(item) && item.origin === location.origin && new URL(item.href).searchParams.get('tab') === 'prompts');
+        const root = document.querySelector('.synth-page-root[data-api-root]');
+        if (link && root?.dataset.apiRoot) {
+            promptSource = {link, href: link.href, controller: new AbortController(), status: 'Loading prompts…'};
+            readPrompts(promptSource, root);
+        }
         render();
     };
     SynthUi.settingsSearch = {open, attach(items, showRow) {
@@ -119,7 +167,7 @@
         if (dialog.open) render();
     }};
     const followCatalog = event => {
-        if (!catalogSource || !available(catalogSource.link) || catalogSource.link.href !== catalogSource.href) {
+        if (!catalogSource || !current(catalogSource)) {
             event.preventDefault();
             render();
         } else if (!event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
@@ -136,7 +184,7 @@
         event.preventDefault();
         open();
     });
-    field.addEventListener('input', render);
+    field.addEventListener('input', () => render());
     field.addEventListener('keydown', event => {
         if (event.isComposing) return;
         if (event.key === 'Escape') {
