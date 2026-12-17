@@ -60,7 +60,12 @@
 </section>
 
 <section class="hd-card" aria-labelledby="home-numbers-heading">
-    <div class="hd-card-head"><h2 id="home-numbers-heading">Chronicle</h2></div>
+    <div class="hd-card-head"><h2 id="home-numbers-heading">Chronicle</h2>
+        <span class="hd-card-tools">
+            <a class="hd-link" href="{{ ui_base_path }}/?section=control&amp;tab=responses">Response Queue</a>
+            <button type="button" class="home-textbutton" data-llm-refresh>Refresh request counts</button>
+        </span>
+    </div>
     <div class="hd-card-body">
         <div class="hd-numbers hd-chronicle">
             <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
@@ -69,6 +74,7 @@
             <div class="hd-number"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></div>
         </div>
         <p id="home-llm-hint" class="visually-hidden">Recorded LLM requests that answered, of all recorded. Press to cycle 24 hours, 72 hours, 7 days and lifetime.</p>
+        <p class="synth-status" data-llm-status role="status"></p>
         <p class="synth-status" data-summary-status role="status"></p>
     </div>
 </section>
