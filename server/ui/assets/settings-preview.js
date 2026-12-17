@@ -37,7 +37,7 @@
             current_condition: draft.CONDITION_CONTEXT_ENABLED};
         const sections = [];
         const add = (group, tag, body, stable, reason = '') => {
-            const text = reason ? '' : `<${tag}>\n${body}\n</${tag}>`;
+            const text = reason ? '' : group === 'enabled_nearby_actor_subsections' ? body : `<${tag}>\n${body}\n</${tag}>`;
             sections.push({group, tag, text, stable, reason, size: tokens(text)});
         };
         for (const [bucket, options] of Object.entries(catalog)) {
@@ -45,8 +45,11 @@
             for (const tag of Object.keys(options)) {
                 const body = nearby ? ({basic_summary: 'Lee delivers water.', appearance: 'Red cap', equipment: 'Pack',
                     current_activity: 'Unloading.'}[tag] || samples[tag]) : samples[tag];
-                const reason = disabled.has(tag) ? 'Excluded by selection' :
+                // Nearby details are plain text inside the parent block, outside the XML tag filter.
+                const excluded = nearby ? !selected[bucket].includes(tag) : disabled.has(tag);
+                const reason = excluded ? 'Excluded by selection' :
                     nearby && disabled.has('nearby_actors') ? 'Nearby actors excluded' :
+                    nearby && tag === 'equipment_descriptions' && !selected[bucket].includes('equipment') ? 'Nearby equipment excluded' :
                     gates[tag] === false ? 'Feature off' : !body ? 'No sample' : '';
                 add(bucket, tag, body, bucket === 'enabled_character_subsections' || tag === 'roleplay_instructions', reason);
             }
@@ -70,7 +73,7 @@
         const output = h('div');
         panel.append(h('section', {class: 'synth-card st-card st-preview'}, h('h2', {text: 'Prompt preview'}),
             h('p', {class: 'synth-muted', text: 'Fictional clinic scene with Morgan. Includes unsaved section choices, roleplay text and relevant switches. No game data, profile overrides or model calls. Nothing is saved.'}),
-            h('p', {class: 'synth-muted', text: 'Estimates use characters ÷ 4 per sample. Stable sections may repeat across turns. Turning off a shared tag excludes it everywhere.'}),
+            h('p', {class: 'synth-muted', text: 'Estimates use characters ÷ 4 per sample. Stable sections may repeat across turns. Disabling a tag removes matching XML blocks. Nearby actors have separate plain-text details.'}),
             summary, output));
         const estimates = new Map();
         for (const box of context.node.querySelectorAll('input[data-bucket]')) {
