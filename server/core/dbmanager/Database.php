@@ -157,6 +157,7 @@ use Synth\Core\DbManager\Dao\SocialTaskEventDao;
 use Synth\Core\DbManager\Dao\SocialTaskInputDao;
 use Synth\Core\DbManager\Dao\SttConnectorDao;
 use Synth\Core\DbManager\Dao\TtsConnectorDao;
+use Synth\Core\DbManager\Dao\TtsFillerDao;
 use Synth\Core\DbManager\Dao\TtsPronunciationDao;
 use Synth\Core\DbManager\Dao\VisualContextDao;
 use Synth\Core\DbManager\Dao\VisualDescriptionRevisionDao;
@@ -313,6 +314,7 @@ final class Database
         WorkerJobDao::class,
         ActionCustomDao::class,
         ActionDao::class,
+        TtsFillerDao::class,
         TtsPronunciationDao::class,
         ItemDescriptionCustomDao::class,
         ItemDescriptionDao::class,

@@ -74,6 +74,7 @@ $synthApiBodyLimits = [
     'vision/describe' => 1048576,            // a visual-context event; the image itself goes to media.php
     'voice/preview.php' => 4096,
     'voice/samples.php' => 4096,
+    'tts/fillers' => 2048,
     'tts/voice-preview' => 4096,
     'tts/voice-sample' => 4096,
     'tts/voice-samples' => 4096,
@@ -109,7 +110,7 @@ if ($method === 'POST' && isset($synthApiBodyLimits[$route])) {
 }
 
 // Keep deletion tickets, private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
-if (in_array($route, ['context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync'], true)) {
+if (in_array($route, ['context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }
