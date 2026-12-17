@@ -99,6 +99,18 @@ final class BglTracker
                 || $remaining[$index]['origin_plugin'] !== $sample['origin_plugin']) {
                 throw new \UnexpectedValueException('Invalid snapshot sample');
             }
+            // Match the flat snapshot reader without changing legacy position tracking.
+            foreach (self::FORMS as $form) {
+                if (!isset($sample[$form])) {
+                    continue;
+                }
+                $ref = $sample[$form];
+                if (in_array($ref['form_id'], ['0x00000000', '0x00000014'], true)
+                    || str_starts_with($ref['form_id'], '0xFF')
+                    || preg_match('/[\x00-\x1f\x7f]/', $ref['plugin'])) {
+                    throw new \UnexpectedValueException('Invalid snapshot reference');
+                }
+            }
             unset($remaining[$index]);
             $samples[] = $sample;
         }
