@@ -866,6 +866,16 @@ running; otherwise (or for an older server or client) nothing is sent and the cl
 (`synth.notify.hint.v1`: `welcome`, then `wake` with topic `speech`) are defined by
 `protocol/v2/schemas/notify-hint.schema.json`; see `protocol/v2/README.md` and `managers/Notification/README.md`.
 
+## Ordered Auto Chat speech
+
+The optional v2 capability `dialogue.autochat_ordered.v1` promises that NPC playback and captions,
+including failed and text-only replies, wait for the same turn's player line. With `MessageQueue`
+enabled, the client lists it alongside `message.queue` and `message.outbox` if the 128-entry manifest
+has room. The initialized set must match each request. Only streaming owned turns with all three
+capabilities and an enabled server queue can send pending player speech. Otherwise the server
+synthesizes configured player speech synchronously. The existing speech message ID identifies a
+queued result. No new response field is required.
+
 ## Queued speech results (`message.queue`)
 
 The optional v2 capability `message.queue` lets the server hand a speech result over through the durable queue

@@ -52,9 +52,20 @@ struct DialogueCaption final {
 
     // Consumed once by the flat game thread on presentation, even if a paused caption resumes later.
     mutable bool recent_npc_pending{};
+    std::weak_ptr<const DialogueCaption> preceding_player{};
+
+    // Both playback and captions check this without blocking the game thread or the media worker.
+    [[nodiscard]] bool waiting_for_player() const noexcept {
+        const auto player = preceding_player.lock();
+        if (!player || player->cancellation.is_cancelled()) return false;
+        const auto state = player->delivery->load(std::memory_order_acquire);
+        // Playback destruction marks discarded before handing its retained caption to the fallback queue.
+        // An actual discard releases the last owner or rejects the scene.
+        return !player->scene_rejected() && state != DialogueDelivery::spoken && state != DialogueDelivery::text_complete;
+    }
 
     [[nodiscard]] bool scene_ready(core::SnapshotClock::time_point now) const noexcept {
-        return !admission || admission->ready(now);
+        return !waiting_for_player() && (!admission || admission->ready(now));
     }
     [[nodiscard]] bool scene_rejected() const noexcept {
         return admission && admission->rejected.load(std::memory_order_acquire);
@@ -99,7 +110,7 @@ public:
         if (!lock.owns_lock()) return {};
         const auto due = [now](const Caption& value) {
             return value && value->admission && !value->cancellation.is_cancelled() &&
-                !value->scene_rejected() && !value->scene_ready(now);
+                !value->scene_rejected() && !value->waiting_for_player() && !value->scene_ready(now);
         };
         if (due(active_)) return active_;
         return !pending_.empty() && due(pending_.front()) ? pending_.front() : Caption{};
@@ -113,7 +124,7 @@ public:
             pending_.front()->mark_delivery(DialogueDelivery::discarded);
             pending_.pop_front();
         }
-        pending_.push_back(std::move(caption));
+        insert_ordered(std::move(caption));
     }
 
     // Playback errors are reported on the game thread; keep their caption pending on contention.
@@ -125,7 +136,7 @@ public:
             pending_.front()->mark_delivery(DialogueDelivery::discarded);
             pending_.pop_front();
         }
-        pending_.push_back(std::move(caption));
+        insert_ordered(std::move(caption));
     }
 
     [[nodiscard]] Caption frame(std::uint64_t generation, Caption spoken, bool paused,
@@ -175,6 +186,14 @@ public:
     }
 
 private:
+    // A late player fallback must precede any text already waiting for that same player.
+    void insert_ordered(Caption caption) {
+        const auto before = std::find_if(pending_.begin(), pending_.end(), [&](const Caption& queued) {
+            return queued->preceding_player.lock() == caption;
+        });
+        pending_.insert(before, std::move(caption));
+    }
+
     std::mutex mutex_;
     std::deque<Caption> pending_;
     Caption active_;

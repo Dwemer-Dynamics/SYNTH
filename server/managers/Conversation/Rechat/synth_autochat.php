@@ -174,10 +174,17 @@ function synth_autochat_record_history($db, array $data): void
     (new \Synth\Core\DbManager\Dao\EventWriterDao($db))->recordNativeHistoryOnce(['utterance_id' => $line['utterance_id'], 'delivery_state' => 'received'] + $data);
 }
 
-// Publishes the accepted line once per owner as the player's own speech, addressed to the exact target under the
-// deterministic utterance id. It is voiced only through the player's configured TTS, generated before the line is
-// buffered, otherwise text-only. Buffering is not delivery: the route is recorded when the line is written, and
-// nothing here marks the line spoken, played or heard.
+// Queue transport alone does not guarantee that failed or text-only NPC captions wait for the player.
+function synth_autochat_queue_negotiated(array $event): bool
+{
+    return synth_json_streaming_enabled() && synth_protocol_owns_dialogue_turn($event)
+        && in_array('dialogue.autochat_ordered.v1', $event['capabilities'] ?? [], true)
+        && in_array('message.queue', $event['capabilities'] ?? [], true)
+        && \Synth\Managers\MessageHandler\ResponseOutbox::negotiated($event);
+}
+
+// The streaming writer commits the player route before we dispatch its frozen voice plan.
+// Older clients and process-local providers keep the synchronous path.
 function synth_autochat_emit_player_line(bool $voiced): bool
 {
     $line = synth_autochat_line();
@@ -187,26 +194,54 @@ function synth_autochat_emit_player_line(bool $voiced): bool
     $target = $line['target'];
     $metadata = ['listener' => $target['display_name'], 'listener_formid' => $target['form_id'],
         'listener_plugin' => $target['origin_plugin'], 'utterance_id' => $line['utterance_id'], 'volume' => 1.0];
-    $seed = null;
+    $entry = null;
     if ($voiced) {
-        require_once dirname(__DIR__, 3).'/managers/TtsStudio/Native/synth_tts_plan.php';
-        // A voice failure keeps the line text-visible (failed speech status, or text-only when no plan could be
-        // captured); provider errors are not logged.
+        $root = dirname(__DIR__, 3);
+        require_once $root.'/managers/TtsStudio/Native/synth_tts_plan.php';
+        $event = \Synth\Bootstrap::requestEvent()['json'];
+        $queue = synth_autochat_queue_negotiated($event)
+            && \Synth\Bootstrap::db()->isTransactionIdle();
+        $seed = null;
         try {
-            $plan = synth_capture_tts_plan(dirname(__DIR__, 3), 'Player', $line['text'], 'default', $line['text']);
-            $seed = $plan['cache_seed'];
-            $output = synth_call_planned_npc_tts($plan, $line['text'], 'default', $seed);
+            $inputs = $actor = null;
+            if ($queue) {
+                $actor = synth_protocol_response_speaker('Player', 'player', $event);
+                if (!$actor) throw new LogicException('autochat_player_unavailable');
+                // player_tts has installed the player's own connector and overrides. Drop NPC voice fallbacks.
+                $inputs = array_intersect_key(\Synth\Bootstrap::snapshot(), array_flip(SYNTH_TTS_PLAN_GLOBALS));
+                unset($inputs['SYNTH_CORE_CURRENT_NPC_DATA'], $inputs['SYNTH_CORE_CURRENT_PROFILE_DATA'],
+                    $inputs['TTS_NPC_ORIGINAL_VOICE'], $inputs['TTS_NPC_FALLBACK_VOICE'],
+                    $inputs['TTS_NPC_RESOLVED_VOICE'], $inputs['TTS_NPC_RESOLVED_VOICE_SAMPLE']);
+                $inputs['SYNTH_SPEECH_ROLE'] = 'player';
+            }
+            $plan = synth_capture_tts_plan($root, 'Player', $line['text'], 'default', $line['text'], $inputs, $actor);
+            if ($queue && synth_should_defer_speech_tts($plan)) {
+                $message = \Synth\Bootstrap::db()->withNativeRequestLock(
+                    static fn() => \Synth\Managers\MessageHandler\SpeechMessages::admit($event, $line['utterance_id']), 2000);
+                if ($message === null) throw new RuntimeException('autochat_queue_unavailable');
+                $seed = $plan['cache_seed'];
+                $entry = ['speaker' => 'Player', 'speaker_identity' => $actor, 'text' => $plan['text'],
+                    'mood' => 'default', 'cache_seed' => $seed, 'cache_key' => md5($seed),
+                    'tts_plan' => $plan, 'utterance_id' => $line['utterance_id']];
+                $metadata['autochat_message_id'] = $message;
+            } else {
+                $seed = $plan['cache_seed'];
+                $output = synth_call_planned_npc_tts($plan, $line['text'], 'default', $seed);
+            }
         } catch (SYNTHProtocolCancelled $error) { throw $error; }
         catch (Throwable) { $output = false; }
-        if ($seed !== null) synth_finish_immediate_npc_tts($seed, $output, 'Player', $line['utterance_id']);
+        if ($seed !== null) {
+            $metadata['tts_cache_key'] = md5($seed);
+            if ($entry === null) synth_finish_immediate_npc_tts($seed, $output, 'Player', $line['utterance_id']);
+        }
         synth_protocol_assert_request_active();
     }
-    if ($seed !== null) $metadata['tts_cache_key'] = md5($seed);
-    else $metadata['text_only'] = true;
+    if (!isset($metadata['tts_cache_key'])) $metadata['text_only'] = true;
     // Marked only once the line is buffered: a buffering failure leaves it unpublished and propagates, which ends
     // the root before any NPC provider call.
     synth_buffer_response_line('Player', 'say', $line['text'], $metadata, 'player');
     \Synth\Bootstrap::setAt('SYNTH_AUTOCHAT', 'published', true);
+    if ($entry !== null) \Synth\Managers\SpeechManager\StreamedSpeech::dispatch($entry, $message);
     return true;
 }
 

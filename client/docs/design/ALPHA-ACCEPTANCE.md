@@ -29,6 +29,8 @@ See [AUTO-CHAT.md](AUTO-CHAT.md#automated-checks).
 
 - [ ] Automated: the listed native suites, build gates and the paired `autochat` loopback scenario
   on the exact client and server commits; both DLLs built and both packages audited.
+- [ ] With queued Auto Chat, delay player audio and check that failed and text-only NPC captions
+  wait for player playback or text fallback. Repeat with an older client and check synchronous synthesis.
 - [ ] Flat in game: select Auto Chat, typed and push-to-talk turns show the generated player line
   then the NPC reply; `/talk` and external requests are refused; the target leaving cancels only
   that turn.

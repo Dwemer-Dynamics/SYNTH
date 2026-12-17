@@ -259,6 +259,8 @@ public:
             result.push_back("diary.automatic.sleep");
             result.push_back("diary.automatic.wait");
         }
+        // Keep existing capabilities when the v2 manifest is full. The server then voices Auto Chat synchronously.
+        if (message_queue && result.size() < 128) result.push_back("dialogue.autochat_ordered.v1");
         return result;
     }
 
