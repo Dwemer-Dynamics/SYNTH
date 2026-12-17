@@ -58,10 +58,11 @@
     grid-auto-rows: minmax(54px, auto);
     gap: 10px;
 }
-/* Slots five, nine and ten keep their positions even without the intervening destinations. */
+/* Keep the same grid positions when intervening destinations are unavailable. */
 #open-diaries { grid-area: 2 / 2; }
 #browser-home-button { grid-area: 3 / 3; }
 #server-plugins-button { grid-area: 4 / 1; }
+#master-settings-button { grid-area: 5 / 1; }
 #master-modal .setting-btn {
     display: flex;
     align-items: center;
@@ -146,6 +147,7 @@
     #open-diaries { grid-area: 3 / 1; }
     #browser-home-button { grid-area: 5 / 1; }
     #server-plugins-button { grid-area: 5 / 2; }
+    #master-settings-button { grid-area: 7 / 1; }
     #master-modal .choices { --rows: 7; }
     #master-modal .prisma-panels-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -153,6 +155,7 @@
     #open-diaries { grid-area: 5 / 1; }
     #browser-home-button { grid-area: 9 / 1; }
     #server-plugins-button { grid-area: 10 / 1; }
+    #master-settings-button { grid-area: 13 / 1; }
     #master-modal .choices { --rows: 13; }
     #master-modal .prisma-panels-layout { grid-template-columns: 1fr; }
 }

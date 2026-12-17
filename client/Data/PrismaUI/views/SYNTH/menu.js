@@ -83,7 +83,12 @@
             innerHeight * .70, innerWidth * .86) + 'px');
     }
     fitMenu();
-    window.addEventListener('resize', fitMenu);
+    window.addEventListener('resize', () => {
+        fitMenu();
+        // A change in column count can move the focused shortcut below the grid viewport.
+        const focused = document.activeElement;
+        if (byId('shortcuts').contains(focused)) focused.scrollIntoView({block: 'nearest'});
+    });
 
     // Native accepts only one mutation at a time, including an undecided send.
     function syncControls() {
@@ -258,7 +263,9 @@
         byId('npc-wheel-detail').textContent = npc?.location || '';
         byId('companion').hidden = !npc?.follower;
         wheel.querySelector('[data-slot=profile]').hidden = !can('profileRefresh');
-        wheel.querySelector('[data-slot=settings]').hidden = !can('settings');
+        const settingsSlot = wheel.querySelector('[data-slot=settings]');
+        settingsSlot.hidden = !can('settings');
+        let settingsShortcut;
         byId('npc-wheel-activate').hidden = !can('npcActivate');
         byId('npc-wheel-refresh').hidden = !can('npcPortrait');
         byId('shortcuts').hidden = !available;
@@ -274,7 +281,8 @@
             if (slot.dataset.slot === 'talk') shortcut.replaceChildren(shortcut.querySelector('svg'), 'Chat');
             shortcut.dataset.help = help[slot.dataset.slot];
             shortcut.onclick = () => slot.click();
-            byId('shortcuts').append(shortcut);
+            if (slot === settingsSlot) settingsShortcut = shortcut;
+            else byId('shortcuts').append(shortcut);
         }
         const books = ['player', 'narrator'].filter(role => can('diary.' + role));
         if (available && books.length) {
@@ -320,6 +328,12 @@
                 command(action);
             };
             byId('shortcuts').append(button);
+        }
+        // Settings is the last grid shortcut and shares the left wheel position with Profile.
+        if (settingsShortcut) {
+            settingsShortcut.id = 'master-settings-button';
+            byId('shortcuts').append(settingsShortcut);
+            settingsSlot.hidden = can('profileRefresh');
         }
         if (available) byId('target').click();
         else {
