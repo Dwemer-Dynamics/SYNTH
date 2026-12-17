@@ -15,7 +15,7 @@ SynthUi.page('automations', ctx => {
     const pad = n => String(n).padStart(2, '0');
     const clock = minute => pad(Math.floor(minute / 60)) + ':' + pad(minute % 60);
     const stamp = value => new Date(value).toLocaleString();
-    let data, request, timer;
+    let data, request, timer, resultLoad;
 
     // Distinguish a stored plan from a current execution claim.
     function card(group, row, index) {
@@ -60,7 +60,6 @@ SynthUi.page('automations', ctx => {
         clearTimeout(timer);
         const current = request = new AbortController();
         const timeout = setTimeout(() => current.abort(), 12000);
-        result.hidden = true;
         clear('Verifying the loaded game…');
         try {
             const reply = await api.json(url.root('/edit/automations'), {
@@ -75,7 +74,7 @@ SynthUi.page('automations', ctx => {
         } finally {
             clearTimeout(timeout);
             if (current === request) {
-                result.hidden = false;
+                resultLoad = body.load;
                 request = null;
                 load();
             }
@@ -117,6 +116,8 @@ SynthUi.page('automations', ctx => {
 
     // Remove stale records when their context is unavailable.
     function clear(message, type) {
+        resultLoad = null;
+        result.hidden = true;
         data = null;
         if (work.contains(document.activeElement)) refresh.focus();
         work.replaceChildren();
@@ -138,7 +139,8 @@ SynthUi.page('automations', ctx => {
             const next = body.overview;
             if (JSON.stringify(next) === JSON.stringify(data)) return;
             const sameLoad = data?.load === next.load;
-            if (data && !sameLoad) result.hidden = true;
+            if (resultLoad !== next.load) resultLoad = null;
+            result.hidden = !resultLoad;
             data = next;
             render(sameLoad);
         } catch {
@@ -157,7 +159,6 @@ SynthUi.page('automations', ctx => {
         clearTimeout(timer);
         request?.abort();
         request = null;
-        result.hidden = true;
         clear('Waiting for the loaded playthrough…');
     }
 
