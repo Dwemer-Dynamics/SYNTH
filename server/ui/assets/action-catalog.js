@@ -222,7 +222,7 @@ SynthUi.page('action-catalog', ctx => {
         });
         rows.replaceChildren(...groups);
         shown.textContent = (count === catalog.actions.length ? '' : count + ' of ') + catalog.actions.length + ' actions';
-        root.querySelector('[data-actor]').textContent = npcView ? npcView.actor + ' as ' + SCOPES[npcView.scope] : '';
+        root.querySelector('[data-actor]').textContent = npcView ? npcView.actor + ' as ' + SCOPES[npcView.scope] : state.npc ? npcStatus.textContent : '';
         status(line, count ? '' : 'No action matches these filters.');
         remember();
     };
@@ -289,12 +289,21 @@ SynthUi.page('action-catalog', ctx => {
             : 'Cooldowns are counted at the last game time the server saw.';
         status(npcStatus, npcView.actor + ' as ' + SCOPES[npcView.scope] + '. ' + clock);
     };
+    // A newer check or Clear supersedes any earlier lookup still in flight.
+    let npcSequence = 0;
     const checkNpc = async () => {
+        const sequence = ++npcSequence;
+        npcView = null;
+        npcResult.hidden = true;
+        npcClear.hidden = false;
         status(npcStatus, 'Checking ' + state.npc + '…');
+        if (catalog) render();
         try {
-            npcView = await api.json(url.edit('/action-catalog/actor') + '?' + new URLSearchParams({name: state.npc, scope: state.npcScope}), {signal});
+            const result = await api.json(url.edit('/action-catalog/actor') + '?' + new URLSearchParams({name: state.npc, scope: state.npcScope}), {signal});
+            if (sequence !== npcSequence) return;
+            npcView = result;
         } catch (error) {
-            if (error?.name === 'AbortError') return;
+            if (sequence !== npcSequence || error?.name === 'AbortError') return;
             npcView = null;
             npcResult.hidden = true;
             status(npcStatus, error.status === 400 ? error.message : 'The NPC check could not be read right now.', 'error');
@@ -318,6 +327,7 @@ SynthUi.page('action-catalog', ctx => {
         checkNpc();
     });
     npcClear.addEventListener('click', () => {
+        npcSequence++;
         npcForm.reset();
         state.npc = '';
         state.npcScope = 'npc';

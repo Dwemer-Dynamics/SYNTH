@@ -33,7 +33,9 @@
 .action-catalog-page .ac-chip { padding: 1px var(--synth-space-3); background: var(--synth-surface-3); border: 1px solid var(--synth-border-soft); border-radius: var(--synth-radius-pill); font-size: .8rem; }
 
 /* Details dialog */
-.action-catalog-page .ac-dialog { width: min(860px, calc(100vw - 2rem)); }
+.action-catalog-page .ac-dialog { box-sizing: border-box; width: min(860px, calc(100vw - 2rem)); }
+.action-catalog-page .ac-edit :is(input, textarea, label) { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.action-catalog-page [data-actor] { overflow-wrap: anywhere; }
 .action-catalog-page .ac-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--synth-space-4); margin-bottom: var(--synth-space-4); }
 .action-catalog-page .ac-dialog-title { margin: 0; font-size: 1.1rem; color: var(--synth-accent); overflow-wrap: anywhere; }
 .action-catalog-page .ac-description { margin: 0 0 var(--synth-space-4); overflow-wrap: anywhere; }
