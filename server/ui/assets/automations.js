@@ -17,7 +17,7 @@ SynthUi.page('automations', ctx => {
     const pad = n => String(n).padStart(2, '0');
     const clock = minute => pad(Math.floor(minute / 60)) + ':' + pad(minute % 60);
     const stamp = value => new Date(value).toLocaleString();
-    let data, request, timer, resultLoad;
+    let data, request, timer, resultLoad, uncertainWrite;
 
     // Distinguish a stored plan from a current execution claim.
     function card(group, row, index) {
@@ -80,7 +80,8 @@ SynthUi.page('automations', ctx => {
                 const conflict = routine ? 'Game or routine could not be verified. Nothing was cancelled.'
                     : 'Game or commitment could not be verified. Nothing was dropped.';
                 const uncertain = routine ? 'Cancellation unconfirmed.' : 'Drop unconfirmed.';
-                status(result, error.status === 409 ? conflict : uncertain + ' Check the refreshed list.', 'error');
+                uncertainWrite = error.status !== 409;
+                status(result, uncertainWrite ? uncertain + ' Refresh to verify the saved state.' : conflict, 'error');
             }
         } finally {
             clearTimeout(timeout);
@@ -126,9 +127,12 @@ SynthUi.page('automations', ctx => {
     }
 
     // Remove stale records when their context is unavailable.
-    function clear(message, type) {
-        resultLoad = null;
-        result.hidden = true;
+    function clear(message, type, keepUncertain = false) {
+        if (!keepUncertain || !uncertainWrite) {
+            resultLoad = null;
+            uncertainWrite = false;
+        }
+        result.hidden = !resultLoad;
         data = null;
         if (work.contains(document.activeElement)) refresh.focus();
         work.replaceChildren();
@@ -150,12 +154,15 @@ SynthUi.page('automations', ctx => {
             const next = body.overview;
             if (JSON.stringify(next) === JSON.stringify(data)) return;
             const sameLoad = data?.load === next.load;
-            if (resultLoad !== next.load) resultLoad = null;
+            if (resultLoad !== next.load) {
+                resultLoad = null;
+                uncertainWrite = false;
+            }
             result.hidden = !resultLoad;
             data = next;
             render(sameLoad);
         } catch {
-            if (current === request) clear('Could not read automations. Select Refresh to retry.', 'error');
+            if (current === request) clear('Could not read automations. Select Refresh to retry.', 'error', true);
         } finally {
             clearTimeout(timeout);
             if (current === request) {
