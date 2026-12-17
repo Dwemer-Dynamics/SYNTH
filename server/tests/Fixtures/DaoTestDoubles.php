@@ -85,6 +85,8 @@ final class DaoTestDoubles
         RequestExecutionDao::inject(new class($fake) extends RequestExecutionDao {
             public function __construct(private object $fake) {}
 
+            public function spectatorBlocksReply(string $sessionId, string $requestId, int $generation): bool { return false; }
+            public function spectatorFenced(string $sessionId, string $requestId, int $generation): bool { return false; }
             public function ownerState(string $sessionId, string $requestId, int $generation): ?array
             {
                 $session = $this->fake->escapeLiteral($sessionId);
@@ -108,6 +110,8 @@ final class DaoTestDoubles
         RequestExecutionDao::inject(new class($fake) extends RequestExecutionDao {
             public function __construct(private object $fake) {}
 
+            public function spectatorBlocksReply(string $sessionId, string $requestId, int $generation): bool { return false; }
+            public function spectatorFenced(string $sessionId, string $requestId, int $generation): bool { return false; }
             public function ownerState(string $sessionId, string $requestId, int $generation): ?array
             {
                 $session = $this->fake->escapeLiteral($sessionId);
@@ -202,6 +206,8 @@ final class DaoTestDoubles
         RequestExecutionDao::inject(new class($log, $script) extends RequestExecutionDao {
             public function __construct(private object $log, private array $script) {}
             public function lockSession(string $sessionId): bool { return ($this->log)(__FUNCTION__, func_get_args()); }
+            public function spectatorBlocksReply(string $sessionId, string $requestId, int $generation): bool { return false; }
+            public function spectatorFenced(string $sessionId, string $requestId, int $generation): bool { return false; }
             public function lockForClaim(string $sessionId, string $requestId): ?array { ($this->log)(__FUNCTION__, func_get_args()); return $this->script['existing'] ?? null; }
             public function insertClaim(string $sessionId, string $requestId, string $turnId, int $generation, string $requestSha256, string $eventType): bool { return ($this->log)(__FUNCTION__, func_get_args()); }
             public function cancelOlderGenerations(string $sessionId, int $generation): bool { return ($this->log)(__FUNCTION__, func_get_args()); }

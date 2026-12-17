@@ -14,6 +14,9 @@ use Synth\Core\Entities\System\BglPosition;
 use Synth\Managers\GameRpc\AdvertisedMethods;
 use Synth\Managers\GameRpc\GameRpcClient;
 use Synth\Managers\GameRpc\GameRpcMethods;
+use Synth\Managers\GameRpc\NotifyGameRpcClient;
+use Synth\Managers\GameRpc\RpcBridge;
+use Synth\Managers\GameRpc\RpcLoopback;
 
 /** One bounded position read of due roster NPCs over game RPC. */
 final class BglTracker
@@ -116,6 +119,30 @@ final class BglTracker
         }
 
         return $sample;
+    }
+
+    /**
+     * Where the player is now, asked of the running flat game bound to the channel for this playthrough; null when no such
+     * game is bound or it does not answer for the player (a busy or older game included). Never stored.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function livePlayer(string $playthroughId, int $timeoutMs): ?array
+    {
+        foreach (array_slice(RpcLoopback::boundSessions(), 0, RpcBridge::MAX_SESSIONS) as $sessionId) {
+            if (BglEnrollment::playthroughOfSession(null, $sessionId) !== $playthroughId) {
+                continue;
+            }
+            try {
+                $client = new NotifyGameRpcClient($sessionId);
+
+                return self::supported($client) ? self::player($client, $playthroughId, $timeoutMs) : null;
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return null;
     }
 
     /**

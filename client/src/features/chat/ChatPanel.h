@@ -10,8 +10,10 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -45,6 +47,14 @@ namespace synth {
             bool          deletable{};
         };
 
+        // Local display only. Copy the handles under the lock so the HUD never copies history or notes per frame.
+        struct RecentLine {
+            bool vanilla{};
+            std::string speaker;
+            std::string text;
+        };
+        using Recent = std::array<std::shared_ptr<const RecentLine>, 12>;  // newest first
+
         // The server's history answer (POST /api/v1/context/history).
         struct History {
             std::string       target;  // empty while the session has no target
@@ -75,6 +85,7 @@ namespace synth {
             std::string speaker;      // the NPC whose line is playing, if any
             std::size_t pending{};    // replies the server is still writing
             std::size_t queued{};     // requests waiting for a network worker
+            bool        privateChat{};  // ordinary typed input goes to the private narrator or object
         };
 
         static ChatPanel& get();
@@ -95,6 +106,10 @@ namespace synth {
         void publishMessage(std::uint64_t argGeneration, std::string argMessage);
 
         [[nodiscard]] View view() const;
+
+        void addRecent(std::uint64_t argGeneration, bool argVanilla, std::string_view argSpeaker, std::string_view argText) noexcept;
+        void clearRecent(std::uint64_t argGeneration);
+        [[nodiscard]] Recent recent() const;
 
         void publishStatus(Status argStatus);
         [[nodiscard]] Status status() const;
@@ -121,6 +136,7 @@ namespace synth {
         std::optional<Request> waiting;
         View                   current;
         Status                 hud;
+        Recent                 recentLines{};
     };
 
 }

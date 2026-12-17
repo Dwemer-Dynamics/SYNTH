@@ -14,3 +14,6 @@ running (`SYNTH_NOTIFY_SERVER=0` turns that off), `tools/notify-server-wsl.sh` r
 
 `mcp-access.php` reads or sets the MCP adapter's access mode (`status|off|read-only|read-write`); it runs only as root
 (see [docs/MCP-ADAPTER.md](../docs/MCP-ADAPTER.md)).
+
+`bgl-nav-graph.php` reads a Fallout 4 load order's navigation graph from its plugin files and, with `--store`, stores it for
+Background Life travel estimates (see [managers/BglManager/README.md](../managers/BglManager/README.md)).

@@ -82,7 +82,8 @@ final class TurnHistoryLoader
             \Logger::phaseStart("current_task_fetch", [
                 "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
             ]);
-            $task=DataGetCurrentTask('speaker');
+            $task = Spectator::npcTurn() && ($turn->wireEvent['protocol_version'] ?? 1) !== 2
+                ? '' : DataGetCurrentTask('speaker');
             \Synth\Bootstrap::set('COMMAND_PROMPT', \Synth\Bootstrap::config('COMMAND_PROMPT') . ($task));
             \Logger::phaseEnd("current_task_fetch", [
                 "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
@@ -136,7 +137,9 @@ final class TurnHistoryLoader
         require_once $path.'managers/Conversation/Rechat/synth_rechat_routes.php';
         require_once $path.'managers/ContextManager/Native/synth_control.php';
         $rechatRootAudience = synth_rechat_root_audience($db, \Synth\Bootstrap::requestEvent()['json'] ?? []);
-        if (\Synth\Bootstrap::has('SYNTH_EXECUTION_MODE') && strtoupper((string)\Synth\Bootstrap::config("SYNTH_EXECUTION_MODE")) === "WHISPER") {
+        if (Spectator::npcTurn()) {
+            // A captured root audience remains history, not a new instruction from the player.
+        } elseif (\Synth\Bootstrap::has('SYNTH_EXECUTION_MODE') && strtoupper((string)\Synth\Bootstrap::config("SYNTH_EXECUTION_MODE")) === "WHISPER") {
             if (!\Synth\Bootstrap::has('COMMAND_PROMPT') || !is_string(\Synth\Bootstrap::config("COMMAND_PROMPT"))) {
                 \Synth\Bootstrap::set('COMMAND_PROMPT', "");
             }
@@ -155,7 +158,7 @@ final class TurnHistoryLoader
             \Synth\Bootstrap::set('COMMAND_PROMPT', \Synth\Bootstrap::config('COMMAND_PROMPT') . (("\n\n[Shout mode is active. " . \Synth\Bootstrap::config('PLAYER_NAME') . " is speaking loudly across the area. Reply loudly enough to be heard and treat the exchange as public, audible dialogue.]")));
         }
         // Explicit public audience: the responder is only the transport, never the sole addressee.
-        if (synth_control_everyone_input(\Synth\Bootstrap::requestEvent()['json'] ?? []) || $rechatRootAudience === 'everyone') {
+        if (!Spectator::npcTurn() && (\synth_control_everyone_input(\Synth\Bootstrap::requestEvent()['json'] ?? []) || $rechatRootAudience === 'everyone')) {
             if (!\Synth\Bootstrap::has('COMMAND_PROMPT') || !is_string(\Synth\Bootstrap::config("COMMAND_PROMPT"))) {
                 \Synth\Bootstrap::set('COMMAND_PROMPT', "");
             }

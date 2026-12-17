@@ -2,14 +2,17 @@
 
 // Flat-only reader of the location catalog (docs/design/LOCATION-CATALOG.md): the named BGSLocation records the game has
 // loaded and, for each, what the `location_catalog` event carries. Game thread only; it reads the declared members of
-// the pinned CommonLibF4 headers and no offset of its own. VR never includes this file and never advertises the export.
+// the pinned CommonLibF4 headers plus the one map marker flag below. VR never includes this file and never advertises
+// the export.
 //
 // Sources, as the pinned headers expose them:
 // - identity, name, editor ID (when the runtime keeps one), parentLoc, keywords (BGSKeywordForm), and `cleared`;
 // - markers from `specialRefs` whose BGSLocationRefType editor ID is LocationCenterMarker, MapMarkerRefType,
-//   WorkshopRefType or BossContainer, and from `worldLocMarker`; each needs a reference in memory with a parent cell.
-// Not read: `discovered` (MapMarkerData's flags are not public in the pinned headers), entrance markers (no reference
-// type the headers name), and the horse marker (Skyrim's; no catalog marker type). The catalog sends no value it cannot read.
+//   WorkshopRefType or BossContainer, and from `worldLocMarker`; each needs a reference in memory with a parent cell;
+// - `discovered` from the "can travel to" flag of the location's map marker, at the private MapMarkerData offset the
+//   fast travel action already reads (commonlib_actions.hpp).
+// Not read: entrance markers (no reference type the headers name), and the horse marker (Skyrim's; no catalog marker type).
+// The catalog sends no value it cannot read.
 
 #include "fallout/commonlib_capture.hpp"
 #include "core/location_catalog.hpp"
@@ -83,10 +86,13 @@ public:
             const auto type = special_marker_type(special.type);
             if (!type) continue;
             auto* reference = RE::TESForm::GetFormByID<RE::TESObjectREFR>(special.refData.refID);
+            if (*type == core::CatalogMarkerType::map_marker) note_discovered(result.discovered, reference);
             append_marker(result.markers, *type, reference, state.plugins);
         }
-        if (const auto world = location->worldLocMarker.get())
+        if (const auto world = location->worldLocMarker.get()) {
+            note_discovered(result.discovered, world.get());
             append_marker(result.markers, core::CatalogMarkerType::world_marker, world.get(), state.plugins);
+        }
         if (!result.valid()) return std::nullopt;
         return result;
     }
@@ -176,6 +182,17 @@ private:
         result.uses_parent_map = result.parent.has_value() &&
             space.GetParentWorld(RE::TESWorldSpace::PARENT_USE_FLAG::kMap) != nullptr;
         return result;
+    }
+
+    // The save's discovery of a map marker: true once any of the location's map markers can be travelled to, false when
+    // every one read cannot, unset when no marker carries map marker data. MapMarkerData keeps its flags private at +0x10
+    // (CommonLibF4 asserts the 0x18-byte layout); bit 1 is "can travel to", which the game sets when the marker is discovered.
+    static void note_discovered(std::optional<bool>& discovered, RE::TESObjectREFR* reference) {
+        const auto* extra = reference && reference->extraList ? reference->extraList->GetByType<RE::ExtraMapMarker>() : nullptr;
+        const auto* data = extra ? extra->mapMarkerData : nullptr;
+        if (data == nullptr) return;
+        constexpr std::uint8_t can_travel_to = 0x02;
+        discovered = discovered.value_or(false) || (reinterpret_cast<const std::uint8_t*>(data)[0x10] & can_travel_to) != 0;
     }
 
     static void append_marker(std::vector<core::CatalogMarker>& markers, core::CatalogMarkerType type, RE::TESObjectREFR* reference,

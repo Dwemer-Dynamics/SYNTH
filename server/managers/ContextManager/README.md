@@ -144,3 +144,18 @@ The ordinary dialogue pipeline supplies its session, generation and exact contex
 Without a matching active capture only global rolemaster notes are visible. Version20261220120720 creates
 `core_player_scene_note` keyed by playthrough. Old unscoped `player_scenenote` director rows stay in place and are never
 assigned to a player, rendered in prompts or cleared by a legacy rollback.
+
+## Spectator
+
+`Spectator` holds the request-time checks for the global `general / player.spectator` policy (Version20261222130000,
+`SpectatorPolicyDao`). The policy starts disabled at revision 0 and nothing in this tree writes it, so every check here
+reads off and the ordinary paths run unchanged. When the policy is on, player speech is refused at admission
+(`DialogueManager/SpectatorAdmission`), prompts drop the player from the scene, player-directed NPC lines are cancelled
+before route persistence and Director replies need a verified NPC listener.
+
+A claimed dialogue or rechat request stores the policy epoch and revision it was admitted under. `Spectator::protects()`
+compares that stamp with the current row at route persistence, line release, terminal commit, replay and first receipt:
+the request is protected while the policy is on, when it was admitted on, or when the revision has moved since admission.
+Revision 0 means the policy was never enabled, so unstamped work keeps its ordinary path. Legacy rolemaster workers and
+unrouted legacy dialogue still read the live boolean only. Client-side withdrawal of replies the game already holds is
+not covered here.

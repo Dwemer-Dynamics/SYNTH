@@ -52,8 +52,13 @@ final class TurnRuntimePreparation
                         }
                     }
 
-                    $connectorSlot = !empty($npcData) ? \LLMRandomizer::getConnectorSlot($currentProfileData, $npcData, $npcMaster) : 1;
-                    $connectorId = intval(\LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot));
+                    $choice = ChatModes::exchange(\Synth\Bootstrap::requestEvent()['json'] ?? []);
+                    if ($choice !== null && strcasecmp($jsonSpeaker, "The Narrator") !== 0) {
+                        $connectorId = ChatModes::legacyConnector($currentProfileData, $choice);
+                    } else {
+                        $connectorSlot = !empty($npcData) ? \LLMRandomizer::getConnectorSlot($currentProfileData, $npcData, $npcMaster) : 1;
+                        $connectorId = intval(\LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot));
+                    }
                     $connector = new \Synth\Core\DbManager\Connectors\LLMConnector();
                     $currentConnectorData = $connectorId > 0 ? $connector->getById($connectorId) : null;
                     if ($currentConnectorData) {

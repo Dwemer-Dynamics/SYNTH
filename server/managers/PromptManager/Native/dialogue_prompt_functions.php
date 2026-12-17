@@ -148,6 +148,9 @@ if (!function_exists('synthLoadManagedRechatCuePrompts')) {
     function synthLoadManagedRechatCuePrompts(): array
     {
         $previousSpeaker = synthGetRechatPreviousSpeakerName();
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn() && !\Synth\Managers\ContextManager\Spectator::npcNames([$previousSpeaker])) {
+            return ['Continue the scene in character. Address only a present NPC or speak to yourself.'];
+        }
         $replacements = [
             "{SYNTH_NAME}" => synthGetPromptCharacterName(),
             "{NARRATOR_NAME}" => synthGetNarratorRoleplayName(),
@@ -192,6 +195,9 @@ if (!function_exists('synthLoadManagedRechatCuePrompts')) {
 if (!function_exists('synthLoadManagedRechatListenerPrompt')) {
     function synthLoadManagedRechatListenerPrompt(): string
     {
+        if (\Synth\Managers\ContextManager\Spectator::npcTurn() && !\Synth\Managers\ContextManager\Spectator::npcNames([synthGetRechatPreviousSpeakerName()])) {
+            return 'Name a present NPC or leave blank when speaking to yourself.';
+        }
         $replacements = [
             "{SYNTH_NAME}" => synthGetPromptCharacterName(),
             "{NARRATOR_NAME}" => synthGetNarratorRoleplayName(),

@@ -241,6 +241,7 @@ function synthPrepareNarratorPluginAction(string $action, array $parameters): ?a
 
 function synthInvokeNarratorRolemasterInstruction(string $instruction): bool
 {
+    if (\Synth\Managers\ContextManager\Spectator::enabled(\Synth\Bootstrap::db())) return false;
     if (!function_exists('exec')) {
         return false;
     }
@@ -264,6 +265,7 @@ function synthInvokeNarratorRolemasterInstruction(string $instruction): bool
 
     $attempts = [];
     foreach (array_values(array_unique($phpCandidates)) as $candidate) {
+        if (\Synth\Managers\ContextManager\Spectator::enabled(\Synth\Bootstrap::db())) return false;
         $output = [];
         $returnCode = 0;
         $command = escapeshellarg($candidate) . ' ' . escapeshellarg($managerPath)

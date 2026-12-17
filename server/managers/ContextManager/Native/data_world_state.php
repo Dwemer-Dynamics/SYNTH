@@ -17,6 +17,7 @@ function DataDequeue($timestamp = 0)
 
     $finalData = array();
     foreach ($results as $row) {
+        if (\Synth\Managers\ContextManager\Spectator::rejectQueuedCommand($db, $row)) continue;
         $finalData[] = $row;
     }
 
@@ -131,6 +132,8 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
     $lastDialog = array(); // Initialize the return array
     $followers=[];
     $actorsInRangeList=DataBeingsInCloseRange();
+    $spectating = \Synth\Managers\ContextManager\Spectator::npcTurn();
+    if ($spectating) $actorsInRangeList = implode('|', \Synth\Managers\ContextManager\Spectator::npcNames(explode('|', $actorsInRangeList)));
     $actorsInRange=strtr($actorsInRangeList,["|"=>"\n* "]);
     $actorDetailedList=explode("|",$actorsInRangeList);
     // Not always the same order
@@ -464,6 +467,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
     // Add nearby items to context if available
     $itemsInRange = DataItemsInCloseRange();
 
+    if ($spectating) $itemsInRange = \Synth\Managers\ContextManager\Spectator::withoutPlayerFocus($itemsInRange);
     if (!empty($itemsInRange)) {
         $itemsList = explode(',', $itemsInRange);
         $formattedItems = [];
@@ -644,7 +648,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
         $followersString = "";
     }
 
-	if ($followersString!=\Synth\Bootstrap::config("PLAYER_NAME") && !empty($followersString)) {
+	if (!$spectating && $followersString!=\Synth\Bootstrap::config("PLAYER_NAME") && !empty($followersString)) {
 	    if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
 	        \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");
 	    }
@@ -657,6 +661,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
 	}
     $arr_poi = DataPosibleLocationsToGo();
     if (isset($arr_poi) && is_array($arr_poi) && (count($arr_poi) > 0)) {
+        if ($spectating) $arr_poi = array_map([\Synth\Managers\ContextManager\Spectator::class, 'withoutPlayerFocus'], $arr_poi);
         // Filter blacklisted locations
         if (\Synth\Bootstrap::has('LOCATION_BLACKLIST') && !empty(\Synth\Bootstrap::config('LOCATION_BLACKLIST'))) {
             $blacklistedLocations = array_map('trim', explode(',', strtolower(\Synth\Bootstrap::config("LOCATION_BLACKLIST"))));
@@ -687,6 +692,7 @@ function DataLastInfoFor($actorBeingCalled, $lastNelements = -2,$includeActorDes
         is_array(\Synth\Bootstrap::config("SYNTH_ROLEMASTER_BORED_ACTORS"))
         ? array_values(\Synth\Bootstrap::config("SYNTH_ROLEMASTER_BORED_ACTORS"))
         : synthNearbyActorNamesFromPayload(false, false);
+    if ($spectating) $nearbyActorsList = \Synth\Managers\ContextManager\Spectator::npcNames($nearbyActorsList);
     if (!empty($nearbyActorsList)) {
         if (!\Synth\Bootstrap::has('PROMPT_NEARBY_SECTIONS')) {
             \Synth\Bootstrap::set('PROMPT_NEARBY_SECTIONS', "");

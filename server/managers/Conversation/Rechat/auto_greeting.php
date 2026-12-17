@@ -172,6 +172,7 @@ function synthSelectAutoGreetingCandidate(
 function synthBuildAutoGreetingDirective(array $snapshot, array $previousSnapshot, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): ?array
 {
     $db = \Synth\Bootstrap::db();
+    if (\Synth\Managers\ContextManager\Spectator::enabled($db)) return null;
     $resolveActorState = static function (string $name) use ($db, $npcMaster): array {
         $npc = $npcMaster->getByName($name);
         if (!is_array($npc)) {

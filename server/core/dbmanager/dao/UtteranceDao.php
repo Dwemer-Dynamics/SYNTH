@@ -132,15 +132,17 @@ class UtteranceDao
     // admitted event supplies its scene, Close and Whisper hearers, and the stored route supplies the speaker label
     // and listener. Nothing comes from the receipt's text, the current target or a live scene or name lookup.
     /** @param ?\Closure(string, ?array):string $heard history text for the stored line text (the ordinary route as
-     *  speaker/listener/mode labels for an ordinary line); null when not heard */
-    public function recordReceipt(TurnRequest $receipt, array $character, string $characterId, string $state, ?\Closure $heard): string
+     *  speaker/listener/mode labels for an ordinary line); null when not heard
+     *  @param \Closure(object, array):bool $spectating the Spectator revision fence for the line's own request */
+    public function recordReceipt(TurnRequest $receipt, array $character, string $characterId, string $state, ?\Closure $heard,
+        \Closure $spectating): string
     {
         $event = $this->owned($receipt);
         $payload = $event['payload'];
         $context = $receipt->context;
         $ordinary = $this->ordinaryCapability;
         $db = $this->db;
-        return $this->db->withClaimedRequestLock($this->owner, static function ($connection) use ($db, $event, $payload, $character, $characterId, $state, $heard, $context, $ordinary): string {
+        return $this->db->withClaimedRequestLock($this->owner, static function ($connection) use ($db, $event, $payload, $character, $characterId, $state, $heard, $context, $ordinary, $spectating): string {
             $result = @pg_query_params($connection, "SELECT u.state,u.line_id,u.character_id,u.text,u.speaker_identity_id,a.full_form_id,a.origin_plugin,a.playthrough_id,
                     CASE WHEN o.request_id IS NULL OR op.request_id IS NULL THEN NULL
                         WHEN o.event_type='input_text' AND op.canonical_event#>>'{payload,intent}'='conversation' THEN 'native'
@@ -150,7 +152,7 @@ class UtteranceDao
                             OR (o.event_type='trigger' AND op.canonical_event#>>'{payload,kind}'='rechat'
                                 AND COALESCE(op.canonical_event->'capabilities' ? 'dialogue.rechat.ownership',false)))
                         THEN 'ordinary' END AS origin_kind,
-                    rr.speaker AS route_speaker,rr.utterance_id AS route_utterance,rr.listener_state AS route_listener_state,
+                    rr.spectator_at_issue,rr.speaker AS route_speaker,rr.utterance_id AS route_utterance,rr.listener_state AS route_listener_state,
                     rr.listener AS route_listener,op.canonical_event AS origin_event,o.event_type AS origin_type,
                     CASE WHEN pu.line_id IS NOT NULL THEN CASE WHEN pu.generation=u.generation THEN pu.state END
                         WHEN pr.line_id IS NOT NULL THEN 'unmarked' END AS parent_state,
@@ -244,7 +246,25 @@ class UtteranceDao
                 }
             }
             if ($mode === 'WHISPER') $context = \synth_protocol_listener_private_context($context);
-            if ($heard !== null && $row['origin_kind'] === 'ordinary') {
+            // Sample only for a first, correlated history write. A late /talk receipt must not
+            // recreate its implicit player addressee, even when the line was issued before the switch.
+            // A route without the issuance flag predates it; the revision fence restricts it once the policy has moved.
+            if ($heard !== null && ($row['spectator_at_issue'] === 't' || $spectating($db, ['session_id' => $event['session_id'],
+                'request_id' => $payload['dialogue_request_id'], 'generation' => $event['generation']]))) {
+                // Readers can recover an explicit player listener from the route even without a suffix.
+                // Keep the terminal outcome, but never invent a different exchange for a player line.
+                $listener = $row['route_listener_state'] === 'addressed'
+                    ? json_decode($row['route_listener'], true, flags: JSON_THROW_ON_ERROR) : null;
+                if ($row['origin_kind'] === 'native' || strcasecmp($listener['form_id'] ?? '', '0x00000014') === 0)
+                    return $state;
+                [$people, $ids, $label] = self::spectatorAudience($connection, $origin, $context, $row, $route,
+                    $mode, $noSceneSpeaker !== null, $listener);
+                $labels = ['speaker' => strval($route['display_name'] ?? ''), 'listener' => $label, 'mode' => $mode];
+                $data = self::historyFields($context, 'chat', $heard($row['text'], $labels),
+                    $row['route_utterance'] ?? $row['line_id'], $state);
+                $data['people'] = $people;
+                $db->insertReceiptHistory($connection, $origin, $data, $ids);
+            } elseif ($heard !== null && $row['origin_kind'] === 'ordinary') {
                 // The receipt transaction allocates the history id, so receipt time is the insertion frontier. The
                 // utterance id is the route's speech id, as on the emission-time row, so speech attribution still joins.
                 $listener = $row['route_listener_state'] === 'addressed' && $row['route_listener'] !== null
@@ -258,6 +278,49 @@ class UtteranceDao
                 ($row['origin_mode'] ?? '') === 'WHISPER' ? intval($row['speaker_identity_id']) : null);
             return $state;
         });
+    }
+
+    // Resolve projected actors against the original, unfiltered snapshot. Audience indexes change
+    // under Close and Everyone. Names alone cannot distinguish an NPC from a same-named player.
+    private static function spectatorAudience($connection, array $origin, array $context, array $row, array $route,
+        string $mode, bool $speakerOnly, ?array $listener): array
+    {
+        require_once dirname(__DIR__, 3).'/managers/Conversation/Rechat/synth_rechat_routes.php';
+        $result = @pg_query_params($connection, 'SELECT player_identity_id,target_identity_id,audience_identity_ids,context_payload
+            FROM public.core_runtime_context WHERE session_id=$1 AND generation=$2 AND snapshot_sequence=$3 AND playthrough_id=$4',
+            [$origin['session_id'], $origin['generation'], $context['scene_context_sequence'] ?? $origin['context_sequence'],
+                $row['playthrough_id']]);
+        $snapshot = $result ? pg_fetch_assoc($result) : false;
+        if (!$snapshot) throw new \RuntimeException('Receipt audience unavailable');
+        $capture = json_decode($snapshot['context_payload'], true, flags: JSON_THROW_ON_ERROR);
+        $audience = json_decode($snapshot['audience_identity_ids'] ?? '[]', true, flags: JSON_THROW_ON_ERROR);
+        $speaker = \synth_rechat_actor_key($route);
+        $player = intval($snapshot['player_identity_id']);
+        $to = is_array($listener) ? \synth_rechat_actor_key($listener) : null;
+        $keys = $context['close_hearers'] ?? null;
+        if (!$speakerOnly && $mode === 'CLOSE' && $keys === null) {
+            $close = \synth_rechat_close_audience($capture, $capture);
+            $keys = array_map('synth_rechat_actor_key', [$capture['target'] ?? [], ...($close['audience'] ?? [])]);
+        }
+        if ($speakerOnly) $keys = [$speaker];
+        if ($mode === 'WHISPER') $keys = [\synth_rechat_actor_key($capture['target'] ?? [])];
+
+        $actors = [[$capture['target'] ?? null, $snapshot['target_identity_id']]];
+        foreach ($capture['audience'] ?? [] as $i => $actor) $actors[] = [$actor, $audience[$i] ?? null];
+        $ids = $names = [];
+        foreach ($actors as [$actor, $id]) {
+            $key = is_array($actor) ? \synth_rechat_actor_key($actor) : null;
+            if ($key === null || $actor['playthrough_id'] !== $row['playthrough_id']
+                || strcasecmp($actor['form_id'], '0x00000014') === 0 || intval($id) < 1 || intval($id) === $player
+                || ($keys !== null && !in_array($key, $keys, true))) continue;
+            if (isset($ids[$key]) && $ids[$key] !== intval($id)) throw new \DomainException('receipt_owner_mismatch');
+            $ids[$key] = intval($id);
+            $names[$key] = trim(strval($actor['display_name'] ?? ''));
+        }
+        if ($player < 1 || ($ids[$speaker] ?? null) !== intval($row['speaker_identity_id']))
+            throw new \DomainException('receipt_owner_mismatch');
+        $label = $to !== null && $to !== $speaker && isset($ids[$to]) ? $names[$to] : '';
+        return ['|'.implode('|', array_unique(array_filter($names))).'|', array_values(array_unique($ids)), $label];
     }
 
     // Action results and owned rechats carry no mode; their scope is the proven chain root's.

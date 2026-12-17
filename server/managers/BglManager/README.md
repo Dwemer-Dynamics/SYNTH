@@ -24,11 +24,15 @@ Code:
   `ui/assets/bgl-roster.js` (Playthrough › World & Quests › Background Life).
 - `BglMap.php`, `resources/bgl-maps/*.json` and the page `ui/templates/roleplay-bgl-map.twig` with `ui/assets/bgl-map.js`
   and `bgl-map.css` (Playthrough › World & Quests › Background Life Map, P32).
-- `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php`, `BglEncounter.php`, `BglActivity.php` and their
+- `BglRoutes.php` and `bin/bgl-nav-graph.php`: the navigation graph read offline from the plugin files
+  (`managers/Fallout4/NavmeshReader.php`) and stored for travel estimates.
+- `core/entities/system/BglEnrollment.php`, `BglPosition.php`, `BglLife.php`, `BglEncounter.php`, `BglActivity.php`,
+  `BglNavGraph.php` and their
   DAOs in `core/dbmanager/dao`.
 - Migrations `Version20261214100000`: `core_bgl_enrollment`, `core_bgl_position`; `Version20261215100000`:
   `core_bgl_run`, `core_bgl_entry`; `Version20261216100000`: `core_bgl_letter_delivery`, `core_bgl_player_letter`; `Version20261217100000`:
-  `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`.
+  `core_bgl_encounter`; `Version20261218100000`: `core_bgl_npc_rule`, `core_bgl_activity`; `Version20261225100000`:
+  `core_bgl_nav_graph`.
 
 ## Settings
 
@@ -48,6 +52,7 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_LIFE_CALLS_PER_HOUR` | 12 (1 to 120) | Most runs (model calls) in one real hour, all playthroughs together. |
 | `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`). A JSON driver (as the first-biography writer) is needed. |
 | `BGL_LETTER_TRAVEL_HOURS` | 6 (0 to 72) | Game hours a letter travels, either way. |
+| `BGL_LETTER_ROUTES` | off | A player's letter takes the routed walk to the NPC when that is longer (see Letters). |
 | `BGL_ENCOUNTERS` | off | Meetings of roster NPCs with each other and the player are recorded after each position read (needs `BGL_ENABLED`). |
 | `BGL_CONVERSATIONS` | off | Two roster NPCs that met hold a short conversation (needs `BGL_ENCOUNTERS` and `BGL_LIFE_ENABLED`). |
 | `BGL_CONVERSATIONS_PER_DAY` | 2 (1 to 10) | Most conversations asked for per playthrough and game day. |
@@ -184,6 +189,16 @@ stores a letter to an enrolled NPC in `core_bgl_player_letter`, with the playthr
 (`letter_pending`) until the NPC has read the first. Once it has arrived, the NPC's next inner-life run reads it (at
 most 3 at once) and stores that run as `read_run_id`; with `BGL_LIFE_LETTERS` on that run may answer with a letter to
 the player, whatever the NPC's roster reason and the 3-day letter gap. The answer travels back by courier.
+
+**Routed letter times.** With `BGL_LETTER_ROUTES` on, a player's letter takes the walk from the player to the NPC when that
+is longer than `BGL_LETTER_TRAVEL_HOURS` (at most 72 game hours). When it is sent, the running flat game is asked where the
+player is (`actors.positions`, as the map asks), and the NPC's newest position sample is the other end. `BglRoutes::hours()`
+routes between them on the newest stored navigation graph (see Navigation graph): each end snaps to its 8 nearest nodes in
+the same worldspace (across the map) or interior cell (in all three axes) within 4,096 game units, then Dijkstra finds the
+shortest route. A link inside one frame costs the distance between node centres; a door or a link between frames costs 256
+units. 14,400 units are one game hour (chevo's estimate, not measured in Fallout 4). The arrival is fixed when the letter is
+sent. With no game connected, no sample, no graph, an end the graph does not cover or ends it does not join, the fixed time
+applies. The answer and the page's notice give the letter's travel hours. Letters to the player keep the fixed time.
 
 **In the prompt.** `<background_life>` says, for the NPC's own newest letter, whether the courier brought it and the
 player read it, and for the player's newest letter to the NPC (last 7 game days) its text once the NPC read it, else
@@ -331,7 +346,9 @@ is shown. Read-only; it never changes the roster.
 Each is matched to a map worldspace of the location catalog (`core_worldspace` with `core_location` places) on its plugin
 and editor id, else to the plugin's map with the most places. The view is the catalog's places plus two cells, else the
 manifest's cells. A map is drawn from the catalog: every placed location (at most 1500 in all) is a dot, the ones this
-playthrough discovered are named, over a cell grid. Wheel zooms, dragging pans, Fit shows the whole map.
+playthrough discovered are named, over a cell grid. Wheel zooms, dragging pans, Fit shows the whole map. Unless **Reveal all
+map locations** is on, a place shows only when the player was observed there on the active flat load, or the flat location
+catalog reports its map marker discovered on the save, and so do the places inside it.
 
 **No map picture ships.** The game's map art belongs to the game's publisher and may not be redistributed, and no openly licensed Fallout 4
 map with a clear licence was found. A user may put their own picture in `data/bgl-maps/` (ignored by Git) with the game
@@ -367,6 +384,25 @@ town. The pinned flat CommonLibF4 names no local map camera and no local map ren
 render targets and the Pip-Boy's `localMapExtents` data object), so a capture needs engine offsets nobody has checked in
 game, and a wrong or missing one crashes the game. VR is in the same position. It stays off until those addresses are
 found and verified in game for flat, and in the VR address library for VR.
+
+## Navigation graph
+
+Chevo's game reads its navmesh graph and uploads it. SYNTH reads it offline from the plugin files instead, so no game,
+client build or upload is needed:
+
+    php bin/bgl-nav-graph.php --store "<Fallout 4>/Data" Fallout4.esm DLCRobot.esm
+
+List the load order's plugins, masters first. The files are only read (`managers/Fallout4/README.md`: what is read,
+limits and measurements). Without `--store` it only reports. A read that fails stores nothing. A stored graph is one
+`core_bgl_nav_graph` row, kept by its signature (the first 16 hex digits of a SHA-256 of its content):
+
+- `plugins`: the load order, lower case.
+- `frames`: `[exterior, plugin, local id]` per worldspace or interior cell.
+- `graph`: JSON `{nodes, links, doors}`. `nodes` is flat `[frame, x, y, z]` per node. `links` and `doors` are flat node pairs.
+
+Storing the same graph again only marks it newest. The newest one is the graph routes use, and only the 3 newest are kept.
+The graph is a structural one: no passability, locks or walking cost. Far Harbor and Nuka-World load orders read as
+`incomplete` and store nothing.
 
 ## For P29–P32
 

@@ -434,6 +434,12 @@ function returnLines($lines,$writeOutput=true,$modelResponse=false)
                     $listenerFix2 = [];
                 }
                 $listenerFix2 = array_values(array_unique(array_filter(array_map('normalizeDialogueListenerName', $listenerFix2))));
+                if (\Synth\Managers\ContextManager\Spectator::npcTurn()) {
+                    $listenerFix2 = \Synth\Managers\ContextManager\Spectator::npcNames($listenerFix2);
+                    \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', implode(' and ', $listenerFix2));
+                    \Synth\Bootstrap::set('SCRIPTLINE_LISTENER_ATOMIC', $listenerFix2[0] ?? '');
+                    \Synth\Bootstrap::set('SCRIPTLINE_RECHAT_TARGET', $listenerFix2[0] ?? '');
+                }
 
                 if (is_array($listenerFix2) && (sizeof($listenerFix2)>1)) {
                     if (!\Synth\Bootstrap::has('SCRIPTLINE_LISTENER_CYCLE')) {

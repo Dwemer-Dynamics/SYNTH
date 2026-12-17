@@ -138,7 +138,7 @@ function synth_rechat_reserve_continuation($db, array $event, array $policy, ?st
                     if (isset($policy[$key]) && (!is_int($policy[$key]) || $policy[$key]<1)) throw new InvalidArgumentException('rechat_policy_invalid');
                 }
                 $policy=array_intersect_key($policy,array_flip(['rounds','probability','mode','private','allow_actions',
-                    'random_narration','narration_chance','narration_cooldown','source_profile_id','source_actor_identity_id']));
+                    'random_narration','narration_chance','narration_cooldown','source_profile_id','source_actor_identity_id','chat_mode']));
                 $mode=$policy['mode']==='random' ? ['tight','conversational','group'][random_int(0,2)] : $policy['mode'];
                 $budget=($policy['private'] || $initialTerminal!==null) ? 0 : synth_rechat_roll_budget($policy['rounds'],$policy['probability']);
                 $terminal=$policy['private'] ? 'private' : ($initialTerminal ?? ($budget===0 ? 'budget_exhausted' : null));

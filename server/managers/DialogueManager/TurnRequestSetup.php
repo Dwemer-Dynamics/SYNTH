@@ -12,6 +12,7 @@ final class TurnRequestSetup
     // Before the runtime session loads conf.php and the general settings, so a stored value still wins over these.
     public static function defaults(): void
     {
+        Bootstrap::forget('SYNTH_SPECTATOR_NPC');
         Bootstrap::set('AVOID_TTS_CACHE', true);
         Bootstrap::set('SYNTH_NO_EXAMPLES', true); // Keep prompt examples disabled for the SYNTH runtime.
         Bootstrap::set('MEMORY_THRESHOLD_MODIFIER', 0);    // POST MEMORY

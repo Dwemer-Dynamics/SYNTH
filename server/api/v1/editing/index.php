@@ -334,6 +334,27 @@ function synthEditServeEntity(array $parts, string $method): void
             return;
         }
 
+        if ($entityName === 'chat-mode' && $key === ['selection']) {
+            if (!$answerMethods(['GET', 'HEAD', 'PATCH'])) {
+                return;
+            }
+            if ($query !== []) {
+                throw EditError::invalid('Selection accepts no query parameters.', 'unknown_parameter');
+            }
+            if ($method === 'PATCH') {
+                if (array_keys($values) !== ['key'] || !is_string($values['key'])) {
+                    throw EditError::invalid('Choose a chat mode.', 'bad_body');
+                }
+                try {
+                    \Synth\Managers\CharacterManager\ChatModes::select(\Synth\Managers\ConfigManager\ConfigManager::shared(), $values['key']);
+                } catch (\DomainException) {
+                    throw EditError::invalid('This chat mode no longer exists.', 'unknown_chat_mode');
+                }
+            }
+            synthApiSend(200, ['ok' => true] + \Synth\Managers\CharacterManager\ChatModes::state());
+            return;
+        }
+
         $editor = EntityEditor::createDefault();
         if ($key === []) {
             if ($method === 'POST') {
