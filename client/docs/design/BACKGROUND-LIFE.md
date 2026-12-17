@@ -13,6 +13,10 @@ When the latest acknowledged game snapshot includes a matching NPC and a combat 
 whether the NPC was in combat at capture time. This may be an older observation. Missing observations
 leave the state blank. Refresh clears the previous observations while it reads the current view again. The menu cannot change enrollment or start an activity.
 
+With dashboard access, choose **Open on server** from Roster or **Open history on server**
+from History. The menu closes and your browser opens the corresponding dashboard page.
+History opens without an NPC filter.
+
 The flat client retains the actor handle and history revision for this opening. The browser selects
 a displayed slot. Closing the menu or changing the loaded context retires outstanding reads.
 The VR client does not offer this page.

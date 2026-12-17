@@ -402,6 +402,15 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     }
     using Host = Codec::HostAction;
     using Kind = MenuRequest::Kind;
+    if (event.host == Host::server_life || event.host == Host::server_life_history) {
+        const bool history = event.host == Host::server_life_history;
+        if (!host_request && life.ownsTab(previous.serial, history) && life.receipt &&
+            scene->player().playthrough_id() == target.playthrough_id && !target.session.is_cancelled() &&
+            owner->background_life_allowed() && owner->diary_receipt(target.session) == life.receipt) {
+            host_request = MenuRequest{history ? Kind::server_life_history : Kind::server_life, Target{.session = target.session}};
+        }
+        return false;
+    }
     if (event.host != Host::none)
         host_request = MenuRequest{event.host == Host::activate ? Kind::activate : event.host == Host::portrait ? Kind::portrait :
                                    event.host == Host::server_home ? Kind::server_home :

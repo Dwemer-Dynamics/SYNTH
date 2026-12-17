@@ -1,15 +1,16 @@
 // The host owns actor slots and the revision cursor for each opening.
-function createLifeReader(byId, send, menu, close) {
+function createLifeReader(byId, send, menu, close, dashboard) {
     'use strict';
     const panel = byId('life-panel'), body = byId('life-body'), list = byId('life-list');
     const roster = byId('life-roster'), history = byId('life-history'), actor = byId('life-actor');
     const refresh = byId('life-refresh'), retry = byId('life-retry'), older = byId('life-older');
     const status = byId('life-status'), back = byId('life-back');
-    const summary = byId('life-summary');
+    const summary = byId('life-summary').querySelector('span'), server = byId('life-server');
     let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
     function clear() {
         panel.hidden = true;
+        server.hidden = true;
         list.replaceChildren();
         actor.replaceChildren();
         summary.textContent = status.textContent = selectedForm = '';
@@ -50,6 +51,9 @@ function createLifeReader(byId, send, menu, close) {
         older.disabled = append;
         summary.textContent = slot ? 'Recent history · ' + actor.value + ' · Up to 100 entries' : 'Enrolled NPCs';
         status.textContent = 'Loading…';
+        server.textContent = slot ? 'Open history on server' : 'Open on server';
+        server.title = slot ? "Close this page and open the server's History" :
+            "Close this page and open the server's Background Life page";
         pending = send(direction, slot);
     }
 
@@ -80,6 +84,10 @@ function createLifeReader(byId, send, menu, close) {
         clear();
         menu();
         send('back');
+    };
+    server.onclick = event => {
+        if (event.isTrusted && document.hasFocus() && !panel.hidden && !server.hidden)
+            dashboard(slot ? 'serverLifeHistory' : 'serverLife');
     };
     byId('life-close').onclick = close;
     refresh.onclick = retry.onclick = latest;
@@ -202,5 +210,5 @@ function createLifeReader(byId, send, menu, close) {
         } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
     }
 
-    return {open() { clear(); panel.hidden = false; latest(); roster.focus(); }, clear, receive, key, active: () => !panel.hidden};
+    return {open(granted) { clear(); panel.hidden = false; server.hidden = !granted; latest(); roster.focus(); }, clear, receive, key, active: () => !panel.hidden};
 }

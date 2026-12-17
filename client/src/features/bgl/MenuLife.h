@@ -36,6 +36,11 @@ public:
     ~MenuLife();
     void back();
 
+    // A dashboard command must belong to the currently displayed tab, even during a read.
+    bool ownsTab(std::uint64_t argOpening, bool argHistory) const {
+        return currentAction.request && currentRead.opening == argOpening && (currentAction.slot != 0) == argHistory;
+    }
+
     // A slot selects only a displayed actor. Only the immediately adjacent pages are reachable.
     template<class Owner>
     bool start(Owner& argOwner, const Action& argAction, const core::CancellationToken& argSession, std::uint64_t argOpening) {
