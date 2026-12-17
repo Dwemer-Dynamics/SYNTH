@@ -222,34 +222,34 @@ SynthUi.page('npcs', ctx => {
         {key: 'history', label: 'History'},
         {key: 'info', label: 'Info'},
     ];
-    // Record columns by tab, in chevo's order; kind: text (default), textarea, profile, flag (0/1 checkbox).
+    // Record columns by tab and group; kind: text (default), textarea, profile, flag (0/1 checkbox).
     const FIELDS = {
         general: [
-            {name: 'npc_name', label: 'NPC name', required: true, maxlength: 128, help: 'The name the game reports. Renaming an NPC the game registered can make it register again under its game name.'},
-            {name: 'profile_id', label: 'Profile', kind: 'profile', help: 'Connectors and prompts this NPC uses. Lock the NPC so profile rules and the game keep this choice.'},
-            {name: 'lock_profile', label: 'Lock this NPC', kind: 'flag', help: 'The game and profile rules do not overwrite a locked NPC.'},
-            {name: 'npc_favorite', label: 'Favorite', kind: 'flag'},
+            {group: 'Identity', name: 'npc_name', label: 'NPC name', required: true, maxlength: 128, help: 'The name the game reports. Renaming an NPC the game registered can make it register again under its game name.'},
             {name: 'voiceid', label: 'Voice ID', maxlength: 256},
             {name: 'gender', label: 'Gender', maxlength: 64},
             {name: 'race', label: 'Race', maxlength: 128, help: 'Fallout race or species, such as Human, Ghoul, Synth or Super Mutant.'},
             {name: 'refid', label: 'Ref ID', maxlength: 16, help: 'The in-game reference id (hex).'},
-            {name: 'worldknowledge_tags', label: 'World Knowledge tags', help: 'Comma-separated knowledge classes, such as minutemen,diamond_city.'},
+            {group: 'Profile and preferences', name: 'profile_id', label: 'Profile', kind: 'profile', help: 'Connectors and prompts this NPC uses. Lock the NPC so profile rules and the game keep this choice.'},
+            {name: 'lock_profile', label: 'Lock this NPC', kind: 'flag', help: 'The game and profile rules do not overwrite a locked NPC.'},
+            {name: 'npc_favorite', label: 'Favorite', kind: 'flag'},
+            {group: 'Knowledge and tags', name: 'worldknowledge_tags', label: 'World Knowledge tags', help: 'Comma-separated knowledge classes, such as minutemen,diamond_city.'},
             {name: 'tags', label: 'Tags'},
-            {name: 'prompt_head', label: 'Prompt head', kind: 'textarea', rows: 3, help: 'Only for this NPC: replaces the profile\'s prompt head. Empty uses the profile\'s.'},
+            {group: 'Prompt', name: 'prompt_head', label: 'Prompt head', kind: 'textarea', rows: 3, help: 'Only for this NPC: replaces the profile\'s prompt head. Empty uses the profile\'s.'},
         ],
         roleplay: [
-            {name: 'core', label: 'Summary bio', kind: 'textarea', rows: 4},
+            {group: 'Biography', name: 'core', label: 'Summary bio', kind: 'textarea', rows: 4},
             {name: 'npc_static_bio', label: 'Backstory', kind: 'textarea', rows: 6, help: 'The dynamic profile never changes the backstory.'},
-            {name: 'appearance', label: 'Appearance', kind: 'textarea', rows: 3},
+            {group: 'Character', name: 'appearance', label: 'Appearance', kind: 'textarea', rows: 3},
             {name: 'personality', label: 'Personality', kind: 'textarea', rows: 3},
             {name: 'occupation', label: 'Occupation', kind: 'textarea', rows: 2},
             {name: 'skills', label: 'Skills', kind: 'textarea', rows: 2},
-            {name: 'speechstyle', label: 'Speech style', kind: 'textarea', rows: 2},
             {name: 'goals', label: 'Goals', kind: 'textarea', rows: 3},
+            {group: 'Speech and expression', name: 'speechstyle', label: 'Speech style', kind: 'textarea', rows: 2},
             {name: 'emote_moods', label: 'Emote moods', kind: 'textarea', rows: 2},
         ],
         relationships: [
-            {name: 'relationships', label: 'Relationships (legacy text)', kind: 'textarea', rows: 4, help: 'The old name-keyed notes. Authored relationships below are per playthrough and take precedence in the prompt.'},
+            {group: 'Legacy notes', name: 'relationships', label: 'Relationships (legacy text)', kind: 'textarea', rows: 4, help: 'The old name-keyed notes. Authored relationships below are per playthrough and take precedence in the prompt.'},
         ],
     };
     const RECORD_FIELDS = Object.values(FIELDS).flat();
@@ -298,7 +298,7 @@ SynthUi.page('npcs', ctx => {
             refresh: h('small', {class: 'synth-muted', role: 'status'})};
         const refresh = h('button', {type: 'button', class: 'btn-sm', text: 'Update now', disabled: true});
         refresh.addEventListener('click', requestRefresh);
-        const node = h('fieldset', {class: 'npcs-overrides is-wide'}, h('legend', {text: 'Memory and behaviour'}),
+        const node = h('fieldset', {class: 'npcs-overrides npcs-group is-wide'}, h('legend', {text: 'Memory and behaviour'}),
             h('label', {class: 'npcs-field'}, h('span', {text: '💭 Private thoughts'}), thoughts, notes.thoughts),
             h('label', {class: 'npcs-field'}, h('span', {text: '♻️ Dynamic profile'}), dynamic, notes.dynamic),
             h('fieldset', {class: 'npcs-field npcs-dynamic-fields'}, h('legend', {text: 'Dynamic profile fields'}),
@@ -433,22 +433,31 @@ SynthUi.page('npcs', ctx => {
             panels[tab.key] = panel;
             return panel;
         }));
+        const overrides = overrideBox();
+        // A group starts at its first field. Keep one control per column across tab switches.
         for (const [tab, fields] of Object.entries(FIELDS)) {
-            panels[tab].append(...fields.map(field => {
+            let group;
+            for (const field of fields) {
+                if (!group || field.group) {
+                    group = h('fieldset', {class: 'npcs-group is-wide'}, h('legend', {text: field.group || field.label}));
+                    panels[tab].append(group);
+                }
                 const {control, node} = fieldControl(field);
                 controls[field.name] = control;
-                return node;
-            }));
+                group.append(node);
+            }
         }
-        const overrides = overrideBox();
-        panels.general.insertBefore(overrides.node, controls.prompt_head.closest('label'));
-        panels.relationships.append(h('div', {class: 'npcs-authored is-wide', 'data-authored': ''}));
+        panels.general.append(overrides.node);
+        panels.relationships.append(h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''}));
         panels.life.append(h('div', {class: 'synth-callout is-wide'},
+            h('h3', {class: 'npcs-subhead', text: 'Availability'}),
             h('p', {text: 'Background Life (enrollment, auto actions, letters, home and requests) is not in SYNTH yet. It arrives with the Background Life work; nothing here changes it.'})));
-        panels.history.append(h('div', {class: 'is-wide', 'data-revisions': ''}));
-        panels.history.append(h('div', {class: 'is-wide npcs-history-tools'}, h('button', {type: 'button', 'data-editor-report': '', text: 'Evolution report'}),
-            h('small', {class: 'synth-muted', text: 'Asks the Memory summary connector how this NPC changed across its snapshots.'})),
-        h('div', {class: 'is-wide', 'data-history': ''}));
+        panels.history.append(h('div', {class: 'npcs-section is-wide', 'data-revisions': ''}));
+        panels.history.append(h('section', {class: 'npcs-section is-wide'},
+            h('h3', {class: 'npcs-subhead', text: 'Snapshots'}),
+            h('div', {class: 'npcs-history-tools'}, h('button', {type: 'button', 'data-editor-report': '', text: 'Evolution report'}),
+                h('small', {class: 'synth-muted', text: 'Asks the Memory summary connector how this NPC changed across its snapshots.'})),
+            h('div', {'data-history': ''})));
         panels.info.append(h('div', {class: 'is-wide', 'data-info': ''}));
         return {controls, panels, overrides};
     };
@@ -458,10 +467,12 @@ SynthUi.page('npcs', ctx => {
         const rows = [['NPC id', record.id], ['Actor identity', record.actor_identity_id], ['Playthrough scope', record.scope_playthrough_id],
             ['Last updated (game time)', record.gamets_last_updated], ['Change hash', record.md5]];
         panels.info.querySelector('[data-info]').replaceChildren(
-            h('dl', {class: 'npcs-info'}, rows.map(([label, value]) => [h('dt', {text: label}), h('dd', {class: 'synth-mono', text: value === null || value === undefined || value === '' ? '—' : String(value)})])),
-            h('p', {class: 'synth-muted', text: 'Set by the game registration path; read only. Metadata and extended data hold the overrides set on General.'}),
-            h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', 'data-npc-metadata': '', text: JSON.stringify(record.metadata ?? null, null, 2)})),
-            h('details', {}, h('summary', {text: 'Extended data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)})),
+            h('section', {class: 'npcs-section'},
+                h('h3', {class: 'npcs-subhead', text: 'Registration and stored data'}),
+                h('dl', {class: 'npcs-info'}, rows.map(([label, value]) => [h('dt', {text: label}), h('dd', {class: 'synth-mono', text: value === null || value === undefined || value === '' ? '—' : String(value)})])),
+                h('p', {class: 'synth-muted', text: 'Set by the game registration path; read only. Metadata and extended data hold the overrides set on General.'}),
+                h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', 'data-npc-metadata': '', text: JSON.stringify(record.metadata ?? null, null, 2)})),
+                h('details', {}, h('summary', {text: 'Extended data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)}))),
             record.id ? diaryConsent(Number(record.id)) : null);
     };
 
