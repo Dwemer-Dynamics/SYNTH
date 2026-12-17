@@ -53,6 +53,11 @@ it; never the narrator.
 
 ## Routines in the game
 
+A routine belongs to the placed actor's playthrough, form ID and origin plugin (case-insensitive). The database
+has one slot per playthrough, form ID and activity. A different plugin cannot replace an occupied slot. Each actor
+can edit and clear its own entries even if the other activity belongs to a different plugin. Only the actor's own
+windows count for overlap, prompts, predicted places and work shifts. Clearing removes entries and cannot resume them.
+
 `NpcSchedules::forStatus()` adds `npc_schedules` to every `context_accepted` status of a flat v2 game that lists
 `npc.schedules`: the playthrough's entries (at most 32), each with `schedule_id`, `revision`, the NPC's identity,
 `activity`, `start_minute`, `end_minute` and, with a place, `location_form_id` and `location_origin_plugin`. The game

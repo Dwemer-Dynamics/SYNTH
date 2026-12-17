@@ -64,10 +64,7 @@ final class NpcRoutinePrompt
             }
         }
         $routine = [];
-        foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id']) as $entry) {
-            if (strcasecmp($entry['npc_plugin'], $owner['plugin']) !== 0) {
-                continue;
-            }
+        foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) as $entry) {
             $routine[] = '- ' . $entry['activity'] . ' ' . NpcSchedules::window($entry['start_minute'], $entry['end_minute'])
                 . ($entry['place'] === null ? '' : ' at ' . self::quoted($entry['place']['name']));
         }

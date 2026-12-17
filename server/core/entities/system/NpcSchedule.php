@@ -15,9 +15,9 @@ final class NpcSchedule
     public const ACTIVITIES = ['sleep', 'work'];
 
     /** @return list<array<string, mixed>> */
-    public static function forNpc(?object $db, string $playthroughId, string $npcFormId): array
+    public static function forNpc(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin): array
     {
-        return NpcScheduleDao::current($db)->forNpc($playthroughId, $npcFormId);
+        return NpcScheduleDao::current($db)->forNpc($playthroughId, $npcFormId, $npcPlugin);
     }
 
     /** @return list<array<string, mixed>> */
@@ -28,13 +28,13 @@ final class NpcSchedule
 
     /** @param array{name: string, location_form_id: string, location_plugin: string}|null $place */
     public static function set(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
-        string $activity, int $startMinute, int $endMinute, ?array $place): void
+        string $activity, int $startMinute, int $endMinute, ?array $place): bool
     {
-        NpcScheduleDao::current($db)->set($playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute, $place);
+        return NpcScheduleDao::current($db)->set($playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute, $place);
     }
 
-    public static function clear(?object $db, string $playthroughId, string $npcFormId, ?string $activity): int
+    public static function clear(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity): int
     {
-        return NpcScheduleDao::current($db)->clear($playthroughId, $npcFormId, $activity);
+        return NpcScheduleDao::current($db)->clear($playthroughId, $npcFormId, $npcPlugin, $activity);
     }
 }

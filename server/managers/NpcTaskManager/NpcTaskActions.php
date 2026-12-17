@@ -269,17 +269,12 @@ final class NpcTaskActions
     private static function setSchedule(?object $db, array $owner, string $placeName, array $args): ?string
     {
         $activity = strtolower(trim(strval($args['activity'] ?? '')));
-        // Schedule slots still share a form key. Never attach this NPC's destination to another plugin's slot.
-        $entries = NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id']);
-        foreach ($entries as $entry) {
-            if (strcasecmp($entry['npc_plugin'], $owner['plugin']) !== 0) {
-                return 'the existing routine belongs to another NPC';
-            }
+        if (!NpcSchedules::supported(\Synth\Bootstrap::requestEvent()['json'] ?? [])) {
+            return 'this game does not support schedules';
         }
         if ($activity === 'clear') {
-            NpcSchedule::clear($db, $owner['playthrough'], $owner['form_id'], null);
-
-            return null;
+            return NpcSchedule::clear($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], null) > 0
+                ? null : 'the NPC has no routine to clear';
         }
         if (!in_array($activity, NpcSchedule::ACTIVITIES, true)) {
             return 'the activity must be sleep, work or clear';
@@ -301,14 +296,14 @@ final class NpcTaskActions
         }
         $start = intval($from) * 60;
         $end = intval($to) * 60;
-        foreach ($entries as $other) {
+        foreach (NpcSchedule::forNpc($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) as $other) {
             if ($other['activity'] !== $activity && NpcSchedules::overlaps($start, $end, $other['start_minute'], $other['end_minute'])) {
                 return 'the hours overlap the NPC\'s ' . $other['activity'] . ' hours';
             }
         }
-        NpcSchedule::set($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'], $activity, $start, $end, $place);
 
-        return null;
+        return NpcSchedule::set($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'],
+            $activity, $start, $end, $place) ? null : 'the routine slot belongs to another NPC';
     }
 
     // One receipt per chosen action, so the NPC's next prompt says whether it took effect (ContextManager/NpcActionOutcomes).

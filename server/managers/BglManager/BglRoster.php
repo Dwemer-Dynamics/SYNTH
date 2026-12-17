@@ -238,10 +238,7 @@ final class BglRoster
     /** The NPC's routine entry with a place that runs at this minute of the game day, or null. */
     public static function runningRoutine(string $playthroughId, string $npcFormId, string $npcPlugin, int $minute): ?array
     {
-        foreach (NpcSchedule::forNpc(null, $playthroughId, $npcFormId) as $entry) {
-            if (strcasecmp($entry['npc_plugin'], $npcPlugin) !== 0) {
-                continue;
-            }
+        foreach (NpcSchedule::forNpc(null, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
             $start = $entry['start_minute'];
             $end = $entry['end_minute'];
             $running = $start < $end ? $minute >= $start && $minute < $end : $minute >= $start || $minute < $end;
