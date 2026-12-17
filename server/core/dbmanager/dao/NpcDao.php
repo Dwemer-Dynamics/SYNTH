@@ -609,6 +609,84 @@ class NpcDao
         }
     }
 
+    /**
+     * Choose the last delivered line before joining profiles. Never substitute an older speaker or log.
+     * A legacy stream has no purpose. Require a unique input request, speaker and original stream
+     * within its execution window. Project no message, response, event, endpoint or connector settings.
+     */
+    public function previewSpeaker(array $session): ?array
+    {
+        $row = $this->connection()->fetchAssociative(<<<'SQL'
+            WITH last_line AS (
+                SELECT session_id, generation, request_id, turn_id, speaker_identity_id, context_sequence, receipt_at
+                  FROM public.core_dialogue_utterance
+                 WHERE session_id = ? AND generation = ? AND state IN ('spoken','presented')
+                   AND receipt_at IS NOT NULL
+                 ORDER BY receipt_at DESC, created_at DESC, line_id DESC LIMIT 1
+            )
+            SELECT n.id, left(n.npc_name, 100) AS name,
+                   CASE WHEN length(n.personality) <= 4096 THEN n.personality END AS personality,
+                   CASE WHEN length(n.occupation) <= 4096 THEN n.occupation END AS occupation,
+                   CASE WHEN length(n.appearance) <= 4096 THEN n.appearance END AS appearance,
+                   CASE WHEN length(n.goals) <= 4096 THEN n.goals END AS goals,
+                   setting.config_value AS selection, u.request_id, u.turn_id, u.receipt_at,
+                   CASE WHEN l.status = 'completed' AND l.prompt_tokens > 0
+                         AND l.created_at BETWEEN e.claimed_at AND l.finished_at
+                         AND l.finished_at BETWEEN current_timestamp - interval '15 minutes' AND e.completed_at
+                         AND l.created_at >= current_timestamp - interval '15 minutes'
+                         AND e.completed_at <= current_timestamp
+                         AND (r.active_turn_id IS NULL OR r.active_turn_id = u.turn_id)
+                         AND NOT EXISTS (SELECT 1 FROM public.core_request_execution x
+                              WHERE x.session_id = u.session_id AND x.generation = u.generation
+                                AND x.event_type IN ('input_text','input_audio') AND x.claimed_at > e.claimed_at)
+                         AND NOT EXISTS (SELECT 1 FROM public.core_config_setting g
+                              WHERE g.scope = 'general' AND (g.updated_at IS NULL OR g.updated_at >= e.claimed_at))
+                         AND l.connector_id = p.llm_primary_id AND l.model = c.model
+                         AND ((l.purpose IS NULL AND l.driver = c.driver)
+                              OR (l.purpose = 'dialogue' AND l.driver = 'openai-compatible' AND c.driver = 'openaijson'))
+                         AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer
+                              WHERE newer.session_id = u.session_id AND newer.generation = u.generation
+                                AND newer.snapshot_sequence > u.context_sequence)
+                         AND c.model <> '' AND c.driver <> ''
+                         -- Require the profile and plan to predate the input snapshot, even for edits in place.
+                         AND age(origin.xmin) > age(l.xmin)
+                         AND age(n.xmin) >= age(origin.xmin) AND age(p.xmin) >= age(origin.xmin)
+                         AND age(c.xmin) >= age(origin.xmin)
+                         AND NOT EXISTS (SELECT 1 FROM public.core_dialogue_utterance other
+                              WHERE other.session_id = u.session_id AND other.request_id = u.request_id
+                                AND other.speaker_identity_id <> u.speaker_identity_id)
+                        THEN l.prompt_tokens END AS measured
+              FROM last_line u
+              JOIN public.core_runtime_session r ON r.session_id = u.session_id AND r.active_generation = u.generation
+                   AND r.playthrough_id = ? AND r.state = 'active'
+              JOIN public.core_request_execution e ON e.session_id = u.session_id AND e.request_id = u.request_id
+                   AND e.turn_id = u.turn_id AND e.generation = u.generation AND e.event_type IN ('input_text','input_audio')
+                   AND e.state = 'complete' AND e.error_code IS NULL
+              JOIN public.core_runtime_context origin ON origin.session_id = u.session_id
+                   AND origin.generation = u.generation AND origin.snapshot_sequence = u.context_sequence
+                   AND origin.playthrough_id = r.playthrough_id AND origin.player_identity_id <> u.speaker_identity_id
+              JOIN public.core_actor_identity a ON a.id = u.speaker_identity_id AND a.game = 'fo4'
+                   AND a.playthrough_id = r.playthrough_id
+              JOIN public.core_npc n ON n.actor_identity_id = a.id AND n.npc_name <> 'The Narrator'
+                   AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+              LEFT JOIN public.core_config_setting setting ON setting.scope = 'general'
+                   AND setting.config_key = 'PROMPT_CONTEXT_OPTIONS'
+              LEFT JOIN public.core_profiles p ON p.id = n.profile_id
+              LEFT JOIN public.core_llm_connector c ON c.id = p.llm_primary_id
+              LEFT JOIN public.core_llm_request_log l ON l.correlation_id = u.turn_id AND l.call_kind = 'stream'
+                   AND l.replay_of_id IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM public.core_llm_request_log extra
+                        WHERE extra.correlation_id = u.turn_id AND extra.call_kind = 'stream'
+                          AND extra.replay_of_id IS NULL AND extra.id <> l.id)
+                   AND NOT EXISTS (SELECT 1 FROM public.core_request_execution x
+                        WHERE x.turn_id = u.turn_id AND x.event_type IN ('input_text','input_audio')
+                          AND (x.session_id, x.request_id) <> (u.session_id, u.request_id))
+             WHERE NOT EXISTS (SELECT 1 FROM public.core_npc other WHERE other.actor_identity_id = a.id AND other.id <> n.id)
+            SQL, [$session['session_id'], $session['active_generation'], $session['playthrough_id']]);
+
+        return $row === false ? null : $row;
+    }
+
     /** Only a unique Fallout actor linked to the loaded playthrough. Never resolve by label. */
     public function knowledgeReader(int $id, string $playthrough): ?array
     {

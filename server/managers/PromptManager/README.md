@@ -1,5 +1,11 @@
 # PromptManager
 
+Global Settings reads `GET /api/v1/context/preview` on request. `PromptPreview` returns plain personality,
+occupation, goals and appearance for the last delivered input reply in the loaded game. Both estimates apply
+global section choices to that same profile. They exclude runtime overrides and live content. A recent,
+uniquely correlated primary stream may supply a separate full-turn token count. Missing or ambiguous evidence
+leaves it unavailable. Neither the prompt nor a draft passes through this route.
+
 `Synth\Managers\PromptManager\PromptManager::messages()` is pure prompt assembly: the NPC profile fields, the
 bounded context blocks the caller already rendered (World Knowledge, quest knowledge, latest diary, skills), the
 situation JSON, the heard history and the player's text. It reads no database and calls no provider.

@@ -499,7 +499,7 @@ SynthUi.page('settings', ctx => {
                 panel.append(card);
             }
             if (category === 'context-knowledge') {
-                updatePreview = SynthUi.settingsPreview(panel, rows, contextOptions.catalog || {}, BUCKETS);
+                updatePreview = SynthUi.settingsPreview(panel, rows, contextOptions.catalog || {}, BUCKETS, ctx);
             }
             const headings = panel.querySelectorAll('.st-card > h2');
             if (headings.length > 1) {
@@ -578,6 +578,7 @@ SynthUi.page('settings', ctx => {
         // Keep the validated batch stable while earlier requests are in flight.
         const submitted = new Map(dirty.map(row => [row, row.read()]));
         busy = true;
+        updatePreview?.invalidate?.();
         refresh();
         status(statusLine, `Saving ${dirty.length} setting${dirty.length === 1 ? '' : 's'}…`);
         let failed = 0;

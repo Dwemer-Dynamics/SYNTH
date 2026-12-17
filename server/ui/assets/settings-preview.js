@@ -1,4 +1,4 @@
-/* Global Settings only. Compose a fictional turn from an allowlisted snapshot, never a live dialogue request. */
+/* Global Settings only. Keep samples and saved profile comparisons separate. Draft values never leave this page. */
 (() => {
     'use strict';
     const keys = ['PROMPT_HEAD', 'NPC_PERCEPTION_ENABLED', 'POWER_AWARENESS_ENABLED', 'CONDITION_CONTEXT_ENABLED',
@@ -71,10 +71,87 @@
         return sections;
     };
 
-    SynthUi.settingsPreview = (panel, rows, catalog, labels) => {
+    // Both columns use one immutable profile. Only the section checkboxes vary.
+    const comparison = (panel, context, catalog, {api, url, signal}) => {
+        const h = SynthUi.h;
+        const button = h('button', {type: 'button', class: 'synth-btn', text: 'Load last speaker'});
+        const note = h('p', {role: 'status'});
+        const output = h('div');
+        panel.append(h('section', {class: 'synth-card st-card st-preview'},
+            h('h2', {text: 'Saved vs draft'}),
+            h('p', {text: 'Compare plain biography sections for the last speaker in the loaded game. Only section choices apply. Estimates use characters ÷ 4 with tags. No model call or save.'}),
+            button, note, output));
+        let snapshot, timeout, baseline;
+        let generation = 0;
+
+        // Invalidate in-flight reads too, including a response arriving after Save All.
+        const clear = message => {
+            generation++;
+            clearTimeout(timeout);
+            snapshot = null;
+            output.replaceChildren();
+            note.textContent = message;
+        };
+        const invalidate = () => clear('Refresh for the current game and settings. Recorded tokens unavailable.');
+        const render = () => {
+            if (!snapshot) return;
+            if (baseline !== context.saved) return invalidate();
+            const draft = JSON.parse(context.read());
+            const included = (selection, tag) => Object.entries(catalog).every(([bucket, options]) =>
+                !Object.hasOwn(options, tag) || selection[bucket].includes(tag));
+            const sections = [];
+            const initial = JSON.parse(baseline);
+            let savedTotal = 0, draftTotal = 0;
+            for (const tag of ['personality', 'occupation', 'goals', 'appearance']) {
+                const text = snapshot.sections[tag];
+                if (!text) continue;
+                const size = tokens(`<${tag}>\n${text}\n</${tag}>`);
+                const saved = included(snapshot.saved, tag);
+                if (saved !== included(initial, tag)) {
+                    return clear('Saved choices changed. Recorded tokens unavailable. Your draft is still here.');
+                }
+                const selected = included(draft, tag);
+                savedTotal += saved ? size : 0;
+                draftTotal += selected ? size : 0;
+                const estimate = on => on ? `~${size}` : 'excluded';
+                sections.push(h('div', {}, h('strong', {text: tag}),
+                    h('p', {text: `Saved ${estimate(saved)} · Draft ${estimate(selected)}`}),
+                    (saved || selected) && h('pre', {text})));
+            }
+            const count = snapshot.recorded;
+            const measured = Number.isSafeInteger(count) && count > 0
+                ? `Recorded full prompt for the saved turn: ${count} tokens. Includes other sections.`
+                : 'Recorded tokens unavailable. No recent turn with a matching primary connector was verified.';
+            note.textContent = `${snapshot.name} (#${snapshot.npc}) · ${snapshot.at} · Saved ~${savedTotal} tokens · Draft ~${draftTotal} tokens. ${measured}`;
+            output.replaceChildren(...sections);
+        };
+        button.addEventListener('click', async () => {
+            clear('Reading the loaded game…');
+            const request = generation;
+            baseline = context.saved;
+            timeout = setTimeout(invalidate, 60000);
+            try {
+                const {preview} = await api.json(url.root('/context/preview'), {signal});
+                if (request !== generation || signal.aborted) return;
+                if (!preview) return clear('No eligible speaker in the loaded game. Recorded tokens unavailable.');
+                snapshot = preview;
+                render();
+            } catch {
+                if (request === generation) clear('Preview and recorded tokens unavailable. Try again.');
+            }
+        });
+        signal.addEventListener('abort', invalidate, {once: true});
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) invalidate();
+        }, {signal});
+        return Object.assign(render, {invalidate});
+    };
+
+    SynthUi.settingsPreview = (panel, rows, catalog, labels, ctx) => {
         const h = SynthUi.h;
         const context = rows.find(row => row.key === 'PROMPT_CONTEXT_OPTIONS');
         if (!context || !Object.keys(catalog).length) return;
+        const compare = ctx && comparison(panel, context, catalog, ctx);
         const summary = h('p', {role: 'status'});
         const output = h('div');
         panel.append(h('section', {class: 'synth-card st-card st-preview'}, h('h2', {text: 'Prompt preview'}),
@@ -87,8 +164,9 @@
             box.closest('label').querySelector('code').append(estimate);
             estimates.set(box.dataset.bucket + '/' + box.value, estimate);
         }
-        return () => {
+        const update = () => {
             if (panel.hidden) return;
+            compare?.();
             for (const estimate of estimates.values()) estimate.textContent = '';
             const expanded = new Set([...output.querySelectorAll('details[open]')].map(item => item.dataset.group));
             output.replaceChildren();
@@ -125,5 +203,6 @@
                 summary.textContent = 'Preview unavailable for these settings.';
             }
         };
+        return Object.assign(update, {invalidate: compare?.invalidate});
     };
 })();

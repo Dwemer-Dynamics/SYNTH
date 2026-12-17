@@ -19,6 +19,7 @@ $synthApiRoutes = [
     'health/api-keys-configured' => [['GET', 'HEAD'], 'health.php'],
     'health/npcs-available' => [['GET', 'HEAD'], 'health.php'],
     'health/llm' => [['GET', 'HEAD'], 'health.php'],
+    'context/preview' => [['GET'], 'context/preview.php'],
     'context/event' => [['POST'], 'context/event.php'],
     'context/history' => [['POST'], 'context/history.php'],
     // The in-game chat panel (P48): delete history lines of the active load, and the player's scene note.
