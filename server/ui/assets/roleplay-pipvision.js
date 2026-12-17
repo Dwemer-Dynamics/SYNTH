@@ -54,6 +54,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
                     h('span', {class: 'pipvision-flags'},
                         item.locked ? h('span', {class: 'synth-pill is-ok', text: 'Kept look'}) : '',
                         item.active ? '' : h('span', {class: 'synth-pill', text: 'Not in prompts'}))));
+            if (item === current) opener = card;
             card.addEventListener('click', () => open(item, card));
             return card;
         }));
@@ -68,13 +69,29 @@ SynthUi.page('roleplay-pipvision', ctx => {
     });
     form.addEventListener('submit', event => event.preventDefault());
 
+    // A write belongs to one capture, even when the dialog is reused for another.
+    const pending = new Set();
+    const setPending = (capture, busy) => {
+        if (busy) pending.add(capture);
+        else pending.delete(capture);
+        if (current !== capture) return;
+        for (const field of editForm.querySelectorAll('input, textarea, button:not([data-close])')) field.disabled = busy;
+    };
     let captureSession = 0;
     let current = null;
     let opener = null;
     const open = (item, from) => {
+        if (pending.has(item)) {
+            toast('This capture is still updating. Try again shortly.');
+            return;
+        }
         captureSession++;
+        npcQuery = null;
+        npcIds.clear();
+        npcOptions.replaceChildren();
         current = item;
         opener = from;
+        setPending(item, false);
         dialog.querySelector('[data-dialog-title]').textContent = subject(item);
         image.hidden = !item.image;
         if (item.image) {
@@ -98,7 +115,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
     dialog.querySelector('[data-close]').addEventListener('click', close);
     editForm.addEventListener('submit', async event => {
         event.preventDefault();
-        if (!current) return;
+        if (!current || pending.has(current)) return;
         const changes = {};
         if (editForm.elements.locked.checked !== current.locked) changes.locked = editForm.elements.locked.checked;
         if (editForm.elements.active.checked !== current.active) changes.active = editForm.elements.active.checked;
@@ -107,28 +124,46 @@ SynthUi.page('roleplay-pipvision', ctx => {
             close();
             return;
         }
+        const capture = current;
+        setPending(capture, true);
         status(dialogStatus, 'Saving…');
         try {
-            await api.json(url.edit('/pipvision/' + current.id), {method: 'PATCH', body: changes, purpose: api.EDIT, signal});
-            Object.assign(current, changes);
-            close();
+            await api.json(url.edit('/pipvision/' + capture.id), {method: 'PATCH', body: changes, purpose: api.EDIT, signal});
+            Object.assign(capture, changes);
+            if (state.view !== 'looks') render();
+            if (dialog.open && current === capture) close();
             toast('Capture saved.');
-            render();
         } catch (error) {
-            if (error?.name !== 'AbortError') status(dialogStatus, error.message || 'The capture could not be saved.', 'error');
+            if (error?.name !== 'AbortError') {
+                const message = error.message || 'The capture could not be saved.';
+                if (dialog.open && current === capture) status(dialogStatus, message, 'error');
+                else toast(message);
+            }
+        } finally {
+            setPending(capture, false);
         }
     });
     dialog.querySelector('[data-delete]').addEventListener('click', async () => {
-        if (!current || !window.confirm('Delete this capture across saves? NPCs stop seeing it. This cannot be undone.')) return;
+        if (!current || pending.has(current) || !window.confirm('Delete this capture across saves? NPCs stop seeing it. This cannot be undone.')) return;
+        const capture = current;
+        setPending(capture, true);
         try {
-            await api.json(url.edit('/pipvision/' + current.id), {method: 'DELETE', purpose: api.EDIT, signal});
-            items = items.filter(item => item !== current);
-            current = null;
-            dialog.close();
+            await api.json(url.edit('/pipvision/' + capture.id), {method: 'DELETE', purpose: api.EDIT, signal});
+            items = items.filter(item => item !== capture);
+            if (current === capture) {
+                current = null;
+                dialog.close();
+            }
             toast('Capture deleted.');
-            render();
+            if (state.view !== 'looks') render();
         } catch (error) {
-            if (error?.name !== 'AbortError') status(dialogStatus, error.message || 'The capture could not be deleted.', 'error');
+            if (error?.name !== 'AbortError') {
+                const message = error.message || 'The capture could not be deleted.';
+                if (dialog.open && current === capture) status(dialogStatus, message, 'error');
+                else toast(message);
+            }
+        } finally {
+            setPending(capture, false);
         }
     });
 
@@ -137,11 +172,19 @@ SynthUi.page('roleplay-pipvision', ctx => {
     let npcQuery = null;
     const findNpcs = async text => {
         const words = text.trim().slice(0, 128);
-        if (words === npcQuery) return;
-        npcQuery = words;
+        if (words === npcQuery?.words) return npcQuery.request;
         const query = new URLSearchParams({limit: '20', offset: '0', order: 'npc_name'});
         if (words) query.set('q', words);
-        const found = (await api.json(url.edit('/npc') + '?' + query.toString(), {signal})).items ?? [];
+        const request = api.json(url.edit('/npc') + '?' + query.toString(), {signal});
+        npcQuery = {words, request};
+        let found;
+        try {
+            found = (await request).items ?? [];
+        } catch (error) {
+            if (npcQuery?.request === request) npcQuery = null;
+            throw error;
+        }
+        if (!dialog.open || npcQuery?.request !== request) return;
         for (const npc of found) npcIds.set(String(npc.npc_name).toLowerCase(), Number(npc.id));
         npcOptions.replaceChildren(...found.map(npc => h('option', {value: npc.npc_name})));
     };
@@ -160,7 +203,7 @@ SynthUi.page('roleplay-pipvision', ctx => {
     };
     for (const button of dialog.querySelectorAll('[data-action]')) {
         button.addEventListener('click', async () => {
-            if (!current) return;
+            if (!current || pending.has(current)) return;
             const session = captureSession;
             const capture = current;
             const active = () => dialog.open && session === captureSession;
@@ -175,8 +218,9 @@ SynthUi.page('roleplay-pipvision', ctx => {
             const action = button.dataset.action;
             const body = {};
             if (action !== 'place-look') {
+                const person = editForm.elements.npc.value;
                 const id = await npcId().catch(() => null);
-                if (!active()) return;
+                if (!active() || pending.has(capture) || person !== editForm.elements.npc.value) return;
                 if (id === null) {
                     reportFailure('Pick the person in the picture from the NPC list first.');
                     return;
@@ -186,18 +230,22 @@ SynthUi.page('roleplay-pipvision', ctx => {
             if (action === 'appearance'
                 && !window.confirm('Send this picture to your vision connector once to describe how this person looks? This may be a paid call.')) return;
             status(dialogStatus, ACTIONS[action].busy);
-            button.disabled = true;
+            setPending(capture, true);
             try {
                 const answer = await api.json(url.edit('/pipvision/' + capture.id + '/' + action), {method: 'POST', body, purpose: api.EDIT, signal});
                 looks = null;
+                if (action === 'place-look') {
+                    capture.locked = true;
+                    if (active()) editForm.elements.locked.checked = true;
+                    if (state.view !== 'looks') render();
+                }
                 if (!active()) return;
                 status(dialogStatus, action === 'appearance' ? answer.description ?? '' : '');
-                if (action === 'place-look') capture.locked = true;
                 toast(ACTIONS[action].done(answer));
             } catch (error) {
                 if (active() && error?.name !== 'AbortError') reportFailure(error.message || 'That did not work.');
             } finally {
-                button.disabled = false;
+                setPending(capture, false);
             }
         });
     }
