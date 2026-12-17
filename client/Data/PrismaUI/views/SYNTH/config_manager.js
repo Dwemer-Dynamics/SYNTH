@@ -266,13 +266,69 @@
         return node;
     }
 
+    const helpTip = byId('mcm-help-tip');
+    let helpRow = null;
+
+    function hideHelp() {
+        helpRow = null;
+        helpTip.hidden = true;
+    }
+
+    // Keep the popup outside the scrolling grid and prefer space clear of other controls.
+    function placeHelp() {
+        if (!helpRow) return;
+        const box = helpRow.getBoundingClientRect();
+        const bounds = byId('mcm-page').getBoundingClientRect();
+        helpTip.hidden = !box.width || box.top < bounds.top || box.bottom > bounds.bottom ||
+            box.left < bounds.left || box.right > bounds.right;
+        if (helpTip.hidden) return;
+
+        const gap = 6;
+        const edge = 8;
+        const { width, height } = helpTip.getBoundingClientRect();
+        const right = document.documentElement.clientWidth - edge - width;
+        const bottom = document.documentElement.clientHeight - edge - height;
+        const left = Math.max(edge, Math.min(right, box.left + (Math.min(box.width, 240) - width) / 2));
+        const below = box.bottom + gap;
+        const above = box.top - gap - height;
+        const middle = box.top + (box.height - height) / 2;
+        const controls = [...byId('settings-shell').querySelectorAll('button,input,select,h1,h2,h3')];
+        const positions = [[left, below], [left, above], [box.right + gap, middle], [box.left - gap - width, middle]];
+        const [x, y] = positions.find(([x, y]) => x >= edge && x <= right && y >= edge && y <= bottom &&
+            !controls.some(control => {
+                const area = control.getBoundingClientRect();
+                return area.width && area.height && x < area.right && x + width > area.left &&
+                    y < area.bottom && y + height > area.top;
+            })) || [left, below <= bottom ? below : Math.max(edge, above)];
+        helpTip.style.left = Math.round(x) + 'px';
+        helpTip.style.top = Math.round(y) + 'px';
+    }
+
+    for (const eventName of ['mouseover', 'focusin']) {
+        window.addEventListener(eventName, event => {
+            const row = event.target.closest('.mcm-row[data-help]');
+            if (!row?.dataset.help) return hideHelp();
+            if (row === helpRow) return;
+            helpRow = row;
+            helpTip.textContent = row.dataset.help;
+            placeHelp();
+        });
+    }
+    for (const eventName of ['mouseout', 'focusout']) {
+        window.addEventListener(eventName, event => {
+            if (helpRow?.contains(event.target) && !helpRow.contains(event.relatedTarget)) hideHelp();
+        });
+    }
+    window.addEventListener('scroll', placeHelp, true);
+    window.addEventListener('resize', placeHelp);
+    window.addEventListener('blur', hideHelp);
+
     function rowControl([key, label, kind, help, min, max, step]) {
         const value = confirmed.values[key];
         const row = element('div', 'field mcm-row');
         row.dataset.help = help;
         row.dataset.setting = key;
         const caption = element('span', '', label);
-        caption.title = help;
         const line = element('div', 'mcm-control');
         row.append(caption, line);
         const locked = expired || !!pending;
@@ -283,6 +339,7 @@
             node.disabled = locked || disabled;
             node.onclick = click;
             node.setAttribute('aria-label', label + ' — ' + text);
+            node.setAttribute('aria-description', help);
             line.append(node);
             return node;
         }
@@ -361,6 +418,7 @@
     }
 
     function render() {
+        hideHelp();
         const focus = document.activeElement;
         const previous = focus.closest('[data-setting]');
         const index = previous ? [...previous.querySelectorAll('button,input,select')].indexOf(focus) : -1;
@@ -415,6 +473,7 @@
     refresh.onclick = () => send('read');
     close.onclick = () => send('close');
     window.addEventListener('pagehide', () => {
+        hideHelp();
         retired = true;
         clearTimeout(timer);
         pending = null;
