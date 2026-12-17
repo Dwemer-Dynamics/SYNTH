@@ -2,21 +2,18 @@
  * Action Catalog (templates/action-catalog.twig): the built-in actions of the action registry with their Action Editor
  * overrides, and the custom actions, from GET /api/v1/edit/action-catalog. Filters work in the page and live in the
  * address. NPC check reads GET /api/v1/edit/action-catalog/actor only when Check is pressed (or the address names an
- * NPC), and adds each action's state for that NPC to the table. The NPC name list comes from the edit API's npc entity
- * as the name is typed. Read-only; every server value is placed as text.
+ * NPC), and adds each action's state for that NPC to the list. The NPC name list comes from the edit API's npc entity
+ * as the name is typed. Every server value is placed as text.
  */
 SynthUi.page('action-catalog', ctx => {
     'use strict';
     const {root, h, api, status, toast, signal, url} = ctx;
     const line = root.querySelector('[data-status]');
-    const summary = root.querySelector('[data-summary]');
     const filters = root.querySelector('[data-filters]');
-    const familySelect = root.querySelector('[data-family]');
+    const families = root.querySelector('[data-family]');
     const resetButton = root.querySelector('[data-reset]');
     const shown = root.querySelector('[data-shown]');
-    const region = root.querySelector('[data-region]');
     const rows = root.querySelector('[data-rows]');
-    const npcColumn = root.querySelector('[data-npc-column]');
     const customBox = root.querySelector('[data-custom]');
     const customRows = root.querySelector('[data-custom-rows]');
     const dialog = root.querySelector('[data-dialog]');
@@ -133,7 +130,7 @@ SynthUi.page('action-catalog', ctx => {
     // ---- Details dialog ----
     let opener = null;
     const field = (label, value) => h('div', {}, h('dt', {text: label}), h('dd', {}, value));
-    const openDetails = (action, button) => {
+    const openDetails = (action, button, toggle = false) => {
         opener = button;
         root.querySelector('[data-dialog-title]').textContent = action.prompt_name;
         const npc = npcView?.actions.find(item => item.code === action.code);
@@ -165,50 +162,79 @@ SynthUi.page('action-catalog', ctx => {
                 field('Parameters', parameters)),
             editForm(action));
         dialog.showModal();
-        dialog.querySelector('[data-close]').focus();
+        if (toggle) {
+            // Stage activation in the existing editor. Save remains the only write.
+            const active = dialog.querySelector('.ac-edit input[type="checkbox"]');
+            active.checked = !action.activated;
+            active.focus();
+        } else {
+            dialog.querySelector('[data-close]').focus();
+        }
     };
     dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => { opener?.focus(); opener = null; });
 
-    // ---- The table ----
+    const testDialog = root.querySelector('[data-test-dialog]');
+    root.querySelector('[data-test]').addEventListener('click', () => {
+        testDialog.showModal();
+        npcForm.elements.name.focus();
+    });
+    root.querySelector('[data-test-close]').addEventListener('click', () => testDialog.close());
+
+    const actionRow = action => {
+        const npc = npcView?.actions.find(item => item.code === action.code);
+        const toggle = h('button', {type: 'button', class: 'ac-toggle', 'aria-haspopup': 'dialog',
+            'aria-label': (action.activated ? 'Deactivate ' : 'Activate ') + action.prompt_name + ' in editor'});
+        toggle.addEventListener('click', () => openDetails(action, toggle, true));
+        const main = h('button', {type: 'button', class: 'ac-row-main', 'aria-haspopup': 'dialog'},
+            h('span', {class: 'action-name-text', text: action.prompt_name}),
+            h('span', {class: 'ac-row-summary', text: action.description}));
+        const edit = h('button', {type: 'button', class: 'ac-row-edit', text: 'Edit', 'aria-haspopup': 'dialog',
+            'aria-label': 'Edit ' + action.prompt_name});
+        for (const button of [main, edit]) button.addEventListener('click', () => openDetails(action, button));
+        const badge = (text, title, kind = '') => h('span', {class: 'ac-badge' + kind, text, title});
+        return h('div', {class: 'ac-row', 'data-enabled': action.activated ? '1' : '0'},
+            toggle, main, h('span', {class: 'ac-badges'},
+                action.confirmation === 'player_confirm' ? badge('Ask', 'Player confirms') : null,
+                action.cooldown_seconds > 0 ? badge('Cooldown', gameTime(action.cooldown_seconds)) : null,
+                action.edited.length ? badge('Changed', action.edited.join(', '), ' ac-badge-changed') : null,
+                npc ? badge(NPC_STATES[npc.state][0] + (npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) : ''),
+                    NPC_STATES[npc.state][2]) : null), edit);
+    };
+
     const render = () => {
-        const list = catalog.actions.filter(action => matchesText(action) && (!state.family || action.family === state.family)
+        const list = catalog.actions.filter(action => matchesText(action)
             && (!state.scope || action.offers[state.scope]) && matchesState(action));
-        const filtered = Boolean(state.q || state.family || state.state || state.scope);
-        resetButton.hidden = !filtered;
-        shown.textContent = filtered ? list.length + ' of ' + catalog.actions.length + ' actions shown.' : '';
-        npcColumn.hidden = !npcView;
-        rows.replaceChildren(...list.map(action => {
-            const npc = npcView?.actions.find(item => item.code === action.code);
-            const details = h('button', {type: 'button', class: 'btn-sm', text: 'Details', 'aria-label': 'Details of ' + action.prompt_name});
-            details.addEventListener('click', () => openDetails(action, details));
-            return h('tr', {},
-                h('th', {scope: 'row'}, h('span', {class: 'ac-name', text: action.prompt_name}), h('code', {class: 'ac-code', text: action.code})),
-                h('td', {text: familyLabel(action.family)}),
-                h('td', {text: offeredAs(action.offers)}),
-                h('td', {class: 'ac-nowrap', text: action.cooldown_seconds > 0 ? gameTime(action.cooldown_seconds) : '—'}),
-                h('td', {}, action.confirmation === 'player_confirm' ? pill('Player', 'is-warning', 'The player confirms it first') : '—'),
-                npcView ? h('td', {class: 'ac-nowrap'}, npc ? [pill(NPC_STATES[npc.state][0], NPC_STATES[npc.state][1], NPC_STATES[npc.state][2]),
-                    npc.remaining_seconds > 0 ? ' ' + gameTime(npc.remaining_seconds) : ''] : '') : null,
-                h('td', {class: 'ac-nowrap'}, action.activated ? pill('Active', 'is-ok') : pill('Off', 'is-error'),
-                    action.edited.length ? [' ', pill('Edited', '', 'Edited in the Action Editor: ' + action.edited.join(', '))] : ''),
-                h('td', {}, details));
-        }));
-        region.hidden = list.length === 0;
-        status(line, list.length ? '' : 'No action matches these filters.');
+        resetButton.hidden = !(state.q || state.family || state.state || state.scope);
+        const counts = families.querySelectorAll('.ac-chip-count');
+        counts[0].textContent = String(list.length);
+        const groups = [];
+        let count = 0;
+        catalog.families.forEach((family, index) => {
+            const actions = list.filter(action => action.family === family.key);
+            counts[index + 1].textContent = String(actions.length);
+            if (!actions.length || (state.family && state.family !== family.key)) return;
+            count += actions.length;
+            groups.push(h('section', {class: 'ac-group'},
+                h('div', {class: 'ac-group-head'}, h('h2', {text: family.label}),
+                    h('span', {class: 'ac-group-count', text: String(actions.length)})),
+                h('div', {class: 'ac-group-rows'}, actions.map(actionRow))));
+        });
+        rows.replaceChildren(...groups);
+        shown.textContent = (count === catalog.actions.length ? '' : count + ' of ') + catalog.actions.length + ' actions';
+        root.querySelector('[data-actor]').textContent = npcView ? npcView.actor + ' as ' + SCOPES[npcView.scope] : state.npc ? npcStatus.textContent : '';
+        status(line, count ? '' : 'No action matches these filters.');
         remember();
     };
 
     const fillCatalog = () => {
-        const count = (key, value) => { root.querySelector('[data-count="' + key + '"]').textContent = String(value); };
-        count('total', catalog.actions.length);
-        count('active', catalog.actions.filter(action => action.activated).length);
-        count('confirm', catalog.actions.filter(action => action.confirmation === 'player_confirm').length);
-        count('cooldown', catalog.actions.filter(action => action.cooldown_seconds > 0).length);
-        count('edited', catalog.actions.filter(action => action.edited.length > 0).length);
-        count('custom', catalog.custom.length);
-        summary.hidden = false;
-        familySelect.append(...catalog.families.map(family => h('option', {value: family.key, text: family.label, title: family.about})));
+        families.replaceChildren();
+        [{key: '', label: 'All'}, ...catalog.families].forEach((family, index) => {
+            const id = 'ac-family-' + index;
+            const radio = h('input', {type: 'radio', name: 'family', id, value: family.key});
+            radio.defaultChecked = index === 0;
+            families.append(radio, h('label', {for: id, title: family.about || ''}, family.label, h('span', {class: 'ac-chip-count'})));
+        });
         if (!catalog.families.some(family => family.key === state.family)) state.family = '';
         for (const name of ['family', 'state', 'scope']) filters.elements[name].value = state[name];
         filters.elements.q.value = state.q;
@@ -222,6 +248,10 @@ SynthUi.page('action-catalog', ctx => {
         customBox.hidden = catalog.custom.length === 0;
     };
 
+    // Arrow keys move focus to the hidden radio. Keep its visible label in the narrow strip.
+    families.addEventListener('focusin', event => {
+        event.target.nextElementSibling?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    });
     filters.addEventListener('input', () => {
         state.q = filters.elements.q.value.trim().slice(0, 100);
         state.family = filters.elements.family.value;
@@ -232,6 +262,7 @@ SynthUi.page('action-catalog', ctx => {
     filters.addEventListener('submit', event => event.preventDefault());
     resetButton.addEventListener('click', () => {
         filters.reset();
+        families.scrollLeft = 0;
         Object.assign(state, {q: '', family: '', state: '', scope: ''});
         render();
         filters.elements.q.focus();
@@ -258,12 +289,21 @@ SynthUi.page('action-catalog', ctx => {
             : 'Cooldowns are counted at the last game time the server saw.';
         status(npcStatus, npcView.actor + ' as ' + SCOPES[npcView.scope] + '. ' + clock);
     };
+    // A newer check or Clear supersedes any earlier lookup still in flight.
+    let npcSequence = 0;
     const checkNpc = async () => {
+        const sequence = ++npcSequence;
+        npcView = null;
+        npcResult.hidden = true;
+        npcClear.hidden = false;
         status(npcStatus, 'Checking ' + state.npc + '…');
+        if (catalog) render();
         try {
-            npcView = await api.json(url.edit('/action-catalog/actor') + '?' + new URLSearchParams({name: state.npc, scope: state.npcScope}), {signal});
+            const result = await api.json(url.edit('/action-catalog/actor') + '?' + new URLSearchParams({name: state.npc, scope: state.npcScope}), {signal});
+            if (sequence !== npcSequence) return;
+            npcView = result;
         } catch (error) {
-            if (error?.name === 'AbortError') return;
+            if (sequence !== npcSequence || error?.name === 'AbortError') return;
             npcView = null;
             npcResult.hidden = true;
             status(npcStatus, error.status === 400 ? error.message : 'The NPC check could not be read right now.', 'error');
@@ -287,6 +327,7 @@ SynthUi.page('action-catalog', ctx => {
         checkNpc();
     });
     npcClear.addEventListener('click', () => {
+        npcSequence++;
         npcForm.reset();
         state.npc = '';
         state.npcScope = 'npc';
@@ -328,6 +369,9 @@ SynthUi.page('action-catalog', ctx => {
         }
         fillCatalog();
         render();
+        // Counts affect chip widths. Reveal the linked family after they are populated.
+        const selected = families.querySelector(':checked + label');
+        families.scrollLeft = selected.offsetLeft - families.querySelector('label').offsetLeft;
     };
 
     npcForm.elements.name.value = state.npc;
