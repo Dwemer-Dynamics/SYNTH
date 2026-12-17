@@ -93,19 +93,22 @@ SynthUi.page('npcs', ctx => {
     const pageVersion = '?v=' + Date.now();
 
     // Only accept the local filenames and opaque IDs issued by NpcAdmin and PipVision.
-    const portrait = npc => {
+    const portrait = (npc, initials) => {
         const {portrait: picture, portrait_media_id: media} = objectOf(npc.metadata);
         const sources = [];
         if (typeof picture === 'string' && /^profile\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp|gif)$/.test(picture)) {
             sources.push(base + '/data/pictures/' + picture + pageVersion);
         }
         if (typeof media === 'string' && /^media\/[a-f0-9]{64}$/.test(media)) sources.push(base + '/media.php/' + media);
-        const gender = String(npc.gender || '').trim().toLowerCase();
-        const silhouette = ['female', 'f'].includes(gender) ? 'female' : ['male', 'm'].includes(gender) ? 'male' : 'unknown';
-        sources.push(url.ui('/images/npc/portrait-' + silhouette + '.svg'));
+        if (!initials) {
+            const gender = String(npc.gender || '').trim().toLowerCase();
+            const silhouette = ['female', 'f'].includes(gender) ? 'female' : ['male', 'm'].includes(gender) ? 'male' : 'unknown';
+            sources.push(url.ui('/images/npc/portrait-' + silhouette + '.svg'));
+        }
 
         const initial = Array.from(String(npc.npc_name || '').trim())[0]?.toUpperCase() || '?';
-        const holder = h('span', {class: 'npcs-portrait', 'aria-hidden': 'true', text: initial});
+        const holder = h('span', {class: 'npcs-portrait', 'aria-hidden': 'true', text: initials || initial});
+        if (!sources.length) return holder;
         const image = h('img', {alt: '', loading: 'lazy'});
         image.addEventListener('error', () => {
             if (sources.length) image.src = sources.shift();
@@ -1200,7 +1203,7 @@ SynthUi.page('npcs', ctx => {
                     || !data.items.every(item => item?.access === 'basic' && causes.has(item.cause) && typeof item.topic === 'string'
                         && item.topic.trim() && item.topic.length <= 256 && !/[\x00-\x1f\x7f]/.test(item.topic)
                         && typeof item.category === 'string' && /^[a-z_]{1,32}$/.test(item.category))) throw new Error();
-                if (data.items.length) showTopics(body, data.items, name);
+                if (data.items.length) showTopics(body, data.items, name, current.record);
                 else message.textContent = 'No supported topics on this page.';
                 const page = h('small', {tabindex: '-1', role: 'status', text: 'Page ' + (history.length + 1)
                     + (data.next_cursor ? ' · More candidates to check' : ' · End of catalog')});
@@ -1242,18 +1245,19 @@ SynthUi.page('npcs', ctx => {
     });
 
     // Only draw causes and topics verified on the current cursor page.
-    const showTopics = (body, items, name) => {
+    const showTopics = (body, items, name, record) => {
         const label = value => value.replaceAll('_', ' ');
         const search = h('input', {type: 'search', placeholder: 'Filter this page', 'aria-label': 'Filter this page by topic, category or access', autocomplete: 'off'});
         const count = h('small', {role: 'status'});
         const list = h('div', {class: 'wk-list', role: 'group', 'aria-label': 'Topics. Use arrow keys, Home or End.'});
         const web = h('div', {class: 'wk-web', role: 'group', 'aria-label': 'Access map. Use arrows to navigate and Enter to open.'});
-        const trail = h('div', {class: 'wk-tools'});
+        const trail = h('div', {class: 'wk-tools wk-trail'});
         const initialsOf = value => value.trim().split(/[\s-]+/).slice(0, 2).map(word => Array.from(word)[0]).join('').toUpperCase();
-        const initials = initialsOf(name);
+        const picture = portrait(record, initialsOf(name) || '?');
         let branch, category;
         const detail = h('div', {class: 'wk-detail', role: 'status'});
-        const layout = h('div', {class: 'wk-layout'}, h('div', {}, trail, web, detail), list);
+        const layout = h('div', {}, trail, h('div', {class: 'wk-layout'},
+            h('div', {class: 'wk-stage'}, web), h('div', {class: 'wk-side'}, detail, list)));
         body.replaceChildren(h('div', {class: 'wk-tools'}, search, count), layout);
         const entries = items.map((item, index) => ({...item, index}));
         let selected = 0;
@@ -1283,6 +1287,7 @@ SynthUi.page('npcs', ctx => {
                     entry.row.setAttribute('aria-pressed', String(active));
                 }
                 detail.replaceChildren(h('small', {text: label(item.category) + ' / Basic · ' + causes.get(item.cause)}), h('strong', {text: label(item.topic)}));
+                detail.scrollTop = 0;
                 if (branch && branch !== item.cause) {
                     branch = item.cause;
                     category = null;
@@ -1290,7 +1295,7 @@ SynthUi.page('npcs', ctx => {
                 if (category && item.category !== category) category = null;
                 draw(item);
                 if (focus) row.focus();
-                list.scrollTop = row.offsetTop - list.clientHeight / 2;
+                list.scrollTop = row.offsetTop - Math.max(0, (list.clientHeight - row.offsetHeight) / 2);
             };
             for (const [cause, members] of groups) {
                 list.append(h('small', {class: 'wk-' + cause}, h('abbr', {text: initialsOf(causes.get(cause)) + ' / '}), causes.get(cause)));
@@ -1318,6 +1323,7 @@ SynthUi.page('npcs', ctx => {
                 if (members.length > capacity && members.indexOf(active) >= capacity - 1) branch = active.cause;
                 const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
                 svg.setAttribute('viewBox', '0 0 100 100');
+                svg.setAttribute('preserveAspectRatio', 'none');
                 svg.setAttribute('aria-hidden', 'true');
                 web.replaceChildren(svg);
                 trail.replaceChildren();
@@ -1361,7 +1367,8 @@ SynthUi.page('npcs', ctx => {
                     else if (branch) open(null, null, members[0]);
                     else search.focus();
                 };
-                const face = node('wk-face', branch ? 'Back one level' : 'Filter this page', initials || '?', centre, null, back);
+                const face = node('wk-face', branch ? 'Back one level' : 'Filter this page', '', centre, null, back);
+                face.append(picture);
                 face.tabIndex = 0;
                 web.onkeydown = event => {
                     if (event.key === 'Escape' && branch) {

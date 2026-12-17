@@ -206,41 +206,48 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .wk button, .wk input[type=search] { background: #102e23; color: #d4ffce; border: 1px solid #427354; }
 .wk input[type=search]::placeholder { color: #bad6c3; }
 .wk :focus-visible { outline: 2px solid white; outline-offset: -3px; }
-.wk-layout:not([hidden]) { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; margin-top: 14px; }
-.wk-layout > div { min-width: 0; }
+.wk-layout {
+    --web-height: clamp(520px, calc(100vh - 250px), 760px);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 330px); gap: 12px; margin-top: 10px;
+}
+.wk-stage { min-width: 0; overflow: hidden; border: 1px solid #36654b; border-radius: 10px; }
+.wk-side > div { box-sizing: border-box; }
+.wk-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; height: var(--web-height); }
 .wk-web {
-    position: relative; aspect-ratio: 1; container-type: inline-size; border: 1px solid #36654b;
+    position: relative; height: var(--web-height); container-type: size;
     background: repeating-radial-gradient(circle closest-side, transparent 0 19.5%, #326448 19.7% 20%),
         repeating-linear-gradient(transparent 0 3px, #0002 3px 4px), radial-gradient(circle, #194834, #06130f 75%);
 }
 .wk-tools select { max-width: 100%; width: auto !important; flex: 1 1 120px; min-width: 0; }
-.wk-layout .wk-tools { margin-bottom: 10px; }
+.wk-trail { margin-top: 10px; }
 .wk-common { --strand: #a3edbd; }
 .wk-prewar { --strand: #ffcf80; }
 .wk-commonwealth { --strand: #78dfda; }
 .wk-far_harbor { --strand: #a8cafa; }
 .wk-nuka_world { --strand: #e3e998; }
-.wk-web svg { width: 100%; position: absolute; inset: 0; fill: none; }
+.wk-web svg { width: 100%; height: 100%; position: absolute; inset: 0; fill: none; }
 .wk-web path { stroke: var(--strand); stroke-width: .35; opacity: .65; }
 .wk-web path.active { stroke: #ffd481; stroke-width: .85; opacity: 1; }
 /* The shared theme sets geometry and colours on every button with !important. */
 .wk-web button {
     position: absolute; box-sizing: border-box; transform: translate(-50%, -50%) !important;
     margin: 0 !important; padding: 0 !important; min-height: 0 !important;
-    width: 9.8cqw; height: 9.8cqw; font: bold 3.3cqw/1 Consolas, monospace !important;
+    width: 9.8cqmin; height: 9.8cqmin; font: bold 3.3cqmin/1 Consolas, monospace !important;
     background: #102e23 !important; color: var(--strand, #e0ffdf) !important;
     border: 1px solid currentColor !important; border-radius: 50% !important;
 }
 .wk-web button:hover:not(:disabled) { transform: translate(-50%, -50%) !important; }
 .wk-web .wk-face {
-    width: 15cqw; height: 15cqw; font-size: 6cqw !important;
+    width: 15cqmin; height: 15cqmin; font-size: 6cqmin !important;
     background: #092219 !important; box-shadow: 0 0 0 3px #194834, 0 0 0 4px #90c695 !important;
 }
+.wk-face .npcs-portrait { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wk-face .npcs-portrait img { width: 150%; height: 150%; left: -25%; object-position: center top; }
 .wk-web .wk-hub {
-    width: 16cqw; height: 12cqw; border-radius: 40% !important;
-    font: bold 2.02cqw/1.1 system-ui, sans-serif !important;
+    width: 16cqmin; height: 12cqmin; border-radius: 40% !important;
+    font: bold 2.02cqmin/1.1 system-ui, sans-serif !important;
 }
-.wk-web .wk-more { border-style: dashed !important; font-size: 2.9cqw !important; }
+.wk-web .wk-more { border-style: dashed !important; font-size: 2.9cqmin !important; }
 .wk-web .wk-hub[aria-expanded=true] { box-shadow: 0 0 12px var(--strand) !important; }
 .wk-web button[aria-pressed=true], .wk-list button[aria-pressed=true] {
     background: #ffd481 !important; color: #14231b !important; border-color: #ffd481 !important;
@@ -249,13 +256,13 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 .wk-list button { white-space: normal; margin: 0 !important; background: #102e23 !important; }
 
 .wk-topic span { display: none; }
-@container (min-width: 360px) {
+@container (min-width: 360px) and (min-height: 360px) {
     .wk-web button.wk-topic, .wk-web button.wk-topic:hover:not(:disabled) {
-        width: 6.8cqw; height: 6.8cqw; font-size: 2.6cqw !important;
+        width: 6.8cqmin; height: 6.8cqmin; font-size: 2.6cqmin !important;
         transform: translate(-50%, -50%) rotate(var(--angle)) !important;
     }
     .wk-topic span {
-        display: block; position: absolute; width: 11cqw; font-size: 2.35cqw; line-height: 1.3;
+        display: block; position: absolute; width: 11cqmin; font-size: 2.35cqmin; line-height: 1.3;
         color: var(--strand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         text-transform: capitalize; pointer-events: none;
     }
@@ -267,19 +274,22 @@ body.synth-shell-twig main.synth-page-frame > .synth-page-root.npcs-page { margi
 @media (max-width: 720px) {
     .wk-hub span { display: none; }
     .wk-hub abbr, .wk-list abbr { display: inline; text-decoration: none; }
-    .wk-hub abbr { font: bold 4.3cqw/1 Consolas, monospace; }
+    .wk-hub abbr { font: bold 4.3cqmin/1 Consolas, monospace; }
 }
 .wk button:hover:not(:disabled) { background: #beffb9; color: #081914; }
-.wk-detail { border-left: 3px solid #ffd481; padding: 6px 12px; margin-top: 10px; background: #112e23; }
+.wk-detail { flex: none; max-height: 45%; overflow: auto; border-left: 3px solid #ffd481; padding: 10px 12px; background: #112e23; }
 .wk-detail strong { display: block; text-transform: capitalize; font-size: 1.15rem; }
-.wk-list { position: relative; overflow: auto; height: 0; min-height: 100%; scrollbar-color: #669778 #0c261d; }
+.wk-list { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid #36654b; border-radius: 10px; scrollbar-color: #669778 #0c261d; }
 .wk-list small { padding: 8px; }
 .wk-list button { width: 100%; justify-content: start; text-align: left; text-transform: capitalize; border: 0;
     border-radius: 0; border-bottom: 1px solid #081914; min-height: 38px; font-size: 15px; }
 .wk-list span { font-weight: normal; flex: none; }
-@media (max-width: 720px) {
-    .wk-layout:not([hidden]) { grid-template-columns: 100%; }
-    .wk-list { height: 38vh; min-height: 0; }
-    .wk-web { max-width: 420px; margin: auto; }
+@media (max-width: 900px) {
+    .wk-layout { grid-template-columns: minmax(0, 1fr); }
+    .wk-web { height: min(118vw, 680px); min-height: 420px; }
+    .wk-side { height: auto; }
+    .wk-detail { max-height: 240px; }
+    .wk-list { max-height: 360px; }
 }
+@media (max-width: 480px) { .wk-web { height: min(150vw, 620px); } }
 @media (prefers-reduced-motion: reduce) { .wk button, .wk input { transition: none; } }
