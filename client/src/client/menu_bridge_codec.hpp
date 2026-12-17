@@ -21,7 +21,7 @@ class MenuBridgeCodec final {
 public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
-        bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{};
+        bool read_profile{}, assign{}, middle_term{}, random{}, roleplay{}, bgl{};
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
@@ -60,6 +60,8 @@ public:
         std::vector<Connector> connectors;
         // Present for a server that sends the roleplay text; null text means too long to edit in game.
         std::optional<std::optional<Bridge::Roleplay>> roleplay;
+        // Present while Background Life is on for a server that sends it: whether this NPC is on the roster.
+        std::optional<bool> bgl;
     };
     enum class Decision { refused, accepted, not_received };
 
@@ -287,6 +289,7 @@ public:
                     if (!enabled || !enabled->is_bool()) return {};
                     if (setting == "middleTerm" && allowed_.middle_term) cmd.action = Action::middle_term;
                     else if (setting == "random" && allowed_.random) cmd.action = Action::random;
+                    else if (setting == "bgl" && allowed_.bgl) cmd.action = Action::bgl;
                     else return {};
                     cmd.enabled = enabled->as_bool();
                 } else return {};
@@ -339,7 +342,8 @@ public:
                                              const Profile* data = nullptr) {
         const auto& cmd = ticket.command;
         if (cmd.action != Action::read_profile && cmd.action != Action::assign &&
-            cmd.action != Action::middle_term && cmd.action != Action::random && cmd.action != Action::roleplay) return {};
+            cmd.action != Action::middle_term && cmd.action != Action::random && cmd.action != Action::roleplay &&
+            cmd.action != Action::bgl) return {};
         Bridge::Profile grant;
         std::string reply;
         if (data && cmd.opening == opening_ && cmd.request == profile_)
@@ -443,6 +447,7 @@ private:
             if (allowed_.assign) result.emplace_back("profileAssign");
             if (allowed_.middle_term) result.emplace_back("middleTerm");
             if (allowed_.roleplay) result.emplace_back("profileRoleplay");
+            if (allowed_.bgl) result.emplace_back("bgl");
             if (allowed_.random) result.emplace_back("random");
         }
         return result;
@@ -489,7 +494,8 @@ private:
         if ((cmd.action == Action::assign && data.profile.id != cmd.profile) ||
             (cmd.action == Action::middle_term && data.middle_term != cmd.enabled) ||
             (cmd.action == Action::random && data.random != cmd.enabled) ||
-            (cmd.action == Action::roleplay && (!data.roleplay || *data.roleplay != cmd.roleplay))) return {};
+            (cmd.action == Action::roleplay && (!data.roleplay || *data.roleplay != cmd.roleplay)) ||
+            (cmd.action == Action::bgl && data.bgl != cmd.enabled)) return {};
         Array slots, connectors;
         grant.revision = data.revision;
         for (const auto& slot : data.slots) {
@@ -515,6 +521,7 @@ private:
             }
             payload.emplace_back("roleplay", std::move(roleplay));
         }
+        if (data.bgl) payload.emplace_back("bgl", Object{{"on", *data.bgl}});
         return message("chatSetProfile", {{"request", cmd.request}, {"rid", Id(cmd.row)},
             {"state", "ready"}, {"writing", false}, {"data", std::move(payload)}});
     }

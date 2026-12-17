@@ -170,7 +170,7 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
             if (eligible(rows.front())) {
                 std::erase_if(rows, [&](const auto& row) { return !eligible(row); });
                 if (portrait_context(owner, target.session) == receipt) portrait_receipt = receipt;
-                allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = true;
+                allowed.read_profile = allowed.assign = allowed.middle_term = allowed.roleplay = allowed.bgl = true;
             }
         }
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true);

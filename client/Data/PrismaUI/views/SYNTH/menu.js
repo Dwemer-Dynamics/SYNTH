@@ -603,7 +603,7 @@
         select.value = String(data.profile.id);
         select.dataset.saved = select.value;
         select.disabled = !can('profileAssign') || !select.options.length;
-        for (const [key, id] of [['middleTerm', 'profile-middle-term'], ['random', 'profile-random']]) {
+        for (const [key, id] of [['middleTerm', 'profile-middle-term'], ['random', 'profile-random'], ['bgl', 'profile-bgl']]) {
             const button = byId(id);
             const on = data[key]?.on;
             button.parentElement.hidden = typeof on !== 'boolean';

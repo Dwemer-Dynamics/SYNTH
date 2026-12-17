@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Synth\Managers\CharacterManager;
 
 use Synth\Core\Entities\System\NpcProfileRevision;
+use Synth\Managers\BglManager\BglRoster;
 
 /** Closed native menu contract. No browser session, dashboard authority or caller-selected database key. */
 final class ChatProfile
 {
-    public const TYPES = ['profile.read', 'profile.portrait.read', 'profile.assign', 'profile.middle_term', 'profile.roleplay'];
+    public const TYPES = ['profile.read', 'profile.portrait.read', 'profile.assign', 'profile.middle_term', 'profile.roleplay',
+        'profile.bgl'];
 
     /** Echo only the checked correlation and actor fields. A write always returns a new authoritative snapshot. */
     public static function handle(array $input): array
@@ -75,10 +77,11 @@ final class ChatProfile
             throw new \InvalidArgumentException();
         }
 
-        $data = NpcProfileRevision::chatProfile($input);
+        // Background Life settings travel beside the checked request: the roster cap, or 0 while Background Life is off.
+        $data = NpcProfileRevision::chatProfile($input + ['bgl_max' => BglRoster::enabled() ? BglRoster::rosterMax() : 0]);
         if ($type === 'profile.portrait.read') {
             $jpeg = ChatPortrait::thumbnail($data['picture'], $data['media']);
-            if ($jpeg !== null && $data !== NpcProfileRevision::chatProfile($input)) {
+            if ($jpeg !== null && $data !== NpcProfileRevision::chatProfile($input + ['bgl_max' => 0])) {
                 throw new \DomainException();
             }
             $data = ['jpeg_base64' => $jpeg === null ? null : base64_encode($jpeg)];

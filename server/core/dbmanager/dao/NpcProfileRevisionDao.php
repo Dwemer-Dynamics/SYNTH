@@ -35,7 +35,7 @@ final class NpcProfileRevisionDao
                      FROM public.core_npc WHERE id = ?", [$id]
                 );
             }
-            $before = $this->menuSnapshot($id, $request);
+            $before = $this->menuSnapshot($id, $request, $membership, $request['type'] !== 'profile.read');
             if ($request['type'] === 'profile.read') {
                 return $before;
             }
@@ -57,6 +57,19 @@ final class NpcProfileRevisionDao
                 $values = array_map(static fn (string $text): ?string => trim($text) === '' ? null : $text, $request['roleplay']);
                 $count = $db->executeStatement("UPDATE public.core_npc SET $set WHERE id = ?", [...array_values($values), $id]);
                 $this->recordChange($id, 'game', $old['profile'], $this->currentProfile($id)['profile']);
+            } elseif ($request['type'] === 'profile.bgl') {
+                // The player's own roster choice, as the Background Life page makes it: enrolling brings back a removed NPC.
+                if ($membership === null || $before['bgl']['on'] === $request['enabled']) {
+                    throw new \DomainException();
+                }
+                [$npc, $member] = $membership;
+                $roster = BglEnrollmentDao::current();
+                $gamets = $roster->newestGamets(null, $request['playthrough_id']) ?? 0;
+                $count = ($request['enabled']
+                    ? $roster->enrollInTransaction($request['playthrough_id'], $npc['form_id'], $npc['plugin'], $npc['name'],
+                        'manual', $gamets, $request['bgl_max'], true, $member)
+                    : $roster->removeInTransaction($request['playthrough_id'], $npc['form_id'], $npc['plugin'],
+                        $gamets, $member)) ? 1 : 0;
             } elseif ($request['type'] === 'profile.middle_term') {
                 $count = $db->executeStatement(
                     "UPDATE public.core_npc SET extended_data = jsonb_set(COALESCE(extended_data, '{}'::jsonb),
@@ -70,7 +83,8 @@ final class NpcProfileRevisionDao
             $after = $this->menuSnapshot($id, $request);
             if ($count !== 1 || $after['revision'] === $before['revision']
                 || (isset($request['profile']) && $after['profile']['id'] !== $request['profile'])
-                || (isset($request['enabled']) && $after['middleTerm']['on'] !== $request['enabled'])
+                || ($request['type'] === 'profile.middle_term' && $after['middleTerm']['on'] !== $request['enabled'])
+                || ($request['type'] === 'profile.bgl' && $after['bgl']['on'] !== $request['enabled'])
                 || (isset($request['roleplay']) && $after['roleplay'] !== array_map(
                     static fn (string $text): string => trim($text) === '' ? '' : $text, $request['roleplay']))) {
                 throw new \DomainException();
@@ -153,8 +167,16 @@ final class NpcProfileRevisionDao
         return (int) $ids[0];
     }
 
+    /** The roster identity of a scene NPC: its placed actor's form id, plugin and name, as Background Life stores them. */
+    private function bglNpc(int $id, string $playthroughId): ?array
+    {
+        $identity = $this->connection()->fetchOne('SELECT actor_identity_id FROM public.core_npc WHERE id = ?', [$id]);
+
+        return $identity === false ? null : BglEnrollmentDao::current()->identity($playthroughId, (int) $identity);
+    }
+
     /** PostgreSQL tuple versions also invalidate a witness when an edit is undone before the next save. */
-    private function menuSnapshot(int $id, array $request): array
+    private function menuSnapshot(int $id, array $request, ?array &$membership = null, bool $lockRoster = false): array
     {
         $db = $this->connection();
         $npc = $db->fetchAssociative(
@@ -163,8 +185,11 @@ final class NpcProfileRevisionDao
              FROM public.core_npc WHERE id = ?", [$id]
         );
         // Older clients keep their seven-field snapshot; only a client that lists menu.profile_edit.v1 sees the text.
-        $editable = $db->fetchOne(
-            "SELECT jsonb_exists(capabilities, 'menu.profile_edit.v1') FROM public.core_runtime_session WHERE session_id = ?",
+        $membership = null;
+        $caps = $db->fetchAssociative(
+            "SELECT jsonb_exists(capabilities, 'menu.profile_edit.v1') AS editable,
+                    jsonb_exists(capabilities, 'menu.profile_bgl.v1') AS bgl
+               FROM public.core_runtime_session WHERE session_id = ?",
             [$request['session_id']]
         );
         $rows = $db->fetchAllAssociative(
@@ -209,11 +234,26 @@ final class NpcProfileRevisionDao
             'slots' => $slots, 'locked' => (int) $npc['lock_profile'] !== 0, 'connectors' => $connectors,
             'middleTerm' => ['on' => in_array($middle, ['1', 'true', 't', 'yes', 'on'], true)],
             'random' => ['on' => in_array(strtolower(trim($current['random'] ?? '')), ['1', 'true', 'yes', 'on'], true)]];
-        if (in_array($editable, [true, 1, '1', 't', 'true'], true)) {
+        $yes = [true, 1, '1', 't', 'true'];
+        if (in_array($caps['editable'], $yes, true)) {
             // Null when any field is too long for the in-game editor, so a save can never truncate it.
             $roleplay = array_map(static fn (string $column): string => (string) ($npc[$column] ?? ''), NpcProfileRevision::ROLEPLAY);
             $fits = max(array_map('strlen', $roleplay)) <= NpcProfileRevision::ROLEPLAY_LIMIT;
             $snapshot['roleplay'] = $fits ? $roleplay : null;
+            if (($request['bgl_max'] ?? 0) > 0 && in_array($caps['bgl'], $yes, true)
+                && ($actor = $this->bglNpc($id, $request['playthrough_id'])) !== null) {
+                $roster = BglEnrollmentDao::current();
+                // Session, scene and profile rows first. Only the pre-write snapshot takes the roster lock.
+                if ($lockRoster) {
+                    $roster->lockRoster($request['playthrough_id']);
+                }
+                $member = $roster->membership($request['playthrough_id'], $actor['form_id'], $actor['plugin']);
+                if ($member !== null) {
+                    $membership = [$actor, $member];
+                    $snapshot['bgl'] = ['on' => $member['state'] === 'enrolled'];
+                    $snapshot['revision'] = hash('sha256', $revision . '|bgl|' . json_encode($member, JSON_THROW_ON_ERROR));
+                }
+            }
         }
 
         return $snapshot;
