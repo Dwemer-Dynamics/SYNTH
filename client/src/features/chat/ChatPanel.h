@@ -10,7 +10,10 @@
 
 #pragma once
 
+#include "core/cancellation.hpp"
+
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -50,6 +53,7 @@ namespace synth {
         // Local display only. Copy the handles under the lock so the HUD never copies history or notes per frame.
         struct RecentLine {
             bool vanilla{};
+            core::CancellationToken owner;
             std::string speaker;
             std::string text;
         };
@@ -107,9 +111,11 @@ namespace synth {
 
         [[nodiscard]] View view() const;
 
-        void addRecent(std::uint64_t argGeneration, bool argVanilla, std::string_view argSpeaker, std::string_view argText) noexcept;
+        void addRecent(std::uint64_t argGeneration, bool argVanilla, std::string_view argSpeaker,
+                       std::string_view argText, core::CancellationToken argOwner = {}) noexcept;
         void clearRecent(std::uint64_t argGeneration);
-        [[nodiscard]] Recent recent() const;
+        [[nodiscard]] Recent recent(std::uint64_t argGeneration = 0) const;
+        std::atomic_bool showVanilla{false};  // Display only, shared by the render and game threads.
 
         void publishStatus(Status argStatus);
         [[nodiscard]] Status status() const;

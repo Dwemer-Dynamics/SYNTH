@@ -870,10 +870,10 @@ void pump_runtime_impl() {
             runtime->generation().value(), playback_frame, runtime_paused || menu_mode, now);
         dialogue_subtitles.present(configuration.behavior.show_subtitles ? caption : nullptr);
         if (caption && configuration.behavior.show_subtitles && caption->recent_npc_pending &&
-            synth::ui::Chatbox::available() &&
             !caption->cancellation.is_cancelled() && !caption->scene_rejected()) {
             caption->recent_npc_pending = false;
-            synth::ChatPanel::get().addRecent(caption->generation, false, caption->speaker, caption->text);
+            synth::ChatPanel::get().addRecent(caption->generation, false, caption->speaker, caption->text,
+                                               caption->cancellation);
         }
         const auto facing_request = playback_frame ? playback_frame->facing : caption ? caption->facing : nullptr;
         if (const auto result = speech_facing.pump(facing_request, *runtime)) {
@@ -1044,7 +1044,7 @@ void pump_runtime_impl() {
                     }
                 }
                 if (!accepted) ++vanilla_dialogue_losses;
-                else if (synth::ui::Chatbox::available())
+                else
                     synth::ChatPanel::get().addRecent(generation.value(), true, sample.line.speaker.display_name, sample.line.text);
                 REX::INFO("SYNTH vanilla dialogue: first observation {} speaker {:08X} info {:08X} admitted {} losses {}",
                     serial,sample.line.speaker.form_id,sample.line.topic_info_form_id,accepted,vanilla_dialogue_losses);
