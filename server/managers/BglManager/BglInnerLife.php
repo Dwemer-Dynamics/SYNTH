@@ -215,7 +215,7 @@ final class BglInnerLife
     private static function place(string $playthroughId, string $formId, array $npc, int $gamets): array
     {
         $minute = intdiv(($gamets % self::GAMETS_PER_DAY) * 1440, self::GAMETS_PER_DAY);
-        $routine = BglRoster::runningRoutine($playthroughId, $formId, $minute);
+        $routine = BglRoster::runningRoutine($playthroughId, $formId, (string) $npc['npc_plugin'], $minute);
         $seen = trim((string) ($npc['location_name'] ?? '')) ?: trim((string) ($npc['cell_name'] ?? ''));
         if ($routine !== null) {
             $name = (string) $routine['place']['name'];

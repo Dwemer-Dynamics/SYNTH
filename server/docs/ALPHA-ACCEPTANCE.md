@@ -39,6 +39,8 @@ See `managers/BglManager/README.md`.
 - [ ] Flat in game: `actors.positions` stores a sample for a loaded and an unloaded roster NPC every `BGL_TRACK_MINUTES`;
   an NPC that is gone is held back; a paused game is not asked.
 - [ ] Page: enrol and remove by hand; an unloaded NPC with a running P17 routine shows its routine place.
+- [ ] With the same form ID in a different origin plugin, the other NPC's routine supplies no roster place or map
+  marker. A case-only difference still matches. An off-roster routine alone never enrols the NPC or adds a pin.
 - [ ] VR: `actors.positions` is not listed and `bgl-track` makes no call.
 
 ## Background Life inner life
