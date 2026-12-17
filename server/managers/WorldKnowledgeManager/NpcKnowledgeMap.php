@@ -12,7 +12,9 @@ require_once __DIR__.'/Native/worldknowledge_runtime.php';
 
 final class NpcKnowledgeMap
 {
-    public static function read(int $id): ?array
+    // Bind every continuation to the saved reader and runtime generation.
+    // Repeat both reads before returning even an empty page.
+    public static function read(int $id, ?string $cursor = null): ?array
     {
         $session = AiQuest::loadedSession();
         $save = trim((string) ($session['playthrough_id'] ?? ''));
@@ -23,15 +25,30 @@ final class NpcKnowledgeMap
         if (!$reader || (int) $reader['actor_identity_id'] < 1) {
             return null;
         }
-        $items = self::items($reader, WorldknowledgeArticle::mapCandidates());
+        $scope = hash('sha256', json_encode([$id, $session, $reader], JSON_THROW_ON_ERROR));
+        $after = 0;
+        if ($cursor !== null) {
+            $after = (int) explode('.', $cursor)[0];
+            if ($after < 0 || !hash_equals($after . '.' . $scope, $cursor)) {
+                return null;
+            }
+        }
+        $page = self::page($reader, WorldknowledgeArticle::mapCandidates($after));
         if ($reader !== Npc::knowledgeReader($id, $save) || $session !== AiQuest::loadedSession()) {
             return null;
         }
-        return ['npc_id' => $id, 'scope' => 'factory_basic_subset', 'items' => $items];
+        return [
+            'npc_id' => $id,
+            'scope' => 'factory_basic_subset',
+            'cursor' => $after . '.' . $scope,
+            'next_cursor' => $page['next'] === null ? null : $page['next'] . '.' . $scope,
+            'items' => $page['items'],
+        ];
     }
 
     // Other turn signals can force prewar-only access. Require proof in both cases unless already prewar.
-    public static function items(array $reader, array $rows): array
+    // Advance past rejected candidates too. A continuation promises only more candidates.
+    private static function page(array $reader, array $rows): array
     {
         $tags = array_map('synthWorldKnowledgeNormalizeAccessTag', explode(',', (string) $reader['worldknowledge_tags']));
         $prewar = in_array('prewar', $tags, true) || synthWorldKnowledgeCurrentNpcIsPrewar([
@@ -40,20 +57,28 @@ final class NpcKnowledgeMap
         ]);
         $tags = $prewar ? ['prewar'] : array_values(array_intersect($tags, ['commonwealth', 'far_harbor', 'nuka_world']));
         $items = [];
-        foreach (array_slice($rows, 0, 256) as $row) {
+        $last = null;
+        foreach ($rows as $index => $row) {
+            if ($index === 256 || count($items) === 64) {
+                return ['items' => $items, 'next' => $last];
+            }
+            $last = $row['entry_id'];
             $rule = $row['knowledge_class_basic'];
             $topic = trim($row['topic']);
+            $decision = synthWorldKnowledgeClassDecision($rule, $tags, true);
             if ($topic === '' || preg_match('/[[:cntrl:]]/', $topic)
                 || str_contains($rule, '!') || !synthWorldKnowledgeClassDecision($rule, ['prewar'], true)['allowed']
-                || !synthWorldKnowledgeClassDecision($rule, $tags, true)['allowed']
+                || !$decision['allowed']
                 || synthWorldKnowledgeQuestAccessGates($row, []) !== null) {
                 continue;
             }
-            $items[] = ['topic' => $topic, 'category' => $row['category'], 'access' => 'basic'];
-            if (count($items) === 64) {
-                break;
-            }
+            $items[] = [
+                'topic' => $topic,
+                'category' => $row['category'],
+                'access' => 'basic',
+                'cause' => $prewar ? 'prewar' : $decision['matched'][0],
+            ];
         }
-        return $items;
+        return ['items' => $items, 'next' => null];
     }
 }
