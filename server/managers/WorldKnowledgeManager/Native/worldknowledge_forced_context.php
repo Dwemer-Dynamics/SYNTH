@@ -82,7 +82,7 @@ if (!function_exists('synthWorldKnowledgeBuildLocationSignalGroups')) {
 if (!function_exists('synthWorldKnowledgeCurrentNpcSignals')) {
     /** Collect grounded race/species and faction labels from the active NPC profile.
      *  A native caller passes its admitted NPC row; faction names then come only from the explicit $db. */
-    function synthWorldKnowledgeCurrentNpcSignals($db, ?array $npc = null): array
+    function synthWorldKnowledgeCurrentNpcSignals($db, ?array $npc = null, bool $forPrompt = false): array
     {
         $explicit = $npc !== null;
         $npc = $npc ?? (\Synth\Bootstrap::config('SYNTH_CORE_CURRENT_NPC_DATA') ?? []);
@@ -103,6 +103,15 @@ if (!function_exists('synthWorldKnowledgeCurrentNpcSignals')) {
         $factions = is_array($extended) && is_array($extended['factions'] ?? null)
             ? $extended['factions']
             : [];
+        // Forced articles are visible prompt text. Keep raw access tags separate and never
+        // re-resolve a stored membership through the current occupant of its runtime slot.
+        if ($forPrompt) {
+            $labels = $factions ? \Synth\Managers\FactionManager\FactionCatalog::prompt($extended, true) : [];
+            return [
+                'race' => synthWorldKnowledgeUniqueSignals($raceSignals),
+                'faction' => synthWorldKnowledgeUniqueSignals($labels),
+            ];
+        }
         $factionSignals = [];
         $formIds = [];
         foreach ($factions as $faction) {
@@ -316,7 +325,7 @@ if (!function_exists('synthWorldKnowledgeInjectForcedActorContext')) {
         if (intval(\Synth\Bootstrap::config('WORLDKNOWLEDGE_FORCED_REMAINING') ?? PHP_INT_MAX) <= 0) {
             return 0;
         }
-        $signals = synthWorldKnowledgeCurrentNpcSignals($db);
+        $signals = synthWorldKnowledgeCurrentNpcSignals($db, forPrompt: true);
         $knowledgeTags = synthWorldKnowledgeKnowledgeTags();
         $added = 0;
         $isEnabled = static fn($value): bool => \Synth\Managers\WorldKnowledgeManager\TurnWorldKnowledge::enabled($value);
