@@ -686,7 +686,9 @@ static bool pump_settings(client::PluginSession& argOwner) {
             if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady ||
                 !focus_view() || !settings_session || serial != page.opening || settings_session->is_cancelled()) return false;
             settings_timeout = now + std::chrono::seconds{5};
-            mcm::begin(page, *settings_session, settings_timeout);
+            // Sample once on the game thread. A settings refresh cannot attest to a new session.
+            const auto ready = argOwner.halting() ? std::nullopt : std::optional{argOwner.connection_ready()};
+            mcm::begin(page, *settings_session, settings_timeout, ready);
         }
     } else if (!event.command.empty() && focused && !event.command.starts_with(R"({"type":"mcmProbe",)")) {
         // Globals have a separate sequence and never advance the local editor's write revision.

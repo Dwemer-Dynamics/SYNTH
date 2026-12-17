@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/build_info.hpp"
 #include "protocol/json.hpp"
 #include "ui/settings_catalog.hpp"
 
@@ -26,7 +27,8 @@ public:
         bool operator==(const PageToken&) const = default;
     };
 
-    explicit PrismaSettings(PageToken page) : page_(page) {}
+    explicit PrismaSettings(PageToken page, std::optional<bool> ready = std::nullopt)
+        : page_(page), ready_at_open_(ready) {}
     PrismaSettings(const PrismaSettings&) = delete;
     PrismaSettings& operator=(const PrismaSettings&) = delete;
 
@@ -104,11 +106,20 @@ public:
             Value::Array choices;
             for (auto& device : devices)
                 choices.emplace_back(Value::Object{{"id", device.id}, {"name", device.name}});
+            // The linked DLL supplies the build label. Keep missing or unsafe labels out of the view.
+            auto build = core::build_commit();
+            if (build.empty() || build.size() > 96 || std::ranges::any_of(build, [](unsigned char c) {
+                    return c < 33 || c > 126;
+                })) build = "unknown";
+            Value::Object status{
+                {"asOf", "opening"}, {"build", std::string{build}},
+                {"session", !ready_at_open_ ? "unknown" : *ready_at_open_ ? "ready" : "not_ready"}};
             return json::write(Value::Object{
                 {"schema", 1}, {"opening", std::to_string(page_.opening)},
                 {"generation", std::to_string(page_.generation)}, {"request", request},
                 {"revision", std::to_string(++revision_)}, {"outcome", code.empty() ? "ok" : "error"},
-                {"code", code}, {"values", std::move(values)}, {"devices", std::move(choices)}},
+                {"code", code}, {"status", std::move(status)},
+                {"values", std::move(values)}, {"devices", std::move(choices)}},
                 {65536, 5, 1024, 33, 64});
         } catch (...) {
             // Never acknowledge an unreadable store or send exception text to the view.
@@ -196,6 +207,7 @@ private:
     }
 
     const PageToken page_;
+    const std::optional<bool> ready_at_open_;
     bool active_{true};
     std::uint64_t last_{}, revision_{};
     config::Config acknowledged_;
