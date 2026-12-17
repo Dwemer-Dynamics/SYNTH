@@ -235,7 +235,7 @@ SynthUi.page('settings', ctx => {
 
     const activate = (key, focus = false, hash = '') => {
         if (!tabs.length) return;
-        const requested = merged.get(key) || key;
+        const requested = merged.get(key) || key || 'common';
         const known = tabs.some(tab => tab.dataset.tab === requested) ? requested :
             tabs.find(tab => tab.dataset.tab === 'prompt-rechat')?.dataset.tab || tabs[0].dataset.tab;
         for (const link of links) {
@@ -248,6 +248,7 @@ SynthUi.page('settings', ctx => {
         current.closest('.tab-group').classList.add('active');
         if (focus) current.focus();
         current.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        if (known === 'common') current.closest('.tab-groups').scrollLeft = 0;
         for (const panel of panelsBox.children) panel.hidden = panel.dataset.category !== known;
         if (known === 'context-knowledge') updatePreview?.();
         if (merged.has(key)) panelsBox.querySelector('[data-legacy="' + key + '"]')?.scrollIntoView({block: 'center'});
