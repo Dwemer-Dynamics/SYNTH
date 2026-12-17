@@ -157,6 +157,7 @@ SynthUi.page('narrator', ctx => {
                     } catch (error) {
                         if (error?.name === 'AbortError') return;
                         button.disabled = false;
+                        actionStatus.closest('.nr-shared').open = true;
                         status(actionStatus, error.message || 'The action could not be switched.', 'error');
                     }
                 });
@@ -167,6 +168,7 @@ SynthUi.page('narrator', ctx => {
         } catch (error) {
             if (error?.name === 'AbortError') return;
             $('[data-actions]').hidden = false;
+            actionStatus.closest('.nr-shared').open = true;
             status(actionStatus, error.message || 'The narrator actions could not be read.', 'error');
         }
     };
@@ -399,11 +401,18 @@ SynthUi.page('narrator', ctx => {
                 }
             });
             const revisions = h('details', {}, h('summary', {}, 'Revision ' + narrator.revision_id, ' ', h('span', {class: 'synth-muted', text: '(' + narrator.revisions + ' total)'})),
+                h('small', {class: 'synth-muted', text: id}),
                 h('ul', {class: 'nr-private-history synth-muted'}, ...narrator.history.map(item => h('li', {text: item.revision_id + ' · ' + item.name + ' · ' + item.created_at}))));
             return h('article', {'data-id': id, 'data-search': [narrator.name, id, profile, voice].join(' ').toLowerCase()},
-                h('h3', {text: narrator.name}), h('small', {class: 'synth-muted', text: id}),
-                h('div', {text: 'Profile · ' + profile}), h('div', {text: 'Voice · ' + voice}),
-                revisions, editable(narrator) ? h('div', {class: 'nr-private-actions'}, edit, retire) : null);
+                h('h3', {text: narrator.name}),
+                h('div', {class: 'nr-divider'}),
+                h('div', {class: 'nr-body'},
+                    h('div', {class: 'nr-fields'},
+                        h('div', {}, h('span', {class: 'synth-muted', text: 'Profile: '}), profile),
+                        h('div', {}, h('span', {class: 'synth-muted', text: 'Voice: '}), voice),
+                        h('div', {class: 'nr-excerpt synth-muted', text: narrator.personality?.trim() || narrator.style?.trim() || ''})),
+                    h('span', {class: 'nr-portrait', 'aria-hidden': 'true', text: Array.from(narrator.name.trim())[0]?.toUpperCase() || '?'})),
+                h('div', {class: 'nr-private-actions nr-foot'}, revisions, editable(narrator) ? [edit, retire] : null));
         }));
         filterDirectory();
         if (!baseline) {
