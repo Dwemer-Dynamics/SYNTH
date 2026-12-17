@@ -180,6 +180,7 @@
         message.disabled = byId('send').disabled = byId('send').hidden = false;
         byId('query').hidden = true;
         disarmHalt();
+        byId('chat-controls').hidden = true;
     }
 
     function disarmHalt() {
@@ -303,6 +304,52 @@
             destination = action;
             command(action);
         };
+    }
+
+    // Speech is the four conversation modes; Mode lists the rest. Both send the same control as SYNTH Control.
+    const speech = {STANDARD: 'Normal', WHISPER: 'Whisper', CLOSE: 'Close', SHOUT: 'Shout'};
+
+    function setControl(setting, value) {
+        byId('chat-controls').querySelectorAll('button,select').forEach(node => { node.disabled = true; });
+        byId('controls-status').textContent = 'Saving…';
+        command('controlSet', {setting, value});
+    }
+
+    function showControls(data) {
+        const valid = list => Array.isArray(list) && list.length <= 32 &&
+            list.every(row => typeof row?.value === 'string' && typeof row.label === 'string');
+        if (!can('controlSet') || !valid(data.modes) || !valid(data.models) || typeof data.mode !== 'string') return;
+        const busy = data.pending === true;
+        const buttons = byId('chat-speech');
+        buttons.replaceChildren();
+        for (const value of Object.keys(speech)) {
+            if (!data.modes.some(row => row.value === value)) continue;
+            const button = document.createElement('button');
+            button.textContent = speech[value];
+            button.setAttribute('aria-pressed', String(data.mode === value));
+            button.disabled = busy;
+            button.onclick = () => { if (data.mode !== value) setControl('mode', value); };
+            buttons.append(button);
+        }
+        const mode = byId('chat-mode');
+        mode.replaceChildren(new Option('Conversation', ''));
+        const groups = new Map();
+        for (const row of data.modes) {
+            if (row.value in speech) continue;
+            if (!groups.has(row.group)) groups.set(row.group, Object.assign(document.createElement('optgroup'), {label: row.group || 'Other'}));
+            groups.get(row.group).append(new Option(row.label, row.value));
+        }
+        mode.append(...groups.values());
+        mode.value = data.mode in speech ? '' : data.mode;
+        mode.disabled = busy;
+        mode.onchange = () => setControl('mode', mode.value || 'STANDARD');
+        const model = byId('chat-model');
+        model.replaceChildren(...data.models.map(row => new Option(row.label, row.value)));
+        model.value = data.model;
+        model.disabled = busy || !data.models.length;
+        model.onchange = () => setControl('model', model.value);
+        byId('controls-status').textContent = busy ? 'Saving…' : typeof data.status === 'string' ? data.status : '';
+        byId('chat-controls').hidden = false;
     }
 
     function showChat(data, intent) {
@@ -551,6 +598,8 @@
         if (data.type === 'menuPortrait') return showPortrait(data);
         if (chat.hidden) return;
         switch (data.type) {
+        case 'chatSetControls':
+            return showControls(data);
         case 'chatSetGroup':
             return showGroup(data.targets);
         case 'chatSetProfile':

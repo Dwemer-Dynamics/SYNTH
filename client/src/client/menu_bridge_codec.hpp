@@ -22,8 +22,21 @@ public:
     struct Permissions {
         bool chat{}, send{}, read_note{}, save_note{}, clear_note{};
         bool read_profile{}, assign{}, middle_term{}, random{};
-        bool activate{}, portrait{}, continue_speaking{}, halt{};
+        bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{};
     };
+    // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
+    struct Option {
+        std::string value, label, group;
+        bool operator==(const Option&) const = default;
+    };
+    struct Controls {
+        std::string mode, model, status;
+        std::vector<Option> modes, models;
+        bool pending{};
+        bool operator==(const Controls&) const = default;
+    };
+    // A picker choice for the host: setting is "mode" or "model", value one the host offered.
+    struct ControlChange { std::string setting, value; };
     struct Row {
         std::uint32_t form{};
         std::string name, role;
@@ -35,6 +48,7 @@ public:
         std::vector<std::string> receive;
         bool closed{};
         HostAction host{};
+        std::optional<ControlChange> control;
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -107,7 +121,8 @@ public:
         chat_parent_.clear();
         name_.clear();
         group_.clear();
-        chat_ = editable_ = note_ready_ = false;
+        chat_ = editable_ = note_ready_ = controls_ready_ = false;
+        controls_ = {};
         send_ = note_ = profile_ = 0;
         decision_.clear();
         if (destroy) {
@@ -174,7 +189,9 @@ public:
             auto target = message("chatSetTarget", {{"parent", chat_parent_}, {"name", name_}, {"capabilities", capabilities()}});
             auto group = message("chatSetGroup", {{"targets", group_}});
             if (target.empty() || group.empty()) return revoke();
-            return {{}, {target, group}};
+            Event event{{}, {target, group}};
+            if (auto pickers = controls_message(); !pickers.empty()) event.receive.push_back(std::move(pickers));
+            return event;
         }
         // Continue needs the recipient still present. Stop is honoured even when the scene has changed.
         if ((action == "chatContinue" && allowed_.continue_speaking) || (action == "chatHalt" && allowed_.halt)) {
@@ -183,6 +200,20 @@ public:
             auto event = revoke();
             if (present || action == "chatHalt")
                 event.host = action == "chatContinue" ? HostAction::continue_speaking : HostAction::halt;
+            return event;
+        }
+        // One change at a time, and only to a value the host offered in its latest publication.
+        if (action == "controlSet" && allowed_.controls) {
+            const auto setting = field(*data, "setting");
+            const auto value = field(*data, "value");
+            const auto* offered = setting == "mode" ? &controls_.modes : setting == "model" ? &controls_.models : nullptr;
+            if (count != 9 || !controls_ready_ || controls_.pending || !offered ||
+                !std::ranges::contains(*offered, value, &Option::value) ||
+                value == (setting == "mode" ? controls_.mode : controls_.model)) return {};
+            if (!bridge_.refresh(now, opening_, 1)) return revoke();
+            controls_.pending = true;
+            Event event;
+            event.control = ControlChange{setting, value};
             return event;
         }
         const auto row = number(*data, "rid");
@@ -299,6 +330,14 @@ public:
 
     [[nodiscard]] std::string clear_portraits() const { return message("menuPortraitClear", {}); }
 
+    // Host, on every change of the acknowledged state. Empty until the chat is open; the opening carries the latest.
+    [[nodiscard]] std::string controls(Controls state) {
+        if (!opening_.serial || !allowed_.controls || state.modes.size() > 32 || state.models.size() > 32) return {};
+        controls_ = std::move(state);
+        controls_ready_ = true;
+        return chat_ ? controls_message() : std::string{};
+    }
+
     [[nodiscard]] std::string menu_scale(std::uint32_t percent) const {
         return message("menuScale", {{"percent", Id(percent)}});
     }
@@ -338,6 +377,7 @@ private:
         if (allowed_.portrait) result.emplace_back("npcPortrait");
         if (allowed_.continue_speaking) result.emplace_back("chatContinue");
         if (allowed_.halt) result.emplace_back("chatHalt");
+        if (allowed_.controls) result.emplace_back("controlSet");
         if (allowed_.read_note) {
             result.emplace_back("standingNoteRead");
             if (allowed_.save_note) result.emplace_back("standingNoteSave");
@@ -361,6 +401,19 @@ private:
     }
 
     Event revoke() { return {{}, {close()}, true}; }
+
+    std::string controls_message() const {
+        if (!controls_ready_) return {};
+        const auto list = [](const std::vector<Option>& options) {
+            Array rows;
+            for (const auto& option : options)
+                rows.emplace_back(Object{{"value", option.value}, {"label", option.label}, {"group", option.group}});
+            return rows;
+        };
+        return message("chatSetControls", {{"mode", controls_.mode}, {"model", controls_.model},
+            {"status", controls_.status}, {"pending", controls_.pending},
+            {"modes", list(controls_.modes)}, {"models", list(controls_.models)}});
+    }
 
     std::string send_result(Id request, const char* outcome) const {
         return message("chatSendResult", {{"request", request}, {"outcome", outcome}});
@@ -407,7 +460,8 @@ private:
     std::string page_, token_, name_, decision_;
     std::string chat_parent_;
     Id last_{}, send_{}, note_{}, profile_{};
-    bool chat_{}, editable_{}, note_ready_{};
+    bool chat_{}, editable_{}, note_ready_{}, controls_ready_{};
+    Controls controls_;
 };
 
 }  // namespace synth::client
