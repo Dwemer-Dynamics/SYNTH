@@ -82,7 +82,7 @@
                 const option = h('a', {role: 'option', id: 'st-option-' + count++, href: address.href, tabindex: -1},
                     h('span', {text: item.icon ? item.icon + ' ' + item.label : item.label}),
                     h('span', {class: 'synth-muted', text: item.where}));
-                option.addEventListener('click', event => {
+                const activate = event => {
                     if (!dialog.open || !list.contains(option)) return event.preventDefault();
                     if (item.link && (!available(item.link) || item.link.href !== option.href)) {
                         event.preventDefault();
@@ -95,7 +95,9 @@
                     // Reuse the original category handler and the browser's leave-page guard.
                     if (item.link) item.link.click();
                     else reveal(item);
-                });
+                };
+                option.addEventListener('click', activate);
+                option.addEventListener('auxclick', activate);
                 group.append(option);
             }
             list.append(group);
@@ -116,14 +118,16 @@
         reveal = showRow;
         if (dialog.open) render();
     }};
-    catalogLink.addEventListener('click', event => {
+    const followCatalog = event => {
         if (!catalogSource || !available(catalogSource.link) || catalogSource.link.href !== catalogSource.href) {
             event.preventDefault();
             render();
-        } else if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        } else if (!event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
             dialog.close();
         }
-    });
+    };
+    catalogLink.addEventListener('click', followCatalog);
+    catalogLink.addEventListener('auxclick', followCatalog);
     trigger.disabled = false;
     trigger.addEventListener('click', open);
     document.addEventListener('keydown', event => {
