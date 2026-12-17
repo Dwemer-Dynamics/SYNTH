@@ -28,9 +28,10 @@ final class NpcSchedule
 
     /** @param array{name: string, location_form_id: string, location_plugin: string}|null $place */
     public static function set(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName,
-        string $activity, int $startMinute, int $endMinute, ?array $place): bool
+        string $activity, int $startMinute, int $endMinute, ?array $place, ?string &$overlap = null): bool
     {
-        return NpcScheduleDao::current($db)->set($playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute, $place);
+        return NpcScheduleDao::current($db)->set($playthroughId, $npcFormId, $npcPlugin, $npcName,
+            $activity, $startMinute, $endMinute, $place, $overlap);
     }
 
     public static function clear(?object $db, string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity): int

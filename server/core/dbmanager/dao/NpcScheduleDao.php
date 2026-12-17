@@ -35,6 +35,47 @@ final class NpcScheduleDao
 
     /** Sets the NPC's entry for one activity; an existing entry that changes gets the next revision. */
     public function set(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $activity,
+        int $startMinute, int $endMinute, ?array $place, ?string &$overlap = null): bool
+    {
+        $overlap = null;
+        $db = $this->connection();
+        $active = $db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver
+            ? pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
+            : $db->isTransactionActive();
+
+        $write = function () use ($db, $playthroughId, $npcFormId, $npcPlugin, $npcName, $activity,
+            $startMinute, $endMinute, $place, &$overlap): bool {
+            // Lock both slots even before the first insert. The following read needs a fresh snapshot after waiting.
+            $isolation = $db->fetchOne("SELECT current_setting('transaction_isolation')
+                FROM pg_advisory_xact_lock(hashtextextended('synth-schedule:' || ? || ':' || ?, 0))",
+                [$playthroughId, $npcFormId]);
+            if ($isolation === 'repeatable read' || $isolation === 'serializable') {
+                throw new \LogicException('Schedule edits require a fresh statement snapshot.');
+            }
+            foreach ($this->forNpc($playthroughId, $npcFormId, $npcPlugin) as $other) {
+                if ($other['activity'] === $activity) {
+                    continue;
+                }
+                // Half-open daily windows intersect if either contains the other's start, including across midnight.
+                $contains = static fn (int $start, int $end, int $minute): bool => $start < $end
+                    ? $start <= $minute && $minute < $end
+                    : $start <= $minute || $minute < $end;
+                if ($contains($startMinute, $endMinute, $other['start_minute'])
+                    || $contains($other['start_minute'], $other['end_minute'], $startMinute)) {
+                    $overlap = $other['activity'];
+
+                    return false;
+                }
+            }
+
+            return $this->upsert($playthroughId, $npcFormId, $npcPlugin, $npcName, $activity, $startMinute, $endMinute, $place);
+        };
+
+        return $active ? $write() : $this->inTransaction($write);
+    }
+
+    /** Write the checked activity while the transaction still holds both routine slots. */
+    private function upsert(string $playthroughId, string $npcFormId, string $npcPlugin, string $npcName, string $activity,
         int $startMinute, int $endMinute, ?array $place): bool
     {
         $changed = $this->connection()->executeStatement(
