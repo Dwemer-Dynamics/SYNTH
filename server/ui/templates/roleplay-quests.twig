@@ -5,7 +5,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'questgen', class: 'control-view questgen-page', title: 'AI Quest Manager', note: 'Quests NPCs carry through conversation: steps, the NPCs who know them, topics and rewards.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/quest-authoring.css">{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <form class="control-filters" data-pick aria-label="Choose the playthrough">
@@ -15,12 +15,21 @@
     <span class="synth-muted" data-switches></span>
 </form>
 <p class="synth-status" data-status role="status">Loading quests…</p>
-<div class="pf-layout" data-editor hidden>
-    <aside class="pf-side" aria-label="Quests of this playthrough"><ul class="pf-list" data-list></ul></aside>
+<div class="questgen-layout" data-editor hidden>
     <section class="pf-editor synth-card">
+        <p class="questgen-notice"><strong>Save revision</strong> stores your changes. Use <strong>Activate this revision</strong> separately to start it in this playthrough.</p>
         <h2 data-form-title>New quest</h2>
         <p class="synth-status" data-notice role="status"></p>
         <form data-form>
+            <div class="synth-toolbar">
+                <button type="submit" class="btn-save">Save revision</button>
+                <button type="button" data-op="activate">Activate this revision</button>
+                <button type="button" data-op="complete">Mark current step done</button>
+                <button type="button" data-op="restart">Restart</button>
+                <button type="button" data-op="stop">Stop</button>
+                <button type="button" data-op="delete">Delete</button>
+                <span class="synth-muted" data-revision></span>
+            </div>
             <div class="pf-rule-grid">
                 <label class="pf-rule-wide">Title<input name="title" maxlength="120" required></label>
                 <label class="pf-rule-wide">Briefing (what the NPCs who know the quest know about it)<textarea name="briefing" maxlength="2000" rows="3" required></textarea></label>
@@ -32,17 +41,12 @@
             <h3>Topics <span class="synth-muted">what one NPC can tell the player about this quest</span></h3>
             <ol data-topics></ol>
             <div class="synth-toolbar"><button type="button" data-add-topic>Add topic</button></div>
-            <div class="synth-toolbar">
-                <button type="submit" class="btn-save">Save revision</button>
-                <button type="button" data-op="activate">Activate this revision</button>
-                <button type="button" data-op="complete">Mark current step done</button>
-                <button type="button" data-op="restart">Restart</button>
-                <button type="button" data-op="stop">Stop</button>
-                <button type="button" data-op="delete">Delete</button>
-                <span class="synth-muted" data-revision></span>
-            </div>
         </form>
     </section>
+    <aside class="synth-card" aria-label="Quests of this playthrough">
+        <h2>Saved quests</h2>
+        <ul class="pf-list" data-list></ul>
+    </aside>
 </div>
 <template data-step-template>
     <li class="pf-rule-grid questgen-step">
