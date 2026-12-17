@@ -6,14 +6,16 @@ declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
 
-/** Read-only Settings projections. Nothing here offers, expires or advances work. */
+/** Settings projections and conditional withdrawal of one commitment. */
 final class AutomationDao {
     use UsesEntityManager;
 
     /** Use the latest snapshot of this generation only. */
     public function context(array $load): ?array {
         $row = $this->connection()->fetchAssociative(
-            "SELECT c.snapshot_sequence, c.received_at, r.runtime_variant, r.capabilities
+            "SELECT c.snapshot_sequence, c.received_at, r.runtime_variant, r.capabilities,
+                    CASE WHEN jsonb_typeof(c.context_payload#>'{world,game_time_ticks}') = 'number'
+                         THEN c.context_payload#>>'{world,game_time_ticks}' END AS ticks
              FROM public.core_runtime_session r JOIN public.core_runtime_context c
                ON c.session_id = r.session_id AND c.generation = r.active_generation
              WHERE r.session_id = ? AND c.generation = ? AND c.playthrough_id = ?
@@ -24,8 +26,58 @@ final class AutomationDao {
         return $row ?: null;
     }
 
+    private const TASK = "SELECT id::text, npc_form_id, npc_plugin, npc_name, kind, task_text, due_gamets,
+                                 created_at, created_gamets, xmin::text AS version
+                            FROM public.core_npc_task WHERE playthrough_id = ? AND state = 'open'";
+
+    /** Bind the displayed row and its PostgreSQL version to this exact load without exposing session IDs. */
+    private static function commitment(array $load, array $row, array $context): array {
+        $form = $row['npc_form_id'];
+        $ticks = $context['ticks'] ?? '';
+        if ($context['runtime_variant'] === 'flat' && preg_match('/^[1-9][0-9]{0,15}$/D', $ticks) === 1
+            && (int) $ticks <= 9007199254740991
+            && $ticks >= $row['created_gamets'] && ($row['due_gamets'] === null || $ticks < $row['due_gamets'])
+            && !in_array($form, ['0x00000000', '0x00000014'], true) && !str_starts_with($form, '0xFF')
+            && preg_match('#^[^/\\\\\x00-\x1f]+\.(esm|esp|esl)$#Di', $row['npc_plugin']) === 1) {
+            $row['revision'] = hash('sha256', json_encode([$load, $row], JSON_THROW_ON_ERROR));
+        }
+        unset($row['version'], $row['created_gamets']);
+
+        return $row;
+    }
+
+    /** Lock the exact task first. A competing close or a load change during the wait invalidates confirmation. */
+    public function drop(array $load, string $id, string $revision): bool {
+        return $this->inTransaction(function () use ($load, $id, $revision): bool {
+            $playthrough = $load['playthrough_id'];
+            $row = $this->connection()->fetchAssociative(
+                self::TASK . ' AND id = ? FOR UPDATE', [$playthrough, $id]
+            );
+            if (!$row || AiQuestDao::shared()->loadedSession(true) !== $load) {
+                return false;
+            }
+
+            // Use the latest saved player's game clock. Never manufacture a time or turn an expiry into a drop.
+            $context = $this->context($load);
+            if (!$context || (self::commitment($load, $row, $context)['revision'] ?? null) !== $revision
+                || RuntimeContextDao::shared()->savedPlayerIdentityId($load['session_id'],
+                    (int) $load['active_generation'], (int) $context['snapshot_sequence']) < 1
+                || AiQuestDao::shared()->loadedSession() !== $load) {
+                return false;
+            }
+
+            return $this->connection()->executeStatement(
+                "UPDATE public.core_npc_task SET state = 'dropped', resolved_gamets = ?, resolved_at = now()
+                  WHERE id = ? AND playthrough_id = ? AND npc_form_id = ? AND npc_plugin = ?
+                    AND state = 'open' AND xmin::text = ?",
+                [$context['ticks'], $id, $playthrough, $row['npc_form_id'], $row['npc_plugin'], $row['version']]
+            ) === 1;
+        });
+    }
+
     /** Keep the stored origin on each row, even when two plugins share a form number. */
-    public function entries(string $playthrough): array {
+    public function entries(array $load, array $context): array {
+        $playthrough = $load['playthrough_id'];
         $connection = $this->connection();
 
         return [
@@ -34,9 +86,9 @@ final class AutomationDao {
                         place_name, revision::text, updated_at
                    FROM public.core_npc_schedule WHERE playthrough_id = ? ORDER BY core_npc_schedule.id', [$playthrough]
             ),
-            'commitments' => $connection->fetchAllAssociative(
-                "SELECT id::text, npc_form_id, npc_plugin, npc_name, kind, task_text, due_gamets, created_at
-                   FROM public.core_npc_task WHERE playthrough_id = ? AND state = 'open' ORDER BY core_npc_task.id", [$playthrough]
+            'commitments' => array_map(
+                static fn (array $row): array => self::commitment($load, $row, $context),
+                $connection->fetchAllAssociative(self::TASK . ' ORDER BY core_npc_task.id', [$playthrough])
             ),
         ];
     }

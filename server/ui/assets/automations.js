@@ -5,6 +5,7 @@ SynthUi.page('automations', ctx => {
     const kind = $('[data-group]');
     const search = $('[data-search]');
     const line = $('[data-status]');
+    const result = $('[data-result]');
     const context = $('[data-context]');
     const work = $('[data-work]');
     const refresh = $('[data-refresh]');
@@ -40,10 +41,45 @@ SynthUi.page('automations', ctx => {
                 + (row.when === 'on_return' ? ' · On return' : ' · Requested immediately')
                 + ' · Revision ' + row.revision + ' · Recorded ' + stamp(row.recorded_at);
         }
+        const drop = group === 'commitments' && row.revision
+            ? h('button', {type: 'button', text: 'Drop commitment'}) : null;
+        if (drop) drop.addEventListener('click', () => withdraw(row, identity));
         return h('details', {'data-key': JSON.stringify([group, row.id, row.npc_form_id, row.npc_plugin.toLowerCase()]),
             'data-claimed': row.claimed || false},
             h('summary', {}, h('strong', {text: row.npc_name}), h('span', {text: title})),
-            h('p', {text: identity + ' · ' + row.id}), h('p', {class: 'synth-muted', text: detail}));
+            h('p', {text: identity + ' · ' + row.id}), h('p', {class: 'synth-muted', text: detail}), drop);
+    }
+
+    // Confirm the displayed actor and task. Never retry a write after an uncertain response.
+    async function withdraw(row, identity) {
+        if (!data?.commitments.includes(row) || signal.aborted || document.hidden) return;
+        if (!window.confirm('Drop this commitment for ' + row.npc_name + '?\n' + identity + ' · #' + row.id
+            + '\n' + row.task_text + '\n\nThis closes the reminder permanently. It cannot stop movement.')) return;
+        request?.abort();
+        const body = {id: row.id, revision: row.revision, load: data.load, confirm: 'DROP'};
+        clearTimeout(timer);
+        const current = request = new AbortController();
+        const timeout = setTimeout(() => current.abort(), 12000);
+        result.hidden = true;
+        clear('Verifying the loaded game…');
+        try {
+            const reply = await api.json(url.root('/edit/automations'), {
+                method: 'POST', purpose: api.EDIT, body, signal: current.signal,
+            });
+            if (!reply.ok || !reply.dropped) throw new Error();
+            if (current === request) status(result, 'Commitment dropped.');
+        } catch (error) {
+            if (current === request) status(result, error.status === 409
+                ? 'Game or commitment could not be verified. Nothing was dropped.'
+                : 'Drop unconfirmed. Check the refreshed list.', 'error');
+        } finally {
+            clearTimeout(timeout);
+            if (current === request) {
+                result.hidden = false;
+                request = null;
+                load();
+            }
+        }
     }
 
     // Restore disclosures and keyboard focus only within the same load.
@@ -61,7 +97,9 @@ SynthUi.page('automations', ctx => {
                 const node = card(key, row, index);
                 if (query && !node.textContent.toLowerCase().includes(query)) return;
                 node.open = open.has(node.dataset.key);
-                if (sameLoad && focused === node.dataset.key) focus = node.firstChild;
+                if (sameLoad && focused === node.dataset.key) {
+                    focus = document.activeElement.matches('button') ? node.querySelector('button') || node.firstChild : node.firstChild;
+                }
                 cards.push(node);
             });
             count += cards.length;
@@ -100,6 +138,7 @@ SynthUi.page('automations', ctx => {
             const next = body.overview;
             if (JSON.stringify(next) === JSON.stringify(data)) return;
             const sameLoad = data?.load === next.load;
+            if (data && !sameLoad) result.hidden = true;
             data = next;
             render(sameLoad);
         } catch {
@@ -118,6 +157,7 @@ SynthUi.page('automations', ctx => {
         clearTimeout(timer);
         request?.abort();
         request = null;
+        result.hidden = true;
         clear('Waiting for the loaded playthrough…');
     }
 

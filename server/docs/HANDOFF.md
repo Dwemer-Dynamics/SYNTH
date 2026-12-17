@@ -7,7 +7,7 @@ difference between a predicted routine place and an observed position.
 
 ## Automations
 
-Settings → Tools → Automations reads the loaded playthrough only. See [NpcTaskManager](../managers/NpcTaskManager/README.md#automations).
+Settings → Tools → Automations shows the loaded playthrough and can drop one confirmed commitment on flat. See [NpcTaskManager](../managers/NpcTaskManager/README.md#automations).
 
 ## Background Life history
 
