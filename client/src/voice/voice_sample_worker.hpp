@@ -184,6 +184,7 @@ private:
                 progress_ = current;
                 status_ = std::move(value);
             };
+            auto discovery_deadline = std::chrono::steady_clock::time_point::max();
             const auto job_deadline = std::chrono::steady_clock::now() +
                 (job.all ? std::chrono::minutes{14} : std::chrono::minutes{1});
             const auto cancelled = [&] {
@@ -199,6 +200,7 @@ private:
                     if (!length || length >= executable.size()) throw std::runtime_error{"Cannot resolve game Data folder"};
                     const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{45};
                     const auto data = data_root_.empty() ? std::filesystem::path{executable.data()}.parent_path() / "Data" : data_root_;
+                    discovery_deadline = until;
                     index.scan(data, plugins,
                                [&] { return cancelled() || std::chrono::steady_clock::now() > until; },
                                SampleIndex::read_rejected_sources(data / "F4SE/Plugins/SYNTH_rejected_voice_samples.txt"));
@@ -240,8 +242,11 @@ private:
                             " failed; " + std::to_string(index.unsupported_archives()) + " unsupported archives. " +
                             (last_failure.empty() ? "Preview in TTS Studio." : "Last failure: " + last_failure));
             } catch (const std::exception& error) {
-                current.phase = std::chrono::steady_clock::now() >= job_deadline ? Phase::timeout : Phase::failed;
-                status(cancelled() ? "Voice import cancelled; saved samples are kept." : error.what());
+                const auto now = std::chrono::steady_clock::now();
+                const bool discovery_timeout = !indexed && now > discovery_deadline;
+                current.phase = discovery_timeout || now >= job_deadline ? Phase::timeout : Phase::failed;
+                if (discovery_timeout) status("Voice discovery reached its time limit. Run Send All again to retry.");
+                else status(cancelled() ? "Voice import cancelled; saved samples are kept." : error.what());
             } catch (...) {
                 current.phase = Phase::failed;
                 status("Voice import failed; dialogue remains available.");

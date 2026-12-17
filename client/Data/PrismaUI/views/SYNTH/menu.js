@@ -405,7 +405,8 @@
         if (!utilities.hidden && (focused === send && send.disabled ||
             focused === stop && stop.disabled)) byId('utilities-back').focus();
         const scope = phase < 2 || phase === 5 || phase === 6 ? '' : bulk ? 'Send All · ' : 'Automatic sample · ';
-        const counts = total ? ` · ${ready + failed} of ${total} processed · ${ready} ready · ${failed} failed` : '';
+        const counts = phase === 9 && !failed && total ? ` · Import stopped · ${ready} of ${total} ready`
+            : total ? ` · ${ready + failed} of ${total} processed · ${ready} ready · ${failed} failed` : '';
         const queued = !bulk && bulkPending ? ' · Send All queued' : '';
         byId('voice-status').textContent = scope + voicePhases[phase] + counts + queued;
         const bar = byId('voice-progress');
