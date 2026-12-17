@@ -289,8 +289,8 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
             $origin = $record['origin'] ?? 'stock';
             unset($record['origin']);
             if (in_array($origin, ['game', 'picture'], true)) {
-                if ($allowGenerated && !empty($candidateRow['local'])
-                    && preg_match('/\S/u', $record['description'] ?? '')) {
+                // Empty picture placeholders still participate in owner and alias precedence.
+                if ($allowGenerated && !empty($candidateRow['local'])) {
                     $preferred = ItemDescriptionResolver::readMapped($candidateRow['plugin'], $candidateRow['baseid'],
                         $candidateRow['runtime'] ?? '', $db);
                     if ($preferred !== null) {
