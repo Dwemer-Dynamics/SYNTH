@@ -272,7 +272,7 @@ class TTSConnector
         $data = \Synth\Core\Contracts\ApiKeyRef::columnsFromData($data);
         $filtered = array_intersect_key($data, array_flip($fields));
         $written = ApiBadge::lockedWrite($filtered['api_key_id'] ?? null, fn() => (new \Synth\Core\DbManager\Dao\TtsConnectorRowsDao(\Synth\Bootstrap::db()))->updateRow($this->table, $filtered, $id), 'refused');
-        return $written === 'refused' ? 0 : $id;
+        return ($written === false || $written === 'refused') ? 0 : $id;
     }
 
     public function delete($id)
