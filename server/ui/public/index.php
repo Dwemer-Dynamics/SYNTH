@@ -40,6 +40,7 @@ use Slim\Views\TwigMiddleware;
 use Synth\Bootstrap;
 use Synth\Core\Entities\System\Npc;
 use Synth\Lib\Ui\ManagementGuardMiddleware;
+use Synth\Managers\ConfigManager\FavoriteSettings;
 use Twig\TwigFunction;
 
 if (!class_exists(AppFactory::class) || !class_exists(Twig::class)) {
@@ -321,6 +322,10 @@ $renderPage = static function (ServerRequestInterface $request, ResponseInterfac
     $loaded = isset($page['loader']) ? $dataLoaders[$page['loader']]($request) : [];
     if (($page['no_store'] ?? false) || ($loaded['no_store'] ?? false)) {
         $response = $response->withHeader('Cache-Control', 'no-store');
+    }
+
+    if (($page['menu'] ?? null) === 'settings' && $page['template'] !== 'settings.twig') {
+        $vars['setting_search_labels'] = FavoriteSettings::searchLabels();
     }
 
     return Twig::fromRequest($request)->render($response, $page['template'], ($loaded['vars'] ?? []) + ($page['vars'] ?? []) + $vars + [

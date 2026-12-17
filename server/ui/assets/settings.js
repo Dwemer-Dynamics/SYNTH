@@ -14,13 +14,9 @@
  * and one test per connector from ui/api/profile_connector_tests.php?scope=global, only when pressed) and a Browse picker
  * beside each filter list (GET ui/api/filter_candidates.php?field=), which adds the chosen values to the draft.
  */
-SynthUi.page('settings', ctx => {
+// Reserve anchors against the entire layout before filtering unavailable or read-only keys.
+const synthSettingsLayout = (() => {
     'use strict';
-    const {root, h, api, status, toast, signal, url, guard} = ctx;
-    const $ = selector => root.querySelector(selector);
-    const labels = JSON.parse(root.dataset.labels || '{}');
-    labels.BGL_MAP_REVEAL_ALL = 'Reveal all map locations';
-    const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     const CONTEXT = 'PROMPT_CONTEXT_OPTIONS';
 
     // [category, [[card title, note, [setting or [setting, {min, max, values}]]]]]
@@ -77,6 +73,46 @@ SynthUi.page('settings', ctx => {
                 ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}]]],
         ],
     };
+    // Keep the original Memory and Lore URLs pointing to their cards in the combined categories.
+    const merged = new Map([['ai-memory', 'context-knowledge'], ['lore', 'world']]);
+    const destinations = new Map();
+    const ids = new Set();
+    for (const [tab, cards] of Object.entries(LAYOUT)) {
+        const category = merged.get(tab) || tab;
+        for (const [section, , entries] of cards) {
+            for (const entry of entries) {
+                const key = Array.isArray(entry) ? entry[0] : entry;
+                const base = 'setting-global-' + key.replace(/[^A-Za-z0-9_-]/g, '-');
+                let id = base;
+                for (let n = 2; ids.has(id); n++) id = base + '-' + n;
+                ids.add(id);
+                destinations.set(key, {key, category, section, id});
+            }
+        }
+    }
+    const labelFor = (key, labels) => key === 'BGL_MAP_REVEAL_ALL' ? 'Reveal all map locations' : labels[key] || key;
+
+    // Older templates supply no metadata. Keep the editor and the existing catalog link independent.
+    const source = document.currentScript?.dataset.settingLabels;
+    if (source) {
+        let labels;
+        try { labels = JSON.parse(source); } catch { labels = null; }
+        if (labels && typeof labels === 'object' && !Array.isArray(labels)) {
+            SynthUi.settingDestinations = [...destinations.values()]
+                .filter(({key}) => Object.hasOwn(labels, key) && typeof labels[key] === 'string')
+                .map(item => ({...item, label: labelFor(item.key, labels)}));
+        }
+    }
+    return {LAYOUT, merged, CONTEXT, destinations, labelFor};
+})();
+
+SynthUi.page('settings', ctx => {
+    'use strict';
+    const {root, h, api, status, toast, signal, url, guard} = ctx;
+    const $ = selector => root.querySelector(selector);
+    const labels = JSON.parse(root.dataset.labels || '{}');
+    const {LAYOUT, merged, CONTEXT, destinations, labelFor} = synthSettingsLayout;
+    const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     const MORE = new Set([
         'JEV_ACTION_TIMEOUT_MS', 'JEV_ACTION_MIN_CONFIDENCE', 'TWO_STEP_ACTION_TIMEOUT_MS',
         'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', 'BGL_AUTO_ENROLL_MIN_LINES', 'BGL_ROSTER_MAX', 'BGL_TRACK_MINUTES',
@@ -162,8 +198,6 @@ SynthUi.page('settings', ctx => {
 
     const allTabs = [...document.querySelectorAll('.synth-settings-nav [data-settings-section]')];
     const links = [...document.querySelectorAll('[data-settings-section]')];
-    // Keep the original Memory and Lore URLs pointing to their cards in the combined categories.
-    const merged = new Map([['ai-memory', 'context-knowledge'], ['lore', 'world']]);
     const panelsBox = $('[data-panels]');
     const saveAll = $('[data-save-all]');
     const discard = $('[data-discard]');
@@ -530,13 +564,14 @@ SynthUi.page('settings', ctx => {
                     const [key, extra] = Array.isArray(entry) ? entry : [entry, {}];
                     const definition = byKey[key];
                     if (!definition) continue;
-                    const id = 'setting-global-' + key.replace(/[^A-Za-z0-9_-]/g, '-');
+                    const {id} = destinations.get(key);
+                    const label = labelFor(key, labels);
                     const made = key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors);
                     if (PICKERS.includes(key)) made.control = h('div', {class: 'st-pick-field'}, made.control, pickButton(key, made));
                     const scope = definition.global_only ? 'Global only' : 'Profiles can override';
                     const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : ''), 'data-key': key},
                         h('div', {class: 'st-row-head'},
-                            h('label', {for: id, class: 'st-label', text: labels[key] || key}),
+                            h('label', {for: id, class: 'st-label', text: label}),
                             h('span', {class: 'st-tag' + (definition.global_only ? ' is-global' : ''), text: scope,
                                 title: definition.global_only ? 'Profile and NPC overrides do not apply to this setting.'
                                     : 'A profile or an NPC may replace this value; clearing its override inherits it again.'})),
@@ -547,7 +582,6 @@ SynthUi.page('settings', ctx => {
                     const row = {key, category, node, read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
-                        const label = labels[key] || key;
                         const where = tab.querySelector('.tab-label').textContent + ' › ' + title;
                         const text = [label, key, where, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
                         catalog.push(Object.assign(row, {id, label, where, text}));

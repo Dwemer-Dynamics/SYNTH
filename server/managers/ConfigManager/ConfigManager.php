@@ -244,9 +244,11 @@ class ConfigManager
      */
     public function definitions(): array
     {
-        if ($this->definitions !== null) {
-            return $this->definitions;
-        }
+        return $this->definitions ??= self::declaredDefinitions();
+    }
+
+    /** The edit schema comes from code alone. Reading it does not need a database session. */
+    public static function declaredDefinitions(): array {
         $globalOnly = array_flip(synthGetGlobalOnlySettingIds());
         $definitions = [];
         foreach (synthFlattenConfSchema() as $id => $schema) {
@@ -265,7 +267,7 @@ class ConfigManager
             ];
         }
 
-        return $this->definitions = $definitions;
+        return $definitions;
     }
 
     /** One definition, or null when the key is not a declared, editable general setting. */
