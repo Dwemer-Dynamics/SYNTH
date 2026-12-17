@@ -187,6 +187,10 @@ SynthUi.page('profiles', ctx => {
         const remove = h('button', {type: 'button', 'data-pf-delete': true, class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
             title: protectedProfile ? 'A default profile cannot be deleted. Make another profile the default first.' : ''});
         const line = h('p', {class: 'synth-status', role: 'status'});
+        // These requests replace the editor with the confirmed profile.
+        const lockFields = locked => {
+            for (const section of [core, connectors, switches, overrides]) section.inert = locked;
+        };
         const makeDefault = (role, text) => {
             const button = h('button', {type: 'button', class: 'btn-sm', text});
             button.addEventListener('click', async () => {
@@ -194,6 +198,7 @@ SynthUi.page('profiles', ctx => {
                 if (current?.dirty()) { status(line, 'Save All or undo your changes first.', 'error'); return; }
                 const column = role === 'npc' ? 'default_npc' : 'default_narrator';
                 busy = true;
+                lockFields(true);
                 status(line, 'Saving…');
                 try {
                     const answer = await api.json(url.edit('/profile/' + id + '/default'), {method: 'PUT', body: {role}, purpose: api.EDIT, signal});
@@ -206,6 +211,8 @@ SynthUi.page('profiles', ctx => {
                     if (error?.name === 'AbortError') return;
                     busy = false;
                     status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
+                } finally {
+                    lockFields(false);
                 }
             });
             return button;
@@ -338,8 +345,7 @@ SynthUi.page('profiles', ctx => {
                 return;
             }
             busy = true;
-            // The confirmed profile replaces these fields after the slot check and save.
-            for (const section of [core, connectors, switches, overrides]) section.inert = true;
+            lockFields(true);
             changed();
             status(line, 'Saving…');
             try {
@@ -360,7 +366,7 @@ SynthUi.page('profiles', ctx => {
                 changed();
                 status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
             } finally {
-                for (const section of [core, connectors, switches, overrides]) section.inert = false;
+                lockFields(false);
             }
         });
         remove.addEventListener('click', async () => {
