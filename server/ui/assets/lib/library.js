@@ -50,12 +50,14 @@
         const pager = q('[data-library-pager]');
         const lettersBox = q('[data-library-letters]');
         const sourcesBox = q('[data-library-sources]');
+        const categories = q('[data-library-categories]');
         const sortBox = q('[data-library-sort]');
         const search = q('[data-library-search]');
         const dialog = q('[data-library-dialog]');
         const form = dialog.querySelector('form');
         const params = new URLSearchParams(window.location.search);
         const state = {
+            ...(categories ? {category: params.get('category') || ''} : {}),
             ...(sortBox ? {order: params.get('order') === 'desc' ? 'desc' : ''} : {}),
             source: ['', ...config.sources].includes(params.get('source') ?? '') ? params.get('source') ?? '' : '',
             letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
@@ -79,17 +81,20 @@
             });
             window.history.replaceState(null, '', window.location.pathname + '?' + next.toString());
         };
-        const set = changes => { Object.assign(state, changes); remember(); render(); };
+        const set = changes => {
+            Object.assign(state, changes);
+            remember();
+            render();
+            // A new result set starts at its first row, even when the table reuses its viewport.
+            body.closest('.synth-table-scroll')?.scrollTo({top: 0});
+        };
 
         const filterButton = (label, active, changes, title) => {
             const button = h('button', {type: 'button', class: 'library-filter' + (active ? ' is-active' : ''), 'aria-pressed': active ? 'true' : 'false', title, text: label});
             button.addEventListener('click', () => {
+                const group = button.parentElement;
                 set({...changes, page: 1});
-                if (sortBox && 'order' in changes) {
-                    // Rendering replaces the focused button and reuses the scroll container.
-                    body.closest('.synth-table-scroll')?.scrollTo({top: 0});
-                    sortBox.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
-                }
+                group.querySelector('[aria-pressed="true"]')?.focus({preventScroll: true});
             });
             return button;
         };
@@ -106,8 +111,17 @@
             // Only libraries with a name-ordered list opt into reversing it before pagination.
             sortBox?.replaceChildren(filterButton('Ascending', !state.order, {order: ''}),
                 filterButton('Descending', state.order === 'desc', {order: 'desc'}));
+            if (categories) {
+                const names = new Set(rows.map(row => row.category).filter(Boolean));
+                if (state.category) names.add(state.category);
+                categories.replaceChildren(...['', ...Array.from(names).sort((a, b) => a.localeCompare(b))]
+                    .map(category => filterButton(category || 'All Categories', state.category === category, {category})));
+                const letterFilter = lettersBox.closest('details');
+                if (letterFilter && state.letter) letterFilter.open = true;
+            }
             const needle = state.q.toLowerCase();
             const shown = rows.filter(row => (state.source === '' ? row.source !== 'removed' : row.source === state.source)
+                && (!state.category || row.category === state.category)
                 && (state.letter === '' || letterOf(row.name) === state.letter)
                 && (needle === '' || row.text.toLowerCase().includes(needle)));
             if (state.order === 'desc') shown.reverse();
@@ -190,7 +204,8 @@
         };
 
         // The edit dialog: one labelled control per field, filled from values; resolves the trimmed values or null.
-        const edit = (title, fields, values = {}) => new Promise(resolve => {
+        // An optional layout groups the generated labels. A save callback keeps the draft open until confirmed.
+        const edit = (title, fields, values = {}, options = {}) => new Promise(resolve => {
             dialog.querySelector('[data-library-dialog-title]').textContent = title;
             const box = dialog.querySelector('[data-library-fields]');
             box.replaceChildren(...fields.map(field => {
@@ -205,20 +220,46 @@
                     h('span', {text: field.label + (field.required ? ' *' : '')}), control,
                     field.help ? h('small', {class: 'synth-muted', id: 'library-help-' + field.name, text: field.help}) : null);
             }));
+            if (options.layout) {
+                options.layout(box);
+                box.scrollTop = 0;
+            }
+            const opener = document.activeElement;
+            const baseline = options.save ? fields.map(field => form.elements[field.name].value) : [];
+            let saving = false;
             const finish = result => {
                 form.removeEventListener('submit', submit);
                 dismiss = null;
                 dialog.close();
+                if (options.save && !opener?.isConnected) body.closest('.synth-table-scroll')?.focus({preventScroll: true});
                 resolve(result);
             };
-            const submit = event => {
+            const submit = async event => {
                 event.preventDefault();
-                if (event.submitter?.value !== 'save') { finish(null); return; }
+                if (saving) return;
+                if (event.submitter?.value !== 'save') { dismiss(); return; }
                 if (!form.reportValidity()) return;
-                finish(Object.fromEntries(fields.map(field => [field.name, String(form.elements[field.name].value).trim()])));
+                const draft = Object.fromEntries(fields.map(field => [field.name, String(form.elements[field.name].value).trim()]));
+                if (options.save) {
+                    saving = true;
+                    const controls = [...form.elements].filter(node => !node.disabled);
+                    controls.forEach(node => { node.disabled = true; });
+                    try {
+                        if (!await options.save(draft)) return;
+                    } finally {
+                        controls.forEach(node => { node.disabled = false; });
+                        saving = false;
+                    }
+                }
+                finish(draft);
             };
             // Not the dialog's close event: it fires after close(), so it would end a dialog reopened in the meantime.
-            dismiss = () => finish(null);
+            dismiss = () => {
+                if (saving) return;
+                if (options.save && fields.some((field, index) => form.elements[field.name].value !== baseline[index])
+                    && !window.confirm('Discard unsaved changes?')) return;
+                finish(null);
+            };
             form.addEventListener('submit', submit);
             dialog.showModal();
             box.querySelector('input:not([readonly]), textarea')?.focus();

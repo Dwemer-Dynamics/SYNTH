@@ -17,7 +17,7 @@ SynthUi.page('worldknowledge', ctx => {
         {name: 'aliases', label: 'Aliases', help: 'Other names, comma-separated. An alias another article owns is skipped.'},
         {name: 'category', label: 'Category'},
         {name: 'tags', label: 'Tags', help: 'Comma-separated search tags.'},
-        {name: 'topic_desc_basic', label: 'Basic description', kind: 'textarea', help: 'What most people know. At least one description is required.'},
+        {name: 'topic_desc_basic', label: 'Basic description', kind: 'textarea', rows: 6, help: 'What most people know. At least one description is required.'},
         {name: 'knowledge_class_basic', label: 'Who knows the basic level', help: 'Knowledge classes, comma-separated; !class excludes one; empty is everyone.'},
         {name: 'topic_desc', label: 'Advanced description', kind: 'textarea', rows: 6},
         {name: 'knowledge_class', label: 'Who knows the advanced level', help: 'Same form as the basic level; a class belongs to one level only.'},
@@ -26,9 +26,9 @@ SynthUi.page('worldknowledge', ctx => {
     const pick = item => Object.fromEntries(FIELDS.map(field => [field.name, item[field.name] ?? '']));
 
     // A knowledge-class list as chips: "except x" for a denied class, Everyone for an empty list.
-    const access = (label, rule) => {
+    const access = rule => {
         const classes = String(rule || '').split(',').map(part => part.trim()).filter(Boolean);
-        return h('div', {class: 'library-chips'}, h('span', {class: 'synth-muted', text: label}),
+        return h('div', {class: 'library-chips'},
             classes.length ? classes.map(name => (name.startsWith('!')
                 ? h('span', {class: 'library-chip is-deny', text: 'except ' + name.slice(1)})
                 : h('span', {class: 'library-chip', text: name})))
@@ -46,18 +46,19 @@ SynthUi.page('worldknowledge', ctx => {
                 const active = truthy(item.is_active);
                 if (item.source_kind === 'custom') return {source: active ? 'custom' : 'removed', replaces: active && activeStock.has(item.canonical_topic), item};
                 return active && !activeCustom.has(item.canonical_topic) ? {source: 'stock', replaces: false, item} : null;
-            }).filter(Boolean).map(row => ({...row, id: String(row.item.entry_id), name: row.item.topic,
+            }).filter(Boolean).map(row => ({...row, id: String(row.item.entry_id), name: row.item.topic, category: row.item.category,
                 text: [row.item.topic, row.item.aliases, row.item.tags, row.item.category, row.item.topic_desc_basic, row.item.topic_desc].join(' ')}))
                 .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
         },
         columns: [
-            {label: 'Topic', class: 'library-key', cell: row => [h('div', {text: row.item.topic}),
-                row.item.aliases ? h('small', {class: 'synth-muted library-small', text: 'Also: ' + row.item.aliases.split(',').join(', ')}) : null]},
-            {label: 'Category', class: 'library-small', cell: row => row.item.category || '—'},
-            {label: 'Basic', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.topic_desc_basic || '—'})},
-            {label: 'Advanced', class: 'library-text', cell: row => h('span', {class: 'library-clamp', text: row.item.topic_desc || '—'})},
-            {label: 'Who knows', class: 'library-small', cell: row => [access('Basic:', row.item.knowledge_class_basic), access('Advanced:', row.item.knowledge_class)]},
-            {label: 'Tags', class: 'library-small', cell: row => row.item.tags || '—'},
+            {label: 'Topic', cell: row => row.item.topic},
+            {label: 'Aliases', cell: row => row.item.aliases || '—'},
+            {label: 'Topic Description (Advanced)', cell: row => row.item.topic_desc || '—'},
+            {label: 'Knowledge Class (Advanced)', cell: row => access(row.item.knowledge_class)},
+            {label: 'Topic Description (Basic)', cell: row => row.item.topic_desc_basic || '—'},
+            {label: 'Knowledge Class (Basic)', cell: row => access(row.item.knowledge_class_basic)},
+            {label: 'Tags', cell: row => row.item.tags || '—'},
+            {label: 'Category', cell: row => row.item.category || '—'},
         ],
         actions: row => {
             if (row.source === 'stock') {
@@ -77,19 +78,36 @@ SynthUi.page('worldknowledge', ctx => {
     // copy: a stock row, so the server keeps its topic and stores yours beside it.
     const save = async (title, existing, copy) => {
         const fields = FIELDS.map(field => (field.name === 'topic' && copy ? {...field, readonly: true, help: 'Your copy keeps the stock topic.'} : field));
-        const values = await library.edit(title, fields, existing ? pick(existing) : {});
-        if (!values) return;
-        if (values.topic_desc === '' && values.topic_desc_basic === '') {
-            ctx.toast('Write at least one description (basic or advanced). Nothing was saved.', {kind: 'error'});
-            return;
-        }
-        const body = existing ? {...values, origin: existing.entry_id} : values;
-        await library.write(() => post('', body), answer => {
-            const skipped = (answer.rejected_aliases || []).map(entry => entry.alias + ' (' + entry.reason + ')');
-            const done = answer.mode === 'replaced' ? 'Your copy of ' + values.topic + ' now replaces the stock article.'
-                : answer.mode === 'created' ? 'Article added.' : 'Article saved.';
-            return done + (skipped.length ? ' Aliases skipped: ' + skipped.join('; ') + '.' : '');
-        });
+        const message = h('p', {role: 'alert', tabindex: '-1'});
+        const layout = box => {
+            const [topic, aliases, category, tags, basic, basicClass, advanced, advancedClass] = box.children;
+            const section = (legend, ...controls) => h('fieldset', {}, h('legend', {text: legend}), controls);
+            const intro = copy ? 'Your copy replaces the stock article. Removing your copy restores the original.'
+                : 'Enter basic or advanced text. Use Article details to edit aliases, tags and category.';
+            box.replaceChildren(message, h('p', {class: 'knowledge-intro', text: intro}), section('Topic', topic), section('Basic knowledge', basic, basicClass),
+                section('Advanced knowledge', advanced, advancedClass),
+                h('details', {}, h('summary', {text: 'Article details'}), aliases, tags, category));
+        };
+        const submit = async values => {
+            if (!values.topic || (!values.topic_desc && !values.topic_desc_basic)) {
+                message.textContent = 'Enter a topic and at least one description (basic or advanced).';
+                message.focus();
+                return false;
+            }
+            const body = existing ? {...values, origin: existing.entry_id} : values;
+            const saved = await library.write(() => post('', body), answer => {
+                const skipped = (answer.rejected_aliases || []).map(entry => entry.alias + ' (' + entry.reason + ')');
+                const done = answer.mode === 'replaced' ? 'Your copy of ' + values.topic + ' now replaces the stock article.'
+                    : answer.mode === 'created' ? 'Article added.' : 'Article saved.';
+                return done + (skipped.length ? ' Aliases skipped: ' + skipped.join('; ') + '.' : '');
+            });
+            if (!saved) {
+                message.textContent = ctx.root.querySelector('[data-library-status]').textContent;
+                message.focus();
+            }
+            return saved;
+        };
+        await library.edit(title, fields, existing ? pick(existing) : {}, {layout, save: submit});
     };
 
     const remove = async row => {
