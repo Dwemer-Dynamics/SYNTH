@@ -9,6 +9,45 @@ final class BglHistoryDao
 {
     use UsesEntityManager;
 
+    // Pin all readers to the completed flat receipt and one consistent, read-only snapshot.
+    public function nativePage(array $input, \Closure $project): array
+    {
+        return $this->inTransaction(function () use ($input, $project): array {
+            $db = $this->connection();
+            $db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            $ok = $db->fetchOne(<<<'SQL'
+                SELECT 1
+                FROM public.core_runtime_session r
+                JOIN public.core_runtime_context c ON c.session_id = r.session_id AND c.generation = r.active_generation
+                   AND c.playthrough_id = r.playthrough_id AND c.history_event_id IS NOT NULL
+                JOIN public.core_protocol_event p ON p.session_id = c.session_id AND p.generation = c.generation
+                   AND p.request_id = ? AND p.event_type = 'context' AND p.canonical_event->>'protocol_version' = '2'
+                   AND p.canonical_event->>'runtime_variant' = r.runtime_variant AND p.canonical_event->>'type' = 'context'
+                   AND p.canonical_event->>'session_id' = p.session_id AND p.canonical_event->>'request_id' = p.request_id
+                   AND p.canonical_event->>'generation' = p.generation::text AND p.canonical_event->>'turn_id' = p.turn_id
+                   AND p.canonical_event->'payload' = c.context_payload
+                JOIN public.core_request_execution e ON e.session_id = p.session_id AND e.request_id = p.request_id
+                   AND e.generation = p.generation AND e.turn_id = p.turn_id AND e.event_type = 'context'
+                   AND e.request_sha256 = p.event_sha256 AND e.state = 'complete'
+                WHERE r.session_id = ? AND r.active_generation = ? AND r.playthrough_id = ? AND r.state = 'active'
+                  AND r.game = 'fo4' AND r.runtime_variant = 'flat' AND r.playthrough_id <> 'unknown'
+                  AND r.playthrough_id NOT LIKE 'unbound:%' AND c.snapshot_sequence = ? AND c.player_identity_id > 0
+                  AND c.context_payload->>'snapshot_sequence' = c.snapshot_sequence::text
+                  AND c.context_payload->>'playthrough_id' = r.playthrough_id
+                  AND c.context_payload#>>'{player,playthrough_id}' = r.playthrough_id
+                  AND r.capabilities @> '["menu.profile_scene.v1","control.menu","menu.profile_bgl.v1"]'::jsonb
+                  AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer WHERE newer.session_id = c.session_id
+                      AND newer.generation = c.generation AND newer.snapshot_sequence > c.snapshot_sequence)
+                SQL, [$input['context_request_id'], $input['session_id'], $input['generation'],
+                    $input['playthrough_id'], $input['context_sequence']]);
+            if (!$ok) {
+                throw new \DomainException();
+            }
+
+            return $project();
+        });
+    }
+
     public function newest(string $playthrough, array $load, array $forms): array
     {
         // Resolve both sides of a meeting before limiting. A shared meeting appears once, even with both NPCs enrolled.

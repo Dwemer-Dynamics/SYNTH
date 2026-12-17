@@ -4,6 +4,7 @@
 #include "fallout/flat/prisma_settings_host.hpp"
 #include "client/menu_panels.hpp"
 #include "client/menu_diary.hpp"
+#include "features/bgl/MenuLife.h"
 #include "client/connection_notice.hpp"
 #include "net/winhttp_transport.hpp"
 #include "client/plugin_session.hpp"
@@ -31,6 +32,7 @@ std::uint32_t requested_scale{100}, published_scale{100};
 using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
 client::MenuDiary diary;
+client::MenuLife life;
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
 Portraits portraits;
 client::SynthClient::ContextReceipt portrait_receipt;
@@ -326,6 +328,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
             current && Panels::matches(*current, *scene) && target.playthrough_id == (*current)->playthrough_id) {
             const auto books = owner->diary_opening();
             if (books.receipt == *current) {
+                life.receipt = *current;
+                allowed.background_life = owner->background_life_allowed();
                 diary.opening = books;
                 allowed.player_diary = books.player;
                 allowed.narrator_diary = books.narrator;
@@ -343,7 +347,13 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!views.HasFocus(view)) return false;
     const auto previous = codec.opening();
     const auto event = codec.command(*scene, raw);
+    if (event.life) {
+        if (scene->player().playthrough_id() != target.playthrough_id) return false;
+        diary.back();
+        return life.start(*owner, *event.life, target.session, previous.serial);
+    }
     if (event.diary) {
+        life.back();
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         return diary.start(*owner, *event.diary, target.session.generation().value());
     }
@@ -388,6 +398,8 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!view || epoch != serial) return true;
     if (previous != codec.opening()) {
         diary = {};
+        life.back();
+        life.receipt.reset();
         expected_echo.clear();
         next_probe = Clock::now();
         start_portraits(true);
@@ -468,6 +480,8 @@ void close() noexcept {
     portrait_receipt.reset();
     panels.close(codec);
     diary = {};
+    life.back();
+    life.receipt.reset();
     saved.reset();
     recipient.reset();
     control_change.reset();
@@ -729,6 +743,15 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         } catch (...) {
             return failure();
         }
+    }
+    if (life.receipt && focused && recipient && owner) {
+        try {
+            const auto epoch = serial;
+            std::string reply;
+            if (!life.poll(*owner, recipient->session, codec, reply)) return failure();
+            if (!reply.empty() && !publish(epoch, reply)) return failure();
+            if (!view || serial != epoch) return {};
+        } catch (...) { return failure(); }
     }
     if (diary.active() && focused && recipient && owner) {
         try {

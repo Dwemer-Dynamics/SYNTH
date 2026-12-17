@@ -36,6 +36,10 @@ See `managers/ContextManager/README.md` ("NpcPerception").
 
 ## Background Life history
 
+- [ ] On flat, select two enrolled NPCs with the same name by form ID. Check the latest, older and newer entries for each.
+- [ ] Change saves during a read and verify that a late response cannot populate the new opening.
+      Check Escape and retry with an empty roster and confirm VR has no new shortcut.
+
 - [ ] Open History from the map and roster. Check that an unsent letter stays intact.
 - [ ] Switch playthroughs and load a different save. Check NPC, activity and text filters against eligible records.
 

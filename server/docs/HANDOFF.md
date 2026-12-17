@@ -6,6 +6,11 @@ Global Settings compares saved and draft biography choices for the last eligible
 The browser estimates the selected fields locally. Stream logs cannot establish provider usage,
 so the [preview](../managers/PromptManager/README.md) excludes recorded counts.
 
+## Background Life in the flat menu
+
+The [roster and activity reader](../managers/BglManager/README.md#flat-game-menu) uses the latest
+completed game context. Keep its direct local route separate from dashboard management.
+
 ## Background Life routine positions
 
 See [Where the NPC is now](../managers/BglManager/README.md#where-the-npc-is-now) for actor matching and the

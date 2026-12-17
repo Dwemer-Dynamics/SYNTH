@@ -6,6 +6,17 @@ Background Life (BGL) lets chosen NPCs live their own day while the player is el
 NPCs, P31 drive mode, the caps economy and merchants, P32 the map page. Client side: the
 SYNTH repository's `client/docs/design/BACKGROUND-LIFE.md`.
 
+## Flat game menu
+
+The direct local route `POST /api/v1/bgl/page` accepts a `bgl.page.v1` read tied to the
+completed context for the active flat session. It requires the menu, profile scene and
+Background Life grants. A roster read returns up to 200 enrolled actors. If the roster
+exceeds that limit, the read fails instead of returning a partial list.
+
+History uses the actor handle from this opening and pages through the newest 100 eligible
+records, ten at a time. A changed history revision requires a fresh read. This route does
+not grant dashboard access or change enrollment, rules or activity.
+
 ## History
 
 Open History from the map or roster. Roster links open a separate tab so an unsent letter stays in place.
