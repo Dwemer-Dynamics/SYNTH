@@ -27,21 +27,20 @@ SynthUi.page('connectors', ctx => {
     const llm = data.tab === 'llm' && kind === 'LLM';
     const picker = h('button', {type: 'button', class: 'cw-picker', 'aria-expanded': 'true'},
         'Connectors', h('strong'), h('span', {'aria-hidden': 'true', text: '▾'}));
-    if (llm) {
-        const side = list.closest('.cw-side');
-        side.prepend(picker);
-        picker.addEventListener('click', () => {
-            const open = picker.getAttribute('aria-expanded') !== 'true';
-            picker.setAttribute('aria-expanded', String(open));
-            if (open) list.querySelector('.is-current')?.scrollIntoView({block: 'nearest', container: 'nearest'});
-        });
-        const search = h('button', {type: 'button', text: 'Search'});
-        filter.placeholder = 'Search connectors';
-        const row = h('div', {class: 'cw-search'});
-        filter.before(row);
-        row.append(filter, search);
-        search.addEventListener('click', () => (list.querySelector('button') || filter).focus());
-    }
+    const side = list.closest('.cw-side');
+    side.prepend(picker);
+    picker.addEventListener('click', () => {
+        const open = picker.getAttribute('aria-expanded') !== 'true';
+        picker.setAttribute('aria-expanded', String(open));
+        if (open) list.querySelector('.is-current')?.scrollIntoView({block: 'nearest', container: 'nearest'});
+    });
+    const search = h('button', {type: 'button', text: 'Search'});
+    filter.placeholder = 'Search connectors';
+    const row = h('div', {class: 'cw-search'});
+    filter.before(row);
+    row.append(filter, search);
+    search.addEventListener('click', () => (list.querySelector('button') || filter).focus());
+
     // Columns the workbench draws itself, or never writes (the key binding has its own route).
     const OWN = ['id', 'label', 'driver', 'url', 'model', 'metadata', 'api_key_id', 'local_api_key_id'];
     const READY = {configured: 'is-ok', incomplete: 'is-warning', disabled: ''};
@@ -84,7 +83,7 @@ SynthUi.page('connectors', ctx => {
             title: state ? state.message : 'Checking…'});
     };
     const renderList = () => {
-        const focused = llm && list.contains(document.activeElement) ? document.activeElement.dataset.record : null;
+        const focused = list.contains(document.activeElement) ? document.activeElement.dataset.record : null;
         const needle = filter.value.trim().toLowerCase();
         const shown = records.filter(record => !needle || [record.label, record.driver, record.model, record.url]
             .some(value => String(value ?? '').toLowerCase().includes(needle)));
@@ -94,7 +93,7 @@ SynthUi.page('connectors', ctx => {
             h('span', {class: 'cw-item-name', text: record.label || kind + ' connector ' + record.id}),
             h('span', {class: 'cw-item-meta', text: [driverOf(record.driver)?.label || record.driver, record.model].filter(Boolean).join(' · ')}),
             pill(record.id));
-            if (llm) open.dataset.record = record.id;
+            open.dataset.record = record.id;
             open.addEventListener('click', () => select(record));
             return h('li', {}, open);
         }));
@@ -358,38 +357,39 @@ SynthUi.page('connectors', ctx => {
             }
         });
 
-        if (llm) {
-            const title = draft.saved ? record.label || 'LLM connector ' + record.id : 'New LLM connector';
-            picker.querySelector('strong').textContent = title;
-            picker.setAttribute('aria-expanded', 'false');
-            const heading = h('h2', {text: title, tabindex: '-1'});
-            const actions = h('div', {class: 'cw-actions'}, exportButton, cloneButton, remove);
-            const setupPanel = h('div', {id: 'cw-setup', role: 'tabpanel', 'aria-labelledby': 'cw-setup-tab'});
-            const testPanel = h('div', {id: 'cw-test-panel', tabindex: '0', role: 'tabpanel', 'aria-labelledby': 'cw-test-tab'},
-                h('p', {text: draft.saved ? 'Test the saved connector with its provider.' : 'Create this connector before testing it.'}), testButton);
-            const tabs = h('div', {class: 'cw-tabs', role: 'tablist', 'aria-label': 'Connector sections'});
-            const panels = [setupPanel, testPanel];
-            // Switch panels in place so edits survive keyboard and pointer navigation.
-            const activate = index => panels.forEach((panel, j) => {
-                panel.hidden = j !== index;
-                tabs.children[j].tabIndex = j === index ? 0 : -1;
-                tabs.children[j].setAttribute('aria-selected', String(j === index));
+        const title = draft.saved ? record.label || kind + ' connector ' + record.id : 'New ' + kind + ' connector';
+        picker.querySelector('strong').textContent = title;
+        picker.setAttribute('aria-expanded', 'false');
+        const heading = h('h2', {text: title, tabindex: '-1'});
+        const actions = h('div', {class: 'cw-actions'}, exportButton, cloneButton, remove);
+        const setupPanel = h('div', {id: 'cw-setup', role: 'tabpanel', 'aria-labelledby': 'cw-setup-tab'});
+        const testPanel = h('div', {id: 'cw-test-panel', tabindex: '0', role: 'tabpanel', 'aria-labelledby': 'cw-test-tab'},
+            h('p', {text: draft.saved ? testButton.title + '.' : 'Create this connector before testing it.'}), testButton, browserStt);
+        const tabs = h('div', {class: 'cw-tabs', role: 'tablist', 'aria-label': 'Connector sections'});
+        const panels = [setupPanel, testPanel];
+        // Switch panels in place so edits survive keyboard and pointer navigation.
+        const activate = index => panels.forEach((panel, j) => {
+            panel.hidden = j !== index;
+            tabs.children[j].tabIndex = j === index ? 0 : -1;
+            tabs.children[j].setAttribute('aria-selected', String(j === index));
+        });
+        panels.forEach((panel, j) => {
+            const tab = h('button', {type: 'button', role: 'tab', id: panel.getAttribute('aria-labelledby'),
+                'aria-controls': panel.id, text: j ? 'Test' : 'Setup'});
+            tab.addEventListener('click', () => activate(j));
+            tab.addEventListener('keydown', event => {
+                const next = {Home: 0, End: 1, ArrowLeft: 1 - j, ArrowRight: 1 - j}[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                activate(next);
+                tabs.children[next].focus();
             });
-            panels.forEach((panel, j) => {
-                const tab = h('button', {type: 'button', role: 'tab', id: panel.getAttribute('aria-labelledby'),
-                    'aria-controls': panel.id, text: j ? 'Test' : 'Setup'});
-                tab.addEventListener('click', () => activate(j));
-                tab.addEventListener('keydown', event => {
-                    const next = {Home: 0, End: 1, ArrowLeft: 1 - j, ArrowRight: 1 - j}[event.key];
-                    if (next === undefined) return;
-                    event.preventDefault();
-                    activate(next);
-                    tabs.children[next].focus();
-                });
-                tabs.append(tab);
-            });
-            activate(0);
+            tabs.append(tab);
+        });
+        activate(0);
 
+
+        if (llm) {
             // Keep the schema controls authoritative, including blank and out-of-slider values.
             const controls = new Map(advanced.map(entry => [entry.field.name, entry.wrap]));
             const ranges = {temperature: [0, 2, 1], presence_penalty: [-2, 2, 0], frequency_penalty: [-2, 2, 0],
@@ -431,32 +431,26 @@ SynthUi.page('connectors', ctx => {
                 updateCount();
                 setupPanel.append(details);
             }
-            // New exposes the existing preset picker without replacing the draft on a tab change.
-            const preset = presetSelect.closest('label');
-            const restoreFocus = root.contains(document.activeElement);
-            const state = h('span', {class: 'synth-muted', text: dirty ? 'Unsaved changes.' : 'No unsaved changes.'});
-            const markChanged = () => { if (dirty) state.textContent = 'Unsaved changes.'; };
-            setupPanel.addEventListener('input', markChanged);
-            setupPanel.addEventListener('change', markChanged);
-            if (!draft.saved) setupPanel.prepend(preset);
-            else preset.remove();
-            editor.replaceChildren(h('div', {class: 'cw-editor-head'}, heading, actions), tabs, setupPanel, testPanel,
-                h('div', {class: 'cw-foot'}, formStatus, state, save));
-            if (restoreFocus) heading.focus();
-            renderList();
-            return;
+        } else {
+            label.wrap.classList.add('cw-name');
+            setupPanel.append(label.wrap, h('label', {class: 'cw-service', for: 'cw-driver'}, 'Service', driverSelect),
+                h('div', {class: 'cw-grid'}, urlField.wrap, keyBox), providerSet, readinessBox(draft.saved ? record.id : null));
+            if (advanced.length) setupPanel.append(h('details', {class: 'cw-advanced'}, h('summary', {text: 'Advanced'}),
+                h('div', {class: 'cw-grid'}, advanced.map(entry => entry.wrap))));
+            setupPanel.append(actions);
         }
-
-        editor.replaceChildren(
-            h('div', {class: 'cw-editor-head'}, h('h2', {text: draft.saved ? (record.label || kind + ' connector ' + record.id) : 'New ' + kind + ' connector'}),
-                draft.saved ? h('span', {class: 'synth-muted synth-mono', text: '#' + record.id}) : null),
-            readinessBox(draft.saved ? record.id : null),
-            h('div', {class: 'cw-grid'}, label.wrap, h('label', {for: 'cw-driver'}, 'Service', driverSelect), urlField.wrap, model?.wrap),
-            keyBox,
-            providerSet,
-            ...(advanced.length ? [h('details', {class: 'cw-advanced'}, h('summary', {text: 'Advanced'}), h('div', {class: 'cw-grid'}, advanced.map(entry => entry.wrap)))] : []),
-            h('div', {class: 'synth-toolbar cw-actions'}, save, testButton, browserStt, cloneButton, exportButton, remove),
-            formStatus);
+        // New exposes the existing preset picker without replacing the draft on a tab change.
+        const preset = presetSelect.closest('label');
+        const restoreFocus = root.contains(document.activeElement);
+        const state = h('span', {class: 'synth-muted', text: dirty ? 'Unsaved changes.' : 'No unsaved changes.'});
+        const markChanged = () => { if (dirty) state.textContent = 'Unsaved changes.'; };
+        setupPanel.addEventListener('input', markChanged);
+        setupPanel.addEventListener('change', markChanged);
+        if (!draft.saved) setupPanel.prepend(preset);
+        else preset.remove();
+        editor.replaceChildren(h('div', {class: 'cw-editor-head'}, heading, llm ? actions : null), tabs, setupPanel, testPanel,
+            h('div', {class: 'cw-foot'}, formStatus, state, save));
+        if (restoreFocus) heading.focus();
         renderList();
     };
 
@@ -480,19 +474,13 @@ SynthUi.page('connectors', ctx => {
     };
     const showEmpty = () => {
         current = null;
-        if (llm) {
-            picker.querySelector('strong').textContent = 'Choose a connector';
-            picker.setAttribute('aria-expanded', 'true');
-            editor.replaceChildren(h('div', {class: 'cw-placeholder'},
-                h('strong', {text: records.length ? 'No connector selected' : 'No LLM connectors yet'}),
-                h('div', {text: 'Select a connector to edit its settings, choose New or start from a service.'})),
-                presetSelect.closest('label'));
-            dirty = false;
-            renderList();
-            return;
-        }
+        picker.querySelector('strong').textContent = 'Choose a connector';
+        picker.setAttribute('aria-expanded', 'true');
+        editor.replaceChildren(h('div', {class: 'cw-placeholder'},
+            h('strong', {text: records.length ? 'No connector selected' : 'No ' + kind + ' connectors yet'}),
+            h('div', {text: 'Select a connector to edit its settings, choose New or start from a service.'})),
+            presetSelect.closest('label'));
         dirty = false;
-        editor.replaceChildren(h('p', {class: 'synth-muted', text: records.length ? 'Choose a connector to edit it.' : 'No ' + kind + ' connectors yet. Choose New, or start from a service.'}));
         renderList();
     };
 

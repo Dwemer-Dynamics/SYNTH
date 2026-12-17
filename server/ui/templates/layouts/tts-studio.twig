@@ -4,8 +4,8 @@
 {% import 'components/ui.twig' as ui %}
 {% set sections %}
 <nav class="tts-sections" aria-label="TTS sections">
-    <a href="{{ ui_base_path }}/configuration?tab=ttscfg"><span aria-hidden="true">🔌</span> Connectors</a>
-    <a href="{{ ui_base_path }}/tts-studio" aria-current="{{ page.key == 'pronunciations' ? 'true' : 'page' }}"><span aria-hidden="true">📢</span> Studio</a>
+    <a href="{{ ui_base_path }}/configuration?tab=ttscfg"{% if page.key == 'connectors' %} aria-current="page"{% endif %}><span aria-hidden="true">🔌</span> Connectors</a>
+    <a href="{{ ui_base_path }}/tts-studio"{% if page.key != 'connectors' %} aria-current="{{ page.key == 'pronunciations' ? 'true' : 'page' }}"{% endif %}><span aria-hidden="true">📢</span> Studio</a>
 </nav>
 {% endset %}
 {{ ui.page_head(page.title, page.note, {actions_html: sections}) }}
