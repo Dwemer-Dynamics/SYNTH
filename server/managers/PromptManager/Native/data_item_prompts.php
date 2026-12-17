@@ -264,9 +264,23 @@ function lookupDescriptionRecordByCandidates(array $candidateBaseIds, bool $requ
     }
 
     $itemDaos = [\Synth\Core\DbManager\Dao\ItemDescriptionCustomDao::current($db), \Synth\Core\DbManager\Dao\ItemDescriptionDao::current($db)];
+    // Check generated local rows before a bare runtime alias can short-circuit owner precedence.
+    // Cache this read and keep the legacy candidate order for items without generated text.
+    if ($allowGenerated) {
+        foreach ($candidateRows as $key => $candidate) {
+            if (empty($candidate['local'])) continue;
+            $record = $itemDaos[0]->recordByKey($candidate['plugin'], $candidate['baseid']);
+            $candidateRows[$key]['custom'] = $record;
+            if (in_array($record['origin'] ?? null, ['game', 'picture'], true)) {
+                $candidateRows = [$key => $candidateRows[$key]] + $candidateRows;
+            }
+        }
+    }
     foreach ($itemDaos as $itemDao) {
         foreach ($candidateRows as $candidateRow) {
-            $record = $itemDao->recordByKey((string)$candidateRow['plugin'], (string)$candidateRow['baseid']);
+            $record = $itemDao === $itemDaos[0] && array_key_exists('custom', $candidateRow)
+                ? $candidateRow['custom']
+                : $itemDao->recordByKey($candidateRow['plugin'], $candidateRow['baseid']);
 
             if (!$record) {
                 continue;
