@@ -53,11 +53,18 @@ final class LoggedLegacyConnector
             $this->connectorId(), null, ['call' => 'open', 'messages' => $contextData, 'parameters' => $customParms], $this->secrets());
         try {
             LLMConnector::assertLegacyTransport($this->driverName, $this->connectorRow, $customParms);
-            return $this->driver->open($contextData, $customParms);
+            $opened = $this->driver->open($contextData, $customParms);
         } catch (\Throwable $error) {
             $this->log->end(LlmCallLog::statusFor($error), null, $error);
             throw $error;
         }
+
+        // Fallback can start before close() and reuse the shared request scope.
+        if ($opened === false || $opened === null) {
+            $this->log->end('failed', null, null, 'The provider could not open the stream.');
+        }
+
+        return $opened;
     }
 
     public function process()
