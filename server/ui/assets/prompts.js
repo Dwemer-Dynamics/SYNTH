@@ -268,6 +268,12 @@ SynthUi.page('prompts', ctx => {
         if (prompts.some(item => item.prompt_key === wanted)) {
             open(wanted);
             layout.dataset.pane = 'detail';
+            $('.pm-title').focus();
+        } else if (wanted !== null) {
+            layout.dataset.pane = 'detail';
+            editorBox.replaceChildren(h('p', {class: 'error', role: 'alert',
+                text: 'The requested prompt is unavailable. Choose another prompt from the list.'}));
+            drawList();
         } else if (prompts.length && !narrow.matches) open(prompts[0].prompt_key);
         else { editorBox.replaceChildren(h('p', {class: 'synth-muted', text: prompts.length ? 'Choose a prompt to see its wording.' : 'No prompts are stored yet.'})); drawList(); }
     })();

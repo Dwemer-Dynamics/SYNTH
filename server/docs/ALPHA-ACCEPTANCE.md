@@ -1,5 +1,10 @@
 # SYNTH server open-alpha acceptance
 
+## Prompt catalog
+
+- [ ] Compare catalog keys and descriptions with the editor before and after a custom edit.
+      Verify no prompt wording appears and a cross-origin request is refused.
+
 ## Common favorites
 
 - [ ] Check default order, remove all stars and reopen. Check a stale second editor gets 409.

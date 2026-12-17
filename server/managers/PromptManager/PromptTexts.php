@@ -17,6 +17,12 @@ final class PromptTexts
     /** The longest custom text accepted, in characters. */
     public const MAX_CHARACTERS = 65536;
 
+    /** Search metadata only, in editor order. @return list<array{prompt_key: string, description: ?string}> */
+    public function catalog(): array
+    {
+        return Prompt::catalog();
+    }
+
     /** @return list<array{prompt_key: string, default_prompt: ?string, custom_prompt: ?string, description: ?string, updated_at: ?string}> */
     public function list(): array
     {
