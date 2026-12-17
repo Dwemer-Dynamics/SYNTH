@@ -1669,18 +1669,22 @@ public:
         return message_outbox_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
 
-    // A queued result was taken (HTTP 200). With message.outbox the server keeps returning it until it is acknowledged, so
-    // the id joins the next acknowledgement; without it the server already handed it out once.
-    void note_message_received(std::uint64_t message_id) {
-        if (!message_outbox_ready() || message_id == 0) return;
-        std::scoped_lock lock{ack_mutex_};
-        if (ack_messages_.size() < 64 && std::ranges::find(ack_messages_, message_id) == ack_messages_.end())
-            ack_messages_.push_back(message_id);
+    // Serialize consumption with generation reset. Without an outbox the server already consumed the result.
+    [[nodiscard]] bool take_speech_message(std::uint64_t message_id, const core::CancellationToken& cancellation,
+                                           std::chrono::steady_clock::time_point deadline) {
+        std::scoped_lock state_lock{state_mutex_};
+        std::scoped_lock ack_lock{ack_mutex_};
+        if (message_id == 0 || generation_ != cancellation.generation().value() || cancellation.is_cancelled() ||
+            halted_.load(std::memory_order_acquire) || std::chrono::steady_clock::now() >= deadline) return false;
+        if (!message_outbox_ready()) return true;
+        if (std::ranges::find(ack_messages_, message_id) != ack_messages_.end()) return false;
+        if (ack_messages_.size() < 64) ack_messages_.push_back(message_id);
+        return true;
     }
 
     // Fetches one queued result by id. The server hands a completed message out exactly once, so the caller must keep what
     // a 200 returns; a later fetch of the same id is a 409 "delivered". With message.outbox a 200 repeats until the
-    // result is acknowledged (note_message_received()).
+    // result is acknowledged (take_speech_message()).
     [[nodiscard]] MessageOutcome fetch_message(std::uint64_t message_id,
                                                const Cancelled& cancelled = {},
                                                std::chrono::steady_clock::time_point deadline =

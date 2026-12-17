@@ -535,7 +535,8 @@ inline QueuedSpeechVerdict judge_queued_speech(const MessageResult& result, std:
     if (result.status != "delivered" || !result.payload || result.session_id != session_id ||
         result.generation != generation || result.payload->cache_key != cache_key)
         return QueuedSpeechVerdict::stale;
-    if (result.payload->status != "ready" || !result.payload->media) return QueuedSpeechVerdict::failed;
+    if (result.payload->status == "failed" && !result.payload->media) return QueuedSpeechVerdict::failed;
+    if (result.payload->status != "ready" || !result.payload->media) return QueuedSpeechVerdict::stale;
     return QueuedSpeechVerdict::ready;
 }
 inline TtsStatus decode_tts_status_value(const json::Value& root) {
