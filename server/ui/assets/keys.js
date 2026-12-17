@@ -13,7 +13,9 @@ SynthUi.page('keys', ctx => {
     const endpoint = url.edit('/api-badge');
     const statusLine = root.querySelector('[data-keys-status]');
     // Keep errors and action feedback visible even after a successful list refresh.
+    let invalidLabel = null;
     const showStatus = (text, kind) => {
+        invalidLabel = null;
         statusLine.classList.remove('visually-hidden');
         ctx.status(statusLine, text, kind);
     };
@@ -112,14 +114,29 @@ SynthUi.page('keys', ctx => {
     };
 
     // Match the local store's exact label comparison. The server still checks concurrent changes.
-    function duplicateLabel(input) {
+    function invalidName(input) {
         const taken = [...localBox.querySelectorAll('.keys-label')].some(other =>
             other !== input && other.defaultValue === input.value.trim());
-        if (taken) {
-            showStatus('A SYNTH-only key already has this name.', 'error');
+        if (taken || !input.value.trim()) {
+            showStatus(taken ? 'A SYNTH-only key already has this name.' : 'Enter a key name.', 'error');
+            invalidLabel = input;
             input.focus();
         }
-        return taken;
+        return taken || !input.value.trim();
+    }
+
+    function clearNameError(input) {
+        if (invalidLabel === input) showStatus('');
+    }
+    root.addEventListener('input', event => clearNameError(event.target));
+
+    function discardCustomField(event) {
+        const field = event.target;
+        if (event.key !== 'Escape' || event.isComposing || !field.matches('input')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        field.value = field.defaultValue;
+        clearNameError(field);
     }
 
     function submitOnEnter(event) {
@@ -136,7 +153,7 @@ SynthUi.page('keys', ctx => {
         const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: locked});
         secret.addEventListener('keydown', submitOnEnter);
         save.addEventListener('click', () => {
-            if (busy || (label && duplicateLabel(label))) return;
+            if (busy || (label && invalidName(label))) return;
             const body = {};
             if (secret.value.trim() !== '') body.api_key = secret.value.trim();
             if (label && label.value.trim() !== item.label) body.label = label.value.trim();
@@ -198,13 +215,7 @@ SynthUi.page('keys', ctx => {
         const row = h('div', {class: 'keys-row', role: 'group', 'aria-label': item.label},
             h('div', {class: 'keys-row-name'}, heading),
             h('div', {class: 'keys-row-body'}, savedControls(item, item.label, label)));
-        if (label) row.addEventListener('keydown', event => {
-            if (event.key !== 'Escape' || event.isComposing) return;
-            event.preventDefault();
-            label.value = label.defaultValue;
-            row.querySelector('.keys-secret').value = '';
-            label.focus();
-        });
+        if (label) row.addEventListener('keydown', discardCustomField);
         return row;
     };
 
@@ -264,7 +275,10 @@ SynthUi.page('keys', ctx => {
         addButton.hidden = open;
         addButton.setAttribute('aria-expanded', String(open));
         addForm.hidden = !open;
-        if (!open) addForm.reset();
+        if (!open) {
+            clearNameError(addForm.elements.label);
+            addForm.reset();
+        }
         (open ? addForm.elements.label : addButton).focus();
     };
     addButton.addEventListener('click', () => toggleDraft(true));
@@ -278,7 +292,7 @@ SynthUi.page('keys', ctx => {
         event.preventDefault();
         const label = addForm.elements.label.value.trim();
         const key = addForm.elements.api_key.value.trim();
-        if (busy || label === '' || duplicateLabel(addForm.elements.label)) return;
+        if (busy || invalidName(addForm.elements.label)) return;
         toggleDraft(false);
         write(endpoint, {method: 'POST', body: {store: 'local', label, api_key: key}}, label + ' added.');
     });
