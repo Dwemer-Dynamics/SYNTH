@@ -108,7 +108,7 @@ if ($method === 'POST' && isset($synthApiBodyLimits[$route])) {
 }
 
 // Keep private scene notes, profile edits, acknowledgements and the Spectator binding out of extension filters.
-if (in_array($route, ['assistant/settings', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync'], true)) {
+if (in_array($route, ['dialogue/scene-note', 'dialogue/profile', 'diary/page', 'spectator/sync'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

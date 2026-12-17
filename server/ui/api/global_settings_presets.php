@@ -13,6 +13,8 @@ if (synthManagementRequestRefusal($_SERVER, 'browser', $presetsWrite) !== null
     exit;
 }
 
+// The management guard already approved this host. Reuse it for the local access check.
+$approvedHost = \Synth\Lib\LocalAccess::hostName($_SERVER['HTTP_HOST'] ?? null);
 ob_start();
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -75,10 +77,7 @@ try {
     if ($method === 'GET') {
         $menuHelp = false;
         try {
-            if ($hasDashboardSession && \Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())) {
-                $settings = new \Synth\Managers\AssistantManager\AssistantSettings(\Synth\Managers\ConfigManager\ConfigManager::shared());
-                $menuHelp = \Synth\Managers\AssistantManager\AssistantEligibility::dashboard($settings->read(), true)['visible'] === true;
-            }
+            $menuHelp = $hasDashboardSession && \Synth\Lib\LocalAccess::allows($_SERVER, [$approvedHost]);
         } catch (Throwable) {
             // Optional help must never prevent reading presets.
         }
