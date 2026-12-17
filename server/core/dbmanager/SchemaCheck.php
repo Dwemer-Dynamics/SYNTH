@@ -31,6 +31,7 @@ final class SchemaCheck
     public const LIMITS = [
         'Compares only the structure manifest entries: tables and views by name and type, columns, vector column types, primary key, foreign key, check and unique constraints, and indexes, in the synth and synth_meta schemas and in public relations named core_*. Objects the manifest does not list are allowed and only counted.',
         'Checks the combined_descriptions view definition only. Does not compare other view or function bodies, triggers, sequence state, ownership, privileges, extensions, database encoding or locale, or any row.',
+        'For public.core_director_audio_attempt only, user triggers and rewrite rules are rejected even when disabled.',
         'The migration ledger is compared by version name only: a known migration that is not recorded, or a record this tree does not contain, is drift.',
         'Entries are rendered by the server under search_path synth, synth_meta, public and compared as exact strings, so equivalent SQL that PostgreSQL deparses differently may report drift. The baseline structure was generated on PostgreSQL 15 and the check is validated on PostgreSQL 17; a different major is reported, never refused.',
         'A drift report needs an authored migration and a reviewed manifest update. This tool repairs and generates nothing.',
@@ -221,12 +222,27 @@ final class SchemaCheck
         return array_map('strval', $connection->fetchFirstColumn(<<<'SQL'
             SELECT concat_ws('|', 'table', table_schema, table_name,
                    CASE WHEN table_schema = 'public' AND table_name IN ('core_event_removal', 'core_history_event', 'core_runtime_context',
-                        'core_item_description_custom', 'core_director_scene', 'core_npc_editor_memory', 'core_dialogue_route',
+                        'core_item_description_custom', 'core_director_scene', 'core_director_audio_attempt', 'core_npc_editor_memory', 'core_dialogue_route',
                         'core_narrator_offer', 'core_narrator_lane_head', 'core_narrator_conversation',
                         'core_config_setting', 'core_runtime_session', 'core_request_execution')
                         AND NOT EXISTS (SELECT 1 FROM pg_class
                                          WHERE oid = to_regclass('public.' || table_name) AND relkind = 'r' AND relpersistence = 'p')
-                        THEN 'NON-DURABLE' ELSE table_type END)
+                        THEN 'NON-DURABLE'
+                        WHEN table_schema = 'public' AND table_name = 'core_director_audio_attempt'
+                         AND NOT EXISTS (
+                             SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
+                              WHERE i.indrelid = to_regclass('public.core_director_audio_attempt')
+                                AND i.indisprimary AND i.indisunique AND i.indimmediate
+                                AND i.indisvalid AND i.indisready AND i.indislive
+                                AND NOT c.relrowsecurity AND NOT c.relispartition
+                                AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = c.oid AND contype = 'f')
+                                -- Disabled hooks can be re-enabled after replay. Reject their definitions too.
+                                AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid = c.oid AND NOT tgisinternal)
+                                AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_rewrite WHERE ev_class = c.oid)
+                                AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0
+                                                 AND NOT attisdropped AND attcollation <> 'pg_catalog."default"'::regcollation)
+                                AND NOT EXISTS (SELECT 1 FROM pg_inherits WHERE inhrelid = c.oid OR inhparent = c.oid)
+                         ) THEN 'UNSAFE ATTEMPT STORAGE' ELSE table_type END)
               FROM information_schema.tables WHERE (table_schema IN ('synth', 'synth_meta') OR (table_schema = 'public' AND table_name LIKE 'core\_%'))
             UNION ALL
             SELECT concat_ws('|', 'column', table_schema, table_name, column_name, data_type, udt_name, is_nullable,
@@ -236,7 +252,7 @@ final class SchemaCheck
                                       OR (table_name = 'core_dialogue_route' AND column_name = 'spectator_at_issue')
                                       OR (table_name = 'core_narrator_offer' AND column_name IN ('target_state_id', 'switch_selection'))
                                       OR (table_name = 'core_narrator_lane_head' AND column_name IN ('invitation', 'superseded'))
-                                      OR table_name IN ('core_narrator_conversation', 'core_director_scene')
+                                      OR table_name IN ('core_narrator_conversation', 'core_director_scene', 'core_director_audio_attempt')
                                       OR (table_name IN ('core_config_setting', 'core_runtime_session', 'core_request_execution')
                                           AND column_name LIKE 'spectator\_%')
                                   ) AND EXISTS (
