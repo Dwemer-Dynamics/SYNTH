@@ -22,6 +22,18 @@ final class ItemDescriptionCustom extends AbstractItemDescriptionCustom
         return ItemDescriptionCustomDao::current($db)->catalogueRows($ids);
     }
 
+    /** Internal transaction boundary for ItemGameTextWriter. */
+    public static function insertGameText(
+        string $plugin,
+        string $baseid,
+        string $name,
+        string $text,
+        \Closure $eligible,
+        \Closure $stillCurrent,
+    ): bool {
+        return ItemDescriptionCustomDao::current()->insertGameText($plugin, $baseid, $name, $text, $eligible, $stillCurrent);
+    }
+
     /** @return list<array<string, mixed>> */
     public static function exportAuthored(?object $db): array
     {

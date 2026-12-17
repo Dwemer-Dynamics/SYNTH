@@ -45,6 +45,48 @@ final class ItemDescriptionCustomDao
         );
     }
 
+    /**
+     * Serialize absent keys and aliases even with ordinary, uncoordinated CSV and stock DML.
+     * Both callbacks must be local, read-only and use this configured catalogue session.
+     */
+    public function insertGameText(
+        string $plugin,
+        string $baseid,
+        string $name,
+        string $text,
+        \Closure $eligible,
+        \Closure $stillCurrent,
+    ): bool {
+        $db = $this->connection();
+        if ($db->isTransactionActive()) {
+            throw new \LogicException('Item text requires its own transaction.');
+        }
+
+        return $this->inTransaction(static function () use ($db, $plugin, $baseid, $name, $text, $eligible, $stillCurrent): bool {
+            $db->executeStatement('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+            $db->executeStatement("SET LOCAL lock_timeout = '2s'");
+            // Separate statements ensure the eligibility snapshot follows any conflicting commit.
+            $db->executeStatement('LOCK TABLE public.core_item_description IN SHARE MODE');
+            $db->executeStatement('LOCK TABLE public.core_item_description_custom IN SHARE ROW EXCLUSIVE MODE');
+            if ($eligible() !== true) {
+                return false;
+            }
+
+            $changed = $db->executeStatement(
+                'INSERT INTO public.core_item_description_custom AS target (plugin, baseid, name, description, origin) '
+                ."VALUES (?, ?, ?, ?, 'game') ON CONFLICT (plugin, baseid) DO UPDATE "
+                ."SET name = EXCLUDED.name, description = EXCLUDED.description, origin = 'game' "
+                ."WHERE target.origin = 'picture' AND target.description = ''",
+                [$plugin, $baseid, $name, $text]
+            );
+            if ($changed === 1 && $stillCurrent() !== true) {
+                throw new \RuntimeException('Item observation expired before commit.');
+            }
+
+            return $changed === 1;
+        });
+    }
+
     /** An explicit CSV row owns its exact key, even when its text is blank. */
     public function importRow(string $plugin, string $baseid, string $name, string $description): void
     {
