@@ -27,6 +27,24 @@ final class ItemDescriptionCustomDao
         return array_values($this->fresh()->getRepository(AbstractItemDescriptionCustom::class)->findBy([], ['plugin' => 'ASC', 'baseid' => 'ASC'], max(1, $limit)));
     }
 
+    /** Read both sources in one snapshot. A failed read must never look like an empty catalogue.
+     * @param list<string> $ids
+     * @return list<array{plugin:string,baseid:string,description:?string,origin:string}>
+     */
+    public function catalogueRows(array $ids): array
+    {
+        if (!$ids || count($ids) > 3) {
+            throw new \InvalidArgumentException('Expected one to three item keys.');
+        }
+        $filter = ' WHERE upper(baseid) IN ('.implode(', ', array_fill(0, count($ids), '?')).')';
+
+        return $this->connection()->fetchAllAssociative(
+            'SELECT plugin, baseid, description, origin FROM public.core_item_description_custom'.$filter
+            ." UNION ALL SELECT plugin, baseid, description, 'stock' AS origin FROM public.core_item_description".$filter,
+            array_merge($ids, $ids)
+        );
+    }
+
     /** An explicit CSV row owns its exact key, even when its text is blank. */
     public function importRow(string $plugin, string $baseid, string $name, string $description): void
     {
