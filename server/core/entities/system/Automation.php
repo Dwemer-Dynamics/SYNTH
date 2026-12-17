@@ -24,7 +24,12 @@ final class Automation {
         }
         $context['capabilities'] = json_decode($context['capabilities'], true, 8, JSON_THROW_ON_ERROR);
 
-        return $context + $dao->entries($load['playthrough_id']) + ['player' => $player];
+        return $context + $dao->entries($load, $context) + ['player' => $player];
+    }
+
+    /** Withdraw only the commitment confirmed for this verified load. */
+    public static function drop(array $load, string $id, string $revision): bool {
+        return AutomationDao::shared()->drop($load, $id, $revision);
     }
 
     /** Keep social visits on the same player and snapshot. */

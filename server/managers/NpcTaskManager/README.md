@@ -71,7 +71,12 @@ The schedule list includes entries beyond the flat transport limit. Reading neve
 Social visits use the player's saved ancestry and completed request evidence. The page excludes
 private input and omits topics, dialogue and event payloads. A claim requires the current generation
 and an unexpired execution lease. Stored progress alone cannot prove live movement or delivery.
-There are no writes, provider calls or controls for cancelling work.
+
+On flat, Drop commitment confirms one open reminder. POST to the same route requires management
+write access, the edit marker, the displayed ID, load digest, revision and explicit DROP confirmation.
+The live quest read verifies the session and generation before locking. Under lock the server checks
+the load, saved player, game clock and row revision including actor form and origin plugin. A drop
+closes the reminder permanently. It cannot interrupt movement. Visits and routines stay read-only.
 
 ## Not proven
 

@@ -8,9 +8,19 @@ namespace Synth\Managers\NpcTaskManager;
 
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\Automation;
+use Synth\Managers\GameRpc\ActiveQuests;
 
-/** A monitor, never an execution or cancellation authority. */
+/** Inspect stored work and withdraw individual commitments. */
 final class Automations {
+    /** Check the displayed load before the live probe. No database lock is held while waiting for the game. */
+    public static function drop(array $body): bool {
+        $load = AiQuest::loadedSession();
+
+        return $load !== null && hash('sha256', json_encode($load, JSON_THROW_ON_ERROR)) === $body['load']
+            && ActiveQuests::verifiesLoad($load['session_id'], $load['playthrough_id'], (int) $load['active_generation'])
+            && Automation::drop($load, $body['id'], $body['revision']);
+    }
+
     /** Discard the overview if the active load changes during the read. */
     public static function overview(object $db): ?array {
         $load = AiQuest::loadedSession();

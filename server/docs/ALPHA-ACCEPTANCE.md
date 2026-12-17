@@ -2,6 +2,8 @@
 
 ## Automations
 
+- [ ] Flat: drop one commitment and verify the other plugin’s task survives. Refuse stale confirmations after reload or disconnect. Check VR has no Drop button.
+
 - [ ] Flat: check overnight schedules, more than 32 entries, same form across plugins, deadlines, expired visit claims and reloading an older checkpoint. Confirm private visits stay hidden.
 - [ ] VR: confirm stored work stays inspectable without flat scheduling or visit execution claims. Check a load switch while hidden, keyboard details, retry and the old Control bookmark.
 
