@@ -611,9 +611,11 @@ class NpcDao
     /** Select the latest delivered line first so an ineligible speaker never reveals an older profile. */
     public function previewSpeaker(array $session): ?array
     {
-        $row = $this->connection()->fetchAssociative(<<<'SQL'
+        $plan = CharacterDao::PREVIEW_PLAN;
+        $row = $this->connection()->fetchAssociative(<<<SQL
             WITH last_line AS (
-                SELECT session_id, generation, request_id, turn_id, speaker_identity_id, context_sequence, receipt_at
+                SELECT session_id, generation, request_id, turn_id, speaker_identity_id, context_sequence, receipt_at,
+                       prompt_call_id, prompt_plan_sha256
                   FROM public.core_dialogue_utterance
                  WHERE session_id = ? AND generation = ? AND state IN ('spoken','presented')
                    AND receipt_at IS NOT NULL
@@ -624,7 +626,30 @@ class NpcDao
                    CASE WHEN length(n.occupation) <= 4096 THEN n.occupation END AS occupation,
                    CASE WHEN length(n.appearance) <= 4096 THEN n.appearance END AS appearance,
                    CASE WHEN length(n.goals) <= 4096 THEN n.goals END AS goals,
-                   setting.config_value AS selection, u.request_id, u.turn_id, u.receipt_at
+                   setting.config_value AS selection, u.request_id, u.turn_id, u.receipt_at,
+                   u.prompt_call_id,
+                   CASE WHEN u.prompt_plan_sha256 = ($plan)
+                        AND l.call_kind = 'stream' AND l.purpose = 'dialogue' AND l.status = 'completed'
+                        AND l.replay_of_id IS NULL AND l.error_class IS NULL AND l.error_message IS NULL
+                        AND NOT l.request_truncated AND NOT l.response_truncated
+                        AND l.driver = 'openai-compatible' AND c.driver = 'openaijson'
+                        AND l.connector_id = c.id AND l.model = c.model AND l.correlation_id = u.turn_id
+                        AND l.request->>'call' = 'stream' AND l.request->>'usage_source' = 'provider_trailer_v1'
+                        AND l.prompt_tokens > 0 AND l.usage->'prompt_tokens' = to_jsonb(l.prompt_tokens)
+                        AND l.created_at BETWEEN e.claimed_at AND l.finished_at
+                        AND l.finished_at <= e.completed_at AND e.completed_at <= current_timestamp
+                        AND l.created_at >= current_timestamp - interval '15 minutes'
+                        AND (r.active_turn_id IS NULL OR r.active_turn_id = u.turn_id)
+                        AND NOT EXISTS (SELECT 1 FROM public.core_request_execution x
+                            WHERE x.session_id = u.session_id AND x.generation = u.generation
+                              AND x.event_type IN ('input_text','input_audio') AND x.request_id <> u.request_id
+                              AND x.claimed_at >= e.claimed_at)
+                        AND NOT EXISTS (SELECT 1 FROM public.core_config_setting g
+                            WHERE g.scope = 'general' AND (g.updated_at IS NULL OR g.updated_at >= e.claimed_at))
+                        AND NOT EXISTS (SELECT 1 FROM public.core_runtime_context newer
+                            WHERE newer.session_id = u.session_id AND newer.generation = u.generation
+                              AND newer.snapshot_sequence > u.context_sequence)
+                        THEN l.prompt_tokens END AS recorded
               FROM last_line u
               JOIN public.core_runtime_session r ON r.session_id = u.session_id AND r.active_generation = u.generation
                    AND r.playthrough_id = ? AND r.state = 'active'
@@ -638,6 +663,9 @@ class NpcDao
                    AND a.playthrough_id = r.playthrough_id
               JOIN public.core_npc n ON n.actor_identity_id = a.id AND n.npc_name <> 'The Narrator'
                    AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+              LEFT JOIN public.core_profiles p ON p.id = n.profile_id
+              LEFT JOIN public.core_llm_connector c ON c.id = p.llm_primary_id
+              LEFT JOIN public.core_llm_request_log l ON l.id = u.prompt_call_id
               LEFT JOIN public.core_config_setting setting ON setting.scope = 'general'
                    AND setting.config_key = 'PROMPT_CONTEXT_OPTIONS'
              WHERE NOT EXISTS (SELECT 1 FROM public.core_npc other WHERE other.actor_identity_id = a.id AND other.id <> n.id)

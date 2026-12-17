@@ -387,6 +387,21 @@ final class SchemaMigrations
                 if (!$expected || count($actual) !== count($expected) || array_diff($expected, $actual)) {
                     throw new \RuntimeException('Native Globals storage does not match its migration.');
                 }
+                // A recorded migration skips up(). Refuse missing or altered evidence columns on every bootstrap.
+                $this->connection->executeStatement('LOCK TABLE public.core_dialogue_utterance IN SHARE UPDATE EXCLUSIVE MODE');
+                $entry = $check->loadManifest()['migrations']['Version20261229160000'];
+                $expected = $check->expectedStructure(['migrations' => [$entry]]);
+                // Keep pruning independent of speech history, including on a lost-ledger replay.
+                $foreignKey = $this->connection->fetchOne(<<<'SQL'
+                    SELECT 1 FROM pg_catalog.pg_constraint c
+                    JOIN pg_catalog.pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+                    WHERE c.conrelid = 'public.core_dialogue_utterance'::regclass AND c.contype = 'f'
+                      AND a.attname IN ('prompt_call_id', 'prompt_plan_sha256')
+                    LIMIT 1
+                    SQL);
+                if ($foreignKey || count($expected) !== 2 || array_diff($expected, $check->liveStructure($this->connection))) {
+                    throw new \RuntimeException('Dialogue call evidence does not match its migration.');
+                }
                 $this->connection->executeStatement('LOCK TABLE public.core_context_checkpoint IN SHARE MODE');
                 if (!SchemaCheck::checkpointGuardValid($this->connection)) {
                     throw new \RuntimeException('Server checkpoint storage guard does not match its migration.');

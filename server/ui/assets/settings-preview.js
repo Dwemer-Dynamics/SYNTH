@@ -118,8 +118,10 @@
                     h('p', {text: `Saved ${estimate(saved)} · Draft ${estimate(selected)}`}),
                     (saved || selected) && h('pre', {text})));
             }
-            note.textContent = `${snapshot.name} (#${snapshot.npc}) · ${snapshot.at} · Saved ~${savedTotal} tokens · Draft ~${draftTotal} tokens.`;
-            output.replaceChildren(...sections);
+            note.textContent = `${snapshot.name} (#${snapshot.npc}) · ${snapshot.at} · Biography only · Saved ~${savedTotal} tokens · Draft ~${draftTotal} tokens.`;
+            const measured = Number.isSafeInteger(snapshot.recorded) && snapshot.recorded > 0
+                ? snapshot.recorded + ' tokens' : 'unavailable';
+            output.replaceChildren(h('p', {text: 'Provider-reported input for this reply · ' + measured}), ...sections);
         };
         button.addEventListener('click', async () => {
             clear('Reading the loaded game…');

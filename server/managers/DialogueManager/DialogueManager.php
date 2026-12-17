@@ -121,7 +121,8 @@ final class DialogueManager
             $voiceNoted = true;
         }
         // Over-limit output stops provider consumption and ends the turn as an error; nothing is truncated.
-        $emit = function (string $text) use ($turn, $timing, &$count, &$voiceNoted, &$spoken, &$committed): void {
+        $callId = $plan = null;
+        $emit = function (string $text) use (&$callId, &$plan, $turn, $timing, &$count, &$voiceNoted, &$spoken, &$committed): void {
             $this->output->assertActive();
             // Extension filter (API 1.1 dialogue.reply.parsed): one parsed line; an empty text drops it. Never throws.
             $parsed = ExtensionManager::filterHook(Hooks::DIALOGUE_REPLY_PARSED, ['request_id' => strval($turn->request->event['request_id'] ?? ''),
@@ -135,7 +136,7 @@ final class DialogueManager
             $committed = true;
             $suffix = $this->output->allocateLine();
             $lineId = $turn->request->lineId($suffix);
-            $this->utterances->recordLine($turn->request, $turn->character, $lineId, $text);
+            $this->utterances->recordLine($turn->request, $turn->character, $lineId, $text, $callId, $plan);
             $timing->mark('line1_recorded');
             // A line whose speech cannot be queued is still delivered: no `speech` block means text only.
             $speech = $this->speech->speak($turn->character, $turn->speech, $lineId, $text);
@@ -167,7 +168,9 @@ final class DialogueManager
             $firstLine = true;
             try {
                 $timing->mark('llm_sent');
-                $this->llm->stream($connector, $messages, function (string $delta) use (&$buffer, &$total, &$firstLine, $emit, $timing): void {
+                $callId = null;
+                $plan = $attempt === 0 && !$character->fallbackConnectors ? ($connector['preview_plan'] ?? null) : null;
+                $onText = function (string $delta) use (&$buffer, &$total, &$firstLine, $emit, $timing): void {
                     $this->output->assertActive();
                     $timing->mark('llm_first_update');
                     if ($delta !== '') $timing->mark('llm_first_text');
@@ -182,7 +185,12 @@ final class DialogueManager
                         && !ReplySentences::pendingBoundaryFits($buffer, self::MAX_LINE_CHARS)) {
                         throw new \LengthException('provider_line_oversized');
                     }
-                });
+                };
+                if ($plan !== null && $this->llm instanceof \Synth\Drivers\Llm\LlmWrapper) {
+                    $this->llm->stream($connector, $messages, $onText, $callId);
+                } else {
+                    $this->llm->stream($connector, $messages, $onText);
+                }
                 $this->output->assertActive();
                 $timing->mark('llm_done');
                 foreach (self::takeSentences($buffer, true, $firstLine) as $line) $emit($line);

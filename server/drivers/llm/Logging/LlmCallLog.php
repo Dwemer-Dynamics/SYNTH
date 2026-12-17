@@ -29,7 +29,7 @@ final class LlmCallLog
      * @param array<string, mixed> $request what a replay needs: the call, its messages and its parameters
      * @param list<string> $secrets exact keys of the connector in use, removed from everything stored
      */
-    public function begin(string $kind, string $driver, string $model, ?int $connectorId, ?string $purpose, array $request, array $secrets = []): void
+    public function begin(string $kind, string $driver, string $model, ?int $connectorId, ?string $purpose, array $request, array $secrets = []): ?int
     {
         $this->secrets = $secrets;
         $this->startedAt = microtime(true);
@@ -47,6 +47,8 @@ final class LlmCallLog
             'secrets' => $secrets,
         ]);
         LlmRequestScope::setLastLogId($this->id);
+
+        return $this->id;
     }
 
     /** Ends the call. $status is completed, failed or cancelled; a call that is not open is ignored. */
