@@ -158,6 +158,7 @@ SynthUi.page('settings', ctx => {
 
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const dirtyRows = () => rows.filter(row => !same(row.read(), row.saved));
+    let updatePreview;
     const refresh = () => {
         const dirty = dirtyRows();
         saveAll.disabled = busy || dirty.length === 0;
@@ -170,6 +171,7 @@ SynthUi.page('settings', ctx => {
             badge.textContent = count ? ' ' + count : '';
         }
         for (const row of rows) row.node.classList.toggle('is-dirty', !same(row.read(), row.saved));
+        updatePreview?.();
     };
     const release = guard(() => dirtyRows().length > 0);
 
@@ -184,6 +186,7 @@ SynthUi.page('settings', ctx => {
             if (on && focus) tab.focus();
         }
         for (const panel of panelsBox.children) panel.hidden = panel.dataset.category !== known;
+        if (known === 'context-knowledge') updatePreview?.();
         const address = new URL(window.location.href);
         address.searchParams.set('settings_tab', known);
         if (hash || address.hash.startsWith('#setting-global-')) address.hash = hash;
@@ -304,14 +307,14 @@ SynthUi.page('settings', ctx => {
 
     // Context Selections: one tick per prompt section. The value is the JSON text the classic page stores; the
     // server reads it through synthNormalizePromptContextOptions().
-    const contextControl = id => {
+    const contextControl = (id, disabled) => {
         const catalog = contextOptions.catalog || {};
         const defaults = contextOptions.defaults || {};
         const boxes = {};
         const groups = Object.entries(catalog).map(([bucket, options]) => h('fieldset', {class: 'st-context-group'},
             h('legend', {text: BUCKETS[bucket] || bucket}),
             ...Object.entries(options).map(([option, meta]) => {
-                const box = h('input', {type: 'checkbox', 'data-bucket': bucket, value: option});
+                const box = h('input', {type: 'checkbox', 'data-bucket': bucket, value: option, disabled});
                 (boxes[bucket] ||= []).push(box);
                 return h('label', {class: 'st-context-option', title: meta.description || ''}, box, h('code', {text: meta.label || option}),
                     h('span', {class: 'st-help', text: meta.description || ''}));
@@ -342,7 +345,7 @@ SynthUi.page('settings', ctx => {
                     const definition = byKey[key];
                     if (!definition) continue;
                     const id = 'setting-global-' + key.replace(/[^A-Za-z0-9_-]/g, '-');
-                    const made = key === CONTEXT ? contextControl(id) : controlFor(definition, extra, id, connectors);
+                    const made = key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors);
                     if (PICKERS.includes(key)) made.control = h('div', {class: 'st-pick-field'}, made.control, pickButton(key, made));
                     const scope = definition.global_only ? 'Global only' : 'Profiles can override';
                     const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : ''), 'data-key': key},
@@ -366,6 +369,9 @@ SynthUi.page('settings', ctx => {
                     list.append(node);
                 }
                 if (list.children.length) panel.append(h('section', {class: 'synth-card st-card'}, h('h2', {text: title}), h('p', {class: 'synth-muted st-note', text: note}), list));
+            }
+            if (category === 'context-knowledge') {
+                updatePreview = SynthUi.settingsPreview(panel, rows, contextOptions.catalog || {}, BUCKETS);
             }
             tab.hidden = !panel.children.length;
             if (!tab.hidden) panelsBox.append(panel);

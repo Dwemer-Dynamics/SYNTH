@@ -39,6 +39,9 @@
 .st-context-group { margin: 0; }
 .synth-shell-twig .st-context-option { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--synth-space-2); margin: var(--synth-space-2) 0; }
 .st-context-option .st-help { grid-column: 2; }
+.st-preview summary { cursor: pointer; padding-block: var(--synth-space-2); }
+.st-preview details > div { margin-block: var(--synth-space-2); }
+.st-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 0; }
 
 /* Profiles and Prompts Manager: the list beside the editor. */
 .pf-layout { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: var(--synth-space-6); align-items: start; }
