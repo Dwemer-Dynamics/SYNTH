@@ -9,9 +9,14 @@
  */
 SynthUi.page('keys', ctx => {
     'use strict';
-    const {root, h, api, status, toast, signal, url, guard} = ctx;
+    const {root, h, api, toast, signal, url, guard} = ctx;
     const endpoint = url.edit('/api-badge');
     const statusLine = root.querySelector('[data-keys-status]');
+    // Keep errors and action feedback visible even after a successful list refresh.
+    const showStatus = (text, kind) => {
+        statusLine.classList.remove('visually-hidden');
+        ctx.status(statusLine, text, kind);
+    };
     const storeNote = root.querySelector('[data-keys-store]');
     const presetRows = [...root.querySelectorAll('[data-keys-global] [data-provider]')];
     const otherBox = root.querySelector('[data-keys-other]');
@@ -31,7 +36,7 @@ SynthUi.page('keys', ctx => {
         const button = h('button', {type: 'button', class: 'btn-sm', text: 'Test', title: 'Send a one-word request to the provider with this key'});
         button.addEventListener('click', () => {
             const typedKey = secret.value.trim();
-            if (!typedKey && !item?.configured) { status(statusLine, 'Paste a key or save one first.', 'error'); return; }
+            if (!typedKey && !item?.configured) { showStatus('Paste a key or save one first.', 'error'); return; }
             testForm.elements.provider.value = provider;
             testForm.elements.api_key.value = typedKey;
             testForm.elements.badge_id.value = typedKey ? '' : item.store + ':' + item.key_id;
@@ -43,8 +48,11 @@ SynthUi.page('keys', ctx => {
         return button;
     };
 
-    // A key typed but not saved blocks leaving the page.
-    const typed = () => [...root.querySelectorAll('input[type="password"]')].some(input => input.value !== '');
+    // Retain the original controls only while their store identity and revision still match.
+    const drafts = new Map();
+    const dirty = node => [...node.querySelectorAll('input')].some(input =>
+        input.type === 'password' ? input.value !== '' : input.value !== input.defaultValue);
+    const typed = () => dirty(addForm) || [...drafts.values()].some(dirty);
     const unguard = guard(typed);
 
     const keyPath = item => endpoint + '/' + encodeURIComponent(item.store) + '/' + encodeURIComponent(item.key_id);
@@ -58,37 +66,112 @@ SynthUi.page('keys', ctx => {
         busy = true;
         root.setAttribute('aria-busy', 'true');
         let failure = '';
+        let refusal = null;
         try {
             await api.json(target, {...options, purpose: api.EDIT, signal});
             toast(done);
         } catch (error) {
             if (error?.name === 'AbortError') return;
+            refusal = error;
             failure = error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message;
             toast(failure, {kind: 'error'});
         } finally {
+            if (!signal.aborted) await load();
             busy = false;
             root.removeAttribute('aria-busy');
         }
-        await load();
         // The fresh list rewrites the status line, so a refusal is written after it.
-        if (failure) status(statusLine, failure, 'error');
+        if (failure) showStatus(failure, 'error');
+        return refusal;
     };
 
+    // Reveal shared writes only on request. Cancelling clears the draft and returns keyboard focus.
+    const providerPanel = (name, summary, secret, ...buttons) => {
+        const action = summary ? 'Edit' : 'Add';
+        const edit = h('button', {type: 'button', text: action, disabled: !storeUp,
+            'aria-label': action + ' ' + name + ' key', 'aria-expanded': 'false'});
+        const cancel = h('button', {type: 'button', text: 'Cancel'});
+        const controls = h('div', {class: 'keys-controls', hidden: true}, secret, ...buttons, cancel);
+        edit.addEventListener('click', () => {
+            controls.hidden = false;
+            edit.hidden = true;
+            edit.setAttribute('aria-expanded', 'true');
+            secret.focus();
+        });
+        cancel.addEventListener('click', () => {
+            secret.value = '';
+            controls.hidden = true;
+            edit.hidden = false;
+            edit.setAttribute('aria-expanded', 'false');
+            edit.focus();
+        });
+        controls.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !event.isComposing) {
+                event.preventDefault();
+                cancel.click();
+            }
+        });
+        return h('div', {class: summary ? 'keys-panel' : 'keys-panel keys-empty'}, h('div', {class: 'keys-summary'}, summary, edit), controls);
+    };
+
+    // Match the local store's exact label comparison. The server still checks concurrent changes.
+    function invalidName(input, duplicate = false) {
+        const taken = duplicate || [...localBox.querySelectorAll('.keys-label')].some(other =>
+            other !== input && other.defaultValue === input.value.trim());
+        if (taken || !input.value.trim()) {
+            clearNameError(input);
+            const warning = h('span', {class: 'synth-status is-error', role: 'alert', 'data-name-error': 'true',
+                text: taken ? 'A SYNTH-only key already has this name.' : 'Enter a key name.'});
+            input.setAttribute('aria-invalid', 'true');
+            input.after(warning);
+            input.focus();
+            warning.scrollIntoView({block: 'nearest'});
+        }
+        return taken || !input.value.trim();
+    }
+
+    function clearNameError(input) {
+        if (!input.nextElementSibling?.hasAttribute('data-name-error')) return;
+        input.nextElementSibling.remove();
+        input.removeAttribute('aria-invalid');
+    }
+    root.addEventListener('input', event => clearNameError(event.target));
+
+    function discardCustomField(event) {
+        const field = event.target;
+        if (event.key !== 'Escape' || event.isComposing || !field.matches('input')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        field.value = field.defaultValue;
+        clearNameError(field);
+    }
+
+    function submitOnEnter(event) {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        if (!event.repeat) event.target.closest('.keys-row').querySelector('.btn-save').click();
+    }
+
     // The controls of one saved key: a write-only field, Save, Clear (SYNTH-only) and Delete.
-    const savedControls = (item, name) => {
-        const secret = secretInput('New key for ' + name, item.configured ? 'Saved key hidden; paste a new key to replace it' : 'Paste a key');
-        const label = item.store === 'local' ? h('input', {type: 'text', 'aria-label': 'Name of ' + name, value: item.label, maxlength: 200, class: 'keys-label'}) : null;
+    const savedControls = (item, name, label = null) => {
+        const secret = secretInput('New key for ' + name, item.configured ? 'Saved · paste to replace' : 'Paste a key');
         const shared = item.store === 'shared';
         const locked = shared && !storeUp;
         const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: locked});
-        save.addEventListener('click', () => {
+        secret.addEventListener('keydown', submitOnEnter);
+        save.addEventListener('click', async () => {
+            if (busy || (label && invalidName(label))) return;
             const body = {};
             if (secret.value.trim() !== '') body.api_key = secret.value.trim();
             if (label && label.value.trim() !== item.label) body.label = label.value.trim();
-            if (!Object.keys(body).length) { status(statusLine, 'Nothing to save: the field is blank, so the saved key is kept.'); return; }
+            if (!Object.keys(body).length) { showStatus('Nothing to save: the field is blank, so the saved key is kept.'); return; }
             if (shared) body.expected_revision = item.revision;
-            secret.value = '';
-            write(keyPath(item), {method: 'PATCH', body}, name + ' saved.');
+            const submitted = secret.value;
+            if (shared) secret.value = '';
+            const error = await write(keyPath(item), {method: 'PATCH', body}, name + ' saved.');
+            if (!label || signal.aborted || !label.isConnected) return;
+            if (!error && secret.value === submitted) secret.value = '';
+            if (error?.code === 'duplicate' && label.value.trim() === body.label) invalidName(label, true);
         });
         const buttons = [save];
         if (!shared && item.configured) {
@@ -109,7 +192,8 @@ SynthUi.page('keys', ctx => {
         });
         buttons.push(remove);
         if (shared && TESTABLE.includes(item.provider)) buttons.splice(1, 0, testButton(item.provider, secret, item));
-        return h('div', {class: 'keys-controls'}, pill(item), label, secret, ...buttons);
+        if (shared) return providerPanel(name, pill(item), secret, ...buttons);
+        return h('div', {class: 'keys-controls'}, secret, pill(item), h('div', {class: 'keys-actions'}, ...buttons));
     };
 
     // A provider with no global key yet: a field and Save, which creates it in the shared store.
@@ -117,20 +201,34 @@ SynthUi.page('keys', ctx => {
         const secret = secretInput('Key for ' + name, storeUp ? 'Paste a key' : 'The global key store is not available');
         secret.disabled = !storeUp;
         const save = h('button', {type: 'button', class: 'btn-save btn-sm', text: 'Save', disabled: !storeUp});
+        secret.addEventListener('keydown', submitOnEnter);
         save.addEventListener('click', () => {
+            if (busy) return;
             const key = secret.value.trim();
-            if (key === '') { status(statusLine, 'Paste a key for ' + name + ' first.', 'error'); return; }
+            if (key === '') { showStatus('Paste a key for ' + name + ' first.', 'error'); return; }
             secret.value = '';
             write(endpoint, {method: 'POST', body: {store: 'shared', label: name, provider, api_key: key}}, name + ' saved.');
         });
-        return h('div', {class: 'keys-controls'}, h('span', {class: 'synth-pill', text: 'None'}), secret, save,
+        return providerPanel(name, null, secret, save,
             TESTABLE.includes(provider) ? testButton(provider, secret, null) : null);
     };
 
-    const savedRow = item => h('div', {class: 'keys-row', role: 'group', 'aria-label': item.label},
-        h('div', {class: 'keys-row-name'}, h('h3', {text: item.label}),
-            h('span', {class: 'synth-muted keys-uses', text: item.store === 'shared' ? (item.origin || item.provider || 'Global') : 'SYNTH-only'})),
-        h('div', {class: 'keys-row-body'}, savedControls(item, item.label)));
+    const savedRow = item => {
+        const label = item.store === 'local' ? h('input', {type: 'text', 'aria-label': 'Name of ' + item.label,
+            value: item.label, maxlength: 200, class: 'keys-label', autocomplete: 'off'}) : null;
+        if (label) {
+            label.defaultValue = item.label;
+            label.addEventListener('keydown', submitOnEnter);
+        }
+        const heading = label
+            ? [h('span', {'aria-hidden': 'true', text: '🧩'}), label]
+            : [h('h3', {text: item.label}), h('span', {class: 'synth-muted keys-uses', text: item.origin || item.provider || 'Global'})];
+        const row = h('div', {class: 'keys-row', role: 'group', 'aria-label': item.label},
+            h('div', {class: 'keys-row-name'}, heading),
+            h('div', {class: 'keys-row-body'}, savedControls(item, item.label, label)));
+        if (label) row.addEventListener('keydown', discardCustomField);
+        return row;
+    };
 
     const render = (items, store) => {
         storeUp = Boolean(store?.available);
@@ -138,17 +236,32 @@ SynthUi.page('keys', ctx => {
         storeNote.textContent = storeUp ? '' : String(store?.message || 'The global key store cannot be reached, so only SYNTH-only keys work.');
         const shared = items.filter(item => item.store === 'shared');
         const used = new Set();
+        const previous = new Map(drafts);
+        drafts.clear();
+        // Never copy typed secrets into markup or attach them to a refreshed revision.
+        const retain = (item, provider, create) => {
+            const id = JSON.stringify([provider, item?.store, item?.key_id, item?.revision, item?.label,
+                item?.configured, item?.store === 'local' ? null : storeUp]);
+            const old = previous.get(id);
+            const node = old && dirty(old) ? old : create();
+            drafts.set(id, node);
+            return node;
+        };
+        const listed = item => retain(item, null, () => savedRow(item));
         for (const row of presetRows) {
             const item = shared.find(candidate => candidate.provider === row.dataset.provider && !used.has(candidate.id));
             const slot = row.querySelector('[data-keys-slot]');
             if (item) used.add(item.id);
-            slot.replaceChildren(item ? savedControls(item, row.dataset.providerLabel) : newGlobalControls(row.dataset.provider, row.dataset.providerLabel));
+            slot.replaceChildren(retain(item, row.dataset.provider, () => item
+                ? savedControls(item, row.dataset.providerLabel)
+                : newGlobalControls(row.dataset.provider, row.dataset.providerLabel)));
         }
-        otherBox.replaceChildren(...shared.filter(item => !used.has(item.id)).map(savedRow));
+        otherBox.replaceChildren(...shared.filter(item => !used.has(item.id)).map(listed));
         const local = items.filter(item => item.store === 'local');
-        localBox.replaceChildren(...(local.length ? local.map(savedRow) : [h('p', {class: 'synth-muted', text: 'No SYNTH-only keys yet.'})]));
+        localBox.replaceChildren(...local.map(listed));
         const saved = items.filter(item => item.configured).length;
-        status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
+        statusLine.classList.add('visually-hidden');
+        ctx.status(statusLine, saved + ' key(s) saved: ' + shared.length + ' global, ' + local.length + ' SYNTH-only.');
     };
 
     // The full list, in pages of the API's maximum.
@@ -164,16 +277,34 @@ SynthUi.page('keys', ctx => {
             }
             render(items, store);
         } catch (error) {
-            if (error?.name !== 'AbortError') status(statusLine, 'The keys could not be loaded: ' + error.message, 'error');
+            if (error?.name !== 'AbortError') showStatus('The keys could not be loaded: ' + error.message, 'error');
         }
     };
 
+    const addButton = root.querySelector('[data-keys-new]');
+    const toggleDraft = open => {
+        addButton.hidden = open;
+        addButton.setAttribute('aria-expanded', String(open));
+        addForm.hidden = !open;
+        if (!open) {
+            clearNameError(addForm.elements.label);
+            addForm.reset();
+        }
+        (open ? addForm.elements.label : addButton).focus();
+    };
+    addButton.addEventListener('click', () => toggleDraft(true));
+    addForm.querySelector('[data-keys-cancel]').addEventListener('click', () => toggleDraft(false));
+    addForm.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.isComposing) return;
+        event.preventDefault();
+        toggleDraft(false);
+    });
     addForm.addEventListener('submit', event => {
         event.preventDefault();
         const label = addForm.elements.label.value.trim();
         const key = addForm.elements.api_key.value.trim();
-        if (label === '') return;
-        addForm.reset();
+        if (busy || invalidName(addForm.elements.label)) return;
+        toggleDraft(false);
         write(endpoint, {method: 'POST', body: {store: 'local', label, api_key: key}}, label + ' added.');
     });
 
