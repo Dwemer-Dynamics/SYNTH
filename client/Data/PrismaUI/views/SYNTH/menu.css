@@ -212,6 +212,12 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 }
 .npc-wheel-actions button:focus { border-color: var(--accent); color: var(--accent); }
 #chat-halt.armed { border-color: #e0a07a; color: #e0a07a; }
+#chat-controls { flex-wrap: wrap; gap: 6px; padding: 6px 0 0; font-size: 0.85em; }
+#chat-speech { gap: 0; }
+#chat-speech button { padding: 3px 8px; border-radius: 0; }
+#chat-speech button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--wash); }
+#chat-controls select { padding: 3px 6px; }
+#controls-status { flex: 1 1 100%; color: var(--muted); }
 #chat-advanced-drawer { width: 200px; }
 .advanced-body { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }
 .advanced-body h3 { font-size: 0.8em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 4px; }

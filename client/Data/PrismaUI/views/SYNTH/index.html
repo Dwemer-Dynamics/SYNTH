@@ -99,6 +99,12 @@
                 </div>
                 <div id="lines" role="log" aria-label="Recent context"></div>
                 <output id="send-status"></output>
+                <div id="chat-controls" class="row" hidden>
+                    <div id="chat-speech" class="row" role="group" aria-label="Speech"></div>
+                    <label>Mode <select id="chat-mode"></select></label>
+                    <label>Model <select id="chat-model"></select></label>
+                    <output id="controls-status"></output>
+                </div>
                 <div id="composer" class="row">
                     <input id="chat-input" aria-label="Message" placeholder="Say something… Enter sends.">
                     <button id="send">Send</button>

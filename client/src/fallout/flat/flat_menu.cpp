@@ -55,6 +55,8 @@ std::uint64_t serial{};
 bool listening{}, focused{};
 // Survives close(): the menu closes before the game thread can run the page's action.
 std::optional<MenuRequest> host_request;
+std::optional<Codec::ControlChange> control_change;
+std::optional<Codec::Controls> controls_sent;
 
 // Preserve the profile-filtered publication order, including same-name actors.
 void start_portraits(bool group) {
@@ -152,7 +154,7 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
     if (!focused) {
         if (provider.HasAnyActiveFocus() || views.GetViewHealth(view) < api::ViewHealth::kDomReady) return false;
         Codec::Permissions allowed{.chat = true, .send = true, .activate = true, .portrait = true,
-                                   .continue_speaking = true, .halt = true, .advanced = true};
+                                   .continue_speaking = true, .halt = true, .controls = true, .advanced = true};
         if (auto receipt = owner.menu_receipt(target.session); Panels::matches(receipt, *scene)) {
             allowed.read_note = allowed.save_note = allowed.clear_note = true;
             // Menu capabilities apply to the whole group. Never offer a profile
@@ -194,6 +196,11 @@ bool handle(client::PluginSession& owner, const std::string& raw, Capture captur
                                    event.host == Host::vision_describe ? Kind::vision_describe :
                                    event.host == Host::wait_here ? Kind::wait_here :
                                    event.host == Host::release_wait ? Kind::release_wait : Kind::halt, target};
+    if (event.control) {
+        control_change = event.control;
+        // Even a repeated refusal must settle this request when the published selection is unchanged.
+        controls_sent.reset();
+    }
     if (event.closed) return false;
     for (const auto& message : event.receive) if (!publish(epoch, message)) return false;
     if (!view || epoch != serial) return true;
@@ -236,6 +243,16 @@ bool active() noexcept { return view != 0; }
 
 std::optional<MenuRequest> take_request() noexcept { return std::exchange(host_request, std::nullopt); }
 
+// Game thread. Publish only a changed state; the chat opening sends the latest one itself.
+void publish_controls(Codec::Controls state) {
+    if (!focused || !view || state == controls_sent) return;
+    controls_sent = state;
+    const auto epoch = serial;
+    if (const auto message = codec.controls(std::move(state)); !message.empty()) (void)publish(epoch, message);
+}
+
+std::optional<Codec::ControlChange> take_control() noexcept { return std::exchange(control_change, std::nullopt); }
+
 bool captures_input() noexcept {
     return active() || !foreground() || (available() && provider.HasAnyActiveFocus());
 }
@@ -253,6 +270,8 @@ void close() noexcept {
     portrait_receipt.reset();
     panels.close(codec);
     recipient.reset();
+    control_change.reset();
+    controls_sent.reset();
     native_choices.clear();
     expected_echo.clear();
     scene_id.reset();

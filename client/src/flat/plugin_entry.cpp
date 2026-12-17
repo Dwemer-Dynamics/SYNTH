@@ -140,6 +140,7 @@ struct PendingPipVision final {
 std::optional<PendingPipVision> pip_vision_pending;
 // The flat menu's Activate, New portrait, Continue Speaking or Stop, run once on the first menu-free pump after it closed.
 std::optional<synth::adapters::flat_menu::MenuRequest> menu_request;
+std::optional<std::uint64_t> menu_picker_refusal;  // the control revision a flat chat picker change was refused at
 synth::adapters::FlatCapturePresentation pip_vision_presentation;
 void drop_pip_vision_capture() noexcept {
     pip_vision_presentation.end();
@@ -1297,7 +1298,14 @@ void pump_runtime_impl() {
                 return runtime->capture_actor_snapshot(synth::core::SnapshotClock::now(), form);
             },
             [](flat_menu::Snapshot scene, const flat_menu::Target& recipient, std::string text) {
-                return session->submit_text(std::move(scene), std::move(text), &recipient);
+                const auto current = session->control_state();
+                if (current.pending || current.everyone || current.selection.mode == "NARRATOR" ||
+                    current.selection.mode == "INJECTION_LOG") return false;
+                // Typed admission retains the opening controls. Refresh only those fields on the same actor.
+                auto draft = recipient;
+                draft.conversation_mode = current.selection.mode;
+                draft.conversation_model_slot = current.selection.model_slot;
+                return session->submit_text(std::move(scene), std::move(text), &draft);
             });
         if (session.get() != menu_owner || runtime->generation() != menu_generation) return;
         if (was_open && !flat_menu::active())
@@ -1305,6 +1313,39 @@ void pump_runtime_impl() {
         if (fallback && !synth::ui::Chatbox::request_open(std::move(fallback->target), std::move(fallback->nearby)))
             present_notification("SYNTH chat unavailable. Check F4SE Menu Framework.");
         if (auto request = flat_menu::take_request()) menu_request = std::move(request);
+        // The flat chat's Speech, Mode and Model pickers mirror SYNTH Control: the same acknowledged state and requests.
+        // Narrator and Injection Log address no NPC, so the targeted chat does not offer them.
+        if (flat_menu::active()) {
+            synth::client::MenuBridgeCodec::Controls pickers{controls.selection.mode, {}, controls.status, {}, {}, controls.pending};
+            for (const auto& option : synth::ui::chat_modes)
+                if (std::string_view{option.value} != "NARRATOR" && std::string_view{option.value} != "INJECTION_LOG")
+                    pickers.modes.push_back({option.value, option.label, option.group});
+            if (controls.chat_modes) {
+                for (const auto& item : controls.chat_modes->items) pickers.models.push_back({item.key, item.name, {}});
+                pickers.models.push_back({"rotate", "Rotate", {}});
+                pickers.model = controls.selection.model_mode;
+            } else {
+                for (const auto& option : model_names) pickers.models.push_back({option.value, option.label, {}});
+                pickers.model = model;
+            }
+            if (const auto change = flat_menu::take_control()) {
+                bool sent;
+                if (change->setting == "mode") {
+                    sent = session->request_control("mode", change->value);
+                } else if (controls.chat_modes) {
+                    sent = session->request_control("model_mode", change->value);
+                } else {
+                    const auto found = std::ranges::find(model_names, change->value, &synth::ui::ControlOption::value);
+                    sent = found != std::end(model_names) &&
+                           session->request_control("model_slot", std::to_string(found - std::begin(model_names) + 1));
+                }
+                if (!sent) menu_picker_refusal = controls.revision;
+                pickers.pending = sent || controls.pending;
+            }
+            // A refusal stays visible until the control state moves on.
+            if (menu_picker_refusal == controls.revision) pickers.status = "Server settings are busy or unavailable; try again";
+            flat_menu::publish_controls(std::move(pickers));
+        }
         const bool menu_input = was_open || flat_menu::captures_input();
         const auto* external_owner = session.get();
         const auto external_generation = runtime->generation();

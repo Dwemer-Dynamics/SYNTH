@@ -1,5 +1,6 @@
 #pragma once
 
+#include "client/menu_bridge_codec.hpp"
 #include "integration/prompt_target.hpp"
 
 #include <memory>
@@ -36,6 +37,9 @@ bool active() noexcept;
 bool captures_input() noexcept;
 void close() noexcept;
 std::optional<MenuRequest> take_request() noexcept;
+// The chat pickers: publish the acknowledged control state; take the page's one pending change.
+void publish_controls(client::MenuBridgeCodec::Controls state);
+std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept;
 #else
 inline void set_scale(std::uint32_t) noexcept {}
 inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&) { return false; }
@@ -44,5 +48,7 @@ inline bool active() noexcept { return false; }
 inline bool captures_input() noexcept { return false; }
 inline void close() noexcept {}
 inline std::optional<MenuRequest> take_request() noexcept { return {}; }
+inline void publish_controls(client::MenuBridgeCodec::Controls) {}
+inline std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept { return {}; }
 #endif
 }
