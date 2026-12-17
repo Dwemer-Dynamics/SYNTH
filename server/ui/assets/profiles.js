@@ -338,6 +338,8 @@ SynthUi.page('profiles', ctx => {
                 return;
             }
             busy = true;
+            // The confirmed profile replaces these fields after the slot check and save.
+            for (const section of [core, connectors, switches, overrides]) section.inert = true;
             changed();
             status(line, 'Saving…');
             try {
@@ -357,6 +359,8 @@ SynthUi.page('profiles', ctx => {
                 busy = false;
                 changed();
                 status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
+            } finally {
+                for (const section of [core, connectors, switches, overrides]) section.inert = false;
             }
         });
         remove.addEventListener('click', async () => {
