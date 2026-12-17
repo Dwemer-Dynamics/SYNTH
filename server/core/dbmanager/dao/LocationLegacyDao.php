@@ -210,4 +210,28 @@ class LocationLegacyDao
             [$key]
         );
     }
+
+    /** Count and page the same export in one statement, even when the requested page is empty. */
+    public function dashboardPage(int $limit, int $offset): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT counts.total, page.rowid, page.name, page.worldspace, page.formid
+               FROM (SELECT count(*) AS total FROM core_location_legacy) counts
+               LEFT JOIN (
+                   SELECT rowid, name, worldspace, formid FROM core_location_legacy
+                    ORDER BY name, rowid LIMIT ? OFFSET ?
+               ) page ON true
+              ORDER BY page.name, page.rowid',
+            [$limit, $offset]
+        );
+        $items = [];
+        foreach ($rows as $row) {
+            if ($row['rowid'] !== null) {
+                $items[] = ['rowid' => (string) $row['rowid'], 'name' => $row['name'], 'worldspace' => $row['worldspace'],
+                    'formid' => $row['formid'] === null ? null : (string) $row['formid']];
+            }
+        }
+
+        return ['total' => (int) $rows[0]['total'], 'items' => $items];
+    }
 }

@@ -221,6 +221,22 @@ body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     gap: var(--synth-space-3);
 }
 
+.home-page .hd-locations { box-sizing: border-box; width: min(640px, calc(100vw - 32px)); max-height: 90dvh; overflow: auto; }
+.home-page .hd-locations[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--synth-space-3); }
+.home-page .hd-locations p { margin: 0; }
+.home-page .hd-location-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.home-page .hd-location-pages p { flex: 1 1 180px; }
+.home-page .hd-location-pages [aria-disabled="true"] { opacity: .55; cursor: default; }
+.home-page .hd-locations .synth-table-scroll { max-height: 50dvh; overflow: auto; }
+.home-page .hd-locations table { table-layout: fixed; width: 100%; min-width: 0; }
+.home-page .hd-locations :is(th, td) { white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+    .home-page .hd-location-pages p { flex-basis: 100%; }
+    .home-page .hd-locations :is(th, td) { padding-inline: 5px; }
+    .home-page .hd-locations th:nth-child(2) { width: 39%; }
+}
+
 /* Player */
 .player-page .pl-background {
     align-content: start;
