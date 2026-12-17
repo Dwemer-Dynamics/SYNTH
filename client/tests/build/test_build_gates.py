@@ -35,6 +35,20 @@ def read(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
+def flat_capability_block(source: str) -> str:
+    """Stop at the matching brace even when the flat path has nested grants."""
+    body = source.split("if (variant == core::RuntimeVariant::flat) {", 1)[1]
+    depth = 1
+    for index, char in enumerate(body):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if not depth:
+                return body[:index]
+    raise AssertionError("Unclosed flat capability block")
+
+
 class BuildDefinitionTests(unittest.TestCase):
     def test_voice_import_revision_is_retired_with_the_session(self) -> None:
         host = read("src/flat/plugin_entry.cpp")
@@ -1131,7 +1145,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
         capabilities = read("src/client/context_publication.hpp").split("static std::vector<std::string> capabilities(", 1)[1].split("return result;", 1)[0]
         self.assertIn('"dialogue.rechat.ownership"', capabilities)
         self.assertLess(capabilities.index('"dialogue.rechat.ownership"'), capabilities.index("if (variant"))
-        flat_capabilities = capabilities.split("if (variant == core::RuntimeVariant::flat) {", 1)[1].split("if (trade_confirmation_available) {", 1)[0]
+        flat_capabilities = flat_capability_block(capabilities)
         self.assertIn('"action.inventory_observation"', flat_capabilities)
         self.assertEqual(capabilities.count('"action.inventory_observation"'), 1)
         execution = read("src/client/action_execution.hpp").split("void execute_action(PendingAction pending)", 1)[1].split(
@@ -1165,7 +1179,7 @@ class PowerShellBuildScriptTests(unittest.TestCase):
 
     def test_consume_is_flat_only_and_requires_its_acknowledged_receipt_contract(self) -> None:
         capabilities = read("src/client/context_publication.hpp").split("static std::vector<std::string> capabilities(", 1)[1].split("return result;", 1)[0]
-        flat_capabilities = capabilities.split("if (variant == core::RuntimeVariant::flat) {", 1)[1].split("if (trade_confirmation_available) {", 1)[0]
+        flat_capabilities = flat_capability_block(capabilities)
         for capability in ('"action.consume"', '"action.consume_inventory"'):
             self.assertIn(capability, flat_capabilities)
             self.assertEqual(capabilities.count(capability), 1)
@@ -1535,7 +1549,12 @@ class WaitPackageGates(unittest.TestCase):
                 capture = source.rindex('auto snapshot = runtime->capture_snapshot(now);', 0, call)
                 self.assertIn('const auto generation = runtime->generation();', source[capture-120:capture])
                 # Flat PipVision also drops its HUD-hidden capture and requires the owning desktop input (#72, #163).
-                self.assertIn('if (session.get() != owner || runtime->generation() != generation', source[capture:call])
+                guard = 'if (session.get() != owner || runtime->generation() != generation'
+                if lane == 'flat' and method == 'submit_visual_capture':
+                    guard += ' || !desktop_input.current()) { drop_pip_vision_capture(); return; }'
+                else:
+                    guard += ') return;'
+                self.assertIn(guard, ' '.join(source[capture:call].split()))
         host = read('src/flat/plugin_entry.cpp')
         hotkey = host.split('hotkey_pressed(hotkeys.talk_to_npc)', 1)[1].split('hotkey_pressed(hotkeys.synth_control)', 1)[0]
         self.assertLess(hotkey.index('prepare_chat_target(snapshot)'), hotkey.index('Chatbox::request_open'))
@@ -1689,8 +1708,12 @@ class ReadableNoteGates(unittest.TestCase):
         self.assertLess(pump.index("pending_note_reads.push("), pump.index("if (now < runtime_ready_after || !world_ready) {"))
         self.assertNotIn("pending_note_reads.clear()", host)
         # Observed dialogue and readable notes stay separate positional flags through host and session construction.
-        self.assertIn("FlatVanillaDialogue::supported(),\n        synth::adapters::FlatReadableNotes::available());", host)
-        self.assertIn("request->observed_dialogue_available, request->readable_notes_available);", read("src/client/plugin_session_host.hpp"))
+        self.assertIn("FlatVanillaDialogue::supported(), synth::adapters::FlatReadingEvents::available(), "
+                      "runtime && runtime->location_catalog_available(), synth::adapters::FlatWorldEvents::available(), "
+                      "synth::adapters::FlatReadableNotes::available());", " ".join(host.split()))
+        self.assertIn("request->observed_dialogue_available, false, request->reading_events_available, "
+                      "request->location_catalog_available, request->world_events_available, request->readable_notes_available);",
+                      " ".join(read("src/client/plugin_session_host.hpp").split()))
         submit = read("src/client/plugin_session.hpp").split("[[nodiscard]] bool submit_text(Snapshot snapshot", 1)[1].split("// One-shot integrations", 1)[0]
         self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("PrivateNarrator::parse(text)"))
         self.assertLess(submit.index("ReadableNotes::parse(text)"), submit.index("dialogue_.admit_text("))
