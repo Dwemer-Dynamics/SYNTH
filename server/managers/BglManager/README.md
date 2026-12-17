@@ -52,6 +52,7 @@ All global, in `conf/conf_schema.json` (Settings › World rules › Background 
 | `BGL_LIFE_CALLS_PER_HOUR` | 12 (1 to 120) | Most runs (model calls) in one real hour, all playthroughs together. |
 | `BGL_LIFE_CONNECTOR` | none | The connector; none uses the Dynamic Profile connector (`CORE_CONNECTOR_PROFILES`). A JSON driver (as the first-biography writer) is needed. |
 | `BGL_LETTER_TRAVEL_HOURS` | 6 (0 to 72) | Game hours a letter travels, either way. |
+| `BGL_LETTER_ROUTES` | off | A player's letter takes the routed walk to the NPC when that is longer (see Letters). |
 | `BGL_ENCOUNTERS` | off | Meetings of roster NPCs with each other and the player are recorded after each position read (needs `BGL_ENABLED`). |
 | `BGL_CONVERSATIONS` | off | Two roster NPCs that met hold a short conversation (needs `BGL_ENCOUNTERS` and `BGL_LIFE_ENABLED`). |
 | `BGL_CONVERSATIONS_PER_DAY` | 2 (1 to 10) | Most conversations asked for per playthrough and game day. |
@@ -188,6 +189,16 @@ stores a letter to an enrolled NPC in `core_bgl_player_letter`, with the playthr
 (`letter_pending`) until the NPC has read the first. Once it has arrived, the NPC's next inner-life run reads it (at
 most 3 at once) and stores that run as `read_run_id`; with `BGL_LIFE_LETTERS` on that run may answer with a letter to
 the player, whatever the NPC's roster reason and the 3-day letter gap. The answer travels back by courier.
+
+**Routed letter times.** With `BGL_LETTER_ROUTES` on, a player's letter takes the walk from the player to the NPC when that
+is longer than `BGL_LETTER_TRAVEL_HOURS` (at most 72 game hours). When it is sent, the running flat game is asked where the
+player is (`actors.positions`, as the map asks), and the NPC's newest position sample is the other end. `BglRoutes::hours()`
+routes between them on the newest stored navigation graph (see Navigation graph): each end snaps to its 8 nearest nodes in
+the same worldspace (across the map) or interior cell (in all three axes) within 4,096 game units, then Dijkstra finds the
+shortest route. A link inside one frame costs the distance between node centres; a door or a link between frames costs 256
+units. 14,400 units are one game hour (chevo's estimate, not measured in Fallout 4). The arrival is fixed when the letter is
+sent. With no game connected, no sample, no graph, an end the graph does not cover or ends it does not join, the fixed time
+applies. The answer and the page's notice give the letter's travel hours. Letters to the player keep the fixed time.
 
 **In the prompt.** `<background_life>` says, for the NPC's own newest letter, whether the courier brought it and the
 player read it, and for the player's newest letter to the NPC (last 7 game days) its text once the NPC read it, else
