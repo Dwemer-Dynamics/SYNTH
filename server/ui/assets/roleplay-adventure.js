@@ -77,6 +77,7 @@ SynthUi.page('roleplay-adventure', ctx => {
         previous.disabled = index === 0;
         next.disabled = index === days.length - 1;
         title.textContent = 'Day ' + (day + 1) + ' · ' + longDate(days[index].date);
+        if (focus) choose.focus();
         entries.replaceChildren();
         status(chapterStatus, 'Loading the chapter…');
         try {
@@ -90,7 +91,6 @@ SynthUi.page('roleplay-adventure', ctx => {
                     event.people || event.location ? h('p', {class: 'synth-muted', text: [event.location, event.people].filter(Boolean).join(' · ')}) : ''))));
             status(chapterStatus, chapter.truncated ? 'This day has more entries than one chapter shows; the first ' + chapter.events.length + ' are listed.'
                 : (chapter.events ?? []).length ? '' : 'No entries for this day any more.');
-            if (focus) choose.focus();
         } catch (error) {
             if (error?.name !== 'AbortError' && sequence === reading) status(chapterStatus, error.message || 'The chapter could not be read.', 'error');
         }
