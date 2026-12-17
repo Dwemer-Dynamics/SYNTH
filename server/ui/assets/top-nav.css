@@ -87,6 +87,10 @@ summary.synth-top-link::after { content: '▾'; color: var(--synth-text-muted, #
 }
 .synth-top-menus .synth-top-panel { width: max-content; overflow: auto; max-height: calc(100vh - 72px); max-width: calc(100vw - 24px); gap: 10px 20px; padding: 12px; }
 .synth-top-panel-end { left: auto; right: 0; }
+@media (min-width: 1001px) and (max-width: 1366px) {
+    .synth-top-menus .synth-top-menu { position: static; }
+    .synth-top-menus .synth-top-panel { left: 50%; right: auto; transform: translateX(-50%); }
+}
 .synth-top-section ul { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none; }
 .synth-top-section-head {
     margin: 0 6px 6px;
@@ -252,6 +256,18 @@ body .synth-subnav .tab-button {
 body .synth-settings-nav .tab-label { font-family: Arial, sans-serif; letter-spacing: normal; }
 /* Keep the extra SYNTH destinations in the same two rows as the category and tool groups. */
 @media (min-width: 901px) {
-    body .synth-settings-nav .tab-button { padding-inline: 6px; gap: 5px; }
-    body .synth-settings-nav .tab-group:not([data-category="settings"]) .tab-button { padding-inline: 5px; font-size: 13px; }
+    .synth-settings-nav .tab-group { padding-inline: 6px; }
+    body .synth-subnav [data-category="diagnostics"] .tab-label,
+    body .synth-subnav [data-category="data-tools"] .tab-label { font-family: Arial, sans-serif; letter-spacing: normal; }
+    body .synth-subnav [data-category="diagnostics"] .tab-button { padding-inline: 5px; font-size: 13px; gap: 5px; }
+    .synth-subnav [data-category="monitoring"] { min-width: 580px; justify-content: center; }
+    body .synth-subnav [data-category="data-tools"] .tab-button { padding-inline: 4px; font-size: 13px; gap: 4px; }
+    /* Keep the three Roleplay groups aligned with the dashboard. Long Playthrough
+       labels can use both lines of a button without losing any destinations. */
+    .synth-subnav [data-category="playthrough"] { min-width: min(100%, 1354px); justify-content: center; }
+    .synth-subnav [data-category="characters"] { min-width: 641px; justify-content: center; }
+    body .synth-subnav [data-category="playthrough"] .tab-label { font: 12px/1.08 Arial, sans-serif; letter-spacing: normal; white-space: normal; min-width: min-content; max-width: 66px; text-align: center; }
+    body .synth-subnav [data-category="playthrough"] .tab-button { padding: 2px; font-size: 12px; gap: 2px; }
+    body .synth-settings-nav .tab-button { padding-inline: 12px; gap: 7px; }
+    body .synth-settings-nav .tab-group:not([data-category="settings"]) .tab-button { padding-inline: 2px; font-size: 12px; gap: 3px; }
 }

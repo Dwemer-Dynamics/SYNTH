@@ -75,6 +75,12 @@ body.synth-shell-twig main.synth-page-frame {
 @media (max-height: 800px) {
     body.synth-shell-twig main.synth-page-frame { min-height: 420px; }
 }
+/* Include the NPC outline in the frame while retaining the card grid gutters. */
+body.synth-shell-twig main.synth-page-frame:has(> .npcs-page) {
+    margin: 0;
+    border: 2px solid var(--synth-border);
+    box-shadow: none;
+}
 body.synth-shell-twig main.synth-page-frame:has(> .home-page) {
     margin: 0;
     box-shadow: none;

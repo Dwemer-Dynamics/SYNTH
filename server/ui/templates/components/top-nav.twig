@@ -1,6 +1,6 @@
 {#
   The SYNTH top bar of layouts/shell.twig: the brand image and SYNTH wordmark (SYNTH Home), the menus of nav.menus in ui/nav.php
-  in bar order (Playthrough, Roleplay, Settings, Control Panel; a menu of several sections shows them side by side),
+  in bar order (Roleplay, Settings, Control Panel; a menu of several sections shows them side by side),
   the "Pages" menu of narrow screens. Each menu is a <details>; top-nav.js keeps one
   open at a time and closes it on Escape, an outside click or a chosen page. A double-click on a named menu's title
   (.synth-top-title) opens its first page; "Pages" has no such title. Below 1000px the menus fold into the one "Pages" menu.
@@ -13,7 +13,7 @@
     <a class="synth-top-brand" href="{{ ui_base_path|e }}/?section=home" title="SYNTH Home"><img src="{{ ui_base_path|e }}/images/synth-navbar.png" alt="SYNTH Home" width="40" height="40"><span class="synth-brand-wordmark" aria-hidden="true">SYNTH{{ synth_dev_build|default(false) ? ' DEV' : '' }}</span></a>
     <ul class="synth-top-menus">
 {% for menu in nav.menus %}
-        <li>{{ top.menu(menu, menu.key == nav_menu ? nav_current : null, menu.key == nav_menu, ui_base_path, loop.index0 >= 2 ? 'synth-top-panel-end' : '') }}</li>
+        <li>{{ top.menu(menu, menu.key == nav_menu ? nav_current : null, menu.key == nav_menu, ui_base_path, loop.index0 >= 1 ? 'synth-top-panel-end' : '') }}</li>
 {% endfor %}
     </ul>
     <details class="synth-top-menu synth-top-all" data-synth-menu>

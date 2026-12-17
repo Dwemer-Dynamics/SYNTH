@@ -128,7 +128,7 @@ $navigation['diaries'] = [
     ]],
 ];
 
-// Playthrough, Roleplay, Settings and Control Panel reuse the existing route lists.
+// Roleplay, Settings and Control Panel reuse the existing route lists.
 // Keep the internal world key for Roleplay so saved links and route selection stay aligned.
 // `$pick` only regroups their items by key, so each tab keeps one label,
 // icon and href. A key is looked up in the named list only, so the two `pipvision` tabs (ITT and the gallery) never
@@ -151,7 +151,7 @@ $pick = static function (string $list, array $keys) use (&$navigation): array {
 };
 $navigation['synth'] = [
     // The dashboard groups Home and the diary destinations with the other Playthrough pages.
-    ['key' => 'playthrough', 'menu' => 'playthrough', 'label' => 'Playthrough', 'items' => array_merge(
+    ['key' => 'playthrough', 'menu' => 'world', 'label' => 'Playthrough', 'items' => array_merge(
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick('settings', ['player']),
         $pick('roleplay', ['eventlog', 'responselog', 'adventure', 'memory']),
@@ -184,7 +184,6 @@ $navigation['synth'] = [
 // their own but belong to the menu, so the bar still marks it there.
 $navigation['menus'] = [];
 foreach ([
-    'playthrough' => ['label' => 'Playthrough', 'icon' => '🎮'],
     'world' => ['label' => 'Roleplay', 'icon' => '📚'],
     'settings' => ['label' => 'Settings', 'icon' => '⚙️'],
     'control' => ['label' => 'Control Panel', 'icon' => '🛠️', 'also' => ['tests/tts-test.php', 'tests/stt-test.php']],
