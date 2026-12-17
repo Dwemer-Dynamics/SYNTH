@@ -34,6 +34,7 @@ SynthUi.page('player', ctx => {
         try {
             await api.json(url.root('/player/background'), {method: 'PATCH', body, purpose: api.EDIT, signal});
             saved = {...saved, ...body};
+            if (!dirty()) status($('[data-preview-status]'), '');
             status(line, 'Saved.');
             toast('Player background saved.');
         } catch (error) {
@@ -51,7 +52,7 @@ SynthUi.page('player', ctx => {
     const csrf = root.dataset.csrf || '';
     const preview = $('[data-preview]');
     preview.addEventListener('click', async () => {
-        const line = $('[data-save-status]');
+        const line = $('[data-preview-status]');
         if (dirty()) { status(line, 'Save first: Preview speaks the saved voice.', 'error'); return; }
         preview.disabled = true;
         status(line, 'Speaking the test line…');
@@ -195,6 +196,10 @@ SynthUi.page('player', ctx => {
                 h('summary', {}, h('span', {text: title}), h('span', {class: 'synth-muted', text: ' · ' + [item.location, localTime(item.localts)].filter(Boolean).join(' · ')})),
                 h('p', {class: 'pl-entry-text', text})));
         })) : empty('Nothing read yet. Notes, terminal entries, magazines and holotapes appear here after the player reads them.'));
+        // The summary reveals the quest target after the browser handles the initial fragment.
+        if (!signal?.aborted && (location.hash === '#player-quests' || location.hash === '#player-game')) {
+            $(location.hash)?.scrollIntoView({block: 'start'});
+        }
     })();
 
     return release;
