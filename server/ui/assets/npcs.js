@@ -118,10 +118,19 @@ SynthUi.page('npcs', ctx => {
     };
 
     const card = npc => {
+        const detail = (label, value) => value ? h('span', {}, h('span', {class: 'synth-muted', text: label + ': '}), String(value)) : null;
         const open = h('button', {type: 'button', class: 'npcs-card-open', 'aria-label': 'Edit ' + npc.npc_name},
-            h('span', {class: 'npcs-identity'}, portrait(npc), h('span', {class: 'npcs-card-name', text: npc.npc_name})),
-            h('span', {class: 'npcs-card-meta synth-muted', text: [npc.race, npc.occupation].filter(Boolean).join(' · ') || profileName(npc.profile_id)}),
-            h('span', {class: 'npcs-card-bio', text: String(npc.core || npc.npc_static_bio || 'No summary yet.').slice(0, 220)}));
+            h('span', {class: 'npcs-identity'}, h('span', {class: 'npcs-card-name', text: npc.npc_name}),
+                h('span', {class: 'npcs-id', text: '#' + npc.id})),
+            h('span', {class: 'npcs-flags'},
+                Number(npc.lock_profile) === 1 ? h('span', {class: 'synth-pill is-warning', title: 'The game does not overwrite this NPC', text: 'Locked'}) : null,
+                npc.dynamic_profile === 1 ? h('span', {class: 'synth-pill is-ok', title: 'Dynamic profile on for this NPC', text: 'Dynamic'}) : null),
+            h('span', {class: 'npcs-card-row'},
+                h('span', {class: 'npcs-card-meta'},
+                    detail('Race', npc.race), detail('Gender', npc.gender), detail('Profile', profileName(npc.profile_id)),
+                    detail('Voice', npc.voiceid || 'Not set'), detail('Occupation', npc.occupation),
+                    h('span', {class: 'npcs-card-bio', text: String(npc.core || npc.npc_static_bio || 'No summary yet.').slice(0, 220)})),
+                portrait(npc)));
         open.addEventListener('click', () => openEditor(npc.id));
         const favorite = Number(npc.npc_favorite) === 1;
         const star = h('button', {type: 'button', class: 'npcs-star' + (favorite ? ' is-active' : ''), 'aria-pressed': favorite ? 'true' : 'false',
@@ -138,11 +147,7 @@ SynthUi.page('npcs', ctx => {
                 toast(failure(error, 'The favorite could not be saved.'), {kind: 'error'});
             }
         });
-        return h('article', {class: 'npcs-card'}, open, h('div', {class: 'npcs-card-foot'},
-            h('span', {class: 'npcs-card-profile', text: profileName(npc.profile_id)}),
-            Number(npc.lock_profile) === 1 ? h('span', {class: 'synth-pill is-warning', title: 'The game does not overwrite this NPC', text: 'Locked'}) : null,
-            npc.dynamic_profile === 1 ? h('span', {class: 'synth-pill is-ok', title: 'Dynamic profile on for this NPC', text: 'Dynamic'}) : null,
-            star));
+        return h('article', {class: 'npcs-card'}, open, star);
     };
 
     const pageButton = (label, target, pages, current, aria) => {
@@ -183,7 +188,7 @@ SynthUi.page('npcs', ctx => {
         const first = (view.page - 1) * PAGE + 1;
         status(line, total ? 'Showing ' + first + '–' + (first + items.length - 1) + ' of ' + total + ' NPCs' + (pages > 1 ? ' · page ' + view.page + ' of ' + pages : '')
             : (view.q || view.profile || view.favorite || view.locked || view.letter ? 'No NPCs match these filters.' : 'No NPCs yet. They appear once the game registers them, or add one with New NPC.'));
-        pager.hidden = pages <= 1;
+        pager.hidden = !total;
         const start = Math.max(1, Math.min(view.page - 4, pages - 9));
         const numbers = [];
         for (let n = start; n <= Math.min(pages, start + 9); n++) numbers.push(pageButton(String(n), n, pages, n === view.page, 'Page ' + n));
@@ -202,6 +207,7 @@ SynthUi.page('npcs', ctx => {
         loadList();
     });
     filters.addEventListener('change', event => {
+        if (!event.target.name) return;
         if (event.target.name !== 'q') filters.requestSubmit();
     });
     clear.addEventListener('click', () => {
@@ -215,12 +221,12 @@ SynthUi.page('npcs', ctx => {
     // ---- Editor ----
 
     const TABS = [
-        {key: 'general', label: 'General'},
-        {key: 'roleplay', label: 'Roleplay'},
-        {key: 'relationships', label: 'Relationships'},
-        {key: 'life', label: 'Background Life'},
-        {key: 'history', label: 'History'},
-        {key: 'info', label: 'Info'},
+        {key: 'general', icon: '🧭', label: 'General'},
+        {key: 'roleplay', icon: '📖', label: 'Roleplay'},
+        {key: 'relationships', icon: '🤝', label: 'Relationships'},
+        {key: 'life', icon: '🌍', label: 'Background Life'},
+        {key: 'history', icon: '📜', label: 'History'},
+        {key: 'info', icon: '🛠', label: 'Info'},
     ];
     // Record columns by tab and group; kind: text (default), textarea, profile, flag (0/1 checkbox).
     const FIELDS = {
@@ -389,7 +395,13 @@ SynthUi.page('npcs', ctx => {
         return out;
     };
     const dirty = () => Object.keys(changes()).length > 0;
-    const refreshSave = () => { if (editor) saveButton.disabled = editor.busy || !dirty(); };
+    const draft = $('[data-draft]');
+    const refreshSave = () => {
+        if (!editor) return;
+        const changed = dirty();
+        saveButton.disabled = editor.busy || !changed;
+        draft.textContent = changed ? 'Unsaved changes' : 'No unsaved changes';
+    };
 
     const fillForm = () => {
         const {record, controls, overrides} = editor;
@@ -402,7 +414,9 @@ SynthUi.page('npcs', ctx => {
         overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
         const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
         overrides.fieldBoxes.forEach(box => { box.checked = Array.isArray(fields) && fields.includes(box.value); });
-        editorTitle.replaceChildren(portrait(record), editor.id === null ? 'New NPC' : record.npc_name || 'NPC ' + editor.id);
+        editorTitle.replaceChildren(portrait(record), h('span', {},
+            editor.id === null ? 'New NPC' : h('small', {text: 'Edit NPC'}),
+            editor.id === null ? null : record.npc_name || 'NPC ' + editor.id));
         refreshSave();
     };
 
@@ -425,7 +439,8 @@ SynthUi.page('npcs', ctx => {
         const controls = {};
         const panels = {};
         tabsBox.replaceChildren(...TABS.map(tab => {
-            const button = h('button', {type: 'button', role: 'tab', id: 'npc-tab-' + tab.key, 'data-tab': tab.key, 'aria-controls': 'npc-panel-' + tab.key, text: tab.label});
+            const button = h('button', {type: 'button', role: 'tab', id: 'npc-tab-' + tab.key, 'data-tab': tab.key, 'aria-controls': 'npc-panel-' + tab.key},
+                h('span', {'aria-hidden': 'true', text: tab.icon}), tab.label);
             button.addEventListener('click', () => selectTab(tab.key, false));
             return button;
         }));
@@ -448,7 +463,8 @@ SynthUi.page('npcs', ctx => {
                 group.append(node);
             }
         }
-        panels.general.append(overrides.node);
+        const identity = h('div', {class: 'npcs-column'}, ...panels.general.children);
+        panels.general.append(identity, h('div', {class: 'npcs-column'}, overrides.node));
         panels.relationships.append(h('div', {class: 'npcs-authored npcs-section is-wide', 'data-authored': ''}));
         panels.life.append(h('div', {class: 'synth-callout is-wide'},
             h('h3', {class: 'npcs-subhead', text: 'Availability'}),
@@ -685,6 +701,8 @@ SynthUi.page('npcs', ctx => {
         const pictureLine = $('[data-pictures-status]');
         grid.replaceChildren();
         status(pictureLine, 'Loading the gallery…');
+        // The Picture button is hidden once More closes. Return to its visible summary.
+        more.querySelector('summary').focus({preventScroll: true});
         pictures.showModal();
         try {
             const data = await api.json(url.root('/npcs/pictures'), {signal});
@@ -806,18 +824,24 @@ SynthUi.page('npcs', ctx => {
     $('[data-editor-ai]').addEventListener('click', async () => {
         if (!editor || editor.id === null) { status(editorLine, 'Save the NPC before generating its profile.', 'error'); return; }
         if (dirty()) { status(editorLine, 'Save or discard your changes first: AI Generate rewrites the saved profile.', 'error'); return; }
-        aiState = {id: editor.id, all: [], events: [], total: 0, memory: false};
+        const current = editor;
+        const opening = {id: editor.id, all: [], events: [], total: 0, memory: false};
+        aiState = opening;
         $('[data-ai-title]').textContent = 'AI Generate Profile: ' + (editor.record.npc_name || 'NPC ' + editor.id);
         $('[data-ai-prompt]').value = '';
         aiEvents.replaceChildren();
         if (aiConnector.options.length <= 1) {
             try {
                 const data = await api.json(url.edit('/llm-connector') + '?limit=500&order=label', {signal});
+                if (aiState !== opening) return;
                 aiConnector.append(...(data.items || []).map(item => h('option', {value: String(item.id), text: item.label || 'Connector ' + item.id})));
             } catch (error) {
                 if (error?.name === 'AbortError') return;
             }
         }
+        // Connector discovery may finish after the originating editor has gone away.
+        if (editor !== current || aiState !== opening || !dialog.open || dirty()) return;
+        more.querySelector('summary').focus({preventScroll: true});
         ai.showModal();
         loadAiPreview();
     });
@@ -1099,7 +1123,22 @@ SynthUi.page('npcs', ctx => {
 
     // A separate modal keeps filtering and Enter outside the editor's save form.
     const knowledge = h('button', {type: 'button', text: 'World Knowledge', disabled: true});
-    $('[data-editor-export]').before(knowledge);
+    tabsBox.after(knowledge);
+    const more = $('.npcs-more');
+    document.addEventListener('focusin', event => {
+        if (more.open && !more.contains(event.target)) more.open = false;
+    }, {signal});
+    $('[data-choose-import]').addEventListener('click', () => $('[data-editor-import]').click());
+    dialog.addEventListener('click', event => {
+        if (!event.target.closest('.npcs-more summary')) more.open = false;
+    });
+    dialog.addEventListener('cancel', event => {
+        event.preventDefault();
+        if (more.open) {
+            more.open = false;
+            more.querySelector('summary').focus();
+        } else closeEditor();
+    });
     let closeKnowledge = () => {};
     knowledge.addEventListener('click', () => {
         const current = editor;
@@ -1261,10 +1300,11 @@ SynthUi.page('npcs', ctx => {
         render();
     };
 
-    const openEditor = async target => {
+    const openEditor = async (target, direct = false) => {
         closeKnowledge();
         if (editor && !(await closeEditor())) return;
         const id = target === 'new' ? null : Number(target);
+        draft.textContent = '';
         knowledge.disabled = true;
         editorTitle.textContent = id === null ? 'New NPC' : 'NPC ' + id;
         const built = buildEditor();
@@ -1273,7 +1313,13 @@ SynthUi.page('npcs', ctx => {
         status(editorLine, id === null ? '' : 'Loading…');
         saveButton.disabled = true;
         $('[data-editor-delete]')?.remove();
-        if (!dialog.open) dialog.showModal();
+        more.open = false;
+        // Direct links and narrow screens use the page frame. Keep one form and one draft.
+        if (!dialog.open) {
+            if (direct || window.matchMedia('(max-width: 1023px)').matches) dialog.show();
+            else dialog.showModal();
+        }
+        dialog.scrollTop = 0;
         let tab = 'general';
         try { tab = window.localStorage.getItem('synth.npcs.tab') || 'general'; } catch { tab = 'general'; }
         if (id === null) {
@@ -1305,7 +1351,7 @@ SynthUi.page('npcs', ctx => {
         knowledge.disabled = Number(editor.record.id) !== id;
         const remove = h('button', {type: 'button', class: 'danger', 'data-editor-delete': '', text: 'Delete'});
         remove.addEventListener('click', deleteNpc);
-        $('.npcs-editor-actions').prepend(remove);
+        $('.npcs-tools').append(remove);
         selectTab(TABS.some(entry => entry.key === tab) ? tab : 'general', false);
         editorTitle.focus();
     };
@@ -1394,7 +1440,6 @@ SynthUi.page('npcs', ctx => {
     form.addEventListener('input', refreshSave);
     form.addEventListener('change', refreshSave);
     $('[data-editor-close]').addEventListener('click', () => closeEditor());
-    dialog.addEventListener('cancel', event => { event.preventDefault(); closeEditor(); });
     tabsBox.addEventListener('keydown', event => {
         if (!editor) return;
         const index = TABS.findIndex(tab => tab.key === editor.tab);
@@ -1424,7 +1469,7 @@ SynthUi.page('npcs', ctx => {
         }
         await loadList();
         const wanted = params.get('npc');
-        if (wanted === 'new' || /^[1-9][0-9]{0,9}$/.test(wanted ?? '')) openEditor(wanted);
+        if (wanted === 'new' || /^[1-9][0-9]{0,9}$/.test(wanted ?? '')) openEditor(wanted, true);
     })();
 
     return () => { closeKnowledge(); release(); listRequest++; editor = null; };
