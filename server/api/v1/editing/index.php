@@ -39,6 +39,8 @@ declare(strict_types=1);
  *
  * Deleting the default NPC or Narrator profile answers 409 default_profile. JSON columns return secret-named keys as ""
  * and keep the stored secret when a write leaves the key out or sends "" (EntityEditor).
+ * For a submitted list with stored secrets, preserve its order and public fields. Each protected entry must
+ * be distinguishable by public content. Ambiguous matches and changed lists return 400 invalid_value.
  *
  * Entity, column, order, filter, method and key are all checked against server-side allowlists (EntityCatalog and the
  * entity's mapping) before anything is read or written, and keys are converted to their column types. Every request

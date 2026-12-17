@@ -971,6 +971,9 @@ No installed game client is changed by this adapter.
 ## Settings scope and inheritance
 
 The [profile edit API](../api/v1/README.md) requires `?expected_revision=<revision>` on every profile PATCH.
+For JSON edits, keep the public content and order of lists containing masked values unchanged.
+The editor rejects ambiguous matches. A blank or omitted secret key retains its value within a matched
+entry. Explicit null clears it. Removing an enclosing property still removes that property.
 Update older clients before rollout. Keep a draft tied to the row it started from. A default move changes
 both profiles. Refresh the former default before editing it, even if only its flag appears to have changed.
 Clone and import create profiles with POST and omit the source revision.

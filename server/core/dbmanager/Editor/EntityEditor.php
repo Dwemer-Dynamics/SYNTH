@@ -833,6 +833,31 @@ final class EntityEditor
         return $value;
     }
 
+    // Compare object members independently of key order. Omitted, blank and explicit secret fields
+    // have no bearing on identity. Only non-empty stored values need protection.
+    private static function publicContent(mixed $value, bool &$hasSecret = false): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+        $list = array_is_list($value);
+        foreach ($value as $key => $item) {
+            if (is_string($key) && preg_match(self::SECRET_KEY, $key) === 1) {
+                $hasSecret = $hasSecret || ($item !== null && $item !== '');
+                unset($value[$key]);
+            } else {
+                $value[$key] = self::publicContent($item, $hasSecret);
+            }
+        }
+        if (!$list && $value !== []) {
+            ksort($value, SORT_STRING);
+            // Keep numeric object keys distinct from list offsets after removing secret fields.
+            return ['object', $value];
+        }
+
+        return $value === [] ? [] : ['list', $value];
+    }
+
     /**
      * Returns the new JSON value with each stored secret kept where the new value leaves its key out or sends "".
      * Secrets are matched by key at the same path; null in the new value clears one.
@@ -842,7 +867,41 @@ final class EntityEditor
      */
     public static function keepSecrets(array $new, mixed $stored): array
     {
-        if (!is_array($stored) || $stored === [] || array_is_list($stored) || ($new !== [] && array_is_list($new))) {
+        if (!is_array($stored) || $stored === []) {
+            return $new;
+        }
+        if (array_is_list($stored)) {
+            // Generic JSON has no declared item ID. Require unchanged public content in the same order
+            // and a unique match for each protected item, even when a list sits inside another list.
+            $protected = [];
+            $matches = [];
+            $content = [];
+            foreach ($stored as $index => $item) {
+                $hasSecret = false;
+                $content[$index] = self::publicContent($item, $hasSecret);
+                $identity = serialize($content[$index]);
+                $matches[$identity] = ($matches[$identity] ?? 0) + 1;
+                if ($hasSecret) {
+                    $protected[$index] = $identity;
+                }
+            }
+            if ($protected === []) {
+                return $new;
+            }
+            if (!array_is_list($new) || array_map(self::publicContent(...), $new) !== $content) {
+                throw EditError::invalid('Keep list entries unchanged when editing masked data.', 'invalid_value');
+            }
+            unset($content);
+            foreach ($protected as $index => $identity) {
+                if ($matches[$identity] !== 1) {
+                    throw EditError::invalid('Cannot distinguish list entries with masked data.', 'invalid_value');
+                }
+                $new[$index] = self::keepSecrets($new[$index], $stored[$index]);
+            }
+
+            return $new;
+        }
+        if ($new !== [] && array_is_list($new)) {
             return $new;
         }
         foreach ($stored as $key => $old) {
