@@ -1126,19 +1126,19 @@ public:
     // under /api/v1/. Returns the HTTP status and body; status 0 when nothing was delivered. Never retried: the player asks again.
     [[nodiscard]] std::pair<int, std::string> post_chat_panel(std::string_view route, std::string body,
         ContextReceipt expected = {}, core::CancellationToken token = {}) {
+        const bool profile = route == "dialogue/profile";
         const bool diary = route == "diary/page";
         {
             std::scoped_lock state_lock{state_mutex_};
             require_ready();
-            if ((diary || route == "dialogue/profile" || route == "dialogue/scene-note") && !expected) return {409, {}};
+            if ((diary || profile || route == "dialogue/scene-note") && !expected) return {409, {}};
             if (expected && (token.generation() != expected->generation || expected->generation.value() != generation_ ||
-                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (diary ? 1024U : 4096U) ||
-                (!diary && route != "dialogue/profile" && route != "dialogue/scene-note"))) return {409, {}};
+                expected != published_context_ || expected->sequence != context_sequence_ || token.is_cancelled() || body.size() > (diary ? 1024U : profile ? 20480U : 4096U) ||
+                (!diary && !profile && route != "dialogue/scene-note"))) return {409, {}};
         }
         if (!diary && route != "context/history" && route != "context/history-delete" && route != "dialogue/scene-note" && route != "dialogue/profile")
             throw std::invalid_argument{"unknown chat panel route"};
         try {
-            const bool profile = route == "dialogue/profile";
             const bool direct = diary || profile || route == "dialogue/scene-note";
             if (direct && (!paired_menu_routes_ready() || !transport_.supports_direct_menu())) return {0, {}};
             if (expected && !token.generation().valid()) return {409, {}};
