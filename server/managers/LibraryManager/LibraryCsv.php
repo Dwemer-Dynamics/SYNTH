@@ -160,6 +160,10 @@ final class LibraryCsv
         };
         fputcsv($out, self::COLUMNS[$this->kind], ',', '"', '');
         foreach ($rows as $row) {
+            // The previous importer stored an empty Relationships object as an empty array.
+            if ($this->kind === 'npcbio' && ($row['relationships'] ?? null) === '[]') {
+                $row['relationships'] = '{}';
+            }
             fputcsv($out, array_map(static fn(string $column): string => (string) ($row[$column] ?? ''), self::COLUMNS[$this->kind]), ',', '"', '');
         }
     }

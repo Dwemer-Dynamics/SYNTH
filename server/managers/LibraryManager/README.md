@@ -20,6 +20,10 @@ An item key is the exact trimmed plugin and normalized base ID. Biography names 
 case folding. Replacements retain stored name spelling. Missing or empty optional biography values become
 SQL null except for empty tags. Item CSV has no null marker, so empty item fields import as empty strings.
 
+Biography exports write legacy empty Relationships arrays as empty objects. Other arrays remain invalid.
+Headerless biographies require a consistent column count. Include a header when the first name matches
+a column such as Race or when the first record could be mistaken for a header.
+
 To commit, resend the same bytes with `action=apply` and the returned `review_token`. Each session has
 one pending review per library. Apply consumes it, locks that custom table, checks the destination again
 and verifies all rows before commit. On a 409 preview again. If acknowledgement is lost, reload and check
