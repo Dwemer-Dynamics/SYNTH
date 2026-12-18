@@ -42,6 +42,12 @@ final class Npc extends AbstractNpc
         return NpcDao::current()->previewSpeaker($session);
     }
 
+    /** @return array{form_id: string, origin_plugin: string, name: string}|null */
+    public static function liveActor(int $id, string $playthrough): ?array
+    {
+        return NpcDao::current()->liveActor($id, $playthrough);
+    }
+
     public static function knowledgeReader(int $id, string $playthrough): ?array
     {
         return NpcDao::current()->knowledgeReader($id, $playthrough);

@@ -401,6 +401,11 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         synth_protocol_persist_actor_factions($db, $verified);
     }
     if (($event['protocol_version'] ?? 1) === 2) {
+        // Only the first context of a session generation (a load or reconnect) can rewind. Later contexts of the same
+        // generation arrive out of game-time order (separate event queues, retries resend their captured scene).
+        if (!$latest) {
+            \Synth\Managers\WorldKnowledgeManager\GameplayLearning::rewind($db, $event);
+        }
         synth_protocol_persist_quest_history($db, $event);
         synth_protocol_persist_quest_events($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/player_event.php';
@@ -413,8 +418,10 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         require_once dirname(__DIR__, 3).'/lib'.'/../managers/ReadingManager/ReadingHistory.php';
         \Synth\Managers\ReadingManager\ReadingHistory::persist($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEventHistory.php';
-        \Synth\Managers\ContextManager\WorldEventHistory::persist($db, $event);
-        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::worldEvents($db, $event);
+        $newWorldEvents = \Synth\Managers\ContextManager\WorldEventHistory::persist($db, $event);
+        if ($newWorldEvents) {
+            \Synth\Managers\WorldKnowledgeManager\GameplayLearning::worldEvents($db, $event, $newWorldEvents);
+        }
         if ($newActorEvents) {
             \Synth\Managers\WorldKnowledgeManager\GameplayLearning::actorDeaths($db, $event);
         }

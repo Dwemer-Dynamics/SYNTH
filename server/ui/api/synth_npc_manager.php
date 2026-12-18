@@ -17,7 +17,6 @@ synthRuntimeBootstrap($enginePath, [
 ]);
 
 require_once $enginePath . 'lib/legacy_logger.php';
-require_once $enginePath . 'managers/ActionsManager/Native/synth_command_payload.php';
 require_once $enginePath . 'managers/ContextManager/Native/utils_game_timestamp.php';
 require_once $enginePath . 'managers/MessageHandler/Native/eventlog_helper.php';
 
@@ -31,32 +30,6 @@ function synthNpcManagerRespond(array $payload, int $status = 200): void
     header('Cache-Control: no-store, no-cache, must-revalidate');
     echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     exit;
-}
-
-function synthNpcManagerDecodeMetadata($value): array
-{
-    if (is_array($value)) {
-        return $value;
-    }
-    $decoded = json_decode((string)$value, true);
-    return is_array($decoded) ? $decoded : [];
-}
-
-function synthNpcManagerNormalizeRefId($value): string
-{
-    $hex = strtoupper(preg_replace('/^0X/i', '', trim((string)$value)) ?? '');
-    if (!preg_match('/^[0-9A-F]{1,8}$/', $hex)) {
-        return '';
-    }
-    return '0x' . str_pad($hex, 8, '0', STR_PAD_LEFT);
-}
-
-function synthNpcManagerFormatFormId($value): string
-{
-    if (is_int($value) || (is_string($value) && preg_match('/^\d+$/', trim($value)))) {
-        return sprintf('0x%08X', intval($value) & 0xFFFFFFFF);
-    }
-    return synthNpcManagerNormalizeRefId($value);
 }
 
 function synthNpcManagerDao(): \Synth\Core\DbManager\Dao\NpcManagerDao
@@ -318,150 +291,6 @@ function synthNpcManagerDeleteEvent(array $input): array
     return ['message' => 'Event deleted.', 'rowid' => $rowId];
 }
 
-// Resolve the latest tracked NPC position to a stable synchronized location marker.
-function synthNpcManagerResolveReturnLocation(array $lastCoords): ?array
-{
-    $locationName = trim((string)($lastCoords['location'] ?? ''));
-    if ($locationName !== '') {
-        $row = synthNpcManagerDao()->locationByName($locationName);
-        $score = floatval($row['score'] ?? 0);
-        $formIdHex = is_array($row) ? synthNpcManagerFormatFormId($row['formid'] ?? '') : '';
-        if ($formIdHex !== '' && $score >= 0.35) {
-            return [
-                'name' => trim((string)($row['name'] ?? $locationName)),
-                'worldspace' => trim((string)($row['worldspace'] ?? '')),
-                'formid' => intval($row['formid']),
-                'formid_hex' => $formIdHex,
-            ];
-        }
-    }
-
-    if (!is_numeric($lastCoords['x'] ?? null) || !is_numeric($lastCoords['y'] ?? null)) {
-        return null;
-    }
-
-    $x = floatval($lastCoords['x']);
-    $y = floatval($lastCoords['y']);
-    $worldspace = trim((string)($lastCoords['worldspace'] ?? ''));
-    $row = \Synth\Core\DbManager\Dao\LocationLegacyDao::current(\Synth\Bootstrap::db())->nearestToPoint($x, $y, $worldspace);
-    if (!is_array($row) || !isset($row['formid'])) {
-        return null;
-    }
-
-    $formIdHex = synthNpcManagerFormatFormId($row['formid']);
-    if ($formIdHex === '') {
-        return null;
-    }
-    return [
-        'name' => trim((string)($row['name'] ?? 'Previous location')),
-        'worldspace' => trim((string)($row['worldspace'] ?? '')),
-        'formid' => intval($row['formid']),
-        'formid_hex' => $formIdHex,
-    ];
-}
-
-// Persist only the temporary return marker without overwriting live telemetry metadata.
-function synthNpcManagerSaveReturnLocation(int $npcId, ?array $returnLocation): bool
-{
-    if ($returnLocation === null) {
-        return synthNpcManagerDao()->clearReturnLocation($npcId);
-    }
-
-    $encoded = json_encode($returnLocation, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-    if ($encoded === false) {
-        return false;
-    }
-    return synthNpcManagerDao()->saveReturnLocation($npcId, $encoded);
-}
-
-function synthNpcManagerQueueTeleport(string $targetName, string $targetRefId, string $destinationName, string $destinationRefId): void
-{
-    synthQueueCommandResponse('The Narrator', 'TeleportActor', [
-        'target' => $targetName,
-        'location' => $destinationName,
-        'target_refid' => $targetRefId,
-        'target_formid' => $targetRefId,
-        'location_refid' => $destinationRefId,
-        'action_source' => 'narrator',
-        'authority' => 'narrator',
-    ]);
-}
-
-function synthNpcManagerAction(array $input): array
-{
-    $row = synthNpcManagerFindNpc($input);
-    $action = strtolower(trim((string)($input['action'] ?? '')));
-    if (!in_array($action, ['visit', 'teleport', 'return'], true)) {
-        throw new InvalidArgumentException('Unsupported NPC action');
-    }
-
-    $npcId = intval($row['id'] ?? 0);
-    $npcName = trim((string)($row['npc_name'] ?? 'NPC'));
-    $npcRefId = synthNpcManagerNormalizeRefId($row['refid'] ?? '');
-    if ($npcRefId === '') {
-        throw new InvalidArgumentException("{$npcName} does not have a valid RefID");
-    }
-
-    $metadata = synthNpcManagerDecodeMetadata($row['metadata'] ?? '{}');
-    $savedReturn = is_array($metadata['npc_manager_return_location'] ?? null)
-        ? $metadata['npc_manager_return_location']
-        : null;
-    $playerName = trim((string)(\Synth\Bootstrap::config('PLAYER_NAME') ?? 'Player'));
-    if ($playerName === '') {
-        $playerName = 'Player';
-    }
-
-    if ($action === 'visit') {
-        synthNpcManagerQueueTeleport($playerName, '0x00000014', $npcName, $npcRefId);
-        return ['message' => "Visit command sent for {$npcName}."];
-    }
-
-    if ($action === 'return') {
-        if ($savedReturn === null) {
-            throw new InvalidArgumentException("{$npcName} does not have a saved return location");
-        }
-        $returnName = trim((string)($savedReturn['name'] ?? 'Previous location'));
-        $returnRefId = synthNpcManagerNormalizeRefId($savedReturn['formid_hex'] ?? $savedReturn['formid'] ?? '');
-        if ($returnRefId === '') {
-            throw new InvalidArgumentException("{$npcName}'s saved return location is invalid");
-        }
-
-        synthNpcManagerQueueTeleport($npcName, $npcRefId, $returnName, $returnRefId);
-        if (!synthNpcManagerSaveReturnLocation($npcId, null)) {
-            throw new RuntimeException('Saved return location could not be cleared');
-        }
-        return [
-            'message' => "Return command sent for {$npcName} to {$returnName}.",
-            'next_action' => 'teleport',
-            'return_location' => '',
-        ];
-    }
-
-    if ($savedReturn !== null) {
-        throw new InvalidArgumentException("Return {$npcName} before teleporting them again");
-    }
-    $lastCoords = is_array($metadata['last_coords'] ?? null) ? $metadata['last_coords'] : null;
-    if ($lastCoords === null) {
-        throw new InvalidArgumentException("{$npcName} does not have a tracked location to return to");
-    }
-    $returnLocation = synthNpcManagerResolveReturnLocation($lastCoords);
-    if ($returnLocation === null) {
-        throw new InvalidArgumentException("{$npcName}'s tracked location could not be resolved to a synchronized marker");
-    }
-    $returnLocation['tracked'] = $lastCoords;
-    $returnLocation['saved_at'] = time();
-    if (!synthNpcManagerSaveReturnLocation($npcId, $returnLocation)) {
-        throw new RuntimeException('Return location could not be saved');
-    }
-
-    synthNpcManagerQueueTeleport($npcName, $npcRefId, $playerName, '0x00000014');
-    return [
-        'message' => "Teleport command sent for {$npcName}.",
-        'next_action' => 'return',
-        'return_location' => $returnLocation['name'] ?? '',
-    ];
-}
-
 try {
     $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     if ($method === 'GET') {
@@ -482,9 +311,6 @@ try {
         throw new InvalidArgumentException('Invalid JSON request');
     }
     $operation = strtolower(trim((string)($input['operation'] ?? '')));
-    if ($operation === 'action') {
-        synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerAction($input)]);
-    }
     if ($operation === 'inject_event') {
         synthNpcManagerRespond(['success' => true, 'data' => synthNpcManagerInjectEvent($input)]);
     }

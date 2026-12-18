@@ -16,7 +16,7 @@ schema `protocol/v2/schemas/world-events.schema.json`. Server: `server/docs/WORL
 | `container_exchange` | sent | same source; moves between the player and a teammate while the container menu is open |
 | `downed` | sent | exact bleedout slot (trigger only, below); the player or a teammate in bleedout or essential-down |
 | `crime_witnessed` | off by default (`[RpgEvents] CrimeEvents=false`) | exact crime misc-stat slots (trigger only, below) |
-| `fast_travel` | not sent | no verified source (below); the server already accepts and renders it |
+| `fast_travel` | sent | inferred on the game pump from two samples (below); no engine event exists |
 | `mod_event` | sent | another mod's context event through the public mod API ([MOD-API.md](MOD-API.md)); queued by `src/features/plugins/ModEvents`, added after the game's own events within the batch limit |
 
 `current_package.procedure` is not added: see "Package procedure" below.
@@ -78,11 +78,24 @@ one first, the others nearest first). The server picks who speaks, or no one, un
 client plays the line only from an offered NPC. Player reactions offer candidates the same way. VR advertises nothing.
 Source: `src/client/plugin_session.hpp` (`maybe_trigger_world_reaction`), `src/client/activation_triggers.hpp`.
 
+## Fast travel inference
+
+CommonLibF4 pins no fast-travel event, and the executable has no event sink type for it (`FastTravelCommand` is a
+Pip-Boy command object; `TravelMarkerStateChange` is the map marker selection). `poll()` therefore compares its own
+samples of game hours (`Calendar::GetHoursPassed`, `timeScale`), cell, worldspace and position, read only through
+calls the capture already uses. It reports `fast_travel` only when all of these hold:
+
+- game time moved at least 0.1 hours further than the real time between the samples explains at the current time scale;
+- the sleep/wait menu is not open, and no loading menu is open now;
+- the player now stands in an exterior cell other than the last sample's, in another worldspace or at least 8192 units
+  away.
+
+`game_hours` is that extra time rounded to 0.1 hours; `destination` is the current location's name when it has one.
+Sleeping and waiting move time but not the player; a load door moves the player but not time. A save load or new game
+clears the sample (`reset()`), so no comparison crosses a load. A trip shorter than 0.1 game hours is not reported.
+
 ## Not sent
 
-- **fast_travel**: CommonLibF4 pins no fast-travel event, and the executable has no event sink type for it
-  (`FastTravelCommand` is a Pip-Boy command object; `TravelMarkerStateChange` is the map marker selection). Inferring it
-  from a game-time jump and a cell change is a heuristic. Deferred until a verified source exists.
 - **Package procedure**: every package record in `Fallout4.esm` (3,828) is type Package (18) or Package Template (19),
   so `PACKAGE_DATA::packType` never names a procedure; the running procedure lives in the template's procedure tree,
   whose runtime layout CommonLibF4 does not pin. `actor_states[].current_package` keeps its editor ID and name.
