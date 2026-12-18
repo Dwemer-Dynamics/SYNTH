@@ -501,6 +501,10 @@ public:
     void observe_combat_participants(const core::RuntimeSnapshot& scene) {
         if (!terminal_.load(std::memory_order_acquire)) player_events_.observe_participants(scene);
     }
+    // Game thread party evidence; see PlayerEventSampler::observe_party. Only under negotiated player events.
+    void observe_party(const core::RuntimeSnapshot& scene) {
+        if (!terminal_.load(std::memory_order_acquire) && client_.player_events_ready()) player_events_.observe_party(scene);
+    }
     [[nodiscard]] const core::PlayerEventTransition* latest_combat_end(core::SnapshotClock::time_point now) {
         return player_events_.latest_combat_end(now);
     }

@@ -320,11 +320,17 @@ markers retain their existing meaning and never enable player events. v1 and VR
 neither send nor negotiate this extension.
 
 player_event contains event_id (player:<positive wire-safe serial>), kind
-(level_up|combat_end), before and after states, interval_ms and age_ms. A state has
+(level_up|combat_end|party_changed), before and after states, interval_ms and age_ms. A state has
 only positive game_time_ticks, level 1..32767 and boolean in_combat. Times/levels
 must not reverse; level_up requires a strict increase, combat_end requires true
 then false. interval_ms is positive and age_ms is nonnegative; both are wire-safe
 integers. No text, action, victory, kills, weapons or witness claims are allowed.
+party_changed (flat only) also carries joined and/or left (at least one, each 1..16
+members of form_id, origin_plugin, playthrough_id and display_name, unique, never the
+player, same playthrough), copied from periodic scenes. The client remembers up to 16
+companions (teammate flag or CurrentCompanionFaction) per load, keeps unloaded ones
+for 3 game days, ignores the first 10 s after a load and sends a change once it has
+held for one 2 s look. It is history and World Knowledge only, never a reaction.
 The envelope's exact player identity owns the transition; native encoding checks
 both original samples against that identity, generation and lane.
 

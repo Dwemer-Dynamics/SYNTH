@@ -2179,16 +2179,38 @@ inline json::Value player_event_value(const NativePlayerEvent& event, const Even
         before.level < 1 || after.level < before.level || before.game_time_ticks == 0 ||
         after.game_time_ticks < before.game_time_ticks || after.game_time_ticks > limit ||
         (value.kind == core::PlayerEventKind::level_up ? after.level <= before.level :
-         value.kind == core::PlayerEventKind::combat_end ? (!before.in_combat || after.in_combat) : true))
+         value.kind == core::PlayerEventKind::combat_end ? (!before.in_combat || after.in_combat) :
+         value.joined.empty() && value.left.empty()) ||
+        (value.kind != core::PlayerEventKind::party_changed && (!value.joined.empty() || !value.left.empty())))
         throw std::invalid_argument{"invalid owned player transition"};
     const auto state = [](const core::PlayerEventSample& sample) {
         return json::Value{object({{"game_time_ticks", sample.game_time_ticks},
             {"level", static_cast<std::uint64_t>(sample.level)}, {"in_combat", sample.in_combat}})};
     };
     auto result = object({{"event_id", "player:" + std::to_string(value.serial)},
-        {"kind", value.kind == core::PlayerEventKind::level_up ? "level_up" : "combat_end"},
+        {"kind", value.kind == core::PlayerEventKind::level_up ? "level_up" :
+                 value.kind == core::PlayerEventKind::combat_end ? "combat_end" : "party_changed"},
         {"before", state(before)}, {"after", state(after)},
         {"interval_ms", static_cast<std::uint64_t>(interval)}, {"age_ms", event.age_ms}});
+    // Party members are copied scene observations of the same playthrough, never the player.
+    for (const auto& [field, members] : {std::pair{"joined", &value.joined}, std::pair{"left", &value.left}}) {
+        if (members->empty()) continue;
+        if (members->size() > core::PlayerEventSampler::party_capacity) throw std::invalid_argument{"invalid party evidence"};
+        json::Value::Array list;
+        for (const auto& member : *members) {
+            char member_id[11]{};
+            std::snprintf(member_id, sizeof(member_id), "0x%08X", member.form_id);
+            if (member.form_id == 0 || member.form_id == after.form_id || member.origin_plugin.empty() ||
+                member.origin_plugin.size() > 260 || member.playthrough_id != after.playthrough_id ||
+                member.display_name.empty() || member.display_name.size() > 255 ||
+                std::ranges::count(value.joined, member.form_id, &core::PartyMember::form_id) +
+                std::ranges::count(value.left, member.form_id, &core::PartyMember::form_id) != 1)
+                throw std::invalid_argument{"invalid party evidence"};
+            list.emplace_back(object({{"form_id", std::string{member_id}}, {"origin_plugin", member.origin_plugin},
+                {"playthrough_id", member.playthrough_id}, {"display_name", member.display_name}}));
+        }
+        result.emplace_back(field, std::move(list));
+    }
     // Participant evidence is copied encounter observation, only under the negotiated companion contract.
     if (!value.participants.empty() &&
         std::ranges::find(context.capabilities, "dialogue.companion_combat_comments") != context.capabilities.end()) {

@@ -363,7 +363,9 @@ pn::NativePlayerEvent player_event(const json::Value& v, const pn::EventContext&
     pn::NativePlayerEvent e;
     auto& t = e.transition;
     t.serial = serial_after(str(v, "event_id"), "player:");
-    t.kind = str(v, "kind") == "level_up" ? core::PlayerEventKind::level_up : core::PlayerEventKind::combat_end;
+    const auto kind = str(v, "kind");
+    t.kind = kind == "level_up" ? core::PlayerEventKind::level_up :
+             kind == "combat_end" ? core::PlayerEventKind::combat_end : core::PlayerEventKind::party_changed;
     const auto sample = [&](const json::Value& s, core::SnapshotClock::time_point at) {
         return core::PlayerEventSample{core::RuntimeGeneration::from_value(c.generation), core::RuntimeVariant::flat, form(player.form_id),
             player.origin_plugin, player.playthrough_id, at, u64(s, "game_time_ticks"), static_cast<std::int16_t>(u64(s, "level")),
@@ -376,6 +378,10 @@ pn::NativePlayerEvent player_event(const json::Value& v, const pn::EventContext&
         for (const auto& p : list->as_array())
             t.participants.push_back({form(str(p, "form_id")), str(p, "origin_plugin"), str(p, "playthrough_id"),
                                       u64(p, "observed_game_time_ticks"), after_at});
+    for (const auto& [field, members] : {std::pair{"joined", &t.joined}, std::pair{"left", &t.left}})
+        if (const auto* list = opt(v, field))
+            for (const auto& m : list->as_array())
+                members->push_back({form(str(m, "form_id")), str(m, "origin_plugin"), str(m, "playthrough_id"), str(m, "display_name")});
     e.age_ms = u64(v, "age_ms");
     return e;
 }
