@@ -160,6 +160,21 @@ final class DatabaseBackups
         return $deleted + ['safety_backup_id' => $safety['id']];
     }
 
+    /**
+     * Makes the verified safety backup another page's destructive action needs first (the Playthrough Manager's delete),
+     * under the same readiness rules, and prunes that kind to the newest KEEP_SAFETY. Throws when it cannot be made.
+     *
+     * @return array<string, mixed> the manifest
+     */
+    public function safetyBackup(string $kind, string $label): array
+    {
+        $this->requireReady();
+        $safety = (new BackupRunner($this->settings, $this->store))->run($kind, $label, true);
+        $this->store->prune($kind, BackupStore::KEEP_SAFETY);
+
+        return $safety;
+    }
+
     private function mismatch(): bool
     {
         return DatabaseAdmin::currentDatabase() !== $this->settings['dbname'];
