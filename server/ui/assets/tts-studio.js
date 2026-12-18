@@ -25,17 +25,29 @@ SynthUi.page('tts-studio', ctx => {
     const VOICE_ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
     let objectUrl = '';
     let speaking = false;
+    let sampleOwner = null;
+    let playingSample = false;
+    let statusOwner = null;
+
+    // Uploads, searches and playback share a line. Only its latest writer can retire a message.
+    const report = (text, kind, owner = null) => {
+        statusOwner = owner;
+        status(statusLine, text, kind);
+    };
     let samples = [];
 
     const quiet = error => error?.name === 'AbortError';
     const sizeText = bytes => (bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MiB' : Math.max(1, Math.round(bytes / 1024)) + ' KiB');
 
     // Posts JSON to a voice route and plays the WAV it answers. Errors keep the route's fixed text.
-    const playFrom = async (path, body, label, button) => {
+    const playFrom = async (path, body, label, button, owner = null) => {
         if (speaking) return;
         speaking = true;
+        const current = () => !signal.aborted && (!owner || owner === sampleOwner);
+        if (owner) sampleOwner = owner;
         if (button) button.disabled = true;
-        status(statusLine, label + '…');
+        const request = owner || {};
+        report(label + '…', 'status', request);
         try {
             const response = await fetch(url.root(path), {
                 method: 'POST', cache: 'no-store', credentials: 'same-origin', signal,
@@ -48,25 +60,38 @@ SynthUi.page('tts-studio', ctx => {
             }
             const fallback = response.headers.get('X-Voice-Fallback') === '1';
             const blob = await response.blob();
+            if (!current()) return;
             if (objectUrl) URL.revokeObjectURL(objectUrl);
             objectUrl = URL.createObjectURL(blob);
+            playingSample = !!owner;
             audio.src = objectUrl;
             player.hidden = false;
             nowPlaying.textContent = label + (fallback ? ' (no saved voice, so the connector\'s fallback voice spoke)' : '');
-            status(statusLine, '');
-            audio.play().catch(() => status(statusLine, 'Press play to listen.'));
+            if (statusOwner === request) report('', 'status', request);
+            const playing = objectUrl;
+            audio.play().catch(() => {
+                if (current() && playing === objectUrl && statusOwner === request) report('Press play to listen.', 'status', request);
+            });
         } catch (error) {
-            if (!quiet(error)) status(statusLine, error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
+            if (current() && statusOwner === request && !quiet(error)) {
+                report(error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error', request);
+            }
         } finally {
-            speaking = false;
-            if (button) button.disabled = false;
+            if (current()) {
+                speaking = false;
+                if (owner) owner.pending = false;
+                if (button) button.disabled = false;
+            }
         }
     };
 
-    const loadSamples = async () => {
+    const readSamples = async () => {
         const answer = await api.json(url.root('/voice/samples.php'), {method: 'POST', body: {csrf_token: data.csrf}, signal});
-        samples = (answer.voice_samples || []).sort((a, b) => String(a.voice_id).localeCompare(String(b.voice_id)));
-        return samples;
+        return answer.voice_samples;
+    };
+
+    const loadSamples = async () => {
+        samples = (await readSamples() || []).sort((a, b) => String(a.voice_id).localeCompare(String(b.voice_id)));
     };
 
     const loadConnectors = async () => {
@@ -90,16 +115,20 @@ SynthUi.page('tts-studio', ctx => {
         select.replaceChildren(...(usable.length
             ? usable.map(connector => h('option', {value: String(connector.id), text: connectorName(connector) + ' · ' + connector.driver}))
             : [h('option', {value: '', text: 'No TTS connector here yet'})]));
+        let pending = false;
         const ready = () => {
             const voice = voiceOf ? voiceOf() : voiceInput.value.trim();
-            button.disabled = !select.value || !VOICE_ID.test(voice || '') || !text.value.trim();
+            button.disabled = pending || !select.value || !VOICE_ID.test(voice || '') || !text.value.trim();
         };
         [select, voiceInput, text].forEach(input => input.addEventListener('input', ready));
-        button.addEventListener('click', () => {
+        button.addEventListener('click', async () => {
             const voice = voiceOf ? voiceOf() : voiceInput.value.trim();
             const connector = usable.find(item => String(item.id) === select.value);
-            playFrom('/voice/preview.php', {connector_id: Number(select.value), voice_id: voice, text: text.value.trim()},
+            pending = true;
+            await playFrom('/voice/preview.php', {connector_id: Number(select.value), voice_id: voice, text: text.value.trim()},
                 'Audition: ' + voice + ' through ' + (connector ? connectorName(connector) : 'the connector'), button);
+            pending = false;
+            if (!signal.aborted) ready();
         });
         ready();
         return ready;
@@ -126,7 +155,7 @@ SynthUi.page('tts-studio', ctx => {
             form.append('replace', replace.checked ? '1' : '0');
             [...files.files].forEach(file => form.append('file[]', file, file.name));
             button.disabled = true;
-            status(statusLine, 'Uploading…');
+            report('Uploading…');
             try {
                 const response = await fetch(url.root('/tts/voice-samples/upload'), {method: 'POST', body: form, cache: 'no-store',
                     credentials: 'same-origin', signal, headers: {Accept: 'application/json', 'X-Synth-Request': api.EDIT}});
@@ -137,11 +166,11 @@ SynthUi.page('tts-studio', ctx => {
                     ...(answer.stored?.length ? [h('li', {text: 'Stored: ' + answer.stored.join(', ')})] : []),
                     ...(answer.replaced?.length ? [h('li', {text: 'Replaced: ' + answer.replaced.join(', ')})] : []),
                     ...(answer.errors || []).map(error => h('li', {class: 'is-error', text: error})));
-                status(statusLine, '');
+                report('');
                 files.value = '';
                 if (stored.length) await onStored(stored, sendDefault ? send.checked : false);
             } catch (error) {
-                if (!quiet(error)) status(statusLine, error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
+                if (!quiet(error)) report(error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
             } finally {
                 button.disabled = !files.files.length;
             }
@@ -157,30 +186,95 @@ SynthUi.page('tts-studio', ctx => {
         const reload = root.querySelector('[data-reload]');
         const title = root.querySelector('[data-detail-title]');
         const facts = root.querySelector('[data-facts]');
+        const play = root.querySelector('[data-play-sample]');
+        const copy = root.querySelector('[data-copy-id]');
+        const empty = root.querySelector('[data-detail-empty]');
+        const body = root.querySelector('[data-detail-body]');
+        const validId = id => typeof id === 'string' && VOICE_ID.test(id) && !id.includes('..');
+        const bookmark = () => {
+            if (!location.hash.startsWith('#voice=')) return '';
+            try {
+                const id = decodeURIComponent(location.hash.slice(7));
+                return validId(id) ? id : '';
+            } catch { return ''; }
+        };
+        const remember = id => {
+            if (!id && !location.hash.startsWith('#voice=')) return;
+            const hash = id ? '#voice=' + encodeURIComponent(id) : '';
+            try { history.replaceState(history.state, '', location.pathname + location.search + hash); }
+            catch { /* Selection also works with history disabled. */ }
+        };
+        let selected = bookmark();
         let chosen = null;
+        let revision = 0;
+        let loaded = false;
         let refreshAudition = () => {};
+        play.disabled = copy.disabled = true;
 
         const render = () => {
+            if (!loaded) {
+                grid.replaceChildren();
+                return;
+            }
             const needle = filter.value.trim().toLowerCase();
             const shown = samples.filter(sample => !needle || sample.voice_id.toLowerCase().includes(needle));
+            const focused = grid.contains(document.activeElement) ? document.activeElement.querySelector('.tts-voice-id')?.textContent : null;
             grid.replaceChildren(...shown.map(sample => {
                 const open = h('button', {type: 'button', class: 'tts-voice' + (chosen?.voice_id === sample.voice_id ? ' is-current' : ''),
                     'aria-pressed': chosen?.voice_id === sample.voice_id ? 'true' : 'false'},
                 h('span', {class: 'tts-voice-id', text: sample.voice_id}),
                 h('span', {class: 'synth-muted tts-voice-meta', text: [sample.duration_seconds != null ? sample.duration_seconds.toFixed(1) + ' s' : null,
                     sample.playable ? null : 'unreadable'].filter(Boolean).join(' · ')}));
-                open.addEventListener('click', () => choose(sample));
+                open.addEventListener('click', () => {
+                    selected = sample.voice_id;
+                    choose();
+                    title.focus();
+                });
                 return h('li', {}, open);
             }));
+            if (focused) {
+                const index = shown.findIndex(row => row.voice_id === focused);
+                grid.children[index]?.firstElementChild.focus({preventScroll: true});
+            }
             count.textContent = samples.length ? (shown.length === samples.length ? samples.length + ' voices' : shown.length + ' of ' + samples.length + ' voices')
                 : 'No voice samples are stored yet. The game\'s voice export and the provider tabs add them.';
-            grid.removeAttribute('aria-busy');
         };
-        const choose = sample => {
+        // Re-resolve even an unchanged ID after replacement. Retire only local sample playback.
+        const choose = () => {
+            if (sampleOwner?.pending) speaking = false;
+            if (sampleOwner && statusOwner === sampleOwner) report('');
+            if (playingSample) {
+                playingSample = false;
+                audio.pause();
+                audio.removeAttribute('src');
+                audio.load();
+                URL.revokeObjectURL(objectUrl);
+                objectUrl = '';
+                nowPlaying.textContent = '';
+                player.hidden = true;
+            }
+            sampleOwner = null;
+            const matches = samples.filter(item => item.voice_id === selected);
+            const sample = matches.length === 1 ? matches[0] : null;
             chosen = sample;
-            title.textContent = sample.voice_id;
-            root.querySelector('[data-detail-empty]').hidden = true;
-            root.querySelector('[data-detail-body]').hidden = false;
+            play.disabled = !sample?.playable;
+            copy.disabled = !sample;
+            title.textContent = sample?.voice_id || 'No voice chosen';
+            empty.hidden = !!sample;
+            body.hidden = !sample;
+            empty.textContent = selected && loaded && !sample
+                ? (matches.length ? 'Multiple samples have this voice ID.' : 'This voice is no longer in the library.')
+                : 'Choose a voice in the Voice Library.';
+            if (loaded) {
+                selected = sample?.voice_id || '';
+                remember(selected);
+            }
+            refreshAudition();
+            render();
+            if (!sample) {
+                facts.replaceChildren();
+                return;
+            }
             const rows = [
                 ['Voice ID', h('code', {text: sample.voice_id})],
                 ['Length', sample.duration_seconds != null ? sample.duration_seconds.toFixed(1) + ' s' : '-'],
@@ -191,35 +285,62 @@ SynthUi.page('tts-studio', ctx => {
                 ['Transcript', sample.has_reference_text ? sample.reference_text : '-'],
             ];
             facts.replaceChildren(...rows.flatMap(([term, value]) => [h('dt', {text: term}), h('dd', {}, value)]));
-            root.querySelector('[data-play-sample]').disabled = !sample.playable;
-            refreshAudition();
-            render();
-            title.focus();
         };
 
-        root.querySelector('[data-play-sample]').addEventListener('click', event => {
-            if (chosen) playFrom('/tts/voice-sample-audio', {voice_id: chosen.voice_id}, 'Sample: ' + chosen.voice_id, event.currentTarget);
+        play.addEventListener('click', () => {
+            if (chosen?.playable) playFrom('/tts/voice-sample-audio', {voice_id: selected}, 'Sample: ' + selected, play, {pending: true});
         });
-        root.querySelector('[data-copy-id]').addEventListener('click', async () => {
+        copy.addEventListener('click', async () => {
             if (!chosen) return;
-            try { await navigator.clipboard.writeText(chosen.voice_id); toast('Copied ' + chosen.voice_id + '.'); } catch { toast('Copy failed: select the voice ID instead.'); }
+            const id = selected;
+            try { await navigator.clipboard.writeText(id); toast('Copied ' + id + '.'); } catch { toast('Copy failed: select the voice ID instead.'); }
         });
         filter.addEventListener('input', render);
         const refresh = async () => {
-            reload.disabled = true;
+            const run = ++revision;
+            reload.setAttribute('aria-disabled', 'true');
             grid.setAttribute('aria-busy', 'true');
             try {
-                await loadSamples();
-                if (chosen && !samples.some(sample => sample.voice_id === chosen.voice_id)) chosen = null;
-                render();
+                const rows = await readSamples();
+                if (run !== revision || signal.aborted) return;
+                if (!Array.isArray(rows) || rows.some(row => !validId(row?.voice_id)
+                    || typeof row.playable !== 'boolean' || (row.duration_seconds != null && !Number.isFinite(row.duration_seconds)))) {
+                    throw new Error('Invalid sample list.');
+                }
+                samples = rows.sort((a, b) => a.voice_id.localeCompare(b.voice_id));
+                loaded = true;
+                reload.textContent = 'Refresh';
+                choose();
             } catch (error) {
-                if (!quiet(error)) { count.textContent = ''; status(statusLine, 'Voice samples could not be read: ' + error.message, 'error'); }
+                if (run !== revision || signal.aborted) return;
+                loaded = false;
+                samples = [];
+                choose();
+                reload.textContent = 'Retry';
+                count.textContent = 'Voice samples could not be read. Retry to reload the library.';
             } finally {
-                reload.disabled = false;
+                if (run === revision) {
+                    grid.removeAttribute('aria-busy');
+                    reload.removeAttribute('aria-disabled');
+                    reload.disabled = false;
+                }
             }
         };
-        reload.addEventListener('click', refresh);
-        mountUpload(root.querySelector('[data-upload-slot]'), refresh, null);
+        window.addEventListener('hashchange', () => {
+            selected = bookmark();
+            if (loaded) choose();
+        }, {signal});
+        reload.addEventListener('click', () => {
+            if (!reload.hasAttribute('aria-disabled')) refresh();
+        });
+        mountUpload(root.querySelector('[data-upload-slot]'), () => {
+            // A stored replacement invalidates the old file before its metadata arrives.
+            loaded = false;
+            samples = [];
+            choose();
+            count.textContent = 'Loading voices…';
+            return refresh();
+        }, null);
 
         // NPC voice preview: the NPC is found through the edit API's npc search (name), then spoken as dialogue would.
         const search = root.querySelector('[data-npc-search]');
@@ -229,36 +350,42 @@ SynthUi.page('tts-studio', ctx => {
         npcText.value = DEFAULT_LINE;
         let searchTimer = 0;
         let searchRun = 0;
-        const npcReady = () => { npcButton.disabled = !npcSelect.value || !npcText.value.trim(); };
+        let previewPending = false;
+        const npcReady = () => { npcButton.disabled = previewPending || !npcSelect.value || !npcText.value.trim(); };
         search.addEventListener('input', () => {
+            // Retire the old lookup as soon as the query changes, including the debounce interval.
+            const run = ++searchRun;
             clearTimeout(searchTimer);
             searchTimer = setTimeout(async () => {
                 const q = search.value.trim();
-                const run = ++searchRun;
                 if (q.length < 2) { npcSelect.replaceChildren(h('option', {value: '', text: 'Type two letters or more'})); npcReady(); return; }
                 try {
                     const found = await api.json(url.edit('/npc') + '?' + new URLSearchParams({q: q.slice(0, 128), limit: '20', order: 'npc_name'}).toString(), {signal});
-                    if (run !== searchRun) return;
+                    if (signal.aborted || run !== searchRun) return;
                     const items = found.items || [];
                     npcSelect.replaceChildren(...(items.length ? items.map(npc => h('option', {value: String(npc.id),
                         text: npc.npc_name + ' · ' + (npc.voiceid || 'no saved voice')})) : [h('option', {value: '', text: 'No NPC matches'})]));
                 } catch (error) {
-                    if (!quiet(error)) status(statusLine, 'NPCs could not be searched: ' + error.message, 'error');
+                    if (signal.aborted || run !== searchRun) return;
+                    if (!quiet(error)) report('NPCs could not be searched: ' + error.message, 'error');
                 }
                 npcReady();
             }, 250);
         });
         [npcSelect, npcText].forEach(input => input.addEventListener('input', npcReady));
-        npcButton.addEventListener('click', () => {
+        npcButton.addEventListener('click', async () => {
             const option = npcSelect.selectedOptions[0];
-            playFrom('/voice/preview.php', {npc_id: Number(npcSelect.value), text: npcText.value.trim()}, 'Preview: ' + (option?.textContent || 'NPC'), npcButton);
+            previewPending = true;
+            await playFrom('/voice/preview.php', {npc_id: Number(npcSelect.value), text: npcText.value.trim()}, 'Preview: ' + (option?.textContent || 'NPC'), npcButton);
+            previewPending = false;
+            if (!signal.aborted) npcReady();
         });
 
         await refresh();
         try {
             refreshAudition = mountAudition(root.querySelector('[data-audition-slot]'), await loadConnectors(), () => chosen?.voice_id || '');
         } catch (error) {
-            if (!quiet(error)) status(statusLine, 'TTS connectors could not be read: ' + error.message, 'error');
+            if (!quiet(error)) report('TTS connectors could not be read: ' + error.message, 'error');
         }
     };
 
@@ -270,7 +397,7 @@ SynthUi.page('tts-studio', ctx => {
         try {
             connectors = (await loadConnectors()).filter(connector => connector.driver === data.driver);
         } catch (error) {
-            if (!quiet(error)) status(statusLine, 'TTS connectors could not be read: ' + error.message, 'error');
+            if (!quiet(error)) report('TTS connectors could not be read: ' + error.message, 'error');
             return;
         }
         list.replaceChildren(...(connectors.length ? connectors.map(connector => h('li', {},
@@ -554,7 +681,7 @@ SynthUi.page('tts-studio', ctx => {
             save.addEventListener('click', async () => {
                 const values = {fallback_male: male.value.trim(), fallback_female: female.value.trim()};
                 if (Object.values(values).some(value => value !== '' && !VOICE_ID.test(value))) {
-                    status(statusLine, 'A voice ID has letters, digits, "_", "-" and "." only.', 'error');
+                    report('A voice ID has letters, digits, "_", "-" and "." only.', 'error');
                     return;
                 }
                 const next = {...metadata};
@@ -569,7 +696,7 @@ SynthUi.page('tts-studio', ctx => {
                 } catch (error) {
                     if (quiet(error)) return;
                     save.disabled = false;
-                    status(statusLine, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
+                    report(error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
                 }
             });
             const card = h('section', {class: 'tts-fallback-card'},

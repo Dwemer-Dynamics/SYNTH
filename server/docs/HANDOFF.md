@@ -26,6 +26,11 @@ If a package reports `recovery_required`, stop uploads and follow the
 Do not repeat migrations to repair an inventory record. Restart old chunk sessions only after
 confirming the installed version and that no recovery is pending.
 
+## Voice Library selection
+
+Voice Library resolves the bookmarked sample ID against each successful list response.
+Late audio results cannot replace playback for a newer selection.
+
 ## Event comment chances
 
 [Event comments](../managers/ContextManager/README.md#event-comments) use separate companion combat and
