@@ -297,7 +297,18 @@ class ConfigManager
             || ($normalised > 0 && LlmConnector::labelById($normalised) === null))) {
             throw new InvalidArgumentException('Choose an existing diary model or None.');
         }
-        if (!$this->set(self::EDITABLE_SCOPE, $key, $normalised, $definition['description'] === '' ? null : $definition['description'])) {
+        // A plain float cast can round a valid editor value before it reaches storage.
+        $stored = $normalised;
+        if (is_float($normalised)) {
+            if (!is_finite($normalised)) {
+                throw new InvalidArgumentException('Expected a finite number.');
+            }
+            $stored = json_encode($normalised, JSON_THROW_ON_ERROR);
+            if ((float) $stored !== $normalised) {
+                throw new InvalidArgumentException('The number cannot be saved at this precision.');
+            }
+        }
+        if (!$this->set(self::EDITABLE_SCOPE, $key, $stored, $definition['description'] === '' ? null : $definition['description'])) {
             throw new \RuntimeException('The setting could not be stored.');
         }
 

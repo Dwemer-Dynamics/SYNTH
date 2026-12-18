@@ -71,6 +71,7 @@ use Synth\Core\Entities\System\NpcProfileRefreshRequest;
 use Synth\Core\Entities\System\NpcProfileRevision;
 use Synth\Managers\CharacterManager\ProfileRefresh;
 use Synth\Managers\ConfigManager\ConfigManager;
+use Synth\Managers\ConfigManager\WebSettings;
 
 if (!function_exists('synthEditServeEntity')) {
 /**
@@ -511,7 +512,7 @@ function synthEditReadBody(): ?array
             'scopes' => ['general' => ['list', 'read', 'update']],
             'default_scope' => 'general',
             'writable_fields' => ['value'],
-            'readable_fields' => ['key', 'value', 'default', 'type', 'description', 'readonly', 'global_only', 'source'],
+            'readable_fields' => ['key', 'value', 'default', 'type', 'description', 'readonly', 'global_only', 'source', 'revision'],
         ],
     ];
 
@@ -595,28 +596,12 @@ function synthEditReadBody(): ?array
             return;
         }
 
-        $item = static function (string $settingKey) use ($manager): array {
-            $definition = $manager->definition($settingKey) ?? [];
-            $explained = $manager->explain($settingKey);
-
-            return [
-                'key' => $settingKey,
-                'value' => $explained['value'],
-                'default' => $definition['default'] ?? null,
-                'type' => $definition['type'] ?? 'string',
-                'description' => $definition['description'] ?? '',
-                'readonly' => (bool) ($definition['readonly'] ?? false),
-                'global_only' => (bool) ($definition['global_only'] ?? false),
-                'source' => $explained['source'],
-            ];
-        };
-
         if ($key === null) {
             if (!$allowMethod(['GET', 'HEAD'])) {
                 return;
             }
-            $items = array_map($item, array_keys($manager->definitions()));
-            synthApiSend(200, ['ok' => true, 'entity' => $entityName, 'scope' => $scope, 'items' => $items, 'total' => count($items)]);
+            $items = array_map(WebSettings::item(...), array_keys($manager->definitions()));
+            synthApiSend(200, ['ok' => true, 'entity' => $entityName, 'scope' => $scope, 'revision_version' => 1, 'items' => $items, 'total' => count($items)]);
             return;
         }
 
@@ -645,20 +630,28 @@ function synthEditReadBody(): ?array
                 synthApiRefuse(400, 'The request body must be valid JSON', 'bad_body');
                 return;
             }
-            if (!is_array($body) || !array_key_exists('value', $body) || array_diff(array_keys($body), $entity['writable_fields']) !== []) {
-                synthApiRefuse(400, 'A setting is changed with a JSON object holding only "value"', 'bad_field');
+            if (!is_array($body) || !array_key_exists('value', $body)
+                || array_diff(array_keys($body), ['value', 'expected_revision']) !== []
+                || (array_key_exists('expected_revision', $body) && !is_string($body['expected_revision']))) {
+                synthApiRefuse(400, 'Supply value and expected_revision', 'bad_field');
                 return;
             }
             try {
-                $manager->setEditable($key, $body['value']);
-            } catch (\InvalidArgumentException $rejected) {
-                // The messages of setEditable() are written for the client: they name the rule, never the data.
-                synthApiRefuse(422, $rejected->getMessage(), 'invalid_value');
+                $updated = WebSettings::patch($key, $body['value'], $body['expected_revision'] ?? null);
+            } catch (\DomainException $error) {
+                $codes = [409 => 'stale_revision', 422 => 'invalid_value', 428 => 'revision_required', 503 => 'busy'];
+                if (!isset($codes[$error->getCode()])) {
+                    throw $error;
+                }
+                synthApiRefuse($error->getCode(), $error->getMessage(), $codes[$error->getCode()]);
+                return;
+            } catch (\InvalidArgumentException $error) {
+                synthApiRefuse(400, $error->getMessage(), 'bad_field');
                 return;
             }
         }
 
-        synthApiSend(200, ['ok' => true, 'item' => $item($key)]);
+        synthApiSend(200, ['ok' => true, 'revision_version' => 1, 'item' => $updated ?? WebSettings::item($key)]);
     } catch (\Throwable $error) {
         \Synth\Lib\Logger::log(\Synth\Lib\Logger::ERROR, 'edit', 'api failed: ' . get_class($error));
         synthApiRefuse(500, 'The edit could not be completed', 'edit_failed');

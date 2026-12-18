@@ -170,17 +170,15 @@ final class ConfigSettingDao
         }
 
         try {
-            $this->entityManager->getConnection()->executeStatement(
+            return $this->entityManager->getConnection()->executeStatement(
                 'INSERT INTO public.core_config_setting (scope, config_key, config_value, description, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP) '
                 .'ON CONFLICT (scope, config_key) DO UPDATE SET config_value = EXCLUDED.config_value, '
                 .'description = CASE WHEN CAST(? AS boolean) THEN EXCLUDED.description ELSE public.core_config_setting.description END, updated_at = CURRENT_TIMESTAMP',
                 [$scope, $key, $value, $description ?? '', $description !== null ? 'true' : 'false']
-            );
+            ) === 1;
         } catch (DbalException|DriverException $error) {
             return false;
         }
-
-        return true;
     }
 
     /**

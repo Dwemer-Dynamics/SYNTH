@@ -1,6 +1,6 @@
 <?php
 
-// Reads core_config_preset. Writes stay with the statements that own them, so this DAO only reads and holds no lock.
+// Snapshot storage and locks for global presets.
 
 declare(strict_types=1);
 
@@ -69,12 +69,12 @@ final class ConfigPresetDao
     public function overwrite(int $id, string $snapshot, string $updatedAt): bool
     {
         try {
-            $this->connection()->executeStatement('UPDATE public.core_config_preset SET snapshot = ?, updated_at = ? WHERE id = ?', [$snapshot, $updatedAt, $id]);
+            $affected = $this->connection()->executeStatement('UPDATE public.core_config_preset SET snapshot = ?, updated_at = ? WHERE id = ?', [$snapshot, $updatedAt, $id]);
         } catch (\Doctrine\DBAL\Exception $error) {
             return false;
         }
 
-        return true;
+        return $affected === 1;
     }
 
     /** How many presets exist and how many of them carry this name (ignoring case). @return array{count: int, duplicate: int} */
@@ -86,6 +86,29 @@ final class ConfigPresetDao
         );
 
         return ['count' => (int) ($row['count'] ?? 0), 'duplicate' => (int) ($row['duplicate'] ?? 0)];
+    }
+
+    /** One image per catalog entry, including the version of that snapshot. */
+    public function catalogRows(): array {
+        return $this->connection()->fetchAllAssociative(
+            'SELECT id, name, snapshot, xmin::text AS version FROM public.core_config_preset ORDER BY lower(name), id LIMIT 50'
+        );
+    }
+
+    /** Prevent a concurrent replacement during Apply. */
+    public function selected(int $id): ?array {
+        return $this->connection()->fetchAssociative(
+            'SELECT id, name, snapshot, xmin::text AS version FROM public.core_config_preset WHERE id = ? FOR UPDATE',
+            [$id]
+        ) ?: null;
+    }
+
+    /** Compare the entire stored snapshot without relying on JSON object key order. */
+    public function matchesSnapshot(int $id, string $name, string $snapshot): bool {
+        return (int) $this->connection()->fetchOne(
+            'SELECT 1 FROM public.core_config_preset WHERE id = ? AND name = ? AND snapshot = CAST(? AS jsonb)',
+            [$id, $name, $snapshot]
+        ) === 1;
     }
 
     /** Adds a preset and returns its id, or 0 when the statement fails. */

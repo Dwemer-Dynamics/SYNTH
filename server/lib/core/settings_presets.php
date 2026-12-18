@@ -146,17 +146,7 @@ function synthSettingsPresetEnsureStorage(): void
 
 function synthSettingsPresetCatalog(): array
 {
-    synthSettingsPresetEnsureStorage();
-    $presets = array_values(synthSettingsPresetBuiltIns());
-    foreach ($presets as &$preset) {
-        unset($preset['snapshot']);
-    }
-    unset($preset);
-    foreach (\Synth\Core\DbManager\Dao\ConfigPresetDao::current(synthSettingsDb())->idsAndNames() as $row) {
-        $presets[] = ['id' => 'custom:' . (int)$row['id'], 'name' => $row['name'],
-            'description' => 'Saved global options. Profiles and connections stay unchanged.', 'built_in' => false];
-    }
-    return $presets;
+    return \Synth\Managers\ConfigManager\WebSettings::catalog();
 }
 
 function synthSettingsPresetCustomId(string $id): int
@@ -167,99 +157,13 @@ function synthSettingsPresetCustomId(string $id): int
     return (int)$matches[1];
 }
 
-/** Save or overwrite a bounded snapshot without changing active settings. */
-function synthSettingsPresetSave(string $name, array $snapshot, string $overwriteId = ''): array
+/** Keep legacy callers on the same guarded writes. */
+function synthSettingsPresetSave(string $name, array $snapshot, string $overwriteId = '', mixed $revision = null): array
 {
-    $snapshot = synthSettingsPresetNormalizeSnapshot($snapshot);
-    $name = trim(preg_replace('/\s+/u', ' ', $name) ?? '');
-    $nameLength = function_exists('mb_strlen') ? mb_strlen($name) : strlen($name);
-    if ($overwriteId === '' && ($name === '' || $nameLength > 60
-        || preg_match('/[\x00-\x1f\x7f]/', $name)
-        || in_array(strtolower($name), ['default', 'local llm', 'local-llm', 'local_llm'], true))) {
-        throw new InvalidArgumentException('Use a new preset name of 1–60 characters.');
-    }
-    synthSettingsPresetEnsureStorage();
-    $db = synthSettingsDb();
-    $transaction = new \Synth\Core\DbManager\Dao\SessionTransactionDao($db);
-    if ($transaction->begin() === false) {
-        throw new RuntimeException('Could not start the preset update.');
-    }
-    try {
-        // Serialize writers so the count cap and duplicate-name check remain true under concurrent saves.
-        $presets = \Synth\Core\DbManager\Dao\ConfigPresetDao::current($db);
-        if (!$presets->lockTable()) {
-            throw new RuntimeException('Could not lock preset storage.');
-        }
-        $data = ['snapshot' => json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)];
-        if ($overwriteId !== '') {
-            $id = synthSettingsPresetCustomId($overwriteId);
-            $presetName = $presets->nameOf($id);
-            if ($presetName === null) {
-                throw new InvalidArgumentException('Preset not found.');
-            }
-            $name = $presetName;
-            if (!$presets->overwrite($id, $data['snapshot'], date('Y-m-d H:i:s'))) {
-                throw new RuntimeException('Could not overwrite the preset.');
-            }
-        } else {
-            $existing = $presets->countsForName($name);
-            if ((int)$existing['duplicate'] > 0) {
-                throw new InvalidArgumentException('That name already exists. Select it and use Overwrite.');
-            }
-            if ((int)$existing['count'] >= 50) {
-                throw new InvalidArgumentException('The 50-preset limit has been reached. Overwrite an existing preset.');
-            }
-            $id = $presets->insert($name, $data['snapshot']);
-            if ($id <= 0) {
-                throw new RuntimeException('Could not save the preset.');
-            }
-        }
-        if ($transaction->commit() === false) {
-            throw new RuntimeException('Could not finish the preset update.');
-        }
-    } catch (Throwable $error) {
-        $transaction->rollback();
-        throw $error;
-    }
-    return ['id' => 'custom:' . $id, 'name' => $name, 'built_in' => false];
+    return \Synth\Managers\ConfigManager\WebSettings::save($name, $snapshot, $overwriteId, $revision);
 }
 
-/** Apply only the snapshot's approved general settings as one database transaction. */
-function synthSettingsPresetApply(string $presetId): array
+function synthSettingsPresetApply(string $presetId, mixed $revision = null, mixed $settings = null): array
 {
-    $preset = synthSettingsPresetBuiltIns()[$presetId] ?? null;
-    $db = synthSettingsDb();
-    if (!$db) {
-        throw new RuntimeException('Database connection is unavailable.');
-    }
-    if ($preset === null) {
-        $id = synthSettingsPresetCustomId($presetId);
-        synthSettingsPresetEnsureStorage();
-        $row = \Synth\Core\DbManager\Dao\ConfigPresetDao::current($db)->nameAndSnapshot($id);
-        if ($row === null) {
-            throw new InvalidArgumentException('Preset not found.');
-        }
-        $preset = ['id' => $presetId, 'name' => $row['name'],
-            'snapshot' => json_decode($row['snapshot'], true, 32, JSON_THROW_ON_ERROR)];
-    }
-    $snapshot = synthSettingsPresetNormalizeSnapshot($preset['snapshot']);
-    $transaction = new \Synth\Core\DbManager\Dao\SessionTransactionDao($db);
-    if ($transaction->begin() === false) {
-        throw new RuntimeException('Could not start the settings update.');
-    }
-    try {
-        $settings = $snapshot['settings'] + ['PROMPT_CONTEXT_OPTIONS' => $snapshot['prompt_context_options']];
-        foreach ($settings as $id => $value) {
-            if (!synthSetGeneralSetting($id, $value)) {
-                throw new RuntimeException('Could not apply global settings.');
-            }
-        }
-        if ($transaction->commit() === false) {
-            throw new RuntimeException('Could not finish the settings update.');
-        }
-    } catch (Throwable $error) {
-        $transaction->rollback();
-        throw $error;
-    }
-    return ['preset' => ['id' => $presetId, 'name' => $preset['name']], 'settings_updated' => count($settings)];
+    return \Synth\Managers\ConfigManager\WebSettings::apply($presetId, $revision, $settings);
 }
