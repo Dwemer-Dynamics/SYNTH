@@ -307,6 +307,10 @@ See [BACKGROUND-LIFE.md](BACKGROUND-LIFE.md). No gameplay or deployment proof.
 - [ ] Flat in game: the player or a companion entering bleedout reports `downed`; the bleedout slot log line says installed.
 - [ ] Flat in game with `CrimeEvents=true`: stealing in sight of a guard reports `crime_witnessed` with that guard; an
   unseen theft reports nothing.
+- [ ] Flat in game with `[Actions] CompanionOrders=true` and the rebuilt `SYNTH.esp` and `SYNTHWait.pex`
+  ([COMPANION-ORDERS.md](COMPANION-ORDERS.md)): "follow me" makes the NPC follow, also through a load door and after
+  combat; "take a seat" walks it to a free chair nearby and it sits; "stop following" releases it and a native companion
+  keeps following; a save made mid-order loads with no order held.
 - [ ] Model answers: a nearby NPC can refer to these events.
 - [ ] VR: builds, and no world event is sent.
 

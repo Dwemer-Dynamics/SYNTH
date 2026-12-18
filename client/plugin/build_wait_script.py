@@ -57,7 +57,8 @@ def canonical(data):
             'VisitByFormIds', 'ResetVisitByFormId', 'CurrentGiftMenu', 'FinishedGiftMenu', 'GiftMenuByFormIds',
             'CurrentNpcAction', 'FinishedNpcAction', 'ComeCloserByFormId', 'SurrenderByFormId', 'ReturnHomeByFormIds',
             'SleepByFormIds', 'MakeFollowerByFormId', 'PickupByFormIds', 'CurrentTravel', 'FinishedTravel',
-            'TravelByFormIds'}.issubset(strings):
+            'TravelByFormIds', 'CurrentOrder', 'FinishedOrder', 'ObservedOrder', 'OrderByFormIds',
+            'ResetOrdersByFormId'}.issubset(strings):
         raise ValueError('missing wait entry points')
     header = data[:8] + bytes(8)
     for text in ('SYNTHWait.psc', '', ''):
@@ -67,7 +68,7 @@ def canonical(data):
 
 
 def verify_wait_bundle(pex, manifest, source, flags):
-    if len(manifest) > 65536 or len(source) > 32768 or len(flags) > 4096:
+    if len(manifest) > 65536 or len(source) > 49152 or len(flags) > 4096:
         raise ValueError('oversized wait bundle')
     if source != (ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes() or flags != (ROOT / 'papyrus/Source/SYNTHNative.flg').read_bytes():
         raise ValueError('wait source is stale or unowned')

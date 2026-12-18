@@ -1,0 +1,306 @@
+#pragma once
+#include "fallout/commonlib_capture.hpp"
+#include "fallout/fallout_runtime.hpp"
+#include "fallout/seat_order.hpp"
+#include "fallout/flat/flat_wait_package.hpp"
+#include <RE/T/TESFurniture.h>
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <mutex>
+#include <random>
+#include <unordered_map>
+
+namespace synth::adapters::commonlib {
+// Companion orders: Follow, Stop Following and Take a Seat (docs/design/COMPANION-ORDERS.md). Each order fills one slot of
+// SYNTH.esp's SYNTH_OrderOwnership quest through SYNTHWait.OrderByFormIds: a follow alias (Follow the player), or a sit
+// alias plus the seat it sits on. One script call is in flight at a time; the VM sees a random ticket and form IDs only.
+// Success is read from the game afterwards (active owned package, sit state), never from the script's answer alone.
+// Orders do not survive a load or a new session: the first tick of a new session clears every order alias.
+class FlatOrderAction final {
+    using Status=runtime::RuntimeActionStatus;
+    using Name=runtime::RuntimeActionName;
+    enum class Mode : unsigned char { none, follow, sit, release };
+    static constexpr std::uint32_t kQuest=0xC00, kFollowFirst=0xC10, kSitFirst=0xC20;
+    static constexpr std::size_t kSlots=4;
+    static constexpr float kSeatRadius=1500.0F;
+    // Fallout4.esm furniture keywords: chair, bar stool and couch sit animations; sleep furniture is never a seat.
+    static constexpr std::array<std::uint32_t,3> kSeatKeywords{0x030BB2,0x074EC7,0x10013D};
+    static constexpr std::uint32_t kSleepKeyword=0x021B18;
+    struct Command { runtime::RuntimeActionRequest request; std::optional<runtime::RuntimeActionResult> result; };
+    struct Slot {
+        std::uint32_t form{},seat{};
+        runtime::RuntimeActorIdentity identity;
+        Mode mode{Mode::none};
+        bool dirty{},applied{};
+        std::string command;
+        runtime::SeatOrderWatch watch{};
+    };
+    struct Observation { std::uint32_t active{}; bool owned{}; std::int32_t sit{}; };
+    struct Job {
+        std::string ticket;
+        std::size_t slot{};
+        Mode mode{Mode::none};
+        bool reset{},done{},success{};
+        core::SnapshotClock::time_point started;
+        std::optional<Observation> observation;
+    };
+    inline static std::mutex mutex_;
+    inline static std::optional<Job> job_;
+    inline static std::array<Slot,kSlots> slots_{};
+    inline static std::unordered_map<std::string,Command> commands_;
+    inline static bool initialized_{},bound_{};
+    inline static core::SnapshotClock::time_point next_tick_{};
+
+    static bool current(std::monostate,std::string_view ticket) {
+        std::scoped_lock lock{mutex_};
+        return job_ && job_->ticket==ticket && !job_->done && core::SnapshotClock::now()<job_->started+std::chrono::seconds{30};
+    }
+    static void finished(std::monostate,std::string_view ticket,bool success) {
+        std::scoped_lock lock{mutex_};
+        if (job_ && job_->ticket==ticket) { job_->done=true;job_->success=success; }
+    }
+    static void observed(std::monostate,std::string_view ticket,std::int32_t active,bool owned,std::int32_t sit) {
+        std::scoped_lock lock{mutex_};
+        if (job_ && job_->ticket==ticket && !job_->done) job_->observation=Observation{std::bit_cast<std::uint32_t>(active),owned,sit};
+    }
+    static std::uint32_t form(std::uint32_t local) {
+        auto* data=RE::TESDataHandler::GetSingleton();
+        auto* found=data?data->LookupForm(local,"SYNTH.esp"):nullptr;
+        return found?found->GetFormID():0;
+    }
+    static bool same_plugin(std::string_view a,std::string_view b) {
+        const auto fold=[](unsigned char c){return c>='A'&&c<='Z'?c+('a'-'A'):c;};
+        return std::ranges::equal(a,b,[&](unsigned char x,unsigned char y){return fold(x)==fold(y);});
+    }
+    static double distance(const RE::TESObjectREFR& a,const RE::TESObjectREFR& b) {
+        const auto p=point(a.GetPosition()),q=point(b.GetPosition());
+        const auto dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
+        return std::sqrt(dx*dx+dy*dy+dz*dz);
+    }
+    static bool same_area(const RE::TESObjectREFR& a,const RE::TESObjectREFR& b) {
+        const auto* x=a.GetParentCell();const auto* y=b.GetParentCell();
+        return x && y && (x==y || (!x->IsInterior() && !y->IsInterior() && x->worldSpace && x->worldSpace==y->worldSpace));
+    }
+    static bool live(RE::Actor& actor) {
+        return !actor.IsDead(false) && !actor.IsDeleted() && !actor.IsDisabled() && actor.Get3D() && actor.currentProcess;
+    }
+    // The nearest seat in the NPC's cell that this order has not tried and that has not recently failed.
+    static RE::TESObjectREFR* nearest_seat(RE::Actor& actor,const std::vector<std::uint32_t>& skipped) {
+        auto* tes=RE::TES::GetSingleton();auto* data=RE::TESDataHandler::GetSingleton();
+        if (!tes || !data) return nullptr;
+        std::array<RE::BGSKeyword*,3> seats{};
+        for (std::size_t i=0;i<seats.size();++i) seats[i]=data->LookupForm<RE::BGSKeyword>(kSeatKeywords[i],"Fallout4.esm");
+        auto* sleep=data->LookupForm<RE::BGSKeyword>(kSleepKeyword,"Fallout4.esm");
+        RE::TESObjectREFR* best{};double best_distance{};
+        tes->ForEachReferenceInRange(&actor,kSeatRadius,[&](RE::TESObjectREFR* ref) {
+            auto* base=ref?ref->GetObjectReference():nullptr;
+            auto* furniture=base?base->As<RE::TESFurniture>():nullptr;
+            if (!furniture || furniture->markersArray.size()==0 || ref->IsDeleted() || ref->IsDisabled() ||
+                ref->GetParentCell()!=actor.GetParentCell() || std::ranges::find(skipped,ref->GetFormID())!=skipped.end() ||
+                (sleep && furniture->HasKeyword(sleep)) ||
+                std::ranges::none_of(seats,[&](auto* keyword){return keyword && furniture->HasKeyword(keyword);}))
+                return RE::BSContainer::ForEachResult::kContinue;
+            const auto gap=distance(actor,*ref);
+            if (std::isfinite(gap) && (!best || gap<best_distance)) { best=ref;best_distance=gap; }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        return best;
+    }
+    static runtime::RuntimeActionResult pending(std::string detail) { return {Status::unavailable,std::move(detail),{},{},true}; }
+    // Stores the result for the slot's waiting command; the order observation is attached only to a success.
+    static void complete(Slot& slot,Status status,std::string detail,std::uint32_t package=0) {
+        const auto it=commands_.find(slot.command);
+        slot.command.clear();
+        if (it==commands_.end() || it->second.result) return;
+        const auto& request=it->second.request;
+        runtime::RuntimeActionResult result{status,std::move(detail)};
+        if (status==Status::succeeded) result.order=runtime::RuntimeOrderObservation{request.cancellation.generation(),request.actor,
+            request.action_id,request.name,request.name==Name::follow_player,request.name==Name::take_a_seat,
+            request.name==Name::stop_following,package,request.name==Name::take_a_seat?slot.seat:0};
+        if (status==Status::succeeded && !result.order->confirms_success(request))
+            result={Status::failed,"the order's game state was not observed for this request"};
+        it->second.result=std::move(result);
+    }
+    static void release(Slot& slot,std::string reason) {
+        if (!slot.command.empty() && slot.mode!=Mode::release) complete(slot,Status::failed,std::move(reason));
+        slot.mode=Mode::release;slot.dirty=true;
+    }
+    // Sends the NPC to the next seat, or ends the order when no seat is left to try.
+    static void next_seat(Slot& slot,RE::Actor& actor,std::chrono::steady_clock::time_point now) {
+        auto* seat=slot.watch.next_kind()==runtime::SeatKind::furniture?nearest_seat(actor,slot.watch.skipped(now)):nullptr;
+        if (!seat) { release(slot,"there is no free seat the NPC can reach");return; }
+        slot.watch.target(runtime::SeatKind::furniture,seat->GetFormID(),static_cast<float>(distance(actor,*seat)),now);
+        slot.seat=seat->GetFormID();slot.dirty=true;slot.applied=false;
+    }
+    static void finish_job(Job& job,core::SnapshotClock::time_point now) {
+        if (job.reset) {
+            initialized_=job.success;
+            if (!job.success) next_tick_=now+std::chrono::seconds{5};
+            REX::INFO("SYNTH orders: order aliases reset {}",job.success?"confirmed":"failed; retry deferred");
+            return;
+        }
+        auto& slot=slots_[job.slot];
+        if (job.mode!=slot.mode) return; // A newer order replaced this one; its own call follows.
+        if (job.mode==Mode::release && !job.success) { slot.dirty=true;next_tick_=now+std::chrono::seconds{2};return; }
+        if (job.success) { slot.applied=true;return; } // A release is confirmed by supervise() from the package.
+        if (job.observation) REX::INFO("SYNTH orders: slot {} refused; package {:08X}, alias owned {}, sit state {}",job.slot,
+            job.observation->active,job.observation->owned,job.observation->sit);
+        auto* actor=RE::TESForm::GetFormByID<RE::Actor>(slot.form);
+        if (job.mode==Mode::sit && actor) {
+            slot.watch.mark_failed(runtime::SeatReason::seat_taken,std::chrono::steady_clock::now());
+            next_seat(slot,*actor,std::chrono::steady_clock::now());
+        } else release(slot,"the game refused the order");
+    }
+    // Reads the game's state for one applied order: confirms its receipt, retries a seat, or ends the order.
+    static void supervise(Slot& slot) {
+        auto* actor=RE::TESForm::GetFormByID<RE::Actor>(slot.form);
+        if (slot.mode==Mode::release) {
+            // Released once the aliases are clear and no SYNTH order package is active; otherwise clear them again.
+            const auto package=actor && actor->currentProcess ? FlatWaitPackage::active_package_id(*actor) : std::optional<std::uint32_t>{0};
+            if (!package) return;
+            const auto index=static_cast<std::uint32_t>(&slot-slots_.data());
+            if (*package!=0 && (*package==form(kFollowFirst+index) || *package==form(kSitFirst+index))) { slot.dirty=true;return; }
+            complete(slot,Status::succeeded,"SYNTH's own order was released; any native follower role is unchanged");
+            slot={};
+            return;
+        }
+        if (!actor || actor->IsDead(false) || actor->IsDeleted() || actor->IsDisabled()) { release(slot,"the NPC is gone");return; }
+        if (!actor->Get3D() || !actor->currentProcess) return; // Unloaded for now; the package resumes when it loads.
+        const auto package=FlatWaitPackage::active_package_id(*actor);
+        if (!package) return;
+        if (slot.mode==Mode::follow) {
+            const auto expected=form(kFollowFirst+static_cast<std::uint32_t>(&slot-slots_.data()));
+            if (!slot.command.empty() && expected!=0 && *package==expected)
+                complete(slot,Status::succeeded,"the NPC is following the player under SYNTH's own package",*package);
+            return;
+        }
+        auto* player=RE::PlayerCharacter::GetSingleton();
+        auto* seat=RE::TESForm::GetFormByID<RE::TESObjectREFR>(slot.seat);
+        const auto expected=form(kSitFirst+static_cast<std::uint32_t>(&slot-slots_.data()));
+        const bool seated=expected!=0 && *package==expected && actor->DoGetSitSleepState()==RE::SIT_SLEEP_STATE::kIsSitting;
+        runtime::SeatSample sample{!player || !same_area(*actor,*player),seat && !seat->IsDeleted() && !seat->IsDisabled(),seated,
+            1,seat?static_cast<float>(distance(*actor,*seat)):0.0F};
+        const auto now=std::chrono::steady_clock::now();
+        runtime::SeatReason reason{};
+        const auto step=slot.watch.check(sample,now,reason);
+        if (seated && !slot.command.empty()) complete(slot,Status::succeeded,"the NPC sat down on the chosen seat",*package);
+        if (step==runtime::SeatStep::retry) {
+            slot.watch.mark_failed(reason,now);
+            next_seat(slot,*actor,now);
+        } else if (step==runtime::SeatStep::finish) release(slot,"the NPC did not reach a seat in time");
+    }
+    static void dispatch(Job job,std::int32_t mode,std::int32_t actor,std::int32_t seat) {
+        auto* game=RE::GameVM::GetSingleton();const auto vm=game?game->GetVM():nullptr;
+        std::random_device entropy;for(int i=0;i<4;++i)job.ticket+=std::to_string(entropy())+"-";
+        const auto ticket=job.ticket;const bool reset=job.reset;const auto slot=static_cast<std::int32_t>(job.slot);
+        { std::scoped_lock lock{mutex_};job_=std::move(job); }
+        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+        const bool queued=vm && (reset ? vm->DispatchStaticCall("SYNTHWait","ResetOrdersByFormId",callback,ticket)
+            : vm->DispatchStaticCall("SYNTHWait","OrderByFormIds",callback,ticket,mode,slot,actor,seat));
+        if (!queued) finished({},ticket,false);
+    }
+public:
+    static bool bind(RE::BSScript::IVirtualMachine& vm) {
+        bool ok=vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","CurrentOrder",current,false));
+        ok&=vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","FinishedOrder",finished,false));
+        ok&=vm.BindNativeMethod(new RE::BSScript::NativeFunction("SYNTHWait","ObservedOrder",observed,false));
+        bound_=ok;
+        return ok;
+    }
+    // Game thread: the natives are bound and SYNTH.esp carries the order quest and every slot's packages.
+    static bool ready() {
+        if (!bound_ || form(kQuest)==0) return false;
+        for (std::uint32_t slot=0;slot<kSlots;++slot) if (form(kFollowFirst+slot)==0 || form(kSitFirst+slot)==0) return false;
+        return true;
+    }
+    // A new session or a load forgets every order; the next tick clears the saved aliases before admitting new ones.
+    static void retire() {
+        std::scoped_lock lock{mutex_};
+        job_.reset();slots_={};commands_.clear();initialized_=false;next_tick_={};
+    }
+    static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
+        const auto now=core::SnapshotClock::now();
+        if (request.action_id.empty() || request.action_id.size()>128 || request.actor.form_id!=actor.GetFormID() ||
+            request.actor.playthrough_id!=playthrough_id() || !same_plugin(origin_plugin(actor),request.actor.origin_plugin) ||
+            (request.name!=Name::follow_player && request.name!=Name::stop_following && request.name!=Name::take_a_seat))
+            return {Status::rejected,"an order requires its exact NPC and action ID"};
+        if (const auto it=commands_.find(request.action_id);it!=commands_.end()) {
+            if (it->second.result) return *it->second.result;
+            return pending("order applied; awaiting the game's state");
+        }
+        std::erase_if(commands_,[&](const auto& entry){return entry.second.result && now>=entry.second.request.deadline;});
+        if (request.cancellation.is_cancelled() || now>=request.deadline) return {Status::timed_out,"the order expired before it ran"};
+        if (!ready()) return {Status::unavailable,"enable the updated SYNTH.esp and SYNTHWait.pex for companion orders"};
+        if (menu_mode_active()) return pending("order paused by a menu");
+        auto* player=RE::PlayerCharacter::GetSingleton();
+        if (!player || &actor==player || !live(actor) || actor.lifeState!=0)
+            return {Status::unavailable,"an order requires a live, loaded NPC"};
+        if (actor.IsInCombat() || actor.GetHostileToActor(player)) return {Status::rejected,"the NPC is in combat or hostile"};
+        if (FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
+            return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
+        if (!initialized_) return pending("order aliases are being reset after load");
+        if (commands_.size()>=64) return {Status::unavailable,"order receipt capacity reached"};
+        auto slot=std::ranges::find_if(slots_,[&](const auto& value){return value.form==actor.GetFormID();});
+        if (request.name==Name::stop_following && slot==slots_.end()) {
+            runtime::RuntimeActionResult result{Status::succeeded,"SYNTH holds no order on this NPC; any native follower role is unchanged"};
+            result.order=runtime::RuntimeOrderObservation{request.cancellation.generation(),request.actor,request.action_id,request.name,
+                false,false,true,0,0};
+            commands_.emplace(request.action_id,Command{request,result});
+            return result;
+        }
+        if (slot==slots_.end()) slot=std::ranges::find_if(slots_,[](const auto& value){return value.form==0;});
+        if (slot==slots_.end()) return {Status::unavailable,"every order slot is in use"};
+        if (!slot->command.empty()) complete(*slot,Status::failed,"a newer order replaced this one");
+        RE::TESObjectREFR* seat{};
+        const auto steady=std::chrono::steady_clock::now();
+        if (request.name==Name::take_a_seat) {
+            runtime::SeatOrderWatch fresh;fresh.begin(steady);
+            seat=nearest_seat(actor,fresh.skipped(steady));
+            if (!seat) return {Status::rejected,"there is no free seat near the NPC"};
+        }
+        if (slot->form==0) { slot->form=actor.GetFormID();slot->identity=request.actor; }
+        slot->mode=request.name==Name::follow_player?Mode::follow:request.name==Name::take_a_seat?Mode::sit:Mode::release;
+        slot->seat=0;slot->dirty=true;slot->applied=false;slot->command=request.action_id;
+        if (seat) {
+            slot->watch=runtime::SeatOrderWatch{};slot->watch.begin(steady);
+            slot->watch.target(runtime::SeatKind::furniture,seat->GetFormID(),static_cast<float>(distance(actor,*seat)),steady);
+            slot->seat=seat->GetFormID();
+        }
+        commands_.emplace(request.action_id,Command{request,{}});
+        return pending("order queued; awaiting the game's state");
+    }
+    static void tick(core::SnapshotClock::time_point now) {
+        if (now<next_tick_ || menu_mode_active()) return;
+        next_tick_=now+std::chrono::milliseconds{250};
+        if (!ready()) return;
+        std::optional<Job> done;
+        {
+            std::scoped_lock lock{mutex_};
+            if (job_) {
+                if (!job_->done && now<job_->started+std::chrono::seconds{30}) return;
+                done=std::move(job_);job_.reset();
+            }
+        }
+        if (done) {
+            if (!done->done) { initialized_=false;REX::WARN("SYNTH orders: script call timed out; order aliases will be reset"); }
+            else finish_job(*done,now);
+            if (done->reset && !initialized_) return; // finish_job deferred the retry.
+        }
+        if (!initialized_) {
+            for (auto& slot:slots_) if (!slot.command.empty()) complete(slot,Status::failed,"order aliases were reset");
+            slots_={};
+            dispatch(Job{{},0,Mode::none,true,false,false,now,{}},0,0,0);
+            return;
+        }
+        for (auto& slot:slots_) if (slot.form!=0 && slot.applied && !slot.dirty) supervise(slot);
+        const auto slot=std::ranges::find_if(slots_,[](const auto& value){return value.form!=0 && value.dirty;});
+        if (slot==slots_.end()) return;
+        slot->dirty=false;
+        const auto mode=slot->mode==Mode::follow?0:slot->mode==Mode::sit?1:2;
+        dispatch(Job{{},static_cast<std::size_t>(slot-slots_.begin()),slot->mode,false,false,false,now,{}},mode,
+            std::bit_cast<std::int32_t>(slot->form),std::bit_cast<std::int32_t>(slot->seat));
+    }
+};
+} // namespace synth::adapters::commonlib

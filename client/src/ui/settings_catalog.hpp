@@ -303,6 +303,8 @@ inline constexpr Setting behavior_page[] = {
      "RpgEvents", "CombatBarkPeriodSeconds", SettingKind::integer, 5, 120, 5},
     {"Companion Combat Comments", "After combat, let one following companion who fought nearby comment (flat).",
      "RpgEvents", "CompanionCombatComments", SettingKind::toggle},
+    {"Companion Orders", "Flat only. Let an NPC follow you, stop following or take a seat when it agrees in conversation. Not checked in game yet.",
+     "Actions", "CompanionOrders", SettingKind::toggle},
     {"HUD", "", "", "", SettingKind::section},
     {"Show AI Subtitles", "Display passive Fallout-style subtitles while AI audio plays.",
      "Behavior", "ShowAISubtitles", SettingKind::toggle},
@@ -422,6 +424,8 @@ inline constexpr std::array<Page, 6> pages{{
         if (key == "CombatBarkPeriodSeconds")
             return configuration.behavior.combat_bark_period_seconds;
         if (key == "CompanionCombatComments") return boolean(configuration.behavior.companion_combat_comments);
+    } else if (section == "Actions") {
+        if (key == "CompanionOrders") return boolean(configuration.behavior.companion_orders);
     } else if (section == "DynamicProfile") {
         if (key == "TimerMinutes") return configuration.behavior.dynamic_profile_minutes;
         if (key == "IncludeNarrator")

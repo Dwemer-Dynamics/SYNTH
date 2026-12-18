@@ -24,6 +24,15 @@ VISIT_QUEST = 0x01000B30
 VISIT_PACKAGE_FIRST = 0x01000B40
 FOLLOW_MIN_RADIUS = 128
 FOLLOW_MAX_RADIUS = 192
+# Companion orders (Follow / Take a Seat). New range; earlier records keep their FormIDs.
+ORDER_QUEST = 0x01000C00
+ORDER_FOLLOW_FIRST = 0x01000C10
+ORDER_SIT_FIRST = 0x01000C20
+ORDER_SLOTS = 4
+PLAYER_REF = 0x00000014
+# Fallout4.esm 'Sit' (0x3896): Sequence of Sit, then Sit+Wait+Eat. Public inputs, read from the master:
+# 0 Sit Target (SingleRef), 1 ActualSeconds, 2 StopMovement, 4 Eat?, 6 Food Object, 8 Create Fake Food?.
+SIT_TEMPLATE = 0x00003896
 
 
 def sub(tag, data=b''):
@@ -151,6 +160,54 @@ def build_approach_quest(*, visit=False):
     return record('QUST', VISIT_QUEST if visit else APPROACH_QUEST, quest)
 
 
+def build_order_follow_package(slot):
+    """Follow the player while this slot's follow alias holds the NPC. No end condition."""
+    package = sub('EDID', f'SYNTH_OrderFollow{slot}\0'.encode())
+    # Same flags as the approach packages: normal combat and scene interruption, no warp or recruitment.
+    package += sub('PKDT', struct.pack('<IBBBBHH', 0, 18, 0, 0, 0, 0, 0))
+    package += sub('PSDT', bytes.fromhex('00ff00ffff00000000000000'))
+    package += sub('QNAM', struct.pack('<I', ORDER_QUEST))
+    package += sub('PKCU', struct.pack('<III', 5, FOLLOW_TEMPLATE, 1))
+    package += follow_inputs((0, PLAYER_REF, 0))  # Specific reference: the player, as vanilla follow packages do.
+    return record('PACK', ORDER_FOLLOW_FIRST + slot, package + package_events())
+
+
+def build_order_sit_package(slot):
+    """Sit on the furniture in this slot's seat alias. Inputs copied from Fallout4.esm DN024_RaiderSit01."""
+    package = sub('EDID', f'SYNTH_OrderSit{slot}\0'.encode())
+    package += sub('PKDT', struct.pack('<IBBBBHH', 0, 18, 0, 2, 0, 0xFFFF, 0))
+    package += sub('PSDT', bytes.fromhex('00ff00ffff00000000000000'))  # Month 0 is Any in record version 131.
+    package += sub('QNAM', struct.pack('<I', ORDER_QUEST))
+    package += sub('PKCU', struct.pack('<III', 6, SIT_TEMPLATE, 3))
+    package += sub('ANAM', b'SingleRef\0') + sub('PTDA', struct.pack('<iii', 4, 2 * ORDER_SLOTS + slot, 0))
+    package += sub('ANAM', b'Float\0') + sub('CNAM', struct.pack('<f', 0.0))
+    package += sub('ANAM', b'Bool\0') + sub('CNAM', b'\0')
+    package += sub('ANAM', b'Bool\0') + sub('CNAM', b'\0')  # Eat? off.
+    package += sub('ANAM', b'TargetSelector\0') + sub('PTDA', struct.pack('<iii', 2, 15, 0))
+    package += sub('ANAM', b'Bool\0') + sub('CNAM', b'\x01')
+    for index in (0, 1, 2, 4, 6, 8):
+        package += sub('UNAM', bytes([index]))
+    package += sub('XNAM', b'\x03')
+    return record('PACK', ORDER_SIT_FIRST + slot, package + package_events())
+
+
+def build_order_quest():
+    """Per slot: a follow alias, a sit alias and the seat it sits on. The native bridge fills them."""
+    quest = sub('EDID', b'SYNTH_OrderOwnership\0')
+    quest += sub('DNAM', struct.pack('<HBBfI', 0, 100, 0, 0.0, 0))
+    quest += sub('NEXT') + sub('ANAM', struct.pack('<I', 3 * ORDER_SLOTS))
+    for alias in range(3 * ORDER_SLOTS):
+        kind, slot = divmod(alias, ORDER_SLOTS)
+        quest += sub('ALST', struct.pack('<I', alias))
+        quest += sub('ALID', (('OrderFollow', 'OrderSit', 'OrderSeat')[kind] + f'{slot}\0').encode())
+        # Actor aliases as the approach quest; the seat alias is Optional/Allow Reuse/Allow Reserved, any reference.
+        quest += sub('FNAM', struct.pack('<I', 0x20A if kind == 2 else 0x4020A))
+        if kind < 2:
+            quest += sub('ALPC', struct.pack('<I', (ORDER_FOLLOW_FIRST, ORDER_SIT_FIRST)[kind] + slot))
+        quest += sub('VTCK', bytes(4)) + sub('ALED')
+    return record('QUST', ORDER_QUEST, quest)
+
+
 def group(label, kind, data):
     if isinstance(label, int):
         label = struct.pack('<I', label)
@@ -159,7 +216,7 @@ def group(label, kind, data):
 
 def build_plugin():
     """Keep original record identities while binding separate owned AI packages."""
-    header = sub('HEDR', struct.pack('<fII', 1.0, 7 + 2 * WAIT_SLOTS + 2 * APPROACH_SLOTS, 0xB48))
+    header = sub('HEDR', struct.pack('<fII', 1.0, 7 + 2 * WAIT_SLOTS + 2 * APPROACH_SLOTS + 1 + 2 * ORDER_SLOTS, 0xC24))
     header += sub('CNAM', b'Dwemer Dynamics\0') + sub('SNAM', b'SYNTH owned NPC wait aliases and anchors\0')
     header += sub('MAST', b'Fallout4.esm\0') + sub('DATA', bytes(8))
     # The quest is explicitly started by the bounded script command, not a start-game quest.
@@ -170,6 +227,8 @@ def build_plugin():
     packages += b''.join(build_approach_package(slot) for slot in range(APPROACH_SLOTS))
     packages += b''.join(build_follow_package(slot, visit=True) for slot in range(APPROACH_SLOTS))
     packages += build_package()  # Keep local 800 resolvable to release old saves' run-once instance.
+    order_packages = b''.join(build_order_follow_package(slot) for slot in range(ORDER_SLOTS))
+    order_packages += b''.join(build_order_sit_package(slot) for slot in range(ORDER_SLOTS))
     markers = b''
     for slot in range(WAIT_SLOTS):
         quest += sub('ALST', struct.pack('<I', slot)) + sub('ALID', f'WaitNPC{slot}\0'.encode())
@@ -195,14 +254,35 @@ def build_plugin():
     cell = record('CELL', MARKER_CELL, sub('EDID', b'SYNTH_InternalWaitAnchors\0') + sub('DATA', b'\x01\x00'))
     cell += group(MARKER_CELL, 6, group(MARKER_CELL, 8, markers))
     cells = group(b'CELL', 0, group(0, 2, group(5, 3, cell)))
-    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'PACK', 0, packages) + \
-        group(b'QUST', 0, record('QUST', WAIT_QUEST, quest) + build_approach_quest() + build_approach_quest(visit=True)) + cells
+    return record('TES4', 0, header) + group(b'STAT', 0, marker_base) + group(b'PACK', 0, packages + order_packages) + \
+        group(b'QUST', 0, record('QUST', WAIT_QUEST, quest) + build_approach_quest() + build_approach_quest(visit=True) +
+                       build_order_quest()) + cells
+
+
+def plugin_records(data):
+    """FormID -> (tag, bytes) for every record; groups are walked, not kept."""
+    records, offset = {}, 0
+    while offset < len(data):
+        tag, size, _, form = struct.unpack_from('<4sIII', data, offset)
+        if tag == b'GRUP':
+            offset += 24
+            continue
+        if form in records:
+            raise ValueError(f'duplicate FormID {form:08X}')
+        records[form] = (tag.decode(), data[offset:offset + 24 + size])
+        offset += 24 + size
+    return records
 
 
 def verify_plugin(data):
     """Byte-exact allowlist includes signed Wait priority100, inputs and record ownership."""
     if data != build_plugin():
         raise ValueError('SYNTH.esp is not the original deterministic wait package')
+    # Companion orders own exactly one quest and two packages per slot in their own range.
+    orders = {form: tag for form, (tag, _) in plugin_records(data).items() if form >= ORDER_QUEST}
+    expected = {ORDER_QUEST: 'QUST'} | {ORDER_FOLLOW_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)} |         {ORDER_SIT_FIRST + slot: 'PACK' for slot in range(ORDER_SLOTS)}
+    if orders != expected:
+        raise ValueError('SYNTH.esp companion order records are not the owned set')
 
 
 if __name__ == '__main__':
