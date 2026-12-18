@@ -206,7 +206,8 @@ SynthUi.page('npcs', ctx => {
         syncFilters();
         remember();
         root.setAttribute('aria-busy', 'true');
-        const query = new URLSearchParams({limit: String(PAGE), offset: String((view.page - 1) * PAGE), order: 'npc_name'});
+        const offset = (view.page - 1) * PAGE;
+        const query = new URLSearchParams({limit: String(PAGE), offset: String(offset), order: 'npc_name'});
         if (view.q) query.set('q', view.q);
         if (view.profile) query.set('filter[profile_id]', view.profile);
         if (view.favorite) query.set('filter[npc_favorite]', '1');
@@ -222,7 +223,12 @@ SynthUi.page('npcs', ctx => {
             return;
         }
         if (request !== listRequest) return;
-        if (!Number.isSafeInteger(data.total) || data.total < 0 || !Array.isArray(data.items)) {
+        // Count and rows can change between queries. Keep recovery active until a complete page arrives.
+        if (data.ok !== true || data.entity !== 'npc' || data.limit !== PAGE || data.offset !== offset
+            || !Number.isSafeInteger(data.total) || data.total < 0 || !Array.isArray(data.items)
+            || data.items.length !== Math.min(PAGE, Math.max(0, data.total - offset))
+            || data.items.some(item => !validId(item?.id))
+            || new Set(data.items.map(item => Number(item.id))).size !== data.items.length) {
             root.removeAttribute('aria-busy');
             status(line, 'The NPC list could not be verified.', 'error');
             return;
@@ -232,7 +238,7 @@ SynthUi.page('npcs', ctx => {
         // A bookmarked page past the end opens the last page, once.
         if (view.page > pages && total > 0) { view.page = pages; return loadList(readSignal); }
         root.removeAttribute('aria-busy');
-        const items = Array.isArray(data.items) ? data.items : [];
+        const items = data.items;
         cards.replaceChildren(...items.map(card));
         const first = (view.page - 1) * PAGE + 1;
         status(line, total ? 'Showing ' + first + '–' + (first + items.length - 1) + ' of ' + total + ' NPCs' + (pages > 1 ? ' · page ' + view.page + ' of ' + pages : '')
@@ -1376,7 +1382,7 @@ SynthUi.page('npcs', ctx => {
                 : 'Moved ' + affected + ' of ' + matched + ' NPCs (' + skipped_locked + ' locked skipped).';
         } catch (error) {
             if (signal.aborted) return;
-            if ([400, 403, 409].includes(error?.status)) {
+            if (error?.unknown === false && [400, 403, 409].includes(error.status)) {
                 applying = false;
                 status(bulkLine, error.status === 409 ? 'Review expired, changed or busy. Preview again.'
                     : 'Request refused. Check your choices or reload the page.', 'error');
