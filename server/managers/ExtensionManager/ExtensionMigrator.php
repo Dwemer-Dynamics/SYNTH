@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Synth\Managers\ExtensionManager;
 
 use Synth\Core\DbManager\Dao\ExtensionDataDao;
+use Synth\Core\Entities\System\ExtensionMigrations;
 
 // Per-extension migrations: extensions/<id>/migrations/NNNN_name.sql, applied once each in name order and recorded in
 // core_extension_migration with their SHA-256. Every file is checked by MigrationChecker before anything runs (an extension
@@ -79,7 +80,7 @@ final class ExtensionMigrator
     /** @return list<string> names not applied yet */
     public function pending(string $id): array
     {
-        $applied = $this->dao()->appliedMigrations($id);
+        $applied = (new ExtensionMigrations($this->dao))->applied($id);
         return array_values(array_filter(array_keys($this->files($id)), static fn(string $name): bool => !isset($applied[$name])));
     }
 
@@ -110,17 +111,22 @@ final class ExtensionMigrator
                 });
             }
             if ($bootDatabase !== null) $bootDatabase();
-            $dao = $this->dao();
-            return $dao->withMigrationLock($id, fn(): mixed => $operation(fn(): array => $this->apply($id, $dao)));
+            $ledger = new ExtensionMigrations($this->dao);
+            return $ledger->withLock($id, fn(): mixed => $operation(fn(): array => $this->apply($id, $ledger)));
         });
     }
 
     // Re-read the files and ledger after acquiring ownership, including after a blocked predecessor.
-    private function apply(string $id, ExtensionDataDao $dao): array
+    private function apply(string $id, ExtensionMigrations $ledger): array
     {
         ['problems' => $problems, 'plan' => $plan] = $this->inspect($id);
         if ($problems !== []) throw new \RuntimeException('migration_refused: '.implode('; ', $problems));
-        $applied = $dao->appliedMigrations($id);
+        // Direct CLI migrations must meet the same permission requirement as enablement.
+        $manifest = json_decode((string) @file_get_contents($this->root.'/extensions/'.$id.'/extension.json'), true);
+        if (ManifestValidator::validate($manifest, $id) !== [] || !in_array('storage.tables', $manifest['permissions'] ?? [], true)) {
+            throw new \RuntimeException('migration_refused: valid manifest with storage.tables required');
+        }
+        $applied = $ledger->applied($id);
         foreach ($applied as $name => $sha) {
             if (isset($plan[$name]) && $plan[$name]['sha'] !== $sha) {
                 throw new \RuntimeException('migration_changed: '.$name);
@@ -130,17 +136,12 @@ final class ExtensionMigrator
         foreach ($plan as $name => $file) {
             if (isset($applied[$name])) continue;
             try {
-                $dao->applyMigration($id, $name, $file['sha'], $file['statements']);
+                $ledger->apply($id, $name, $file['sha'], $file['statements']);
             } catch (\Throwable $error) {
                 throw new \RuntimeException('migration_failed: '.$name);
             }
             $done[] = $name;
         }
         return $done;
-    }
-
-    private function dao(): ExtensionDataDao
-    {
-        return $this->dao ?? ExtensionDataDao::current();
     }
 }

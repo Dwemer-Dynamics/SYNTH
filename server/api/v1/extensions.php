@@ -57,15 +57,24 @@ use Synth\Managers\ExtensionManager\ExtensionManager;
             synthApiRefuse(403, 'Request not allowed', 'forbidden');
             return;
         }
+        // File-only extensions must remain manageable without a database connection.
+        $bootDatabase = static function (): void {
+            require_once dirname(__DIR__, 2).'/lib/runtime_bootstrap.php';
+            synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 2), [
+                'run_db_updates' => false, 'load_general_settings' => false, 'load_stt_connector' => false,
+                'rotate_logs' => false, 'throw_db_connection_errors' => true,
+            ]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+        };
         if ($action === 'enable') {
             try {
-                $manager->enable($id);
+                $manager->enable($id, $bootDatabase);
             } catch (\InvalidArgumentException | \RuntimeException) {
                 synthApiRefuse(422, 'Extension cannot be enabled', 'extension_not_enableable');
                 return;
             }
         } else {
-            $manager->disable($id);
+            $manager->disable($id, $bootDatabase);
         }
         $row = array_values(array_filter($manager->summary(), static fn(array $item): bool => $item['id'] === $id))[0]
             ?? ['id' => $id, 'enabled' => false, 'status' => 'disabled'];
