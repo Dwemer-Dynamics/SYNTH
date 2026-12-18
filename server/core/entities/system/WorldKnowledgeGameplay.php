@@ -9,12 +9,12 @@ namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\WorldKnowledgeGameplayDao;
 
-/** Who knows whom and the facts NPCs learned from play, per playthrough. Rows are only added. */
+/** Who knows whom and the facts NPCs learned from play, per playthrough. */
 final class WorldKnowledgeGameplay
 {
     public const LEVELS = ['basic', 'advanced'];
     public const ACQUAINTANCE_RULES = ['talk', 'party', 'heard_of', 'quest'];
-    public const FACT_RULES = ['crime', 'downed'];
+    public const FACT_RULES = ['crime', 'death', 'downed'];
 
     /** A read-only management page from the sole active playthrough. */
     public static function inspect(string $view, int $limit, int $offset): array
@@ -66,6 +66,20 @@ final class WorldKnowledgeGameplay
     {
         return WorldKnowledgeGameplayDao::current($db)->addFact($playthroughId, $subjectTag, $subjectName, $rule, $text,
             $audienceTags, $spread, $sourceKey, $gamets);
+    }
+
+    /** Folds one witnessed player murder into one held fact; see WorldKnowledgeGameplayDao::foldMurder. @param list<string> $audienceTags */
+    public static function foldMurder(?object $db, string $playthroughId, string $rule, string $textEnd, int $from, int $to,
+        ?string $subjectTag, ?string $subjectName, ?string $text, array $audienceTags): bool
+    {
+        return WorldKnowledgeGameplayDao::current($db)->foldMurder($playthroughId, $rule, $textEnd, $from, $to, $subjectTag,
+            $subjectName, $text, $audienceTags);
+    }
+
+    /** Removes the facts learned after game time $gamets (an earlier save was loaded); returns how many. */
+    public static function forgetFactsAfter(?object $db, string $playthroughId, int $gamets): int
+    {
+        return WorldKnowledgeGameplayDao::current($db)->forgetFactsAfter($playthroughId, $gamets);
     }
 
     /**

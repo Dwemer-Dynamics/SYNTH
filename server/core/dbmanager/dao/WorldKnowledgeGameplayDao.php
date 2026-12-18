@@ -1,7 +1,8 @@
 <?php
 
 // Reads and writes core_worldknowledge_acquaintance and core_worldknowledge_fact, the gameplay layer of World Knowledge
-// (managers/WorldKnowledgeManager/GameplayKnowledge). Rows are only added; the one update counts meeting days.
+// (managers/WorldKnowledgeManager/GameplayKnowledge). Acquaintances are only added; the one update counts meeting days.
+// Facts are added, merged once into a witnessed murder, and removed when an earlier save is loaded.
 
 declare(strict_types=1);
 
@@ -182,6 +183,40 @@ final class WorldKnowledgeGameplayDao
             [$playthroughId, $subjectTag, $subjectName, $rule, $text, self::textArray($audienceTags),
              json_encode($spread, JSON_THROW_ON_ERROR), self::textArray(array_values(array_unique($spreadTags))), $sourceKey, $gamets]
         ) > 0;
+    }
+
+    /**
+     * Folds one witnessed player murder into one held fact: the newest fact of $rule learned between $from and $to whose
+     * text ends with $textEnd becomes a witnessed ('crime') fact, with the given subject and text when not null and
+     * $audienceTags added (existing tags first, at most 16). A folded fact no longer matches, so each pairs once.
+     * Returns whether a fact was folded.
+     *
+     * @param list<string> $audienceTags
+     */
+    public function foldMurder(string $playthroughId, string $rule, string $textEnd, int $from, int $to, ?string $subjectTag,
+        ?string $subjectName, ?string $text, array $audienceTags): bool
+    {
+        return $this->connection()->executeStatement(
+            "UPDATE public.core_worldknowledge_fact f SET rule = 'crime',
+                subject_tag = COALESCE(CAST(? AS text), f.subject_tag), subject_name = COALESCE(CAST(? AS text), f.subject_name),
+                fact_text = COALESCE(CAST(? AS text), f.fact_text),
+                audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
+                                      GROUP BY u.t ORDER BY min(u.n) LIMIT 16)
+             WHERE f.id = (SELECT id FROM public.core_worldknowledge_fact
+                            WHERE playthrough_id = ? AND rule = ? AND gamets BETWEEN ? AND ?
+                              AND right(fact_text, length(CAST(? AS text))) = ?
+                            ORDER BY gamets DESC, id DESC LIMIT 1 FOR UPDATE)",
+            [$subjectTag, $subjectName, $text, self::textArray($audienceTags), $playthroughId, $rule, $from, $to, $textEnd, $textEnd]
+        ) > 0;
+    }
+
+    /** Removes the facts learned after game time $gamets, which the loaded earlier save never reached; returns how many. */
+    public function forgetFactsAfter(string $playthroughId, int $gamets): int
+    {
+        return $this->connection()->executeStatement(
+            'DELETE FROM public.core_worldknowledge_fact WHERE playthrough_id = ? AND gamets > ?',
+            [$playthroughId, $gamets]
+        );
     }
 
     /**
