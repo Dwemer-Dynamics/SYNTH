@@ -109,3 +109,16 @@ An extension declares what it adds in its manifest: `permissions` (`http.routes`
 
 See `extensions/talk-awareness/`: a manifest, an entry class implementing `ExtensionInterface` in namespace
 `Synth\Extensions\<Id>\`, and `register()` that attaches handlers with `$registrar->filter()` / `->on()`.
+
+## Installed package catalog
+
+The guarded GET `ui/api/plugin_packages.php?action=catalog` returns
+`{"ok":true,"items":[{"name":"Demo"}],"truncated":false}`. These are installed packages,
+separate from extension discovery. Compare names by ASCII lowercase. Every member of a duplicate
+group is omitted. Invalid records are skipped. A missing inventory is empty. An unreadable inventory
+or record returns 503 with `{"ok":false,"error":"Package catalog unavailable."}`. Other methods
+return 405. The existing management guard runs first.
+
+The first 500 unique names in case-insensitive order are returned. More results set `truncated`.
+Scanning stops at 1,024 directory entries, 1 MiB per record or 8 MiB total (plus overflow probes).
+An incomplete scan returns **no items** with `truncated: true` because unseen records could collide.

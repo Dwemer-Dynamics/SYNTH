@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Synth\Managers\ExtensionManager\InstalledPackageInventory;
+
+require_once dirname(__DIR__) . '/InstalledPackageInventory.php';
 require_once dirname(__DIR__, 3).'/lib' . DIRECTORY_SEPARATOR . 'db_connection_settings.php';
 
 final class DwemerPluginPackageException extends RuntimeException
@@ -26,7 +29,7 @@ final class DwemerPluginPackageManager
     {
         $this->serverRoot = rtrim($serverRoot ?? dirname(__DIR__, 3), DIRECTORY_SEPARATOR);
         $this->stateRoot = rtrim(
-            $stateRoot ?? ($this->serverRoot . DIRECTORY_SEPARATOR . 'data' . DIRECTORY_SEPARATOR . 'plugin_packages'),
+            $stateRoot ?? InstalledPackageInventory::stateRoot($this->serverRoot),
             DIRECTORY_SEPARATOR
         );
         $this->migrationRunner = $migrationRunner;
@@ -35,10 +38,10 @@ final class DwemerPluginPackageManager
 
     public function probe(string $name, string $version): array
     {
-        $this->validatePluginName($name);
-        $this->validateVersion($version);
+        self::validatePluginName($name);
+        self::validateVersion($version);
         $installed = $this->installedPackage($name);
-        $current = is_array($installed) && hash_equals($this->canonicalName((string)$installed['name']), $this->canonicalName($name));
+        $current = is_array($installed) && hash_equals(self::canonicalName((string)$installed['name']), self::canonicalName($name));
         $sameVersion = $current && hash_equals((string)$installed['version'], $version);
 
         return [
@@ -53,14 +56,12 @@ final class DwemerPluginPackageManager
     public function installedPackages(): array
     {
         $packages = [];
-        foreach (glob($this->stateRoot . DIRECTORY_SEPARATOR . 'packages' . DIRECTORY_SEPARATOR . '*.json') ?: [] as $path) {
+        foreach (glob(InstalledPackageInventory::directory($this->stateRoot) . DIRECTORY_SEPARATOR . '*.json') ?: [] as $path) {
             try {
                 $package = $this->readJsonFile($path);
-                if (($package['manifest']['schema_version'] ?? null) !== self::SCHEMA_VERSION) {
+                if (InstalledPackageInventory::validatedName($package) === null) {
                     continue;
                 }
-                $this->validatePluginName((string)($package['name'] ?? ''));
-                $this->validateVersion((string)($package['version'] ?? ''));
                 $packages[] = $package;
             } catch (Throwable) {
                 continue;
@@ -95,7 +96,7 @@ final class DwemerPluginPackageManager
                 throw new DwemerPluginPackageException('Could not copy the package into server staging.');
             }
             $manifest = $this->validateAndExtractArchive($archivePath, $stageRoot);
-            if ($expectedName !== null && $this->canonicalName($manifest['name']) !== $this->canonicalName($expectedName)) {
+            if ($expectedName !== null && self::canonicalName($manifest['name']) !== self::canonicalName($expectedName)) {
                 throw new DwemerPluginPackageException('Uploaded package name does not match its game-side plugin folder.');
             }
             if ($expectedVersion !== null && !hash_equals((string)$manifest['version'], $expectedVersion)) {
@@ -133,8 +134,8 @@ final class DwemerPluginPackageManager
         int $size,
         int $totalChunks
     ): array {
-        $this->validatePluginName($name);
-        $this->validateVersion($version);
+        self::validatePluginName($name);
+        self::validateVersion($version);
         $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         if (!in_array($extension, self::SUPPORTED_ARCHIVE_EXTENSIONS, true)) {
             throw new DwemerPluginPackageException('Server plugin packages must use the .dwpkg or .zip extension.');
@@ -335,8 +336,8 @@ final class DwemerPluginPackageManager
                 throw new DwemerPluginPackageException("Package manifest is missing '{$field}'.");
             }
         }
-        $this->validatePluginName((string)$manifest['name']);
-        $this->validateVersion((string)$manifest['version']);
+        self::validatePluginName((string)$manifest['name']);
+        self::validateVersion((string)$manifest['version']);
         if (!is_array($manifest['server'])) {
             throw new DwemerPluginPackageException('Package server settings must be an object.');
         }
@@ -352,8 +353,7 @@ final class DwemerPluginPackageManager
         }
     }
 
-    private function validatePluginName(string $name): void
-    {
+    public static function validatePluginName(string $name): void {
         if (strlen($name) > 64 || trim($name) !== $name || !preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/', $name)) {
             throw new DwemerPluginPackageException('Plugin name contains unsupported characters.');
         }
@@ -362,8 +362,7 @@ final class DwemerPluginPackageManager
         }
     }
 
-    private function validateVersion(string $version): void
-    {
+    public static function validateVersion(string $version): void {
         if (!preg_match('/^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/', $version)) {
             throw new DwemerPluginPackageException('Plugin version contains unsupported characters.');
         }
@@ -541,11 +540,10 @@ final class DwemerPluginPackageManager
 
     private function installedPackagePath(string $name): string
     {
-        return $this->stateRoot . DIRECTORY_SEPARATOR . 'packages' . DIRECTORY_SEPARATOR . hash('sha256', $this->canonicalName($name)) . '.json';
+        return InstalledPackageInventory::directory($this->stateRoot) . DIRECTORY_SEPARATOR . hash('sha256', self::canonicalName($name)) . '.json';
     }
 
-    private function canonicalName(string $name): string
-    {
+    public static function canonicalName(string $name): string {
         return strtolower($name);
     }
 
