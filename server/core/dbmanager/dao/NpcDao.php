@@ -507,11 +507,14 @@ class NpcDao
      * identity, or the name when there is no identity) an unlocked profile fills only its empty or placeholder fields and a locked
      * profile keeps every authored field. Empty strings are stored as NULL. Throws when the statement fails.
      *
+     * For a legacy actor_profile inside the caller's transaction, return the inserted ID or zero on refresh.
+     * Other seeds return zero. Only INSERT sets profile_id. Refresh preserves even an unlocked NULL.
+     *
      * @param array<string, string> $fields core, npc_static_bio, worldknowledge_tags, personality, relationships, occupation, appearance,
      *                                       skills, speechstyle, goals, gender, race, voice, baseid (all trimmed)
      */
     public function seedProfile(?int $actorId, string $npcName, array $fields, string $refid, ?int $profileId, string $metadataJson, string $extendedJson,
-        string $profileToken, bool $mappedCreature, string $actorProfileVoice): void
+        string $profileToken, bool $mappedCreature, string $actorProfileVoice, bool $legacyRegistration = false): int
     {
         $conflict = $actorId === null ? '(npc_name) WHERE actor_identity_id IS NULL' : '(actor_identity_id) WHERE actor_identity_id IS NOT NULL';
         $nullable = static fn(string $value): ?string => trim($value) === '' ? null : trim($value);
@@ -521,13 +524,37 @@ class NpcDao
             $parameters[] = $nullable((string) ($fields[$key] ?? ''));
         }
         array_push($parameters, $refid !== '' ? $refid : null, $nullable((string) ($fields['baseid'] ?? '')), $profileId, $metadataJson, $extendedJson,
-            $profileToken, $mappedCreature ? 'true' : 'false', $nullable($actorProfileVoice));
-        $this->connection()->executeStatement(
-            "INSERT INTO public.core_npc (actor_identity_id, npc_name, npc_favorite, lock_profile, core, npc_static_bio, worldknowledge_tags,
+            $profileToken);
+        $insert = "INSERT INTO public.core_npc (actor_identity_id, npc_name, npc_favorite, lock_profile, core, npc_static_bio, worldknowledge_tags,
                 personality, relationships, occupation, appearance, skills, speechstyle, goals, gender, race, voiceid, refid, base, profile_id,
                 metadata, extended_data, gamets_last_updated, md5)
              VALUES (?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), 0, ?)
-        ON CONFLICT {$conflict} DO UPDATE SET
+        ON CONFLICT {$conflict}";
+        if ($legacyRegistration && $actorId === null) {
+            // Only RETURNING from the insert can authorize rules.
+            $id = $this->connection()->fetchOne($insert.' DO NOTHING RETURNING id', $parameters);
+            if ($id !== false) {
+                return (int) $id;
+            }
+            // Pin the conflict owner through metadata updates. A concurrent deletion must not turn a refresh into an insert.
+            $existing = $this->connection()->fetchAssociative(
+                'SELECT refid FROM public.core_npc WHERE actor_identity_id IS NULL AND scope_playthrough_id IS NULL AND npc_name = ? FOR UPDATE',
+                [$npcName]
+            );
+            if (!$existing) {
+                throw new \RuntimeException('Legacy NPC changed during registration.');
+            }
+            $previous = trim((string) $existing['refid']);
+            // Only collapse equivalent hex forms. Do not strip arbitrary characters from opaque legacy references.
+            $reference = static fn(string $value): string => preg_match('/^(?:0x)?([a-f0-9]{1,8})$/iD', $value, $match)
+                ? str_pad(strtoupper($match[1]), 8, '0', STR_PAD_LEFT) : $value;
+            if ($previous !== '' && $refid !== '' && $reference($previous) !== $reference($refid)) {
+                throw new \RuntimeException('Conflicting legacy NPC reference.');
+            }
+        }
+        array_push($parameters, $mappedCreature ? 'true' : 'false', $nullable($actorProfileVoice));
+        $this->connection()->executeStatement(
+            $insert." DO UPDATE SET
             npc_name = EXCLUDED.npc_name,
             md5 = COALESCE(NULLIF(public.core_npc.md5, ''), EXCLUDED.md5),
             core = CASE WHEN public.core_npc.lock_profile = 1 THEN public.core_npc.core ELSE COALESCE(NULLIF(public.core_npc.core, ''), EXCLUDED.core) END,
@@ -566,7 +593,6 @@ class NpcDao
             END,
             refid = COALESCE(NULLIF(EXCLUDED.refid, ''), public.core_npc.refid),
             base = COALESCE(NULLIF(EXCLUDED.base, ''), public.core_npc.base),
-            profile_id = COALESCE(public.core_npc.profile_id, EXCLUDED.profile_id),
             metadata = COALESCE(public.core_npc.metadata, '{}'::jsonb) || EXCLUDED.metadata,
             extended_data = CASE
                 WHEN public.core_npc.lock_profile = 1
@@ -576,6 +602,7 @@ class NpcDao
             gamets_last_updated = EXCLUDED.gamets_last_updated",
             $parameters
         );
+        return 0;
     }
 
     /**

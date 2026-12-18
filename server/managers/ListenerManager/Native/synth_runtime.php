@@ -429,11 +429,11 @@ function synth_ensure_npc(object $db, string $npcName, string $refid = '', array
 }
 
 // Native callers hold the request lock and provide a resolved actor; legacy rows stay unbound.
-function synth_upsert_npc_profile(object $db, string $npcName, string $refid, array $profileFields, ?int $actorId): void
+function synth_upsert_npc_profile(object $db, string $npcName, string $refid, array $profileFields, ?int $actorId, bool $legacyRegistration = false): int
 {
     $npcName = trim($npcName);
     if ($npcName === '' || $npcName === 'The Narrator') {
-        return;
+        return 0;
     }
 
     if ($refid === '' && !empty($profileFields['refid'])) {
@@ -451,7 +451,7 @@ function synth_upsert_npc_profile(object $db, string $npcName, string $refid, ar
         $voiceFormId = '';
         $voiceName = '';
     }
-    $profileId = synth_default_npc_profile_id($db);
+    $initialProfileId = synth_default_npc_profile_id($db);
     $baseid = trim(strval($profileFields['baseid'] ?? ''));
     $referencePlugin = trim(strval($profileFields['reference_origin_plugin'] ?? ''));
     $basePlugin = trim(strval($profileFields['base_origin_plugin'] ?? ''));
@@ -542,11 +542,11 @@ function synth_upsert_npc_profile(object $db, string $npcName, string $refid, ar
 
     $profileToken=$actorId===null ? md5($npcName) : md5('synth:npc:actor:'.$actorId);
     try {
-        \Synth\Core\DbManager\Dao\NpcDao::current($db)->seedProfile($actorId, $npcName, ['core'=>$core,'npc_static_bio'=>$npcStaticBio,
+        return \Synth\Core\DbManager\Dao\NpcDao::current($db)->seedProfile($actorId, $npcName, ['core'=>$core,'npc_static_bio'=>$npcStaticBio,
             'worldknowledge_tags'=>$worldknowledgeTags,'personality'=>$personality,'relationships'=>$relationships,'occupation'=>$occupation,
             'appearance'=>$appearance,'skills'=>$skills,'speechstyle'=>$speechstyle,'goals'=>$goals,'gender'=>$gender,'race'=>$race,
-            'voice'=>$voice,'baseid'=>$baseid], $refid, $profileId !== null ? intval($profileId) : null, $metadata, $extendedJson,
-            $profileToken, $isMappedCreature, $actorProfileVoice);
+            'voice'=>$voice,'baseid'=>$baseid], $refid, $initialProfileId, $metadata, $extendedJson,
+            $profileToken, $isMappedCreature, $actorProfileVoice, $legacyRegistration);
     } catch (Throwable $failure) {
         throw new RuntimeException('Unable to persist NPC profile.', 0, $failure);
     }
