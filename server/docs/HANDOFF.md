@@ -1157,6 +1157,9 @@ CC BY-SA 4.0 and OFL notices. History and publication decisions remain open. See
 
 ## Dashboard request safety candidate
 
+Pronunciations disables Delete for the rule being edited. If a list refresh loses that rule, the
+editor keeps the draft available to copy and blocks saving it.
+
 `lib/management_request_guard.php` refuses cross-origin browser requests to web scripts under `ui/` before
 configuration or database work. It is the first include of `lib/runtime_bootstrap.php` and
 `ui/profile_loader.php`. Quickstart, the API key test, URL check, package API, log/cache/diary/stats views and

@@ -53,7 +53,7 @@
     display: grid;
     align-items: center;
     gap: 10px;
-    grid-template-columns: minmax(120px, 1fr) minmax(130px, 1.15fr) minmax(190px, 1.5fr) 96px 210px;
+    grid-template-columns: minmax(120px, 1fr) minmax(130px, 1.15fr) minmax(190px, 1.5fr) 96px minmax(170px, 210px);
     padding: 10px 12px;
     margin: 0;
 }

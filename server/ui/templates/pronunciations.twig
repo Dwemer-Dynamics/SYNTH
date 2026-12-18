@@ -1,6 +1,6 @@
 {% extends 'layouts/tts-studio.twig' %}
 {% set page = {key: 'pronunciations', class: 'tts-studio-page pron-page', title: 'TTS Studio', note: 'Voice samples, provider voices, fallback voices and pronunciations for SYNTH speech.'} %}
-{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/pronunciations.css">{% endblock %}
+{% block styles %}{{ parent() }}<link rel="stylesheet" href="{{ ui_base_path }}/assets/pronunciations.css?v=edit-filter-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block studio_note %}
 <p class="pron-note"><strong>Note:</strong> Each Play request sends the selected spelling to your voice provider and may incur a charge. Saved rules do not apply during playback.</p>
@@ -108,4 +108,4 @@
 </div>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/pronunciations.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/pronunciations.js?v=edit-filter-1" defer></script>{% endblock %}
