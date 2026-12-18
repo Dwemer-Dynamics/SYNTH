@@ -56,7 +56,7 @@
             <button type="button" data-move="down">Move down</button>
             <button type="button" data-remove>Remove step</button>
         </div>
-        <label>Step id<input name="id" maxlength="40" pattern="[a-z0-9]+([_-][a-z0-9]+)*" required><span data-id-error role="alert"></span></label>
+        <label>Step id<input name="id" maxlength="40" pattern="\s*[a-z0-9]+([_\-][a-z0-9]+)*\s*" required><span data-id-error role="alert"></span></label>
         <label>NPC<select name="character_id" data-npc required></select></label>
         <label class="pf-rule-wide">Objective (what the player should do)<input name="objective" maxlength="300" required></label>
         <label class="pf-rule-wide">Done when the player… (to that NPC)<input name="intent" maxlength="300" required placeholder="tells them the generator is fixed"></label>
