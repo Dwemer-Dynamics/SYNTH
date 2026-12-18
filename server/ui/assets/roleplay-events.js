@@ -21,7 +21,7 @@ SynthUi.page('roleplay-events', ctx => {
     const recentDialog = root.querySelector('[data-recent-dialog]');
     const hiddenDialog = root.querySelector('[data-hidden-dialog]');
     const hiddenButton = root.querySelector('[data-hidden-open]');
-    let hiddenTypes = [];
+    let hiddenTypes = null;
     let typeNames = [];
     const LIMITS = [50, 100, 200];
 
@@ -58,7 +58,8 @@ SynthUi.page('roleplay-events', ctx => {
         } catch (error) {
             if (error?.name === 'AbortError') return;
         }
-        const names = types.filter(item => typeof item?.type === 'string').map(item => [item.type, item.type + ' (' + Number(item.total) + ')']);
+        if (signal.aborted) return;
+        const names = (Array.isArray(types) ? types : []).filter(item => typeof item?.type === 'string').map(item => [item.type, item.type + ' (' + Number(item.total) + ')']);
         typeNames = names.map(([name]) => name);
         if (state.type && !names.some(([name]) => name === state.type)) names.unshift([state.type, state.type]);
         typeSelect.append(...names.map(([value, label]) => h('option', {value, text: label})));
@@ -67,7 +68,14 @@ SynthUi.page('roleplay-events', ctx => {
 
     const time = seconds => Number(seconds) > 0 ? new Date(Number(seconds) * 1000).toISOString().slice(0, 19).replace('T', ' ') : '';
     const gameDay = gamets => Number(gamets) > 0 ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : '—';
-    const validId = id => Number.isSafeInteger(Number(id)) && Number(id) > 0;
+    const validId = id => (typeof id === 'number' || (typeof id === 'string' && /^[1-9][0-9]*$/.test(id)))
+        && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+    // The event projection allows nullable text and returns bigint columns as integers or decimal strings.
+    const timestamp = value => Number.isSafeInteger(value)
+        || (typeof value === 'string' && /^-?[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)));
+    const validRow = item => validId(item?.rowid)
+        && ['type', 'data', 'people', 'location'].every(key => item[key] === null || typeof item[key] === 'string')
+        && timestamp(item.gamets) && timestamp(item.localts) && Number(item.localts) <= 8640000000000;
     const chosen = () => [...rows.querySelectorAll('input[data-pick]:checked')].map(box => Number(box.value));
     const refreshChoice = () => {
         const count = chosen().length;
@@ -84,7 +92,7 @@ SynthUi.page('roleplay-events', ctx => {
 
     const render = list => {
         rows.replaceChildren(...list.items.map(item => h('tr', {},
-            h('td', {}, validId(item.rowid) ? h('input', {type: 'checkbox', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
+            h('td', {}, validId(item.rowid) ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select event ' + item.rowid}) : ''),
             h('td', {}, h('span', {class: 'roleplay-type', text: item.type ?? ''})),
             h('td', {class: 'roleplay-text', text: item.data ?? ''}),
             h('td', {class: 'roleplay-people', text: item.people ?? ''}),
@@ -110,35 +118,92 @@ SynthUi.page('roleplay-events', ctx => {
         pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / state.limit) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / state.limit));
     };
 
-    const load = async () => {
-        const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset), order: '-rowid'});
-        if (state.type) query.set('filter[type]', state.type);
-        else hiddenTypes.forEach(type => query.append('exclude[type][]', type));
-        if (state.q) query.set('q', state.q);
-        try {
-            const list = await api.json(url.edit('/context-event?' + query), {signal});
-            if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Events could not be read.');
-            render(list);
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Events could not be read.', 'error');
-        }
+    const retry = h('button', {type: 'button', text: 'Retry', hidden: true});
+    line.after(retry);
+    const actions = root.querySelectorAll('[data-delete-latest], [data-delete-all], [data-hidden-open]');
+    let generation = 0;
+    let writing = false;
+    let acknowledgement = '';
+
+    let suspended = false;
+    const retireRows = () => {
+        retry.hidden = region.hidden = pager.hidden = true;
+        actions.forEach(button => { button.disabled = true; });
+        rows.replaceChildren();
+        refreshChoice();
     };
 
+    // Undo can supersede a pending refresh. Only the newest read owns the rows and address.
+    const load = async (message = acknowledgement, corrected = false) => {
+        if (signal.aborted || suspended) return;
+        const request = ++generation;
+        const current = () => !signal.aborted && request === generation;
+        acknowledgement = message;
+        retireRows();
+        status(line, message + 'Loading events…');
+        try {
+            if (hiddenTypes === null) {
+                const saved = (await api.json(url.edit('/event-edits'), {signal})).hidden_types;
+                if (!current()) return;
+                if (!Array.isArray(saved) || !saved.every(type => typeof type === 'string')) throw new Error();
+                hiddenTypes = saved;
+                showHiddenCount();
+            }
+            const query = new URLSearchParams({limit: String(state.limit), offset: String(state.offset), order: '-rowid'});
+            if (state.type) query.set('filter[type]', state.type);
+            else hiddenTypes.forEach(type => query.append('exclude[type][]', type));
+            if (state.q) query.set('q', state.q);
+            const list = await api.json(url.edit('/context-event?' + query), {signal});
+            if (!current()) return;
+            if (list.ok !== true || list.entity !== 'context-event' || list.limit !== state.limit || list.offset !== state.offset
+                || !Array.isArray(list.items) || !Number.isSafeInteger(list.total) || list.total < 0
+                || list.items.length > state.limit || list.items.some(item => !validRow(item))
+                || new Set(list.items.map(item => Number(item.rowid))).size !== list.items.length) throw new Error();
+            if (state.offset && state.offset >= list.total && !list.items.length) {
+                if (corrected) throw new Error();
+                state.offset = Math.max(0, Math.ceil(list.total / state.limit) - 1) * state.limit;
+                history.replaceState(history.state, '', pageUrl({offset: state.offset || ''}));
+                return load(message, true);
+            }
+            if ((!list.items.length && list.total) || state.offset + list.items.length > list.total) throw new Error();
+            render(list);
+            acknowledgement = '';
+            actions.forEach(button => { button.disabled = false; });
+        } catch {
+            if (!current()) return;
+            const reason = hiddenTypes === null ? 'Hidden types could not be read. Events have not been loaded.'
+                : 'Could not refresh the event list.';
+            status(line, message + reason, 'error');
+            retry.hidden = false;
+        }
+    };
+    retry.addEventListener('click', () => load());
+
     // ---- Writes: delete (chosen rows or the newest N) and undo. ----
-    const edit = body => api.json(url.edit('/event-edits'), {method: 'POST', body, purpose: api.EDIT, signal});
+    const edit = async body => {
+        writing = true;
+        try {
+            const result = await api.json(url.edit('/event-edits'), {method: 'POST', body, purpose: api.EDIT, signal});
+            signal.throwIfAborted();
+            return result;
+        } finally {
+            writing = false;
+        }
+    };
     const offerUndo = (removalId, message) => {
         undoBar.querySelector('[data-undo-text]').textContent = message;
         undoBar.dataset.removal = String(removalId);
         undoBar.hidden = false;
     };
     const undo = async removalId => {
+        if (writing) return false;
         try {
             const result = await edit({action: 'undo', removal_id: removalId});
             undoBar.hidden = true;
             toast(result.skipped
                 ? `Restored ${result.restored} events; ${result.skipped} could not return because their IDs are in use again.`
                 : `Restored ${result.restored} events.`);
-            await load();
+            await load('Undo confirmed. ');
             return true;
         } catch (error) {
             if (error?.name !== 'AbortError') toast(error.message || 'The delete could not be undone.', {kind: 'error'});
@@ -148,15 +213,16 @@ SynthUi.page('roleplay-events', ctx => {
     undoBar.querySelector('[data-undo]').addEventListener('click', () => undo(Number(undoBar.dataset.removal)));
 
     const remove = async (body, what) => {
+        if (writing) return;
         if (!window.confirm(`Delete ${what}? You can undo this for 30 days from Recently deleted. Memories and diaries already made from these lines stay.`)) return;
         try {
             const result = await edit({action: 'delete', ...body});
             if (!result.removal_id) {
                 toast('Those events were already gone.');
             } else {
-                offerUndo(result.removal_id, `Deleted ${result.deleted} events.` + (result.absent ? ` ${result.absent} were already gone.` : ''));
+                offerUndo(result.removal_id, `Deleted ${result.deleted} event${result.deleted === 1 ? '' : 's'}.` + (result.absent ? ` ${result.absent} were already gone.` : ''));
             }
-            await load();
+            await load(result.removal_id ? 'Events deleted. ' : 'Events were already gone. ');
         } catch (error) {
             if (error?.name !== 'AbortError') toast(error.message || 'The events could not be deleted.', {kind: 'error'});
         }
@@ -182,7 +248,7 @@ SynthUi.page('roleplay-events', ctx => {
         status(recentStatus, 'Loading deletes…');
         try {
             const items = (await api.json(url.edit('/event-edits'), {signal})).items ?? [];
-            if (request !== recentRequest) return;
+            if (signal.aborted || request !== recentRequest) return;
             status(recentStatus, items.length ? '' : 'No recent deletes to show.');
             recentList.replaceChildren(...items.map(item => {
                 const button = item.restored_at ? h('span', {class: 'synth-pill is-ok', text: 'Undone'})
@@ -198,6 +264,7 @@ SynthUi.page('roleplay-events', ctx => {
                         }
                         const restored = await undo(item.id);
                         if (item.channel === 'game') gameUndoPending = false;
+                        if (signal.aborted || suspended || !recentDialog.open) return;
                         if (restored) return showRecent();
                         if (item.channel !== 'game') {
                             button.disabled = false;
@@ -215,7 +282,7 @@ SynthUi.page('roleplay-events', ctx => {
                         h('li', {}, h('span', {class: 'roleplay-type', text: event.type ?? ''}), ' ', event.text ?? ''))));
             }));
         } catch (error) {
-            if (request === recentRequest && error?.name !== 'AbortError') status(recentStatus, error.message || 'Deletes could not be read.', 'error');
+            if (!signal.aborted && request === recentRequest && error?.name !== 'AbortError') status(recentStatus, error.message || 'Deletes could not be read.', 'error');
         }
     };
     root.querySelector('[data-recent]').addEventListener('click', () => {
@@ -227,6 +294,7 @@ SynthUi.page('roleplay-events', ctx => {
 
     // ---- Delete all events: typed words, checked again by the server; not undoable. ----
     root.querySelector('[data-delete-all]').addEventListener('click', async () => {
+        if (writing) return;
         const words = 'DELETE ALL EVENTS';
         const typed = window.prompt(`This deletes every Event Log line and cannot be undone. Memories and diaries already made from them stay.
 
@@ -240,7 +308,7 @@ Type ${words} to continue.`);
             const result = await edit({action: 'delete_all', confirm: words});
             undoBar.hidden = true;
             toast(`Deleted ${result.deleted} events.`);
-            await load();
+            await load('Delete all confirmed. ');
         } catch (error) {
             if (error?.name !== 'AbortError') toast(error.message || 'The events could not be deleted.', {kind: 'error'});
         }
@@ -260,28 +328,43 @@ Type ${words} to continue.`);
     hiddenDialog.querySelector('[data-close]').addEventListener('click', () => hiddenDialog.close());
     hiddenDialog.querySelector('[data-hidden-form]').addEventListener('submit', async event => {
         event.preventDefault();
+        if (writing) return;
         const types = [...hiddenList.querySelectorAll('input:checked')].map(box => box.value);
         try {
-            hiddenTypes = (await edit({action: 'hidden_types', types})).hidden_types ?? types;
+            const saved = (await edit({action: 'hidden_types', types})).hidden_types;
+            if (!Array.isArray(saved) || !saved.every(type => typeof type === 'string')) {
+                hiddenTypes = null;
+                hiddenDialog.close();
+                await load('Hidden types update acknowledged. ');
+                return;
+            }
+            hiddenTypes = saved;
             showHiddenCount();
             hiddenDialog.close();
             toast(hiddenTypes.length ? `${hiddenTypes.length} type${hiddenTypes.length === 1 ? ' is' : 's are'} hidden.` : 'Every type is shown.');
-            await load();
+            await load('Hidden types saved. ');
         } catch (error) {
             if (error?.name !== 'AbortError') status(hiddenStatus, error.message || 'The hidden types could not be saved.', 'error');
         }
     });
-    const loadHidden = async () => {
-        try {
-            const saved = (await api.json(url.edit('/event-edits'), {signal})).hidden_types;
-            hiddenTypes = Array.isArray(saved) ? saved.filter(type => typeof type === 'string') : [];
-        } catch (error) {
-            if (error?.name === 'AbortError') throw error;
-            hiddenTypes = [];
-        }
-        showHiddenCount();
-    };
+
+    // A cached page can return with different events and preferences. Never restore its edit selection.
+    window.addEventListener('pagehide', event => {
+        if (!event.persisted) return;
+        suspended = true;
+        ++generation;
+        ++recentRequest;
+        retireRows();
+        recentDialog.close();
+        hiddenDialog.close();
+    }, {signal});
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted) return;
+        suspended = false;
+        hiddenTypes = null;
+        load();
+    }, {signal});
 
     loadTypes();
-    loadHidden().then(load, () => {});
+    load();
 });

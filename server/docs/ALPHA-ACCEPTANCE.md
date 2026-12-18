@@ -5,6 +5,11 @@
 - [ ] With more than 200 saves, browse to the end on Home and Control. Fail a page read and
   verify Retry restores that page. Check Active with the active save on another page.
 
+## Event Log recovery
+
+- [ ] Delete one selected event and fail the next list read. Verify the acknowledgement and Undo
+  remain visible. Retry and confirm only the list is read. Undo and verify the event returns.
+
 ## Prompt bookmarks and recovery
 
 - [ ] Choose a prompt and reload its address. Fail the list read, then use Try again.
