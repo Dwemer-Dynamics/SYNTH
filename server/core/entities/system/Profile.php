@@ -6,6 +6,7 @@ declare(strict_types=1);
 
 namespace Synth\Core\Entities\System;
 
+use Synth\Core\DbManager\Editor\NameLookup;
 use Synth\Core\Entities\Base\AbstractProfile;
 
 
@@ -13,6 +14,11 @@ use Synth\Core\Entities\Base\AbstractProfile;
 final class Profile extends AbstractProfile
 {
     use CopiesMappedEntity;
+
+    /** Return only the names and IDs available to dashboard search. */
+    public static function searchNames(string $query): array {
+        return NameLookup::search('profile', $query);
+    }
 
     /** Copies a loaded row into an untracked system object. */
     public static function fromMapped(AbstractProfile $mapped): self

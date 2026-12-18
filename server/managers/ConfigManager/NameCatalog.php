@@ -5,7 +5,8 @@ declare(strict_types=1);
 
 namespace Synth\Managers\ConfigManager;
 
-use Synth\Core\DbManager\Editor\NameLookup;
+use Synth\Core\Entities\System\Npc;
+use Synth\Core\Entities\System\Profile;
 
 final class NameCatalog {
     /** Check both wire fields before trusting PHP's normalized, last-value-wins parameters. */
@@ -40,7 +41,11 @@ final class NameCatalog {
     /** Keep duplicate names distinct and never offer an ambiguous target. */
     public static function read(string $kind, string $query): array {
         $items = [];
-        foreach (NameLookup::search($kind, $query) as $row) {
+        $rows = match ($kind) {
+            'profile' => Profile::searchNames($query),
+            'npc' => Npc::searchNames($query),
+        };
+        foreach ($rows as $row) {
             $id = (int) $row['id'];
             if (isset($items[$id])) {
                 throw new \UnexpectedValueException('Duplicate record ID.');

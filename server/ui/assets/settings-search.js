@@ -92,7 +92,7 @@
                 address.searchParams.set(kind, id);
                 if (kind === 'npc') address.searchParams.set('npcTab', 'general');
                 const where = (kind === 'npc' ? 'NPC #' : 'Profile #') + id;
-                return {link, label, where, text: label.toLowerCase(), names: source, destination: address.href};
+                return {link, label, where, names: source, destination: address.href};
             });
             source.status = '';
         } catch {
@@ -227,6 +227,8 @@
                 return (terms.every(term => name.includes(term)) ? 2 : 0) + Number(name.startsWith(terms[0]));
             };
             const matches = items.filter(item => {
+                // Name results already matched this query under the database locale.
+                if (item.names) return true;
                 const text = item.text ?? (item.label + ' ' + item.where).toLowerCase();
                 return terms.every(term => text.includes(term));
             }).sort((a, b) => rank(b) - rank(a)).slice(0, limit);
