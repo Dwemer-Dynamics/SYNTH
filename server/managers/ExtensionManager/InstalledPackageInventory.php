@@ -24,13 +24,13 @@ final class InstalledPackageInventory {
 
     public static function validatedName(array $record): ?string {
         if (($record['manifest']['schema_version'] ?? null) !== Packages::SCHEMA_VERSION
-            || !is_scalar($record['name'] ?? null) || !is_scalar($record['version'] ?? null)) {
+            || !is_string($record['name'] ?? null) || !is_string($record['version'] ?? null)) {
             return null;
         }
-        $name = (string)$record['name'];
+        $name = $record['name'];
         try {
             Packages::validatePluginName($name);
-            Packages::validateVersion((string)$record['version']);
+            Packages::validateVersion($record['version']);
             return $name;
         } catch (DwemerPluginPackageException) {
             return null;
