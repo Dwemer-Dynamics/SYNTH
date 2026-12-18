@@ -571,19 +571,20 @@
         return row;
     }
 
-    // Opening metadata is optional and never participates in the editable settings catalog.
-    function openingStatusCard() {
+    // Status metadata is optional and never participates in the editable settings catalog.
+    function sessionStatusCard() {
         const sample = confirmed.status;
-        const valid = sample?.asOf === 'opening';
+        const refreshed = sample?.asOf === 'refresh';
+        const valid = refreshed || sample?.asOf === 'opening';
         const build = valid && typeof sample.build === 'string' && /^[!-~]{1,96}$/.test(sample.build) &&
             sample.build !== 'unknown' ? sample.build : 'Unknown';
         const session = valid ? sample.session : null;
         const readiness = session === 'ready' ? 'Ready' : session === 'not_ready' ? 'Not ready' : 'Unknown';
         const card = element('section', 'settings-section');
-        card.append(element('h2', '', 'Status when opened'));
+        card.append(element('h2', '', refreshed ? 'Status at last successful Refresh' : valid ? 'Status when opened' : 'Status'));
         for (const [label, value, help] of [
             ['SYNTH.dll build', build, 'Build of the running SYNTH plugin.'],
-            ['Session at opening', readiness, 'Session readiness when this menu opened. Close and reopen to check again.']
+            ['SYNTH session', readiness, 'Local session readiness only. Refresh can update this on supported builds. It does not check the server or confirm initialization.']
         ]) {
             const row = element('div', 'field mcm-row');
             row.dataset.help = help;
@@ -664,7 +665,7 @@
         if (!confirmed) return;
         if (page === 'Status') {
             const opening = element('div', 'mcm-column');
-            opening.append(openingStatusCard());
+            opening.append(sessionStatusCard());
             if (origin?.utilities === true) opening.append(catalogCard());
             sections.append(opening);
         }
