@@ -297,8 +297,15 @@
         "activity": {
           "enum": [
             "sleep",
-            "work"
+            "work",
+            "meet"
           ]
+        },
+        "once_day": {
+          "description": "Meet only: the game day of the one-time meeting (whole game days passed, as game_time_ticks / 10000000).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
         },
         "start_minute": {
           "type": "integer",
@@ -358,6 +365,28 @@
             "required": [
               "location_form_id"
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "activity": {
+                "const": "meet"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "location_form_id",
+              "once_day"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "once_day"
+              ]
+            }
           }
         }
       ]

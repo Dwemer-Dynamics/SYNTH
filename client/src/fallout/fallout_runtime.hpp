@@ -252,6 +252,8 @@ struct RuntimeActionResult final {
     bool pending{};
     std::optional<RuntimeWaitObservation> wait{};
     std::optional<RuntimeOrderObservation> order{};
+    // Go To Place only: the game saw the NPC at the place's marker (a routine meeting's arrival evidence).
+    bool at_place{};
     [[nodiscard]] bool verified_wait_for(const RuntimeActionRequest& request) const noexcept {
         return !pending && status==RuntimeActionStatus::succeeded && wait && wait->confirms_success(request);
     }

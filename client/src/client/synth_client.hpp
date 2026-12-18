@@ -822,7 +822,8 @@ public:
         const std::optional<protocol_native::NativeActorBatch>& actor_events = std::nullopt,
         const std::optional<protocol_native::NativeDialogueObservation>& observed_dialogue = std::nullopt,
         const std::optional<protocol_native::NativeReadingEvent>& reading_event = std::nullopt,
-        const std::vector<protocol_native::NativeWorldEvent>& world_events = {}) {
+        const std::vector<protocol_native::NativeWorldEvent>& world_events = {},
+        const std::optional<protocol_native::ScheduleArrival>& schedule_arrival = std::nullopt) {
         std::scoped_lock request_lock{request_mutex_};
         std::string request_id;
         std::string turn_id;
@@ -923,7 +924,7 @@ public:
                     typed_audience, negotiated_states, negotiated_world, negotiated_quests, nearby_items, points_of_interest, loaded_context,
                     active_quests_observation, nearby_items_observation,
                     points_of_interest_observation, audience_observation, quest_events, negotiated_player_event, actor_events,
-                    observed_dialogue, reading_event, world_events);
+                    observed_dialogue, reading_event, world_events, schedule_arrival);
                 if (body.size() <= 1'048'576) break;
             } catch (const json::ByteLimitError&) {
                 // The bounded writer stops before allocating an oversized body. Other errors propagate.

@@ -1280,12 +1280,17 @@ final class ActionDefinitions
                     'properties' => [
                         'activity' => [
                             'type' => 'string',
-                            'enum' => ['sleep', 'work', 'clear'],
-                            'description' => 'What the routine entry is for.',
+                            'enum' => ['sleep', 'work', 'meet', 'clear'],
+                            'description' => 'What the routine entry is for. Meet is one meeting with the player at a place you remember, today or tomorrow, only when you both agreed on it.',
                         ],
                         'target' => [
                             'type' => 'string',
-                            'description' => 'The exact name of a place you remember. Needed for work.',
+                            'description' => 'The exact name of a place you remember. Needed for work and meet.',
+                        ],
+                        'day' => [
+                            'type' => 'string',
+                            'enum' => ['today', 'tomorrow'],
+                            'description' => 'Meet only: the game day of the meeting.',
                         ],
                         'from_hour' => [
                             'type' => 'integer',

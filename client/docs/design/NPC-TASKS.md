@@ -35,8 +35,8 @@ whole list (at most 32): per NPC one sleep and one work entry, a window of game 
 work and optionally for sleep, a place. `NpcScheduleBook` keeps the newest list for the generation it arrived in; a load
 drops it until the next context of the new generation.
 
-On the game thread, at most once a second and never in a menu, the book reads the game clock (`GameHour` and midnights
-passed) and acts on one running entry:
+On the game thread, at most once a second and never in a menu, the book reads the game clock (`GameHour` and whole
+`GameDaysPassed`, the day of the server's game time) and acts on one running entry:
 
 - **Work:** Go To Place to the entry's place, again every 90 seconds while the window runs, so an NPC that wandered off
   is sent back. An NPC already there is left alone.
@@ -47,11 +47,25 @@ Requests carry action ids starting `schedule:` and a 20 second deadline. A compa
 routine. An NPC that is not loaded, in combat, in a scene or held in Wait is skipped and tried again later. Nothing is
 reported to the server. At the end of a window the NPC's own AI takes over again.
 
+## Meetings with the player
+
+With the server setting `NPC_MEETINGS_ENABLED` on (off by default), "meet me at the Dugout Inn tomorrow at noon" becomes a
+`meet` entry with a place and `once_day`. The book runs it like work, but only on that game day (action ids start
+`schedule:meet:`):
+
+- **NPC loaded:** Go To Place walks it there. A loaded NPC is never moved by `MoveTo`.
+- **NPC not loaded and the place not loaded either:** `SYNTHWait.MeetArriveByFormIds` moves it to the place's marker
+  once. The script checks again that neither is loaded. If the place is loaded and the NPC is not, it is not moved.
+- **Arrival:** the first time the game finds the NPC within 1024 units of the marker in the window, the next accepted
+  context carries `schedule_arrival` (`schedule_id`, `revision`, `day`) once. The server keeps it as evidence that the NPC
+  came (`no_show` when the player did not talk to it there).
+
 ## Runtimes
 
 Flat only. VR lists neither `action.go_to_place` nor `npc.schedules`; the VR adapter answers `unsupported_runtime` if
-Go To Place arrives, and the server refuses a VR event that lists `npc.schedules`. No new Papyrus function or `SYNTH.esp`
-record: Go To Place reuses Return Home's walk.
+Go To Place arrives, and the server refuses a VR event that lists `npc.schedules`. No `SYNTH.esp` record: Go To Place
+reuses Return Home's walk. Meetings add one Papyrus function, `SYNTHWait.MeetArriveByFormIds`; `SYNTHWait.pex` must be
+rebuilt (`plugin/build_wait_script.py` requires it).
 
 ## Not proven
 
@@ -60,3 +74,6 @@ record: Go To Place reuses Return Home's walk.
 - The walk is `PathToReference`; after arrival the NPC's own packages may move it again. Work brings it back every 90
   seconds; there is no owned sandbox package yet.
 - Sleeping in a bed relies on the same unverified bed marker bit as [NPC-ACTIONS.md](NPC-ACTIONS.md).
+- Off-screen arrival for meetings (register R2160, held) is only behind `NPC_MEETINGS_ENABLED`. Whether an unloaded
+  actor's position reads as the marker right after `MoveTo` is not observed in game; without it no arrival is reported.
+- A loaded NPC far from the place walks the whole way and may not arrive inside the window.

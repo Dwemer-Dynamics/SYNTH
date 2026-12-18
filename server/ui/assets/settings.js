@@ -52,7 +52,7 @@ const synthSettingsLayout = (() => {
                 'FEATURES@MEMORY_EMBEDDING@USE_TEXT2VEC', 'FEATURES@MEMORY_EMBEDDING@AUTO_CREATE_SUMMARY_INTERVAL']],
             ['Profiles & biographies', 'Locking edited NPC profiles and filling in empty ones from play.', ['AUTO_LOCK_PROFILE',
                 'AUTOFILL_CUSTOM_PROFILES', ['AUTOFILL_CUSTOM_PROFILES_TRIGGER', {min: 10, max: 100}], 'BIOGRAPHY_AUTOFILL_ENABLED',
-                ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED', 'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY']],
+                ['BIOGRAPHY_AUTOFILL_MIN_LINES', {min: 10, max: 100}], 'NPC_HYPNOSIS_ENABLED', 'NPC_MEETINGS_ENABLED', 'CLEAN_CONTEXT_FOCUS_CHAT_HISTORY']],
         ],
         'context-knowledge': [
             ['Context', 'What NPCs are told about their surroundings on every turn.', ['GROUND_ITEMS_DESCRIPTIONS_ONLY',

@@ -407,6 +407,10 @@ foreach (\Synth\Managers\ActionsManager\ActionRegistry::declarations() as $synth
         $synthParameters['properties']['target']['enum'] = is_array($synthRuntimeTargetEnums[$synthActionDeclaration->code])
             ? $synthRuntimeTargetEnums[$synthActionDeclaration->code] : [];
     }
+    // Set_Schedule offers its one-time meeting only while NPC_MEETINGS_ENABLED is on (NpcTaskManager).
+    if ($synthActionDeclaration->code === 'SetSchedule') {
+        $synthParameters = \Synth\Managers\NpcTaskManager\NpcSchedules::offeredParameters($synthParameters);
+    }
     if (($synthParameters['properties'] ?? null) === []) {
         $synthParameters['properties'] = (object) [];
     }

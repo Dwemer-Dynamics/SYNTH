@@ -1,0 +1,8 @@
+# Structure of Version20261230100000 (one-time player meetings on core_npc_schedule). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_npc_schedule|meeting_arrived_gamets|bigint|int8|YES||
+column|public|core_npc_schedule|meeting_outcome|text|text|YES||
+column|public|core_npc_schedule|meeting_outcome_gamets|bigint|int8|YES||
+column|public|core_npc_schedule|once_day|integer|int4|YES||
+constraint|public|core_npc_schedule|core_npc_schedule_activity_check|c|t|CHECK ((activity = ANY (ARRAY['sleep'::text, 'work'::text, 'meet'::text])))
+constraint|public|core_npc_schedule|core_npc_schedule_meeting_check|c|t|CHECK ((((activity = 'meet'::text) = (once_day IS NOT NULL)) AND ((activity <> 'meet'::text) OR (place_name IS NOT NULL)) AND ((once_day IS NULL) OR (once_day >= 0)) AND ((meeting_outcome IS NULL) = (meeting_outcome_gamets IS NULL)) AND ((activity = 'meet'::text) OR ((meeting_outcome IS NULL) AND (meeting_arrived_gamets IS NULL)))))
+constraint|public|core_npc_schedule|core_npc_schedule_outcome_check|c|t|CHECK ((meeting_outcome = ANY (ARRAY['met'::text, 'no_show'::text, 'npc_missed'::text])))
