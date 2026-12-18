@@ -6,7 +6,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'roleplay-memories', class: 'control-view roleplay-view', title: 'Memories', note: 'What NPCs remember of your time together. Forget what should not come back, correct what came out wrong.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memories.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/roleplay-memories.css?v=memory-density-1">{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-history-open>Change history</button>'}) }}{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -18,7 +18,7 @@
 </div>
 <form class="control-filters" data-filters role="search" aria-label="Filter memories">
     <label>Status<select name="status"><option value="active">Remembered</option><option value="forgotten">Forgotten</option><option value="">All</option></select></label>
-    <label class="control-grow">Search<input type="search" name="q" maxlength="200" placeholder="Summary, people, tags or place"></label>
+    <input type="search" aria-label="Search memories by summary, people, tags or place" name="q" maxlength="200" placeholder="Search memories">
     <div class="control-filter-actions"><button type="submit" class="btn-primary">Apply</button><a class="button" data-clear hidden>Clear</a></div>
 </form>
 <div class="synth-toolbar">
