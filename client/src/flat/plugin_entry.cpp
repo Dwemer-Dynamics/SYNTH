@@ -1956,6 +1956,8 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         drop_pip_vision_capture();
         synth::HeadTracking::get().forgetAll();
         synth::adapters::commonlib::save_context_store.begin_load();
+        // A load moves time and the player; the fast-travel sample must not compare across it.
+        synth::adapters::FlatWorldEvents::reset();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
     case F4SE::MessagingInterface::kPostLoadGame: {
@@ -1980,6 +1982,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
         return;
     case F4SE::MessagingInterface::kNewGame: {
         drop_pip_vision_capture();
+        synth::adapters::FlatWorldEvents::reset();
         synth::HeadTracking::get().forgetAll();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {

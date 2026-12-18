@@ -85,9 +85,11 @@ same checks and scoring; nothing is claimed yet. The picked NPC becomes the requ
 again and claims the gap. The history takes the speaker from the recorded dialogue route, not the asked actor.
 
 `WorldEventComment` binds a `world_reaction` to a world event this session stored (`WorldEventHistory`): `downed`,
-`container_exchange`, `item_picked_up` or `furniture_used`, at most 60 seconds old, first claim only, with the Sole
-Survivor alive and out of combat. Its catalog fact is built from the stored event, never from client text. These four
-events are listed in the profile `RPG_COMMENTS` choices; a saved list does not contain them until it is edited.
+`fast_travel`, `container_exchange`, `item_picked_up` or `furniture_used`, at most 60 seconds old, first claim only,
+with the Sole Survivor alive and out of combat. Its catalog fact is built from the stored event, never from client text;
+a fast-travel arrival reads "You and <player> have just arrived at <destination> after travelling about <n> hours", with
+"their destination" when the trip named none. These five events are listed in the profile `RPG_COMMENTS` choices; a
+saved list does not contain them until it is edited.
 
 ## Control event
 

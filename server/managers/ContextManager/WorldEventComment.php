@@ -18,7 +18,7 @@ use Synth\Core\DbManager\Dao\ProtocolEventDao;
 final class WorldEventComment
 {
     // The world_events kinds that get a comment; each is a row of EventCommentCatalog.
-    public const KINDS = ['downed', 'container_exchange', 'item_picked_up', 'furniture_used'];
+    public const KINDS = ['downed', 'fast_travel', 'container_exchange', 'item_picked_up', 'furniture_used'];
     public const FRESH_MS = 60000;
 
     /**
@@ -115,6 +115,18 @@ final class WorldEventComment
             'exchange' => implode('; ', $exchange),
             'item' => isset($input['object']) ? $input['object']['display_name'] . (($input['count'] ?? 1) > 1 ? ' x' . $input['count'] : '') : '',
             'object' => $input['object']['display_name'] ?? '',
+            'destination' => $input['destination'] ?? '',
+            'hours' => isset($input['game_hours']) ? self::hours((float) $input['game_hours']) : '',
         ];
+    }
+
+    // Travel time as words: "about 3.5 hours", or "less than an hour".
+    private static function hours(float $hours): string
+    {
+        if ($hours < 1) {
+            return 'less than an hour';
+        }
+        $text = rtrim(rtrim(number_format($hours, 1, '.', ''), '0'), '.');
+        return 'about ' . $text . ' hour' . ($text === '1' ? '' : 's');
     }
 }
