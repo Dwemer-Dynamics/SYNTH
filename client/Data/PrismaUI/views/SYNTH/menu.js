@@ -926,9 +926,11 @@
         session.capabilities = session.capabilities.filter(key => typeof key === 'string' && !key.startsWith('standingNote'));
         syncControls();
         // Keep an unconfirmed draft available for review without allowing another write.
-        if (!note.value) {
+        if (!note.value && !note.dataset.saved) {
             if (document.activeElement === byId('description')) byId('show-npcs').focus();
             showDescription(false);
+        } else if (!drawer.hidden && !byId('notes').hidden && document.activeElement === document.body) {
+            byId('description').focus();
         }
         byId('note-status').textContent = 'Note unconfirmed. Reopen to refresh.';
     }
@@ -970,7 +972,7 @@
                 // Keep keyboard order aligned with the entry point, including after Back.
                 if (selected.focusRoleplay) settings.prepend(roleplaySection);
                 else settings.append(roleplaySection);
-                byId('profile-panel-target').textContent = name + ' · ' + relation + (role ? ' · ' + role : '');
+                byId('profile-panel-target').textContent = name + ' · ' + relation + ' · ' + (role || rid);
                 dialog.hidden = false;
                 chat.setAttribute('aria-hidden', 'true');
                 byId('profile-close').focus();
@@ -1282,7 +1284,7 @@
     document.querySelectorAll('[data-close]').forEach(button => { button.onclick = close; });
     // Keep profiles reachable while editing a scene description.
     function showDescription(open) {
-        const available = can('standingNoteRead') || !!note.value;
+        const available = can('standingNoteRead') || !!note.value || !!note.dataset.saved;
         byId('description').hidden = !available;
         const fallback = byId('description-unavailable');
         if (fallback) fallback.hidden = available;
