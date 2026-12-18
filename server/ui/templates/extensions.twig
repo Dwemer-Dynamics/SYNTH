@@ -1,11 +1,24 @@
 {#
   Settings > Extensions (/ui/configuration?tab=extensions): the installed extensions with their state, switched on or off
   through POST /api/v1/extensions/{id}/enable|disable. The API owns validation, the allowlist and the state file.
-  ui/assets/extensions.js fills it.
+  Opening Talk Awareness settings reads its public declaration. Only Save posts staged changes.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'extensions', class: 'control-view', title: 'Extensions', note: 'Extensions add behaviour to dialogue. One that keeps failing is switched off; enable it again once it is fixed.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
+<style>
+    [data-page="extensions"] summary { color: var(--synth-accent); cursor: pointer; }
+    [data-page="extensions"] .synth-status:empty { min-height: 0; margin: 0; }
+    @media (max-width: 540px) {
+        [data-page="extensions"] .control-table thead { position: absolute; clip-path: inset(50%); }
+        [data-page="extensions"] .control-table tr { display: grid; grid-template-columns: auto 1fr auto; align-items: center; }
+        [data-page="extensions"] .control-table td:first-child { grid-column: 1 / -1; }
+        [data-page="extensions"] .control-table td:not(:first-child) { border: 0; padding-top: 0; }
+        [data-page="extensions"] .synth-pill { white-space: normal; }
+    }
+</style>
+{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 <p class="synth-status" data-status role="status">Loading extensions…</p>
@@ -15,6 +28,26 @@
         <tbody data-rows></tbody>
     </table>
 </div>
+<template data-talk-settings>
+    <details>
+        <summary class="synth-stat-label">Settings<span class="visually-hidden"> for Talk Awareness</span></summary>
+        <form aria-label="Talk Awareness settings" hidden>
+            <label for="first-meeting">Say when this is the first talk</label>
+            <input id="first-meeting" name="mention_first_meeting" type="checkbox" aria-describedby="meeting-state">
+            <span id="meeting-state" class="synth-muted"></span>
+            <div class="synth-toolbar">
+                <button type="button" class="btn-sm" data-reset>Reset to default</button>
+                <button type="submit" class="btn-save">Save settings</button>
+                <button type="button" data-discard>Discard changes</button>
+            </div>
+            <p class="synth-muted">Changes apply the next time the extension starts. Long-running workers may need a restart. Saving leaves disabled extensions off.</p>
+        </form>
+        <div class="control-dialog-actions">
+            <span class="synth-status" role="status"></span>
+            <button type="button" data-reload hidden>Reload settings</button>
+        </div>
+    </details>
+</template>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/extensions.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/extensions.js?settings=2" defer></script>{% endblock %}
