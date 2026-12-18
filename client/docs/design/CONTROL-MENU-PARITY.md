@@ -49,6 +49,9 @@ SYNTH registers its hotkeys in the framework registry for conflict awareness onl
 
 ## Settings and response ownership
 
+If a hotkey default is in use, free it in Controls or the hotkey manager before retrying.
+Refresh on the local settings page rescans microphones without changing the saved device.
+
 The coordinator loads local configuration without accessing game objects. Valid settings remain visible without an AI connection. Hotkey-only edits use a game-thread snapshot without retiring the session. Other settings wait for an idle, menu-free reconnect. Input captured by the menu must not submit a microphone recording.
 
 `control.menu` adds a closed v2 control RPC with no dialogue context sequence. Mode/model preferences reuse `conf_opts`. Text/audio requests carry their copied selection. Old or malformed control requests are rejected by the initialized-session/generation checks. Existing dialogue cancellation and response envelopes remain authoritative.

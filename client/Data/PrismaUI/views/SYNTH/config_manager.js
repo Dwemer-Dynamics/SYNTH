@@ -50,7 +50,7 @@
                     ["Audio.HeadTrackingReleaseSeconds", "Head Tracking Release", "integer", "Flat only. Seconds an NPC keeps looking after its last line. 0 releases at once.", 0.0, 60.0, 1.0]
                 ],
                 "Microphone": [
-                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input device in Windows sound settings. A chosen device that is unplugged is not replaced by another."],
+                    ["OpenMic.MicrophoneDevice", "Microphone", "microphone", "The recording device for Hold to Talk and Open Mic. Windows Default follows the default input device in Windows sound settings. A chosen device that is unplugged is not replaced by another. After plugging in or unplugging a microphone, select Refresh to update this list."],
                     ["Input.PushToTalkEnabled", "Enable Hold to Talk", "toggle", "Allow the Hold to Talk hotkey to record voice input. Set the key on the Controls page."],
                     ["OpenMic.Enabled", "Enable Open Mic", "toggle", "Listen for speech during normal gameplay. The NPC is chosen when speech starts: your crosshair NPC, otherwise the nearest eligible NPC within hearing range. Narrator and Injection Log chat modes choose no NPC."],
                     ["OpenMic.Muted", "Mute Open Mic", "toggle", "Saved preference: mute open mic detection without disabling it. The Open Mic Mute hotkey on the Controls page only toggles mute for the current session; reloading restores this saved value."],
@@ -253,7 +253,8 @@
             return;
         }
         if (op === 'close' && !globalPanel.hidden && (starWork || saving || dirtyGlobals())) {
-            if (!starWork && !saving && !waiting && !expired && !uncertain && !recovery && !conflict &&
+            if (uncertain) return globalActions();
+            if (!starWork && !saving && !waiting && !expired && !recovery && !conflict &&
                 snapshot.editable === true && review?.showModal && getComputedStyle(review).getPropertyValue('--review-ready')) {
                 return reviewGlobals();
             }
@@ -355,7 +356,11 @@
             keyConflict = null;
         }
         if (data.outcome === 'error') {
-            message('SYNTH could not confirm the request (' + data.code + '). Showing native values.', true);
+            if (command?.op === 'default' && command.setting?.startsWith('Hotkeys.') && data.code === 'conflict') {
+                message('The default key is already in use. Free it in Controls or your hotkey manager, then try Default again. You can also choose another key.', true);
+            } else {
+                message('SYNTH could not confirm the request (' + data.code + '). Showing native values.', true);
+            }
         } else {
             if (command?.setting) drafts.delete(command.setting);
             message(command?.op === 'run' ? 'Request recorded. Completion is not reported here.' :

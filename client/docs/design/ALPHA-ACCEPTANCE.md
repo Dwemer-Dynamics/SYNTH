@@ -34,6 +34,9 @@
 
 ## Flat Globals
 
+- [ ] After a save times out, try Escape and Close. Confirm Save stays disabled and the
+      instruction to discard and reload remains visible. Choose Discard and verify the reread.
+
 - [ ] Change four switches and filter one out. Try Close and Escape. Expand the review and
       check all four names at enlarged scale. Hold Enter on Keep editing and verify focus,
       filter and draft survive. Discard should leave Settings open without saving.
