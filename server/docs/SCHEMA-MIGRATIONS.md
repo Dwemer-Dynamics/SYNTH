@@ -44,11 +44,11 @@ before retrying. After a restore, revoke receipts while drained and verify zero 
 before resuming writers. Verify the ledger, column shape and writer permissions separately.
 This migration does not enable native favorite edits.
 
-To roll back, use the new runner to revert to `Version20261229180000`. It checks the complete
+After reverting migration 59 with access closed, use the new runner to revert to `Version20261229180000`. It checks the complete
 grant and refuses dependent receipt storage before dropping only the receipt column. Confirm
 57 records, column absence, retained switch drafts and successful previous-runner bootstrap
 before switching back. Reverting through `Version20261229150000` revokes switch grants too.
-On reapply, confirm 58 records and zero non-null receipts.
+On reapply to the current version, confirm 59 records and zero non-null receipts.
 
 ## Source
 
