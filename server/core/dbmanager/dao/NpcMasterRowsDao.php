@@ -105,6 +105,30 @@ final class NpcMasterRowsDao
         return $this->db->updateRow($table, $filtered, $where);
     }
 
+    // Merge only this timestamp so other keys keep their JSON types and numeric precision.
+    public function saveLegacyMiddleTermSummary(string $table, int $id, string $gamets, string $summary): bool {
+        // Older lists represent timestamps indexed from zero.
+        $history = "extended_data->'middle_term_memory'";
+        $result = $this->db->execQuery("
+            UPDATE {$table}
+            SET extended_data = COALESCE(NULLIF(extended_data, '[]'::jsonb), '{}'::jsonb)
+                || jsonb_build_object('middle_term_memory',
+                    CASE jsonb_typeof({$history})
+                        WHEN 'object' THEN {$history}
+                        WHEN 'array' THEN COALESCE((
+                            SELECT jsonb_object_agg((n - 1)::text, entry)
+                            FROM jsonb_array_elements({$history}) WITH ORDINALITY AS a(entry, n)
+                        ), '{}'::jsonb)
+                        ELSE '{}'::jsonb
+                    END || jsonb_build_object($2::text, $3::text))
+            WHERE id = $1 AND actor_identity_id IS NULL
+                AND (extended_data IS NULL OR extended_data = '[]'::jsonb OR jsonb_typeof(extended_data) = 'object')
+                AND COALESCE(jsonb_typeof({$history}), 'null') IN ('object', 'array', 'null')",
+            [$id, $gamets, $summary]
+        );
+        return $result && pg_affected_rows($result) === 1;
+    }
+
     /** Records a missing-voice refresh request on a voiceless NPC row and confirms it changed. */
     public function markVoiceRefreshRequested(string $table, int $id, int $requestedAt, int $attempts): bool {
         return (bool) $this->db->fetchOne("

@@ -356,6 +356,20 @@ class NpcMaster
         return $data;
     }
 
+    // Legacy summaries may only follow the original unbound NPC through generation.
+    public function saveLegacyMiddleTermSummary(array $npc, string $gamets, string $summary): bool {
+        $id = (int) $npc['id'];
+        return $this->withProfileRowWrite($id, function ($row) use ($id, $npc, $gamets, $summary) {
+            // Recheck identity after waiting for any editor or registration transaction.
+            if ($row['actor_identity_id'] !== null || $npc['actor_identity_id'] !== null
+                || $row['md5'] !== $npc['md5'] || $row['npc_name'] !== $npc['npc_name']) {
+                return false;
+            }
+
+            return $this->rows->saveLegacyMiddleTermSummary($this->table, $id, $gamets, $summary);
+        }, true);
+    }
+
     // Record a missing-voice refresh without rewriting the NPC row captured by the request.
     public function updateVoiceRefreshRequest(int $id, int $requestedAt, ?int $attempts = null, ?int $expectedActorId = null): bool {
         $id = max(0, $id);

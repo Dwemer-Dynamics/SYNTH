@@ -171,10 +171,7 @@ Logger::debug(__LINE__ . " " . (microtime(true) - $startTime));
 print_r($buffer).PHP_EOL;
 
 if ($buffer) {
-    $extended_data=$npcMaster->getExtendedData($currentNpcData);
-    $extended_data["middle_term_memory"][$lastgamets]=$buffer;
-    $currentNpcData=$npcMaster->setExtendedData($currentNpcData,$extended_data);
-    $npcMaster->updateByArray($currentNpcData);
+    $npcMaster->saveLegacyMiddleTermSummary($currentNpcData, (string) $lastgamets, $buffer);
     \Synth\Bootstrap::set('ONCE_PER_RUN', true);
 } else 
     Logger::error(__LINE__ . " Buffer was empty. not writing middleterm " . (microtime(true) - $startTime));
