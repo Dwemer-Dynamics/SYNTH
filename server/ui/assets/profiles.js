@@ -484,11 +484,13 @@ SynthUi.page('profiles', ctx => {
         };
 
         const head = h('div', {class: 'pf-editor-head'},
-            h('div', {}, h('small', {text: 'Editing Profile'}), h('h2', {text: profile.label || 'Profile #' + profile.id})),
+            h('div', {}, h('small', {text: 'Editing Profile #' + id}), h('h2', {text: profile.label || 'Profile #' + profile.id})),
             line, saveProfile, reload);
         $('[data-pf-delete]').replaceWith(remove);
         metadataButton.hidden = false;
-        const actions = h('div', {class: 'pf-actions'}, metadataButton, testButton);
+        const assigned = h('a', {href: url.ui('/configuration', {tab: 'npc', profile: id}),
+            target: '_blank', rel: 'noopener', text: 'View assigned NPCs (new tab)'});
+        const actions = h('div', {class: 'pf-actions'}, metadataButton, testButton, assigned);
         editorBox.replaceChildren(head, actions, core, connectors, switches, chanceSection, overrides);
         syncPicker();
         editorBox.oninput = changed;

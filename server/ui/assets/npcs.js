@@ -60,9 +60,12 @@ SynthUi.page('npcs', ctx => {
         || (wanted !== null && wanted !== 'new' && !validId(wanted))
         || (wanted !== null && (params.getAll('tab').length !== 1 || params.get('tab') !== 'npc'))
         || (params.has('npcTab') && (!general || params.getAll('npcTab').length !== 1 || !validId(wanted)));
+    const invalidProfile = params.getAll('profile').length > 1
+        || [...params.keys()].some(key => key.startsWith('profile['))
+        || (params.has('profile') && !validId(params.get('profile')));
     const view = {
         q: (params.get('q') ?? '').slice(0, 128),
-        profile: /^[1-9][0-9]{0,9}$/.test(params.get('profile') ?? '') ? params.get('profile') : '',
+        profile: invalidProfile ? '' : params.get('profile') ?? '',
         favorite: params.get('favorite') === '1' ? '1' : '',
         locked: params.get('locked') === '1' ? '1' : '',
         letter: LETTERS.includes(params.get('letter') ?? '') ? params.get('letter') : '',
@@ -80,7 +83,7 @@ SynthUi.page('npcs', ctx => {
         });
         next.delete('npcTab');
         for (const key of [...next.keys()]) {
-            if (bracketed.test(key) || key === 'actor') next.delete(key);
+            if (bracketed.test(key) || key.startsWith('profile[') || key === 'actor') next.delete(key);
         }
         const selection = editor || pending;
         if (selection) next.set('npc', selection.id === null ? 'new' : String(selection.id)); else next.delete('npc');
@@ -325,6 +328,27 @@ SynthUi.page('npcs', ctx => {
             });
             name.prepend(tip);
             node.append(note);
+        }
+        if (field.kind === 'profile') {
+            const saved = h('small', {class: 'synth-muted'});
+            const pendingChoice = h('small', {role: 'status'});
+            node.append(saved, pendingChoice);
+            // Only a confirmed record can change the shared profile destination.
+            const showChoice = () => {
+                const id = editor.record.profile_id;
+                pendingChoice.textContent = control.value === String(id ?? '') ? ''
+                    : control.value ? 'Unsaved choice #' + control.value : 'Unsaved choice: no profile';
+            };
+            control.addEventListener('change', showChoice);
+            control.addEventListener('input', showChoice);
+            return {control, node, showSaved: id => {
+                // The two lists use different orders. Let Profiles verify even an unlisted ID.
+                saved.replaceChildren(validId(id) ? h('a', {
+                    href: url.ui('/configuration', {tab: 'profiles', profile: id}), target: '_blank', rel: 'noopener',
+                    text: 'Open saved shared profile #' + id + ' (new tab)',
+                }) : id == null ? 'No saved profile' : 'Saved profile unavailable');
+                showChoice();
+            }};
         }
         return {control, node};
     };
@@ -621,6 +645,7 @@ SynthUi.page('npcs', ctx => {
             else if (field.kind === 'profile') selectProfile(control, record[field.name]);
             else control.value = record[field.name] === null || record[field.name] === undefined ? '' : String(record[field.name]);
         }
+        editor.showSavedProfile(record.profile_id);
         if (!changed(overrides.thoughts)) overrides.thoughts.value = thoughtsValue(record);
         if (!changed(overrides.dynamic)) overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
         const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
@@ -653,6 +678,7 @@ SynthUi.page('npcs', ctx => {
 
     const buildEditor = () => {
         const controls = {};
+        let showSavedProfile;
         const panels = {};
         tabsBox.replaceChildren(...TABS.map(tab => {
             const button = h('button', {type: 'button', role: 'tab', id: 'npc-tab-' + tab.key, 'data-tab': tab.key, 'aria-controls': 'npc-panel-' + tab.key},
@@ -674,7 +700,8 @@ SynthUi.page('npcs', ctx => {
                     group = h('fieldset', {class: 'npcs-group is-wide'}, h('legend', {text: field.group || field.label}));
                     panels[tab].append(group);
                 }
-                const {control, node} = fieldControl(field);
+                const {control, node, showSaved} = fieldControl(field);
+                if (showSaved) showSavedProfile = showSaved;
                 controls[field.name] = control;
                 group.append(node);
             }
@@ -692,7 +719,7 @@ SynthUi.page('npcs', ctx => {
                 h('small', {class: 'synth-muted', text: 'Asks the Memory summary connector how this NPC changed across its snapshots.'})),
             h('div', {'data-history': ''})));
         panels.info.append(h('div', {class: 'is-wide', 'data-info': ''}));
-        return {controls, panels, overrides};
+        return {controls, panels, overrides, showSavedProfile};
     };
 
     // Refresh on each visit. A save, another visit or a different editor invalidates the pending read.
@@ -1935,6 +1962,11 @@ SynthUi.page('npcs', ctx => {
         select.append(...profiles.map(profileOption));
         for (const bulkSelect of [$('[data-bulk-source]'), $('[data-bulk-target]')]) {
             bulkSelect.append(h('option', {value: '', text: 'Choose a profile'}), ...profiles.map(profileOption));
+        }
+        if (invalidProfile) {
+            clear.hidden = false;
+            status(line, 'Invalid profile filter. Choose a profile or clear the filters.', 'error');
+            return;
         }
         await loadList();
         if (signal.aborted || opened) return;
