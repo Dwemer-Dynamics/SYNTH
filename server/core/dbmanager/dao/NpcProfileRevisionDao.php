@@ -19,16 +19,27 @@ final class NpcProfileRevisionDao
     use ProfileInspection;
 
     /** Save one unbound generation atomically, leaving an enclosing transaction under its caller's control. */
-    public function saveGenerated(int $id, string $name, array $fields, array $flags, ?int $stamp): void {
+    public function saveGenerated(int $id, string $name, array $fields, array $flags, ?int $stamp, ?string $jobId = null): void {
         $db = $this->connection();
-        $write = function () use ($db, $id, $name, $fields, $flags, $stamp): void {
+        $write = function () use ($db, $id, $name, $fields, $flags, $stamp, $jobId): void {
             $columns = implode(', ', NpcProfileRevision::FIELDS);
+            $select = $jobId === null ? $columns : "$columns, extended_data";
             $before = $db->fetchAssociative(
-                "SELECT $columns FROM public.core_npc WHERE id = ? AND npc_name = ? AND actor_identity_id IS NULL FOR UPDATE",
+                "SELECT $select FROM public.core_npc WHERE id = ? AND npc_name = ? AND actor_identity_id IS NULL FOR UPDATE",
                 [$id, $name]
             );
             if (!$before) {
                 throw new \RuntimeException('Dynamic profile target changed.');
+            }
+
+            // A replacement, cancellation or completed job retires the worker before any history is written.
+            if ($jobId !== null) {
+                $state = json_decode($before['extended_data'] ?? '{}', true, 512, JSON_THROW_ON_ERROR);
+                unset($before['extended_data']);
+                if (empty($state['auto_profile_pending']) || ($state['auto_profile_last_error'] ?? null) !== 'queued_async'
+                    || ($state['auto_profile_job_id'] ?? null) !== $jobId) {
+                    throw new \RuntimeException('Autofill attempt changed.');
+                }
             }
 
             // Copy the locked row in PostgreSQL so JSON objects and numeric values survive unchanged.
@@ -50,7 +61,7 @@ final class NpcProfileRevisionDao
             }
             if ($flags) {
                 $set[] = "extended_data = (COALESCE(NULLIF(extended_data, '[]'::jsonb), '{}'::jsonb)
-                    - 'auto_profile_last_error' - 'auto_profile_last_attempt_ts') || CAST(? AS jsonb)";
+                    - 'auto_profile_last_error' - 'auto_profile_last_attempt_ts' - 'auto_profile_job_id') || CAST(? AS jsonb)";
                 $values[] = json_encode($flags, JSON_THROW_ON_ERROR);
             }
             $after = $db->fetchAssociative(

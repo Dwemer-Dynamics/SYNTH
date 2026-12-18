@@ -370,6 +370,64 @@ class NpcMaster
         }, true);
     }
 
+    /** A delayed queue or failure must not supersede a newer attempt, cancellation or completed generation. */
+    private static function sameAutofillAttempt(array $snapshot, array $row): bool {
+        if ($snapshot['npc_name'] !== $row['npc_name'] || $snapshot['actor_identity_id'] !== $row['actor_identity_id']) {
+            return false;
+        }
+        $before = json_decode($snapshot['extended_data'] ?? '{}');
+        $current = json_decode($row['extended_data'] ?? '{}');
+        if (!is_object($before) || !is_object($current)) {
+            return false;
+        }
+        foreach (['auto_profile_pending', 'auto_profile_generated', 'auto_profile_generated_by',
+            'auto_profile_generated_at_gamets', 'auto_profile_last_attempt_ts', 'auto_profile_last_error',
+            'auto_profile_job_id'] as $key) {
+            if (($before->$key ?? null) !== ($current->$key ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Hold the row until dispatch and its marker commit together. A failed dispatch leaves no cooldown.
+    public function queueAutofill(array $snapshot, callable $dispatch): bool {
+        $id = (int) $snapshot['id'];
+        return $this->withProfileRowWrite($id, function ($row) use ($snapshot, $id, $dispatch) {
+            if (!self::sameAutofillAttempt($snapshot, $row)) {
+                return false;
+            }
+            $jobId = bin2hex(random_bytes(16));
+            return $dispatch($jobId)
+                && $this->rows->stampAutofillAttempt($this->table, $id, 'queued_async', time(), $jobId);
+        }, true);
+    }
+
+    // Wait for the dispatch transaction before taking the worker snapshot. Keep legacy name lookup scope.
+    public function queuedAutofillProfile(string $name, int $id, string $jobId): ?array {
+        if ($id <= 0 || $jobId === '') {
+            return null;
+        }
+        return $this->withProfileRowWrite($id, function ($row) use ($name, $jobId) {
+            $data = $this->getExtendedData($row);
+            return $row['npc_name'] === $name && $row['actor_identity_id'] === null
+                && !empty($data['auto_profile_pending'])
+                && ($data['auto_profile_last_error'] ?? null) === 'queued_async'
+                && ($data['auto_profile_job_id'] ?? null) === $jobId
+                ? $row : null;
+        }, true) ?: null;
+    }
+
+    // Keep native ownership checks and lock even inside a caller transaction.
+    public function stampAutofillAttempt(array $snapshot, string $error): bool {
+        $id = (int) $snapshot['id'];
+        return $this->withProfileRowWrite($id, function ($row) use ($snapshot, $id, $error) {
+            return self::sameAutofillAttempt($snapshot, $row)
+                && $this->rows->stampAutofillAttempt($this->table, $id, $error, time());
+        }, true);
+    }
+
     // Record a missing-voice refresh without rewriting the NPC row captured by the request.
     public function updateVoiceRefreshRequest(int $id, int $requestedAt, ?int $attempts = null, ?int $expectedActorId = null): bool {
         $id = max(0, $id);

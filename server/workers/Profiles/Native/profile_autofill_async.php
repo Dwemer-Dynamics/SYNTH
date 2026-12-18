@@ -62,7 +62,7 @@ if (!function_exists('synthSpawnProfileAutofillWorker')) {
             Logger::debug('[PROFILE_AUTOFILL] Worker already queued or active' . Logger::formatContext([
                 'npc' => $npcName,
             ]));
-            return true;
+            return false;
         }
 
         if (@file_put_contents($lockPath, (string)time(), LOCK_EX) === false) {
