@@ -190,7 +190,8 @@
                 !/^setting-global-[A-Za-z0-9_-]+$/.test(id) || seen.has(id)) continue;
             seen.add(id);
             const where = 'Settings › ' + page.label + ' › ' + section + ' · ' + key;
-            items.push({link: page.link, id, label, where});
+            const text = [label, where, entry.aliases].join(' ').toLowerCase();
+            items.push({link: page.link, id, label, where, text});
         }
         return items;
     };

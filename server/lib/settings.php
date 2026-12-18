@@ -276,6 +276,7 @@ if (!function_exists('synthPrettySettingLabel')) {
         }
 
         $customLabels = [
+            'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' => 'Short-Term Memory (Compact)',
             'CORE_CONNECTOR_PLAYER' => 'Player Respeech',
             'CORE_CONNECTOR_DIARY' => 'Diary model',
             'CORE_CONNECTOR_SUMMARY' => 'Summaries',
