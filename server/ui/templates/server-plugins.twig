@@ -1,16 +1,17 @@
 {#
   Settings > Server Plugins (/ui/configuration?tab=serverplugins): the bundled server-plugin packages SYNTH installs when
-  the game loads, from GET ui/api/plugin_packages.php?action=packages. Read-only; ui/assets/server-plugins.js fills it.
+  the game loads, from GET ui/api/plugin_packages.php?action=inventory. Read-only; ui/assets/server-plugins.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
-{% set page = {key: 'server-plugins', class: 'plugins-page', title: 'Server Plugins', note: 'Bundled plugins install when Fallout 4 loads. Updates keep settings and data.'} %}
+{% set page = {key: 'server-plugin-inventory', class: 'plugins-page', title: 'Server Plugins', note: 'Installation records do not show which plugins are running.'} %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/server-plugins.css?v=package-1">{% endblock %}
-{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-refresh>Refresh</button>'}) }}{% endblock %}
+{% block page_head %}{% import 'components/ui.twig' as ui %}{{ ui.page_head(page.title, page.note, {actions_html: '<button type="button" data-refresh disabled>Refresh</button>'}) }}{% endblock %}
 {% block page_body %}
-<p class="synth-status" data-status role="status">Loading installed packages…</p>
+<p class="synth-status" data-status role="status">Reload this page if installation records do not load.</p>
 <section aria-labelledby="plugins-installed-title">
-    <h2 id="plugins-installed-title">Installed</h2>
-    <ul class="plugins-grid" aria-label="Installed packages" data-rows hidden></ul>
+    <h2 id="plugins-installed-title">Recorded installations</h2>
+    <ul class="plugins-grid" aria-label="Recorded package installations" data-rows hidden></ul>
 </section>
+<p>Manage extensions separately in <a href="{{ ui_base_path }}/configuration?tab=extensions">Extensions</a>.</p>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js?v=package-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-plugins.js?v=inventory-1" defer></script>{% endblock %}
