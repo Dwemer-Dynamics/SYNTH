@@ -48,6 +48,15 @@ final class BglActivity
     }
 
     /**
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @return list<array{id: int, action: string, gamets: int}>
+     */
+    public static function ownDone(?object $db, string $playthroughId, string $npcFormId, array $load, int $since, int $limit): array
+    {
+        return BglActivityDao::current($db)->ownDone($playthroughId, $npcFormId, $load, $since, $limit);
+    }
+
+    /**
      * @param array{session_id: string, generation: int, sequence: int} $load
      * @return array{place_name: string, other_name: ?string, gamets: int}|null
      */

@@ -339,6 +339,13 @@ list, is stored `refused` with a fixed code (`not_offered`, `unknown_place`, `al
 `BglDrive::settle()` checks it inside the run's transaction, and it is stored with the run in `core_bgl_activity` (the run
 id, the load, the place, the other person, the goods and caps moved). No action leaves the NPC as it was.
 
+**Pace.** The run is also told the NPC's own done choices of its last 6 inner-life periods (at most 12 rows, read through
+the load's ancestry, `BglDrive::pace()`): how many of each action, counted once per period, and how many periods have no
+record, which stay unknown. Refused choices and the merchant's side of another NPC's deal are left out. After 3 work or
+travel choices in a row, with no rest and no period without a record between them, the prompt says the NPC would rather
+rest and marks `rest` so. It is a preference: nothing is refused, no run is added or skipped, and a choice says nothing
+about how long the NPC worked, travelled or slept. Observed NPCs (`none`) are not told.
+
 **Fallout 4.** The game does not move an unloaded NPC on the server's word, and SYNTH adds no package for it, so a trip is the
 NPC's own story: for its next run (one inner-life period) it is where it went (`BglDrive::tripPlace()`, "went there on their
 own"), and the page and prompts tell it. The game's position reads go on saying where its body is. The P17 routine steers the

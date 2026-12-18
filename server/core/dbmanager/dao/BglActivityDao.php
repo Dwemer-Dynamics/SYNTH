@@ -114,6 +114,30 @@ final class BglActivityDao
     }
 
     /**
+     * The NPC's own done activity visible from the load at or after $since and not after it, newest first: what it chose
+     * itself, without the merchant's side of a deal another NPC made with it or a refused choice.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, gamets: int} $load
+     * @return list<array{id: int, action: string, gamets: int}>
+     */
+    public function ownDone(string $playthroughId, string $npcFormId, array $load, int $since, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            BglLifeDao::lineage() . "
+             SELECT a.id, a.action, a.gamets FROM public.core_bgl_activity a
+              WHERE a.playthrough_id = :playthrough AND a.npc_form_id = :npc AND a.status = 'done'
+                AND a.gamets >= :since AND a.gamets <= :now AND " . BglLifeDao::visible('a') . '
+              ORDER BY a.gamets DESC, a.id DESC LIMIT :limit',
+            BglLifeDao::loadParameters($playthroughId, $load) + ['npc' => $npcFormId, 'since' => $since, 'now' => $load['gamets'],
+                'limit' => max(1, $limit)],
+            ['since' => ParameterType::INTEGER, 'now' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'action' => (string) $row['action'],
+            'gamets' => (int) $row['gamets']], $rows);
+    }
+
+    /**
      * The newest done trip (a travel or a visit) of the NPC visible from the load, at or after $since: where it went. Null when
      * it made none.
      *
