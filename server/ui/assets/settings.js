@@ -93,7 +93,8 @@ const synthSettingsLayout = (() => {
                 let id = base;
                 for (let n = 2; ids.has(id); n++) id = base + '-' + n;
                 ids.add(id);
-                destinations.set(key, {key, category, section, id});
+                const aliases = key === 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT' ? 'scene summaries (compact story)' : '';
+                destinations.set(key, {key, category, section, id, aliases});
             }
         }
     }
@@ -764,7 +765,7 @@ SynthUi.page('settings', ctx => {
                     const [key, extra] = Array.isArray(entry) ? entry : [entry, {}];
                     const definition = byKey[key];
                     if (!definition) continue;
-                    const {id} = destinations.get(key);
+                    const {id, aliases} = destinations.get(key);
                     const label = labelFor(key, labels);
                     const chance = chances.has(key);
                     if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
@@ -802,7 +803,7 @@ SynthUi.page('settings', ctx => {
                             portable.set(key, {row, valid});
                         }
                         const where = tab.querySelector('.tab-label').textContent + ' › ' + title;
-                        const text = [label, key, where, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
+                        const text = [label, key, where, aliases, node.querySelector('.st-help')?.textContent].join(' ').toLowerCase();
                         catalog.push(Object.assign(row, {id, label, where, text}));
                     }
                     if (MORE.has(key)) editors.push(row);
