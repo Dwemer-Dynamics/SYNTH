@@ -27,6 +27,13 @@ SynthUi.page('tts-studio', ctx => {
     let speaking = false;
     let sampleOwner = null;
     let playingSample = false;
+    let statusOwner = null;
+
+    // Uploads, searches and playback share a line. Only its latest writer can retire a message.
+    const report = (text, kind, owner = null) => {
+        statusOwner = owner;
+        status(statusLine, text, kind);
+    };
     let samples = [];
 
     const quiet = error => error?.name === 'AbortError';
@@ -39,7 +46,8 @@ SynthUi.page('tts-studio', ctx => {
         const current = () => !signal.aborted && (!owner || owner === sampleOwner);
         if (owner) sampleOwner = owner;
         if (button) button.disabled = true;
-        status(statusLine, label + '…');
+        const request = owner || {};
+        report(label + '…', 'status', request);
         try {
             const response = await fetch(url.root(path), {
                 method: 'POST', cache: 'no-store', credentials: 'same-origin', signal,
@@ -59,13 +67,15 @@ SynthUi.page('tts-studio', ctx => {
             audio.src = objectUrl;
             player.hidden = false;
             nowPlaying.textContent = label + (fallback ? ' (no saved voice, so the connector\'s fallback voice spoke)' : '');
-            status(statusLine, '');
+            if (statusOwner === request) report('', 'status', request);
             const playing = objectUrl;
             audio.play().catch(() => {
-                if (current() && playing === objectUrl) status(statusLine, 'Press play to listen.');
+                if (current() && playing === objectUrl && statusOwner === request) report('Press play to listen.', 'status', request);
             });
         } catch (error) {
-            if (current() && !quiet(error)) status(statusLine, error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
+            if (current() && statusOwner === request && !quiet(error)) {
+                report(error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error', request);
+            }
         } finally {
             if (current()) {
                 speaking = false;
@@ -105,16 +115,20 @@ SynthUi.page('tts-studio', ctx => {
         select.replaceChildren(...(usable.length
             ? usable.map(connector => h('option', {value: String(connector.id), text: connectorName(connector) + ' · ' + connector.driver}))
             : [h('option', {value: '', text: 'No TTS connector here yet'})]));
+        let pending = false;
         const ready = () => {
             const voice = voiceOf ? voiceOf() : voiceInput.value.trim();
-            button.disabled = !select.value || !VOICE_ID.test(voice || '') || !text.value.trim();
+            button.disabled = pending || !select.value || !VOICE_ID.test(voice || '') || !text.value.trim();
         };
         [select, voiceInput, text].forEach(input => input.addEventListener('input', ready));
-        button.addEventListener('click', () => {
+        button.addEventListener('click', async () => {
             const voice = voiceOf ? voiceOf() : voiceInput.value.trim();
             const connector = usable.find(item => String(item.id) === select.value);
-            playFrom('/voice/preview.php', {connector_id: Number(select.value), voice_id: voice, text: text.value.trim()},
+            pending = true;
+            await playFrom('/voice/preview.php', {connector_id: Number(select.value), voice_id: voice, text: text.value.trim()},
                 'Audition: ' + voice + ' through ' + (connector ? connectorName(connector) : 'the connector'), button);
+            pending = false;
+            if (!signal.aborted) ready();
         });
         ready();
         return ready;
@@ -141,7 +155,7 @@ SynthUi.page('tts-studio', ctx => {
             form.append('replace', replace.checked ? '1' : '0');
             [...files.files].forEach(file => form.append('file[]', file, file.name));
             button.disabled = true;
-            status(statusLine, 'Uploading…');
+            report('Uploading…');
             try {
                 const response = await fetch(url.root('/tts/voice-samples/upload'), {method: 'POST', body: form, cache: 'no-store',
                     credentials: 'same-origin', signal, headers: {Accept: 'application/json', 'X-Synth-Request': api.EDIT}});
@@ -152,11 +166,11 @@ SynthUi.page('tts-studio', ctx => {
                     ...(answer.stored?.length ? [h('li', {text: 'Stored: ' + answer.stored.join(', ')})] : []),
                     ...(answer.replaced?.length ? [h('li', {text: 'Replaced: ' + answer.replaced.join(', ')})] : []),
                     ...(answer.errors || []).map(error => h('li', {class: 'is-error', text: error})));
-                status(statusLine, '');
+                report('');
                 files.value = '';
                 if (stored.length) await onStored(stored, sendDefault ? send.checked : false);
             } catch (error) {
-                if (!quiet(error)) status(statusLine, error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
+                if (!quiet(error)) report(error.message === 'Failed to fetch' ? 'The server could not be reached.' : error.message, 'error');
             } finally {
                 button.disabled = !files.files.length;
             }
@@ -227,10 +241,8 @@ SynthUi.page('tts-studio', ctx => {
         };
         // Re-resolve even an unchanged ID after replacement. Retire only local sample playback.
         const choose = () => {
-            if (sampleOwner?.pending) {
-                speaking = false;
-                status(statusLine, '');
-            }
+            if (sampleOwner?.pending) speaking = false;
+            if (sampleOwner && statusOwner === sampleOwner) report('');
             if (playingSample) {
                 playingSample = false;
                 audio.pause();
@@ -352,7 +364,7 @@ SynthUi.page('tts-studio', ctx => {
                     npcSelect.replaceChildren(...(items.length ? items.map(npc => h('option', {value: String(npc.id),
                         text: npc.npc_name + ' · ' + (npc.voiceid || 'no saved voice')})) : [h('option', {value: '', text: 'No NPC matches'})]));
                 } catch (error) {
-                    if (!quiet(error)) status(statusLine, 'NPCs could not be searched: ' + error.message, 'error');
+                    if (!quiet(error)) report('NPCs could not be searched: ' + error.message, 'error');
                 }
                 npcReady();
             }, 250);
@@ -367,7 +379,7 @@ SynthUi.page('tts-studio', ctx => {
         try {
             refreshAudition = mountAudition(root.querySelector('[data-audition-slot]'), await loadConnectors(), () => chosen?.voice_id || '');
         } catch (error) {
-            if (!quiet(error)) status(statusLine, 'TTS connectors could not be read: ' + error.message, 'error');
+            if (!quiet(error)) report('TTS connectors could not be read: ' + error.message, 'error');
         }
     };
 
@@ -379,7 +391,7 @@ SynthUi.page('tts-studio', ctx => {
         try {
             connectors = (await loadConnectors()).filter(connector => connector.driver === data.driver);
         } catch (error) {
-            if (!quiet(error)) status(statusLine, 'TTS connectors could not be read: ' + error.message, 'error');
+            if (!quiet(error)) report('TTS connectors could not be read: ' + error.message, 'error');
             return;
         }
         list.replaceChildren(...(connectors.length ? connectors.map(connector => h('li', {},
@@ -663,7 +675,7 @@ SynthUi.page('tts-studio', ctx => {
             save.addEventListener('click', async () => {
                 const values = {fallback_male: male.value.trim(), fallback_female: female.value.trim()};
                 if (Object.values(values).some(value => value !== '' && !VOICE_ID.test(value))) {
-                    status(statusLine, 'A voice ID has letters, digits, "_", "-" and "." only.', 'error');
+                    report('A voice ID has letters, digits, "_", "-" and "." only.', 'error');
                     return;
                 }
                 const next = {...metadata};
@@ -678,7 +690,7 @@ SynthUi.page('tts-studio', ctx => {
                 } catch (error) {
                     if (quiet(error)) return;
                     save.disabled = false;
-                    status(statusLine, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
+                    report(error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
                 }
             });
             const card = h('section', {class: 'tts-fallback-card'},
