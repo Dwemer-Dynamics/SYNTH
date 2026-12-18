@@ -22,8 +22,38 @@ final class ActionCustomDao
         });
     }
 
+    /** The view hides case variants of a base code behind a custom row. Check both sources directly. */
+    public function storedCodes(): array {
+        return $this->connection()->fetchFirstColumn(
+            'SELECT code_name FROM public.core_action UNION ALL SELECT code_name FROM public.core_action_custom'
+        );
+    }
+
     /** Copy defaults only on creation. The combined view supplies the locked current values for omitted fields. */
-    public function patchCatalog(string $code, array $changes): bool {
+    public function patchCatalog(string $code, array $changes, ?array $defaults = null): bool {
+        // A declaration without a stored source can only create a new override. Never replace a competing row.
+        if ($defaults !== null) {
+            return $this->connection()->executeStatement(
+                'INSERT INTO public.core_action_custom
+                    (code_name, action_name, description, return_message, is_activated, available_to_npc,
+                     available_to_followers, available_to_narrator, parameters_json, metadata, game_function,
+                     import_version, script_proxy_program)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $code, $changes['action_name'] ?? $defaults['action_name'],
+                    $changes['description'] ?? $defaults['description'],
+                    $changes['return_message'] ?? $defaults['return_message'],
+                    ($changes['activated'] ?? $defaults['is_activated']) ? 't' : 'f',
+                    $defaults['available_to_npc'] ? 't' : 'f', $defaults['available_to_followers'] ? 't' : 'f',
+                    $defaults['available_to_narrator'] ? 't' : 'f',
+                    json_encode($defaults['parameters_json'], JSON_THROW_ON_ERROR),
+                    json_encode($defaults['metadata'], JSON_THROW_ON_ERROR),
+                    $defaults['game_function'] ? 't' : 'f', $defaults['import_version'],
+                    json_encode($defaults['script_proxy_program'], JSON_THROW_ON_ERROR),
+                ]
+            ) === 1;
+        }
+
         return $this->connection()->executeStatement(
             'INSERT INTO public.core_action_custom
                 (code_name, action_name, description, return_message, is_activated, available_to_npc,
