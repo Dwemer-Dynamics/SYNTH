@@ -117,6 +117,7 @@ final class MessageQueueDao
         if (!$bound || pg_affected_rows($bound) !== 1) throw new \LogicException('Player speech owner changed');
     }
 
+    // Settle the matching job without consuming the client delivery.
     public function settleAutoChat(int $id, int $jobId): string
     {
         return $this->readMessage($id, false, $jobId)['transition'] ?? 'skipped';
@@ -357,6 +358,7 @@ final class MessageQueueDao
             "UPDATE public.core_message_queue q SET status = 'cancelled', cancelled_at = now()"
             ." WHERE q.message_type = 'speech' AND q.status IN ('pending', 'completed') AND (CAST(? AS text) IS NULL OR q.session_id = CAST(? AS text))"
             ." AND EXISTS (SELECT 1 FROM public.core_worker_job j WHERE j.job_type = 'tts' AND j.state IN ('cancelled', 'stale')"
+            .' AND (q.autochat_job_id IS NULL OR j.id = q.autochat_job_id)'
             .' AND j.session_id = q.session_id AND j.request_id = q.request_id AND j.utterance_id = q.dedup_key)',
             [$sessionId, $sessionId]
         );

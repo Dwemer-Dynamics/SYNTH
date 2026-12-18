@@ -50,16 +50,19 @@ final class WorkerJob extends AbstractWorkerJob
         \Synth\Core\DbManager\Dao\MessageQueueDao::bindAutoChat($connection, $input, $jobId);
     }
 
+    // Check the bound queue owner again before generating speech.
     public static function autoChatPending(object $db, int $jobId, string $token, array $binding): bool
     {
         return WorkerJobDao::current($db)->autoChatPending($jobId, $token, $binding);
     }
 
+    // Claim the attempt and check any pending message on the same connection.
     public static function claimSpeechAttempt($connection, int $jobId, ?int $messageId): ?array
     {
         return TtsStudioDao::claimAttempt($connection, $jobId, $messageId);
     }
 
+    // Retain the generated media identity when completing bound speech.
     public static function finishSpeechAttempt($connection, int $jobId, string $token, ?string $mediaId): void
     {
         TtsStudioDao::finishAttempt($connection, $jobId, $token, $mediaId);
