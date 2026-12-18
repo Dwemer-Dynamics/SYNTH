@@ -582,13 +582,15 @@
         const readiness = session === 'ready' ? 'Ready' : session === 'not_ready' ? 'Not ready' : 'Unknown';
         const card = element('section', 'settings-section');
         card.append(element('h2', '', refreshed ? 'Status at last successful Refresh' : valid ? 'Status when opened' : 'Status'));
-        for (const [label, value, help] of [
+        for (const [label, value, help, note] of [
             ['SYNTH.dll build', build, 'Build of the running SYNTH plugin.'],
-            ['SYNTH session', readiness, 'Local session readiness only. Refresh can update this on supported builds. It does not check the server or confirm initialization.']
+            ['SYNTH session', readiness, 'Local session readiness only. Refresh can update this on supported builds. It does not check the server or confirm initialization.',
+                'Local status only. Ready does not confirm a server connection or successful initialization.']
         ]) {
             const row = element('div', 'field mcm-row');
             row.dataset.help = help;
             row.append(element('span', '', label), element('strong', 'mcm-status-value', value));
+            if (note) row.append(element('small', '', note));
             card.append(row);
         }
         return card;

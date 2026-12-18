@@ -60,6 +60,7 @@ SYNTH registers its hotkeys in the framework registry for conflict awareness onl
 
 ## Flat Settings Status
 
+A visible note explains that Ready cannot confirm a server connection or successful initialization.
 Status shows local session readiness at opening or the last accepted Refresh.
 Refresh reads local settings and samples readiness for the same opening and
 generation. It sends no connection probe. Initialize remains a separate action.

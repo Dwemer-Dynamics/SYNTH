@@ -16,6 +16,7 @@
 
 ## Flat Settings Status
 
+- [ ] Check that the local session explanation is readable without hovering, even at enlarged menu scales.
 - [ ] Open Settings and check that Status identifies the opening sample. Refresh
       once and verify the sample changes to Refresh on a compatible host.
 - [ ] Verify Unknown replaces an earlier Ready sample when readiness is unavailable.
