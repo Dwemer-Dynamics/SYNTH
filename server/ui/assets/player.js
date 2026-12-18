@@ -163,9 +163,14 @@ SynthUi.page('player', ctx => {
         for (const key of Object.keys(pending.values)) {
             const node = form.querySelector('[data-field="' + key + '"]');
             const value = key.startsWith('tts_') ? latest.voice[key] : latest.player[key];
-            if (useSaved) fill(node, value);
-            // Textarea controls expose CRLF as LF, including when loading an older stored biography.
-            saved[key] = node.tagName === 'TEXTAREA' ? value.replace(/\r\n?/g, '\n') : value;
+            if (useSaved) {
+                // Match initial load. Browsers can sanitize numbers and strip line breaks from inputs.
+                fill(node, value);
+                saved[key] = valueOf(node);
+            } else {
+                // Keep the draft and compare it with the checked value using textarea line endings.
+                saved[key] = node.tagName === 'TEXTAREA' ? value.replace(/\r\n?/g, '\n') : value;
+            }
             revisions[key] = latest.revisions[key];
         }
         latest = pending = null;
