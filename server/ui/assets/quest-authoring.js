@@ -62,6 +62,8 @@ SynthUi.page('questgen', ctx => {
     };
     const stateOf = quest => {
         if (quest.active_revision === null) return 'draft';
+        // Reached steps belong to the active revision, which can differ from this saved definition.
+        if (quest.active_revision !== quest.revision) return 'progress unavailable';
         const done = quest.reached_steps.length;
         return done >= quest.definition.steps.length ? 'complete' : 'step ' + (done + 1) + '/' + quest.definition.steps.length;
     };
