@@ -1,5 +1,12 @@
 # SYNTH server developer handoff
 
+## Interrupted server package installs
+
+If a package reports `recovery_required`, stop uploads and follow the
+[package recovery steps](../managers/ExtensionManager/README.md#server-package-recovery).
+Do not repeat migrations to repair an inventory record. Restart old chunk sessions only after
+confirming the installed version and that no recovery is pending.
+
 ## Event comment chances
 
 [Event comments](../managers/ContextManager/README.md#event-comments) use separate companion combat and

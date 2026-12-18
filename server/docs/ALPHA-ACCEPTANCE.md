@@ -1,5 +1,13 @@
 # SYNTH server open-alpha acceptance
 
+## Server package recovery
+
+- [ ] Pause activation and check that status still reports progress. Stop the installer before publication.
+  Confirm the abandoned job requires inspection and a second upload cannot repeat migrations.
+- [ ] Interrupt inventory publication after migrations. Restore access and retry the recorded job once.
+  Verify one migration run, the expected inventory and a completed job. Reject a replaced directory,
+  a different spelling, a stale upload or changed files. Preserve the backup on a failed rollback.
+
 ## Event comment chances
 
 - [ ] Check companion combat and quest updates separately with inherited, zero and 100 percent chances.
