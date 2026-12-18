@@ -638,6 +638,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Server-picked event comment speakers and world reactions are flat-only.
     $eventComments=$status==='init_accepted' && \Synth\Managers\ContextManager\EventCommentSpeaker::isOffered($event);
+    // Overheard remarks need observed dialogue topics and event comments, and are granted only while their chance is above 0.
+    $overheardReactions=$eventComments && $observedDialogue && in_array('context.dialogue_topic',$event['capabilities'],true)
+        && in_array('dialogue.overheard_reactions',$event['capabilities'],true)
+        && \Synth\Managers\ContextManager\EventCommentChance::overheardPercent()>0;
     // Readable notes: only an exact audited flat init with its plugin manifest, on a migrated schema.
     $readableNotes=$status==='init_accepted' && \Synth\Bootstrap::has('db')
         && \Synth\Managers\ReadingManager\ReadableNotes::isOffered(\Synth\Bootstrap::db(),$event);
@@ -717,6 +721,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($worldEvents) $statusPayload['world_events'] = true;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
+    if ($overheardReactions) $statusPayload['overheard_reactions'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.
     if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'

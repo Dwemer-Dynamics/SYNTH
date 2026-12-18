@@ -204,6 +204,13 @@ it; VR and older servers never do, so the client never sends `candidates` or `wo
   sent in `context.world_events` (capability `context.world_events` too); `candidates` is required. The server comments
   on `downed`, `item_picked_up`, `container_exchange` and `furniture_used` only, within 60 seconds of the event, once
   per event; anything else is answered `world_reaction_suppressed`.
+- `overheard_reaction` (2026-12-18): one follower remark on two NPC lines the party just overheard. `event_id` is the
+  `dialogue:<n>` observation ID of the later line, sent in `context.observed_dialogue` with its `topic_kind`;
+  `candidates` (idle followers who witnessed both lines and spoke neither) is required. Capability
+  `dialogue.overheard_reactions`, flat only; the init status grants it as `overheard_reactions: true` only while the
+  server's overheard chance is above 0 (default 0). The server pairs the line with the newest earlier stored line
+  within 20 seconds by another speaker (both `scene` lines of the same witness cell, or both `misc`), both at most
+  45 seconds old, once per line; anything else is answered `overheard_reaction_suppressed`.
 
 The server keeps its unprompted-line pacing (a 30-second gap, at most 3 lines per 10 minutes, the event's cooldown and
 a 90-second per-NPC cooldown). Design: `managers/ContextManager/README.md` in Synthserver.

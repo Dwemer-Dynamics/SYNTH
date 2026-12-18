@@ -1130,6 +1130,8 @@ void pump_runtime_impl() {
                 REX::INFO("SYNTH vanilla dialogue: first observation {} speaker {:08X} info {:08X} admitted {} losses {}",
                     serial,sample.line.speaker.form_id,sample.line.topic_info_form_id,accepted,vanilla_dialogue_losses);
             }
+            // Lines heard while the player is in a conversation of their own are never overheard.
+            if (synth::adapters::FlatVanillaDialogue::player_dialogue_open()) session->reset_overheard();
         }
         session->pump_observed_dialogue();
         if (!session->reading_events_ready()) {
@@ -1796,16 +1798,20 @@ void pump_runtime_impl() {
                                         !reading && !player_reaction && session->maybe_trigger_quest_reaction(snapshot, now);
             const auto world_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
                                         !reading && !player_reaction && !quest_reaction && session->maybe_trigger_world_reaction(snapshot, now);
+            const auto overheard_reaction = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark &&
+                                            !companion_comment && !reading && !player_reaction && !quest_reaction && !world_reaction &&
+                                            session->maybe_trigger_overheard_reaction(snapshot, now);
             const auto bored = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
-                               !reading && !player_reaction && !quest_reaction && !world_reaction && session->maybe_trigger_bored(snapshot, now);
+                               !reading && !player_reaction && !quest_reaction && !world_reaction && !overheard_reaction &&
+                               session->maybe_trigger_bored(snapshot, now);
             const auto narrator = periodic && !regular_dialogue_blocked && !manual && !player_history && !combat_bark && !companion_comment &&
-                                  !reading && !player_reaction && !quest_reaction && !world_reaction && !bored &&
+                                  !reading && !player_reaction && !quest_reaction && !world_reaction && !overheard_reaction && !bored &&
                                   session->maybe_trigger_narrator(snapshot, now);
             if (trace_background) {
                 REX::INFO("SYNTH runtime: first background boredom gate complete");
             }
             if (manual || (automatic && !player_history && !combat_bark && !companion_comment && !reading && !bored && !quest_reaction &&
-                           !player_reaction && !world_reaction && !narrator)) {
+                           !player_reaction && !world_reaction && !overheard_reaction && !narrator)) {
                 (void)session->activate_target(snapshot, manual, wheel_activate ? &menu_action->target : nullptr);
             }
             if (periodic && !manual && !player_history)

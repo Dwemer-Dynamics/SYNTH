@@ -29,6 +29,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace synth::client {
 
@@ -272,7 +273,8 @@ public:
                         {},{},nullptr,capture);
                     if (cancellation.is_cancelled() || terminal_.load(std::memory_order_acquire)) return;
                     if (result.status==RequestStatus::complete) {
-                        (void)dialogue_observations_.finish(capture,true);observed_dialogue_failure_reported_.store(false,std::memory_order_release);
+                        if (dialogue_observations_.finish(capture,true)) note_overheard(*capture);
+                        observed_dialogue_failure_reported_.store(false,std::memory_order_release);
                     } else if (result.status==RequestStatus::http_failure && result.http_status>=400 &&
                         result.http_status<500 && result.http_status!=408 && result.http_status!=429) {
                         (void)dialogue_observations_.finish(capture,false);
@@ -406,6 +408,31 @@ public:
     void consume_world_reaction(std::uint64_t serial) {
         std::scoped_lock lock{world_reaction_mutex_};
         if (world_reaction_ && world_reaction_->first == serial) world_reaction_.reset();
+    }
+
+    // An overheard conversation a follower may remark on: the later line's serial and who heard both lines.
+    struct OverheardReaction final {
+        std::uint64_t serial{};
+        core::SnapshotClock::time_point at{};
+        std::vector<core::WitnessIdentity> hearers; // Witnesses of both lines, never either speaker.
+    };
+    // The newest acknowledged overheard conversation while it is fresh; null otherwise.
+    [[nodiscard]] std::optional<OverheardReaction> overheard_reaction(core::SnapshotClock::time_point now) {
+        std::scoped_lock lock{overheard_mutex_};
+        if (overheard_ && now - overheard_->at > world_reaction_window) overheard_.reset();
+        return overheard_;
+    }
+    void consume_overheard_reaction(std::uint64_t serial) {
+        std::scoped_lock lock{overheard_mutex_};
+        if (overheard_ && overheard_->serial == serial) overheard_.reset();
+    }
+    // Game thread, called after the pump's dialogue capture: while the player is in a conversation of their own, no line
+    // heard until now pairs, including lines still awaiting their ACK.
+    void reset_overheard() {
+        std::scoped_lock lock{overheard_mutex_};
+        heard_lines_.clear();
+        overheard_.reset();
+        overheard_reset_at_ = core::SnapshotClock::now();
     }
 
     // Game-pump-only capture cadence: independent of networking, microphone and dialogue activity.
@@ -608,6 +635,62 @@ private:
         std::scoped_lock lock{world_reaction_mutex_};
         world_reaction_.emplace(best->serial, best->observed_at);
     }
+    // Two acknowledged lines within 20 s form one overheard conversation: scene lines in the same witness cell, or two
+    // misc lines, by different speakers, with at least one witness of both. Each scene cell or speaker pair is used once
+    // per 120 s. The server pairs the stored lines again (ContextManager\OverheardComment).
+    static constexpr auto overheard_pair_window = std::chrono::seconds{20};
+    static constexpr auto overheard_repeat_window = std::chrono::seconds{120};
+    struct HeardLine final {
+        std::uint64_t serial{};
+        core::WitnessIdentity speaker;
+        std::string topic_kind;
+        core::SceneIdentity scene;
+        std::vector<core::WitnessIdentity> witnesses;
+        core::SnapshotClock::time_point at{};
+    };
+    // Network worker, after an exact ACK of one observed line.
+    void note_overheard(const DialogueObservationDelivery::Capture& capture) {
+        if (!capture.topic_kind || (*capture.topic_kind != "scene" && *capture.topic_kind != "misc") ||
+            !capture.scene || !client_.overheard_reactions_ready()) return;
+        const auto& observation = capture.observation;
+        HeardLine line{observation.serial, observation.line.speaker, *capture.topic_kind, observation.witnesses.scene,
+            observation.witnesses.actors, capture.scene->captured_at()};
+        const auto same = [](const core::WitnessIdentity& left, const core::WitnessIdentity& right) {
+            return left.form_id == right.form_id && left.origin_plugin == right.origin_plugin;
+        };
+        std::scoped_lock lock{overheard_mutex_};
+        if (line.at <= overheard_reset_at_) return;
+        std::erase_if(heard_lines_, [&](const HeardLine& heard) { return line.at - heard.at > overheard_pair_window; });
+        std::erase_if(overheard_keys_, [&](const auto& used) { return line.at - used.second > overheard_repeat_window; });
+        for (auto earlier = heard_lines_.rbegin(); earlier != heard_lines_.rend(); ++earlier) {
+            if (earlier->topic_kind != line.topic_kind || same(earlier->speaker, line.speaker) ||
+                (line.topic_kind == "scene" && earlier->scene != line.scene)) continue;
+            const auto speaker_key = [](const core::WitnessIdentity& speaker) {
+                return std::to_string(speaker.form_id) + '@' + speaker.origin_plugin;
+            };
+            const auto first = speaker_key(earlier->speaker), second = speaker_key(line.speaker);
+            const auto key = line.topic_kind == "scene"
+                ? "s|" + std::to_string(line.scene.cell_form_id) + '@' + line.scene.cell_origin_plugin
+                : (first < second ? first + '|' + second : second + '|' + first);
+            if (std::ranges::any_of(overheard_keys_, [&](const auto& used) { return used.first == key; })) break;
+            std::vector<core::WitnessIdentity> hearers;
+            for (const auto& witness : line.witnesses)
+                if (!same(witness, earlier->speaker) &&
+                    std::ranges::any_of(earlier->witnesses, [&](const auto& other) { return same(other, witness); }))
+                    hearers.push_back(witness);
+            if (hearers.empty()) continue;
+            overheard_keys_.emplace_back(key, line.at);
+            overheard_.emplace(OverheardReaction{line.serial, line.at, std::move(hearers)});
+            break;
+        }
+        heard_lines_.push_back(std::move(line));
+        if (heard_lines_.size() > 4) heard_lines_.erase(heard_lines_.begin());
+    }
+    std::mutex overheard_mutex_;
+    std::vector<HeardLine> heard_lines_;
+    std::vector<std::pair<std::string, core::SnapshotClock::time_point>> overheard_keys_;
+    std::optional<OverheardReaction> overheard_;
+    core::SnapshotClock::time_point overheard_reset_at_{};
     const bool world_events_enabled_;
     WorldEventDelivery world_events_;
     std::mutex world_reaction_mutex_;

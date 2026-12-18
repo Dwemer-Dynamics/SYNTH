@@ -223,10 +223,11 @@ public:
 
     // Shared current-owner, crosshair, then nearest selection; never auto-activate an actor to manufacture a reaction.
     // With `offered`, also lists up to 8 eligible speakers for the server to pick from: the selected one first, then
-    // the others nearest first. Runtime (0xFF) actors are never offered.
+    // the others nearest first. Runtime (0xFF) actors are never offered. `only`, when set, narrows who is eligible.
     [[nodiscard]] std::optional<context::TargetContext> select_observation_reactor(
         const core::RuntimeSnapshot& snapshot, core::SnapshotClock::time_point now,
-        std::vector<protocol_native::Identity>* offered = nullptr) {
+        std::vector<protocol_native::Identity>* offered = nullptr,
+        const std::function<bool(const core::ActorSnapshot&)>& only = {}) {
         std::optional<context::TargetContext> selected;
         std::unique_lock lock{active_quest_actors_mutex_, std::try_to_lock};
         if (!lock.owns_lock()) return std::nullopt;
@@ -235,7 +236,7 @@ public:
             const auto eligible = [&](const core::ActorSnapshot& actor) {
                 const auto key = actor_key(identity(actor));
                 return std::ranges::find(active_quest_actors_, key) != active_quest_actors_.end() &&
-                    !cooling(key, now) &&
+                    !cooling(key, now) && (!only || only(actor)) &&
                     targeting::dialogue_actor_available(actor) && actor.life_state() == "alive" &&
                     (actor.posture() == "normal" || actor.posture() == "sitting") &&
                     actor.line_of_sight() == true && !actor.in_combat() && !actor.hostile_to_player() &&
@@ -379,7 +380,7 @@ public:
                     if (event_deadline && (core::SnapshotClock::now() > *event_deadline || cancellation.is_cancelled() ||
                         paused_.load(std::memory_order_acquire))) return;
                     if (kind == "bored" && (composing_.load(std::memory_order_acquire) || !ambient_ready_())) return;
-                    const auto one_shot=kind=="external_tts" || kind=="external_comment" || kind=="external_reaction" || kind=="quest_updated" || kind=="player_reaction" || kind=="combat_bark" || kind=="companion_combat_comment" || kind=="world_reaction" || kind=="reading_continue";
+                    const auto one_shot=kind=="external_tts" || kind=="external_comment" || kind=="external_reaction" || kind=="quest_updated" || kind=="player_reaction" || kind=="combat_bark" || kind=="companion_combat_comment" || kind=="world_reaction" || kind=="overheard_reaction" || kind=="reading_continue";
                     const auto start_by = kind == "companion_combat_comment" ? event_deadline : std::nullopt;
                     const auto outcome = client_.trigger(
                         kind, actor, [this, snapshot, cancellation, actor, one_shot, combat_bark = kind == "combat_bark", start_by, candidates](const protocol_native::Line& line) {
