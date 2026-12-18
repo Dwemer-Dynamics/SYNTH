@@ -1538,45 +1538,11 @@ function saveDynamicProfileUpdates($npcName, $updatedFields, $db, $updateTimeSta
     if (\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')) return synth_profile_record_result($db,$npcName,$updatedFields);
     synth_profile_assert_write_target($db,$npcName);
     try {
-
-
-        //
-
-        $npcMaster=new \Synth\Core\DbManager\Characters\NpcMaster();
-        $currentNpcData=$npcMaster->getByName($npcName);
-    
-        if ($currentNpcData) {
-            foreach ($updatedFields as $field => $newValue) {
-                $currentNpcData[$field]=$newValue;
-            }
-
-            if ($generationSource === 'manual' || $generationSource === 'auto') {
-                $extended = $npcMaster->getExtendedData($currentNpcData);
-                $extended['auto_profile_pending'] = false;
-                $extended['auto_profile_generated'] = true;
-                $extended['auto_profile_generated_by'] = $generationSource;
-                $extended['auto_profile_generated_at_gamets'] = DataLastKnownGameTS();
-                unset($extended['auto_profile_last_error'], $extended['auto_profile_last_attempt_ts']);
-                $currentNpcData = $npcMaster->setExtendedData($currentNpcData, $extended);
-            }
-            
-            // Backup NPC.
-            $npcMaster->backupNpcById($currentNpcData["id"]);
-
-            if ($updateTimeStamp) {
-                $currentNpcData["gamets_last_updated"]=\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')
-                    ? intval(synth_protocol_current_context($db,\Synth\Bootstrap::requestEvent()['json'])['payload']['world']['game_time_ticks'] ?? 0)
-                    : DataLastKnownGameTS();
-            }
-            
-            if ($npcMaster->updateByArray($currentNpcData)===false) return false;
-            
-        }
-        Logger::info("saveDynamicProfileUpdates: Successfully saved updates for $npcName");
-        return true;
-        
-    } catch (Exception $e) {
-        Logger::error("saveDynamicProfileUpdates: Error saving updates for $npcName: " . $e->getMessage());
+        return \Synth\Core\Entities\System\NpcProfileRevision::saveGenerated(
+            $npcName, $updatedFields, $updateTimeStamp, $generationSource, DataLastKnownGameTS()
+        );
+    } catch (\Throwable $e) {
+        Logger::error("saveDynamicProfileUpdates: Error saving updates for $npcName");
         return false;
     }
 }

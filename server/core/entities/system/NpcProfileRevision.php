@@ -43,6 +43,40 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
         return self::copyOf($mapped);
     }
 
+    /** Generation owns only supplied profile text and its completion flags. Keep explicit blanks as clears. */
+    public static function saveGenerated(string $name, array $fields, bool $stamp, ?string $source, int $gamets): bool {
+        $changes = array_intersect_key($fields, array_flip(self::FIELDS));
+        if (!$changes) {
+            return false;
+        }
+        foreach ($changes as $field => $value) {
+            if ($value !== null && !is_string($value)) {
+                return false;
+            }
+            if ($value === '') {
+                $changes[$field] = null;
+            }
+        }
+        $target = (new \Synth\Core\DbManager\Characters\NpcMaster())->getByName($name);
+        if (!$target || $target['actor_identity_id'] !== null) {
+            return false;
+        }
+        $flags = [];
+        if ($source === 'manual' || $source === 'auto') {
+            $flags = [
+                'auto_profile_pending' => false,
+                'auto_profile_generated' => true,
+                'auto_profile_generated_by' => $source,
+                'auto_profile_generated_at_gamets' => $gamets,
+            ];
+        }
+        NpcProfileRevisionDao::current()->saveGenerated(
+            (int) $target['id'], $name, $changes, $flags, $stamp ? $gamets : null
+        );
+
+        return true;
+    }
+
     /** The allowlisted fields of a row, each text or null; an empty text counts as null. @return array<string, ?string> */
     public static function profileOf(array $row): array
     {

@@ -356,7 +356,13 @@ function aiProfileGenerate(array $options): array
         ];
     }
 
-    saveDynamicProfileUpdates($name, $parsedFields, $db, false, $source);
+    if (!saveDynamicProfileUpdates($name, $parsedFields, $db, false, $source)) {
+        return [
+            'done' => false,
+            'error' => 'The generated profile could not be saved.',
+            'error_type' => 'save_failed',
+        ];
+    }
 
     Logger::info("AI Profile Generation: Successfully generated profile for NPC '{$name}' with {$parsedFieldCount} fields");
 
