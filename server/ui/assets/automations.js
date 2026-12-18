@@ -18,7 +18,7 @@ SynthUi.page('automations', ctx => {
     const pad = n => String(n).padStart(2, '0');
     const clock = minute => pad(Math.floor(minute / 60)) + ':' + pad(minute % 60);
     const stamp = value => new Date(value).toLocaleString();
-    let data, request, timer, resultLoad, uncertainWrite;
+    let editor, data, request, timer, resultLoad, uncertainWrite;
 
     // Distinguish a stored plan from a current execution claim.
     function card(group, row, index) {
@@ -55,15 +55,152 @@ SynthUi.page('automations', ctx => {
         const action = routine || (group === 'commitments' && row.revision)
             ? h('button', {type: 'button', text: routine ? 'Cancel routine' : 'Drop commitment'}) : null;
         if (action) action.addEventListener('click', () => withdraw(group, row, identity, title));
+        const edit = routine && data.hours_available === true && data.runtime === 'flat' && index < data.schedule_limit
+            && typeof row.id === 'string' && /^[1-9][0-9]{0,18}$/.test(row.id)
+            && typeof data.load === 'string' && /^[a-f0-9]{64}$/.test(data.load)
+            ? h('button', {type: 'button', 'data-hours': true, text: 'Edit hours'}) : null;
+        edit?.addEventListener('click', () => editHours(row, title, edit));
         return h('details', {'data-key': JSON.stringify([group, row.id, row.npc_form_id, row.npc_plugin.toLowerCase()]),
             'data-claimed': row.claimed || false},
             h('summary', {}, h('strong', {text: row.npc_name}), h('span', {text: title})),
-            h('p', {text: identity + ' · ' + row.id}), h('p', {class: 'synth-muted', text: detail}), action);
+            h('p', {text: identity + ' · ' + row.id}), h('p', {class: 'synth-muted', text: detail}), action, edit);
+    }
+
+    // Bind the displayed decision to the selected row and both requested hours. Only review knows the place identity.
+    function decision(review, row, body) {
+        const {who, what, when, warning, expected, revision} = review;
+        const place = what.place;
+        const validPlace = place === null ? what.activity === 'sleep' && row.place_name === null
+            : typeof place.name === 'string' && place.name.trim() && place.name === row.place_name
+                && typeof place.location_form_id === 'string' && /^0x[0-9A-F]{8}$/.test(place.location_form_id)
+                && typeof place.location_plugin === 'string' && place.location_plugin.trim();
+        if (review.id !== row.id || !Number.isSafeInteger(revision) || revision < 1 || String(revision) !== row.revision
+            || who.playthrough_id !== data.playthrough || !Number.isSafeInteger(who.actor) || who.actor < 1
+            || who.npc_form_id !== row.npc_form_id || who.npc_plugin !== row.npc_plugin
+            || !['work', 'sleep'].includes(what.activity) || what.activity !== row.activity || !validPlace || when.daily !== true
+            || when.current !== clock(row.start_minute) + '-' + clock(row.end_minute)
+            || when.proposed !== clock(body.from_hour * 60) + '-' + clock(body.to_hour * 60)
+            || warning !== 'Changing these hours may cause another attempt on the same game day.'
+            || typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected) || expected === row.cancel_revision) {
+            throw new Error();
+        }
+        const windowText = value => value + (value.slice(6) < value.slice(0, 5) ? ' (next day)' : '');
+        return [
+            'Playthrough ' + who.playthrough_id + ' · Routine #' + review.id + ' · Revision ' + revision,
+            row.npc_name + ' · Actor ' + who.actor + ' · ' + who.npc_plugin + ' · ' + who.npc_form_id,
+            (what.activity === 'work' ? 'Work' : 'Sleep') + (place
+                ? ' · ' + place.name + ' · ' + place.location_plugin + ' · ' + place.location_form_id : ' · No fixed place'),
+            'Current daily hours ' + windowText(when.current),
+            'Proposed daily hours ' + windowText(when.proposed),
+            warning,
+        ].map(text => h('p', {text}));
+    }
+
+    // Native modality keeps the background actions inert. Retire pending reviews synchronously on dismissal.
+    function editHours(row, title, opener) {
+        const active = () => !signal.aborted && !document.hidden && data?.routines.includes(row) && opener.isConnected;
+        if (editor || !active()) return;
+        const hour = minute => h('select', {}, h('option', {value: '', text: 'Choose an hour'}),
+            Array.from({length: 24}, (_, n) => h('option', {value: n, selected: n * 60 === Number(minute), text: clock(n * 60)})));
+        const start = hour(row.start_minute), end = hour(row.end_minute);
+        const heading = h('h2', {id: 'hours-title', tabindex: -1, text: 'Edit routine hours'});
+        const cancel = h('button', {type: 'button', text: 'Cancel'});
+        const review = h('button', {type: 'button', text: 'Review hours'});
+        const message = h('p', {role: 'status'});
+        const dialog = h('dialog', {class: 'routine-hours', 'aria-labelledby': heading.id}, heading,
+            h('p', {text: row.npc_name + ' · ' + title}), h('label', {}, 'Start hour', start),
+            h('label', {}, 'End hour', end), message, h('footer', {}, cancel, review));
+        let pending;
+        function dismiss() {
+            if (editor?.dismiss !== dismiss) return;
+            editor = null;
+            if (pending && request === pending) {
+                pending.abort();
+                request = null;
+            }
+            dialog.close();
+            dialog.remove();
+            if (active()) opener.focus();
+        }
+        editor = {row, dismiss};
+        cancel.onclick = () => { dismiss(); load(); };
+        dialog.oncancel = event => { event.preventDefault(); cancel.click(); };
+        dialog.onclose = () => { if (editor?.dismiss === dismiss) cancel.click(); };
+        review.onclick = () => {
+            if (pending || !dialog.open || !active()) return;
+            const from = Number(start.value), to = Number(end.value);
+            if (!start.value || !end.value || ![from, to].every(n => Number.isInteger(n) && n >= 0 && n <= 23)
+                || from === to || (from * 60 === Number(row.start_minute) && to * 60 === Number(row.end_minute))) {
+                message.textContent = 'Choose two different hours and change at least one saved hour.';
+                (!end.value || from === to ? end : start).focus();
+                return;
+            }
+            start.disabled = end.disabled = review.disabled = true;
+            message.textContent = 'Checking the loaded game and routine…';
+            cancel.focus();
+            send({id: row.id, load: data.load, from_hour: from, to_hour: to, confirm: 'REVIEW_ROUTINE_HOURS'});
+        };
+
+        // Share the overview request slot with withdrawals. A save consumes its decision before awaiting any reply.
+        async function send(body) {
+            if (!active() || !dialog.open || editor?.dismiss !== dismiss || pending) return;
+            const saving = body.confirm === 'EDIT_ROUTINE_HOURS';
+            clearTimeout(timer);
+            request?.abort();
+            const current = request = new AbortController();
+            const timeout = setTimeout(() => current.abort(), 12000);
+            if (saving) {
+                clear('Saving routine hours…');
+                resultLoad = body.load;
+                uncertainWrite = true;
+                status(result, 'Save unconfirmed. Refresh to verify the saved hours before editing again.', 'error');
+                result.hidden = true;
+            } else pending = current;
+            try {
+                const reply = await api.json(url.root('/edit/automations'), {
+                    method: 'POST', purpose: api.EDIT, body, signal: current.signal,
+                });
+                if (current !== request || signal.aborted || document.hidden) return;
+                if (current.signal.aborted || reply.ok !== true) throw new Error();
+                if (saving) {
+                    if (reply.saved !== true) throw new Error();
+                    uncertainWrite = false;
+                    status(result, 'Routine hours saved.');
+                    result.hidden = false;
+                } else {
+                    if (!active() || !dialog.open) return;
+                    const lines = decision(reply.review, row, body);
+                    const save = h('button', {type: 'button', text: 'Save hours'});
+                    const expected = reply.review.expected;
+                    save.onclick = () => send({...body, confirm: 'EDIT_ROUTINE_HOURS', expected});
+                    heading.textContent = 'Review routine hours';
+                    dialog.replaceChildren(heading, ...lines, h('footer', {}, cancel, save));
+                    heading.focus();
+                }
+            } catch (error) {
+                if (current !== request || signal.aborted || document.hidden) return;
+                pending = null;
+                if (!saving) clear('Refreshing automations…');
+                resultLoad = body.load;
+                uncertainWrite = saving && error.status !== 409;
+                result.hidden = false;
+                if (!uncertainWrite) status(result, 'Could not verify routine hours. Refresh and review again.', 'error');
+            } finally {
+                clearTimeout(timeout);
+                if (current === request) {
+                    pending = request = null;
+                    load();
+                }
+            }
+        }
+        root.append(dialog);
+        dialog.showModal();
+        start.focus();
     }
 
     // Confirm the displayed row. Never retry a write after an uncertain response.
     async function withdraw(group, row, identity, title) {
-        const currentRow = () => data?.[group].includes(row) && !signal.aborted && !document.hidden;
+        const currentRow = () => !editor && data?.[group].includes(row) && !signal.aborted && !document.hidden;
         const routine = group === 'routines';
         const question = routine ? 'Permanently cancel this daily routine for ' : 'Drop this commitment for ';
         if (!currentRow() || !window.confirm(question + row.npc_name + '?\n' + identity + ' · #' + row.id
@@ -136,7 +273,8 @@ SynthUi.page('automations', ctx => {
                 if (query && !node.textContent.toLowerCase().includes(query)) return;
                 node.open = open.has(node.dataset.key);
                 if (sameLoad && focused === node.dataset.key) {
-                    focus = document.activeElement.matches('button') ? node.querySelector('button') || node.firstChild : node.firstChild;
+                    const target = document.activeElement.matches('[data-hours]') ? '[data-hours]' : 'button:not([data-hours])';
+                    focus = document.activeElement.matches('button') ? node.querySelector(target) || node.firstChild : node.firstChild;
                 }
                 cards.push(node);
             });
@@ -163,6 +301,7 @@ SynthUi.page('automations', ctx => {
 
     // Remove stale records when their context is unavailable.
     function clear(message, type, keepUncertain = false) {
+        editor?.dismiss();
         if (!keepUncertain || !uncertainWrite) {
             resultLoad = null;
             uncertainWrite = false;
@@ -184,9 +323,19 @@ SynthUi.page('automations', ctx => {
         try {
             const body = await api.json(url.root('/edit/automations'), {signal: current.signal});
             if (current !== request) return;
+            if (current.signal.aborted) throw new Error();
             if (!body.ok || !Object.hasOwn(body, 'overview')) throw new Error();
             if (!body.overview) return clear('Load a playthrough to see its automations.');
             const next = body.overview;
+            // Keep the focused form during ordinary context updates, never across a changed routine or load.
+            if (editor) {
+                const index = next.routines.findIndex(row => row.id === editor.row.id);
+                if (next.load === data.load && next.playthrough === data.playthrough && next.runtime === 'flat'
+                    && index >= 0 && index < next.schedule_limit
+                    && JSON.stringify(next.routines[index]) === JSON.stringify(editor.row)) return;
+                editor.dismiss();
+                refresh.focus();
+            }
             if (JSON.stringify(next) === JSON.stringify(data)) return;
             const sameLoad = data?.load === next.load;
             if (resultLoad !== next.load) {
@@ -212,7 +361,7 @@ SynthUi.page('automations', ctx => {
         clearTimeout(timer);
         request?.abort();
         request = null;
-        clear('Waiting for the loaded playthrough…');
+        clear('Waiting for the loaded playthrough…', undefined, true);
     }
 
     search.addEventListener('input', () => render(), {signal});

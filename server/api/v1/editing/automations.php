@@ -1,6 +1,6 @@
 <?php
 
-/** Inspect automations or withdraw one confirmed commitment or routine. */
+/** Inspect automations, review routine hours or confirm a single change. */
 
 declare(strict_types=1);
 
@@ -52,14 +52,22 @@ if ($write) {
     RequestBody::limit($limit);
     $raw = RequestBody::read();
     $body = is_string($raw) ? json_decode($raw, true, 4) : null;
-    // All four fields are simple strings. Extra separators would hide duplicate keys.
-    if (!is_array($body) || count($body) !== 4 || strlen($raw) > $limit || substr_count($raw, ':') !== 4
-        || !in_array($body['confirm'] ?? null, ['DROP', 'CANCEL_ROUTINE'], true)
+    $action = $body['confirm'] ?? null;
+    $hours = in_array($action, ['REVIEW_ROUTINE_HOURS', 'EDIT_ROUTINE_HOURS'], true);
+    $fields = $hours ? ($action === 'EDIT_ROUTINE_HOURS' ? 6 : 5) : 4;
+    // No allowed value contains a colon. Count separators too so duplicate JSON keys cannot disappear.
+    if (!is_array($body) || count($body) !== $fields || strlen($raw) > $limit || substr_count($raw, ':') !== $fields
         || !is_string($body['id'] ?? null) || preg_match('/^[1-9][0-9]{0,18}$/D', $body['id']) !== 1
         || (string) (int) $body['id'] !== $body['id']
         || !is_string($body['load'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['load']) !== 1
-        || !is_string($body['revision'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['revision']) !== 1) {
-        synthApiRefuse(400, 'Confirm one open commitment or daily routine.', 'bad_body');
+        || ($hours && (!is_int($body['from_hour'] ?? null) || !is_int($body['to_hour'] ?? null)
+            || min($body['from_hour'], $body['to_hour']) < 0 || max($body['from_hour'], $body['to_hour']) > 23
+            || $body['from_hour'] === $body['to_hour']))
+        || ($action === 'EDIT_ROUTINE_HOURS' && (!is_string($body['expected'] ?? null)
+            || preg_match('/^[a-f0-9]{64}$/D', $body['expected']) !== 1))
+        || (!$hours && (!in_array($action, ['DROP', 'CANCEL_ROUTINE'], true)
+            || !is_string($body['revision'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['revision']) !== 1))) {
+        synthApiRefuse(400, 'Choose one open commitment or daily routine.', 'bad_body');
         return;
     }
 }
@@ -69,6 +77,15 @@ try {
     $db = \Synth\Bootstrap::db();
     \Synth\Core\DbManager\Database::boot($db);
     if ($write) {
+        if ($hours) {
+            $result = Automations::routineHours($body);
+            if ($result === null) {
+                synthApiRefuse(409, 'Could not verify these routine hours. Refresh and review again.', 'stale_routine');
+                return;
+            }
+            synthApiSend(200, ['ok' => true] + $result);
+            return;
+        }
         if ($body['confirm'] === 'CANCEL_ROUTINE') {
             if (!Automations::cancelRoutine($body)) {
                 synthApiRefuse(409, 'Could not verify the loaded game and routine. Refresh and try again.', 'stale_routine');

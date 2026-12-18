@@ -7,6 +7,7 @@ declare(strict_types=1);
 namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\AutomationDao;
+use Synth\Core\DbManager\Dao\RuntimeSessionDao;
 
 /** Settings reads only the selected generation's player and that playthrough's durable rows. */
 final class Automation {
@@ -24,6 +25,10 @@ final class Automation {
         }
         $context['capabilities'] = json_decode($context['capabilities'], true, 8, JSON_THROW_ON_ERROR);
 
+        $context['hours_available'] = $context['runtime_variant'] === 'flat'
+            && in_array('context.saved_anchor', $context['capabilities'], true)
+            && $dao->hoursPlayer($load, $context, false) !== null;
+
         return $context + $dao->entries($load, $context) + ['player' => $player];
     }
 
@@ -35,6 +40,26 @@ final class Automation {
     /** Remove only the saved activity identified by the confirmation digest. */
     public static function cancelRoutine(array $load, string $id, string $revision): bool {
         return AutomationDao::shared()->cancelRoutine($load, $id, $revision);
+    }
+
+    /** Bind the review to the same generation whose load was probed. Check its stored init under the session lock. */
+    public static function routineHours(int $id, array $hours, \Closure $review, \Closure $verifyLoad, ?string $expected): ?array {
+        $load = AiQuest::loadedSession();
+        if ($load === null) {
+            return null;
+        }
+        $checkedReview = static function (array $context, array $owner, array $slots, int $id, array $hours) use ($load, $review): ?array {
+            $session = RuntimeSessionDao::shared()->visualValidationRow($load['session_id']);
+            if (($session['protocol_version'] ?? null) !== '2' || $session['active_generation'] !== $load['active_generation']
+                || $session['playthrough_id'] !== $load['playthrough_id'] || $session['state'] !== 'active') {
+                return null;
+            }
+
+            return $review($context, $owner, $slots, $id, $hours);
+        };
+
+        return AutomationDao::shared()->routineHours($id, $hours, $checkedReview,
+            static fn (array $current): bool => $current === $load && $verifyLoad($current), $expected);
     }
 
     /** Keep social visits on the same player and snapshot. */
