@@ -169,7 +169,9 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #profile-summary br { display: none; }
 .synth-mcm #profile-summary strong { color: var(--accent); }
 .synth-mcm #profile-summary .profile-placement span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.synth-mcm #profile-list { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); margin-left: -2px; }
+.synth-mcm #profile-list { display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); margin-left: -2px; --profile-scroll-ready: 1; }
+.synth-mcm #profile-list.continuous { max-height: max(84px, 94vh - 368px); overflow-y: auto; }
+.synth-mcm #profile-list.continuous button:focus-visible { outline-offset: -2px; }
 .synth-mcm #profile-list button { padding: 9px; border-radius: 6px; text-align: left; white-space: normal; height: auto; overflow-wrap: anywhere; }
 .synth-mcm #profile-list .profile-card-title { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
 .synth-mcm #profile-list strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

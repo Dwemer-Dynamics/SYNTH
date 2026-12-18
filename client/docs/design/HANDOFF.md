@@ -1,5 +1,10 @@
 # SYNTH developer handoff
 
+## Flat Profile sidebar
+
+Matching Settings assets show the full profile list in one scrollable column. Older
+stylesheets retain four-card paging. Browsing does not change the target assignment.
+
 ## Background Life from the NPC wheel
 
 The [wheel shortcut](BACKGROUND-LIFE.md#flat-menu) opens chat for the original recipient
