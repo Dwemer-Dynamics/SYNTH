@@ -787,7 +787,10 @@ static bool pump_settings(client::PluginSession& argOwner, Capture capture, Capt
                 catch (const std::exception&) {}
             }
             knownBound = scene && scene->variant() == core::RuntimeVariant::flat &&
-                Panels::matches(knownSettings.receipt, *scene);
+                Panels::matches(knownSettings.receipt, *scene) && utilities_return &&
+                std::ranges::any_of(scene->actors(), [&](const auto& actor) {
+                    return actor.alive() && !actor.disabled() && utilities_return->target.matches(actor);
+                });
         }
         if (!settings_session || serial != page.opening || settings_session->is_cancelled() ||
             !foreground() || !available() || !views.IsValid(view) || !views.HasFocus(view) ||
