@@ -45,7 +45,7 @@ class ApproachGameplayTests(unittest.TestCase):
         self.assertGreaterEqual(struct.unpack_from('<H', gameplay.record('PACK', 0, b''), 20)[0], 122)
         packages = [(form, dict(fields(body))[b'PSDT']) for kind, form, body in records(gameplay.build_plugin())
                     if kind == b'PACK']
-        self.assertEqual(len(packages), 274)
+        self.assertEqual(len(packages), 274 + 2 * gameplay.ORDER_SLOTS)
         for form, schedule in packages:
             month = struct.unpack_from('<b', schedule)[0]
             for current_month in range(12):
@@ -92,7 +92,7 @@ class ApproachGameplayTests(unittest.TestCase):
         self.assertTrue(all(kind in (b'TES4', b'STAT', b'PACK', b'QUST', b'CELL', b'REFR') for kind, _, _ in rr))
         self.assertEqual(len({form for _, form, _ in rr}), len(rr))
         quests = {form: data for kind, form, data in rr if kind == b'QUST'}
-        self.assertEqual(set(quests), {gameplay.WAIT_QUEST, gameplay.APPROACH_QUEST, gameplay.VISIT_QUEST})
+        self.assertEqual(set(quests), {gameplay.WAIT_QUEST, gameplay.APPROACH_QUEST, gameplay.VISIT_QUEST, gameplay.ORDER_QUEST})
         wait = fields(quests[gameplay.WAIT_QUEST])
         approach = fields(quests[gameplay.APPROACH_QUEST])
         self.assertEqual(sum(tag == b'ALST' for tag, _ in wait), 512)
@@ -107,7 +107,7 @@ class ApproachGameplayTests(unittest.TestCase):
         header = dict(fields(rr[0][2]))
         _, count, next_id = struct.unpack('<fII', header[b'HEDR'])
         self.assertEqual(count, len(rr) - 1)
-        self.assertEqual(next_id, 0xB48)
+        self.assertEqual(next_id, 0xC24)
         self.assertEqual([value for tag, value in fields(rr[0][2]) if tag == b'MAST'], [b'Fallout4.esm\0'])
 
     def test_packages_navigate_to_player_without_combat_or_completion_override(self):
@@ -140,7 +140,7 @@ class ApproachGameplayTests(unittest.TestCase):
                       'ObservedApproach(ticket, activeId, aliasOwned', '(subject || !acquire)',
                       'performerAlias.Clear()', 'listenerAlias.Clear()', 'ResetApproachByFormId'):
             self.assertIn(guard, source)
-        self.assertLessEqual(len((ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()), 32768)
+        self.assertLessEqual(len((ROOT / 'papyrus/Source/SYNTHWait.psc').read_bytes()), 49152)
 
     def test_follow_is_unconditional_repeating_and_never_ends_on_arrival(self):
         kind, form, data = next(records(gameplay.build_follow_template()))

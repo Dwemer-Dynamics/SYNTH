@@ -7,6 +7,7 @@
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
+#include "fallout/flat/flat_order_action.hpp"
 #include "fallout/flat/flat_gift_menu.hpp"
 #include "fallout/flat/flat_conversation_approach.hpp"
 #include "fallout/flat/flat_social_visit.hpp"
@@ -65,6 +66,7 @@ inline bool bind_papyrus_api(RE::BSScript::IVirtualMachine* vm) noexcept try {
     bound &= FlatWaitPackage::bind(*vm);
     bound &= FlatAttackAction::bind(*vm);
     bound &= FlatNpcAction::bind(*vm);
+    bound &= FlatOrderAction::bind(*vm);
     bound &= FlatGiftMenu::bind(*vm);
     bound &= FlatConversationApproach::bind(*vm);
     bound &= FlatSocialVisit::bind(*vm);

@@ -41,6 +41,7 @@
 #include "fallout/flat/flat_speech_animation.hpp"
 #include "fallout/flat/flat_speech_exclusion.hpp"
 #include "fallout/commonlib_speech_facing.hpp"
+#include "fallout/flat/flat_gesture.hpp"
 #include "fallout/flat/flat_menu_pause.hpp"
 #include "fallout/flat/flat_capture_presentation.hpp"
 #include "fallout/flat/flat_readable_notes.hpp"
@@ -303,6 +304,7 @@ void bind_runtime_to_game_thread() {
     runtime->set_conversation_hold_pump(synth::adapters::commonlib::FlatConversationApproach::update,
         synth::adapters::commonlib::FlatConversationApproach::actions_ready);
     runtime->set_social_visit_pump(synth::adapters::commonlib::FlatSocialVisit::apply);
+    runtime->set_orders_pump(synth::adapters::commonlib::FlatOrderAction::ready);
     synth::adapters::commonlib::conversation_hold_observer=synth::adapters::commonlib::FlatWaitPackage::conversation_held;
     synth::adapters::commonlib::explicit_wait_observer=synth::adapters::commonlib::FlatWaitPackage::explicit_wait_observation;
     runtime->set_speech_pump(synth::adapters::FlatSpeechAnimation::update);
@@ -456,6 +458,7 @@ void invalidate_sessions(bool discard_speech = false) noexcept {
     synth::adapters::commonlib::FlatWaitPackage::retire();
     synth::adapters::commonlib::FlatAttackAction::retire();
     synth::adapters::commonlib::FlatNpcAction::retire();
+    synth::adapters::commonlib::FlatOrderAction::retire();
     synth::adapters::commonlib::FlatGiftMenu::retire();
     synth::adapters::commonlib::FlatConversationApproach::retire();
     synth::adapters::commonlib::FlatSocialVisit::retire();
@@ -496,7 +499,8 @@ void queue_session_initialization(
         synth::adapters::FlatRestEvents::available(), synth::adapters::FlatQuestEvents::available(),
         synth::adapters::FlatActorEvents::available(), synth::adapters::FlatVanillaDialogue::supported(),
         synth::adapters::FlatReadingEvents::available(), runtime && runtime->location_catalog_available(),
-        synth::adapters::FlatWorldEvents::available(), synth::adapters::FlatReadableNotes::available());
+        synth::adapters::FlatWorldEvents::available(), synth::adapters::FlatReadableNotes::available(),
+        runtime && runtime->orders_ready());
     if (pending_session_request != 0) {
         REX::INFO("SYNTH runtime: session initialization queued off the game thread");
     }
@@ -777,6 +781,7 @@ void pump_runtime_impl() {
         synth::adapters::commonlib::FlatWaitPackage::cancel_all();
     }
     synth::adapters::commonlib::FlatWaitPackage::tick(now);
+    synth::adapters::commonlib::FlatOrderAction::tick(now);
     synth::adapters::commonlib::FlatConversationApproach::tick(now);
     synth::adapters::commonlib::FlatSocialVisit::tick(now);
     trace_pump_phase("settings revision check");
@@ -959,6 +964,8 @@ void pump_runtime_impl() {
             REX::INFO("SYNTH facing: request={} utterance={} speaker={:08X} listener={:08X}: {}",
                 facing.request_id, facing.utterance_id, facing.speaker.form_id, facing.listener.form_id, result->detail);
         }
+        synth::adapters::commonlib::FlatGesture::pump(caption, runtime->generation().value(),
+                                                      configuration.audio.speech_gestures, menu_mode || runtime_paused);
         face_animation.pump(playback_frame,
                             configuration.audio.lip_animation_resolution,
                             configuration.audio.lip_animation_intensity,

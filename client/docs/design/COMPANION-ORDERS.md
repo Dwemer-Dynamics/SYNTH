@@ -1,7 +1,8 @@
 # Companion orders: Follow, Stop Following and Take a Seat
 
-Source and off-game tests only. Nothing here was run in the game, and the flat adapter that applies the
-orders is not written yet, so the capabilities are never advertised.
+Source and off-game tests only. Nothing here was run in the game. The flat adapter exists but is off by
+default: the capabilities are advertised only with `[Actions] CompanionOrders=true` and the updated
+`SYNTH.esp` and `SYNTHWait.pex`.
 
 ## Audit against Wait (before this change)
 
@@ -36,15 +37,43 @@ negotiated. The approach quest is conversation-owned (bounded, listener alias), 
 
 Paired server change: `server/docs/COMPANION-ORDERS.md`.
 
-## Not done (needs the game and its master data)
+## Flat adapter
 
-1. **Flat adapter** (`orders_ready()` is false): authored Follow and Sit packages and aliases in `SYNTH.esp`
-   (never renumber existing records), their fill and clear through the existing owned-package pattern, seat
-   search, and the observations above. Sit needs a Fallout4.esm template and a seat finder that has not been
-   audited. `commonlib_actions.hpp` returns `unsupported_runtime` for the three orders until then.
-2. In-game acceptance: Follow through load doors and combat, Stop, a stood-up Sit, save/load, and foreign
-   followers.
-3. VR: no adapter, no capability.
+- **Records** (`plugin/build_gameplay.py`, new range, earlier records unchanged): quest `SYNTH_OrderOwnership`
+  (`0xC00`) with 4 slots. Per slot: alias `OrderFollow<n>` (package `SYNTH_OrderFollow<n>`, `0xC10+n`), alias
+  `OrderSit<n>` (package `SYNTH_OrderSit<n>`, `0xC20+n`) and alias `OrderSeat<n>` (the seat). Separate follow and
+  sit aliases replace a mode global, so no package needs a condition.
+  - Follow uses SYNTH's own Follow template (`0xB20`) with the player as a specific reference
+    (`PTDA 0, 0x14`, as vanilla follow packages target the player), and no end condition.
+  - Sit uses the Fallout4.esm `Sit` template (`0x00003896`). Its public inputs were read from the master:
+    0 Sit Target, 1 ActualSeconds, 2 StopMovement, 4 Eat?, 6 Food Object, 8 Create Fake Food?. The package
+    copies the vanilla instance `DN024_RaiderSit01` (`0x000D39FB`) byte for byte except its name, owner quest,
+    target alias and schedule month (0 means Any in record version 131).
+- **Papyrus** (`SYNTHWait.psc`): `OrderByFormIds(ticket, mode, slot, actorId, seatId)` (0 follow, 1 sit,
+  2 release) fills or clears one slot's aliases, never another actor's slot, and reports through
+  `CurrentOrder`, `FinishedOrder` and `ObservedOrder`. `ResetOrdersByFormId` clears every order alias.
+  **`SYNTHWait.pex` must be rebuilt** (`plugin/build_wait_script.py`); the source bound is now 48 KiB.
+- **Native** (`src/fallout/flat/flat_order_action.hpp`): one script call in flight, 4 slots, one per NPC.
+  - Follow succeeds once the slot's own Follow package is the NPC's running package.
+  - Take a Seat picks the nearest furniture in the NPC's cell within 1500 units that carries a Fallout4.esm sit
+    keyword (`AnimFurnChairSitAnims`, `AnimFurnBarStool`, `AnimFurnCouch`) and not `IsSleepFurniture`, and that
+    `SeatOrderWatch` has not skipped. The script refuses a seat in use. It succeeds once the slot's Sit package
+    runs and the NPC is sitting. `SeatOrderWatch` retries the next seat and ends the order after its duration,
+    when the player leaves the area, or when no seat is left. The ground and wait fallbacks are not authored, so
+    the order ends instead.
+  - Stop Following clears only SYNTH's aliases and succeeds once no SYNTH order package runs. It never calls
+    `SetCompanion` and never touches the vanilla Followers quest.
+  - A new session or a load forgets every order and clears all order aliases first, so a save made mid-order
+    does not keep the order. This reset runs even with the setting off.
+- **Gating**: `FlatFalloutRuntime::orders_ready()` is true only when `SYNTH.esp` has the quest and every slot's
+  packages and the natives are bound; the session adds `[Actions] CompanionOrders` (default `false`). VR keeps
+  `unsupported_runtime` and never advertises the orders.
+
+## Not done
+
+1. In-game acceptance: Follow through load doors and combat, Stop, a Sit and a stood-up Sit, save/load mid-order,
+   workshop settlers, and foreign followers.
+2. VR: no adapter, no capability.
 
 ## Tests
 

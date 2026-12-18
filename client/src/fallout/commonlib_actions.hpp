@@ -8,6 +8,7 @@
 #include "fallout/flat/flat_wait_package.hpp"
 #include "fallout/flat/flat_attack_action.hpp"
 #include "fallout/flat/flat_npc_action.hpp"
+#include "fallout/flat/flat_order_action.hpp"
 #include "fallout/flat/flat_gift_menu.hpp"
 #endif
 
@@ -602,8 +603,12 @@ struct EquipmentInventory final {
     case runtime::RuntimeActionName::follow_player:
     case runtime::RuntimeActionName::stop_following:
     case runtime::RuntimeActionName::take_a_seat:
-        // Capabilities stay unadvertised until an adapter applies these through owned packages and observes them.
+#if defined(SYNTH_WITH_F4SEVR)
+        // VR has no order adapter and never advertises the orders.
         return {runtime::RuntimeActionStatus::unsupported_runtime, "companion orders have no native adapter in this build"};
+#else
+        return FlatOrderAction::apply(*actor, request);
+#endif
     case runtime::RuntimeActionName::come_closer:
     case runtime::RuntimeActionName::surrender:
     case runtime::RuntimeActionName::return_home:

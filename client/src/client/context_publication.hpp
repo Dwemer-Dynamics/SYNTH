@@ -141,7 +141,8 @@ public:
                                                              bool readable_notes = false,
                                                              bool plugin_actions = false,
                                                              bool paired_menu_routes = false,
-                                                             bool filler_ready = false) {
+                                                             bool filler_ready = false,
+                                                             bool speech_gestures = false) {
         std::vector<std::string> result{
             "dialogue.text", "dialogue.audio", "dialogue.turn_ownership", "dialogue.turn_cancel", "dialogue.rechat.ownership", "dialogue.rechat.scene", "dialogue.listener_identity", "dialogue.ambient_npc", "dialogue.native_turn", "control.menu", "control.player_mood", "dialogue.everyone",
             "dialogue.delivery_receipts", "dialogue.conversation",
@@ -278,6 +279,10 @@ public:
         // so a full manifest drops it instead of an existing capability.
         if (variant == core::RuntimeVariant::flat && observed_dialogue_available && result.size() < 128)
             result.push_back("dialogue.overheard_reactions");
+        // Gesture idles on a reply's first line ([Speech] Gestures); the server grants them only while DIALOGUE_GESTURES is
+        // on. VR never lists them.
+        if (variant == core::RuntimeVariant::flat && speech_gestures && result.size() < 128)
+            result.push_back("speech.gesture.v1");
         return result;
     }
 

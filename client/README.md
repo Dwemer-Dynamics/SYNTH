@@ -64,6 +64,9 @@ folder. Git ignores it, and the in-game pages write to it.
 - `[Hotkeys]` takes DirectInput scan codes. All hotkeys are unbound by default.
 - `[Input]`, `[OpenMic]`, `[Audio]`, `[Behavior]`, `[AutoActivate]` and `[Distance]` control
   speech input, playback, pause, combat and NPC selection.
+- `[Actions] CompanionOrders=false` (flat only, not checked in game yet) lets an NPC follow you, stop
+  following or take a seat when it agrees in conversation
+  ([docs/design/COMPANION-ORDERS.md](docs/design/COMPANION-ORDERS.md)).
 
 Never put API keys or other secrets in either INI file. Provider keys belong in the SYNTH server.
 

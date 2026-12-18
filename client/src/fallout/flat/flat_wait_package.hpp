@@ -96,6 +96,8 @@ class FlatWaitPackage final {
     static runtime::RuntimeActionResult pending(std::string detail) {
         return {Status::unavailable,std::move(detail),{},{},true};
     }
+public:
+    // The actor's running package (run-once first), or empty when its lock is busy. Also read by FlatOrderAction.
     static std::optional<std::uint32_t> active_package_id(RE::Actor& actor) {
         auto* process=actor.currentProcess;if(!process)return {};
         std::optional<TrySpinLock> run;
@@ -108,6 +110,7 @@ class FlatWaitPackage final {
         if(!lock.owns_lock())return {};
         return process->currentPackage.package?process->currentPackage.package->GetFormID():0;
     }
+private:
     static std::optional<std::uint32_t> active_owned_package(RE::Actor& actor) {
         const auto active=active_package_id(actor);if(!active)return {};
         auto* data=RE::TESDataHandler::GetSingleton();

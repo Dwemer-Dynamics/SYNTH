@@ -685,3 +685,103 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
         EndIf
     EndIf
 EndFunction
+
+; Gesture idles (speech.gesture.v1, flat): the native side already checked the speaker is loaded, alive, out of combat,
+; standing and not in a scene. idleId is a Fallout4.esm IDLE local FormID. No answer is reported back.
+Function GestureByFormIds(Int actorId, Int idleId) Global
+    Actor subject = Game.GetForm(actorId) as Actor
+    Idle gesture = Game.GetFormFromFile(idleId, "Fallout4.esm") as Idle
+    If subject && gesture && !subject.IsDead() && !subject.IsInCombat()
+        subject.PlayIdle(gesture)
+    EndIf
+EndFunction
+
+; Companion orders (SYNTH_OrderOwnership, SYNTH.esp 0xC00). Per slot: alias slot follows the player, alias 4 + slot sits
+; on the seat in alias 8 + slot. Mode 0 follow, 1 sit, 2 release. Only this quest's aliases change; a native follower
+; role is never touched. The native side reads the game's state before it reports a result.
+Bool Function CurrentOrder(String ticket) Global Native
+Function FinishedOrder(String ticket, Bool success) Global Native
+Function ObservedOrder(String ticket, Int activePackageId, Bool aliasOwned, Int sitState) Global Native
+
+Function OrderByFormIds(String ticket, Int mode, Int slot, Int actorId, Int seatId) Global
+    Bool success = False
+    Quest owner = Game.GetFormFromFile(0x00000C00, "SYNTH.esp") as Quest
+    Actor subject = Game.GetForm(actorId) as Actor
+    ObjectReference seat = Game.GetForm(seatId) as ObjectReference
+    If CurrentOrder(ticket) && owner && slot >= 0 && slot < 4 && mode >= 0 && mode <= 2
+        If !owner.IsRunning()
+            owner.Start()
+        EndIf
+        ReferenceAlias followAlias = owner.GetAlias(slot) as ReferenceAlias
+        ReferenceAlias sitAlias = owner.GetAlias(4 + slot) as ReferenceAlias
+        ReferenceAlias seatAlias = owner.GetAlias(8 + slot) as ReferenceAlias
+        If owner.IsRunning() && followAlias && sitAlias && seatAlias && CurrentOrder(ticket)
+            ObjectReference previous = followAlias.GetReference()
+            If !previous
+                previous = sitAlias.GetReference()
+            EndIf
+            ; Never clear a slot another actor holds.
+            If !previous || previous.GetFormID() == actorId
+                If mode == 2 || !subject || subject.IsDead() || subject.IsDisabled() || subject == Game.GetPlayer()
+                    followAlias.Clear()
+                    sitAlias.Clear()
+                    seatAlias.Clear()
+                    success = mode == 2
+                ElseIf mode == 0
+                    sitAlias.Clear()
+                    seatAlias.Clear()
+                    followAlias.ForceRefTo(subject)
+                    success = followAlias.GetReference() == subject
+                ElseIf seat && !seat.IsDisabled() && (seatAlias.GetReference() == seat || !seat.IsFurnitureInUse(False))
+                    followAlias.Clear()
+                    seatAlias.ForceRefTo(seat)
+                    sitAlias.ForceRefTo(subject)
+                    success = sitAlias.GetReference() == subject && seatAlias.GetReference() == seat
+                EndIf
+                If subject && CurrentOrder(ticket)
+                    subject.EvaluatePackage(True)
+                EndIf
+                If success && mode == 2
+                    success = followAlias.GetReference() == None && sitAlias.GetReference() == None && seatAlias.GetReference() == None
+                EndIf
+            EndIf
+            If subject && CurrentOrder(ticket)
+                Int activeId = 0
+                Package active = subject.GetCurrentPackage()
+                If active
+                    activeId = active.GetFormID()
+                EndIf
+                ObservedOrder(ticket, activeId, followAlias.GetReference() == subject || sitAlias.GetReference() == subject, subject.GetSitState())
+            EndIf
+        EndIf
+    EndIf
+    FinishedOrder(ticket, success)
+EndFunction
+
+; After a load or a new session: clear every order alias, so no saved order outlives its owner.
+Function ResetOrdersByFormId(String ticket) Global
+    Bool success = False
+    Quest owner = Game.GetFormFromFile(0x00000C00, "SYNTH.esp") as Quest
+    If CurrentOrder(ticket) && owner
+        If !owner.IsRunning()
+            owner.Start()
+        EndIf
+        Int alias = 0
+        success = owner.IsRunning()
+        While success && alias < 12 && CurrentOrder(ticket)
+            ReferenceAlias held = owner.GetAlias(alias) as ReferenceAlias
+            Actor previous = None
+            If held
+                previous = held.GetActorReference()
+                held.Clear()
+            EndIf
+            If previous
+                previous.EvaluatePackage(True)
+            EndIf
+            success = held && held.GetReference() == None
+            alias += 1
+        EndWhile
+        success = success && alias == 12 && CurrentOrder(ticket)
+    EndIf
+    FinishedOrder(ticket, success)
+EndFunction

@@ -2702,6 +2702,27 @@
     {
       "if": {
         "properties": {
+          "capabilities": {
+            "contains": {
+              "const": "speech.gesture.v1"
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "protocol_version": {
+            "const": 2
+          },
+          "runtime_variant": {
+            "const": "flat"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
           "type": {
             "const": "note_read"
           }

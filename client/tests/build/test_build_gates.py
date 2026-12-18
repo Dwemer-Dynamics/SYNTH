@@ -1710,8 +1710,8 @@ class ReadableNoteGates(unittest.TestCase):
         # Observed dialogue and readable notes stay separate positional flags through host and session construction.
         self.assertIn("FlatVanillaDialogue::supported(), synth::adapters::FlatReadingEvents::available(), "
                       "runtime && runtime->location_catalog_available(), synth::adapters::FlatWorldEvents::available(), "
-                      "synth::adapters::FlatReadableNotes::available());", " ".join(host.split()))
-        self.assertIn("request->observed_dialogue_available, false, request->reading_events_available, "
+                      "synth::adapters::FlatReadableNotes::available(), runtime && runtime->orders_ready());", " ".join(host.split()))
+        self.assertIn("request->observed_dialogue_available, orders, request->reading_events_available, "
                       "request->location_catalog_available, request->world_events_available, request->readable_notes_available);",
                       " ".join(read("src/client/plugin_session_host.hpp").split()))
         submit = read("src/client/plugin_session.hpp").split("[[nodiscard]] bool submit_text(Snapshot snapshot", 1)[1].split("// One-shot integrations", 1)[0]
