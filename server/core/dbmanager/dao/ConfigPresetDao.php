@@ -31,11 +31,11 @@ final class ConfigPresetDao
         return $this->connection()->fetchOne("SELECT to_regclass('public.core_config_preset')") !== null;
     }
 
-    /** Locks the whole table SHARE ROW \Doctrine\DBAL\ExceptionCLUSIVE until the caller's open transaction ends; false when the statement fails. */
+    /** Locks the whole table SHARE ROW EXCLUSIVE until the caller's open transaction ends; false when the statement fails. */
     public function lockTable(): bool
     {
         try {
-            $this->connection()->executeStatement('LOCK TABLE public.core_config_preset IN SHARE ROW \Doctrine\DBAL\ExceptionCLUSIVE MODE');
+            $this->connection()->executeStatement('LOCK TABLE public.core_config_preset IN SHARE ROW EXCLUSIVE MODE');
         } catch (\Doctrine\DBAL\Exception $error) {
             return false;
         }
