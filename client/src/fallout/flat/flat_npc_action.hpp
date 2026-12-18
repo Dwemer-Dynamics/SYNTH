@@ -13,7 +13,8 @@
 namespace synth::adapters::commonlib {
 // Come Closer, Surrender, Return Home, Sleep, Make Follower, Pick Up Item and Go To Place: one owned SYNTHWait Papyrus
 // call each (Go To Place reuses Return Home's walk to a marker). The daily routine (NpcScheduleBook) sends sleep and
-// Go To Place through here too, with action ids starting "schedule:".
+// Go To Place through here too, with action ids starting "schedule:". A routine meeting ("schedule:meet:") whose NPC
+// and place are both unloaded is moved to the place's marker once instead (MeetArriveByFormIds); a loaded NPC only walks.
 // The VM sees only a random ticket and form IDs; the pump polls the script's answer and then the game's own state, and
 // reports success only for what it observed. Like FlatAttackAction, one action is in flight at a time.
 class FlatNpcAction final {
@@ -90,6 +91,33 @@ class FlatNpcAction final {
     static bool near(const RE::TESObjectREFR& actor,const RE::TESObjectREFR& marker,double radius) {
         return same_area(actor,marker) && distance(actor,marker)<=radius;
     }
+    // Go To Place: the NPC is at the place's marker now.
+    static bool arrived(const RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
+        auto* marker=request.name==runtime::RuntimeActionName::go_to_place ? place_marker(request) : nullptr;
+        return marker && near(actor,*marker,kPlaceRadius);
+    }
+    // Hands the action to its SYNTHWait function under a fresh ticket; the pump reads the script's answer later.
+    static runtime::RuntimeActionResult dispatch(RE::Actor& actor,const runtime::RuntimeActionRequest& request,
+        const char* function,std::uint32_t object) {
+        using Status=runtime::RuntimeActionStatus;
+        std::string ticket;
+        {
+            std::scoped_lock lock{mutex_};
+            std::random_device entropy;for(int i=0;i<4;++i)ticket+=std::to_string(entropy())+"-";
+            job_=Job{ticket,request.action_id,request.cancellation,request.deadline};
+        }
+        auto* game=RE::GameVM::GetSingleton();const auto vm=game?game->GetVM():nullptr;
+        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+        const auto subject=std::bit_cast<std::int32_t>(actor.GetFormID());
+        const bool queued=vm && (object==0 ? vm->DispatchStaticCall("SYNTHWait",function,callback,ticket,subject)
+            : vm->DispatchStaticCall("SYNTHWait",function,callback,ticket,subject,std::bit_cast<std::int32_t>(object)));
+        if (!queued) {
+            std::scoped_lock lock{mutex_};
+            job_.reset();
+            return {Status::failed,"NPC action script dispatch rejected; check SYNTHWait.pex"};
+        }
+        return {Status::unavailable,"NPC action dispatched; awaiting the game's result",{},{},true};
+    }
     // The game state that shows the action took place, read after the script answered.
     static std::optional<std::string> observed(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         auto* player=RE::PlayerCharacter::GetSingleton();
@@ -103,6 +131,7 @@ class FlatNpcAction final {
         case runtime::RuntimeActionName::return_home:
             return "the NPC set off for its home marker; arrival is not observed";
         case runtime::RuntimeActionName::go_to_place:
+            if (arrived(actor,request)) return "the NPC is at the place";
             return "the NPC set off for the place; arrival is not observed";
         case runtime::RuntimeActionName::sleep:
             if (sleeping(actor)) return "the NPC is lying down in a bed";
@@ -126,13 +155,15 @@ public:
         return ok;
     }
     static void retire() { std::scoped_lock lock{mutex_};job_.reset(); }
-    // Midnights passed and the minute of the game day (GameHour), for the daily routine; nothing until a game runs.
+    // Whole game days passed (GameDaysPassed, the day of the server's gamets) and the minute of the game day (GameHour),
+    // for the daily routine and a meeting's once_day; nothing until a game runs.
     static std::optional<std::pair<std::uint32_t,std::uint16_t>> game_clock() noexcept {
         const auto* calendar=RE::Calendar::GetSingleton();
-        if (!calendar || !calendar->gameHour) return std::nullopt;
+        if (!calendar || !calendar->gameHour || !calendar->gameDaysPassed) return std::nullopt;
         const auto hour=calendar->gameHour->GetValue();
-        if (!std::isfinite(hour) || hour<0.0F || hour>=24.0F) return std::nullopt;
-        return std::pair{calendar->midnightsPassed,static_cast<std::uint16_t>(std::min(1439,static_cast<int>(hour*60.0F)))};
+        const auto days=calendar->gameDaysPassed->GetValue();
+        if (!std::isfinite(hour) || hour<0.0F || hour>=24.0F || !std::isfinite(days) || days<0.0F || days>=4.0e6F) return std::nullopt;
+        return std::pair{static_cast<std::uint32_t>(days),static_cast<std::uint16_t>(std::min(1439,static_cast<int>(hour*60.0F)))};
     }
     static runtime::RuntimeActionResult apply(RE::Actor& actor,const runtime::RuntimeActionRequest& request) {
         using Status=runtime::RuntimeActionStatus;
@@ -148,7 +179,12 @@ public:
                     return {Status::timed_out,"the NPC action was started but its result was not observed in time"};
                 if (job_->done && !job_->success) { job_->consumed=true;return {Status::rejected,"the game refused the NPC action"}; }
                 if (job_->done) {
-                    if (auto seen=observed(actor,request)) { job_->consumed=true;return {Status::succeeded,std::move(*seen)}; }
+                    if (auto seen=observed(actor,request)) {
+                        job_->consumed=true;
+                        runtime::RuntimeActionResult result{Status::succeeded,std::move(*seen)};
+                        result.at_place=arrived(actor,request);
+                        return result;
+                    }
                 }
                 return {Status::unavailable,"NPC action dispatched; awaiting the game's result",{},{},true};
             }
@@ -157,6 +193,23 @@ public:
         }
         // A new action only: a pending one is judged by its result above, even mid-animation.
         if (menu_mode_active()) return {Status::unavailable,"a menu is open"};
+        // A routine meeting whose NPC is not loaded: moved once to the place, only while the place is not loaded either,
+        // so no one sees it appear. A loaded NPC is never moved this way; it walks below like any Go To Place.
+        if (request.name==Name::go_to_place && request.action_id.starts_with("schedule:meet:") && !actor.Get3D()) {
+            if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled()) return {Status::unavailable,"the NPC is unavailable"};
+            if (teammate(actor)) return {Status::rejected,"the NPC travels with the player and keeps no routine"};
+            if (FlatWaitPackage::explicit_wait_owned(actor.GetFormID()))
+                return {Status::rejected,"the NPC is waiting for the player; release the wait first"};
+            auto* marker=place_marker(request);
+            if (!marker) return {Status::rejected,"the place has no marker the game can walk to"};
+            if (near(actor,*marker,kPlaceRadius)) {
+                runtime::RuntimeActionResult result{Status::succeeded,"the NPC is already at the place"};
+                result.at_place=true;
+                return result;
+            }
+            if (marker->Get3D()) return {Status::unavailable,"the place is loaded; the unloaded NPC is not moved into sight"};
+            return dispatch(actor,request,"MeetArriveByFormIds",marker->GetFormID());
+        }
         if (actor.IsDead(false) || actor.IsDeleted() || actor.IsDisabled() || !actor.Get3D() || !actor.currentProcess ||
             actor.lifeState!=0 || actor.knockState!=0 || actor.inSyncAnim ||
             (actor.niFlags.flags & static_cast<std::uint32_t>(RE::Actor::BOOL_FLAGS::kScenePackage))!=0)
@@ -189,7 +242,11 @@ public:
         case Name::go_to_place: {
             auto* marker=place_marker(request);
             if (!marker) return {Status::rejected,"the place has no marker the game can walk to"};
-            if (near(actor,*marker,kPlaceRadius)) return {Status::succeeded,"the NPC is already at the place"};
+            if (near(actor,*marker,kPlaceRadius)) {
+                runtime::RuntimeActionResult result{Status::succeeded,"the NPC is already at the place"};
+                result.at_place=true;
+                return result;
+            }
             // The same owned walk as Return Home: success is setting off.
             function="ReturnHomeByFormIds";object=marker->GetFormID();
             break;
@@ -224,23 +281,7 @@ public:
         default:
             return {Status::unsupported_runtime,"not an NPC action"};
         }
-        std::string ticket;
-        {
-            std::scoped_lock lock{mutex_};
-            std::random_device entropy;for(int i=0;i<4;++i)ticket+=std::to_string(entropy())+"-";
-            job_=Job{ticket,request.action_id,request.cancellation,request.deadline};
-        }
-        auto* game=RE::GameVM::GetSingleton();const auto vm=game?game->GetVM():nullptr;
-        const RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
-        const auto subject=std::bit_cast<std::int32_t>(actor.GetFormID());
-        const bool queued=vm && (object==0 ? vm->DispatchStaticCall("SYNTHWait",function,callback,ticket,subject)
-            : vm->DispatchStaticCall("SYNTHWait",function,callback,ticket,subject,std::bit_cast<std::int32_t>(object)));
-        if (!queued) {
-            std::scoped_lock lock{mutex_};
-            job_.reset();
-            return {Status::failed,"NPC action script dispatch rejected; check SYNTHWait.pex"};
-        }
-        return {Status::unavailable,"NPC action dispatched; awaiting the game's result",{},{},true};
+        return dispatch(actor,request,function,object);
     }
 };
 } // namespace synth::adapters::commonlib

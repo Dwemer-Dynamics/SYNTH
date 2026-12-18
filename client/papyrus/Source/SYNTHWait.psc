@@ -634,6 +634,19 @@ Function PickupByFormIds(String ticket, Int actorId, Int itemId) Global
     FinishedNpcAction(ticket, False)
 EndFunction
 
+; A meeting with the player (routine meet): moves the NPC to its place's marker once, only while neither the NPC nor
+; the marker is loaded, so nobody sees it appear. A loaded NPC always walks there instead (ReturnHomeByFormIds).
+Function MeetArriveByFormIds(String ticket, Int actorId, Int markerId) Global
+    Actor subject = NpcActionSubject(ticket, actorId)
+    ObjectReference spot = Game.GetForm(markerId) as ObjectReference
+    If subject && spot && !subject.Is3DLoaded() && !spot.Is3DLoaded() && !subject.IsInCombat()
+        subject.MoveTo(spot)
+        FinishedNpcAction(ticket, True)
+        Return
+    EndIf
+    FinishedNpcAction(ticket, False)
+EndFunction
+
 ; NPC editor moves (npc.travel): 0 player to NPC; 1 NPC to player, its place kept by a persistent XMarker (or the given
 ; one); 2 NPC back to that marker, which is deleted. Answer 0 done, 1 blocked, 2 marker gone.
 Bool Function CurrentTravel(String ticket) Global Native
