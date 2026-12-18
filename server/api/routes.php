@@ -130,7 +130,8 @@ if (preg_match('#^tts/cloning/[a-z]+(?:/[a-z]+)?$#D', $route) === 1) {
 }
 
 // The library pages' CSV tools (R13c): downloads (GET) and import, delete all and catalog sync (POST); the handler checks the rest.
-if (preg_match('#^library/[a-z]+/[a-z.-]+$#D', $route) === 1) {
+if (preg_match('#^library/[a-z]+/[a-z.-]+$#D', $route) === 1
+    || in_array($route, ['library/npcbio/import/review', 'library/items/import/review'], true)) {
     $synthApiRoutes[$route] = [str_ends_with($route, '.csv') ? ['GET'] : ['POST'], 'library/files.php'];
 }
 

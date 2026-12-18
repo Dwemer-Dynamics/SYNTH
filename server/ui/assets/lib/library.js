@@ -18,7 +18,7 @@
  *   resolves the trimmed values, or null on Cancel. write runs one change, toasts `done`, reloads, and keeps the API's
  *   own refusal text. offerUndo shows one Undo button under the toolbar until the next change.
  * Every value from a row enters the page as text (SynthUi.h); nothing becomes markup.
- * mount also wires the Batch card's CSV tools (R13c): Import CSV (multipart POST /api/v1/library/{kind}/import), Delete all
+ * mount also wires the Batch card's CSV tools (R13c): review authored CSV or import articles, Delete all
  * of yours (typed words, checked again by the server) and, for World Knowledge, Sync stock catalog; each reloads the list.
  */
 (() => {
@@ -66,6 +66,12 @@
         };
         let rows = [];
         let busy = false;
+        let reviewing = false;
+        let uncertain = false;
+        const blocked = () => {
+            if (uncertain) toast('Reload and check the unconfirmed import before making changes.', {kind: 'error'});
+            return busy || reviewing || uncertain;
+        };
         // Ends the open edit dialog with null (Cancel, the close button, Escape); set while a dialog is open.
         let dismiss = null;
         let loaded = false;
@@ -187,7 +193,7 @@
 
         // One change, then a fresh list. A refusal keeps the API's own fixed text.
         const write = async (run, done) => {
-            if (busy) return false;
+            if (blocked()) return false;
             if (pendingDeletion && run !== pendingDeletion) {
                 status(line, 'Check the unconfirmed deletion before making another change.', 'error');
                 return false;
@@ -328,6 +334,7 @@
 
         // Return a field to focus after the dialog re-enables its controls on refusal.
         const authored = (title, fields, values, prepare) => {
+            if (blocked()) return;
             const notice = h('div', {role: 'alert', class: 'synth-status', hidden: true});
             form.querySelector('.library-dialog-actions').before(notice);
             const save = async draft => {
@@ -434,6 +441,8 @@
             const post = (action, body) => ctx.api.json(ctx.url.root('/library/' + kind + '/' + action),
                 {method: 'POST', purpose: ctx.api.EDIT, body: {...body, csrf_token: root.dataset.csrf || ''}, signal: ctx.signal});
             const run = async (button, work) => {
+                if (authoredCsv && (pendingDeletion || blocked() || dialog.open)) return;
+                if (authoredCsv) busy = true;
                 button.disabled = true;
                 try {
                     await work();
@@ -441,14 +450,173 @@
                 } catch (error) {
                     if (error?.name !== 'AbortError') ctx.status(filesLine, error.message || 'The change failed.', 'error');
                 } finally {
+                    if (authoredCsv) busy = false;
                     button.disabled = false;
                 }
             };
             const importForm = files.querySelector('[data-library-import]');
+            // A legacy import POST writes immediately. Only World Knowledge may use it.
+            const input = importForm.elements.file;
+            const opener = importForm.querySelector('button');
+            const authoredCsv = kind === 'items' || kind === 'npcbio';
+            if (authoredCsv) {
+                input.disabled = opener.disabled = !importForm.hasAttribute('data-library-review');
+            }
+
+            // Check the entire manifest before offering Apply, including replacement risk counts.
+            const validPreview = data => {
+                const text = value => typeof value === 'string' && value.trim() !== '';
+                if (data?.ok !== true || data.action !== 'preview' || !text(data.encoding)
+                    || !Array.isArray(data.rows) || !data.rows.length || data.rows.length > 20000
+                    || data.total !== data.rows.length) return false;
+                const keys = new Set();
+                const counts = {create: 0, replace: 0, duplicate: 0, invalid: 0};
+                let previous = kind === 'npcbio' ? 0 : 1, changes = 0;
+                for (const row of data.rows) {
+                    if (!Number.isSafeInteger(row?.record) || row.record <= previous
+                        || typeof row.status !== 'string' || !Object.hasOwn(counts, row.status)) return false;
+                    previous = row.record;
+                    counts[row.status]++;
+                    const rejected = row.status === 'invalid' || row.status === 'duplicate';
+                    if (rejected ? !text(row.error) : row.error !== null) return false;
+                    if (row.status === 'invalid' && row.key === null) continue;
+                    if (kind === 'npcbio') {
+                        if (!text(row.key?.npc_name) || row.origin !== null || row.new_origin !== null) return false;
+                    } else {
+                        // Legacy exports can include an empty plugin. Keep it distinct from every named plugin.
+                        if ((row.key?.plugin !== '' && !text(row.key?.plugin)) || !text(row.key?.baseid)) return false;
+                        if (!rejected && (row.new_origin !== 'import'
+                            || (row.status === 'replace' ? !text(row.origin) : row.origin !== null))) return false;
+                        if (row.status === 'replace' && row.origin !== 'import') changes++;
+                    }
+                    if (!rejected) {
+                        const id = kind === 'items' ? JSON.stringify([row.key.plugin, row.key.baseid]) : row.key.npc_name;
+                        if (keys.has(id)) return false;
+                        keys.add(id);
+                    }
+                }
+                return data.creates === counts.create && data.collisions === counts.replace
+                    && data.duplicates === counts.duplicate && data.invalid === counts.invalid && data.origin_changes === changes
+                    && (counts.invalid || counts.duplicate ? data.review_token === null : validRevision(data.review_token));
+            };
+
+            const reviewCsv = async file => {
+                const cancel = h('button', {type: 'button', text: 'Cancel', autofocus: true});
+                const apply = h('button', {type: 'button', class: 'btn-primary', text: 'Apply', hidden: true});
+                const summary = h('div', {class: 'library-key library-field is-wide', role: 'status', text: 'Checking CSV…'});
+                const records = h('div', {class: 'library-key library-field is-wide', tabindex: 0});
+                const review = h('dialog', {class: 'library-dialog', 'aria-label': 'Review CSV'},
+                    h('form', {method: 'dialog'},
+                        h('div', {class: 'library-dialog-head'}, h('h2', {text: 'Review CSV · ' + file.name})),
+                        h('div', {class: 'library-fields'}, summary, records),
+                        h('div', {class: 'library-dialog-actions'}, cancel, apply)));
+                let applying = false;
+                const controller = new AbortController();
+                const close = () => {
+                    controller.abort();
+                    review.close();
+                    review.remove();
+                    input.removeEventListener('change', dismissReview);
+                    signal.removeEventListener('abort', close);
+                    reviewing = false;
+                    opener.focus();
+                };
+                const dismissReview = () => { if (!applying) close(); };
+                review.addEventListener('submit', event => event.preventDefault());
+                review.addEventListener('cancel', event => { event.preventDefault(); dismissReview(); });
+                cancel.addEventListener('click', dismissReview);
+                input.addEventListener('change', dismissReview);
+                signal.addEventListener('abort', close, {once: true});
+                reviewing = true;
+                root.append(review);
+                review.showModal();
+                status(filesLine, '');
+                const send = async token => {
+                    const body = new FormData();
+                    body.append('csrf_token', root.dataset.csrf || '');
+                    body.append('file', file, file.name);
+                    body.append('action', token ? 'apply' : 'preview');
+                    if (token) body.append('review_token', token);
+                    const response = await fetch(ctx.url.root('/library/' + kind + '/import/review'), {
+                        method: 'POST', body, cache: 'no-store', redirect: 'error', credentials: 'same-origin',
+                        signal: controller.signal, headers: {Accept: 'application/json', 'X-Synth-Request': api.EDIT}
+                    });
+                    const data = await response.json();
+                    return {code: response.status, data};
+                };
+                try {
+                    const {code, data} = await send();
+                    if (!review.open) return;
+                    if (code !== 200 || !validPreview(data)) {
+                        status(summary, code === 400 && typeof data?.error === 'string' ? data.error
+                            : 'Preview unavailable. Check the file and server version.', 'error');
+                        return;
+                    }
+                    summary.replaceChildren(
+                        h('p', {text: `${data.total} rows · ${data.encoding}`}),
+                        h('p', {text: `New: ${data.creates} · Replacements: ${data.collisions} · Duplicates: ${data.duplicates} · Invalid: ${data.invalid}`}),
+                        h('p', {text: kind === 'items'
+                            ? `Replaces the full name and description. Existing origins changing to import: ${data.origin_changes}.`
+                            : 'Replaces the whole template. Blank or omitted optional fields become null, except worldknowledge_tags, which becomes empty text.'}));
+                    if (!data.review_token) summary.append('Fix every invalid or duplicate row and preview again. Nothing was imported.');
+                    // Append bounded groups so a large upload does not build 20,000 nodes on open.
+                    let offset = 0;
+                    const more = h('button', {type: 'button', text: 'Show more rows'});
+                    const showRows = () => {
+                        more.remove();
+                        for (const row of data.rows.slice(offset, offset + PAGE)) {
+                            const name = !row.key ? 'Missing key' : kind === 'items'
+                                ? (row.key.plugin || '(no plugin, read-only in editor)') + ' / ' + row.key.baseid : row.key.npc_name;
+                            const origin = row.status === 'replace' && kind === 'items' ? ' · ' + row.origin + ' → import' : '';
+                            records.append(h('p', {text: `Row ${row.record} · ${row.status} · ${name}${origin}` + (row.error ? ' · ' + row.error : '')}));
+                        }
+                        offset += PAGE;
+                        if (offset < data.total) records.append(more);
+                    };
+                    more.addEventListener('click', showRows);
+                    showRows();
+                    if (!data.review_token) return;
+                    apply.hidden = false;
+                    apply.addEventListener('click', async () => {
+                        if (!review.open || applying || input.files[0] !== file) return;
+                        applying = cancel.disabled = apply.disabled = true;
+                        summary.textContent = 'Applying reviewed rows…';
+                        try {
+                            const result = await send(data.review_token);
+                            if (!review.open) return;
+                            const answer = result.data;
+                            if (result.code === 409 && answer?.ok === false && answer.code === 'stale_review') {
+                                status(filesLine, 'Review expired or changed. Preview the file again.', 'error');
+                            } else {
+                                if (result.code !== 200 || answer?.ok !== true || answer.action !== 'apply'
+                                    || answer.review_token !== data.review_token || answer.imported !== data.total
+                                    || answer.encoding !== data.encoding || answer.skipped !== 0
+                                    || !Array.isArray(answer.errors) || answer.errors.length) throw new Error();
+                                undoBox.hidden = true;
+                                importForm.reset();
+                                status(filesLine, `Imported ${answer.imported} rows.`);
+                                await reload();
+                            }
+                        } catch {
+                            if (!review.open) return;
+                            uncertain = true;
+                            status(filesLine, 'Import unconfirmed. Reload this page and check saved entries before making further changes.', 'error');
+                        } finally {
+                            if (review.open) close();
+                        }
+                    }, {once: true});
+                } catch {
+                    if (review.open) status(summary, 'Preview failed. Check the file and try again.', 'error');
+                }
+            };
             importForm.addEventListener('submit', event => {
                 event.preventDefault();
                 const file = importForm.elements.file.files[0];
                 if (!file) return;
+                if (kind !== 'worldknowledge') {
+                    if (authoredCsv && !opener.disabled && !pendingDeletion && !blocked() && !dialog.open) reviewCsv(file);
+                    return;
+                }
                 run(importForm.querySelector('button'), async () => {
                     const form = new FormData();
                     form.append('csrf_token', root.dataset.csrf || '');
@@ -483,7 +651,7 @@ Type ${words} to continue.`);
             });
         }
 
-        const unguard = ctx.guard(() => busy || dialog.open);
+        const unguard = ctx.guard(() => busy || reviewing || dialog.open);
         render();
         reload();
         return {reload, edit, authored, removeAuthored, write, offerUndo, listAll, dispose: unguard};
