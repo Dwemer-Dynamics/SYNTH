@@ -212,6 +212,9 @@ public:
                             // A fresh current pose, applied after this pump, owns every spatial resume.
                             active_->scene_paused = false;
                             begin_spatial_wait(now);
+                        } else if (active_->clip.cancellation.is_cancelled()) {
+                            destroy_active();
+                            still_playing = false;
                         } else if (FAILED(active_->voice->Start())) {
                             if (failed_caption) *failed_caption = active_->clip.caption;
                             destroy_active();
@@ -246,7 +249,7 @@ public:
                     queued_.front().caption->scene_ready(core::SnapshotClock::now()))) {
                     auto clip = std::move(queued_.front());
                     queued_.pop_front();
-                    try { start(std::move(clip), now); started = true; }
+                    try { started = start(std::move(clip), now); }
                     catch (...) {
                         destroy_active();
                         if (failed_caption) *failed_caption = pending->caption;
@@ -418,6 +421,10 @@ public:
                 return false;
             }
             if (!active_->running) {
+                if (active_->clip.cancellation.is_cancelled()) {
+                    destroy_active();
+                    return false;
+                }
                 if (FAILED(active_->voice->Start())) {
                     (void)active_->voice->Stop();
                     active_->mix_failed = true;
@@ -688,7 +695,8 @@ private:
         return std::sqrt(std::clamp((average - 0.008F) * 5.0F, 0.0F, 1.0F));
     }
 
-    void start(NativeClip clip, core::SnapshotClock::time_point now) {
+    // A cancelled submission skips playback without reporting a device failure to the pump.
+    [[nodiscard]] bool start(NativeClip clip, core::SnapshotClock::time_point now) {
         if (clip.spatial && (!clip.spatial->valid() || !clip.speech_owner || !npc_clip(clip) ||
             clip.speech_owner->generation != clip.generation || clip.speech_owner->request_id != clip.request_id ||
             clip.speech_owner->turn_id != clip.turn_id || clip.speech_owner->utterance_id != clip.utterance_id))
@@ -760,7 +768,12 @@ private:
                                         : SampleEncoding::unsupported;
         }
         auto active = std::make_unique<Active>(Active{std::move(clip), voice, signal, false, ++next_playback_token_});
-        if (FAILED(voice->SubmitSourceBuffer(&buffer)))
+        const auto submitted = voice->SubmitSourceBuffer(&buffer);
+        if (active->clip.cancellation.is_cancelled()) {
+            if (active->clip.caption) active->clip.caption->mark_delivery(presentation::DialogueDelivery::discarded);
+            return false;
+        }
+        if (FAILED(submitted))
             throw std::runtime_error{"XAudio2 playback submit failed"};
         if (!active->clip.spatial && FAILED(voice->Start()))
             throw std::runtime_error{"XAudio2 playback start failed"};
@@ -772,6 +785,7 @@ private:
         (void)voice_guard.release();
         if (active_->running && active_->clip.caption)
             active_->clip.caption->mark_delivery(presentation::DialogueDelivery::playing);
+        return true;
     }
 
     void destroy_active(bool completed = false) noexcept {
