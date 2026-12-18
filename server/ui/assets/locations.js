@@ -51,9 +51,12 @@ SynthUi.page('locations', ctx => {
     // Fills a filter select from [value, label] pairs, keeping a value from the address that is no longer among them.
     const fill = (select, pairs, chosen) => {
         if (chosen && !pairs.some(([value]) => value === chosen)) pairs.unshift([chosen, chosen]);
-        select.append(...pairs.map(([value, label]) => h('option', {value, text: label})));
+        select.replaceChildren(select.options[0], ...pairs.map(([value, label]) => h('option', {value, text: label})));
         select.value = chosen;
     };
+
+    // Seed applied choices before the first read so edits made while waiting survive it too.
+    for (const name of ['worldspace', 'region', 'tag', 'playthrough']) fill(form.elements[name], [], state[name]);
 
     const paintSync = sync => {
         if (!sync) return;
@@ -62,31 +65,35 @@ SynthUi.page('locations', ctx => {
         if (sync.sync_requested_at) parts.push('SYNTH last asked the game to resync ' + time(sync.sync_requested_at));
         root.querySelector('[data-sync-summary]').textContent = parts.join(' · ') + '.';
         const warning = {
-            empty: 'No locations yet. SYNTH sends them from the game automatically after a save loads (flat Fallout 4 only), or use the export in SYNTH\'s Utilities menu in game.',
-            never_exported: 'No full sync has finished yet, so some locations may be missing. SYNTH resyncs automatically after a save loads, or use the export in the Utilities menu.',
-            load_order_changed: 'Your plugins changed since the last full sync. SYNTH resyncs automatically after the next save loads, or use the export in the Utilities menu.',
+            empty: 'No locations yet.',
+            never_exported: 'No full sync has finished yet, so some locations may be missing.',
+            load_order_changed: 'Your plugins changed since the last full sync.',
         }[sync.reason];
         const box = root.querySelector('[data-sync-warning]');
         box.hidden = !warning;
-        box.textContent = warning || '';
+        box.textContent = warning ? warning + ' In flat Fallout 4, SYNTH syncs automatically after a save loads. '
+            + 'If available, choose SYNTH Control → Send Locations in game to send them manually. Refresh only reads the catalog.' : '';
     };
     const paintFilters = data => {
-        fill(form.elements.worldspace, (data.worldspaces ?? []).map(w => [String(w.worldspace_id), (w.name || 'Worldspace ' + w.worldspace_id) + ' (' + w.locations + ')']), state.worldspace);
-        fill(form.elements.region, (data.regions ?? []).map(r => [String(r.location_id), r.name + ' (' + r.locations + ')']), state.region);
-        fill(form.elements.tag, (data.tags ?? []).map(t => [t.tag, t.tag + ' (' + t.locations + ')']), state.tag);
+        fill(form.elements.worldspace, (data.worldspaces ?? []).map(w => [String(w.worldspace_id), (w.name || 'Worldspace ' + w.worldspace_id) + ' (' + w.locations + ')']), form.elements.worldspace.value);
+        fill(form.elements.region, (data.regions ?? []).map(r => [String(r.location_id), r.name + ' (' + r.locations + ')']), form.elements.region.value);
+        fill(form.elements.tag, (data.tags ?? []).map(t => [t.tag, t.tag + ' (' + t.locations + ')']), form.elements.tag.value);
         const playthroughs = (data.playthroughs ?? []).map(p => [p.playthrough_id, p.playthrough_id + ' (' + p.discovered + ' discovered, ' + p.cleared + ' cleared)']);
-        fill(form.elements.playthrough, playthroughs, state.playthrough);
+        fill(form.elements.playthrough, playthroughs, form.elements.playthrough.value);
         // "Latest" names the playthrough it stands for, so the state columns say whose they are.
-        if (!state.playthrough && data.playthrough_id) form.elements.playthrough.options[0].textContent = 'Latest (' + data.playthrough_id + ')';
+        form.elements.playthrough.options[0].textContent = !state.playthrough && data.playthrough_id
+            ? 'Latest (' + data.playthrough_id + ')' : 'Latest';
         form.elements.playthrough.disabled = playthroughs.length === 0;
     };
 
     // ---- Details dialog ----
+    // Latest is resolved once per list. A null result cannot be pinned by the API.
+    let listedSave = null;
     let opener = null, reading = 0;
     const remember = id => history.replaceState(null, '', pageUrl({location: id || ''}));
     // Unnamed records still need a visible link and a matching dialog title.
     const locationName = item => item.name?.trim() || 'Location ' + item.location_id;
-    const summary = item => {
+    const summary = (item, sameSave) => {
         const row = (label, value) => h('div', {}, h('dt', {text: label}), h('dd', {}, value));
         const link = place => place ? h('a', {href: pageUrl({location: place.location_id}), 'data-open': place.location_id, text: locationName(place)}) : h('span', {class: 'synth-muted', text: '—'});
         const position = item.map_x === null ? 'None' : coordinate(item.map_x) + ', ' + coordinate(item.map_y) + ' on ' + (item.worldspace?.name || 'its map');
@@ -99,8 +106,9 @@ SynthUi.page('locations', ctx => {
             row('Map position', h('span', {text: position + (item.position_source !== 'none' ? ' (from ' + (POSITION[item.position_source] ?? item.position_source) + ')' : '')})),
             row('Type', tags(item.tags)),
             row('Keywords', tags(item.keywords)),
-            row('Discovered', yesNo(item.state?.discovered)),
-            row('Cleared', yesNo(item.state?.cleared)),
+            row('List playthrough', listedSave || 'None when the list loaded'),
+            row('Discovered', yesNo(sameSave ? item.state?.discovered : null)),
+            row('Cleared', yesNo(sameSave ? item.state?.cleared : null)),
             row('Synced', h('span', {text: 'first ' + time(item.created_at) + ', last change ' + time(item.updated_at)})),
         ];
     };
@@ -115,11 +123,12 @@ SynthUi.page('locations', ctx => {
         remember(id);
         if (!dialog.open) dialog.showModal();
         try {
-            const data = await api.json(url.root('/locations/catalog/' + id + (state.playthrough ? '?' + new URLSearchParams({playthrough: state.playthrough}) : '')), {signal});
-            if (sequence !== reading) return;
+            const data = await api.json(url.root('/locations/catalog/' + id + (listedSave ? '?' + new URLSearchParams({playthrough: listedSave}) : '')), {signal});
+            if (signal.aborted || sequence !== reading) return;
+            const sameSave = listedSave !== null && data.playthrough_id === listedSave;
             const item = data.item;
             dialog.querySelector('[data-dialog-title]').textContent = locationName(item);
-            dialog.querySelector('[data-summary]').replaceChildren(...summary(item));
+            dialog.querySelector('[data-summary]').replaceChildren(...summary(item, sameSave));
             dialog.querySelector('[data-markers]').replaceChildren(...(item.markers.length ? item.markers.map(marker => h('tr', {},
                 h('td', {}, MARKER[marker.marker_type] ?? marker.marker_type, marker.disabled ? h('span', {class: 'synth-muted', text: ' (disabled)'}) : null),
                 h('td', {class: 'synth-mono control-nowrap', text: ref(marker.plugin, marker.baseid)}),
@@ -130,10 +139,11 @@ SynthUi.page('locations', ctx => {
                 ? item.children.map(child => h('a', {class: 'control-chip', href: pageUrl({location: child.location_id}), 'data-open': child.location_id, text: locationName(child)}))
                 : [h('span', {class: 'synth-muted', text: 'None.'})]));
             body.hidden = false;
-            status(dialog.querySelector('[data-dialog-status]'), '');
+            status(dialog.querySelector('[data-dialog-status]'), data.playthrough_id === listedSave ? ''
+                : 'Details returned ' + (data.playthrough_id || 'no playthrough') + '. State is hidden. Close Details and refresh the list.');
             dialog.querySelector('[data-dialog-title]').focus();
         } catch (error) {
-            if (error?.name === 'AbortError' || sequence !== reading) return;
+            if (signal.aborted || error?.name === 'AbortError' || sequence !== reading) return;
             status(dialog.querySelector('[data-dialog-status]'), error.status === 404 ? 'This location is no longer in the catalog.' : (error.message || 'The location could not be read.'), 'error');
         }
     };
@@ -152,17 +162,33 @@ SynthUi.page('locations', ctx => {
         if (target) { event.preventDefault(); open(target.dataset.open, opener); }
     });
 
+    let loading = false;
+    let asked = params.get('location');
+    const refresh = root.querySelector('[data-refresh]');
     const load = async () => {
+        if (loading || dialog.open) return;
+        loading = true;
+        refresh?.setAttribute('aria-disabled', 'true');
+        root.querySelector('[data-region]').hidden = true;
+        root.querySelector('[data-pager]').hidden = true;
+        root.querySelector('[data-sync-warning]').hidden = true;
+        root.querySelector('[data-sync-summary]').textContent = 'Reading the sync state…';
+        form.elements.playthrough.options[0].textContent = 'Latest';
+        status(line, 'Loading locations…');
         try {
             const query = {limit: String(LIMIT), offset: String(state.offset)};
             for (const name of ['q', 'worldspace', 'region', 'tag', 'state', 'playthrough']) if (state[name]) query[name] = state[name];
             const data = await api.json(url.root('/locations/catalog?' + new URLSearchParams(query)), {signal});
+            if (signal.aborted) return;
+            listedSave = data.playthrough_id ?? null;
             const items = Array.isArray(data.items) ? data.items : [];
             const total = Number(data.total ?? 0);
             paintSync(data.sync);
             paintFilters(data);
             root.querySelector('[data-rows]').replaceChildren(...items.map(item => h('tr', {},
-                h('td', {}, h('button', {type: 'button', 'data-details': item.location_id, 'aria-label': 'Details of ' + locationName(item), text: locationName(item)}), item.editor_id ? h('div', {class: 'synth-mono synth-muted', text: item.editor_id}) : null),
+                h('td', {}, h('button', {type: 'button', 'data-details': item.location_id,
+                    'aria-label': 'Details of ' + locationName(item) + ', ' + ref(item.plugin, item.baseid), text: locationName(item)}),
+                    h('div', {class: 'synth-mono synth-muted', text: item.editor_id?.trim() || ref(item.plugin, item.baseid)})),
                 h('td', {text: item.worldspace || '—'}),
                 h('td', {text: item.region || '—'}),
                 h('td', {}, tags(item.tags)),
@@ -180,11 +206,20 @@ SynthUi.page('locations', ctx => {
             const range = items.length
                 ? (state.offset + 1) + '–' + (state.offset + items.length) + ' of ' + total.toLocaleString() : '';
             pager.querySelector('[data-range]').textContent = range;
-            status(line, range ? 'Showing ' + range + ' locations.' : filtered ? 'No locations match these filters.' : emptyText(data));
+            const message = range ? 'Showing ' + range + ' locations.' : filtered && !state.offset ? 'No locations match these filters.' : emptyText(data);
+            status(line, message + (listedSave ? ' Playthrough: ' + listedSave : ' No playthrough state recorded.'));
+            // A direct link waits for this list, including a retry after a failed read.
+            if (asked) {
+                open(asked, null);
+                asked = null;
+            }
         } catch (error) {
-            if (error?.name === 'AbortError') return;
+            if (signal.aborted || error?.name === 'AbortError') return;
             status(line, error.message || 'The locations could not be read.', 'error');
             root.querySelector('[data-sync-summary]').textContent = 'The sync state could not be read.';
+        } finally {
+            loading = false;
+            refresh?.removeAttribute('aria-disabled');
         }
     };
     // The empty-list line: past the end of the list, or a catalog the game has not filled yet.
@@ -195,7 +230,9 @@ SynthUi.page('locations', ctx => {
         if (button) open(button.dataset.details, button);
     });
 
+    if (refresh) {
+        refresh.hidden = false;
+        refresh.addEventListener('click', load);
+    }
     load();
-    const asked = params.get('location');
-    if (asked) open(asked, null);
 });

@@ -678,6 +678,9 @@ receipts only; nothing below has been seen in the game or with a live model.
 
 ## Location ancestry
 
+- [ ] Change the latest save while Locations is open. Check Details and related places against the
+      displayed save. Refresh and verify the new save appears without losing filter edits.
+
 See [LOCATION-ANCESTRY.md](LOCATION-ANCESTRY.md). Ingress tests and fixtures only so far.
 
 - [ ] Flat, with the paired client: init returns `location_ancestry: true`, and a context

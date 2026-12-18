@@ -130,6 +130,8 @@ yours, Delete all of yours (typed words) and, for World Knowledge, Sync stock ca
 World > Places & Lore > Locations (P41) is `/ui/configuration?tab=locations` (`locations.twig`, `assets/locations.js`,
 `assets/locations.css` on top of `control.css`), reading `/api/v1/locations/catalog`. It has no legacy page; its
 Configuration hub tab answers 302 there. It is read-only (see [LOCATION-CATALOG.md](LOCATION-CATALOG.md)).
+Details follows the playthrough shown in the list. Refresh rereads the current page with its applied filters.
+It keeps unsent filter edits and does not request a new export from the game.
 
 World > Places & Lore > Action Catalog (P42) is `/ui/configuration?tab=actioncatalog` (`action-catalog.twig`,
 `assets/action-catalog.js`, data from `GET /api/v1/edit/action-catalog[/actor]`). Since R13c it is also the Action Editor

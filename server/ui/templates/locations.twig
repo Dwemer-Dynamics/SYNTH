@@ -9,7 +9,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'locations', class: 'control-view locations-page', title: 'Locations', note: 'Game locations and their discovered and cleared states by playthrough'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/locations.css?v=playthrough-1">{% endblock %}
 {% block page_body %}
 <section class="locations-sync" aria-label="Location sync" data-sync>
     <p class="locations-sync-summary" data-sync-summary>Reading the sync state…</p>
@@ -29,6 +29,7 @@
             <input type="search" name="q" maxlength="80" autocomplete="off" placeholder="Search locations..." aria-label="Search name or editor ID">
             <button type="submit">Search</button>
             <a class="button" data-clear hidden>Clear</a>
+            <button type="button" data-refresh hidden>Refresh</button>
         </div>
     </div>
 </form>
@@ -63,4 +64,4 @@
     </div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/locations.js?v=playthrough-1" defer></script>{% endblock %}
