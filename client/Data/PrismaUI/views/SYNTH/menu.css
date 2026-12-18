@@ -461,8 +461,10 @@ output { color: var(--accent); font-size: 13px; }
 #profile-panel-title { font-size: 16px; }
 #settings { min-width: 0; border: none; font-weight: 600; }
 #settings > label, #connector-section, #roleplay-section { display: block; margin-top: 14px; }
+#roleplay-section:first-child { margin-top: 0; }
+#roleplay-section:first-child:not([hidden]) + label { border-top: 1px solid var(--line); padding-top: 12px; }
 #roleplay-section label { display: block; margin-top: 8px; font-weight: 400; color: var(--muted); }
-#roleplay-section textarea { width: 100%; resize: vertical; font-weight: 400; }
+#roleplay-section textarea { width: 100%; margin-top: 5px; resize: vertical; font-weight: 400; }
 #roleplay-section .row { margin-top: 8px; }
 #roleplay-status { font-weight: 400; color: var(--muted); }
 #profile-select { width: 100%; margin-top: 6px; border-color: var(--accent); }

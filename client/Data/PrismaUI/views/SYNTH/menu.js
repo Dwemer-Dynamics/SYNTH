@@ -156,7 +156,8 @@
         byId('chat-scene-toggle').setAttribute('aria-expanded', String(open));
     }
 
-    const roleplayFields = Array.from(byId('roleplay-section').querySelectorAll('[data-roleplay]'));
+    const roleplaySection = byId('roleplay-section');
+    const roleplayFields = Array.from(roleplaySection.querySelectorAll('[data-roleplay]'));
     const discardRoleplay = document.createElement('button');
     discardRoleplay.hidden = true;
     byId('profile-close').before(discardRoleplay);
@@ -526,7 +527,7 @@
                 scene: 'Open the scene with ' + name + '.',
                 settings: 'Edit local SYNTH settings.',
                 menu: 'Return to the SYNTH menu.',
-                profile: 'View the profile and language model for ' + name + '.'
+                profile: 'View roleplay and profile settings for ' + name + '.'
             };
             byId('npc-wheel-title').textContent = button.textContent.trim();
             byId('npc-wheel-help').textContent = help[button.dataset.slot];
@@ -958,7 +959,10 @@
             button.hidden = !can('profileRefresh');
             button.onclick = () => {
                 if (writing || !dialog.hidden || !row.isConnected) return;
-                selected = {rid, button};
+                selected = {rid, button, focusRoleplay: destination === 'profile' && rid === 1};
+                // Keep keyboard order aligned with the entry point, including after Back.
+                if (selected.focusRoleplay) settings.prepend(roleplaySection);
+                else settings.append(roleplaySection);
                 byId('profile-panel-target').textContent = name + ' · ' + (role || rid);
                 dialog.hidden = false;
                 chat.setAttribute('aria-hidden', 'true');
@@ -994,6 +998,7 @@
         revision = '';
         settings.hidden = settings.disabled = true;
         byId('profile-refresh').disabled = true;
+        byId('profile-access').textContent = '';
         byId('profile-problem').textContent = 'Reading profile…';
         pendingProfile = ++request;
         watchProfile(pendingProfile, retrying);
@@ -1082,6 +1087,7 @@
             button.disabled = !can(key);
             button.onclick = () => editProfile('profileSetting', {setting: key, enabled: !on});
         }
+        byId('profile-random-hint').hidden = can('random') && !data.locked;
         const connectors = byId('profile-connectors');
         connectors.replaceChildren();
         for (const item of Array.isArray(data.connectors) ? data.connectors : []) {
@@ -1098,7 +1104,10 @@
         const roleplay = data.roleplay;
         const available = roleplayFields.every(field =>
             typeof roleplay?.[field.dataset.roleplay] === 'string');
-        byId('roleplay-section').hidden = !can('profileRoleplay') || (!available && roleplay !== null);
+        roleplaySection.hidden = !can('profileRoleplay') || (!available && roleplay !== null);
+        byId('profile-access').textContent = roleplaySection.hidden ? 'Roleplay unavailable in this menu.' :
+            roleplay === null ? 'Roleplay is too long to edit in game. Use the server dashboard.' :
+            data.locked ? 'This profile is read-only.' : '';
         for (const field of roleplayFields) {
             field.readOnly = !available;
             if (!available) {
@@ -1111,13 +1120,18 @@
             if (!keep) field.value = field.dataset.saved;
         }
         byId('roleplay-save').disabled = !available;
-        byId('roleplay-status').textContent = roleplay === null ? 'Too long to edit in game. Use the server dashboard.' : '';
+        byId('roleplay-status').textContent = '';
         if (roleplayDirty()) {
             byId('profile-problem').textContent = available && !data.locked ?
                 'Unsaved roleplay edits kept. Review before saving.' : 'Unsaved roleplay edits kept. Read again to retry.';
         }
         settings.hidden = false;
         settings.disabled = data.locked === true;
+        if (selected.focusRoleplay && !saved && available && !roleplaySection.hidden && !settings.disabled) {
+            selected.focusRoleplay = false;
+            roleplayFields[0].focus({preventScroll: true});
+            byId('profile-panel').scrollTop = 0;
+        }
     }
 
     function send() {
@@ -1279,7 +1293,7 @@
     byId('description').onclick = () => showDescription(byId('notes').hidden);
     byId('chat-scene-toggle').onclick = () => showScene(drawer.hidden);
     discardRoleplay.onclick = () => writing ? close() : closeProfile();
-    byId('roleplay-section').oninput = () => {
+    roleplaySection.oninput = () => {
         discardRoleplay.hidden = true;
         byId('profile-problem').textContent = roleplayDirty() ? 'Unsaved roleplay edits.' : '';
     };
