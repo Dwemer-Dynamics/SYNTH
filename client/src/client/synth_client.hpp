@@ -1477,9 +1477,12 @@ public:
             if (kind != "auto_greeting" && kind != "bored" && kind != "combat_bark" &&
                 kind != "rechat" && kind != "external_comment" && kind != "external_reaction" &&
                 kind != "external_tts" && kind != "quest_updated" && kind != "player_reaction" &&
-                kind != "companion_combat_comment" && kind != "world_reaction") {
+                kind != "companion_combat_comment" && kind != "world_reaction" && kind != "reading_continue") {
                 throw std::invalid_argument{"invalid dialogue trigger"};
             }
+            // Read-aloud continuation is flat only (the server refuses it elsewhere).
+            if (kind == "reading_continue" && (options_.runtime_variant != "flat" || options_.protocol_version != 2))
+                throw std::invalid_argument{"reading continuation is flat only"};
             if (kind == "companion_combat_comment" && !companion_comments_ready())
                 throw std::invalid_argument{"companion combat comments were not negotiated"};
             if (kind == "quest_updated" && !quest_reactions_ready())

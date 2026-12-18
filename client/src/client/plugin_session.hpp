@@ -80,6 +80,68 @@
 
 namespace synth::client {
 
+// Flat companion read-aloud continuation (server ReadingManager). The network thread notes each response's last NPC
+// caption and arms it when that response ends with status companion_reading_passage, detail "continue". The game
+// thread asks for the next passage once that caption was delivered (audio completed or shown in full); a cut-off,
+// cancelled, replaced-generation or stale caption drops it. Leaf mutex: nothing else is locked under it.
+class ReadingContinuation final {
+public:
+    using Caption = presentation::DialogueCaptions::Caption;
+
+    void note_line(const protocol_native::Line& line, const protocol_native::Identity& speaker, Caption caption) {
+        if (!caption) return;
+        std::scoped_lock lock{mutex_};
+        std::erase_if(recent_, [&](const Noted& value) { return value.request_id == line.request_id; });
+        if (recent_.size() >= 4) recent_.erase(recent_.begin());
+        recent_.push_back({line.generation, line.request_id, speaker, std::move(caption)});
+    }
+
+    void arm(const protocol_native::Line& status_line) {
+        std::scoped_lock lock{mutex_};
+        const auto found = std::ranges::find_if(recent_, [&](const Noted& value) {
+            return value.generation == status_line.generation && value.request_id == status_line.request_id; });
+        if (found == recent_.end()) return;
+        pending_ = Pending{*found, core::SnapshotClock::now() + std::chrono::minutes{3}};
+        recent_.erase(found);
+    }
+
+    // The reader to continue with once the armed caption was delivered; nullopt while it plays or after a drop.
+    [[nodiscard]] std::optional<protocol_native::Identity> due(std::uint64_t generation, core::SnapshotClock::time_point now) {
+        std::scoped_lock lock{mutex_};
+        if (!pending_) return std::nullopt;
+        const auto& caption = *pending_->noted.caption;
+        const auto state = caption.delivery->load(std::memory_order_acquire);
+        if (pending_->noted.generation != generation || caption.cancellation.is_cancelled() || caption.scene_rejected() ||
+            state == presentation::DialogueDelivery::discarded || now > pending_->expires) {
+            pending_.reset();
+            return std::nullopt;
+        }
+        if (!caption.delivered()) return std::nullopt;
+        return pending_->noted.speaker;
+    }
+
+    void clear() noexcept {
+        std::scoped_lock lock{mutex_};
+        pending_.reset();
+        recent_.clear();
+    }
+
+private:
+    struct Noted final {
+        std::uint64_t generation{};
+        std::string request_id;
+        protocol_native::Identity speaker;
+        Caption caption;
+    };
+    struct Pending final {
+        Noted noted;
+        core::SnapshotClock::time_point expires;
+    };
+    std::mutex mutex_;
+    std::vector<Noted> recent_;
+    std::optional<Pending> pending_;
+};
+
 // Composition root for one runtime session: constructs the feature owners in dependency order, fans
 // out the ordered game-thread pump and lifecycle (Stop, combat interrupt, turn replacement, hard
 // halt, retirement), forwards the stable flat/VR entry API and routes response lines and rejected
@@ -866,6 +928,7 @@ public:
         (void)speech_.discard_pending_jobs();
         actions_.clear();
         rechat_.clear();
+        reading_.clear();
         dialogue_.clear_cooldowns();
         const auto submitted = network_.try_submit(
             "network", tasks::TaskClass::current_turn,
@@ -1394,6 +1457,20 @@ private:
         (void)network_.discard_cancelled();
         (void)speech_.discard_cancelled_jobs();
         dialogue_.cancel_interrupted_turn();
+    }
+
+public:
+    // Flat companion read-aloud: once the armed passage was delivered and the session is quiet, ask its reader for the
+    // next passage (one reading_continue trigger, owned by the current turn so any player input cancels it).
+    [[nodiscard]] bool maybe_continue_reading(Snapshot snapshot, core::SnapshotClock::time_point now) {
+        if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat) return false;
+        const auto reader = reading_.due(snapshot->generation().value(), now);
+        if (!reader || dialogue_.recording() || player_voice_active() || composing_.load(std::memory_order_acquire) ||
+            runtime_paused() || terminal_.load(std::memory_order_acquire) || !client_.ready() ||
+            !speech_.playback_idle() || !speech_.captions_idle() || speech_.jobs_active() || requests_.responses() != 0 ||
+            actions_.active() != 0 || !rechat_.idle()) return false;
+        reading_.clear();
+        return activation_.queue_context_trigger("reading_continue", *reader, std::move(snapshot), "reading stopped");
     }
 
 public:
@@ -2109,6 +2186,7 @@ private:
         speech_.interrupt_playback();
         actions_.clear(reason);
         rechat_.clear();
+        reading_.clear();
         return turn;
     }
 
@@ -2173,6 +2251,11 @@ private:
             rechat_.drop_combat_parent(line);
             return;
         }
+        if (const auto* status = std::get_if<protocol_native::Status>(&line.payload);
+            status && status->code == "companion_reading_passage") {
+            if (status->detail == "continue" && snapshot->variant() == core::RuntimeVariant::flat) reading_.arm(line);
+            return;
+        }
         if (const auto* end = std::get_if<protocol_native::End>(&line.payload); end && allow_followup) {
             if(end->status=="complete")social_.complete_request(line.request_id);
             rechat_.complete_parent(line.request_id, end->status == "complete");
@@ -2188,6 +2271,8 @@ private:
             const auto caption = speech_.make_caption(line, *dialogue, cancellation, snapshot, combat_bark, conversation_holds_,
                                                       companion_start_by);
             const bool social_reply=social_.track(line,caption);
+            if (const auto* reader = std::get_if<protocol_native::Identity>(&dialogue->speaker);
+                reader && snapshot->variant() == core::RuntimeVariant::flat) reading_.note_line(line, *reader, caption);
             speech_.deliver(line, *dialogue, snapshot, cancellation, caption, prefetch);
             if (!allow_followup||social_reply) return;
             if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue->speaker))
@@ -2254,6 +2339,7 @@ private:
             configuration_.behavior.end_conversation_cooldown_seconds});
         activation_.forget(key);
         rechat_.forget(key);
+        reading_.clear();
         if (companion_remark_ && companion_remark_->actor_key == key) cancel_companion_remark();
     }
 
@@ -2409,6 +2495,8 @@ private:
         std::vector<core::CombatParticipant> participants;
     };
     std::optional<CompanionRemark> companion_remark_;
+    // Network thread arms it, the game thread consumes it; its own leaf mutex.
+    ReadingContinuation reading_;
     core::CompanionCommentQuiet companion_quiet_;
 };
 

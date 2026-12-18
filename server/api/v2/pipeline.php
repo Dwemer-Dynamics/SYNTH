@@ -395,6 +395,8 @@ error_log("*TRACE: ".__LINE__. " at ".__FILE__.": ".(microtime(true) - $startTim
 
 // The player reaction, random narration, bored and Narrator welcome cues (managers/PromptManager).
 \Synth\Managers\PromptManager\TurnCueInjections::apply($turnContext);
+// A companion reading remark due on this continuation becomes the request's cue (managers/ReadingManager).
+\Synth\Managers\ReadingManager\TurnCompanionReading::remark($turnContext);
 
 // The model request (formerly processor/request.php), the combat bark limits and the safe stop (managers/PromptManager).
 $request = \Synth\Managers\PromptManager\TurnRequestBuilder::build($turnContext, $momentum, $overrideParameters, $MUST_END);

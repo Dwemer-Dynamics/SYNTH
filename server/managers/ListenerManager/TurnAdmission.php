@@ -80,7 +80,8 @@ final class TurnAdmission
                         'companion_combat_comment' => 'companion_combat_comment_suppressed',
                         'rechat' => 'rechat_complete',
                         'bored' => 'ambient_exchange_suppressed',
-                        'quest_updated' => 'quest_reaction_suppressed', default => 'auto_greeting_suppressed'},
+                        'quest_updated' => 'quest_reaction_suppressed',
+                        'reading_continue' => 'reading_continue_suppressed', default => 'auto_greeting_suppressed'},
                         $triggerStopReason === null ? [] : ['detail' => $triggerStopReason]);
                     exit;
                 }
