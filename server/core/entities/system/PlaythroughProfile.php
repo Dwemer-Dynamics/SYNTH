@@ -24,4 +24,19 @@ final class PlaythroughProfile extends AbstractPlaythroughProfile
     {
         return \Synth\Core\DbManager\Dao\PlaythroughProfileDao::shared()->inactiveImpact($id, $after);
     }
+
+    /** Why deleting an inactive runtime playthrough would be refused now ('active', 'not_found', 'stale'), or null. */
+    public static function deleteRefusal(string $id, string $digest): ?string
+    {
+        return \Synth\Core\DbManager\Dao\PlaythroughDeleteDao::shared()->refusal($id, $digest);
+    }
+
+    /**
+     * Deletes an inactive runtime playthrough's AI data when its impact counts still match $digest. The caller makes the
+     * safety backup first. @return array<string, mixed>
+     */
+    public static function deleteInactive(string $id, string $digest): array
+    {
+        return \Synth\Core\DbManager\Dao\PlaythroughDeleteDao::shared()->delete($id, $digest);
+    }
 }

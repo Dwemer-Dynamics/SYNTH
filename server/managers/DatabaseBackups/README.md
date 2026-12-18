@@ -32,6 +32,12 @@ The Control Panel's Database page (`/ui/?section=control&tab=database`), served 
   heard from (session update or protocol event) within the last 15 minutes.
 - Restore and reset first make a verified safety backup (`pre-restore`, `pre-reset`, the newest 5 of each kept);
   nothing is changed when it fails.
+- The Playthrough Manager's delete of one inactive playthrough (`POST api/v1/control/playthrough-delete`) first makes a
+  verified `pre-delete` safety backup through `DatabaseBackups::safetyBackup()` (newest 5 kept) and deletes nothing when
+  it fails. The delete itself is `core/dbmanager/dao/PlaythroughDeleteDao.php`: that playthrough's rows in every
+  `playthrough_id` table and the rows that reference them, in one transaction under the playthrough's lock. Its
+  `KEPT_TABLES` list (settings, profiles, connectors and keys, NPC registrations, World Knowledge articles, the location
+  catalog, prompts, extensions) stays, and a delete that would reach a kept or `ext_*` row is refused.
 - Restore checks the database name, core migration version and dump checksum. The restore transaction
   replaces user objects, including SYNTH extension tables. It preserves objects managed by PostgreSQL
   extensions and omits owners and grants. A transaction failure rolls back the replacement.

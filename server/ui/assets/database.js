@@ -26,7 +26,7 @@ SynthUi.page('database', ctx => {
     const when = iso => (typeof iso === 'string' ? iso.replace('T', ' ').replace('Z', ' UTC') : '');
     const number = value => Number(value || 0).toLocaleString();
     const post = (path, body = {}) => api.json(url.edit('/database' + path), {method: 'POST', purpose: api.EDIT, body: {...body, csrf_token: csrf}, signal});
-    const kindLabel = {'manual': 'Manual', 'pre-restore': 'Before restore', 'pre-reset': 'Before reset'};
+    const kindLabel = {'manual': 'Manual', 'pre-restore': 'Before restore', 'pre-reset': 'Before reset', 'pre-delete': 'Before playthrough delete'};
     const sessionText = sessions => sessions.map(s => s.playthrough_id + ' (' + s.runtime_variant + ', last seen ' + when(s.last_seen) + ')').join('; ');
 
     const showLive = (sessions, minutes) => {
