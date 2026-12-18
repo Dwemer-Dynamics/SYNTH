@@ -262,15 +262,14 @@ final class DwemerPluginPackageManager
             return $this->publicJob($job);
         }
 
-        // Activation owns the exclusive lock from before the first job write through publication.
-        // A readable job can outlive its installer. Do not turn that into an endless progress signal.
-        $lock = @fopen($this->activationPath($job['name']) . '.lock', 'r');
+        // Other uploads can hold the package lock after this installer exits.
+        $lock = @fopen($this->jobPath($jobId) . '.lock', 'r');
         try {
-            if ($lock && @flock($lock, LOCK_SH | LOCK_NB, $busy)) {
-                $job = $this->readJob($jobId);
-            } elseif ($lock && $busy) {
+            if ($lock && !@flock($lock, LOCK_SH | LOCK_NB, $busy) && $busy) {
                 return $this->publicJob($job);
             }
+            // Publication may have finished between the first read and the lock check.
+            $job = $this->readJob($jobId);
             if ($job['status'] === 'activating_server') {
                 $job['status'] = 'recovery_required';
                 $job['error'] = 'Package activation requires inspection.';
@@ -559,12 +558,19 @@ final class DwemerPluginPackageManager
     private function activateAndFinalize(array $job, ?array $observed = null): array {
         $name = $job['name'];
         $lock = $this->lockActivation($name);
+        $worker = null;
         try {
             $current = $this->observeInstallation($name);
             if ($observed !== null && $observed !== $current) {
                 throw new DwemerPluginPackageException('Package installation changed. Restart the upload.');
             }
             $marker = $this->activationPath($name);
+            // Only this activation holds the job lock. Never take it for admission or repair.
+            $workerPath = $this->jobPath($job['id']) . '.lock';
+            $worker = @fopen($workerPath, 'x');
+            if (!$worker || !flock($worker, LOCK_EX | LOCK_NB)) {
+                throw new DwemerPluginPackageException('Package job lock unavailable.');
+            }
             $job['prior_inventory'] = $current['inventory'];
             $this->writeJob($job);
             $this->atomicWrite($marker, $job['id']);
@@ -610,6 +616,14 @@ final class DwemerPluginPackageManager
                 return $this->publicJob($job);
             }
         } finally {
+            if ($worker) {
+                fclose($worker);
+                try {
+                    @unlink($workerPath);
+                } catch (Throwable) {
+                    // An unlocked file cannot mark the job active or undo publication.
+                }
+            }
             fclose($lock);
         }
     }
@@ -912,7 +926,8 @@ final class DwemerPluginPackageManager
         $contents = @file_get_contents($path);
         if ($contents === false) throw new DwemerPluginPackageException('Could not read package state.');
         try {
-            $decoded = json_decode($contents, true, 64, JSON_THROW_ON_ERROR);
+            // A recovery job wraps the accepted manifest inside both inventory and job records.
+            $decoded = json_decode($contents, true, 66, JSON_THROW_ON_ERROR);
         } catch (JsonException $error) {
             throw new DwemerPluginPackageException('Package state is corrupted.', 0, $error);
         }
