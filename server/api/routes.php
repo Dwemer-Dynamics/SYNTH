@@ -282,6 +282,12 @@ if ($route === 'edit/action-catalog' || preg_match('#^edit/action-catalog/[^/]+$
     return;
 }
 
+// Request Logs' Compare: one recorded request sent again to another connector, and the side-by-side read; own gates.
+if (preg_match('#^edit/llm-request-log/[^/]+/(?:replay|comparison)$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/llm-request-replay.php';
+    return;
+}
+
 if ($route === 'edit' || str_starts_with($route, 'edit/')) {
     require __DIR__ . '/v1/editing/index.php';
     return;

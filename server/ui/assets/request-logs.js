@@ -3,7 +3,10 @@
  * (GET /api/v1/edit/llm-request-log), newest first, filtered by purpose, status, text and request ID. The filters,
  * page and open record live in the address, so a reload or a shared link shows the same view. A row's Details dialog
  * reads that record afresh and explains it: outcome, timing, tokens and error first, then the recorded request or
- * result payload. Nothing is sent or replayed. Clear audit log (R13d) posts to /api/v1/control/request-audit/clear with the
+ * result payload. Compare (A80-6) on a dialogue row picks a connector (label, driver and model shown before sending), sends
+ * that recorded request once per click (POST /api/v1/edit/llm-request-log/{id}/replay, one provider call) and shows the
+ * original and its replays side by side (GET .../comparison). The answer is only a log row, never sent to the game.
+ * Clear audit log (R13d) posts to /api/v1/control/request-audit/clear with the
  * session token; it empties the request audit (core_audit_request), not this list.
  */
 SynthUi.page('request-logs', ctx => {
@@ -147,6 +150,95 @@ SynthUi.page('request-logs', ctx => {
     dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
 
+    // ---- Compare: the recorded request sent again to another connector, read back with its earlier replays. ----
+    const compare = root.querySelector('[data-compare]');
+    const compareForm = compare.querySelector('[data-compare-form]');
+    const compareSelect = compare.querySelector('[data-compare-connector]');
+    const compareSend = compare.querySelector('[data-compare-send]');
+    const compareLine = compare.querySelector('[data-compare-status]');
+    const compareGrid = compare.querySelector('[data-compare-grid]');
+    let compareId = null;
+    let compareOpener = null;
+    let comparing = 0;
+    let connectorsRead = false;
+    let sending = false;
+    const comparable = item => !item.replay_of_id && !item.request_truncated
+        && (item.purpose === 'dialogue' || (item.call_kind === 'stream' && !item.purpose));
+    const loadConnectors = async () => {
+        if (connectorsRead) return;
+        const list = await api.json(url.edit('/llm-connector') + '?limit=500&order=label', {signal});
+        const items = Array.isArray(list.items) ? list.items.filter(item => validId(item?.id)) : [];
+        compareSelect.append(...items.map(item => h('option', {value: String(item.id),
+            text: [item.label || 'Connector ' + item.id, item.driver, item.model].filter(Boolean).join(' · ')})));
+        connectorsRead = true;
+    };
+    const card = (item, original) => h('article', {class: 'compare-card' + (original ? ' is-original' : '')},
+        h('h3', {text: (original ? 'Original' : 'Replay ' + item.id) + ' · ' + (item.connector_label || item.driver)}),
+        h('p', {class: 'compare-meta synth-muted', text: [item.model, item.status, duration(item.duration_ms), tokens(item) && tokens(item) + ' tokens', time(item.created_at)].filter(Boolean).join(' · ')}),
+        h('pre', {text: item.response_content ?? (item.error_message || item.error_class || 'No reply was recorded.')}));
+    const readComparison = async id => {
+        const sequence = ++comparing;
+        const answer = await api.json(url.edit('/llm-request-log/' + Number(id) + '/comparison'), {signal});
+        if (sequence !== comparing) return null;
+        const items = Array.isArray(answer.items) ? answer.items : [];
+        compareGrid.replaceChildren(...items.map(item => card(item, Number(item.id) === Number(answer.original_id))));
+        return {replays: Math.max(0, items.length - 1), max: Number(answer.max_replays) || 12};
+    };
+    const openCompare = async (id, from) => {
+        if (!validId(id)) return;
+        compareId = Number(id);
+        compareOpener = from ?? null;
+        compare.querySelector('[data-compare-title]').textContent = 'Compare request ' + compareId;
+        compareGrid.replaceChildren();
+        compareSend.disabled = true;
+        status(compareLine, 'Loading…');
+        if (!compare.open) compare.showModal();
+        try {
+            await loadConnectors();
+            const read = await readComparison(compareId);
+            if (!read) return;
+            compareSend.disabled = read.replays >= read.max;
+            status(compareLine, read.replays >= read.max ? 'This request already has ' + read.max + ' replays.'
+                : read.replays === 0 ? 'Pick a connector and send to compare.' : read.replays + ' of ' + read.max + ' replays used.');
+        } catch (error) {
+            if (error?.name !== 'AbortError') status(compareLine, error.message || 'The comparison could not be read.', 'error');
+        }
+    };
+    const closeCompare = () => {
+        comparing++;
+        compare.close();
+        compareId = null;
+        (compareOpener?.isConnected ? compareOpener : root).focus?.();
+    };
+    compareForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const connectorId = Number(compareSelect.value);
+        if (sending || compareId === null || !validId(compareSelect.value)) return;
+        const id = compareId;
+        sending = true;
+        compareSend.disabled = true;
+        status(compareLine, 'Sending to ' + compareSelect.selectedOptions[0].textContent + '…');
+        try {
+            const answer = await api.json(url.edit('/llm-request-log/' + id + '/replay'), {method: 'POST', purpose: api.EDIT, signal,
+                body: {csrf_token: root.dataset.csrf || '', connector_id: connectorId}});
+            if (compareId !== id) return;
+            const read = await readComparison(id);
+            const failed = answer.replay?.status !== 'completed';
+            status(compareLine, failed ? 'The connector did not complete the reply (' + (answer.replay?.error || answer.replay?.status || 'unknown') + ').'
+                : 'Replay ' + answer.replay.replay_log_id + ' added.', failed ? 'error' : undefined);
+            compareSend.disabled = Boolean(read && read.replays >= read.max);
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            status(compareLine, error.message || 'The replay could not be sent.', 'error');
+            compareSend.disabled = false;
+        } finally {
+            sending = false;
+        }
+    });
+    compare.querySelector('[data-compare-close]').addEventListener('click', closeCompare);
+    compare.addEventListener('cancel', event => { event.preventDefault(); closeCompare(); });
+    compare.addEventListener('click', event => { if (event.target === compare) closeCompare(); });
+
     const view = (id, kind) => h('td', {}, validId(id) ? h('button', {
         type: 'button', class: 'record-view', 'data-open': id, 'data-view': kind,
         'aria-label': 'View ' + kind + ' payload for log ' + id, text: 'View',
@@ -158,8 +250,13 @@ SynthUi.page('request-logs', ctx => {
             h('td', {}, pill(item.status)),
             h('td', {class: 'synth-mono', text: tokens(item)}),
             h('td', {}, h('div', {text: item.purpose || '—'}), h('div', {class: 'synth-muted', text: duration(item.duration_ms)})),
-            view(item.id, 'request'), view(item.id, 'result'),
+            view(item.id, 'request'),
+            comparable(item) && validId(item.id) ? h('td', {}, view(item.id, 'result').firstChild ?? '', h('button', {
+                type: 'button', class: 'record-view record-compare', 'data-compare-open': item.id,
+                'aria-label': 'Compare log ' + item.id + ' on another connector', text: 'Compare',
+            })) : view(item.id, 'result'),
             h('td', {class: 'control-error', text: item.error_message ?? ''}))));
+        rows.querySelectorAll('[data-compare-open]').forEach(button => button.addEventListener('click', () => openCompare(button.dataset.compareOpen, button)));
         rows.querySelectorAll('[data-open]').forEach(button => button.addEventListener('click', () => {
             shown = button.dataset.view;
             open(button.dataset.open, button);
@@ -203,5 +300,5 @@ SynthUi.page('request-logs', ctx => {
     });
 
     load().then(() => { if (validId(params.get('record'))) open(params.get('record')); });
-    return () => { reading++; };
+    return () => { reading++; comparing++; };
 });
