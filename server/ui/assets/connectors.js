@@ -313,6 +313,7 @@ SynthUi.page('connectors', ctx => {
                 // Keep the live controls, but compare the next explicit Save against the stored record.
                 submitted = uncertainRecord ? null : recovery.values;
                 record = draft.record = fresh;
+                if (!draft.saved) editor.querySelector('[data-cw-ready]')?.replaceWith(readinessBox(id));
                 draft.saved = true;
                 preset.remove();
                 heading.textContent = picker.querySelector('strong').textContent = fresh.label;
