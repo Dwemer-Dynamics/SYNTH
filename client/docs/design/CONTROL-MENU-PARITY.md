@@ -70,6 +70,11 @@ the exact reply shape. Keep the fixture objects separate from production builds.
 `installFlatFixture()` or supplies `window.synthCommonTest`. There is no additional init
 grant, VR path or proxy fallback.
 
+The read-only overview lists profile slots 1–4 across all pages. A single match shows
+the profile ID and name. **Duplicate** gives the number of matches. **Unreported** means
+the snapshot provided no match. Profiles above slot 4 remain in the list. These placement
+numbers are independent of the model slots shown in the selected profile.
+
 In the flat Profiles fixture, only the current, explicitly assigned slotted profile can
 offer **Middle Term Memory**. This is the shared value before NPC overrides. Saving changes
 it for every NPC using that profile unless an override applies. Browsing another card cannot

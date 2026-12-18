@@ -13,6 +13,12 @@
       after Stop, and saved samples. Repeat after reconnect and load. Check keyboard focus and
       double-clicks at enlarged scales in the embedded view.
 
+## Flat Profiles overview
+
+- [ ] Check slots 1–4 with a missing placement, a duplicate and a match on the next page.
+      Browse a profile above slot 4. Confirm the target assignment stays unchanged and
+      Refresh clears the old summary while loading. Check scrolling at enlarged menu scale.
+
 ## Flat Profiles edit fixture
 
 - [ ] Check unmarked and older-server reads, fallback defaults, unslotted assignments and
