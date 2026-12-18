@@ -102,6 +102,7 @@ final class SchemaMigrationOwnerTest extends DatabaseTestCase
     private const FIFTY_SIXTH = 'Synth\\Migrations\\Version20261229180000';
     private const FIFTY_SEVENTH = 'Synth\\Migrations\\Version20261229190000';
     private const FIFTY_EIGHTH = 'Synth\\Migrations\\Version20261229200000';
+    private const FIFTY_NINTH = 'Synth\\Migrations\\Version20261229210000';
     private const LATER = 'Synth\\Migrations\\Version29990101000001';
     private const LOCK = "SELECT pg_advisory_lock(hashtextextended('synth-schema-migrations', 0))";
 
