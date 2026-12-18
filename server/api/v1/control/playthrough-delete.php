@@ -78,7 +78,7 @@ require_once dirname(__DIR__, 3) . '/lib/db_connection_settings.php';
         'active' => 'This playthrough is in use by a game session. Only inactive playthroughs can be deleted.',
         'not_found' => 'No session matches this playthrough any more. Refresh the list.',
         'stale' => 'The playthrough changed since its counts were read. Check the counts again before deleting.',
-        'blocked' => 'Kept or extension data refers to this playthrough, so nothing was deleted.',
+        'blocked' => 'Kept data, extension data or another playthrough refers to this playthrough, so nothing was deleted.',
     ];
     $log = static fn (string $text) => \Synth\Lib\Logger::log(\Synth\Lib\Logger::INFO, 'playthroughs', $text);
     try {

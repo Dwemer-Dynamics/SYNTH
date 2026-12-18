@@ -6,7 +6,12 @@
 //   time, minus KEPT_TABLES; only the rows with exactly this playthrough_id.
 // - Dependants: rows of any table that reference one of those rows through a foreign key. Most SYNTH keys are NO ACTION,
 //   not CASCADE, so pg_constraint is followed here until nothing new is reached. A dependant in KEPT_TABLES or outside
-//   core_* (an extension table) refuses the whole delete instead of losing it.
+//   core_* (an extension table) refuses the whole delete instead of losing it, and so does a dependant tagged with another
+//   playthrough (a runtime session that also holds another playthrough's contexts).
+// - Kept rows are never changed. A playthrough row that a kept row references through an ON DELETE SET NULL or SET
+//   DEFAULT key stays with it: an actor identity bound to a kept NPC registration is not deleted, so the registration keeps
+//   its binding instead of becoming a legacy name-only row. Any other SET NULL or SET DEFAULT reference from a kept,
+//   extension or other-playthrough row refuses the delete.
 // - Rows tied to a session id without a foreign key (queues, receipts, legacy logs) stay: a session binding can change,
 //   so ownership is never inferred from it, the same rule as the impact counts.
 // - Server checkpoints and readable note grants are immutable by trigger. Their guards are disabled for the delete
@@ -90,15 +95,19 @@ final class PlaythroughDeleteDao
             }
 
             $db->executeStatement('CREATE TEMP TABLE synth_playthrough_doomed (tbl text NOT NULL, rid tid NOT NULL, PRIMARY KEY (tbl, rid)) ON COMMIT DROP');
-            $seeds = $this->markPlaythroughRows($id);
-            $blocked = $this->markDependants($seeds);
+            $db->executeStatement('CREATE TEMP TABLE synth_playthrough_pinned (tbl text NOT NULL, rid tid NOT NULL, PRIMARY KEY (tbl, rid)) ON COMMIT DROP');
+            [$seeds, $tagged] = $this->markPlaythroughRows($id);
+            $edges = $this->foreignKeys();
+            $this->pinKeptReferences($seeds, $edges);
+            $blocked = $this->markDependants($id, $tagged, $edges, $seeds);
             if ($blocked !== null) {
                 return ['refused' => 'blocked', 'table' => $blocked];
             }
 
             $deleted = $this->deleteMarked();
             foreach ($seeds as $table) {
-                if ($db->fetchOne('SELECT 1 FROM public.' . $table . ' WHERE playthrough_id = ? LIMIT 1', [$id]) !== false) {
+                if ($db->fetchOne('SELECT 1 FROM public.' . $table . ' t WHERE t.playthrough_id = ? AND NOT EXISTS (SELECT 1 FROM pg_temp.synth_playthrough_pinned k'
+                    . ' WHERE k.tbl = ? AND k.rid = t.ctid) LIMIT 1', [$id, $table]) !== false) {
                     throw new RuntimeException($table . ' still holds rows of the playthrough; nothing was deleted.');
                 }
             }
@@ -108,15 +117,19 @@ final class PlaythroughDeleteDao
         });
     }
 
-    /** Marks this playthrough's rows in every playthrough_id table that is not kept, and returns those tables. @return list<string> */
+    /**
+     * Marks this playthrough's rows in every playthrough_id table that is not kept. Returns those tables and every core_*
+     * table with a playthrough_id column. @return array{0: list<string>, 1: array<string, true>}
+     */
     private function markPlaythroughRows(string $id): array
     {
-        $tables = array_values(array_filter($this->connection()->fetchFirstColumn(
+        $tagged = array_values(array_filter($this->connection()->fetchFirstColumn(
             "SELECT DISTINCT c.table_name FROM information_schema.columns c
                JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
               WHERE c.table_schema = 'public' AND c.column_name = 'playthrough_id' AND t.table_type = 'BASE TABLE'
               ORDER BY c.table_name"
-        ), static fn ($name): bool => is_string($name) && preg_match(self::TABLE, $name) === 1 && !in_array($name, self::KEPT_TABLES, true)));
+        ), static fn ($name): bool => is_string($name) && preg_match(self::TABLE, $name) === 1));
+        $tables = array_values(array_filter($tagged, static fn (string $name): bool => !in_array($name, self::KEPT_TABLES, true)));
         foreach ($tables as $table) {
             $this->connection()->executeStatement(
                 'INSERT INTO pg_temp.synth_playthrough_doomed SELECT ?, ctid FROM public.' . $table . ' WHERE playthrough_id = ?',
@@ -124,20 +137,20 @@ final class PlaythroughDeleteDao
             );
         }
 
-        return $tables;
+        return [$tables, array_fill_keys($tagged, true)];
     }
 
     /**
-     * Follows the foreign keys from marked rows to the rows that reference them until nothing new is marked. SET NULL and
-     * SET DEFAULT keys are left to PostgreSQL: their rows stay. Returns the first kept or extension table a marked row
-     * reaches, or null.
+     * Every foreign key between public tables: child, parent, their column lists (checked names) and whether deleting the
+     * parent sets the child's columns (ON DELETE SET NULL or SET DEFAULT) instead of deleting the child or blocking.
      *
-     * @param list<string> $seeds
+     * @return list<array{child: string, parent: string, child_columns: list<string>, parent_columns: list<string>, sets: bool}>
      */
-    private function markDependants(array $seeds): ?string
+    private function foreignKeys(): array
     {
-        $edges = $this->connection()->fetchAllAssociative(<<<'SQL'
-            SELECT child.relname AS child, parent.relname AS parent,
+        $edges = [];
+        foreach ($this->connection()->fetchAllAssociative(<<<'SQL'
+            SELECT child.relname AS child, parent.relname AS parent, (k.confdeltype IN ('n', 'd'))::int AS sets,
                    (SELECT array_to_json(array_agg(a.attname ORDER BY u.n)) FROM unnest(k.conkey) WITH ORDINALITY u(attnum, n)
                       JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum) AS child_columns,
                    (SELECT array_to_json(array_agg(a.attname ORDER BY u.n)) FROM unnest(k.confkey) WITH ORDINALITY u(attnum, n)
@@ -145,9 +158,58 @@ final class PlaythroughDeleteDao
               FROM pg_constraint k
               JOIN pg_class child ON child.oid = k.conrelid AND child.relnamespace = 'public'::regnamespace
               JOIN pg_class parent ON parent.oid = k.confrelid AND parent.relnamespace = 'public'::regnamespace
-             WHERE k.contype = 'f' AND k.confdeltype NOT IN ('n', 'd')
+             WHERE k.contype = 'f'
              ORDER BY child.relname, k.conname
-            SQL);
+            SQL) as $row) {
+            $childColumns = json_decode((string) $row['child_columns'], true, 4, JSON_THROW_ON_ERROR);
+            $parentColumns = json_decode((string) $row['parent_columns'], true, 4, JSON_THROW_ON_ERROR);
+            foreach ([...$childColumns, ...$parentColumns] as $column) {
+                if (!is_string($column) || preg_match(self::COLUMN, $column) !== 1) {
+                    throw new RuntimeException('Unexpected column name on a foreign key of ' . $row['child'] . '.');
+                }
+            }
+            $edges[] = ['child' => (string) $row['child'], 'parent' => (string) $row['parent'], 'child_columns' => $childColumns,
+                'parent_columns' => $parentColumns, 'sets' => (int) $row['sets'] === 1];
+        }
+
+        return $edges;
+    }
+
+    /**
+     * Unmarks the playthrough rows that a kept row references through a SET NULL or SET DEFAULT key and records them as
+     * pinned, so the delete leaves the kept row unchanged (an NPC registration keeps its actor identity).
+     *
+     * @param list<string> $seeds
+     * @param list<array{child: string, parent: string, child_columns: list<string>, parent_columns: list<string>, sets: bool}> $edges
+     */
+    private function pinKeptReferences(array $seeds, array $edges): void
+    {
+        foreach ($edges as $edge) {
+            if (!$edge['sets'] || !in_array($edge['parent'], $seeds, true) || !in_array($edge['child'], self::KEPT_TABLES, true)) {
+                continue;
+            }
+            $this->connection()->executeStatement(
+                'WITH pinned AS (DELETE FROM pg_temp.synth_playthrough_doomed d USING public.' . $edge['parent'] . ' p WHERE d.tbl = ? AND d.rid = p.ctid AND ('
+                . implode(', ', array_map(static fn (string $column): string => 'p.' . $column, $edge['parent_columns'])) . ') IN (SELECT '
+                . implode(', ', array_map(static fn (string $column): string => 'c.' . $column, $edge['child_columns'])) . ' FROM public.' . $edge['child'] . ' c)'
+                . ' RETURNING d.tbl, d.rid) INSERT INTO pg_temp.synth_playthrough_pinned SELECT tbl, rid FROM pinned ON CONFLICT DO NOTHING',
+                [$edge['parent']]
+            );
+        }
+    }
+
+    /**
+     * Follows the foreign keys from marked rows to the rows that reference them until nothing new is marked. Rows of a
+     * non-kept table reached through a SET NULL or SET DEFAULT key are left to PostgreSQL, which clears their column.
+     * Returns the first table that refuses the delete, or null: a kept or extension table a marked row reaches, a table
+     * whose reached row is tagged with another playthrough, or the table of a pinned row a marked row would delete.
+     *
+     * @param array<string, true> $tagged core_* tables with a playthrough_id column
+     * @param list<array{child: string, parent: string, child_columns: list<string>, parent_columns: list<string>, sets: bool}> $edges
+     * @param list<string> $seeds
+     */
+    private function markDependants(string $id, array $tagged, array $edges, array $seeds): ?string
+    {
         $fresh = array_fill_keys($seeds, true);
         while ($fresh !== []) {
             $reached = [];
@@ -155,24 +217,26 @@ final class PlaythroughDeleteDao
                 if (!isset($fresh[$edge['parent']])) {
                     continue;
                 }
-                $childColumns = json_decode((string) $edge['child_columns'], true, 4, JSON_THROW_ON_ERROR);
-                $parentColumns = json_decode((string) $edge['parent_columns'], true, 4, JSON_THROW_ON_ERROR);
-                foreach ([...$childColumns, ...$parentColumns] as $column) {
-                    if (!is_string($column) || preg_match(self::COLUMN, $column) !== 1) {
-                        throw new RuntimeException('Unexpected column name on a foreign key of ' . $edge['child'] . '.');
-                    }
-                }
-                $child = (string) $edge['child'];
-                $parent = (string) $edge['parent'];
+                $child = $edge['child'];
+                $parent = $edge['parent'];
                 // A NULL in any referencing column means the row references nothing, as PostgreSQL's own MATCH SIMPLE keys.
-                $referencing = 'FROM public.' . $child . ' c WHERE (' . implode(', ', array_map(static fn (string $column): string => 'c.' . $column, $childColumns))
-                    . ') IN (SELECT ' . implode(', ', array_map(static fn (string $column): string => 'p.' . $column, $parentColumns))
+                $referencing = 'FROM public.' . $child . ' c WHERE (' . implode(', ', array_map(static fn (string $column): string => 'c.' . $column, $edge['child_columns']))
+                    . ') IN (SELECT ' . implode(', ', array_map(static fn (string $column): string => 'p.' . $column, $edge['parent_columns']))
                     . ' FROM public.' . $parent . ' p WHERE p.ctid = ANY (ARRAY(SELECT rid FROM pg_temp.synth_playthrough_doomed WHERE tbl = ?)))';
                 if (preg_match(self::TABLE, $child) !== 1 || in_array($child, self::KEPT_TABLES, true)) {
                     if ($this->connection()->fetchOne('SELECT 1 ' . $referencing . ' LIMIT 1', [$parent]) !== false) {
                         return $child;
                     }
                     continue;
+                }
+                if (isset($tagged[$child]) && $this->connection()->fetchOne('SELECT 1 ' . $referencing . ' AND c.playthrough_id <> ? LIMIT 1', [$parent, $id]) !== false) {
+                    return $child;
+                }
+                if ($edge['sets']) {
+                    continue;
+                }
+                if ($this->connection()->fetchOne('SELECT 1 ' . $referencing . ' AND c.ctid = ANY (ARRAY(SELECT rid FROM pg_temp.synth_playthrough_pinned WHERE tbl = ?)) LIMIT 1', [$parent, $child]) !== false) {
+                    return $child;
                 }
                 if ($this->connection()->executeStatement(
                     'INSERT INTO pg_temp.synth_playthrough_doomed SELECT ?, c.ctid ' . $referencing . ' ON CONFLICT DO NOTHING',
