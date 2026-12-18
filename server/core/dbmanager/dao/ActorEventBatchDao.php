@@ -50,7 +50,8 @@ final class ActorEventBatchDao
 
     /**
      * Death batches of this owner recorded in the last 15 real minutes whose capture context's game time lies in
-     * [$fromTicks, $toTicks], newest first, each with the actor_states of that context; false when the read failed.
+     * [$fromTicks, $toTicks] and after the end of this owner's previous stored combat_end, so an earlier combat's deaths
+     * are never named again. Newest first, each with the actor_states of that context; false when the read failed.
      *
      * @return list<array{input_payload: string, actor_states: string}>|false
      */
@@ -66,6 +67,13 @@ final class ActorEventBatchDao
                     AND b.input_payload->'events' @> '[{\"kind\":\"death\"}]'::jsonb
                     AND b.recorded_at > clock_timestamp() - interval '15 minutes'
                     AND (c.context_payload->'world'->>'game_time_ticks')::bigint BETWEEN :from AND :to
+                    AND (c.context_payload->'world'->>'game_time_ticks')::bigint > COALESCE((
+                        SELECT MAX(((h.event_payload->>'party')::jsonb->'input_event'->'after'->>'game_time_ticks')::bigint)
+                          FROM public.core_history_event h
+                         WHERE h.session_id = :session AND h.generation = :generation AND h.playthrough_id = :playthrough
+                           AND h.event_payload->>'type' = 'player_event'
+                           AND (h.event_payload->>'party')::jsonb->'input_event'->>'kind' = 'combat_end'
+                           AND ((h.event_payload->>'party')::jsonb->'input_event'->'after'->>'game_time_ticks')::bigint < :to), 0)
                   ORDER BY b.context_sequence DESC LIMIT 16",
                 ['session' => $sessionId, 'generation' => $generation, 'playthrough' => $playthroughId, 'from' => $fromTicks, 'to' => $toTicks]
             );

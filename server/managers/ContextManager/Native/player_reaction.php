@@ -24,7 +24,8 @@ function synthBindPlayerReaction($db, array $event, array $context): ?array
  * "<killer> just brought down <victim>." when stored death evidence of this combat shows the Sole Survivor or a teammate
  * killing an actor at least SYNTH_HARD_KILL_LEVELS above the player's level; null otherwise, so the fact stays neutral.
  * The combat is the two game hours before its end (six real minutes at the default time scale), recorded in the last
- * 15 real minutes. Names and levels come from the death batch's own capture context, never from client prose.
+ * 15 real minutes and after the previous stored combat_end, so a kill from an earlier fight is never named again.
+ * Names and levels come from the death batch's own capture context, never from client prose.
  */
 function synthCombatHardKill($db, array $event, array $context, array $transition): ?string
 {
