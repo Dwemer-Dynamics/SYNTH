@@ -1,18 +1,48 @@
 .automations [data-work], .automations [data-context] { overflow-wrap: anywhere; }
+.automations [data-work] section { margin: 0 0 20px; }
+.automations [data-work] h2 { margin: 0 0 10px; font-size: 1.1em; }
 .automations .work-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-    gap: var(--synth-space-3);
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+    gap: 12px;
 }
 .automations details {
     min-width: 0;
-    padding: var(--synth-space-3);
+    padding: 12px;
     border: 1px solid var(--synth-border);
-    border-radius: .5rem;
+    border-radius: var(--synth-radius-sm);
+    background: var(--synth-surface-1);
 }
-.automations summary { cursor: pointer; }
-.automations summary:focus-visible { outline: 2px solid currentColor; outline-offset: .25rem; }
-.automations summary span { display: block; margin-top: .4rem; }
-.automations [data-claimed] { border-inline-start: .25rem solid currentColor; }
+.automations details:is(:hover, :focus-within) { border-color: rgba(var(--synth-accent-rgb), .45); }
+.automations summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    cursor: pointer;
+}
+.automations summary:focus-visible { outline: 2px solid var(--synth-accent); outline-offset: 4px; }
+.automations summary strong { font-size: 1.02em; font-weight: 600; }
+.automations summary span { grid-column: 1; color: var(--synth-text-muted); font-size: .92em; }
+/* The native summary remains the only disclosure target. */
+.automations summary::after {
+    content: "View details";
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: start;
+    padding: 7px 12px;
+    border: 1px solid var(--synth-border);
+    border-radius: var(--synth-radius-sm);
+    background: var(--synth-surface-2);
+    font-size: .875rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+.automations details[open] summary::after { content: "Hide details"; }
+.automations details p { margin: 6px 0 0; font-size: .85em; }
+.automations details button { margin-top: 8px; }
+.automations [data-claimed] { border-inline-start: 4px solid currentColor; }
+@media (max-width: 560px) {
+    .automations summary { grid-template-columns: minmax(0, 1fr); }
+    .automations summary::after { grid-area: auto; justify-self: start; margin-top: 10px; }
+}
 .automations .control-filters > label { min-width: 0; max-width: 100%; }
 .automations .control-filters :is(input, select) { width: 100%; min-width: 0; }
