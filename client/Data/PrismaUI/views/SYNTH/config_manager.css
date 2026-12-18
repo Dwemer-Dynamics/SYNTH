@@ -262,3 +262,24 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 .synth-mcm #npcs-page .scope-switch { width:100%; }
 .synth-mcm #npcs-page .scope-button { flex:1; padding-inline:3px; }
 }
+
+/* Scroll the changes independently so both decisions stay visible. */
+:where(.synth-mcm) #global-review {
+    --review-ready: 1;
+    width: min(460px, 100vw - 32px); max-width: none; max-height: calc(100vh - 32px);
+    padding: 16px 18px; color: var(--text); background: var(--panel);
+    border: 1px solid var(--accent-soft); border-radius: 8px; box-shadow: 0 18px 50px rgba(0,0,0,.75);
+}
+:where(.synth-mcm) #global-review[open] { display: flex; flex-direction: column; gap: 10px; }
+:where(.synth-mcm) #global-review::backdrop { background: rgba(0,0,0,.66); }
+:where(.synth-mcm) #review-title { margin: 0; }
+:where(.synth-mcm) #review-summary { font-size: .85rem; line-height: 1.4; }
+:where(.synth-mcm) .review-list { overflow-y: auto; font-size: .8rem; line-height: 1.45; }
+:where(.synth-mcm) .review-list ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+:where(.synth-mcm) .review-list span { color: var(--muted); }
+:where(.synth-mcm) #review-more { align-self: flex-start; padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: .78rem; text-decoration: underline; cursor: pointer; }
+:where(.synth-mcm) #review-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(.synth-mcm) .review-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@media (max-width: 420px) {
+    :where(.synth-mcm) .review-actions .button { flex: 1 1 100%; }
+}

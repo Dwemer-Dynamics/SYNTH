@@ -26,6 +26,8 @@ An older server may refuse this read. The wheel group remains available independ
 ## Flat Global Settings
 
 The flat configuration menu keeps the local draft separate from two paired server pages.
+Close or Escape reviews unsaved switches, including those hidden by search. Keep editing
+returns to the draft. Discard leaves Settings open.
 Globals shows eight Background Life switches. Save requires a matching edit acknowledgement.
 Common shows the dashboard's starred switches in order and shares the Background Life draft.
 Manage stars on the dashboard. A missing list hides Common. An empty list shows guidance.
