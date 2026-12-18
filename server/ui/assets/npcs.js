@@ -393,6 +393,8 @@ SynthUi.page('npcs', ctx => {
             if (field.kind === 'profile' && (control.selectedIndex < 0 || control.value === String(editor.record[field.name] ?? ''))) continue;
             const value = valueOf(field, control);
             const before = field.kind === 'flag' ? (Number(editor.record[field.name]) === 1 ? 1 : 0) : editor.record[field.name] ?? null;
+            // Optional text reads back as null even when the stored field is blank.
+            if (value === null && field.kind !== 'profile' && typeof before === 'string' && !before.trim()) continue;
             if (value !== before) out[field.name] = value;
         }
         const {overrides, record} = editor;
