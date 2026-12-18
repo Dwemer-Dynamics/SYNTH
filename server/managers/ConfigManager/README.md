@@ -14,7 +14,7 @@ on the dashboard. Production HTTP accepts no native star changes.
 
 ### Private flat fixture
 
-The handler file `api/v1/settings/star.php` exists on disk. Exclude it from a package that
+The handler file `api/v1/FavoriteFixture.php` exists on disk. Exclude it from a package that
 requires physical absence. Keep the 1024-byte request limit, early dispatch and route CLI-only.
 CLI can register the route when the file exists even with readiness off. Never ship a definition
 of `SYNTH_CLI_INDEPENDENT_STARS_READY`. Only strict boolean true permits offers or operations.

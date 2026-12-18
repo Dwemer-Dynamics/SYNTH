@@ -3,7 +3,7 @@
 // Private CLI fixture for one native Common membership operation.
 declare(strict_types=1);
 
-namespace Synth\Api\Settings;
+namespace Synth\Api\V1;
 
 use Synth\Lib\LocalAccess;
 use Synth\Lib\RequestBody;
@@ -19,7 +19,7 @@ final class FavoriteFixture {
         ini_set('display_errors', '0');
         header('Cache-Control: no-store');
         header('X-Content-Type-Options: nosniff');
-        $root = dirname(__DIR__, 3);
+        $root = dirname(__DIR__, 2);
         require_once $root . '/lib/SameOriginRequest.php';
         if (!LocalAccess::allowsNativePanel($_SERVER) || ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
             || !LocalAccess::allows($_SERVER) || SameOriginRequest::refusal($_SERVER, true) !== null) {

@@ -39,13 +39,18 @@ try {
     );
     // After the read commits, check storage only for a CLI harness attesting a drained,
     // compatible worker set. Never infer readiness from the edit or positions.
-    if (NativeGlobals::favoriteFixtureReady() && !$save && $edit && isset($result['edit'], $result['favorites'])
+    if (PHP_SAPI === 'cli' && !$save && $edit && isset($result['edit'], $result['favorites'])
         && ($_SERVER['QUERY_STRING'] ?? '') === ''
         && ($_SERVER['HTTP_X_SYNTH_GLOBALS_STARS'] ?? '') === 'independent-v1'
-        && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'settings/star.php']
-        && is_file(__DIR__ . '/star.php')
-        && RuntimeContext::favoriteStorageReady()) {
-        $result['stars'] = 'independent-v1';
+        && ($synthApiRoutes['settings/star'] ?? null) === [['POST'], 'FavoriteFixture.php']
+        && is_file(dirname(__DIR__) . '/FavoriteFixture.php')) {
+        try {
+            if (NativeGlobals::favoriteFixtureReady() && RuntimeContext::favoriteStorageReady()) {
+                $result['stars'] = 'independent-v1';
+            }
+        } catch (\Throwable) {
+            // Mixed versions can lack either optional method. Preserve the committed Globals reply.
+        }
     }
     synthApiSend(200, $result);
 } catch (\InvalidArgumentException | \JsonException) {

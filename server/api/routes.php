@@ -32,7 +32,7 @@ $synthApiRoutes = [
     'dialogue/scene-note' => [['POST'], 'dialogue/scene-note.php'],
     'diary/page' => [['POST'], 'diary/page.php'],
     'settings/favorites' => [['GET', 'POST'], 'settings/favorites.php'],
-    ...(PHP_SAPI === 'cli' && is_file(__DIR__ . '/v1/settings/star.php') ? ['settings/star' => [['POST'], 'settings/star.php']] : []),
+    ...(PHP_SAPI === 'cli' && is_file(__DIR__ . '/v1/FavoriteFixture.php') ? ['settings/star' => [['POST'], 'FavoriteFixture.php']] : []),
     'settings/globals' => [['POST'], 'settings/globals.php'],
     'settings/profiles' => [['POST'], 'settings/profiles.php'],
     'bgl/page' => [['POST'], 'bgl/page.php'],
@@ -314,8 +314,8 @@ if (!in_array($method, $synthApiMethods, true)) {
 }
 
 if (PHP_SAPI === 'cli' && $route === 'settings/star') {
-    require_once __DIR__ . '/v1/settings/star.php';
-    \Synth\Api\Settings\FavoriteFixture::dispatch();
+    require_once __DIR__ . '/v1/FavoriteFixture.php';
+    \Synth\Api\V1\FavoriteFixture::dispatch();
     return;
 }
 
