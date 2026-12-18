@@ -103,11 +103,16 @@
                 <span>Send all voice samples from active game files to your SYNTH server.</span>
                 <div class="row">
                     <button id="voice-send" aria-label="Send all voice samples">Send All</button>
-                    <button id="voice-stop" aria-label="Stop all voice jobs">Stop</button>
                 </div>
             </div>
-            <p id="voice-status" role="status" aria-live="polite"></p>
-            <progress id="voice-progress" aria-label="Voice samples processed" hidden></progress>
+            <section class="voice-readback" aria-labelledby="voice-heading">
+                <div class="row">
+                    <h3 id="voice-heading">Voice import progress</h3>
+                    <button id="voice-stop" aria-label="Stop all voice jobs">Stop</button>
+                </div>
+                <progress id="voice-progress" aria-label="Voice samples processed" hidden></progress>
+                <p id="voice-status" role="status" aria-live="polite" aria-atomic="true"></p>
+            </section>
         </div>
         <footer>Both actions close this menu. Stop cancels all active and queued voice jobs and keeps saved samples.</footer>
     </section>

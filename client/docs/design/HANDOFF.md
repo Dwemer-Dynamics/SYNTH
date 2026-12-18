@@ -8,6 +8,7 @@ Home and the roster have no additional write access.
 
 ## Flat Utilities
 
+Send All appears beside Voice Import. Stop appears beside the progress heading.
 Voice progress follows the current session and menu opening. The worker reports the current job,
 including automatic samples and a pending Send All. Only the existing ticket grants actions.
 Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).

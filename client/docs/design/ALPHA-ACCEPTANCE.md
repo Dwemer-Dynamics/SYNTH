@@ -9,6 +9,8 @@
 
 ## Flat Utilities
 
+- [ ] Open Utilities from the launcher and from Status at enlarged scale. Verify the warning,
+      counts and queued status. Confirm each action closes the menu and sends one command.
 - [ ] Reopen during discovery and automatic sampling. Check counts, Stop, immediate Send All
       after Stop, and saved samples. Repeat after reconnect and load. Check keyboard focus and
       double-clicks at enlarged scales in the embedded view.

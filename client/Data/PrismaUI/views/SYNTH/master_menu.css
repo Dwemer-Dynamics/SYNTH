@@ -109,7 +109,19 @@
     border-radius: 7px;
     background: #28282ca6;
 }
-#voice-status { overflow-wrap: anywhere; margin: 0; }
+#utilities .voice-readback {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 0 11px;
+}
+#utilities .voice-readback .row { justify-content: space-between; flex-wrap: wrap; }
+#utilities #voice-stop { flex: 0 0 106px; }
+@media (max-height: 800px) {
+    .enlarged #utilities .tools { padding-block: 8px; gap: 8px; }
+    .enlarged #utilities .tools button { padding-block: 6px; }
+}
+#voice-status { white-space: pre-line; overflow-wrap: anywhere; margin: 0; }
 #voice-progress { width: 100%; min-width: 0; accent-color: var(--accent); }
 #utilities .tools button:disabled { opacity: .55; }
 #utilities .tools .row { gap: 6px; min-width: 106px; }
