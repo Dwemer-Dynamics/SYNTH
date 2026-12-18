@@ -393,6 +393,8 @@ SynthUi.page('npcs', ctx => {
             if (field.kind === 'profile' && (control.selectedIndex < 0 || control.value === String(editor.record[field.name] ?? ''))) continue;
             const value = valueOf(field, control);
             const before = field.kind === 'flag' ? (Number(editor.record[field.name]) === 1 ? 1 : 0) : editor.record[field.name] ?? null;
+            // Optional text reads back as null even when the stored field is blank.
+            if (value === null && field.kind !== 'profile' && typeof before === 'string' && !before.trim()) continue;
             if (value !== before) out[field.name] = value;
         }
         const {overrides, record} = editor;
@@ -424,17 +426,21 @@ SynthUi.page('npcs', ctx => {
         draft.textContent = changed ? 'Unsaved changes' : 'No unsaved changes';
     };
 
-    const fillForm = () => {
+    // Apply server normalization only to fields that still match the submitted draft.
+    const controlValue = control => control.type === 'checkbox' ? control.checked : control.value;
+    const fillForm = submitted => {
+        const changed = control => submitted && controlValue(control) !== submitted.get(control);
         const {record, controls, overrides} = editor;
         for (const field of RECORD_FIELDS) {
             const control = controls[field.name];
+            if (changed(control)) continue;
             if (field.kind === 'flag') control.checked = Number(record[field.name]) === 1;
             else control.value = record[field.name] === null || record[field.name] === undefined ? '' : String(record[field.name]);
         }
-        overrides.thoughts.value = thoughtsValue(record);
-        overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
+        if (!changed(overrides.thoughts)) overrides.thoughts.value = thoughtsValue(record);
+        if (!changed(overrides.dynamic)) overrides.dynamic.value = record.dynamic_profile === null || record.dynamic_profile === undefined ? '' : String(record.dynamic_profile ? 1 : 0);
         const fields = objectOf(record.metadata).DYNAMIC_PROFILE_FIELDS;
-        overrides.fieldBoxes.forEach(box => { box.checked = Array.isArray(fields) && fields.includes(box.value); });
+        overrides.fieldBoxes.forEach(box => { if (!changed(box)) box.checked = Array.isArray(fields) && fields.includes(box.value); });
         editorTitle.replaceChildren(portrait(record), h('span', {},
             editor.id === null ? 'New NPC' : h('small', {text: 'Edit NPC'}),
             editor.id === null ? null : record.npc_name || 'NPC ' + editor.id));
@@ -662,9 +668,13 @@ SynthUi.page('npcs', ctx => {
     });
     $('[data-editor-import]').addEventListener('change', async event => {
         if (!editor || editor.id === null) { event.target.value = ''; status(editorLine, 'Save the NPC before importing into it.', 'error'); return; }
+        const current = editor;
+        if (current.busy) { event.target.value = ''; return; }
+        const record = current.record;
         try {
             const file = await readFile(event.target);
-            if (!file) return;
+            if (!file || editor !== current || current.record !== record || current.busy) return;
+            if (dirty()) { status(editorLine, 'Save or discard your changes before importing.', 'error'); return; }
             if (!window.confirm('Replace this NPC\'s biography with the file? Its name stays.')) return;
             const body = importBody(file);
             // Legacy expertise joins the background once; skills stay clear (the classic import's rule).
@@ -674,15 +684,9 @@ SynthUi.page('npcs', ctx => {
                 body.npc_static_bio = background.includes(expertise) ? background : (background ? background + '\n\n' : '') + 'Expertise: ' + expertise;
                 body.skills = '';
             }
-            await api.json(url.edit('/npc/' + editor.id), {method: 'PATCH', body, purpose: api.EDIT, signal});
-            toast('Biography imported.');
-            const id = editor.id;
-            editor = null;
-            dialog.close();
-            await loadList();
-            openEditor(id);
+            await saveChanges(body, true);
         } catch (error) {
-            if (error?.name !== 'AbortError') status(editorLine, failure(error, 'The file could not be imported.'), 'error');
+            if (editor === current && current.record === record && !current.busy && error?.name !== 'AbortError') status(editorLine, failure(error, 'The file could not be imported.'), 'error');
         }
     });
 
@@ -1615,10 +1619,18 @@ SynthUi.page('npcs', ctx => {
         if (ticked > 3 && !window.confirm('More than three dynamic profile fields can make the NPC drift. Save anyway?')) return;
         const body = changes();
         if (!Object.keys(body).length) return;
+        await saveChanges(body);
+    });
+
+    async function saveChanges(body, importing = false) {
         editor.busy = true;
         saveButton.disabled = true;
+        more.inert = true;
         status(editorLine, 'Saving…');
         const current = editor;
+        const {thoughts, dynamic, fieldBoxes} = current.overrides;
+        const controls = [...Object.values(current.controls), thoughts, dynamic, ...fieldBoxes];
+        const submitted = new Map(controls.map(control => [control, controlValue(control)]));
         try {
             const answer = editor.id === null
                 ? await api.json(url.edit('/npc'), {method: 'POST', body, purpose: api.EDIT, signal})
@@ -1629,28 +1641,32 @@ SynthUi.page('npcs', ctx => {
                 throw new Error('The server did not confirm the saved NPC. Reload to check.');
             }
             current.busy = false;
-            toast((saved.npc_name || 'NPC') + ' saved.');
+            more.inert = false;
+            toast(importing ? 'Biography imported.' : (saved.npc_name || 'NPC') + ' saved.');
             loadList();
             if (current.id === null) { editor = null; openEditor(saved.id); return; }
             editor.record = saved;
-            editor.relationshipSeed = null;
+            if (editor.relationshipSeed === body.relationship_seed) editor.relationshipSeed = null;
             // The save may have added a profile change: History reads it again when it is opened next.
             editor.historyLoaded = false;
-            fillForm();
+            fillForm(submitted);
+            status(editorLine, dirty() ? 'Saved. Newer changes are still unsaved.' : 'Saved.');
             fillInfo();
             if (!editor.panels.info.hidden) loadObservations();
             const settings = await api.json(url.edit('/npc/' + editor.id + '/settings'), {signal}).catch(() => null);
-            if (editor !== current) return;
+            if (editor !== current || editor.record !== saved) return;
             if (settings?.ok === true && settings.npc_id === current.id && settings.settings) editor.settings = {...settings.settings, relationships: settings.relationships};
             explainOverrides();
-            status(editorLine, 'Saved.');
         } catch (error) {
-            if (error?.name === 'AbortError') return;
+            if (editor !== current || signal.aborted) return;
             current.busy = false;
+            more.inert = false;
             refreshSave();
-            status(editorLine, failure(error, 'The NPC could not be saved.'), 'error');
+            status(editorLine, error?.unknown || error?.name === 'AbortError'
+                ? 'The server did not confirm the write. Reload to check before trying again.'
+                : failure(error, 'The NPC could not be saved.'), 'error');
         }
-    });
+    }
     form.addEventListener('input', refreshSave);
     form.addEventListener('change', refreshSave);
     $('[data-editor-close]').addEventListener('click', () => closeEditor());
