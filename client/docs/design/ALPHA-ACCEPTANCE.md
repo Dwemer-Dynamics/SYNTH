@@ -828,3 +828,16 @@ survives cancellation. When cancellation revokes a pending line first, a late re
 cannot promote it. Owned rechat waits for the exact enrolled parent to be accepted
 as heard before reserving the child. For Whisper and Close, verify hearers against
 the frozen origin capture.
+
+## NPC editor In game actions (flat)
+
+- [ ] Build the wait bundle (`SYNTHWait.pex` with `TravelByFormIds`). Loaded flat game, NPC editor Info, In game: Visit moves
+  the player to an NPC in another cell; Bring here moves the NPC to the player; Send back returns it to where it stood;
+  a second Bring here before Send back keeps the first place.
+- [ ] Bring here and Send back answer blocked for a companion, an NPC in a scene, a quest-alias NPC, a waiting NPC and during
+  combat or with a menu open; Visit still works for them. Seventeen Bring here NPCs answer full.
+- [ ] Save after Bring here, load: Send back answers no_return and nothing moves. A move during a loading screen that does not
+  answer in time shows the unknown-outcome message and is not repeated.
+- [ ] Say a line: a loaded nearby NPC speaks the exact line with its voice and subtitles; the line appears once in the NPC's
+  history; a far NPC answers not_sent; a second line within three seconds answers rate_limited.
+- [ ] VR: session.info never lists npc.travel or npc.say, and the In game buttons answer unavailable.

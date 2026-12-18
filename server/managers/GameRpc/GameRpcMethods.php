@@ -22,9 +22,16 @@ final class GameRpcMethods
     public const ACTORS_POSITIONS = 'actors.positions';
     public const BGL_LETTER_DELIVER = 'bgl.letter.deliver';
     public const ACTORS_POSITIONS_SNAPSHOT = 'actors.positions.snapshot';
+    public const NPC_TRAVEL = 'npc.travel';
+    public const NPC_SAY = 'npc.say';
     public const METHODS = [self::PING, self::SESSION_INFO, self::INVENTORY_PLAYER, self::NEARBY_ITEMS, self::GAME_STATE,
         self::QUESTS_ACTIVE, self::ACTOR_INVENTORY, self::ACTOR_PERCEPTION, self::ACTORS_POSITIONS, self::BGL_LETTER_DELIVER,
-        self::ACTORS_POSITIONS_SNAPSHOT];
+        self::ACTORS_POSITIONS_SNAPSHOT, self::NPC_TRAVEL, self::NPC_SAY];
+    /** The NPC editor's moves (npc.travel `action`). */
+    public const TRAVEL_ACTIONS = ['visit', 'teleport', 'return'];
+    /** Longest npc.say line, in characters; it also stays within MAX_SAY_BYTES. */
+    public const MAX_SAY_TEXT = 500;
+    public const MAX_SAY_BYTES = 1000;
     /** Most NPCs one actors.positions call may name. */
     public const MAX_POSITION_ACTORS = 20;
     /** Longest texts of a bgl.letter.deliver call, in characters; the body also stays within MAX_LETTER_BYTES. */
@@ -114,6 +121,9 @@ final class GameRpcMethods
         if ($method === self::BGL_LETTER_DELIVER) {
             return self::cleanLetter($params);
         }
+        if ($method === self::NPC_TRAVEL || $method === self::NPC_SAY) {
+            return self::cleanNpcEditor($method, $params);
+        }
         if ($method === self::NEARBY_ITEMS) {
             $clean = [];
             foreach ($params as $key => $value) {
@@ -167,6 +177,37 @@ final class GameRpcMethods
         }
 
         return $clean;
+    }
+
+    /**
+     * npc.travel and npc.say: exactly the playthrough, session and request ids, a placed NPC (not the player, not a form
+     * created in the save) and the action or the line (non-blank UTF-8 within MAX_SAY_TEXT characters and MAX_SAY_BYTES).
+     *
+     * @param array<string, mixed> $params
+     * @return array<string, mixed>|null
+     */
+    private static function cleanNpcEditor(string $method, array $params): ?array
+    {
+        $extra = $method === self::NPC_TRAVEL ? 'action' : 'text';
+        $keys = ['playthrough_id', 'session_id', 'request_id', 'form_id', 'origin_plugin', $extra];
+        if (count($params) !== count($keys) || array_diff($keys, array_keys($params)) !== []) {
+            return null;
+        }
+        $clean = self::cleanScoped(array_diff_key($params, [$extra => true]), array_slice($keys, 0, 5), []);
+        if ($clean === null || !self::validActor($clean['form_id'], $clean['origin_plugin'])
+            || $clean['form_id'] === '0x00000014' || str_starts_with($clean['form_id'], '0xFF')) {
+            return null;
+        }
+        $value = $params[$extra];
+        if ($method === self::NPC_TRAVEL) {
+            return in_array($value, self::TRAVEL_ACTIONS, true) ? $clean + ['action' => $value] : null;
+        }
+        if (!is_string($value) || trim($value) === '' || !mb_check_encoding($value, 'UTF-8')
+            || mb_strlen($value, 'UTF-8') > self::MAX_SAY_TEXT || strlen($value) > self::MAX_SAY_BYTES) {
+            return null;
+        }
+
+        return $clean + ['text' => $value];
     }
 
     /** A runtime form id (`0x` and eight uppercase hex digits) with the plugin file that defines it. */

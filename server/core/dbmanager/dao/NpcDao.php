@@ -767,6 +767,30 @@ class NpcDao
     }
 
     /** Only a unique Fallout actor linked to the loaded playthrough. Never resolve by label. */
+    /**
+     * The game actor of one NPC in one playthrough, for the NPC editor's game calls: its form id, plugin and name, through
+     * the NPC's own actor identity (game fo4, this playthrough, not shared with another NPC); null when there is none.
+     *
+     * @return array{form_id: string, origin_plugin: string, name: string}|null
+     */
+    public function liveActor(int $id, string $playthrough): ?array
+    {
+        $row = $this->connection()->fetchAssociative(<<<'SQL'
+            SELECT upper(a.full_form_id) AS form_id, a.origin_plugin, n.npc_name AS name
+              FROM public.core_npc n JOIN public.core_actor_identity a ON a.id = n.actor_identity_id
+             WHERE n.id = ? AND a.game = 'fo4' AND a.playthrough_id = ?
+               AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+               AND NOT EXISTS (SELECT 1 FROM public.core_npc other
+                                WHERE other.actor_identity_id = a.id AND other.id <> n.id)
+            SQL, [$id, $playthrough]);
+        if ($row === false) {
+            return null;
+        }
+        $form = '0x' . substr((string) $row['form_id'], 2);
+
+        return ['form_id' => $form, 'origin_plugin' => (string) $row['origin_plugin'], 'name' => (string) $row['name']];
+    }
+
     public function knowledgeReader(int $id, string $playthrough): ?array
     {
         $row = $this->connection()->fetchAssociative(<<<'SQL'
