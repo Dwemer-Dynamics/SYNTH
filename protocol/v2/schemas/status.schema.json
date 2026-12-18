@@ -246,6 +246,9 @@
     "event_comments": {
       "type": "boolean"
     },
+    "party_reactions": {
+      "type": "boolean"
+    },
     "readable_notes": {
       "type": "boolean"
     },

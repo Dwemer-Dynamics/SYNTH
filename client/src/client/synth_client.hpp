@@ -449,6 +449,10 @@ public:
     [[nodiscard]] bool player_reactions_ready() const noexcept {
         return player_reactions_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Party join/leave remarks: the server grants them only while its party chance is above 0.
+    [[nodiscard]] bool party_reactions_ready() const noexcept {
+        return party_reactions_negotiated_.load(std::memory_order_acquire) && player_reactions_ready() && event_comments_ready();
+    }
     [[nodiscard]] bool companion_comments_ready() const noexcept {
         return companion_comments_negotiated_.load(std::memory_order_acquire) && player_reactions_ready();
     }
@@ -549,6 +553,7 @@ public:
             gift_menu_negotiated_.store(false,std::memory_order_release);
             player_reactions_negotiated_.store(false, std::memory_order_release);
             companion_comments_negotiated_.store(false, std::memory_order_release);
+            party_reactions_negotiated_.store(false, std::memory_order_release);
             quest_tracking_negotiated_.store(false, std::memory_order_release);
             quest_reactions_negotiated_.store(false, std::memory_order_release);
             halted_.store(false, std::memory_order_release);
@@ -736,6 +741,10 @@ public:
                 status->code.ends_with("_accepted") && status->companion_combat_comments &&
                 player_reactions_negotiated_.load(std::memory_order_acquire) &&
                 std::ranges::find(options_.capabilities, "dialogue.companion_combat_comments") != options_.capabilities.end(),
+                std::memory_order_release);
+            party_reactions_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->party_reactions &&
+                player_reactions_negotiated_.load(std::memory_order_acquire) && event_comments_negotiated_.load(std::memory_order_acquire),
                 std::memory_order_release);
             // Grant only after the continuation contract and the init owner are both known.
             if (options_.spectator_changed) {
@@ -2744,6 +2753,7 @@ private:
     std::atomic_bool gift_menu_negotiated_{};
     std::atomic_bool player_reactions_negotiated_{};
     std::atomic_bool companion_comments_negotiated_{};
+    std::atomic_bool party_reactions_negotiated_{};
     std::atomic_bool quest_tracking_negotiated_{};
     std::atomic_bool quest_reactions_negotiated_{};
     std::atomic_bool rechat_scene_negotiated_{};

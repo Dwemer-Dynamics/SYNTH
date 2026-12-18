@@ -1358,8 +1358,29 @@ public:
         const auto selected = activation_.select_observation_reactor(*snapshot, now,
             client_.event_comments_ready() ? &candidates : nullptr);
         if (!selected) return false;
+        auto actor = identity(*selected);
+        if (event->kind == core::PlayerEventKind::party_changed) {
+            // Joined members first, then the other idle teammates. A member who left may still show as a teammate on
+            // this tick, so it is never offered; the server makes the same exclusion.
+            const auto rank = [&](const protocol_native::Identity& candidate) {
+                const auto found = std::ranges::find_if(snapshot->actors(), [&](const auto& value) {
+                    return actor_key(identity(value)) == actor_key(candidate); });
+                if (found == snapshot->actors().end()) return 2;
+                const auto in = [&](const std::vector<core::PartyMember>& members) {
+                    return std::ranges::any_of(members, [&](const auto& member) {
+                        return member.form_id == found->form_id() && member.origin_plugin == found->origin_plugin(); });
+                };
+                if (in(event->left)) return 2;
+                if (in(event->joined)) return 0;
+                return found->teammate() ? 1 : 2;
+            };
+            std::erase_if(candidates, [&](const auto& candidate) { return rank(candidate) == 2; });
+            std::ranges::stable_sort(candidates, {}, rank);
+            if (candidates.empty()) return false;
+            actor = candidates.front();
+        }
         const auto serial = event->serial;
-        if (!activation_.queue_context_trigger("player_reaction", identity(*selected), std::move(snapshot),
+        if (!activation_.queue_context_trigger("player_reaction", std::move(actor), std::move(snapshot),
             "player reaction stopped", std::nullopt, std::nullopt, serial, observed.observed_at + std::chrono::seconds{60},
             std::nullopt, std::move(candidates))) return false;
         (void)observations_.consume_player_reaction(serial);

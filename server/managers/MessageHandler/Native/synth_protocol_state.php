@@ -2529,7 +2529,7 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
         $playerReaction=$kind==='player_reaction' ? synthBindPlayerReaction($db,$wireEvent,$context)
             : synthBindCompanionCombatComment($db,$wireEvent,$context);
         if ($playerReaction===null) return false;
-        $internalType=$playerReaction['kind']==='level_up'?'rpg_lvlup':'combatend';
+        $internalType=match ($playerReaction['kind']) {'level_up'=>'rpg_lvlup','party_changed'=>'party_changed',default=>'combatend'};
     }
     $worldReaction=null;
     if ($kind==='world_reaction') {
@@ -2539,7 +2539,9 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     // Offered speakers: the server picks who comments, and every later read of this request's context sees that NPC.
     if (isset($wireEvent['payload']['candidates'])) {
         // A quest update offers only the NPCs already told about a changed quest; with none there is no comment.
-        $picked=\Synth\Managers\ContextManager\EventCommentSpeaker::pick($db,$wireEvent,$context,
+        $picked=($playerReaction['kind'] ?? '')==='party_changed'
+            ? \Synth\Managers\ContextManager\EventCommentSpeaker::pickParty($db,$wireEvent,$context,$playerReaction['input_event'],\Synth\Bootstrap::config('RPG_COMMENTS'))
+            : \Synth\Managers\ContextManager\EventCommentSpeaker::pick($db,$wireEvent,$context,
             $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'),
             $kind==='quest_updated' ? \Synth\Managers\QuestManager\QuestCommentCandidates::informedKeys($db,$wireEvent) : null);
         if ($picked['identity']===null) {$stopReason=$picked['reason'];return false;}

@@ -32,6 +32,7 @@ final class EventCommentCatalog
     public const COMBAT_END = 'combat_end';
     public const LEVEL_UP = 'level_up';
     public const QUEST_UPDATED = 'quest_updated';
+    public const PARTY_CHANGED = 'party_changed';
 
     /** The events, most important first. rank orders events held at the same time (lower wins); cooldown is seconds per playthrough. */
     public const EVENTS = [
@@ -51,35 +52,40 @@ final class EventCommentCatalog
             'label' => 'Party enters a named place', 'rank' => 4, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You and {player} have just entered {name}.',
         ],
+        // Said through a player_reaction trigger; the bound fact also names who left (synthBindPlayerReaction).
+        self::PARTY_CHANGED => [
+            'label' => 'Party changes', 'rank' => 5, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => "{names} just joined {player}'s party.",
+        ],
         'lockpick' => [
-            'label' => 'Sole Survivor picks a lock', 'rank' => 5, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Sole Survivor picks a lock', 'rank' => 6, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} pick the lock of {target}.',
         ],
         // The world_events rows below are said through a world_reaction trigger (WorldEventComment).
         'downed' => [
-            'label' => 'Sole Survivor or a companion goes down', 'rank' => 6, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Sole Survivor or a companion goes down', 'rank' => 7, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
             'fact' => '{actor} just went down, badly hurt, and is back on their feet now.',
         ],
         'fast_travel' => [
-            'label' => 'Party arrives somewhere by fast travel', 'rank' => 7, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Party arrives somewhere by fast travel', 'rank' => 8, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You and {player} have just arrived at {destination} after travelling {hours}.',
         ],
         'container_exchange' => [
-            'label' => 'Sole Survivor swaps gear with a companion', 'rank' => 8, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Sole Survivor swaps gear with a companion', 'rank' => 9, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
             'fact' => '{player} has just swapped gear with {partner}: {exchange}.',
         ],
         'item_picked_up' => [
-            'label' => 'Sole Survivor picks something up', 'rank' => 9, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Sole Survivor picks something up', 'rank' => 10, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} pick up {item}.',
         ],
         'furniture_used' => [
-            'label' => 'Someone in the party uses a workbench, chair or other furniture', 'rank' => 10, 'cooldown' => 900,
+            'label' => 'Someone in the party uses a workbench, chair or other furniture', 'rank' => 11, 'cooldown' => 900,
             'audience' => self::AUDIENCE_PARTY,
             'fact' => '{actor} has just started using the {object}.',
         ],
         // Said through a quest_updated trigger; the line itself is bound by the quest reaction (QuestManager).
         self::QUEST_UPDATED => [
-            'label' => 'A quest the Sole Survivor told you about moves on', 'rank' => 11, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
+            'label' => 'A quest the Sole Survivor told you about moves on', 'rank' => 12, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => '{player} has made progress on a quest you were told about.',
         ],
     ];
@@ -101,6 +107,7 @@ final class EventCommentCatalog
         'exchange' => 'a few items changed hands',
         'item' => 'something',
         'object' => 'furniture nearby',
+        'names' => 'Someone',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */

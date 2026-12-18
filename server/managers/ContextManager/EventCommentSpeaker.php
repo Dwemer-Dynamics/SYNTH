@@ -235,6 +235,38 @@ final class EventCommentSpeaker
     }
 
     /**
+     * pick() for a party change: a joined member when one is offered and passes, else a remaining offered NPC. A member
+     * who left is never picked, even when the context still shows it as a teammate.
+     *
+     * @param array<string, mixed> $transition The bound party_changed transition (joined and/or left members).
+     * @return array{reason: string, identity: ?array<string, mixed>}
+     * @throws \DomainException When the context or event is unusable.
+     * @throws \RuntimeException When a read failed.
+     */
+    public static function pickParty($db, array $event, array $context, array $transition, mixed $defaultTypes): array
+    {
+        $offered = self::offeredKeys($event['payload'] ?? []);
+        if ($offered === null) {
+            throw new \DomainException('event_comment_context_required');
+        }
+        $keys = static fn (string $field): array => array_values(array_filter(array_map(
+            static fn (array $member): ?string => self::key($member), $transition[$field] ?? [])));
+        $offered = array_values(array_diff($offered, $keys('left')));
+        $joined = array_values(array_intersect($offered, $keys('joined')));
+        $remaining = array_values(array_diff($offered, $joined));
+        $pick = ['reason' => self::NOT_ELIGIBLE, 'identity' => null];
+        if ($joined !== []) {
+            $pick = self::pick($db, $event, $context, EventCommentCatalog::PARTY_CHANGED, $defaultTypes, $joined);
+            // Gap, budget and event cooldown hold for every speaker; only a joined member's own state falls through.
+            if ($pick['identity'] !== null || in_array($pick['reason'], [self::GAP, self::BUDGET, self::COOLDOWN], true)) {
+                return $pick;
+            }
+        }
+        return $remaining === [] ? $pick
+            : self::pick($db, $event, $context, EventCommentCatalog::PARTY_CHANGED, $defaultTypes, $remaining);
+    }
+
+    /**
      * The actor keys a trigger offers as speakers, or null when its candidates are malformed: 1 to MAX_CANDIDATES
      * distinct identities of the actor's playthrough, the actor among them. Shapes are checked at ingress first.
      *

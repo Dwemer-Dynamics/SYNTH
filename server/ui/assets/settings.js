@@ -32,7 +32,7 @@ const synthSettingsLayout = (() => {
                 'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED']],
             ['Rechat', 'How NPCs answer one another.', [
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
-            ['Unprompted speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys()]],
+            ['Unprompted speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys(), 'RPG_COMMENTS_PARTY_CHANCE']],
         ],
         'global-connectors': [
             ['Decision Model', 'Choose how NPCs select actions. Dialogue models are chosen per profile.', [
