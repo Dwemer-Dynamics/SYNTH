@@ -18,6 +18,11 @@
     border-radius: 10px;
     background: var(--synth-surface-1);
 }
+.narrator-page .nr-directory .nr-openable:hover:not(:has(.nr-foot:hover)) {
+    cursor: pointer;
+    border-color: var(--synth-accent);
+}
+.narrator-page .nr-directory .nr-openable:has(a:focus-visible) { border-color: var(--synth-accent); }
 .narrator-page .nr-directory h3 { font-size: 18px; line-height: 1.25; font-weight: 800; letter-spacing: .3px; }
 .narrator-page .nr-divider { height: 1px; margin-bottom: 8px; background: linear-gradient(90deg, transparent, rgba(var(--synth-accent-rgb), .3), transparent); }
 .narrator-page .nr-body { display: flex; flex: 1 1 auto; gap: 12px; min-width: 0; }

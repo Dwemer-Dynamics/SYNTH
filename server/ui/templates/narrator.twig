@@ -9,7 +9,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'narrator', class: 'settings-page narrator-page', title: 'Narration'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/narrator.css?v=card-open-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<a class="button" href="#private-narrators">Private narrators</a><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'The narrator: when it speaks, who it is, and how narration text is handled.', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
@@ -70,4 +70,4 @@
 </details>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js?v=action-revision-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/narrator.js?v=card-open-2" defer></script>{% endblock %}

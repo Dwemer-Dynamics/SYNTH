@@ -504,7 +504,8 @@ SynthUi.page('narrator', ctx => {
             const revisions = h('details', {}, h('summary', {}, 'Revision ' + narrator.revision_id, ' ', h('span', {class: 'synth-muted', text: '(' + narrator.revisions + ' total)'})),
                 h('small', {class: 'synth-muted', text: id}),
                 h('ul', {class: 'nr-private-history synth-muted'}, ...narrator.history.map(item => h('li', {text: item.revision_id + ' · ' + item.name + ' · ' + item.created_at}))));
-            return h('article', {'data-id': id, 'data-search': [narrator.name, id, profile, voice].join(' ').toLowerCase()},
+            const openable = editable(narrator);
+            const card = h('article', {'data-id': id, 'data-search': [narrator.name, id, profile, voice].join(' ').toLowerCase()},
                 h('h3', {text: narrator.name}),
                 h('div', {class: 'nr-divider'}),
                 h('div', {class: 'nr-body'},
@@ -513,7 +514,23 @@ SynthUi.page('narrator', ctx => {
                         h('div', {}, h('span', {class: 'synth-muted', text: 'Voice: '}), voice),
                         h('div', {class: 'nr-excerpt synth-muted', text: narrator.personality?.trim() || narrator.style?.trim() || ''})),
                     h('span', {class: 'nr-portrait', 'aria-hidden': 'true', text: Array.from(narrator.name.trim())[0]?.toUpperCase() || '?'})),
-                h('div', {class: 'nr-private-actions nr-foot'}, revisions, editable(narrator) ? [edit, retire] : null));
+                h('div', {class: 'nr-private-actions nr-foot'}, revisions, openable ? [edit, retire] : null));
+            if (openable) {
+                card.classList.add('nr-openable');
+                const controls = '.nr-foot, details, summary, a, button, input, label, select, textarea, [contenteditable]';
+                // A press on a control and release outside it can send the click to the card.
+                let startedOnControl = false;
+                card.addEventListener('pointerdown', event => {
+                    if (event.isPrimary) startedOnControl = !!event.target.closest(controls);
+                }, true);
+                card.addEventListener('click', event => {
+                    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    if (startedOnControl || event.target.closest(controls)) return;
+                    if (window.getSelection()?.toString()) return;
+                    navigate(narrator);
+                });
+            }
+            return card;
         }));
         filterDirectory();
         if (!baseline) {
