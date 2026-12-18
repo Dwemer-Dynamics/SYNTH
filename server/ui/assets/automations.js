@@ -285,8 +285,9 @@ SynthUi.page('automations', ctx => {
             const game = typeof row.game_time === 'string' && row.game_time.trim() ? 'Game time ' + row.game_time + ' · ' : '';
             const item = h('li', {'data-outcome': row.status},
                 h('span', {text: game + 'Recorded (local) ' + stamp(row.recorded_at)}),
-                h('span', {text: detail, title: actors}));
-            if (!query || (item.textContent + ' ' + actors).toLowerCase().includes(query)) rows.push(item);
+                h('span', {text: detail}), ' ',
+                h('span', {class: 'synth-muted', text: actors}));
+            if (!query || item.textContent.toLowerCase().includes(query)) rows.push(item);
         }
         return rows.length ? h('details', {class: 'visit-history', 'data-key': 'recent-visits'},
             h('summary', {text: 'Recent visits (' + rows.length + ')'}), h('ul', {}, rows)) : null;
