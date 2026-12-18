@@ -220,8 +220,15 @@ public:
             admission->actors.push_back({cancellation,found->form_id(),found->base_form_id(),found->origin_plugin(),
                 found->base_origin_plugin(),found->playthrough_id(),found->name(),true});
         };
+        std::optional<presentation::DialogueCaption::Gesture> gesture;
         if (const auto* actor = std::get_if<protocol_native::Identity>(&dialogue.speaker)) {
             retain(*actor);
+            // Only a retained NPC speaker of an ordinary flat line plays the server's gesture.
+            if (dialogue.gesture && line.runtime_variant == "flat" && !private_terminal && !admission->actors.empty()) {
+                const auto& speaker = admission->actors.front();
+                gesture = presentation::DialogueCaption::Gesture{speaker.form_id, speaker.origin_plugin, speaker.playthrough_id,
+                    dialogue.gesture->cue, dialogue.gesture->idle_form_id};
+            }
             if (combat_bark && !admission->actors.empty())
                 admission->combat_speaker_form_id = admission->actors.front().form_id;
             if (companion_start_by) {
@@ -260,7 +267,7 @@ public:
             .facing = facing,
             .trace = trace_, .request_id = line.request_id, .line_id = line.line_id, .context_sequence = line.context_sequence,
             .admission = std::move(admission), .on_terminal = std::move(on_terminal),
-            .recent_npc_pending = recent_npc, .preceding_player = preceding_player});
+            .recent_npc_pending = recent_npc, .preceding_player = preceding_player, .gesture = std::move(gesture)});
         if (dialogue.speech && dialogue.speech->message_id && dialogue.speech->utterance_id.starts_with("autochat.") &&
             snapshot && std::holds_alternative<protocol_native::Identity>(dialogue.speaker) &&
             wire_actor_key(std::get<protocol_native::Identity>(dialogue.speaker)) == wire_actor_key(wire_identity(snapshot->player())))

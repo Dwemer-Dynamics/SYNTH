@@ -672,3 +672,13 @@ Function TravelByFormIds(String ticket, Int mode, Int actorId, Int markerId) Glo
         EndIf
     EndIf
 EndFunction
+
+; Gesture idles (speech.gesture.v1, flat): the native side already checked the speaker is loaded, alive, out of combat,
+; standing and not in a scene. idleId is a Fallout4.esm IDLE local FormID. No answer is reported back.
+Function GestureByFormIds(Int actorId, Int idleId) Global
+    Actor subject = Game.GetForm(actorId) as Actor
+    Idle gesture = Game.GetFormFromFile(idleId, "Fallout4.esm") as Idle
+    If subject && gesture && !subject.IsDead() && !subject.IsInCombat()
+        subject.PlayIdle(gesture)
+    EndIf
+EndFunction

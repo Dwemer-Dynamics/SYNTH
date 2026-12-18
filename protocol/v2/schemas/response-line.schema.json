@@ -109,6 +109,12 @@
         },
         "npc_hypnosis": {
           "type": "boolean"
+        },
+        "speech_gesture": {
+          "type": "boolean"
+        },
+        "gesture": {
+          "$ref": "#/$defs/gesture"
         }
       },
       "maxProperties": 64
@@ -117,6 +123,31 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991
+    }
+  },
+  "$defs": {
+    "gesture": {
+      "$comment": "speech.gesture.v1 (flat): one Fallout4.esm IDLE the speaker plays as the first line of a direct reply starts",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cue",
+        "plugin",
+        "form_id"
+      ],
+      "properties": {
+        "cue": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,47}$"
+        },
+        "plugin": {
+          "const": "Fallout4.esm"
+        },
+        "form_id": {
+          "type": "string",
+          "pattern": "^0x[0-9A-F]{6}$"
+        }
+      }
     }
   },
   "allOf": [
@@ -430,6 +461,19 @@
               }
             }
           }
+        }
+      }
+    },
+    {
+      "$comment": "speech-gesture: only a flat dialogue line carries a gesture",
+      "if": {
+        "properties": {"payload": {"required": ["gesture"]}},
+        "required": ["payload"]
+      },
+      "then": {
+        "properties": {
+          "type": {"const": "dialogue"},
+          "runtime_variant": {"const": "flat"}
         }
       }
     },

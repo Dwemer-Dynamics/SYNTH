@@ -173,7 +173,7 @@ Code moved from `lib/` lives under `managers/<Name>/Native/`. It was moved, not 
 | ReplyReview | Response viewer and replay CLI. | partial (P37) |
 | DatabaseBackups, PlaythroughCopies | Automatic backup in `ServerStatus/Native`; playthrough snapshots in `SaveState`. | partial (P44) |
 | McpAdapter | `managers/McpAdapter`: loopback-only MCP endpoint over the edit API; 11 read (three server-log tools over `ServerLogTools`) and 4 write tools. No `journal_list` tool. | partial (P46) |
-| DialogueManager (`ResolvedGesture`) | Flat `DialogueManager.php`; no gestures. | partial (P49) |
+| DialogueManager (`ResolvedGesture`) | Flat `DialogueManager.php`; `GestureCatalog` maps a line's mood to a reviewed Fallout4.esm idle on the first line of an ordinary reply (A81-3, off by default). Native `/talk` lines carry no mood, so no gesture. | partial (P49) |
 | Skyrim | Skyrim stats. | skipped |
 | OghmaManager | Skyrim knowledge. SYNTH has `WorldKnowledgeManager` (with `Fallout/` content packs); gameplay layer (who knows whom, facts, rumors) in `GameplayKnowledge` and `GameplayLearning` (P25). | SYNTH-specific |
 | (no chevo equivalent) | `Conversation` (rechat, autochat), `QuestManager`, `VisualContext`, and the flat `SpeechManager`, `SessionManager`, `ReceiptManager`, `DialogueManager`. | SYNTH-specific |
@@ -362,7 +362,7 @@ repository's `docs/design/FEATURE-PARITY-MATRIX.md`.
 | Decision service | One-off two-step call and Jev | partial | P05 |
 | Chat modes: Hypnosis, Smart Wait; Director scenes | Mode names and legacy Director only | partial | P18 |
 | Event comments, combat barks, bored lines, kill detail | `EventCommentCatalog` and `EventCommentSpeaker` admission for v2 level-up and post-combat comments; client-chosen speaker; combat barks and bored lines from the client; no kill detail or new events yet | partial | P14 |
-| Gestures | — | missing | P49 |
+| Gestures | `GestureCatalog`: mood to cue on the first line of a direct reply, `speech.gesture.v1`, flat only, off by default (`DIALOGUE_GESTURES`); 8 reviewed idles, no model-offered categories | partial | P49 |
 | Private thoughts | — | missing | P11 |
 | Memory workers and memory administration | `workers/Memory`; delete only | partial | P10 |
 | Diaries (requested, player, wait, book) | Requested, player, narrator and book; no WaitDiary | partial | P10 |

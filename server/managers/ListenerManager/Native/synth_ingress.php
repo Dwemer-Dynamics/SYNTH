@@ -1205,6 +1205,9 @@ function synth_protocol_validate_event(array $event): array
     if ((isset($seen[\Synth\Managers\CharacterManager\NpcHypnosisWire::CAPABILITY]) || $event['type']==='npc_hypnosis')
         && !\Synth\Managers\CharacterManager\NpcHypnosisWire::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_hypnosis_capability_required']]);
+    // Gesture idles are flat-only; a VR or v1 declaration is refused rather than silently ignored.
+    if (isset($seen[\Synth\Managers\DialogueManager\GestureCatalog::CAPABILITY]) && !\Synth\Managers\DialogueManager\GestureCatalog::supported($event))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_speech_gesture_capability_required']]);
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\NpcTaskManager\NpcSchedules::CAPABILITY]) && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_schedules_capability_required']]);
