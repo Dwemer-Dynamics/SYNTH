@@ -382,6 +382,21 @@ function synthEditServeEntity(array $parts, string $method): void
         }
 
         $editor = EntityEditor::createDefault();
+        // Bind the browser's copy request to the assigned ID without persisting transport fields.
+        if ($entityName === 'profile' && $method === 'POST' && ($importProfile || $key === [])
+            && array_key_exists('_copy_request', $values)) {
+            $request = $values['_copy_request'];
+            if (!is_string($request) || !preg_match('/^[a-f0-9]{32}$/D', $request)) {
+                throw EditError::invalid('Invalid profile copy request.', 'invalid_value');
+            }
+            unset($values['_copy_request']);
+            if ($query !== []) {
+                throw EditError::invalid('Profile copies accept no query parameters.', 'unknown_parameter');
+            }
+            $copy = $importProfile ? $editor->importProfile($values) : ['item' => $editor->create($entityName, $values)];
+            synthApiSend(201, ['ok' => true, 'copy_request' => $request, 'copy_id' => $copy['item']['id']] + $copy);
+            return;
+        }
         if ($importProfile) {
             if ($query !== []) {
                 throw EditError::invalid('Profile import accepts no query parameters.', 'unknown_parameter');
@@ -412,21 +427,7 @@ function synthEditServeEntity(array $parts, string $method): void
         }
         if ($key === []) {
             if ($method === 'POST') {
-                // Correlate the clone with its assigned ID even when two users copy the same profile.
-                $receipt = [];
-                if ($entityName === 'profile' && array_key_exists('_copy_request', $values)) {
-                    $request = $values['_copy_request'];
-                    if (!is_string($request) || !preg_match('/^[a-f0-9]{32}$/D', $request)) {
-                        throw EditError::invalid('Invalid profile copy request.', 'invalid_value');
-                    }
-                    unset($values['_copy_request']);
-                    $receipt['copy_request'] = $request;
-                }
-                $item = $editor->create($entityName, $values);
-                if ($receipt) {
-                    $receipt['copy_id'] = $item['id'];
-                }
-                synthApiSend(201, ['ok' => true, 'item' => $item] + $receipt);
+                synthApiSend(201, ['ok' => true, 'item' => $editor->create($entityName, $values)]);
             } else {
                 synthApiSend(200, ['ok' => true, 'entity' => $entityName] + $editor->list($entityName, $query));
             }

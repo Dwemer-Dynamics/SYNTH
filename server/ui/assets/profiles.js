@@ -444,6 +444,7 @@ SynthUi.page('profiles', ctx => {
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     };
+    const copyRequest = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
     const validId = id => Number.isSafeInteger(id) && id > 0 && id <= 2147483647;
     // PostgreSQL can reorder JSON object keys. Keep array order and scalar types significant.
     const same = (a, b) => a === b || (a !== null && b !== null && typeof a === 'object' && typeof b === 'object'
@@ -499,15 +500,23 @@ SynthUi.page('profiles', ctx => {
             if (data?.export_version !== '1.0' || !data.profile || typeof data.profile !== 'object' || Array.isArray(data.profile)) throw new Error('this is not a profile export (export_version 1.0)');
             const [llmSchema, ttsSchema, profileSchema] = await Promise.all(['llm-connector', 'tts-connector', 'profile']
                 .map(entity => api.json(url.edit('/' + entity + '/_schema'), {signal}).then(answer => answer.entity.fields)));
+            // Reject incomplete schema projections before creating any connector or profile.
+            const transfer = (fields, row, skip) => {
+                const values = creatable(fields, row, skip);
+                if (Object.keys(row).some(key => !['id', 'revision', ...skip].includes(key) && !Object.hasOwn(values, key))) {
+                    throw new Error('the server cannot copy all fields in this file.');
+                }
+                return values;
+            };
             const connector = (fields, row) => {
                 const id = Number(row?.id);
                 if (!validId(id) || (row.id !== id && row.id !== String(id))) throw new Error('invalid connector ID');
-                return {source_id: id, values: creatable(fields, row, ['api_key_id', 'local_api_key_id'])};
+                return {source_id: id, values: transfer(fields, row, ['api_key_id', 'local_api_key_id'])};
             };
             if (!Array.isArray(data.llm_connectors ?? [])) throw new Error('invalid connector list');
             const llms = (data.llm_connectors ?? []).map(row => connector(llmSchema, row));
             const voice = data.tts_connector == null ? null : connector(ttsSchema, data.tts_connector);
-            const values = creatable(profileSchema, data.profile, ['slot', 'default_npc', 'default_narrator']);
+            const values = transfer(profileSchema, data.profile, ['slot', 'default_npc', 'default_narrator']);
             const sources = new Set([...LLM_REFS.map(key => values[key]), ...LLM_META_REFS.map(key => values.metadata?.[key])]
                 .filter(id => ![undefined, null, '', 0, '0'].includes(id)).map(String));
             if (sources.size !== llms.length || llms.some(row => !sources.delete(String(row.source_id)))
@@ -519,9 +528,10 @@ SynthUi.page('profiles', ctx => {
             for (let n = 2; taken.has(label.toLowerCase()); n++) label = String(values.label || 'Imported profile').slice(0, 180) + ' (' + n + ')';
             values.label = label;
 
+            const request = copyRequest();
             submitted = true;
             const {status: code, data: result, response} = await api.send(url.edit('/profile/import'), {
-                method: 'POST', purpose: api.EDIT, signal, body: {profile: values, llm_connectors: llms, tts_connector: voice},
+                method: 'POST', purpose: api.EDIT, signal, body: {_copy_request: request, profile: values, llm_connectors: llms, tts_connector: voice},
             });
             if (response.redirected) throw new Error();
             if ([400, 404, 405, 409, 422].includes(code) && result?.schema === 'synth.error.response.v1'
@@ -531,6 +541,7 @@ SynthUi.page('profiles', ctx => {
             }
             created = result?.item;
             if (code !== 201 || result?.ok !== true || 'error' in result || !validId(created?.id)
+                || result.copy_request !== request || result.copy_id !== created.id
                 || profiles.some(row => row.id === created.id)
                 || typeof created.revision !== 'string' || !/^[a-f0-9]{64}$/.test(created.revision)
                 || profileSchema.some(field => !field.write_only && !Object.hasOwn(created, field.name))
@@ -595,7 +606,7 @@ SynthUi.page('profiles', ctx => {
                 || Object.keys(profile).some(key => key !== 'revision' && !fields.some(field => field.name === key))
                 || fields.some(field => !field.write_only && !Object.hasOwn(profile, field.name))) throw new Error();
 
-            const request = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+            const request = copyRequest();
             submitted = true;
             const reply = await api.send(url.edit('/profile'), {
                 method: 'POST', body: {...values, _copy_request: request}, purpose: api.EDIT, signal,
