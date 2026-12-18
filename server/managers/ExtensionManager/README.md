@@ -115,6 +115,22 @@ An extension declares what it adds in its manifest: `permissions` (`http.routes`
 See `extensions/talk-awareness/`: a manifest, an entry class implementing `ExtensionInterface` in namespace
 `Synth\Extensions\<Id>\`, and `register()` that attaches handlers with `$registrar->filter()` / `->on()`.
 
+## Server package recovery
+
+Keep the job ID and exact package name. A completed job with a cleanup warning has already installed
+the package. Check temporary files separately. Do not upload again to clear the warning.
+
+For `recovery_required`, stop concurrent changes and check the installer has exited. Inspect the job,
+reservation, archive, backup and active directory. If migrations finished and the job records the intended
+inventory, restore filesystem access and call `$manager->retryInventory($jobId)` on
+the manager instance with the original roots and server account. This local method has no dashboard
+action. It verifies the reservation, archive, directory identity and files before publishing inventory
+or completing an already published job. Verify completion, the version probe and active files.
+
+An abandoned activation, an incomplete rollback, a leftover reservation or a refused retry needs manual
+inspection. Keep the evidence intact. Do not remove the reservation or rerun migrations to force progress.
+The lock coordinates installers sharing the same state directory. Keep external writers stopped during repair.
+
 ## Installed package catalog
 
 The guarded GET `ui/api/plugin_packages.php?action=catalog` returns

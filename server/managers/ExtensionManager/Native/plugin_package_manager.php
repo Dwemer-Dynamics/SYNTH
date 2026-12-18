@@ -40,6 +40,15 @@ final class DwemerPluginPackageManager
     {
         self::validatePluginName($name);
         self::validateVersion($version);
+        if ($this->hasPendingActivation($name)) {
+            return [
+                'name' => $name,
+                'requested_version' => $version,
+                'installed_version' => null,
+                'upload_required' => false,
+                'reason' => 'recovery_required',
+            ];
+        }
         $installed = $this->installedPackage($name);
         $current = is_array($installed) && hash_equals(self::canonicalName((string)$installed['name']), self::canonicalName($name));
         $sameVersion = $current && hash_equals((string)$installed['version'], $version);
@@ -77,6 +86,13 @@ final class DwemerPluginPackageManager
         ?string $expectedName = null,
         ?string $expectedVersion = null
     ): array {
+        return $this->installObservedArchive($sourceArchive, $originalName, $expectedName, $expectedVersion, null);
+    }
+
+    // Direct installs have no outstanding chunk session.
+    private function installObservedArchive(
+        string $sourceArchive, ?string $originalName, ?string $expectedName, ?string $expectedVersion, ?array $observed
+    ): array {
         if (!is_file($sourceArchive) || !is_readable($sourceArchive)) {
             throw new DwemerPluginPackageException('Package archive is missing or unreadable.');
         }
@@ -96,7 +112,7 @@ final class DwemerPluginPackageManager
                 throw new DwemerPluginPackageException('Could not copy the package into server staging.');
             }
             $manifest = $this->validateAndExtractArchive($archivePath, $stageRoot);
-            if ($expectedName !== null && self::canonicalName($manifest['name']) !== self::canonicalName($expectedName)) {
+            if ($expectedName !== null && $manifest['name'] !== $expectedName) {
                 throw new DwemerPluginPackageException('Uploaded package name does not match its game-side plugin folder.');
             }
             if ($expectedVersion !== null && !hash_equals((string)$manifest['version'], $expectedVersion)) {
@@ -118,8 +134,7 @@ final class DwemerPluginPackageManager
                 'updated_at' => $now,
                 'error' => null,
             ];
-            $this->writeJob($job);
-            return $this->activateAndFinalize($job);
+            return $this->activateAndFinalize($job, $observed);
         } catch (Throwable $error) {
             $this->removeDirectory($stageRoot);
             @unlink($archivePath);
@@ -147,9 +162,16 @@ final class DwemerPluginPackageManager
             throw new DwemerPluginPackageException('Package upload chunk count is invalid.');
         }
 
+        $lock = $this->lockActivation($name);
+        try {
+            $observed = $this->observeInstallation($name);
+        } finally {
+            fclose($lock);
+        }
         $uploadId = bin2hex(random_bytes(16));
         $metadata = [
             'id' => $uploadId,
+            'observed' => $observed,
             'name' => $name,
             'version' => $version,
             'original_name' => basename($originalName),
@@ -216,11 +238,15 @@ final class DwemerPluginPackageManager
 
         try {
             $metadata = $this->readJsonFile($metadataPath);
-            $job = $this->installArchive(
+            if (!is_array($metadata['observed'] ?? null)) {
+                throw new DwemerPluginPackageException('Restart the package upload.');
+            }
+            $job = $this->installObservedArchive(
                 $this->uploadPartPath($uploadId),
                 (string)$metadata['original_name'],
                 (string)$metadata['name'],
-                (string)$metadata['version']
+                (string)$metadata['version'],
+                $metadata['observed']
             );
             return ['complete' => true, 'job' => $job];
         } finally {
@@ -231,7 +257,27 @@ final class DwemerPluginPackageManager
 
     public function getJob(string $jobId): array
     {
-        return $this->publicJob($this->readJob($jobId));
+        $job = $this->readJob($jobId);
+        if ($job['status'] !== 'activating_server') {
+            return $this->publicJob($job);
+        }
+
+        // Other uploads can hold the package lock after this installer exits.
+        $lock = @fopen($this->jobPath($jobId) . '.lock', 'r');
+        try {
+            if ($lock && !@flock($lock, LOCK_SH | LOCK_NB, $busy) && $busy) {
+                return $this->publicJob($job);
+            }
+            // Publication may have finished between the first read and the lock check.
+            $job = $this->readJob($jobId);
+            if ($job['status'] === 'activating_server') {
+                $job['status'] = 'recovery_required';
+                $job['error'] = 'Package activation requires inspection.';
+            }
+            return $this->publicJob($job);
+        } finally {
+            if ($lock) fclose($lock);
+        }
     }
 
     public function validateAndExtractArchive(string $archivePath, string $stageRoot): array
@@ -421,20 +467,225 @@ final class DwemerPluginPackageManager
         }
     }
 
-    private function activateAndFinalize(array $job): array
-    {
+    // Share one guard across spelling variants of the same inventory key.
+    private function activationPath(string $name): string {
+        return $this->stateRoot . DIRECTORY_SEPARATOR . 'jobs' . DIRECTORY_SEPARATOR
+            . hash('sha256', self::canonicalName($name)) . '.pending';
+    }
+
+    // Refuse new uploads even if the previous worker exited during the swap.
+    private function hasPendingActivation(string $name): bool {
+        clearstatcache();
+        $path = $this->activationPath($name);
+        return !$this->confirmedAbsent($path);
+    }
+
+    // Keep the lock inode stable across marker replacement and removal.
+    private function lockActivation(string $name) {
+        $lock = @fopen($this->activationPath($name) . '.lock', 'c');
+        if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+            throw new DwemerPluginPackageException('Package activation unavailable.');
+        }
+        return $lock;
+    }
+
+    // Distinguish an absent prior record from one we cannot safely compare.
+    private function inventoryDigest(string $name): ?string {
+        clearstatcache();
+        $path = $this->installedPackagePath($name);
+        if (is_link($path) || is_link(dirname($path)) || !is_readable(dirname($path))
+            || (DIRECTORY_SEPARATOR === '/' && !is_executable(dirname($path)))) {
+            throw new DwemerPluginPackageException('Package inventory unavailable.');
+        }
+        if (!file_exists($path)) {
+            return null;
+        }
+        if (!is_file($path) || ($digest = @hash_file('sha256', $path)) === false) {
+            throw new DwemerPluginPackageException('Package inventory unavailable.');
+        }
+        return $digest;
+    }
+
+    // Compare directory identity across renames without treating an inaccessible path as absent.
+    private function directoryIdentity(string $path): ?array {
+        clearstatcache(true);
+        if ($this->confirmedAbsent($path)) {
+            return null;
+        }
+        if (is_link($path) || !is_dir($path) || ($stat = @stat($path)) === false) {
+            throw new DwemerPluginPackageException('Package directory unavailable.');
+        }
+        return [$stat['dev'], $stat['ino']];
+    }
+
+    // The folded inventory key must refer to one literal extension and migration name.
+    private function observeInstallation(string $name): array {
+        if ($this->hasPendingActivation($name)) {
+            throw new DwemerPluginPackageException('Package recovery required.');
+        }
+        $digest = $this->inventoryDigest($name);
+        if ($digest !== null && ($this->installedPackage($name)['name'] ?? null) !== $name) {
+            throw new DwemerPluginPackageException('Package name conflicts with installed inventory.');
+        }
+        return ['inventory' => $digest, 'target' => $this->installationIdentity($name)];
+    }
+
+    // Require one exact spelling even on filesystems that resolve names case-insensitively.
+    private function installationIdentity(string $name): ?array {
+        $root = $this->serverRoot . DIRECTORY_SEPARATOR . 'ext';
+        if ($this->directoryIdentity($root) === null) {
+            return null;
+        }
+        $found = false;
+        foreach (new FilesystemIterator($root) as $entry) {
+            $folder = $entry->getFilename();
+            if (self::canonicalName($folder) !== self::canonicalName($name)) {
+                continue;
+            }
+            if ($folder !== $name || $found) {
+                throw new DwemerPluginPackageException('Package name conflicts with an existing extension.');
+            }
+            $found = true;
+        }
+        $target = $this->directoryIdentity($root . DIRECTORY_SEPARATOR . $name);
+        if ($found !== ($target !== null)) {
+            throw new DwemerPluginPackageException('Package directory changed.');
+        }
+        return $target;
+    }
+
+    // Reserve the name before the swap. Only a successful runner can create a retryable record.
+    private function activateAndFinalize(array $job, ?array $observed = null): array {
+        $name = $job['name'];
+        $lock = $this->lockActivation($name);
+        $worker = null;
         try {
-            $serverState = $this->activateServerComponent($job);
-            $job['status'] = 'completed';
-            $job['updated_at'] = gmdate(DATE_ATOM);
-            $job['error'] = null;
+            $current = $this->observeInstallation($name);
+            if ($observed !== null && $observed !== $current) {
+                throw new DwemerPluginPackageException('Package installation changed. Restart the upload.');
+            }
+            $marker = $this->activationPath($name);
+            // Only this activation holds the job lock. Never take it for admission or repair.
+            $workerPath = $this->jobPath($job['id']) . '.lock';
+            $worker = @fopen($workerPath, 'x');
+            if (!$worker || !flock($worker, LOCK_EX | LOCK_NB)) {
+                throw new DwemerPluginPackageException('Package job lock unavailable.');
+            }
+            $job['prior_inventory'] = $current['inventory'];
             $this->writeJob($job);
-            $this->recordInstalledPackage($job, $serverState);
-        } catch (Throwable $error) {
-            $job['status'] = 'failed';
-            $job['error'] = $error->getMessage();
+            $this->atomicWrite($marker, $job['id']);
+            $uncertain = false;
+            try {
+                $server = $this->activateServerComponent($job, $uncertain);
+            } catch (Throwable $error) {
+                $job['status'] = $uncertain ? 'recovery_required' : 'failed';
+                $job['error'] = $uncertain ? 'Package rollback requires inspection.' : $error->getMessage();
+                $job['updated_at'] = gmdate(DATE_ATOM);
+                try {
+                    @$this->writeJob($job);
+                    if (!$uncertain) {
+                        @unlink($marker);
+                    }
+                } catch (Throwable) {
+                    // Keep the reservation and staged evidence if the failure cannot be recorded.
+                }
+                return $this->publicJob($job);
+            }
+
+            // Never enter rollback or outer archive cleanup after migrations return.
+            $job['status'] = 'recovery_required';
+            $job['error'] = 'Package inventory recovery required.';
             $job['updated_at'] = gmdate(DATE_ATOM);
-            $this->writeJob($job);
+            try {
+                $job['activated_target'] = $server['identity'];
+                unset($server['identity']);
+                $server['files'] = $this->buildFileLedger($server['path']);
+                $job['inventory'] = $this->inventoryRecord($job, $server);
+                $this->writeJob($job);
+                $this->atomicWrite($marker, $this->recoveryKey($job));
+                return $this->publishInventory($job);
+            } catch (Throwable) {
+                if (!isset($job['inventory'])) {
+                    // Ledger failure leaves the reservation in place for manual inspection.
+                    try {
+                        @$this->writeJob($job);
+                    } catch (Throwable) {
+                        // The initial reservation still prevents replay.
+                    }
+                }
+                return $this->publicJob($job);
+            }
+        } finally {
+            if ($worker) {
+                fclose($worker);
+                try {
+                    @unlink($workerPath);
+                } catch (Throwable) {
+                    // An unlocked file cannot mark the job active or undo publication.
+                }
+            }
+            fclose($lock);
+        }
+    }
+
+    // Bind the reservation to the entire saved job, including paths and the exact intended record.
+    private function recoveryKey(array $job): string {
+        return $job['id'] . ':' . hash('sha256', json_encode($job, JSON_THROW_ON_ERROR));
+    }
+
+    // Explicit operator retry only. A changed target or missing evidence requires inspection.
+    public function retryInventory(string $jobId): array {
+        $name = $this->readJob($jobId)['name'] ?? '';
+        self::validatePluginName($name);
+        $lock = $this->lockActivation($name);
+        try {
+            clearstatcache(true);
+            $job = $this->readJob($jobId);
+            $marker = $this->activationPath($name);
+            if (($job['id'] ?? null) !== $jobId || ($job['name'] ?? null) !== $name
+                || ($job['status'] ?? null) !== 'recovery_required'
+                || !is_file($marker) || is_link($marker)
+                || @file_get_contents($marker) !== $this->recoveryKey($job)) {
+                throw new DwemerPluginPackageException('Package job is not recoverable.');
+            }
+
+            $archive = $job['archive_path'];
+            $server = $job['inventory']['server'];
+            if (!is_file($archive) || is_link($archive)
+                || !is_string($job['archive_sha256']) || @hash_file('sha256', $archive) !== $job['archive_sha256']
+                || $this->buildFileLedger($server['path']) !== $server['files']) {
+                throw new DwemerPluginPackageException('Package files changed.');
+            }
+            return $this->publishInventory($job);
+        } catch (Throwable) {
+            throw new DwemerPluginPackageException('Package inventory recovery refused.');
+        } finally {
+            fclose($lock);
+        }
+    }
+
+    // A lost completion write needs only status repair when the exact inventory already exists.
+    private function publishInventory(array $job): array {
+        $name = $job['name'];
+        $contents = json_encode($job['inventory'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL;
+        $current = $this->inventoryDigest($name);
+        if (!isset($job['activated_target']) || $this->installationIdentity($name) !== $job['activated_target']) {
+            throw new DwemerPluginPackageException('Activated package directory changed.');
+        }
+        if ($current !== hash('sha256', $contents)) {
+            if ($current !== $job['prior_inventory']) {
+                throw new DwemerPluginPackageException('Package inventory changed.');
+            }
+            @$this->atomicWrite($this->installedPackagePath($name), $contents);
+        }
+        unset($job['inventory'], $job['prior_inventory'], $job['activated_target']);
+        $job['status'] = 'completed';
+        $job['updated_at'] = gmdate(DATE_ATOM);
+        $job['error'] = null;
+        @$this->writeJob($job);
+        @unlink($this->activationPath($name));
+        if ($this->hasPendingActivation($name)) {
+            // Retain the archive and stage until the reservation has been inspected.
             return $this->publicJob($job);
         }
 
@@ -486,7 +737,7 @@ final class DwemerPluginPackageManager
             && !file_exists($path) && !is_link($path);
     }
 
-    private function activateServerComponent(array $job): array
+    private function activateServerComponent(array $job, bool &$uncertain): array
     {
         $name = (string)$job['name'];
         $source = (string)$job['stage_root'] . DIRECTORY_SEPARATOR . 'server';
@@ -499,29 +750,45 @@ final class DwemerPluginPackageManager
         $this->ensureDirectory(dirname($target));
         $this->ensureDirectory(dirname($backup));
         $this->preserveMutablePaths($target, $source, $job['manifest']['server']['mutable_paths'] ?? []);
-        $hadPrevious = is_dir($target);
-        if ($hadPrevious && !rename($target, $backup)) {
+        $previous = $this->directoryIdentity($target);
+        $incoming = $this->directoryIdentity($source);
+        if ($incoming === null || !$this->confirmedAbsent($backup)) {
+            throw new DwemerPluginPackageException('Package staging or backup unavailable.');
+        }
+        $hadPrevious = $previous !== null;
+        $uncertain = true;
+        if ($hadPrevious && (!@rename($target, $backup) || $this->directoryIdentity($backup) !== $previous)) {
+            $uncertain = $this->directoryIdentity($target) !== $previous || !$this->confirmedAbsent($backup);
             throw new DwemerPluginPackageException("Could not back up existing server extension '{$name}'.");
         }
+        $activated = false;
         try {
-            if (!rename($source, $target)) {
+            if (!@rename($source, $target)) {
                 throw new DwemerPluginPackageException("Could not activate server extension '{$name}'.");
             }
+            $activated = true;
             $this->runMigrations($target, $name);
         } catch (Throwable $error) {
-            if (is_dir($target)) {
+            if ($activated) {
                 $this->ensureDirectory(dirname($failed));
-                @rename($target, $failed);
-                if (is_dir($target)) $this->removeDirectory($target);
+                if ($this->directoryIdentity($target) !== $incoming || !$this->confirmedAbsent($failed)
+                    || !@rename($target, $failed) || $this->directoryIdentity($failed) !== $incoming) {
+                    throw new DwemerPluginPackageException('Could not isolate failed extension.');
+                }
             }
-            if ($hadPrevious && is_dir($backup)) @rename($backup, $target);
+            if ($this->directoryIdentity($target) !== null
+                || ($hadPrevious && ($this->directoryIdentity($backup) !== $previous || !@rename($backup, $target)))
+                || $this->directoryIdentity($target) !== $previous || !$this->confirmedAbsent($backup)) {
+                throw new DwemerPluginPackageException('Could not verify extension restoration.');
+            }
+            $uncertain = false;
             throw new DwemerPluginPackageException('Server activation rolled back: ' . $error->getMessage(), 0, $error);
         }
         return [
+            'identity' => $incoming,
             'install_name' => $name,
             'path' => $target,
             'backup_path' => $hadPrevious ? $backup : null,
-            'files' => $this->buildFileLedger($target),
         ];
     }
 
@@ -559,9 +826,9 @@ final class DwemerPluginPackageManager
             $migrations, static fn(string $message): DwemerPluginPackageException => new DwemerPluginPackageException($message));
     }
 
-    private function recordInstalledPackage(array $job, array $serverState): void
-    {
-        $state = [
+    // Freeze the installation timestamp and metadata across publication attempts.
+    private function inventoryRecord(array $job, array $serverState): array {
+        return [
             'name' => $job['name'],
             'version' => $job['version'],
             'installed_at' => gmdate(DATE_ATOM),
@@ -570,10 +837,6 @@ final class DwemerPluginPackageManager
             'server' => $serverState,
             'manifest' => $job['manifest'],
         ];
-        $this->atomicWrite(
-            $this->installedPackagePath((string)$job['name']),
-            json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . PHP_EOL
-        );
     }
 
     private function installedPackage(string $name): ?array
@@ -593,12 +856,21 @@ final class DwemerPluginPackageManager
 
     private function buildFileLedger(string $root): array
     {
+        if (!is_dir($root) || is_link($root)) {
+            throw new DwemerPluginPackageException('Package target unavailable.');
+        }
         $ledger = [];
         $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
         foreach ($iterator as $file) {
-            if (!$file->isFile()) continue;
+            if ($file->isLink() || !$file->isFile()) {
+                throw new DwemerPluginPackageException('Unsupported package file.');
+            }
             $relative = str_replace(DIRECTORY_SEPARATOR, '/', substr($file->getPathname(), strlen($root) + 1));
-            $ledger[$relative] = hash_file('sha256', $file->getPathname());
+            $digest = @hash_file('sha256', $file->getPathname());
+            if ($digest === false) {
+                throw new DwemerPluginPackageException('Package file unavailable.');
+            }
+            $ledger[$relative] = $digest;
         }
         ksort($ledger, SORT_STRING);
         return $ledger;
@@ -615,6 +887,15 @@ final class DwemerPluginPackageManager
             'updated_at' => $job['updated_at'],
             'error' => $job['error'] ?? null,
         ];
+        // A crash or failed unlink after a terminal write leaves this job reserved for inspection.
+        if (in_array($job['status'], ['completed', 'failed'], true) && $this->hasPendingActivation($job['name'])) {
+            $marker = $this->activationPath($job['name']);
+            $owner = is_file($marker) && !is_link($marker) ? @file_get_contents($marker, false, null, 0, 32) : false;
+            if ($owner === false || strlen($owner) !== 32 || $owner === $job['id']) {
+                $result['status'] = 'recovery_required';
+                $result['error'] = 'Package reservation requires inspection.';
+            }
+        }
         // Never expose filesystem details from stored job data.
         if (($job['cleanup_warning'] ?? false) === true) {
             $result['cleanup_warning'] = 'Package cleanup incomplete.';
@@ -645,7 +926,8 @@ final class DwemerPluginPackageManager
         $contents = @file_get_contents($path);
         if ($contents === false) throw new DwemerPluginPackageException('Could not read package state.');
         try {
-            $decoded = json_decode($contents, true, 64, JSON_THROW_ON_ERROR);
+            // A recovery job wraps the accepted manifest inside both inventory and job records.
+            $decoded = json_decode($contents, true, 66, JSON_THROW_ON_ERROR);
         } catch (JsonException $error) {
             throw new DwemerPluginPackageException('Package state is corrupted.', 0, $error);
         }
@@ -691,7 +973,10 @@ final class DwemerPluginPackageManager
     {
         $this->ensureDirectory(dirname($path));
         $temporary = $path . '.tmp-' . bin2hex(random_bytes(6));
-        if (file_put_contents($temporary, $contents, LOCK_EX) === false) throw new DwemerPluginPackageException("Could not write '{$path}'.");
+        if (file_put_contents($temporary, $contents, LOCK_EX) !== strlen($contents)) {
+            @unlink($temporary);
+            throw new DwemerPluginPackageException("Could not write '{$path}'.");
+        }
         @chmod($temporary, $mode);
         if (!rename($temporary, $path)) {
             @unlink($temporary);

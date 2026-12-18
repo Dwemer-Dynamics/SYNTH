@@ -123,7 +123,8 @@ final class InstalledPackageInventory {
                     return $incomplete;
                 }
                 $remaining -= strlen($bytes);
-                $record = json_decode($bytes, true, 64);
+                // The installed record adds one level around a manifest accepted at depth 64.
+                $record = json_decode($bytes, true, 65);
                 if (!$inventory) {
                     $name = is_array($record) ? self::validatedName($record) : null;
                     unset($record);
