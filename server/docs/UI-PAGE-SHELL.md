@@ -259,8 +259,10 @@ R13b also ported the last small World and Control Panel pages and retired their 
 
 - `/ui/configuration?tab=serverplugins` (`server-plugins.twig`, `assets/server-plugins.js`): the installed bundled packages
   from `ui/api/plugin_packages.php?action=packages`. Read-only.
-- `/ui/configuration?tab=extensions` (`extensions.twig`, `assets/extensions.js`): `GET /api/v1/extensions`, with Enable and
-  Disable (`POST /api/v1/extensions/{id}/enable|disable`, which now also takes the edit API's write gate).
+- `/ui/configuration?tab=extensions` (`extensions.twig`, `assets/extensions.js`) lists extensions from
+  `GET /api/v1/extensions`. Enable and Disable use the edit API write gate. The Talk Awareness
+  **Settings** panel reads `GET /api/v1/extensions/talk-awareness/settings`. **Reset to default**
+  stages a change. **Save settings** posts it to the same endpoint without switching the extension.
 - `?section=control&tab=relationships` (`control-relationships.twig`, `assets/relationships.js`): the authored relationships
   editor. Its pickers come from the new `GET /api/v1/edit/playthrough/{pt}/relationships` (playthroughs, the chosen one's
   NPCs, the evaluation connector and the types; `current` picks the loaded or newest playthrough). Build preview reaches
