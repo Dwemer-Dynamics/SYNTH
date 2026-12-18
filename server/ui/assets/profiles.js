@@ -931,11 +931,24 @@ SynthUi.page('profiles', ctx => {
     const MATCHES = ['match_name', 'match_race', 'match_gender', 'match_base', 'match_faction'];
     let editingRule = null;
     const profileName = id => profiles.find(item => String(item.id) === String(id))?.label || (id ? '#' + id : '—');
+    // Saved mod names are exact requirements, separate from the editable regex fields.
+    const requiredMods = mods => {
+        const box = h('div', {class: 'pf-required-mods'});
+        if (mods === null || (Array.isArray(mods) && !mods.length)) {
+            box.textContent = 'Required mods: none';
+        } else if (!Array.isArray(mods) || mods.some(name => typeof name !== 'string' || !name.trim())) {
+            box.textContent = 'Required mods: unknown';
+        } else {
+            box.append('Required mods (all)', h('ul', {}, mods.map(name => h('li', {}, h('bdi', {text: name})))));
+        }
+        return box;
+    };
+
     const loadRules = async () => {
         status(rulesStatus, 'Loading rules…');
         try {
             const items = (await api.json(url.edit('/npc-profile-rule') + '?limit=500&order=-priority', {signal})).items ?? [];
-            status(rulesStatus, items.length ? '' : 'No rules yet. New NPCs start with the NPC defaults profile.');
+            status(rulesStatus, items.length ? '' : 'No rules yet.');
             ruleRows.replaceChildren(...items.map(rule => {
                 const editButton = h('button', {type: 'button', class: 'btn-sm', text: 'Edit'});
                 const deleteButton = h('button', {type: 'button', class: 'btn-sm danger', text: 'Delete'});
@@ -950,7 +963,8 @@ SynthUi.page('profiles', ctx => {
                     }
                 });
                 return h('tr', {}, h('td', {class: 'synth-mono', text: rule.id}), h('td', {text: rule.description ?? ''}),
-                    h('td', {class: 'synth-mono', text: MATCHES.filter(key => rule[key]).map(key => key.slice(6) + ' ~ ' + rule[key]).join('; ') || 'any NPC'}),
+                    h('td', {class: 'synth-mono'}, MATCHES.filter(key => rule[key]).map(key => key.slice(6) + ' ~ ' + rule[key]).join('; '),
+                        requiredMods(rule.match_mods)),
                     h('td', {text: profileName(rule.profile)}), h('td', {text: rule.priority ?? 0}), h('td', {text: rule.enabled ? 'Yes' : 'No'}),
                     h('td', {}, editButton, ' ', deleteButton));
             }));
@@ -962,6 +976,8 @@ SynthUi.page('profiles', ctx => {
         editingRule = rule;
         const fields = ruleForm.elements;
         ruleForm.querySelector('[data-pf-rule-title]').textContent = rule ? 'Edit rule ' + rule.id : 'New rule';
+        ruleForm.querySelector('.pf-required-mods')?.remove();
+        if (rule) ruleForm.querySelector('[data-pf-rule-title]').after(requiredMods(rule.match_mods));
         fields.profile.replaceChildren(h('option', {value: '', text: '— None —'}), ...profiles.map(item => h('option', {value: String(item.id), text: item.label || '#' + item.id})));
         fields.profile.value = rule?.profile ? String(rule.profile) : '';
         fields.description.value = rule?.description ?? '';
@@ -988,7 +1004,7 @@ SynthUi.page('profiles', ctx => {
         try {
             await api.json(url.edit('/npc-profile-rule' + (editingRule ? '/' + editingRule.id : '')), {method: editingRule ? 'PATCH' : 'POST', body, purpose: api.EDIT, signal});
             ruleForm.hidden = true;
-            toast('Rule saved. It applies to NPCs registered from now on.');
+            toast('Rule saved. Existing NPCs keep their profiles.');
             await loadRules();
         } catch (error) {
             if (error?.name !== 'AbortError') status(rulesStatus, error.message || 'The rule could not be saved.', 'error');

@@ -1362,6 +1362,13 @@ final class EntityEditor
             $record[$column['column']] = $value;
         }
 
+        if ($name === 'npc-profile-rule' && array_key_exists('match_mods', $row)) {
+            $mods = json_decode($row['match_mods'] ?? 'null', false, 8, JSON_THROW_ON_ERROR);
+            // Omit unsupported arrays rather than representing a restriction as unrestricted.
+            if ($mods === null || (is_array($mods) && !array_filter($mods, static fn ($mod) => !is_string($mod)))) {
+                $record['match_mods'] = $mods;
+            }
+        }
         if ($name === 'profile' || $name === 'npc' || $name === 'npc-biography-template-custom') {
             $record['revision'] = $row['revision'];
         }
@@ -1690,6 +1697,10 @@ final class EntityEditor
             }
         }
 
+        // Read the unmapped text[] with the rule, without adding it to editable columns.
+        if ($name === 'npc-profile-rule') {
+            $list[] = 'to_json(match_mods) AS match_mods';
+        }
         // Use database case folding for the editor's stock and custom name comparison.
         if (in_array($name, ['npc-biography-template', 'npc-biography-template-custom'], true)) {
             $list[] = 'lower(npc_name) AS biography_alias';
