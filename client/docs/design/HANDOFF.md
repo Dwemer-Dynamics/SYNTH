@@ -6,6 +6,11 @@ The [wheel shortcut](BACKGROUND-LIFE.md#flat-menu) opens chat for the original r
 and requests a fresh Profile. Only the existing Profile controls can change enrollment.
 Home and the roster have no additional write access.
 
+## Wheel profile picker
+
+The wheel uses the returned profile ID and label for the current value and each choice.
+The reply does not distinguish an assigned profile from a display default or supply slot numbers.
+
 ## Flat Utilities
 
 Send All appears beside Voice Import. Stop appears beside the progress heading.
