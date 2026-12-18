@@ -1157,22 +1157,13 @@ function synthSwitchActiveNpcProfile($npcName)
     }
 
     $profile = new \Synth\Core\DbManager\Characters\CoreProfile();
-    if (empty($currentNpcData["profile_id"])) {
-        $defaultProfile = $profile->getDefaultNpc();
-        if ($defaultProfile) {
-            $currentNpcData["profile_id"] = intval($defaultProfile["id"]);
-            $npcMaster->updateByArray($currentNpcData);
-        }
-    }
-
-    if (empty($currentNpcData["profile_id"])) {
-        Logger::warn("[RECHAT_SELECT] NPC {$npcName} has no profile_id and no default fallback");
-        return false;
-    }
-
-    $currentProfileData = $profile->getById(intval($currentNpcData["profile_id"]));
+    // Inherit for this turn only. Keep the saved assignment separate from the effective profile.
+    $profileId = $currentNpcData["profile_id"] ?? null;
+    $currentProfileData = $profileId === null ? $profile->getDefaultNpc() : $profile->getById($profileId);
     if (!$currentProfileData) {
-        Logger::warn("[RECHAT_SELECT] Could not load profile slot {$currentNpcData["profile_id"]} for {$npcName}");
+        Logger::warn($profileId === null
+            ? "[RECHAT_SELECT] NPC {$npcName} has no profile_id and no default fallback"
+            : "[RECHAT_SELECT] Could not load profile slot {$profileId} for {$npcName}");
         return false;
     }
 
@@ -1187,7 +1178,7 @@ function synthSwitchActiveNpcProfile($npcName)
     if ($choice !== null) {
         $connectorId = \Synth\Managers\CharacterManager\ChatModes::legacyConnector($currentProfileData, $choice);
     } elseif (class_exists("LLMRandomizer")) {
-        $connectorSlot = LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster);
+        $connectorSlot = LLMRandomizer::getConnectorSlot($currentProfileData, $currentNpcData, $npcMaster->forTurnMetadata());
         $connectorId = intval(LLMRandomizer::getConnectorIdForSlot($currentProfileData, $connectorSlot));
     }
     if ($choice === null && $connectorId <= 0 && !empty($currentProfileData["connector_id"])) {
