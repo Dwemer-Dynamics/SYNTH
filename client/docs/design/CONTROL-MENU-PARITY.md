@@ -12,6 +12,12 @@ The menu exposes Chat Mode, Model Slot (server-configured Standard/Fast/Powerful
 
 Mode/model selectors wait for a validated server acknowledgement. Profile refresh waits until the menu closes. Wait Here and Release Wait close the menu automatically and execute on the next menu-free game pump, revalidating the originally displayed NPC. They cannot switch to a new target if that actor disappears.
 
+## Wheel profile picker
+
+Current profile shows the profile ID before the name so identical or truncated labels remain distinct.
+The server can display a default when the NPC has no explicit assignment. An unavailable current
+choice stays visible. Changing the selection affects only the selected NPC.
+
 ## Chatbox
 
 **Recent Context** shows up to 12 lines from this load, newest first. It uses NPC captions while SYNTH subtitles are

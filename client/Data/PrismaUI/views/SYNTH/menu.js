@@ -1265,13 +1265,20 @@
         }
         revision = data.revision;
         byId('profile-problem').textContent = saved ? 'Saved' : data.profile.label;
+        // Labels can share the same truncated prefix. Keep the ID visible in narrow menus.
+        const profileName = item => '#' + item.id + (item.label.trim() ? ' · ' + item.label : '');
         select.textContent = '';
         for (const slot of data.slots) {
-            if (Number.isSafeInteger(slot?.id) && slot.id > 0) select.add(new Option(slot.label, slot.id));
+            if (Number.isSafeInteger(slot?.id) && slot.id > 0) select.add(new Option(profileName(slot), slot.id));
         }
         const offered = select.options.length;
+        const hint = byId('profile-select-hint');
+        if (hint) hint.textContent = data.locked ? 'This profile is read-only.' :
+            !offered ? 'No profiles are available to choose from.' :
+            !can('profileAssign') ? 'Profile selection is read-only in this menu.' :
+            'Changing this reassigns only this NPC.';
         if (!Array.from(select.options).some(option => option.value === String(data.profile.id))) {
-            const current = new Option(data.profile.label, String(data.profile.id));
+            const current = new Option(profileName(data.profile), String(data.profile.id));
             current.disabled = true;
             select.add(current, 0);
         }

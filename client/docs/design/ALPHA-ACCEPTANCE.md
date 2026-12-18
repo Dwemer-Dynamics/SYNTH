@@ -7,6 +7,13 @@
 - [ ] Hold Enter while opening a locked Profile or one without a Background Life switch.
   Verify Back stays focused, no further reads occur and a fresh press returns to chat.
 
+## Wheel profile picker
+
+- [ ] Check matching and truncated names at enlarged scale. Confirm the ID stays visible for
+      a disabled current choice. Check locked, empty and read-only states.
+- [ ] Try switching with unsaved Roleplay edits. Confirm the draft survives and no assignment
+      is sent. Test a failed change, reread and retry with the new revision.
+
 ## Flat Utilities
 
 - [ ] Open Utilities from the launcher and from Status at enlarged scale. Verify the warning,

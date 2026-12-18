@@ -306,9 +306,9 @@
                 <button id="profile-close">Back</button>
             </header>
             <fieldset id="settings" disabled>
-                <label for="profile-select">Assigned profile</label>
-                <select id="profile-select"></select>
-                <small>Changing this reassigns only this NPC.</small>
+                <label for="profile-select">Current profile</label>
+                <select id="profile-select" aria-describedby="profile-select-hint"></select>
+                <small id="profile-select-hint">Changing this reassigns only this NPC.</small>
                 <div class="row profile-switch-row">
                     <span id="profile-random-label">Random LLM<small>Picks a model at random for each reply.</small><small id="profile-random-hint" hidden>Read-only in this menu.</small></span>
                     <button id="profile-random" role="switch" aria-checked="false" aria-labelledby="profile-random-label"></button>
