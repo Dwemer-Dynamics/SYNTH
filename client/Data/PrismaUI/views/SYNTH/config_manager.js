@@ -363,7 +363,7 @@
         if (data.outcome === 'error') {
             if (command?.op === 'default' && command.setting?.startsWith('Hotkeys.') && data.code === 'conflict') {
                 const hint = data.defaultConflict;
-                if (Number.isInteger(hint?.scan) && hint.scan > 0 && data.values[command.setting] !== hint.scan) {
+                if (page === 'Controls' && Number.isInteger(hint?.scan) && hint.scan > 0 && data.values[command.setting] !== hint.scan) {
                     const owners = rows.filter(([id, , kind]) => kind === 'keybind' && id.startsWith('Hotkeys.') &&
                         data.values[id] === hint.scan);
                     if (owners.length === 1 && owners[0][0] === hint.owner) {
