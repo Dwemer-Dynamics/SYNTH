@@ -1750,6 +1750,7 @@ void pump_runtime_impl() {
             // First entry into a named location: its catalog record is queued before this snapshot's context.
             session->note_location_entry(*runtime, snapshot);
             session->observe_companion_encounter(snapshot);
+            if (periodic && !manual) session->observe_party(snapshot);
             const auto player_history = periodic && !manual && session->publish_player_event(snapshot);
             const auto combat_bark = periodic && !manual && !player_history &&
                                      session->maybe_trigger_combat_bark(snapshot, now);

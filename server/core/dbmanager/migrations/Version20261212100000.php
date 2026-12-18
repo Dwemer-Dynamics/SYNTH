@@ -81,7 +81,7 @@ final class Version20261212100000 extends AbstractMigration
                 gamets bigint NOT NULL DEFAULT 0,
                 created_at timestamptz NOT NULL DEFAULT now(),
                 CONSTRAINT core_worldknowledge_fact_pkey PRIMARY KEY (id),
-                CONSTRAINT core_worldknowledge_fact_rule_check CHECK (rule IN ('crime', 'death', 'downed')),
+                CONSTRAINT core_worldknowledge_fact_rule_check CHECK (rule IN ('crime', 'death', 'downed', 'party')),
                 CONSTRAINT core_worldknowledge_fact_tag_check CHECK (subject_tag ~ '^[a-z0-9_]{1,64}$'),
                 CONSTRAINT core_worldknowledge_fact_text_check CHECK (length(subject_name) >= 1 AND length(subject_name) <= 120
                     AND length(fact_text) >= 1 AND length(fact_text) <= 300 AND length(source_key) >= 1 AND length(source_key) <= 200),

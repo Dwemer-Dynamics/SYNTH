@@ -18,6 +18,8 @@
  *   NPC downed is a fact for the audience present, heard in the place after a game day.
  * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
  *   the audience present, heard in the place after a game day and across the region after three.
+ * - Party changes (party): a registered companion joining or leaving (player_event party_changed) is a fact for itself
+ *   and the companions present, heard in the place after a game day.
  *
  * The context-admission producers run inside admission's transaction, so every value is checked against the table
  * constraints before it is written. Nothing is recorded while WORLDKNOWLEDGE_GAMEPLAY is off.
@@ -266,6 +268,50 @@ final class GameplayLearning
                 . strval($batch['batch_id'] ?? '') . ':' . $index;
             if (strlen($key) <= 200) {
                 self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $spread, $key, $gamets);
+            }
+        }
+    }
+
+    /**
+     * Facts from a newly recorded party_changed player event: each registered companion who joined "now travels with"
+     * the player, each who left "no longer travels with" them, for itself and the companions present (actor_states
+     * teammates), heard in the place after a game day. Runs inside context admission, after the event was stored.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     * @param array<string, mixed> $transition The validated player_event.
+     */
+    public static function partyChanged(object $db, array $event, array $transition): void
+    {
+        $payload = $event['payload'] ?? [];
+        $playthrough = $payload['playthrough_id'] ?? null;
+        if (!is_string($playthrough) || $playthrough === '' || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        $gamets = self::gamets($payload);
+        [, $place, , $playerTag] = self::scene($payload);
+        $companions = [];
+        foreach ((array) ($payload['actor_states'] ?? []) as $state) {
+            $tag = is_array($state) && ($state['teammate'] ?? false) === true ? GameplayKnowledge::tag(strval($state['actor']['display_name'] ?? '')) : '';
+            if ($tag !== '' && $tag !== $playerTag && count($companions) < self::MAX_PARTY) {
+                $companions[] = $tag;
+            }
+        }
+        $registered = array_map(static fn (string $npc): string => GameplayKnowledge::tag($npc),
+            Npc::namesForPlaythrough($db, $playthrough, 2000));
+        $spread = $place === '' ? [] : [['after' => $gamets + GameplayKnowledge::GAMETS_PER_DAY, 'tags' => [$place]]];
+        foreach (['joined' => ' now travels with ', 'left' => ' no longer travels with '] as $field => $verb) {
+            foreach ((array) ($transition[$field] ?? []) as $member) {
+                $name = self::name(strval($member['display_name'] ?? ''));
+                $tag = GameplayKnowledge::tag($name);
+                if ($tag === '' || $tag === $playerTag || !in_array($tag, $registered, true)) {
+                    continue;
+                }
+                $key = 'party:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
+                    . strval($transition['event_id'] ?? '') . ':' . strval($member['form_id'] ?? '');
+                if (strlen($key) <= 200) {
+                    self::fact($db, $playthrough, $tag, $name, 'party', $name . $verb . GameplayKnowledge::PLAYER . '.',
+                        array_merge([$tag], $companions), $spread, $key, $gamets);
+                }
             }
         }
     }

@@ -1272,6 +1272,12 @@ function synth_protocol_validate_event(array $event): array
             || in_array($participant['form_id'],['0x00000000',$event['payload']['player']['form_id']],true))
             synth_protocol_fail('invalid_player_event',422,[['field'=>'participants','issue'=>'foreign_or_invalid_actor']]);
     }
+    if ($event['type']==='context') foreach (array_merge($event['payload']['player_event']['joined'] ?? [],
+        $event['payload']['player_event']['left'] ?? []) as $member) {
+        if ($member['playthrough_id']!==$event['payload']['playthrough_id']
+            || in_array($member['form_id'],['0x00000000',$event['payload']['player']['form_id']],true))
+            synth_protocol_fail('invalid_player_event',422,[['field'=>'party','issue'=>'foreign_or_invalid_actor']]);
+    }
     if ($event['type']==='trigger' && $event['payload']['kind']==='quest_updated'
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('dialogue.quest_reactions',$event['capabilities'],true)

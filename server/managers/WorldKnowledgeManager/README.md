@@ -64,6 +64,9 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   killer and the audience present, the place after a game day and the worldspace region after three. Names come from
   the context's `actor_states`; a batch retry adds nothing; a player kill the same context reports as a witnessed
   murder stays one crime fact. Deaths outside the captured actors are not seen.
+- **Party changes.** A flat `player_event` of kind `party_changed`: each registered companion who joined "<name> now
+  travels with {{player}}.", each who left "<name> no longer travels with {{player}}.", for itself and the companions
+  present (`actor_states` teammates), the place after a game day. There is no join or leave remark.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.
@@ -84,7 +87,7 @@ The quest gate applies to quest topics only, so hidden identities and quest outc
 An installed database picks the catalogue up through the Library page's catalogue sync or
 `tools/install-fallout-content.php`.
 
-**Not built.** Background Life, followers joining or leaving, places found, suppression,
+**Not built.** Background Life, places found, suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors

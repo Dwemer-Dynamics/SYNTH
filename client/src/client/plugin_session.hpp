@@ -1318,6 +1318,13 @@ public:
         return true;
     }
 
+    // Flat only: the remembered party and its single party_changed event; see PlayerEventSampler::observe_party.
+    void observe_party(const Snapshot& snapshot) {
+        if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat ||
+            snapshot->generation() != cancellation_.token().generation()) return;
+        observations_.observe_party(*snapshot);
+    }
+
     // Opt-in flat postcombat remark; see core/companion_combat_comment.hpp. Every captured scene adds
     // encounter evidence and revalidates the owned remark. Only that child source is cancelled here.
     void observe_companion_encounter(const Snapshot& snapshot) {

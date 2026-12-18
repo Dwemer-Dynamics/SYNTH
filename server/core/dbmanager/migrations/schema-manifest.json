@@ -248,8 +248,8 @@
         "Version20261212100000": {
             "class": "Synth\\Migrations\\Version20261212100000",
             "files": {
-                "Version20261212100000.php": "c354c590debc745a3106b72c0e24494ede08d5be54abb577d323550df3fe2b3b",
-                "Version20261212100000.structure.txt": "1cd4e4935fdd5d3ca5939973a77526e1ed56ca02d5acfe82936543c35777b2c7"
+                "Version20261212100000.php": "222569a904730f979d55bbb336b1944044687d9d9052399e9f72cf27813d0cb8",
+                "Version20261212100000.structure.txt": "232633f399a1df1c19f94750687b9c0b51579f2dd7b0e95a1875fbaa1521e589"
             },
             "structure": {
                 "file": "Version20261212100000.structure.txt",
