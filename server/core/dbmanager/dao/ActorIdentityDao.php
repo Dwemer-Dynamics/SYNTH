@@ -13,6 +13,100 @@ class ActorIdentityDao
 {
     use UsesEntityManager;
 
+    /** One snapshot for eligibility, total and page. Detail repeats every exclusion before comparing the offered row. */
+    public function knownPlaced(string $playthrough, int $player, string $query, int $offset, int $limit,
+        ?string $actor = null): array {
+        if ($player < 1 || $playthrough === 'unknown' || str_starts_with($playthrough, 'unbound:')
+            || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $playthrough)) {
+            throw new \InvalidArgumentException();
+        }
+        // Reject noncanonical IDs before the bigint lookup, including out-of-range retained values.
+        if ($actor !== null && (string) (int) $actor !== $actor) {
+            return ['total' => 0, 'rows' => []];
+        }
+        // CharacterKey keeps three digits for light plugins. Placed registration pads both kinds to six.
+        $rows = $this->connection()->fetchAllAssociative(<<<'SQL'
+            WITH bindings AS NOT MATERIALIZED (
+                SELECT a.*, lower(btrim(origin_plugin, E' \t\n\r\013')) AS plugin,
+                    a.metadata#>>'{base_identity,form_id}' AS observed_base,
+                    a.metadata#>>'{base_identity,origin_plugin}' AS observed_plugin,
+                    lpad(lower(right(full_form_id, CASE WHEN upper(left(full_form_id, 4)) = '0XFE'
+                        THEN 3 ELSE 6 END)), 6, '0') AS local_id
+                FROM public.core_actor_identity a WHERE game = 'fo4' AND playthrough_id = ?
+            ), candidates AS (
+                -- Pages rank every observation, including those without a linked profile.
+                SELECT b.*, count(*) OVER (PARTITION BY plugin, local_id) AS aliases,
+                    count(*) OVER (PARTITION BY upper(full_form_id)) AS forms
+                FROM bindings b WHERE CAST(? AS text) IS NULL
+                UNION ALL
+                -- A detail read only needs conflicts with the retained actor. Keep both checks in this snapshot.
+                SELECT b.*, 1, 1 FROM bindings b
+                WHERE b.id = CAST(? AS bigint)
+                  AND NOT EXISTS (SELECT 1 FROM bindings x WHERE x.id <> b.id
+                      AND upper(x.full_form_id) = upper(b.full_form_id))
+                  AND NOT EXISTS (SELECT 1 FROM bindings x WHERE x.id <> b.id
+                      AND x.local_id = b.local_id AND x.plugin = b.plugin)
+            ), unique_bindings AS (
+                SELECT b.*,
+                    lpad(lower(right(observed_base, CASE WHEN upper(left(observed_base, 4)) = '0XFE'
+                        THEN 3 ELSE 6 END)), 6, '0') AS base_local
+                FROM candidates b WHERE b.aliases = 1 AND b.forms = 1
+            ), matches AS (
+                SELECT a.id AS sort_id, a.id::text AS actor_id, n.id::text AS npc_id, a.playthrough_id,
+                    btrim(a.display_name) AS name, a.full_form_id, a.origin_plugin, a.local_id,
+                    n.scope_playthrough_id, n.refid AS profile_refid, n.base AS profile_base,
+                    a.observed_base, a.observed_plugin, p.refid AS registration_refid, p.base_plugin, p.base_formid
+                FROM unique_bindings a
+                JOIN public.core_npc n ON n.actor_identity_id = a.id
+                LEFT JOIN public.core_npc_actor p ON p.plugin = a.plugin AND p.refid = a.local_id
+                WHERE a.id <> ?
+                  AND upper(a.full_form_id) NOT LIKE '0XFF%' AND upper(a.full_form_id) <> '0X00000014'
+                  AND NOT jsonb_exists(a.metadata, 'runtime_actor_id')
+                  AND coalesce(a.metadata->>'reference_kind', 'placed') = 'placed'
+                  AND upper(n.refid) = upper(a.full_form_id)
+                  AND a.observed_base ~* '^0x[0-9a-f]{8}$' AND upper(a.observed_base) NOT LIKE '0XFF%'
+                  AND a.base_local <> '000000'
+                  AND octet_length(a.observed_plugin) BETWEEN 5 AND 255
+                  AND a.observed_plugin = btrim(a.observed_plugin)
+                  AND a.observed_plugin ~* '^[^/\\|[:cntrl:]]+\.(esm|esp|esl)$'
+                  AND lower(n.base) = lower(a.observed_plugin) || '|00' || a.base_local
+                  AND a.local_id <> '000000' AND a.origin_plugin = btrim(a.origin_plugin)
+                  AND octet_length(a.origin_plugin) BETWEEN 5 AND 255 AND a.origin_plugin !~ '[[:cntrl:]]'
+                  AND octet_length(btrim(a.display_name)) BETWEEN 1 AND 128 AND a.display_name !~ '[[:cntrl:]]'
+                  -- Exclude labels blank after JavaScript trim before counting and paging.
+                  AND btrim(a.display_name, U&' \00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF') <> ''
+                  AND lower(btrim(n.npc_name)) NOT IN ('', 'the narrator')
+                  AND lower(btrim(a.display_name)) <> 'the narrator'
+                  AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)
+                  AND NOT EXISTS (SELECT 1 FROM public.core_npc_runtime_actor r WHERE r.character_id = n.id)
+                  -- A map is optional. Neither the profile nor the placement may have another binding.
+                  AND (p.character_id IS NULL OR p.character_id = n.id)
+                  AND NOT EXISTS (SELECT 1 FROM public.core_npc_actor x
+                      WHERE x.character_id = n.id AND (x.plugin, x.refid) <> (a.plugin, a.local_id))
+                  AND NOT EXISTS (SELECT 1 FROM public.core_npc_actor x
+                      WHERE btrim(x.plugin, E' \t\n\r\013') = a.plugin
+                        AND ltrim(x.refid, '0') = ltrim(a.local_id, '0')
+                        AND (x.plugin, x.refid) <> (a.plugin, a.local_id))
+                  AND ((p.base_plugin IS NULL AND p.base_formid IS NULL)
+                      OR (lower(p.base_plugin) = lower(a.observed_plugin) AND lower(p.base_formid) = a.base_local))
+                  AND strpos(lower(btrim(a.display_name)), lower(?)) > 0
+            )
+            SELECT totals.total, page.*
+            FROM (SELECT count(*) AS total FROM matches) totals
+            LEFT JOIN (SELECT * FROM matches ORDER BY lower(name), sort_id LIMIT ? OFFSET ?) page ON true
+            ORDER BY lower(page.name), page.sort_id
+            SQL, [$playthrough, $actor, $actor, $player, $query, $limit, $offset]);
+        $total = (int) $rows[0]['total'];
+        if ($rows[0]['actor_id'] === null) {
+            return ['total' => $total, 'rows' => []];
+        }
+        foreach ($rows as &$row) {
+            unset($row['total'], $row['sort_id']);
+        }
+
+        return ['total' => $total, 'rows' => $rows];
+    }
+
     /** One row by its primary key, or null. */
     public function find(int|string $id): ?AbstractActorIdentity
     {

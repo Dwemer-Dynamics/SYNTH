@@ -1376,6 +1376,9 @@ void pump_runtime_impl() {
                 draft.conversation_mode = current.selection.mode;
                 draft.conversation_model_slot = current.selection.model_slot;
                 return session->submit_text(std::move(scene), std::move(text), &draft);
+            },
+            [](std::uint32_t argForm) {
+                return runtime->capture_background_actor_snapshot(synth::core::SnapshotClock::now(), argForm);
             });
         if (session.get() != menu_owner || runtime->generation() != menu_generation) return;
         if (was_open && !flat_menu::active())

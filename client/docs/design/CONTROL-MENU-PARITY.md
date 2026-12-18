@@ -82,14 +82,21 @@ the draft but cannot cancel a committed change. Reopen and check before trying a
 
 ### Flat NPC directory
 
-NPCs uses the paired wheel group, with the target first and up to 15 other eligible placed actors.
+NPCs opens on **Wheel group**, with the target first and up to 15 other eligible placed actors.
 The client checks both reference and base identities, including their plugins, at Settings entry.
 Only names enter the page. Search and six-card pages run locally. Select a card to see its position
 in this list. Matching names can represent different actors.
 
 Refresh checks the original publication. A busy check can be retried. After ownership changes,
-open a new wheel. The list has no world search, portrait lookup, profile filter, editor or activation
-action. Startup and VR do not open this page.
+open a new wheel.
+
+On a compatible flat host, **Known NPCs** searches linked placements recorded in the current
+playthrough. The server checks the load and returns up to six names per page. Select a card
+to confirm its plugin and local form ID. If the page has changed, refresh and select again.
+The menu drops the selection when the read expires or the opening loses its original context.
+Unlinked or ambiguous actors may be absent. A recorded placement does not establish that an
+NPC is nearby. Neither list offers editing, targeting or activation. Startup and VR do not
+open this page.
 
 ## Everyone audience
 

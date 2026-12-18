@@ -4,6 +4,7 @@
 #include "fallout/flat/prisma_settings_host.hpp"
 #include "client/menu_panels.hpp"
 #include "features/settings/NpcDirectory.h"
+#include "features/settings/KnownNpcBridge.h"
 #include "client/menu_diary.hpp"
 #include "features/bgl/MenuLife.h"
 #include "client/connection_notice.hpp"
@@ -34,6 +35,51 @@ using Panels = client::MenuPanels<client::SynthClient::ContextReceipt>;
 Panels panels;
 client::SynthClient::ContextReceipt wheelDirectoryOwner;
 client::NpcDirectory<client::SynthClient::ContextReceipt> npcDirectory;
+client::SynthClient::KnownGrant wheelKnownGrant;
+constexpr std::string_view knownPrefix = R"({"type":"settings.known.v1",)";
+
+// Carry the wheel's exact authority across view creation. Only the first snapshot may bind it.
+struct KnownSettings {
+    using Bridge = client::KnownNpcBridge<client::SynthClient::ContextReceipt, client::SynthClient::KnownGrant>;
+    client::SynthClient::ContextReceipt receipt;
+    client::SynthClient::KnownGrant grant;
+    std::optional<Bridge> bridge;
+
+    void close() {
+        if (bridge) bridge->close();
+        bridge.reset();
+        receipt.reset();
+        grant.reset();
+    }
+
+    // Busy is retryable after binding. A replaced owner can never authorize this opening again.
+    std::optional<std::string> step(client::PluginSession& argOwner, const core::CancellationToken& argSession,
+        std::uint64_t argOpening, bool argBound, std::string_view argCommand, std::string* argInitial) {
+        auto sample = argOwner.knownSample(receipt, argSession, argOpening, argBound);
+        if (!sample.allowed || !grant || sample.grant != grant ||
+            (sample.receipt && *sample.receipt != receipt) || (!bridge && !sample.receipt)) {
+            sample.allowed = false;
+            receipt.reset();
+            grant.reset();
+        }
+        if (argInitial && receipt && !bridge) {
+            constexpr std::string_view flag = R"(,"knownNpcs":true)";
+            if (!argInitial->ends_with('}') || argInitial->size() + flag.size() > 65536) {
+                close();
+                return {};
+            }
+            bridge.emplace(sample);
+            argInitial->insert(argInitial->size() - 1, flag);
+        }
+        if (!bridge) return {};
+        if (!argCommand.empty()) {
+            argOwner.queueKnown(bridge->command(sample, argCommand));
+            sample = argOwner.knownSample(receipt, argSession, argOpening, argBound);
+        }
+        return bridge->poll(sample);
+    }
+};
+KnownSettings knownSettings;
 client::MenuDiary diary;
 client::MenuLife life;
 using Portraits = client::MenuPortraits<client::SynthClient::ContextReceipt>;
@@ -143,6 +189,7 @@ void enqueue(PrismaView dom, const char* text, bool settings = false) noexcept {
     const std::string_view command{text ? text : "", size};
     const bool panelRead = command.starts_with(R"({"type":"settings.profiles.v1",)") ||
         command.starts_with(R"({"type":"settings.npcs.v1",)") ||
+        command.starts_with(knownPrefix) ||
         (command.starts_with(R"({"type":"settings.globals.v1",)") && command.find(R"(,"base":)") == std::string_view::npos);
     const bool edit = settings && !panelRead && !command.starts_with(R"({"type":"mcmProbe",)");
     if (events.size() >= 16 || size > limit || (edit && edit_queued)) {
@@ -377,6 +424,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true);
         if (state.empty()) return false;
         if (!focus_view()) return false;
+        if (wheelDirectoryOwner && scene->player().playthrough_id() == target.playthrough_id) {
+            const auto sample = owner->knownSample(wheelDirectoryOwner, target.session, epoch, true);
+            if (sample.allowed && sample.receipt == wheelDirectoryOwner) wheelKnownGrant = sample.grant;
+        }
         native_choices.clear();
         if (!publish(epoch, state)) return false;
         if (view && epoch == serial) {
@@ -413,10 +464,16 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         return true;
     }
     if (event.settings) {
-        // Carry only the wheel's authorized name projection into this Settings opening.
+        // Keep Group independent of the optional paired reader.
         client::NpcDirectory<client::SynthClient::ContextReceipt> directory;
-        if (wheelDirectoryOwner && owner->menu_receipt(target.session) == wheelDirectoryOwner)
+        client::SynthClient::ContextReceipt knownOwner;
+        auto grant = wheelKnownGrant;
+        if (wheelDirectoryOwner && owner->menu_receipt(target.session) == wheelDirectoryOwner) {
             directory.capture(wheelDirectoryOwner, *scene, rows, frozen);
+            if (grant && directory.active() && Panels::matches(wheelDirectoryOwner, *scene) &&
+                scene->player().playthrough_id() == target.playthrough_id)
+                knownOwner = wheelDirectoryOwner;
+        }
         const auto session = target.session;
         UtilitiesReturn back{target, scene_id, runtime_id};
         close();
@@ -424,6 +481,10 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         settings_session = session;
         utilities_return = std::move(back);
         npcDirectory = std::move(directory);
+        if (knownOwner) {
+            knownSettings.receipt = std::move(knownOwner);
+            knownSettings.grant = std::move(grant);
+        }
         return create_view();
     }
     if (event.saved) {
@@ -557,6 +618,8 @@ void close() noexcept {
     (void)codec.close(true);
     portraits.close();
     wheelDirectoryOwner.reset();
+    wheelKnownGrant.reset();
+    knownSettings.close();
     npcDirectory = {};
     portrait_receipt.reset();
     panels.close(codec);
@@ -693,7 +756,7 @@ static bool update_connection(const config::ServerConfig& server) {
 
 // A challenge before focus proves the listener is bound. Later echoes also prove
 // the page accepted the last full snapshot, including its opening and revision.
-static bool pump_settings(client::PluginSession& argOwner) {
+static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, Capture argIdleCapture = nullptr) {
     const auto now = Clock::now();
     // Expired challenges and edits cannot be renewed by a late reply or queued command.
     if ((!expected_echo.empty() && now >= deadline) ||
@@ -710,6 +773,40 @@ static bool pump_settings(client::PluginSession& argOwner) {
             if (event.edit) edit_queued = false;
         }
     }
+    // Recapture at most once per frame, even if the initial snapshot arrives on the focus tick.
+    std::optional<bool> knownBound;
+    const auto pumpKnown = [&](std::string_view argCommand, std::string* argInitial) {
+        if (!knownBound) {
+            Snapshot scene;
+            if (knownSettings.receipt && utilities_return && argCapture) {
+                // A failed optional capture retires Known without dropping an unrelated draft.
+                // Keep observing transient losses even when Known has never been opened or was discarded.
+                const bool idle = argIdleCapture && !argInitial && argCommand.empty() && knownSettings.bridge &&
+                    !knownSettings.bridge->needsFullCapture();
+                try { scene = (idle ? argIdleCapture : argCapture)(utilities_return->target.form_id); }
+                catch (const std::exception&) {}
+            }
+            knownBound = scene && scene->variant() == core::RuntimeVariant::flat &&
+                Panels::matches(knownSettings.receipt, *scene) && utilities_return &&
+                std::ranges::any_of(scene->actors(), [&](const auto& argActor) {
+                    return argActor.alive() && !argActor.disabled() && utilities_return->target.matches(argActor);
+                });
+        }
+        if (!settings_session || serial != page.opening || settings_session->is_cancelled() ||
+            !foreground() || !available() || !views.IsValid(view) || !views.HasFocus(view) ||
+            mcm::live() != page) return false;
+        if (auto reply = knownSettings.step(argOwner, *settings_session, page.opening, *knownBound, argCommand, argInitial)) {
+            interop.InteropCall(view, mcm::Bridge::receiver, reply->c_str());
+            if (!settings_session || serial != page.opening || mcm::live() != page) return false;
+        }
+        return true;
+    };
+    // Poll before other panels' early returns. Never submit a Known intent as an editor write.
+    const bool knownCommand = event.command.starts_with(knownPrefix);
+    if (focused && (knownSettings.receipt || (knownSettings.bridge && knownCommand)) &&
+        !pumpKnown(knownCommand && settings_revision ? std::string_view{event.command} : std::string_view{}, nullptr))
+        return false;
+    if (knownCommand) event.command.clear();
     if (event.dom) {
         if (event.dom != view) return true;
         if (listening) return false;
@@ -868,6 +965,7 @@ static bool pump_settings(client::PluginSession& argOwner) {
             if (auto reply = mcm::take(page)) {
                 settings_timeout = {};
                 if (reply->empty()) return mcm::live() == page; // ignore malformed or replayed events
+                if (!settings_revision && knownSettings.receipt && !pumpKnown({}, &*reply)) return false;
                 ++settings_revision;
                 next_probe = now;
                 interop.InteropCall(view, mcm::Bridge::receiver, reply->c_str());
@@ -890,7 +988,7 @@ static bool pump_settings(client::PluginSession& argOwner) {
 }
 
 static std::optional<Fallback> pump_view(client::PluginSession* owner, core::RuntimeGeneration generation,
-    bool blocked, Capture capture, Submit submit, const config::ServerConfig* server) {
+    bool blocked, Capture capture, Submit submit, const config::ServerConfig* server, Capture argIdleCapture) {
     if (!active()) return {};
     if (blocked || !foreground() || (settings_session ?
         (!owner || generation != settings_session->generation() || settings_session->is_cancelled()) : startup_generation ?
@@ -918,7 +1016,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     if (settings_session) {
         const auto epoch = serial;
         try {
-            if (pump_settings(*owner)) return {};
+            if (pump_settings(*owner, capture, argIdleCapture)) return {};
         } catch (...) {}
         if (epoch == serial) close();
         return {};
@@ -1090,16 +1188,16 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
 }
 
 void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig& server) {
-    if (startup_generation) (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server);
+    if (startup_generation) (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server, nullptr);
 }
 
-std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGeneration generation, bool blocked, Capture capture, Submit submit) {
+std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture) {
 #if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
     // Release cancelled work after the view has gone, without publishing to another document.
-    if (auto fixture = owner.flatFixture().lock(); fixture && !fixture->opening->load())
+    if (auto fixture = argOwner.flatFixture().lock(); fixture && !fixture->opening->load())
         (void)fixture->bridge.pump();
 #endif
-    return pump_view(&owner, generation, blocked, capture, submit, nullptr);
+    return pump_view(&argOwner, argGeneration, argBlocked, argCapture, argSubmit, nullptr, argIdleCapture);
 }
 }  // namespace synth::adapters::flat_menu
 #endif

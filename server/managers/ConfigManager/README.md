@@ -1,5 +1,17 @@
 # ConfigManager
 
+## Known NPCs
+
+The flat menu sends literal searches to `POST /api/v1/settings/known` with the current
+context receipt. Each page contains up to six placements from the loaded playthrough.
+A dialogue-linked profile can qualify without a placement registration. Conflicting
+bindings, runtime actors, the player and the Narrator are excluded.
+
+`NativeKnown` checks the load and ordered page twice using independent read-only snapshots.
+Detail repeats the lookup and checks the selected placement against that page. Refresh
+after a change. A selection confirms recorded identity only. It confers no edit rights
+and gives no evidence that the NPC is nearby.
+
 ## Name catalog
 
 GET /api/v1/names/catalog?kind=profile&q=Jo or use kind=npc. Send one literal kind and

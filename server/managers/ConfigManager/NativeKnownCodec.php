@@ -1,0 +1,112 @@
+<?php
+
+// Closed wire format for the paired placement reader. No bootstrap or data access.
+declare(strict_types=1);
+
+namespace Synth\Managers\ConfigManager;
+
+final class NativeKnownCodec {
+    private const PAGE = 'settings.known.page.v1';
+    private const DETAIL = 'settings.known.detail.v1';
+    private const MAX_SAFE = 9007199254740991;
+    private const FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+        | JSON_UNESCAPED_LINE_TERMINATORS;
+
+    /** A byte comparison also rejects duplicate keys, including escaped aliases, without counting commas. */
+    public static function parse(string $body): array {
+        if (strlen($body) > 1024) {
+            throw new \InvalidArgumentException();
+        }
+        $input = json_decode($body, true, 3, JSON_THROW_ON_ERROR);
+        if (!is_array($input) || json_encode($input, self::FLAGS) !== $body) {
+            throw new \InvalidArgumentException();
+        }
+        $keys = ['type', 'session_id', 'playthrough_id', 'generation', 'context_request_id',
+            'context_sequence', 'opening', 'request_id', 'query', 'offset', 'page_request_id'];
+        $detail = ($input['type'] ?? null) === self::DETAIL;
+        if ($detail) {
+            $keys[] = 'pick';
+            self::checkPick($input['pick'] ?? null);
+        }
+        if (array_keys($input) !== $keys || (!$detail && $input['type'] !== self::PAGE)) {
+            throw new \InvalidArgumentException();
+        }
+        foreach (['session_id', 'playthrough_id', 'context_request_id'] as $key) {
+            if (!is_string($input[$key]) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $input[$key])) {
+                throw new \InvalidArgumentException();
+            }
+        }
+        foreach (['generation', 'context_sequence', 'opening', 'request_id', 'page_request_id'] as $key) {
+            if (!is_int($input[$key]) || $input[$key] < 1 || $input[$key] > self::MAX_SAFE) {
+                throw new \InvalidArgumentException();
+            }
+        }
+        if (!is_string($input['query']) || strlen($input['query']) > 64 || preg_match('/\p{Cc}/u', $input['query']) !== 0
+            || !is_int($input['offset']) || $input['offset'] < 0 || $input['offset'] > 100000
+            || ($detail ? $input['page_request_id'] >= $input['request_id']
+                        : $input['page_request_id'] !== $input['request_id'])) {
+            throw new \InvalidArgumentException();
+        }
+        return $input;
+    }
+
+    /** Compare the coordinator result with the original parsed request before serializing any fields. */
+    public static function encode(array $input, array $result): string {
+        self::parse(json_encode($input, self::FLAGS));
+        $pick = $input['pick'] ?? null;
+        unset($input['pick']);
+        $data = array_diff_key($result, $input);
+        foreach ($input as $key => $value) {
+            if (($result[$key] ?? null) !== $value) {
+                throw new \DomainException();
+            }
+        }
+        if ($pick !== null) {
+            if (array_keys($data) !== ['item'] || ($data['item']['pick'] ?? null) !== $pick) {
+                throw new \DomainException();
+            }
+            $input['item'] = self::item($data['item']);
+        } else {
+            $total = $data['total'] ?? null;
+            $items = $data['items'] ?? null;
+            if (count($data) !== 2 || !is_int($total) || $total < 0 || $total > self::MAX_SAFE
+                || !is_array($items) || !array_is_list($items)
+                || count($items) !== min(6, max(0, $total - $input['offset']))) {
+                throw new \DomainException();
+            }
+            $input['total'] = $total;
+            $input['items'] = array_map(self::item(...), $items);
+            if (count(array_unique(array_column($input['items'], 'pick'))) !== count($items)) {
+                throw new \DomainException();
+            }
+        }
+        $body = json_encode($input, self::FLAGS);
+        if (strlen($body) > 32768) {
+            throw new \DomainException();
+        }
+        return $body;
+    }
+
+    /** Accept only the exact digest spelling emitted by the page reader. */
+    private static function checkPick(mixed $pick): void {
+        if (!is_string($pick) || !preg_match('/^[a-f0-9]{64}$/D', $pick)) {
+            throw new \InvalidArgumentException();
+        }
+    }
+
+    /** Keep the item order stable even when the coordinator constructs keys in another order. */
+    private static function item(array $row): array {
+        self::checkPick($row['pick'] ?? null);
+        $name = $row['name'] ?? null;
+        $plugin = $row['plugin'] ?? null;
+        $local = $row['local'] ?? null;
+        if (count($row) !== 4 || !is_string($name) || strlen($name) < 1 || strlen($name) > 128
+            || !is_string($plugin) || strlen($plugin) < 5 || strlen($plugin) > 255
+            || trim($name, ' ') !== $name || trim($plugin, ' ') !== $plugin
+            || preg_match('/\p{Cc}/u', $name . $plugin) !== 0
+            || !is_string($local) || !preg_match('/^[a-f0-9]{6}$/D', $local) || $local === '000000') {
+            throw new \DomainException();
+        }
+        return ['pick' => $row['pick'], 'name' => $name, 'plugin' => $plugin, 'local' => $local];
+    }
+}

@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/settings-known.schema.json",
+  "title": "Flat Known NPC POST bodies and successful replies",
+  "type": "object", "additionalProperties": false,
+  "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id",
+    "context_sequence", "opening", "request_id", "query", "offset", "page_request_id"],
+  "properties": {
+    "type": {"enum": ["settings.known.page.v1", "settings.known.detail.v1"]},
+    "session_id": {"$ref": "#/$defs/id"}, "playthrough_id": {"$ref": "#/$defs/id"},
+    "generation": {"$ref": "#/$defs/sequence"}, "context_request_id": {"$ref": "#/$defs/id"},
+    "context_sequence": {"$ref": "#/$defs/sequence"}, "opening": {"$ref": "#/$defs/sequence"},
+    "request_id": {"$ref": "#/$defs/sequence"}, "page_request_id": {"$ref": "#/$defs/sequence"},
+    "query": {"type": "string", "maxLength": 64, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$(?![\\s\\S])"},
+    "offset": {"type": "integer", "minimum": 0, "maximum": 100000},
+    "total": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "items": {"type": "array", "maxItems": 6, "uniqueItems": true, "items": {"$ref": "#/$defs/item"}},
+    "pick": {"$ref": "#/$defs/pick"}, "item": {"$ref": "#/$defs/item"}
+  },
+  "oneOf": [
+    {"properties": {"type": {"const": "settings.known.page.v1"}}, "maxProperties": 11},
+    {"properties": {"type": {"const": "settings.known.page.v1"}}, "required": ["total", "items"], "maxProperties": 13},
+    {"properties": {"type": {"const": "settings.known.detail.v1"}}, "required": ["pick"], "maxProperties": 12},
+    {"properties": {"type": {"const": "settings.known.detail.v1"}}, "required": ["item"], "maxProperties": 12}
+  ],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$(?![\\s\\S])"},
+    "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "pick": {"type": "string", "pattern": "^[a-f0-9]{64}$(?![\\s\\S])"},
+    "item": {
+      "type": "object", "additionalProperties": false, "required": ["pick", "name", "plugin", "local"],
+      "properties": {
+        "pick": {"$ref": "#/$defs/pick"},
+        "name": {"$ref": "#/$defs/label", "maxLength": 128},
+        "plugin": {"$ref": "#/$defs/label", "maxLength": 255},
+        "local": {"type": "string", "pattern": "^[a-f0-9]{6}$(?![\\s\\S])", "not": {"const": "000000"}}
+      }
+    },
+    "label": {"type": "string", "minLength": 1, "pattern": "^(?! )(?![\\s\\S]* $)[^\\x00-\\x1f\\x7f-\\x9f]+$(?![\\s\\S])"}
+  }
+}

@@ -35,6 +35,7 @@ $synthApiRoutes = [
     ...(PHP_SAPI === 'cli' && is_file(__DIR__ . '/v1/FavoriteFixture.php') ? ['settings/star' => [['POST'], 'FavoriteFixture.php']] : []),
     'settings/globals' => [['POST'], 'settings/globals.php'],
     'settings/profiles' => [['POST'], 'settings/profiles.php'],
+    'settings/known' => [['POST'], 'settings/known.php'],
     'bgl/page' => [['POST'], 'bgl/page.php'],
     'dialogue/profile' => [['POST'], 'dialogue/profile.php'],
     'user/input' => [['POST'], 'user/input.php'],

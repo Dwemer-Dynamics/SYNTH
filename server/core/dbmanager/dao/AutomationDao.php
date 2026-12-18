@@ -10,6 +10,25 @@ namespace Synth\Core\DbManager\Dao;
 final class AutomationDao {
     use UsesEntityManager;
 
+    /** Run one independent read of the latest load and its context. */
+    public function loadedSnapshot(\Closure $project): array {
+        $db = $this->connection();
+        if ($db->isTransactionActive()) {
+            throw new \LogicException('Loaded snapshots require an idle connection.');
+        }
+
+        return $this->inTransaction(function () use ($db, $project): array {
+            $db->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            $load = AiQuestDao::current()->loadedSession();
+            $context = $load ? $this->context($load) : null;
+            if (!isset($context['history_event_id'])) {
+                throw new \DomainException();
+            }
+
+            return $project($load, $context);
+        });
+    }
+
     /** Use the latest snapshot of this generation only. */
     public function context(array $load, bool $lock = false): ?array {
         $row = $this->connection()->fetchAssociative(

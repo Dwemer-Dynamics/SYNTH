@@ -79,6 +79,7 @@ $synthApiBodyLimits = [
     'settings/globals' => 1024,
     ...(PHP_SAPI === 'cli' ? ['settings/star' => 1024] : []),
     'settings/profiles' => 1024,
+    'settings/known' => 1024,
     'dialogue/profile' => 20480,
     'dialogue/scene-note' => 4096,           // a scene.note request: a note of at most 500 characters
     'npc/view' => 1024,                      // an npc.view.read request
@@ -130,7 +131,7 @@ if (PHP_SAPI === 'cli' && $route === 'settings/star') {
     require __DIR__ . '/routes.php';
     return;
 }
-if (in_array($route, ['context/preview', 'context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'bgl/page', 'settings/globals', 'settings/favorites', 'settings/profiles', 'spectator/sync', 'tts/fillers'], true)) {
+if (in_array($route, ['context/preview', 'context/history-recent-delete', 'dialogue/scene-note', 'dialogue/profile', 'diary/page', 'bgl/page', 'settings/globals', 'settings/favorites', 'settings/profiles', 'settings/known', 'spectator/sync', 'tts/fillers'], true)) {
     require __DIR__ . '/routes.php';
     return;
 }

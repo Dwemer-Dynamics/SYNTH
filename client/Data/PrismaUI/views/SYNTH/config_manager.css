@@ -236,3 +236,24 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 @media (max-height: 500px) {
     .synth-mcm #npcs-page:not([hidden]) { display: block; }
 }
+
+.synth-mcm #npcs-page .scope-switch { display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-soft); }
+.synth-mcm #npcs-page .scope-button { min-width: 88px; padding: 7px 12px; border: 0; border-radius: 3px; background: transparent; cursor: pointer; }
+.synth-mcm #npcs-page .filter-field { display: grid; gap: 3px; min-width: 190px; color: var(--muted); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; }
+.synth-mcm #npcs-page .search-field { flex: 1; }
+.synth-mcm #npcs-page .npc-toolbar { display:flex; gap:10px; align-items:center; }
+.synth-mcm #npcs-page .scope-button { color:var(--text); font:inherit; font-size:.78rem; }
+.synth-mcm #npcs-page .scope-button[aria-pressed=true] { color:var(--accent); background:#294636; }
+.synth-mcm #npcs-page .empty-state { grid-column:1/-1; }
+.synth-mcm #npcs-page #npc-grid button:only-child:not([aria-pressed]) { display:block; text-align:center; }
+@media(min-width:821px) {
+.synth-mcm #npcs-page .npc-toolbar { height:67px; }
+.synth-mcm #npcs-page .scope-switch { height:41px; transform:translateY(1px); }
+.synth-mcm #npcs-page .scope-button { width:88px; padding-inline:4px; }
+}
+@media(max-width:820px) {
+.synth-mcm #npcs-page .npc-toolbar { flex-wrap:wrap; }
+.synth-mcm #npcs-page .search-field { min-width:100%; }
+.synth-mcm #npcs-page .scope-switch { width:100%; }
+.synth-mcm #npcs-page .scope-button { flex:1; padding-inline:3px; }
+}

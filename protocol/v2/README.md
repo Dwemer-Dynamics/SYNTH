@@ -1318,6 +1318,30 @@ no loaded plugin registered, hands the rest to the registering plugin and report
 `synth.action.result.v1`; no answer before the deadline is `timed_out`. Plugin actions have no receipt, cooldown or
 catalog row.
 
+### Flat Known NPC reads
+
+Direct POST `/api/v1/settings/known` reads placements in the loaded playthrough. It grants no
+edits and says nothing about presence. Group keeps its frozen wheel names. See the
+[closed schema](schemas/settings-known.schema.json) and [paired examples](fixtures/known/valid).
+Remove the single fixture line ending before sending. Use compact UTF-8 JSON in the exact
+order shown, without duplicate keys or extra fields. Requests allow 1024 bytes and successful
+replies allow 32768 bytes. The codecs also enforce byte limits and cross-message checks.
+
+Both requests start with `type`, `session_id`, `playthrough_id`, `generation`, `context_request_id`,
+`context_sequence`, `opening`, `request_id`, `query`, `offset`, `page_request_id`. Success echoes
+these fields exactly. Query allows 0–64 bytes without control characters. Offset is 0–100000.
+
+- `settings.known.page.v1` sets `page_request_id` equal to `request_id`. Success appends
+  `total` and `items` with exactly `min(6, max(0, total - offset))` rows and distinct picks.
+- `settings.known.detail.v1` keeps the page owner, query, offset and page request ID, advances
+  `request_id` and appends the selected `pick`. Success appends only `item` to the common fields.
+  Its nested pick must match the selection. Discard stale replies and refresh an expired page.
+
+Each row contains `pick` (64 lowercase hex digits bound to the page and placement), `name`
+(1–128 bytes), `plugin` (5–255 bytes) and `local` (six lowercase hex digits, nonzero).
+Name and plugin exclude control characters and leading or trailing ASCII spaces.
+Equal names can identify different placements. Select by pick only.
+
 ### Flat profile inspection and assigned memory flag
 
 Direct POST /api/v1/settings/profiles uses the Globals owner, direct transport, 1024-byte request,

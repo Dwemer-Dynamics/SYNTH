@@ -308,6 +308,7 @@
         if (retired || pending?.op === 'close') return;
         let data;
         try { data = JSON.parse(json); } catch { return; }
+        if (data?.type === 'settings.known.v1') return receiveKnown(data);
         if (data?.type === 'settings.npcs.v1') return receiveNpcs(data);
         if (data?.type === 'settings.profiles.v1') return receiveProfiles(data);
         if (data?.type === 'settings.draft.result.v1') return receiveDraft(data);
@@ -333,6 +334,7 @@
         clearTimeout(timer);
         const command = pending;
         pending = null;
+        if (!confirmed) scope.hidden = data.knownNpcs !== true;
         confirmed = data;
         // Only an acknowledged explicit Unbind returns to the target. Never replay the captured key.
         if (keyConflict && data.outcome === 'ok' && data.values[keyConflict.owner[0]] === 0) {
@@ -1094,7 +1096,139 @@
     const npcBack = byId('npc-back'), npcNext = byId('npc-next');
     let npcRequest = 0, npcPending = false, npcTimer, npcRows = [], npcStart = 0;
 
+    const scope = byId('npc-scope'), wheel = byId('wheel'), known = byId('known');
+    const summary = npcPanel.querySelector('.npc-summary span'), groupSummary = summary.textContent;
+    let returnIndex = 0;
+    let knownActive = false, knownRequest = 0, knownOffset = 0, knownTimer, knownWork;
+
+    function setScope(active) {
+        knownActive = active;
+        known.setAttribute('aria-pressed', String(active));
+        wheel.setAttribute('aria-pressed', String(!active));
+        summary.textContent = active ? 'Known in this playthrough · Read only' : groupSummary;
+        if (active) npcSearch.removeAttribute('maxlength');
+        else npcSearch.maxLength = 64;
+    }
+
+    // The host can revoke a displayed page or detail until the next request.
+    function requestKnown(action, fields = {}, moveFocus = false) {
+        clearTimeout(knownTimer);
+        const command = { type: 'settings.known.v1', opening: confirmed.opening,
+            generation: confirmed.generation, request: ++knownRequest, action, ...fields };
+        knownWork = action === 'discard' ? null : { command, moveFocus, done: false };
+        if (knownWork) knownTimer = setTimeout(() => receiveKnown({ ...command, state: 'unavailable' }), 10000);
+        try { window.synthMcmCommand(JSON.stringify(command)); }
+        catch { receiveKnown({ ...command, state: 'unavailable' }); }
+    }
+
+    function clearKnown() {
+        clearTimeout(knownTimer);
+        if (knownWork) requestKnown('discard');
+        npcGrid.replaceChildren();
+        npcDetail.textContent = byId('npc-count').textContent = byId('npc-position').textContent = '';
+        npcBack.disabled = npcNext.disabled = true;
+    }
+
+    function lookup(offset, pause = 0, moveFocus = false, focusIndex = 0) {
+        if (!knownActive || expired || retired || pending || npcPanel.hidden) return;
+        if (moveFocus) npcSearch.focus();
+        clearKnown();
+        knownOffset = offset;
+        returnIndex = focusIndex;
+        const query = npcSearch.value;
+        if (/[\x00-\x1f\x7f-\x9f]/u.test(query) || new TextEncoder().encode(query).length > 64) {
+            message('Use up to 64 UTF-8 bytes without control characters.', true);
+            return;
+        }
+        message('Searching known NPCs…');
+        const read = () => requestKnown('page', { query, offset }, moveFocus);
+        if (pause) knownTimer = setTimeout(read, pause);
+        else read();
+    }
+
+    function receiveKnown(data) {
+        if (!knownActive || !knownWork || npcPanel.hidden || expired || retired || pending ||
+            data.request !== knownRequest || data.opening !== confirmed.opening ||
+            data.generation !== confirmed.generation || (knownWork.done && data.state !== 'unavailable')) return;
+        clearTimeout(knownTimer);
+        const { command, moveFocus } = knownWork;
+        knownWork.done = true;
+        const label = value => typeof value === 'string' && value.trim().length > 0;
+        const { rows, total } = data;
+        if (data.state === 'detail' && command.action === 'detail' && label(data.label)) {
+            npcDetail.textContent = data.label;
+            if (npcGrid.contains(document.activeElement)) npcDetail.scrollIntoView({ block: 'nearest' });
+            message('Read only · Back to results to choose another NPC.');
+            return;
+        }
+        if (data.state !== 'page' || command.action !== 'page' || !Number.isSafeInteger(total) || total < 0 ||
+            !Array.isArray(rows) || rows.length !== Math.min(6, Math.max(0, total - knownOffset)) ||
+            !rows.every(row => label(row?.label) && typeof row.handle === 'string' && /^[a-f0-9]{32}$/.test(row.handle)) ||
+            new Set(rows.map(row => row.handle)).size !== rows.length) {
+            const refocus = npcGrid.contains(document.activeElement) || [npcBack, npcNext].includes(document.activeElement);
+            clearKnown();
+            message('Known NPCs unavailable.', true);
+            const retry = element('button', 'button secondary compact', 'Retry');
+            retry.type = 'button';
+            retry.onclick = () => { if (retry.parentNode === npcGrid) lookup(knownOffset, 0, true); };
+            npcGrid.append(retry);
+            if (refocus || (moveFocus && document.activeElement === npcSearch)) retry.focus();
+            return;
+        }
+        message('Read only · Select a result to see its full name and origin.');
+        byId('npc-count').textContent = total ? total + (total === 1 ? ' match' : ' matches') : 'No matches';
+        byId('npc-position').textContent = total ? 'Page ' + (1 + knownOffset / 6) + ' of ' + Math.ceil(total / 6) : '';
+        npcBack.disabled = !knownOffset;
+        npcNext.disabled = knownOffset + 6 >= total || knownOffset + 6 > 100000;
+        npcGrid.scrollTop = 0;
+        if (!rows.length) {
+            npcGrid.append(element('span', 'empty-state', total ? 'No results on this page. Go back.' : 'No NPCs match.'));
+        }
+        rows.forEach(({ label, handle }, index) => {
+            const card = element('button', 'button secondary');
+            card.type = 'button';
+            card.setAttribute('aria-pressed', 'false');
+            const initial = element('span', 'npc-initial', String.fromCodePoint(label.codePointAt(0)).toUpperCase());
+            initial.setAttribute('aria-hidden', 'true');
+            const copy = element('span', 'npc-copy');
+            copy.append(element('strong', '', label), element('small', '', 'Result ' + (knownOffset + index + 1)));
+            card.append(initial, copy);
+            card.onclick = () => {
+                if (card.parentNode !== npcGrid || !knownActive || expired || retired || pending || npcPanel.hidden) return;
+                // Selection consumes every handle on this page. Back needs a fresh page.
+                const back = element('button', 'button secondary compact', 'Back to results');
+                back.type = 'button';
+                back.onclick = () => {
+                    if (back.parentNode !== npcGrid) return;
+                    lookup(knownOffset, 0, true, index);
+                };
+                npcGrid.replaceChildren(back);
+                npcBack.disabled = npcNext.disabled = true;
+                byId('npc-count').textContent = byId('npc-position').textContent = '';
+                back.focus();
+                message('Checking known NPC…');
+                requestKnown('detail', { handle });
+            };
+            npcGrid.append(card);
+        });
+        if (moveFocus && document.activeElement === npcSearch) (npcGrid.children[returnIndex] || npcGrid.firstElementChild)?.focus();
+    }
+
+    wheel.onclick = () => { if (knownActive) readNpcs(); };
+    known.onclick = () => {
+        if (scope.hidden || knownActive || expired || retired || pending || npcPanel.hidden) return;
+        clearNpcs();
+        setScope(true);
+        restoreRefresh = false;
+        refresh.disabled = npcSearch.disabled = false;
+        lookup(0);
+    };
+
     function clearNpcs() {
+        if (knownActive) {
+            clearKnown();
+            setScope(false);
+        }
         clearTimeout(npcTimer);
         npcPending = false;
         npcRows = [];
@@ -1129,14 +1263,20 @@
             card.append(initial, copy);
             card.setAttribute('aria-pressed', 'false');
             card.onclick = () => {
+                if (card.parentNode !== npcGrid) return;
                 for (const item of npcGrid.children) item.setAttribute('aria-pressed', String(item === card));
                 npcDetail.textContent = row.name + ' · ' + role.textContent + ' · Read only';
             };
             npcGrid.append(card);
         }
     }
-    npcSearch.oninput = () => { npcStart = 0; drawNpcs(); };
+    npcSearch.oninput = () => {
+        if (knownActive) return lookup(0, 350);
+        npcStart = 0;
+        drawNpcs();
+    };
     for (const button of [npcBack, npcNext]) button.onclick = () => {
+        if (knownActive) return lookup(knownOffset + (button === npcNext ? 6 : -6), 0, true);
         npcStart += button === npcNext ? 6 : -6;
         drawNpcs();
         npcGrid.firstElementChild?.focus();
@@ -1388,7 +1528,7 @@
             target.focus();
         };
     }
-    refresh.onclick = () => !npcPanel.hidden ? readNpcs() : !profilesPanel.hidden ? readProfiles() : globalPanel.hidden ? send('read') : requestGlobals();
+    refresh.onclick = () => !npcPanel.hidden ? (knownActive ? lookup(knownOffset) : readNpcs()) : !profilesPanel.hidden ? readProfiles() : globalPanel.hidden ? send('read') : requestGlobals();
     close.onclick = () => send('close');
     window.addEventListener('pagehide', () => {
         hideHelp();

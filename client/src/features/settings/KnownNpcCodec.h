@@ -1,0 +1,54 @@
+// Paired read-only placement messages. The caller retains the original request through completion.
+#pragma once
+
+#include "protocol/json.hpp"
+
+namespace synth::client {
+
+class KnownNpcCodec final {
+public:
+    struct Request {
+        std::string sessionId, playthroughId;
+        std::uint64_t generation{};
+        std::string contextRequestId;
+        std::uint64_t contextSequence{}, opening{}, requestId{};
+        std::string query;
+        std::uint64_t offset{}, pageRequestId{};
+        std::string pick; // Empty only for a page.
+    };
+
+    struct Item {
+        std::string pick, name, plugin, local;
+    };
+
+    struct Page {
+        std::uint64_t total;
+        std::vector<Item> items;
+    };
+
+    using Result = std::variant<Page, Item>;
+
+    static std::string encode(const Request& argRequest);
+
+    // Throw on unavailable or malformed replies. Never return a partial page.
+    static Result decode(std::string_view argBody, const Request& argExpected);
+
+private:
+    static constexpr std::uint64_t MAX_SAFE = 9007199254740991ULL;
+    static constexpr std::string_view HEX_DIGITS = "0123456789abcdef";
+
+    static void require(bool argValid);
+
+    static const json::Value& field(const json::Value& argObject, std::string_view argKey);
+
+    // The JSON reader and writer check UTF-8. Exclude both C0 and C1 controls.
+    static void checkText(std::string_view argText, std::size_t argLimit);
+
+    static void checkPick(std::string_view argPick);
+
+    static json::Value::Object envelope(const Request& argRequest);
+
+    static Item readItem(const json::Value& argRow);
+};
+
+} // namespace synth::client
