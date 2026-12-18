@@ -219,13 +219,13 @@
         const matchesKey = (item, record) => item && validRevision(item.revision)
             && config.keys.every(k => item[k] === record[k])
             && (!config.keys.includes('plugin') || ['manual', 'import'].includes(item.origin));
-        const exact = async (record, creating = false) => {
+        const exact = async (record, purpose = 'read') => {
             const params = new URLSearchParams({exact: '1'});
             config.keys.forEach(k => params.set(k, record[k]));
             const answer = await api.json(ctx.url.edit(config.collection) + '?' + params, {signal});
             if (answer.ok === true && answer.absent === true && answer.item === null) {
                 // Database case folding can differ from JavaScript. Compare replies with the spelling the server will store.
-                if (creating && config.keys.includes('npc_name')) {
+                if (purpose === 'create' && config.keys.includes('npc_name')) {
                     const name = answer.insert_name;
                     if (typeof name !== 'string' || !name.trim() || [...name].length > 128) {
                         throw new Error('Could not verify the biography name. Check the server version.');
@@ -234,7 +234,14 @@
                 }
                 return null;
             }
-            if (answer.ok === true && answer.absent === false && matchesKey(answer.item, record)) return answer.item;
+            if (answer.ok === true && answer.absent === false) {
+                const item = answer.item;
+                if (matchesKey(item, record)) return item;
+                // An alias proves a conflicting biography exists, never that a save succeeded.
+                if (purpose === 'deletion' && config.keys.includes('npc_name') && validRevision(item?.revision)
+                    && typeof item.npc_name === 'string' && item.npc_name.trim() && record.biography_alias?.trim()
+                    && item.biography_alias?.trim() === record.biography_alias.trim()) return item;
+            }
             throw new Error('Could not verify the saved entry. Check the server version.');
         };
 
@@ -245,7 +252,7 @@
             const key = address(record);
             const pending = unconfirmed.get(key);
             if (pending) Object.assign(record, pending);
-            const current = await exact(record, !editing && !pending);
+            const current = await exact(record, !editing && !pending ? 'create' : 'read');
             const body = {...record};
             if (editing) config.keys.forEach(k => delete body[k]);
             const matches = item => matchesKey(item, record) && Object.keys(body).every(k =>
@@ -280,13 +287,15 @@
                 return;
             }
             // An uncertain DELETE may only be checked, never replayed. Keep the snapshot across read failures.
+            const previousUndo = undoBox.hidden ? [] : [...undoBox.childNodes];
             let uncertain = false;
             const check = async () => {
-                const current = await exact(item);
+                const current = await exact(item, 'deletion');
                 uncertain = false;
                 if (pendingDeletion === check) {
                     pendingDeletion = null;
-                    undoBox.hidden = true;
+                    undoBox.replaceChildren(...previousUndo);
+                    undoBox.hidden = !previousUndo.length;
                 }
                 if (current) throw new Error('An entry still exists. Review it before deleting.');
             };
