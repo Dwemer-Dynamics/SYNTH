@@ -47,6 +47,7 @@
 #include "fallout/native_fault_recorder.hpp"
 #include "fallout/flat/FlatLookAt.h"
 #include "fallout/flat/FlatActorPositions.h"
+#include "fallout/flat/FlatNpcTravel.h"
 #include "fallout/flat/FlatPerceptionScan.h"
 #include "ui/menu_framework_ui.hpp"
 #include "ui/settings_store.hpp"
@@ -54,6 +55,7 @@
 #include <F4SE/F4SE.h>
 
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <array>
 #include <cstdint>
@@ -312,6 +314,13 @@ void bind_runtime_to_game_thread() {
                                         synth::adapters::commonlib::FlatLocationCatalog::read);
     runtime->set_perception_pump(synth::FlatPerceptionScan::scan);
     runtime->set_positions_pump(synth::FlatActorPositions::read);
+    // NPC editor (npc.travel, npc.say): a line goes to the same exact-speech queue as SYNTHNative.SpeakExact, only for the
+    // named live NPC of this playthrough.
+    runtime->set_npc_editor_pumps(synth::FlatNpcTravel::start, [](const synth::NpcTravel::Request& request, std::string_view text) {
+        auto* actor = synth::FlatNpcTravel::speaker(request);
+        return actor && synth::integration::submit_papyrus_request(synth::integration::external_requests, SYNTH_EXTERNAL_SPEAK_EXACT,
+                            std::bit_cast<std::int32_t>(actor->GetFormID()), text) == SYNTH_EXTERNAL_ACCEPTED;
+    });
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     runtime->set_position_snapshot_pump(synth::FlatActorPositions::snapshot);
 #endif
@@ -1955,6 +1964,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     case F4SE::MessagingInterface::kPreLoadGame:
         drop_pip_vision_capture();
         synth::HeadTracking::get().forgetAll();
+        synth::NpcTravel::get().reset();
         synth::adapters::commonlib::save_context_store.begin_load();
         action = lifecycle.handle(synth::adapters::LifecycleEvent::pre_load_game);
         break;
@@ -1981,6 +1991,7 @@ void on_f4se_message(F4SE::MessagingInterface::Message* message) noexcept {
     case F4SE::MessagingInterface::kNewGame: {
         drop_pip_vision_capture();
         synth::HeadTracking::get().forgetAll();
+        synth::NpcTravel::get().reset();
         synth::core::ResolvedIdentity identity{synth::core::IdentityResolution::stale};
         try {
             identity = synth::adapters::commonlib::save_context_store.start_new_game(

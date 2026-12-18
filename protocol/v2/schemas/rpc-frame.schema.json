@@ -261,6 +261,38 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "npc.travel"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/npc.travel"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "npc.say"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/params/npc.say"
+              }
+            }
+          }
         }
       ]
     },
@@ -324,6 +356,12 @@
             },
             {
               "$ref": "#/$defs/result/actor_positions_snapshot"
+            },
+            {
+              "$ref": "#/$defs/result/npc_travel"
+            },
+            {
+              "$ref": "#/$defs/result/npc_say"
             }
           ]
         },
@@ -382,7 +420,9 @@
         "actor.perception",
         "actors.positions",
         "bgl.letter.deliver",
-        "actors.positions.snapshot"
+        "actors.positions.snapshot",
+        "npc.travel",
+        "npc.say"
       ]
     },
     "form_id": {
@@ -705,6 +745,78 @@
           },
           "context_sequence": {
             "$ref": "#/$defs/snapshot_counter"
+          }
+        }
+      },
+      "npc.travel": {
+        "title": "NPC editor move of one NPC of this load (flat only): `visit` moves the player to the NPC, `teleport` (Bring here) moves the NPC to the player and keeps a marker where it stood, `return` (Send back) moves it to that marker. Never retried.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "form_id",
+          "origin_plugin",
+          "action"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "action": {
+            "enum": [
+              "visit",
+              "teleport",
+              "return"
+            ]
+          }
+        }
+      },
+      "npc.say": {
+        "title": "NPC editor Say a line (flat only): one fixed line for one loaded NPC of this load, voiced through the exact-speech path.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "form_id",
+          "origin_plugin",
+          "text"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         }
       }
@@ -1215,6 +1327,92 @@
           },
           "truncated": {
             "const": false
+          }
+        }
+      },
+      "npc_travel": {
+        "title": "npc.travel: the request echoed, `done`, `blocked` (the NPC or the player cannot be moved now: menu, combat, scene, quest alias, companion or wait), `no_return` (no marker kept) or `full` (too many markers), and whether a marker is kept now",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "form_id",
+          "origin_plugin",
+          "action",
+          "outcome",
+          "can_return"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "action": {
+            "enum": [
+              "visit",
+              "teleport",
+              "return"
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "done",
+              "blocked",
+              "no_return",
+              "full"
+            ]
+          },
+          "can_return": {
+            "type": "boolean"
+          }
+        }
+      },
+      "npc_say": {
+        "title": "npc.say: the request ids echoed and `sent` when the game took the line, `not_sent` otherwise (the NPC is not loaded nearby or the speech queue is busy)",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "playthrough_id",
+          "session_id",
+          "request_id",
+          "form_id",
+          "origin_plugin",
+          "state"
+        ],
+        "properties": {
+          "playthrough_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "session_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "request_id": {
+            "$ref": "#/$defs/scoped_id"
+          },
+          "form_id": {
+            "$ref": "#/$defs/form_id"
+          },
+          "origin_plugin": {
+            "$ref": "#/$defs/origin_plugin"
+          },
+          "state": {
+            "enum": [
+              "sent",
+              "not_sent"
+            ]
           }
         }
       }

@@ -21,6 +21,8 @@
  * P13b: Update now (General, beside the dynamic profile) asks the game to refresh this NPC's dynamic profile at once
  * (POST /edit/npc/{id}/profile-refresh); History lists each recorded change of the profile text with Revert
  * (GET and POST /edit/npc/{id}/profile-revisions).
+ * In game (Info; CHIM 4 #567): Visit, Bring here and Send back move in the loaded flat game (POST /edit/npc/{id}/travel),
+ * and Say a line has the NPC speak one fixed line (POST /edit/npc/{id}/say). One request per press, never retried.
  */
 SynthUi.page('npcs', ctx => {
     'use strict';
@@ -791,7 +793,60 @@ SynthUi.page('npcs', ctx => {
                 h('details', {}, h('summary', {text: 'Metadata'}), h('pre', {class: 'npcs-json', 'data-npc-metadata': '', text: JSON.stringify(record.metadata ?? null, null, 2)})),
                 h('details', {}, h('summary', {text: 'Extended data'}), h('pre', {class: 'npcs-json', text: JSON.stringify(record.extended_data ?? null, null, 2)}))),
             record.id && record.actor_identity_id ? h('section', {class: 'npcs-section', 'data-observations': ''}) : null,
+            record.id && record.actor_identity_id ? gameActions(record) : null,
             record.id ? diaryConsent(record) : null);
+    };
+
+    // In game: Visit moves the player to the NPC, Bring here moves the NPC to the player and keeps its place, Send back
+    // returns it there; Say a line has it speak one fixed line. The server answers fixed states; an unconfirmed move or line
+    // is reported as unknown and never sent again by itself.
+    const gameActions = record => {
+        const name = (record.npc_name || '').trim() || 'The NPC';
+        const note = h('small', {class: 'synth-muted', role: 'status',
+            text: 'Needs the loaded flat Fallout 4 game, not paused, with this NPC in the playthrough.'});
+        const moves = [['visit', 'Visit'], ['teleport', 'Bring here'], ['return', 'Send back']].map(([action, label]) => {
+            const button = h('button', {type: 'button', class: 'btn-sm', text: label});
+            button.addEventListener('click', () => send('/travel', {action}, answer => ({
+                done: action === 'visit' ? 'You are now with ' + name + '.'
+                    : action === 'teleport' ? name + ' was brought to you. Send back returns them to where they stood.'
+                        : name + ' was sent back.',
+                blocked: 'The game refused the move now: a menu, combat, a scene, a quest, a companion or a wait holds the player or the NPC.',
+                no_return: name + ' has no kept place to go back to. Bring here keeps one; loading a save forgets it.',
+                full: '16 NPCs already have a kept place. Send one of them back first.',
+                unavailable: 'The game did not confirm the move. It may or may not have happened; check in game before trying again.',
+            })[answer.state]));
+            return button;
+        });
+        const text = h('textarea', {rows: 2, maxlength: 500, 'aria-label': 'Line to say', placeholder: 'A line for ' + name + ' to say'});
+        const say = h('button', {type: 'button', class: 'btn-sm', text: 'Say'});
+        say.addEventListener('click', () => {
+            const line = text.value.trim();
+            if (!line) { note.textContent = 'Type a line first.'; return; }
+            send('/say', {text: line}, answer => ({
+                sent: 'Sent. ' + name + ' says it with their voice and it is written to the event log.',
+                not_sent: 'The game did not take the line. ' + name + ' must be loaded near you and SYNTH idle.',
+                unavailable: 'The game did not confirm the line. It may or may not be said.',
+            })[answer.state]);
+        });
+        const controls = [...moves, say];
+        async function send(path, body, explain) {
+            const current = editor;
+            controls.forEach(button => { button.disabled = true; });
+            note.textContent = 'Sending to the game…';
+            try {
+                const answer = await api.json(url.edit('/npc/' + record.id + path), {method: 'POST', body, purpose: api.EDIT, signal});
+                if (editor === current) note.textContent = explain(answer) || 'The game answered.';
+            } catch (error) {
+                if (error?.name !== 'AbortError' && editor === current) note.textContent = failure(error, 'The game could not be asked.');
+            } finally {
+                controls.forEach(button => { button.disabled = false; });
+            }
+        }
+        return h('section', {class: 'npcs-section'},
+            h('h3', {class: 'npcs-subhead', text: 'In game'}),
+            h('div', {class: 'npcs-refresh-row'}, ...moves),
+            h('label', {class: 'npcs-field'}, h('span', {text: 'Say a line'}), text),
+            h('div', {class: 'npcs-refresh-row'}, say, note));
     };
 
     // An approval request can outlive its Info panel or even the NPC editor.
