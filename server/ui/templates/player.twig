@@ -41,12 +41,20 @@
                     <textarea id="player-speech-guidance" data-guidance rows="2" maxlength="2000" placeholder="Traits or tone to prioritise…"></textarea>
                     <button type="button" class="btn-sm" data-generate>Generate</button>
                     <p class="synth-muted">Asks the player LLM connector once. The result fills Speech style; Save keeps it.</p>
+                    <p class="synth-status" data-generate-status role="status"></p>
                 </details>
             </div>
         </div>
         <div class="pl-footer">
-            <p class="synth-status" data-save-status role="status"></p>
+            <p class="synth-status" data-save-status role="status" tabindex="-1"></p>
+            <button type="button" class="btn-sm" data-check-saved hidden>Check saved</button>
             <button type="submit" class="btn-primary btn-sm" data-save disabled>Save</button>
+        </div>
+        <div data-review tabindex="-1" role="group" aria-label="Review saved fields" hidden>
+            <div data-saved-fields></div>
+            <p>Load saved replaces only the fields listed here. Keep my draft lets you overwrite them on your next Save.</p>
+            <button type="button" class="btn-sm" data-load-saved>Load saved</button>
+            <button type="button" class="btn-sm" data-keep-draft>Keep my draft</button>
         </div>
     </section>
     <section class="synth-card hd-card" id="player-quests" aria-labelledby="player-quests-heading">
@@ -95,4 +103,4 @@
     <div class="pl-game" data-game><p class="synth-muted">Loading…</p></div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/player.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/player.js?revisions=2" defer></script>{% endblock %}

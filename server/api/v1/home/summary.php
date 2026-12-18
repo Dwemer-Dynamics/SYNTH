@@ -91,10 +91,13 @@ if (!isset($route, $method)) {
                 'tts_elevenlabs_stability', 'tts_elevenlabs_similarity_boost', 'tts_elevenlabs_style',
                 'tts_elevenlabs_use_speaker_boost', 'tts_elevenlabs_v3_audio_tags'];
             $gameKeys = ['stats', 'inventory', 'equipment', 'skills', 'survival'];
-            $settings = ConfigManager::shared()->getMany('player', array_merge(['player_name', 'appearance', 'bio', 'bio_known_by_all',
-                'speech_style', 'diary_enabled', 'auto_diary_enabled', 'auto_diary_wait_enabled'], $voiceKeys, $gameKeys));
+            $snapshot = ConfigManager::playerSummary(array_merge(['appearance', 'bio', 'bio_known_by_all',
+                'speech_style', 'diary_enabled', 'auto_diary_enabled', 'auto_diary_wait_enabled'], $voiceKeys),
+                array_merge(['player_name'], $gameKeys));
+            $settings = $snapshot['values'];
             $flag = static fn (string $key): bool => in_array(strtolower(trim($settings[$key] ?? '')), ['1', 'true', 'yes', 'on'], true);
             $answer = [
+                'revisions' => $snapshot['revisions'],
                 'player' => [
                     'name' => trim($settings['player_name'] ?? ''),
                     'appearance' => $settings['appearance'] ?? '',

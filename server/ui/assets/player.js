@@ -14,16 +14,41 @@ SynthUi.page('player', ctx => {
     const save = $('[data-save]');
     const fields = [...form.querySelectorAll('[data-field]')].filter(node => !node.readOnly);
     const valueOf = node => (node.type === 'checkbox' ? node.checked : node.value);
-    let saved = {};
+    const saved = {};
+    const line = $('[data-save-status]');
+    const check = $('[data-check-saved]');
+    const review = $('[data-review]');
+    const load = $('[data-load-saved]');
+    const keep = $('[data-keep-draft]');
+    const keys = fields.map(node => node.dataset.field);
+    let revisions = null;
+    let busy = false;
+    let pending = null;
+    let latest = null;
+    let uncertain = false;
 
+    // A partial or mixed-version response cannot establish a safe baseline.
+    const exact = (map, names) => map && typeof map === 'object' && !Array.isArray(map)
+        && Object.keys(map).length === names.length && names.every(key => Object.hasOwn(map, key));
+    const validTokens = (map, names) => exact(map, names)
+        && names.every(key => typeof map[key] === 'string' && /^[a-f0-9]{64}$/.test(map[key]));
+    const validSummary = data => data?.ok === true && validTokens(data.revisions, keys) && fields.every(node => {
+        const key = node.dataset.field;
+        const value = key.startsWith('tts_') ? data.voice?.[key] : data.player?.[key];
+        return typeof value === typeof valueOf(node);
+    });
     const changes = () => Object.fromEntries(fields.filter(node => valueOf(node) !== saved[node.dataset.field])
         .map(node => [node.dataset.field, valueOf(node)]));
-    const dirty = () => Object.keys(changes()).length > 0;
+    const dirty = () => !form.hidden && (busy || pending !== null || Object.keys(changes()).length > 0);
     const previewStatus = $('[data-preview-status]');
     let previewNeedsSave = false;
     const refreshSave = () => {
-        save.disabled = !dirty();
-        if (save.disabled && previewNeedsSave) {
+        save.disabled = !revisions || busy || !!pending || !dirty();
+        if (check) {
+            check.hidden = !pending;
+            check.disabled = busy;
+        }
+        if (!dirty() && previewNeedsSave) {
             status(previewStatus, '');
             previewNeedsSave = false;
         }
@@ -34,26 +59,141 @@ SynthUi.page('player', ctx => {
 
     form.addEventListener('submit', async event => {
         event.preventDefault();
-        const body = changes();
-        if (!Object.keys(body).length) return;
-        const line = $('[data-save-status]');
-        save.disabled = true;
+        if (!revisions || busy || pending) return;
+        const draft = changes();
+        const names = Object.keys(draft);
+        if (!names.length) return;
+        // Voice overrides are stored trimmed. Keep the original input to detect later typing.
+        const values = Object.fromEntries(names.map(key => [key, key.startsWith('tts_')
+            ? draft[key].replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/g, '') : draft[key]]));
+        const expected = Object.fromEntries(names.map(key => [key, revisions[key]]));
+        uncertain = false;
+        busy = true;
+        refreshSave();
         status(line, 'Saving…');
         try {
-            await api.json(url.root('/player/background'), {method: 'PATCH', body, purpose: api.EDIT, signal});
-            saved = {...saved, ...body};
-            status(line, 'Saved.');
+            const {status: code, data} = await api.send(url.root('/player/background'), {
+                method: 'PATCH', body: {...values, expected_revisions: expected}, purpose: api.EDIT, signal,
+            });
+            if (signal.aborted) return;
+            if (code === 409) {
+                pending = {values, draft};
+                status(line, 'Saved fields changed elsewhere. Check saved to review your draft.', 'error');
+                return;
+            }
+            if ([400, 403, 413, 422].includes(code) && data?.ok === false) {
+                status(line, 'Save refused. Your draft is still here. ' + (data.error || ''), 'error');
+                return;
+            }
+            if (code !== 200 || data?.ok !== true || !Array.isArray(data.saved) || data.saved.length !== names.length
+                || !exact(data.values, names) || !validTokens(data.revisions, names)
+                || !names.every(key => data.saved.includes(key) && data.values[key] === values[key])) {
+                throw new Error();
+            }
+            for (const key of names) {
+                const node = form.querySelector('[data-field="' + key + '"]');
+                if (values[key] !== draft[key] && valueOf(node) === draft[key]) node.value = values[key];
+                saved[key] = values[key];
+                revisions[key] = data.revisions[key];
+            }
+            status(line, Object.keys(changes()).length ? 'Saved. Newer edits are unsaved.' : 'Saved.');
             toast('Player background saved.');
-        } catch (error) {
-            if (error?.name === 'AbortError') return;
-            status(line, error.message || 'The player background could not be saved.', 'error');
+        } catch {
+            if (signal.aborted) return;
+            pending = {values, draft};
+            uncertain = true;
+            status(line, 'Save unconfirmed. Check saved before saving again.', 'error');
+        } finally {
+            busy = false;
+            refreshSave();
         }
-        refreshSave();
     });
+
+    // Read only. Never silently adopt a conflicting revision or refresh unrelated fields.
+    check?.addEventListener('click', async () => {
+        if (busy || !pending) return;
+        busy = true;
+        latest = null;
+        review.hidden = true;
+        refreshSave();
+        status(line, 'Checking saved fields…');
+        try {
+            const data = await api.json(url.root('/player/summary'), {signal});
+            if (signal.aborted) return;
+            if (!validSummary(data)) throw new Error();
+            const rows = [];
+            for (const key of Object.keys(pending.values)) {
+                const value = key.startsWith('tts_') ? data.voice[key] : data.player[key];
+                const node = form.querySelector('[data-field="' + key + '"]');
+                if (value === pending.values[key]) {
+                    // Normalize only the submitted input, preserving any later typing.
+                    if (value !== pending.draft[key] && valueOf(node) === pending.draft[key]) node.value = value;
+                    saved[key] = value;
+                    revisions[key] = data.revisions[key];
+                    delete pending.values[key];
+                    continue;
+                }
+                const label = node.labels[0]?.textContent.trim() || key;
+                rows.push(h('label', {}, 'Saved · ' + label, h('textarea', {readonly: true, rows: 3,
+                    text: typeof value === 'boolean' ? (value ? 'On' : 'Off') : value})));
+            }
+            if (!rows.length) {
+                pending = null;
+                status(line, Object.keys(changes()).length ? 'Submitted values match. Your draft still differs.' : 'Checked fields match.');
+                return;
+            }
+            latest = data;
+            $('[data-saved-fields]').replaceChildren(...rows);
+            review.hidden = false;
+            status(line, 'Review the saved fields below. Your draft is unchanged.'
+                + (uncertain ? ' The original save may still finish later.' : ''));
+            review.focus();
+        } catch {
+            if (!signal.aborted) status(line, 'Could not check saved fields. Your draft is here. Try Check saved again.', 'error');
+        } finally {
+            busy = false;
+            refreshSave();
+        }
+    });
+
+    // Both choices apply only to the displayed differences. A later Save still checks their revisions.
+    const resolve = useSaved => {
+        if (busy || !latest || !pending) return;
+        if (useSaved && !confirm('Replace your current edits for the listed fields with the saved values?')) return;
+        for (const key of Object.keys(pending.values)) {
+            const node = form.querySelector('[data-field="' + key + '"]');
+            const value = key.startsWith('tts_') ? latest.voice[key] : latest.player[key];
+            if (useSaved) {
+                // Match initial load. Browsers can sanitize numbers and strip line breaks from inputs.
+                fill(node, value);
+                saved[key] = valueOf(node);
+            } else {
+                // Keep the draft and compare it with the checked value using textarea line endings.
+                saved[key] = node.tagName === 'TEXTAREA' ? value.replace(/\r\n?/g, '\n') : value;
+            }
+            revisions[key] = latest.revisions[key];
+        }
+        latest = pending = null;
+        review.hidden = true;
+        syncEleven();
+        refreshSave();
+        status(line, (dirty() ? 'Draft ready. Save to apply your edits.' : 'Checked fields match.')
+            + (uncertain ? ' The original save may still finish later.' : ''));
+        (dirty() ? save : line).focus();
+    };
+    load?.addEventListener('click', () => resolve(true));
+    keep?.addEventListener('click', () => resolve(false));
 
     // ---- Player voice: the ElevenLabs overrides show only for an ElevenLabs connector. ----
     const connectorSelect = $('[data-field="tts_connector_id"]');
     const drivers = new Map();
+    const fill = (node, value) => {
+        if (node === connectorSelect && value && ![...node.options].some(option => option.value === value)) {
+            node.append(h('option', {value, text: '#' + value + ' (missing)'}));
+        }
+        if (node.type === 'checkbox') node.checked = value === true;
+        else node.value = typeof value === 'string' ? value : '';
+    };
     const syncEleven = () => { $('[data-eleven]').hidden = !/elevenlabs/i.test(drivers.get(connectorSelect.value) ?? ''); };
     connectorSelect.addEventListener('change', syncEleven);
     const csrf = root.dataset.csrf || '';
@@ -87,8 +227,9 @@ SynthUi.page('player', ctx => {
     });
     const generate = $('[data-generate]');
     generate.addEventListener('click', async () => {
-        const line = $('[data-save-status]');
+        const line = $('[data-generate-status]') || $('[data-save-status]');
         const speech = $('[data-field="speech_style"]');
+        const original = speech.value;
         generate.disabled = true;
         status(line, 'Generating a speech style…');
         try {
@@ -97,6 +238,10 @@ SynthUi.page('player', ctx => {
             const answer = response.data ?? {};
             const text = answer.new_value ?? '';
             if (!response.ok || answer.status !== 'success' || !text) throw new Error(answer.message || answer.error || 'No speech style came back.');
+            if (speech.value !== original) {
+                status(line, 'Speech style changed while generating. Your edit was kept.');
+                return;
+            }
             speech.value = text;
             refreshSave();
             status(line, 'Generated. Save keeps it.');
@@ -172,15 +317,13 @@ SynthUi.page('player', ctx => {
         line.hidden = true;
 
         const player = {...(data.player ?? {}), ...(data.voice ?? {})};
-        if (player.tts_connector_id && !drivers.has(player.tts_connector_id)) {
-            connectorSelect.append(h('option', {value: player.tts_connector_id, text: '#' + player.tts_connector_id + ' (missing)'}));
-        }
         form.querySelector('[data-field="name"]').value = player.name || 'Not reported yet';
         for (const node of fields) {
-            const value = player[node.dataset.field];
-            if (node.type === 'checkbox') node.checked = value === true; else node.value = typeof value === 'string' ? value : '';
+            fill(node, player[node.dataset.field]);
             saved[node.dataset.field] = valueOf(node);
         }
+        if (check && review && load && keep && validSummary(data)) revisions = data.revisions;
+        else status($('[data-save-status]'), 'Saving unavailable. Reload with matching Player assets and server.', 'error');
         form.hidden = false;
         syncEleven();
         refreshSave();
