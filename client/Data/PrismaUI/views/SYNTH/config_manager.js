@@ -188,8 +188,12 @@
             id !== key && confirmed.values[id] === code);
         if (!owner) return send('set', key, code);
 
+        showKeyConflict(key, owner, code);
+    }
+
+    function showKeyConflict(key, owner, code, fromDefault = false) {
         const target = rows.find(row => row[0] === key);
-        keyConflict = { target, owner, code, visiting: false };
+        keyConflict = { target, owner, code, fromDefault, visiting: false };
         message('No bindings changed. Press Esc to cancel.');
         render();
         const box = element('div', 'mcm-confirm');
@@ -343,10 +347,11 @@
         confirmed = data;
         // Only an acknowledged explicit Unbind returns to the target. Never replay the captured key.
         if (keyConflict && data.outcome === 'ok' && data.values[keyConflict.owner[0]] === 0) {
-            const { target, owner } = keyConflict;
+            const { target, owner, fromDefault } = keyConflict;
             drafts.delete(owner[0]);
             keyConflict = restoreFocus = null;
-            message(owner[1] + ' cleared. Select ' + target[1] + ' and press a key.');
+            message(owner[1] + (fromDefault ? ' cleared. Try Default again for ' + target[1] + '.' :
+                ' cleared. Select ' + target[1] + ' and press a key.'));
             focusBinding(target);
             return;
         }
@@ -357,6 +362,15 @@
         }
         if (data.outcome === 'error') {
             if (command?.op === 'default' && command.setting?.startsWith('Hotkeys.') && data.code === 'conflict') {
+                const hint = data.defaultConflict;
+                if (Number.isInteger(hint?.scan) && hint.scan > 0 && data.values[command.setting] !== hint.scan) {
+                    const owners = rows.filter(([id, , kind]) => kind === 'keybind' && id.startsWith('Hotkeys.') &&
+                        data.values[id] === hint.scan);
+                    if (owners.length === 1 && owners[0][0] === hint.owner) {
+                        restoreFocus = null;
+                        return showKeyConflict(command.setting, owners[0], hint.scan, true);
+                    }
+                }
                 message('The default key is already in use. Free it in Controls or your hotkey manager, then try Default again. You can also choose another key.', true);
             } else {
                 message('SYNTH could not confirm the request (' + data.code + '). Showing native values.', true);

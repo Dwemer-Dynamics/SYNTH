@@ -53,7 +53,9 @@ SYNTH registers its hotkeys in the framework registry for conflict awareness onl
 
 ## Settings and response ownership
 
-If a hotkey default is in use, free it in Controls or the hotkey manager before retrying.
+When one local binding uses the requested default, **Go to binding** focuses it without changing any keys.
+Choose **Unbind** to clear it, then try **Default** again. Cancel leaves both bindings unchanged.
+If the owner is ambiguous or only the framework reports a conflict, check Controls or the hotkey manager.
 Refresh on the local settings page rescans microphones without changing the saved device.
 
 The coordinator loads local configuration without accessing game objects. Valid settings remain visible without an AI connection. Hotkey-only edits use a game-thread snapshot without retiring the session. Other settings wait for an idle, menu-free reconnect. Input captured by the menu must not submit a microphone recording.

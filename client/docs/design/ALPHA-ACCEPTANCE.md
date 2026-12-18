@@ -32,6 +32,13 @@
 - [ ] Force close and reopen or change loads during a save. Try Globals while Profiles is pending
       and the reverse. Require exclusion until completion and no late update to the new opening.
 
+## Flat hotkey defaults
+
+- [ ] Try Default when another local binding uses the key. Verify Cancel and Go to binding
+      make no changes. Unbind explicitly and confirm the original key stays unchanged until retry.
+- [ ] Check that ambiguous and framework-only conflicts offer no jump. Change the settings
+      externally before Unbind and verify the stale request leaves the new values intact.
+
 ## Flat Globals
 
 - [ ] After a save times out, try Escape and Close. Confirm Save stays disabled and the

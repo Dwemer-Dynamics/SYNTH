@@ -21,6 +21,12 @@ centered and keeps its own scroll area.
 [Voice & Audio spacing](CONTROL-MENU-PARITY.md#voice--audio-spacing) applies only to the
 two Voice & Audio columns, including when they stack. The native settings catalog is unchanged.
 
+## Flat hotkey defaults
+
+The native Settings reply can include `defaultConflict` for a rejected Default. The view checks
+the owner and scan code against the confirmed values before offering navigation. Older replies
+keep the general conflict message. Each retry reads the current default again.
+
 ## Flat NPC search
 
 The [NPC directory](CONTROL-MENU-PARITY.md#flat-npc-directory) opens on the wheel group.

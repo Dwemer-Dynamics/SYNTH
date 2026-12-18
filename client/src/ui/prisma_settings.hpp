@@ -85,13 +85,14 @@ public:
             [[maybe_unused]] auto guard = store.lock();
             auto current = store.load();
             std::string code;
+            Value::Object defaultConflict;
             if (request) {
                 if (!matches(message, "revision", revision_) || current != acknowledged_) {
                     code = "stale";
                 } else if (op == "read" && message.as_object().size() == 6) {
                     // Refresh the microphone picker even if the INI did not change.
                 } else {
-                    code = edit(message, op, devices, current, store, valid);
+                    code = edit(message, op, devices, current, store, valid, defaultConflict);
                 }
             }
             if (!valid()) return {};
@@ -114,12 +115,14 @@ public:
             Value::Object status{
                 {"asOf", "opening"}, {"build", std::string{build}},
                 {"session", !ready_at_open_ ? "unknown" : *ready_at_open_ ? "ready" : "not_ready"}};
-            return json::write(Value::Object{
+            Value::Object reply{
                 {"schema", 1}, {"opening", std::to_string(page_.opening)},
                 {"generation", std::to_string(page_.generation)}, {"request", request},
                 {"revision", std::to_string(++revision_)}, {"outcome", code.empty() ? "ok" : "error"},
                 {"code", code}, {"status", std::move(status)},
-                {"values", std::move(values)}, {"devices", std::move(choices)}},
+                {"values", std::move(values)}, {"devices", std::move(choices)}};
+            if (!defaultConflict.empty()) reply.emplace_back("defaultConflict", std::move(defaultConflict));
+            return json::write(std::move(reply),
                 {65536, 5, 1024, 33, 64});
         } catch (...) {
             // Never acknowledge an unreadable store or send exception text to the view.
@@ -143,7 +146,7 @@ private:
 
     template<class Store, class Live>
     static std::string edit(const Value& message, const std::string& op, const std::vector<Device>& devices,
-                            config::Config& current, Store& store, Live valid) {
+                            config::Config& current, Store& store, Live valid, Value::Object& argDefaultConflict) {
         const auto name = message.find("setting");
         const auto input = message.find("value");
         if (!name || !name->is_string() || message.as_object().size() != (op == "set" ? 8 : 7) ||
@@ -183,15 +186,24 @@ private:
         if (desired == value(current, *row)) return {};
         const HotkeyBinding* binding{};
         if (kind == Kind::keybind) {
+            const HotkeyBinding* owner{};
             for (const auto& item : hotkey_bindings) {
                 if (item.key == row->key) binding = &item;
                 else if (desired.as_double() != 0) {
                     const auto other = find_setting("Hotkeys", item.key);
                     if (!other) return "unavailable";
-                    if (current_value(current, *other) == desired.as_double()) return "conflict";
+                    if (current_value(current, *other) == desired.as_double()) {
+                        // Only a unique local owner can guide a Default retry.
+                        if (op != "default" || owner) return "conflict";
+                        owner = &item;
+                    }
                 }
             }
             if (!binding) return "unavailable";
+            if (owner) {
+                argDefaultConflict = {{"owner", "Hotkeys." + std::string{owner->key}}, {"scan", desired}};
+                return "conflict";
+            }
         }
         // Preserve shipped decimal precision on reset, including off-grid defaults.
         const auto text = kind == Kind::decimal ? json::write(desired) :
