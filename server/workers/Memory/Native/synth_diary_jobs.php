@@ -272,23 +272,26 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
             if (!$jobs->lockAdvisoryKey('synth.diary.actor:'.$job['actor_identity_id'])) throw new RuntimeException('Unable to lock diary actor.');
             $reason=$event['payload']['reason'];
             $automatic=$input['diary_role']==='npc' && $reason!=='manual';
-            $dispatch=$automatic ? DiaryConsent::approvedDispatch((int)$locked['id'],$reason,synth_diary_input_connector($input)['id']) : null;
+            // Claim even a disabled job so the leased failure path can retire it.
+            $author=$automatic && DiaryConsent::enabledForJob($locked,$reason) ? (int)$locked['id'] : null;
             $claimed=synth_diary_dao(static fn()=>$jobs->claimDiary($jobId,bin2hex(random_bytes(16))),'Unable to claim diary job.');
-            return $claimed ? ['token'=>$claimed,'automatic'=>$automatic,'dispatch'=>$dispatch] : null;
+            return $claimed ? ['token'=>$claimed,'automatic'=>$automatic,'author'=>$author] : null;
         },2000);
         if (!$token) return false;
-        $dispatch=$token['dispatch'];
+        $author=$token['author'];
         $automatic=$token['automatic'];
         $token=$token['token'];
         \Synth\Bootstrap::set('SYNTH_DIARY_JOB_LEASE', ['id'=>$jobId,'token'=>$token]);
         try {
+            $dispatch=$author===null ? null : DiaryConsent::approvedDispatch($author,$input['owner']['payload']['reason'],
+                synth_diary_input_connector($input)['id'],job:true);
             if ($automatic && !$dispatch?->matchesGrant($input['automation']['consent_fingerprint'] ?? null)) {
                 throw new DiaryConsentRefused(DiaryConsentRefused::CHANGED,'Diary destination unavailable.');
             }
             $checkpoints=\Synth\Core\DbManager\Dao\DiaryJobResultDao::current($db);
             $saved=$checkpoints->checkpoint($jobId,strval($job['input_sha256']));
             if ($saved && $saved['valid']!=='t') throw new LogicException('Diary checkpoint hash mismatch.');
-            if (!$saved && $generate && $dispatch && !$dispatch->stillApproved()) {
+            if (!$saved && $dispatch && !$dispatch->stillApproved()) {
                 throw new DiaryConsentRefused(DiaryConsentRefused::CHANGED,'Diary consent withdrawn.');
             }
             $value=$saved ? json_decode($saved['result_payload'],true,flags:JSON_THROW_ON_ERROR)
@@ -314,8 +317,8 @@ function synth_diary_run_job($db, int $jobId, ?callable $generate=null, ?callabl
             if ($dispatch && !$dispatch->stillApproved()) {
                 throw new DiaryConsentRefused(DiaryConsentRefused::CHANGED,'Diary consent withdrawn.');
             }
-            $db->withNativeRequestLock(static function($connection) use($db,$job,$jobId,$value,$input) {
-                $revision=synth_diary_publish_character($db,intval($job['diary_input_id']),$value,$job['input_sha256'],$input['diary_role']);
+            $db->withNativeRequestLock(static function($connection) use($db,$job,$jobId,$value,$input,$dispatch) {
+                $revision=synth_diary_publish_character($db,intval($job['diary_input_id']),$value,$job['input_sha256'],$input['diary_role'],$dispatch);
                 // Preserve old checkpoints without inventing provenance; publish their accepted text without an unbound vector.
                 if (!\Synth\Core\DbManager\Dao\DiaryResultDao::current($db)->attachCheckpointEmbedding($revision,$jobId,intval($job['diary_input_id']))) throw new RuntimeException('Unable to publish diary embedding.');
                 if (!\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->markDiaryReady($jobId)) throw new RuntimeException('Unable to complete diary job.');

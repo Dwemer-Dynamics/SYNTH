@@ -36,6 +36,12 @@ final class WaitDiaryConsentDao
             AND s.config_value=c.id::text)";
     }
 
+    // The caller holds the NPC row. A profile edit must serialize with claim and publication.
+    public function lockProfile(int $profileId): void
+    {
+        $this->connection()->fetchOne('SELECT id FROM public.core_profiles WHERE id=? FOR SHARE', [$profileId]);
+    }
+
     /** One row by its primary key, or null. */
     public function find(int|string $id): ?AbstractWaitDiaryConsent
     {
@@ -43,14 +49,14 @@ final class WaitDiaryConsentDao
     }
 
     /**
-     * The NPC's name, profile and profile diary connector (id, npc_name, profile_id, diary_connector_id), or null.
+     * The NPC's name, diary overrides, assigned profile settings and connector, or null.
      *
      * @return array<string, mixed>|null
      */
     public function author(int $npcId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            'SELECT n.id,n.npc_name,n.profile_id,p.diary_connector_id FROM public.core_npc n
+            'SELECT n.id,n.npc_name,n.profile_id,n.extended_data,p.metadata,p.diary_connector_id FROM public.core_npc n
              LEFT JOIN public.core_profiles p ON p.id=n.profile_id WHERE n.id=?',
             [$npcId]
         );
@@ -113,15 +119,21 @@ final class WaitDiaryConsentDao
         }
         [$dispatch, $original, $configuration] = $snapshot;
         // Read the exact revision with the matching grant. Epoch text preserves microseconds across session time zones.
-        $revision = $this->connection()->fetchOne(
-            "SELECT g.id::text || ':' || EXTRACT(EPOCH FROM g.granted_at)::text
+        $sql = "SELECT g.id::text || ':' || EXTRACT(EPOCH FROM g.granted_at)::text
              FROM public.core_wait_diary_consent g JOIN public.core_npc n ON n.id=g.npc_id
              JOIN public.core_llm_connector c ON c.id=g.connector_id
              WHERE g.npc_id=? AND g.scope=? AND g.connector_id=? AND g.destination_digest=?
-             AND " . self::digestSql($global) . '=? AND ' . self::CONFIG_SQL . '=?',
-            [$npcId, $scope, $connectorId, $dispatch->fingerprint, $original, $configuration]
-        );
-        return is_string($revision) ? $dispatch->withGrant($revision, $recheck) : null;
+             AND " . self::digestSql($global) . '=? AND ' . self::CONFIG_SQL . '=?';
+        $params = [$npcId, $scope, $connectorId, $dispatch->fingerprint, $original, $configuration];
+        $revision = $this->connection()->fetchOne($sql, $params);
+        if (!is_string($revision)) {
+            return null;
+        }
+
+        // The owner already holds the NPC and profile. Fence revocation, renewal and connector edits through commit.
+        return $dispatch->withGrant($revision, $recheck,
+            fn (int $id, string $kind): bool => $id === $npcId && $kind === $scope
+                && $this->connection()->fetchOne($sql . ' FOR SHARE OF c, g', $params) === $revision);
     }
 
     /**

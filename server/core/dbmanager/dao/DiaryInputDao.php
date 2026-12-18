@@ -12,6 +12,7 @@ use Synth\Core\Entities\Base\AbstractDiaryInput;
 final class DiaryInputDao
 {
     use UsesEntityManager;
+    use TextRows;
 
     /** One row by its primary key, or null. */
     public function find(int|string $id): ?AbstractDiaryInput
@@ -45,7 +46,7 @@ final class DiaryInputDao
             [$sessionId, $requestId, $actorIdentityId, $role]
         );
 
-        return $row === false ? null : $row;
+        return self::textRow($row);
     }
 
     /**

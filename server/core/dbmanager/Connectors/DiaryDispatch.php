@@ -19,6 +19,7 @@ final class DiaryDispatch
         public readonly string $fingerprint,
         public readonly ?string $grantFingerprint = null,
         private readonly ?Closure $recheck = null,
+        private readonly ?Closure $lockGrant = null,
     ) {
     }
 
@@ -51,10 +52,16 @@ final class DiaryDispatch
     }
 
     // Keep the review digest stable. A replacement row or an in-place renewal must invalidate queued input.
-    public function withGrant(string $revision, ?Closure $recheck): self
+    public function withGrant(string $revision, ?Closure $recheck, ?Closure $lockGrant = null): self
     {
         $grantFingerprint = hash('sha256', 'diary-grant-v1:' . $this->fingerprint . ':' . $revision);
-        return new self($this->row, $this->settings, $this->account, $this->fingerprint, $grantFingerprint, $recheck);
+        return new self($this->row, $this->settings, $this->account, $this->fingerprint, $grantFingerprint, $recheck, $lockGrant);
+    }
+
+    // Revalidate only local rows under the owner transaction. Key resolution stays outside.
+    public function lockForPublication(int $npcId, string $scope): bool
+    {
+        return $this->lockGrant !== null && ($this->lockGrant)($npcId, $scope);
     }
 
     public function matchesGrant(mixed $fingerprint): bool

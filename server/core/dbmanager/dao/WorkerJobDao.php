@@ -438,7 +438,7 @@ class WorkerJobDao
             [$jobId]
         );
 
-        return $row === false ? null : $row;
+        return self::textRow($row);
     }
 
     /** Takes the transaction-scoped advisory lock of one key (hashtext); it is held until the caller's open transaction ends. */
