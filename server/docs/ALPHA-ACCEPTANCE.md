@@ -15,6 +15,13 @@
 - [ ] Repair an invalid General value to zero. Check Inherit, stale edits, lost replies and draft retention
   across unrelated saves in both editors. Check copied profiles retain their explicit zero overrides.
 
+## Slow extension handlers
+
+- [ ] Verify that a filter over 500 ms retains its valid result and counts once. Check a timely reset,
+  the fifth consecutive failure, subsequent skipped handlers and manual enablement.
+- [ ] Compare inline and queued events. Verify unrelated settings, empty objects and fractional numbers
+  survive failure tracking, reset and automatic disable.
+
 ## Name catalog
 
 - [ ] Check profile rows 500 and 501, exact NPC IDs, equal labels, literal wildcards,
