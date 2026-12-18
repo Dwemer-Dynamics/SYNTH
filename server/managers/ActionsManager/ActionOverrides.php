@@ -59,6 +59,11 @@ final class ActionOverrides
                 throw new ActionOverrideRefused(ActionOverrideRefused::INVALID, $field . ' must be text of at most ' . ($field === 'action_name' ? self::MAX_NAME : self::MAX_TEXT) . ' characters.');
             }
             $patch[$field] = self::forStorage($value);
+            // Runtime tokens can expand beyond the registry's byte limit even for short input.
+            if (strlen($patch[$field]) > ActionRegistry::MAX_OVERRIDE_TEXT_BYTES) {
+                throw new ActionOverrideRefused(ActionOverrideRefused::INVALID,
+                    $field . ' exceeds ' . ActionRegistry::MAX_OVERRIDE_TEXT_BYTES . ' bytes after name substitution.');
+            }
         }
         if (array_key_exists('action_name', $patch)) {
             $patch['action_name'] = synthNormalizeActionCatalogDisplayActionName($patch['action_name']);
