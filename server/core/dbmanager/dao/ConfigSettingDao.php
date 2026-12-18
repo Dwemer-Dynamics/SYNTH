@@ -3,7 +3,7 @@
 // The one read point for core_config_setting. Reads are array or scalar hydrated, never the identity map, so each call sees
 // the row as the shared session sees it now: a direct legacy write, even one still uncommitted in the caller's transaction,
 // is visible to the next read. No read locks. The entity is mapped read-only, so the writes (upsert, delete) are
-// parameterized DBAL statements on the same session; only ConfigManager calls them.
+// parameterized DBAL statements on the same session. Legacy narrator assignments share these guarded writes.
 
 declare(strict_types=1);
 
