@@ -895,6 +895,8 @@ SynthUi.page('npcs', ctx => {
         const discard = h('button', {type: 'button', text: 'Discard diary edits'});
         const destinations = new Map();
         current.refreshDiary = other => {
+            // Keep approval controls inert even when their status arrives during a General save.
+            box.disabled = current.busy;
             const pending = pendingApprovals.has(npcId);
             const approval = pending ? 'Updating destination approval…'
                 : destinations.size !== 2 ? 'Both approval statuses are required. Reload if unavailable.'
@@ -1997,12 +1999,14 @@ SynthUi.page('npcs', ctx => {
         }
         if (!window.confirm('Delete ' + name + '? Its actors are deleted too. This cannot be undone here.')) return;
         editor.busy = true;
+        refreshSave();
         status(editorLine, 'Deleting…');
         try {
             await api.json(url.edit('/npc/' + editor.id), {method: 'DELETE', purpose: api.EDIT, signal});
         } catch (error) {
             if (error?.name === 'AbortError') return;
             editor.busy = false;
+            refreshSave();
             status(editorLine, failure(error, 'The NPC could not be deleted.'), 'error');
             return;
         }
