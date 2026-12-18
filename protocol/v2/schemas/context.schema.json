@@ -441,6 +441,32 @@
         }
       }
     },
+    "schedule_arrival": {
+      "description": "Flat npc.schedules only: the game moved or saw the NPC of this one-time meeting at its place on that game day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schedule_id",
+        "revision",
+        "day"
+      ],
+      "properties": {
+        "schedule_id": {
+          "type": "string",
+          "pattern": "^npc-schedule-[1-9][0-9]{0,15}$"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "day": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        }
+      }
+    },
     "loaded_context": {
       "type": "object",
       "additionalProperties": false,

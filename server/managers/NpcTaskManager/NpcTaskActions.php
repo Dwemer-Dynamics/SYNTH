@@ -387,8 +387,9 @@ final class NpcTaskActions
             return NpcSchedule::clear($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], null) > 0
                 ? null : 'the NPC has no routine to clear';
         }
-        if (!in_array($activity, NpcSchedule::ACTIVITIES, true)) {
-            return 'the activity must be sleep, work or clear';
+        $meet = $activity === NpcSchedule::MEET && NpcSchedules::meetingsEnabled();
+        if (!$meet && !in_array($activity, NpcSchedule::ACTIVITIES, true)) {
+            return 'the activity must be sleep, work or clear' . (NpcSchedules::meetingsEnabled() ? ' (or meet)' : '');
         }
         $from = $args['from_hour'] ?? null;
         $to = $args['to_hour'] ?? null;
@@ -402,13 +403,28 @@ final class NpcTaskActions
             if ($place === null) {
                 return 'the NPC remembers no place by that name';
             }
-        } elseif ($activity === 'work') {
-            return 'work needs a remembered place';
+        } elseif ($activity !== 'sleep') {
+            return $activity . ' needs a remembered place';
         }
         $start = intval($from) * 60;
         $end = intval($to) * 60;
+        $onceDay = null;
+        if ($meet) {
+            // A meeting is one window on today's or tomorrow's game day, counted from this request's game time.
+            $day = strtolower(trim(strval($args['day'] ?? 'today')));
+            if (!in_array($day, ['today', 'tomorrow'], true)) {
+                return 'the day must be today or tomorrow';
+            }
+            if ($owner['gamets'] <= 0) {
+                return 'the game clock is unknown';
+            }
+            $onceDay = intdiv($owner['gamets'], NpcSchedule::GAMETS_PER_DAY) + ($day === 'tomorrow' ? 1 : 0);
+            if (NpcSchedule::meetingWindow($onceDay, $start, $end)[1] <= $owner['gamets']) {
+                return 'the meeting window has already passed';
+            }
+        }
         if (NpcSchedule::set($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'],
-            $activity, $start, $end, $place, $overlap)) {
+            $activity, $start, $end, $place, $overlap, $onceDay)) {
             return null;
         }
 

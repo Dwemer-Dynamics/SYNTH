@@ -147,6 +147,12 @@ day (different; the window may cross midnight) and, always for work and optional
 `location_origin_plugin`: the BGSLocation of a place the NPC remembers. The client replaces its list with each one and
 applies it on its own game clock; nothing is reported back. A server that predates the capability never sends the key.
 
+A one-time meeting with the player (server setting `NPC_MEETINGS_ENABLED`, off by default) is an entry with `activity`
+`meet`, a place, and `once_day`: the game day it runs on (whole game days passed, `game_time_ticks / 10000000`). The
+client applies it only on that day, like work. Once the NPC is at the place (seen there, or moved there while it and the
+place were both unloaded), the next context carries `schedule_arrival` (`schedule_id`, `revision`, `day`) once; the
+server keeps it as evidence that the NPC came. The server decides the meeting after its window and stops sending it.
+
 `go_to_place` (`action.go_to_place`, flat) is an ordinary v1 action whose `arguments` are exactly `location` (the NPC's
 name for the place), `location_form_id` and `location_origin_plugin`, filled by the server from the NPC's remembered
 place. The result is the ordinary action result. Design: `client/docs/design/NPC-TASKS.md`; server:

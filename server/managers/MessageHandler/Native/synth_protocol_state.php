@@ -405,7 +405,10 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         // generation arrive out of game-time order (separate event queues, retries resend their captured scene).
         if (!$latest) {
             \Synth\Managers\WorldKnowledgeManager\GameplayLearning::rewind($db, $event);
+            \Synth\Managers\NpcTaskManager\NpcSchedules::rewind($db, $event);
         }
+        // A meeting's NPC reached its place (schedule_arrival): kept as the meeting's arrival evidence.
+        \Synth\Managers\NpcTaskManager\NpcSchedules::recordArrival($db, $event);
         synth_protocol_persist_quest_history($db, $event);
         synth_protocol_persist_quest_events($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/player_event.php';
