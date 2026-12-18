@@ -12,6 +12,65 @@ final class PlayerSettingsDao
 {
     public function __construct(private readonly object $db) {}
 
+    /** Read values and row versions together. Only a writer with an open transaction requests locks. */
+    public function snapshot(array $editable, ?\PgSql\Connection $lock = null, array $reported = []): array {
+        $keys = array_merge($editable, $reported);
+        $connection = $lock ?? $this->db->getCatalogueSqlConnection();
+        $params = implode(', ', array_map(static fn (int $i): string => '$' . $i, range(1, count($keys))));
+        $result = @pg_query_params($connection,
+            "SELECT config_key, config_value, xmin::text AS version FROM public.core_config_setting
+             WHERE scope = 'player' AND config_key IN ($params) ORDER BY config_key" . ($lock ? ' FOR UPDATE' : ''),
+            $keys
+        );
+        if ($result === false) {
+            throw new \RuntimeException('Player settings read failed.');
+        }
+        $rows = array_column(pg_fetch_all($result), null, 'config_key');
+        $values = array_column($rows, 'config_value', 'config_key');
+        $revisions = [];
+        foreach ($editable as $key) {
+            $row = $rows[$key] ?? null;
+            // Bind the token to this field, including absence, NULL and edits that restore the same text.
+            $revisions[$key] = hash('sha256', serialize([$key, $row]));
+        }
+        return ['values' => $values, 'revisions' => $revisions];
+    }
+
+    /** Lock and compare only the submitted fields. Never acknowledge an uncommitted or altered value.
+     * A competing insert can win after the initial read, so missing rows must never use DO UPDATE.
+     */
+    public function saveBackground(array $values, array $expected): array {
+        ksort($values);
+        $keys = array_keys($values);
+        return $this->db->withManagementTransaction(function ($connection) use ($keys, $values, $expected): array {
+            $before = $this->snapshot($keys, $connection);
+            foreach ($keys as $key) {
+                if ($before['revisions'][$key] !== $expected[$key]) {
+                    throw new \DomainException();
+                }
+            }
+            foreach ($values as $key => $value) {
+                $sql = array_key_exists($key, $before['values'])
+                    ? "UPDATE public.core_config_setting SET config_value = $2 WHERE scope = 'player' AND config_key = $1"
+                    : "INSERT INTO public.core_config_setting (scope, config_key, config_value)
+                       VALUES ('player', $1, $2) ON CONFLICT (scope, config_key) DO NOTHING";
+                $result = @pg_query_params($connection, $sql, [$key, $value]);
+                if ($result === false) {
+                    throw new \RuntimeException('Player settings write failed.');
+                }
+                if (pg_affected_rows($result) !== 1) {
+                    throw new \DomainException();
+                }
+            }
+            $after = $this->snapshot($keys, $connection);
+            ksort($after['values']);
+            if ($after['values'] !== $values) {
+                throw new \RuntimeException('Player settings verification failed.');
+            }
+            return $after;
+        });
+    }
+
     /** The setting's value row, as fetchOne returns it. */
     public function valueRow(string $table, mixed $key): mixed
     {

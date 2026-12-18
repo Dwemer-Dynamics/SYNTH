@@ -9,6 +9,7 @@ namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\FavoriteSettingsDao;
 use Synth\Core\DbManager\Dao\WebSettingsDao;
+use Synth\Core\DbManager\Dao\PlayerSettingsDao;
 use Synth\Core\Entities\Base\AbstractConfigSetting;
 
 
@@ -32,6 +33,16 @@ final class ConfigSetting extends AbstractConfigSetting
         WebSettingsDao::current()->reserve($missing);
     }
 
+
+    /** Keep the Player page on the request's legacy session for both reads and managed writes. */
+    public static function playerSnapshot(array $editable, array $reported): array {
+        return (new PlayerSettingsDao(\Synth\Bootstrap::db()))->snapshot($editable, reported: $reported);
+    }
+
+    /** Return the verified Player fields only after the transaction commits. */
+    public static function savePlayerBackground(array $values, array $expected): array {
+        return (new PlayerSettingsDao(\Synth\Bootstrap::db()))->saveBackground($values, $expected);
+    }
 
     /** Read the preference and its database version together. */
     public static function favorites(): ?array {

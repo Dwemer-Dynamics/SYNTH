@@ -7,6 +7,7 @@ namespace Synth\Managers\ConfigManager;
 use InvalidArgumentException;
 use Synth\Core\DbManager\Dao\ConfigSettingDao;
 use Synth\Core\Doctrine\EntityManagerFactory;
+use Synth\Core\Entities\System\ConfigSetting;
 use Synth\Core\Entities\System\LlmConnector;
 
 require_once dirname(__DIR__, 2) . '/core/dbmanager/dao/ConfigSettingDao.php';
@@ -79,6 +80,20 @@ class ConfigManager
     public static function reset(): void
     {
         self::$shared = null;
+    }
+
+    /** Include revision tokens only for editable fields, never for game observations. */
+    public static function playerSummary(array $editable, array $reported): array {
+        return ConfigSetting::playerSnapshot($editable, $reported);
+    }
+
+    /** Save validated player settings and return the exact stored fields in their API types. */
+    public static function savePlayerBackground(array $values, array $expected, array $flags): array {
+        $saved = ConfigSetting::savePlayerBackground($values, $expected);
+        foreach (array_intersect_key($flags, $saved['values']) as $name => $options) {
+            $saved['values'][$name] = $saved['values'][$name] === $options[0];
+        }
+        return $saved;
     }
 
     /** Raw stored text of a setting, or $default when it has no row. */
