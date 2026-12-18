@@ -676,7 +676,7 @@ std::string encode_narrator_turn(const json::Value& f, const pn::EventContext& c
     if (const auto* o = opt(p, "object")) t.object = narrator_object(*o);
     t.object_name = str_or(p, "object_name");
     if (const auto* cue = opt(p, "trigger"))
-        t.trigger = pn::NarratorTrigger{str(*cue, "kind"), str_or(*cue, "title"), str_or(*cue, "text")};
+        t.trigger = pn::NarratorTrigger{str(*cue, "kind"), str_or(*cue, "title"), str_or(*cue, "text"), opt(*cue, "hours") ? dbl(*cue, "hours") : 0.0};
     return pn::encode_narrator_turn(c, t);
 }
 std::string encode_narrator_receipt(const json::Value& f, const pn::EventContext& c) {
@@ -734,7 +734,8 @@ std::string encode_trigger(const json::Value& f, const pn::EventContext& c) {
     };
     std::optional<std::uint64_t> player_serial;
     if (const auto* id = opt(p, "event_id"))
-        player_serial = serial_after(id->as_string(), str(p, "kind") == "world_reaction" ? "world:" : "player:");
+        player_serial = serial_after(id->as_string(), str(p, "kind") == "world_reaction" ? "world:"
+                                                      : str(p, "kind") == "overheard_reaction" ? "dialogue:" : "player:");
     std::optional<pn::RechatParent> parent;
     if (const auto* r = opt(p, "reply_to_request_id")) parent = pn::RechatParent{r->as_string(), str(p, "reply_to_line_id"), ou64("scene_context_sequence")};
     std::vector<pn::Identity> candidates;
@@ -905,6 +906,12 @@ const std::map<std::string, Encoder>& encoders() {
              return pn::encode_note_read(c, {form(str(req(p, "book"), "form_id")), str(p, "body")});
          }},
         {"note_share", [](const json::Value& f, const pn::EventContext& c) { return pn::encode_note_share(c, str(req(f, "payload"), "mode")); }},
+        {"npc_hypnosis", [](const json::Value& f, const pn::EventContext& c) {
+             const auto& p = req(f, "payload");
+             std::optional<pn::NpcHypnosisUndo> undo;
+             if (const auto* u = opt(p, "undo")) undo = pn::NpcHypnosisUndo{u64(*u, "revision_id"), u64(*u, "expected_revision")};
+             return pn::encode_npc_hypnosis(c, identity(req(p, "actor")), str_or(p, "instruction"), undo);
+         }},
     };
     return table;
 }
