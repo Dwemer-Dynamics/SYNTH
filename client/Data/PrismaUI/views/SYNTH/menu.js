@@ -1599,9 +1599,9 @@
             }
             return;
         }
-        // A held shortcut key must never toggle enrollment on arrival.
+        // Back keeps focus when the enrollment switch is missing or locked.
         if (event.repeat && ['Enter', ' '].includes(event.key) &&
-            (selected?.focusLife || event.target === byId('profile-bgl'))) {
+            (selected?.focusLife || event.target === byId('profile-bgl') || event.target === byId('profile-close'))) {
             event.preventDefault();
             return;
         }
