@@ -43,7 +43,8 @@ final class ReceiptManager
         $cutOff = $state === 'interrupted' && in_array('dialogue.conversation', $event['capabilities'] ?? [], true);
         $heard = $this->sessions->heard($state) || $cutOff
             ? static function (string $text, ?array $ordinary = null) use ($speaker, $player, $cutOff): string {
-                if ($cutOff) $text .= self::CUT_OFF_MARK;
+                // An interruption proves no word boundary. Keep the marker without quoting generated speech.
+                if ($cutOff) $text = ltrim(self::CUT_OFF_MARK);
                 if ($ordinary === null) return $speaker.': '.$text.' (talking to '.$player.')';
                 $listener = trim($ordinary['listener']);
                 $suffix = $listener === '' ? '' : ' '.match ($ordinary['mode']) {

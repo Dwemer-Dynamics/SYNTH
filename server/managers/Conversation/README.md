@@ -19,6 +19,8 @@ The id lives in the stored canonical events, so there is no table. `skipped` rec
 utterances (the receipt event keeps the outcome); an `interrupted` line is kept in context marked ` [cut off]` by
 `ReceiptManager`. Legacy `lib/` code only calls into this class through thin hooks.
 
+For new interrupted receipts, the context entry keeps the speaker and listener labels when available and uses `[cut off]` in place of the generated words. The receipt does not establish which words played. Existing history stays unchanged.
+
 ## Cancel and receipts
 
 A receipt for a line of a request that a cancel revoked is refused (`receipt_owner_mismatch`, 409): nothing from a
