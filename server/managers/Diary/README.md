@@ -6,6 +6,10 @@ for that exact destination first. Manual diaries, the player's diary and the nar
 
 ## Diary model
 
+A relationship update, management repair or profile refresh on an existing NPC keeps the stored
+`auto_diary_enabled` and `auto_diary_wait_enabled` values. An absent key stays absent so the NPC
+continues to inherit that setting. These operations do not grant approval.
+
 Global Settings → Global Connectors → Diary model is optional. None (0 or no setting) preserves the existing
 defaults. The saved general setting is `CORE_CONNECTOR_DIARY`. Profile and NPC metadata cannot override it.
 

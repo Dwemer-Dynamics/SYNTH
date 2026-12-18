@@ -98,11 +98,31 @@ final class NpcMasterRowsDao
         return $this->db->withNativeRequestLock($operation,$statementTimeoutMs);
     }
 
-    /** Updates one NPC row by id; what updateRow returns. */
+    /** Legacy snapshots and management repairs never own diary overrides. */
     public function updateById(string $table, array $filtered, mixed $id): mixed
     {
-        $where    = "id = {$id}";
-        return $this->db->updateRow($table, $filtered, $where);
+        if (!array_key_exists('extended_data', $filtered)) {
+            return $this->db->updateRow($table, $filtered, "id = {$id}");
+        }
+
+        // Copy only present keys from the UPDATE target, even after waiting for a competing edit.
+        // Keep JSON null and arbitrary JSONB values out of the PHP decode/encode round trip.
+        $params = [$id, $filtered['extended_data']];
+        unset($filtered['extended_data']);
+        $assignments = ["extended_data = ($2::jsonb - 'auto_diary_enabled' - 'auto_diary_wait_enabled')
+            || CASE WHEN extended_data -> 'auto_diary_enabled' IS NOT NULL
+                THEN jsonb_build_object('auto_diary_enabled', extended_data -> 'auto_diary_enabled') ELSE '{}'::jsonb END
+            || CASE WHEN extended_data -> 'auto_diary_wait_enabled' IS NOT NULL
+                THEN jsonb_build_object('auto_diary_wait_enabled', extended_data -> 'auto_diary_wait_enabled') ELSE '{}'::jsonb END"];
+        foreach ($filtered as $column => $value) {
+            $params[] = $value;
+            $assignments[] = $column.' = $'.count($params);
+        }
+        $result = $this->db->execQuery(
+            "UPDATE {$table} SET ".implode(', ', $assignments)." WHERE id = $1 AND jsonb_typeof($2::jsonb) = 'object'",
+            $params
+        );
+        return $result && pg_affected_rows($result) === 1;
     }
 
     // Merge only this timestamp so other keys keep their JSON types and numeric precision.
