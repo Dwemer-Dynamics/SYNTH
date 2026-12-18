@@ -242,8 +242,7 @@
 
     function showScene(open) {
         if (open && compactDrawers) showAdvanced(false);
-        drawer.hidden = !open;
-        byId('chat-scene-toggle').setAttribute('aria-expanded', String(open));
+        setDrawer(drawer, 'chat-scene-toggle', open);
     }
 
     const roleplaySection = byId('roleplay-section');
@@ -348,6 +347,7 @@
         byId('context-bar').hidden = true;
         byId('context-status').textContent = '';
         following = true;
+        unread.clear();
         newContext.hidden = true;
         showContext(true);
         savingNote = false;
@@ -373,8 +373,7 @@
 
     function showAdvanced(open) {
         if (open && compactDrawers) showScene(false);
-        advanced.hidden = !open;
-        byId('chat-advanced-toggle').setAttribute('aria-expanded', String(open));
+        setDrawer(advanced, 'chat-advanced-toggle', open);
     }
 
     function disarmHalt() {
@@ -925,16 +924,27 @@
     newContext.hidden = true;
     newContext.setAttribute('aria-controls', 'lines');
     byId('context-toggle').after(newContext);
+    const unread = new Set();
     let following = true;
+
+    // Capture the scroll intent before drawer reflow. A snapshot may arrive before ResizeObserver.
+    function setDrawer(panel, toggle, open) {
+        const follow = !chat.hidden && nearEnd();
+        panel.hidden = !open;
+        byId(toggle).setAttribute('aria-expanded', String(open));
+        if (follow) followCaptions();
+        else if (!chat.hidden) following = nearEnd();
+    }
 
     function nearEnd() {
         return captions.scrollHeight - captions.scrollTop - captions.clientHeight < 24;
     }
 
     function followCaptions() {
-        following = true;
+        unread.clear();
         newContext.hidden = true;
         captions.scrollTop = captions.scrollHeight;
+        following = true;
     }
 
     newContext.onclick = () => {
@@ -944,7 +954,10 @@
     };
     captions.addEventListener('scroll', () => {
         following = nearEnd();
-        if (following) newContext.hidden = true;
+        if (following) {
+            unread.clear();
+            newContext.hidden = true;
+        }
     });
     if (window.ResizeObserver) new ResizeObserver(() => {
         if (!chat.hidden && (following || nearEnd())) followCaptions();
@@ -960,9 +973,9 @@
             offset(row) + row.offsetHeight > top && offset(row) < top + captions.clientHeight);
         const anchors = visible.map(row => [row, offset(row) - top]);
         const retained = new Map();
-        let added = false;
         if (live) {
             captions.append(live);
+            if (!follow) unread.add(live);
             if (captions.children.length > 100) captions.firstChild.remove();
         } else {
             // Snapshots have no IDs. Match in order so a withdrawal alone is not an arrival.
@@ -970,8 +983,10 @@
             let next = 0;
             for (const item of earlier) {
                 const index = previous.findIndex((row, i) => i >= next && row.isEqualNode(item));
-                if (index < 0) added = true;
-                else {
+                if (index < 0) {
+                    if (!follow && !captions.classList.contains('collapsed')) unread.add(item);
+                } else {
+                    if (unread.has(previous[index])) unread.add(item);
                     retained.set(previous[index], item);
                     next = index + 1;
                 }
@@ -988,9 +1003,11 @@
             break;
         }
         captions.scrollTop = position;
-        following = nearEnd();
-        if (following) newContext.hidden = true;
-        else if (live || (added && !captions.classList.contains('collapsed'))) newContext.hidden = false;
+        if (nearEnd()) return followCaptions();
+        following = false;
+        // Withdrawals and eviction can remove the last unseen line.
+        for (const row of unread) if (!row.isConnected) unread.delete(row);
+        newContext.hidden = unread.size === 0;
     }
 
     function showContext(open) {
