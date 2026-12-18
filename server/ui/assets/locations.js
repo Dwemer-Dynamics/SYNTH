@@ -20,12 +20,15 @@ SynthUi.page('locations', ctx => {
 
     const params = new URLSearchParams(window.location.search);
     const digits = (name, max) => new RegExp('^[1-9][0-9]{0,' + (max - 1) + '}$').test(params.get(name) ?? '') ? params.get(name) : '';
+    // Match the catalog route and LocationTags::TAGS so invalid filters cannot block a linked place.
+    const validTags = ['city', 'settlement', 'workshop', 'vault', 'dungeon', 'inhabited', 'military', 'raider', 'inn', 'shop'];
+    const worldspace = digits('worldspace', 10);
     const offset = Number(digits('offset', 7));
     const state = {
-        q: (params.get('q') ?? '').trim().slice(0, 80),
-        worldspace: digits('worldspace', 10),
+        q: Array.from((params.get('q') ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()).slice(0, 80).join(''),
+        worldspace: Number(worldspace) <= 2147483647 ? worldspace : '',
         region: digits('region', 18),
-        tag: /^[a-z]{1,20}$/.test(params.get('tag') ?? '') ? params.get('tag') : '',
+        tag: validTags.includes(params.get('tag')) ? params.get('tag') : '',
         state: STATES.includes(params.get('state')) ? params.get('state') : '',
         playthrough: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(params.get('playthrough') ?? '') ? params.get('playthrough') : '',
         offset: offset <= MAX_OFFSET ? offset : 0,
