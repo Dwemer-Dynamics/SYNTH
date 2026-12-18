@@ -22,6 +22,11 @@
   Verify one migration run, the expected inventory and a completed job. Reject a replaced directory,
   a different spelling, a stale upload or changed files. Preserve the backup on a failed rollback.
 
+## Voice Library selection
+
+- [ ] Bookmark a sample and reload. Replace it under the same ID and verify the new details.
+  Remove it and verify Play is unavailable. Retry a failed read without repeating an upload.
+
 ## Event comment chances
 
 - [ ] Check companion combat and quest updates separately with inherited, zero and 100 percent chances.

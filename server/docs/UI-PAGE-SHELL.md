@@ -328,6 +328,11 @@ Check a new or changed page at 1920px and 390px wide (`tools/ui-browser-check.mj
 the header sits 10% from each side on desktop, and nothing scrolls sideways on a
 phone.
 
+## Voice Library selection
+
+Selecting a sample updates the voice fragment. Refresh restores a unique match and
+clears unavailable details. Retry reads the library again.
+
 ## Settings page search
 
 The Settings menu owns a search dialog shared by its pages. The compact menu supplies page labels,
