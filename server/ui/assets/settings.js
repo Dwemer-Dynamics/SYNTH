@@ -924,7 +924,7 @@ SynthUi.page('settings', ctx => {
                     method: 'PATCH', body: {value: payload, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
                 });
                 if (answer.ok !== true || answer.revision_version !== 1 || answer.item?.key !== row.key
-                    || (chance && (!validChance(answer.item) || answer.item.invalid_saved))
+                    || (chance && (Object.keys(answer).length !== 3 || !validChance(answer.item) || answer.item.invalid_saved))
                     || !same(answer.item.value, row.foreign ? String(value) : value)
                     || answer.item.revision === revisions.get(row.key)
                     || !validRevision(answer.item.revision) || !Object.hasOwn(answer.item, 'value')) {

@@ -527,6 +527,9 @@ SynthUi.page('npcs', ctx => {
     };
 
     // A lost response may have committed. Only a fresh read and explicit review permit another write.
+    // An empty PHP map can be []. Only stored, untouched columns may also be null.
+    const chanceMap = value => value !== null && typeof value === 'object' && (!Array.isArray(value) || !value.length);
+
     async function updateChances(read) {
         const current = editor;
         if (!current || current.busy || Object.keys(changes()).length) return;
@@ -541,7 +544,9 @@ SynthUi.page('npcs', ctx => {
             const answer = await api.json(url.edit('/npc/' + id), read ? {signal} : {method: 'PATCH', body, purpose: api.EDIT, signal});
             if (editor !== current) return;
             const item = answer.item;
-            if (answer.ok !== true || !validId(item?.id) || Number(item.id) !== id || !versioned(item)
+            if (answer.ok !== true || Object.keys(answer).length !== 2 || !validId(item?.id) || Number(item.id) !== id
+                || !versioned(item) || (!chanceMap(item.metadata) && !(read && item.metadata === null))
+                || (item.extended_data !== null && !chanceMap(item.extended_data))
                 || (!read && item.revision === record.revision)) throw new Error();
             const metadata = objectOf(item.metadata);
             const extended = objectOf(item.extended_data);

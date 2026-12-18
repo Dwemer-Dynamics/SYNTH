@@ -1,5 +1,16 @@
 # SYNTH server developer handoff
 
+## Event comment chances
+
+[Event comments](../managers/ContextManager/README.md#event-comments) use separate companion combat and
+quest update percentages. General settings supply the shared fallback. Profiles and NPCs can override each
+specific percentage. Save those edits separately from other Profile and NPC changes. Inherit removes an override.
+Zero turns that chance off. Neither setting enables an event the player disabled.
+
+Refresh open dashboard tabs after an upgrade. If General settings flag a saved percentage, choose a whole
+number from 0 to 100 or Inherit and save it explicitly. Older readers can interpret malformed text differently.
+An unrelated save leaves that value alone.
+
 ## Name catalog
 
 [Name search](../managers/ConfigManager/README.md#name-catalog) uses the editor read

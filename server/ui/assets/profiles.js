@@ -207,11 +207,15 @@ SynthUi.page('profiles', ctx => {
     const patchPath = profile => url.edit('/profile/' + profile.id) + '?expected_revision=' + encodeURIComponent(profile.revision);
 
     // Recovery must receive a complete versioned row before replacing either draft.
-    const versioned = (item, id) => item?.id === id && /^[a-f0-9]{64}$/.test(item.revision)
+    const versioned = (item, id) => item?.id === id && typeof item.revision === 'string' && /^[a-f0-9]{64}$/.test(item.revision)
         && Object.hasOwn(item, 'metadata') && Object.hasOwn(item, 'label');
     const readProfile = async id => {
         const answer = await api.json(url.edit('/profile/' + id), {signal});
-        if (!versioned(answer.item, id)) throw new Error('Could not reload the profile.');
+        if (answer.ok !== true || Object.keys(answer).length !== 2 || !versioned(answer.item, id)
+            || (answer.item.metadata !== null && (typeof answer.item.metadata !== 'object'
+                || (Array.isArray(answer.item.metadata) && answer.item.metadata.length)))) {
+            throw new Error('Could not reload the profile.');
+        }
         return answer.item;
     };
 
@@ -491,7 +495,9 @@ SynthUi.page('profiles', ctx => {
         // A lost response can mean the write committed. Require an explicit reload before another save.
         const accept = (answer, remaining) => {
             const item = answer?.item;
-            if (!versioned(item, id) || item.revision === profile.revision) throw Object.assign(new Error(), {unknown: true});
+            if (answer?.ok !== true || Object.keys(answer).length !== 2 || !versioned(item, id) || item.revision === profile.revision) {
+                throw Object.assign(new Error(), {unknown: true});
+            }
             profiles = profiles.map(row => row.id === id ? item : row);
             setBusy(false);
             current = null;
