@@ -135,10 +135,12 @@ public:
     [[nodiscard]] std::size_t pending() const noexcept { return size_; }
     [[nodiscard]] std::uint64_t dropped() const noexcept { return dropped_; }
 
-    // A delayed completion for another item/owner cannot consume the current head.
-    [[nodiscard]] bool acknowledge(std::uint64_t serial, bool accepted = true, bool retain_reaction = false) {
+    // A delayed completion for another item/owner cannot consume the current head. A party change is kept for a remark
+    // only when the server granted party reactions (retain_party); otherwise it stays history only.
+    [[nodiscard]] bool acknowledge(std::uint64_t serial, bool accepted = true, bool retain_reaction = false, bool retain_party = false) {
         if (size_ == 0 || slots_[head_]->serial != serial) return false;
-        if (accepted && retain_reaction && reactions_.size() < capacity && slots_[head_]->kind != PlayerEventKind::party_changed &&
+        if (accepted && retain_reaction && reactions_.size() < capacity &&
+            (slots_[head_]->kind != PlayerEventKind::party_changed || retain_party) &&
             (slots_[head_]->kind != PlayerEventKind::combat_end || serial > consumed_combat_serial_))
             reactions_.push_back(*slots_[head_]);
         if (!accepted) ++dropped_;

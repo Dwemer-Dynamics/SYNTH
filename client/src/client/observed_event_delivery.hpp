@@ -473,7 +473,8 @@ public:
     [[nodiscard]] bool publish_player_event(Snapshot snapshot) {
         const auto receipt = player_event_receipt_.exchange(0, std::memory_order_acq_rel);
         if (receipt != 0) (void)player_events_.acknowledge(receipt & core::RuntimeGeneration::maximum_wire_value,
-                                                       (receipt >> 63) == 0, client_.player_reactions_ready());
+                                                       (receipt >> 63) == 0, client_.player_reactions_ready(),
+                                                       client_.party_reactions_ready());
         const auto* pending = player_events_.front();
         if (!pending || !snapshot || !client_.player_events_ready() || terminal_.load(std::memory_order_acquire) ||
             paused_.load(std::memory_order_acquire) || busy_() ||

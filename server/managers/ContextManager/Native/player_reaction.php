@@ -12,9 +12,17 @@ function synthBindPlayerReaction($db, array $event, array $context): ?array
     $eventId=synthPlayerReactionOwner($event,$context,['dialogue.player_reactions','context.player_events']);
     if (!synthObservationReactionAudienceAvailable($context)) return null;
     $transition=synthPlayerReactionEvidence($db,$event,$context,$eventId);
-    if ($transition===null || !synthPlayerReactionFirstClaim($db,$event,$eventId,$context['player']['playthrough_id'])) return null;
-    $text=\Synth\Managers\ContextManager\EventCommentCatalog::fact($transition['kind'],['player'=>$context['player']['display_name'],
-        'level'=>$transition['after']['level'],'previous'=>$transition['before']['level']]);
+    // A party change is said only by a server-picked offered NPC (EventCommentSpeaker::pickParty).
+    $party=($transition['kind'] ?? '')==='party_changed';
+    if ($transition===null || ($party && !isset($event['payload']['candidates']))
+        || !synthPlayerReactionFirstClaim($db,$event,$eventId,$context['player']['playthrough_id'])) return null;
+    $values=['player'=>$context['player']['display_name'],'level'=>$transition['after']['level'],'previous'=>$transition['before']['level']];
+    $names=static fn(string $field): string => implode(', ',array_column($transition[$field] ?? [],'display_name'));
+    // The party fact names only the stored transition's members, never client text.
+    $text=$party
+        ? trim((isset($transition['joined']) ? \Synth\Managers\ContextManager\EventCommentCatalog::fact('party_changed',['names'=>$names('joined')]+$values) : '')
+            .(isset($transition['left']) ? ' '.\Synth\Managers\ContextManager\EventCommentCatalog::slotted("{names} just left {player}'s party.",['names'=>$names('left')]+$values) : ''))
+        : \Synth\Managers\ContextManager\EventCommentCatalog::fact($transition['kind'],$values);
     $kill=$transition['kind']==='combat_end' ? synthCombatHardKill($db,$event,$context,$transition) : null;
     if ($kill!==null) $text=str_replace(' The cause and outcome are unknown.',' '.$kill,$text);
     return ['event_id'=>$eventId,'kind'=>$transition['kind'],'input_event'=>$transition,'text'=>$text]+($kill!==null?['hard_kill'=>true]:[]);
@@ -148,7 +156,14 @@ function synthPlayerReactionFirstClaim($db, array $event, string $eventId, strin
 // Override legacy/custom victory cues only for a successfully bound native player reaction; retain RPG policy extras.
 function synthApplyPlayerReactionPrompt(array &$prompts, array $reaction, string $template): void
 {
-    $type=$reaction['kind']==='level_up'?'rpg_lvlup':'combatend';
+    $type=match ($reaction['kind']) {'level_up'=>'rpg_lvlup','party_changed'=>'party_changed',default=>'combatend'};
+    if ($reaction['kind']==='party_changed') {
+        $prompts[$type]['cue']=['Make one brief in-character remark on this change to the party: '.$reaction['text']
+            .' If you just joined, greet the group; if someone left, you may remark on their departure. Do not invent why they joined or left.'
+            .' Do not ask a follow-up question, continue the conversation, or request an action. Output spoken dialogue only. '.$template];
+        $prompts[$type]['player_request']=[$reaction['text']];
+        return;
+    }
     $constraint=$reaction['kind']==='level_up'
         ? 'Do not invent a perk, skill, reward, or the cause of this change.'
         : (!empty($reaction['hard_kill'])
