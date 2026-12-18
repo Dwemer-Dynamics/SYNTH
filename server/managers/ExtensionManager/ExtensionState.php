@@ -134,8 +134,7 @@ final class ExtensionState
     }
 
     // Apply the same file and size checks to the initial count lookup and the locked settings read.
-    private function snapshotJson(): string
-    {
+    private function snapshotJson(): string {
         clearstatcache(true, $this->file);
         if (is_link($this->file)) throw new \RuntimeException('extension_state_invalid');
         if (!file_exists($this->file)) return '{}';
