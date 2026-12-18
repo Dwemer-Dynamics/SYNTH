@@ -79,6 +79,11 @@
 
 ## Flat NPC directory
 
+- [ ] With a compatible server, choose an assigned profile whose first matching NPC
+      was beyond page one. Check counts, paging, search, Retry and Back. Reassign the
+      NPC externally and verify stale detail is refused. Check duplicate profile names,
+      unassigned NPCs under All and unfiltered search with an older peer.
+
 - [ ] Open a result on the second page and hold Enter. Check the read-only dialog stays
       open. Press Escape while loading and after confirmation. Verify each return requests
       a fresh page, focuses the previous position if present and leaves Settings open.

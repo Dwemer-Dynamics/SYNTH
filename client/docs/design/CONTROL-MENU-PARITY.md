@@ -130,6 +130,8 @@ to confirm its plugin and local form ID in a read-only dialog. Escape returns to
 page of results. Focus follows the previous position when available, even if a different
 NPC now occupies it. No selection carries over. If the page has changed, refresh and select again.
 The menu drops the selection when the read expires or the opening loses its original context.
+The optional assigned profile list covers all eligible pages. A missing or oversized
+selection requires an explicit return to All. Check IDs when names repeat.
 Unlinked or ambiguous actors may be absent. A recorded placement does not establish that an
 NPC is nearby. Neither list offers editing, targeting or activation. Startup and VR do not
 open this page.

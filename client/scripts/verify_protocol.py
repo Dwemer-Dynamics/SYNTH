@@ -173,7 +173,8 @@ def validate(value: Any, schema: dict[str, Any], schema_path: Path, at: str = "$
 
 
 # The in-game chat panel's HTTP bodies (P48) name themselves by `type`, not by `schema`.
-KNOWN_PANEL_TYPES = {"settings.known.page.v1", "settings.known.detail.v1"}
+KNOWN_PANEL_TYPES = {"settings.known.page.v1", "settings.known.detail.v1",
+                     "settings.known.page.v2", "settings.known.detail.v2"}
 PROFILE_PANEL_TYPES = {"settings.profiles.v1", "settings.profiles.save.v1"}
 CHAT_PANEL_TYPES = {"history.read", "history.result", "history.delete", "history.deleted", "scene.note.read", "scene.note.save",
                     "scene.note.clear", "scene.note"}

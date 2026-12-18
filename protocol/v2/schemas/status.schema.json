@@ -115,6 +115,9 @@
     "private_narrator": {
       "type": "boolean"
     },
+    "menu_known_profiles": {
+      "type": "boolean"
+    },
     "menu_portraits": {
       "type": "boolean"
     },

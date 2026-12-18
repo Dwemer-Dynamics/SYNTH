@@ -6,7 +6,7 @@
   "required": ["type", "session_id", "playthrough_id", "generation", "context_request_id",
     "context_sequence", "opening", "request_id", "query", "offset", "page_request_id"],
   "properties": {
-    "type": {"enum": ["settings.known.page.v1", "settings.known.detail.v1"]},
+    "type": {"enum": ["settings.known.page.v1", "settings.known.detail.v1", "settings.known.page.v2", "settings.known.detail.v2"]},
     "session_id": {"$ref": "#/$defs/id"}, "playthrough_id": {"$ref": "#/$defs/id"},
     "generation": {"$ref": "#/$defs/sequence"}, "context_request_id": {"$ref": "#/$defs/id"},
     "context_sequence": {"$ref": "#/$defs/sequence"}, "opening": {"$ref": "#/$defs/sequence"},
@@ -15,15 +15,32 @@
     "offset": {"type": "integer", "minimum": 0, "maximum": 100000},
     "total": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
     "items": {"type": "array", "maxItems": 6, "uniqueItems": true, "items": {"$ref": "#/$defs/item"}},
+    "profile": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/profileId"}]},
+    "choices": {"type": "array", "maxItems": 64, "uniqueItems": true, "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "label"],
+      "properties": {
+        "id": {"$ref": "#/$defs/profileId"},
+        "label": {"oneOf": [{"type": "null"}, {"type": "string", "maxLength": 128}]}
+      }
+    }},
+    "overflow": {"type": "boolean"},
     "pick": {"$ref": "#/$defs/pick"}, "item": {"$ref": "#/$defs/item"}
   },
   "oneOf": [
     {"properties": {"type": {"const": "settings.known.page.v1"}}, "maxProperties": 11},
     {"properties": {"type": {"const": "settings.known.page.v1"}}, "required": ["total", "items"], "maxProperties": 13},
     {"properties": {"type": {"const": "settings.known.detail.v1"}}, "required": ["pick"], "maxProperties": 12},
-    {"properties": {"type": {"const": "settings.known.detail.v1"}}, "required": ["item"], "maxProperties": 12}
+    {"properties": {"type": {"const": "settings.known.detail.v1"}}, "required": ["item"], "maxProperties": 12},
+    {"properties": {"type": {"const": "settings.known.page.v2"}}, "required": ["profile"], "maxProperties": 12},
+    {"properties": {"type": {"const": "settings.known.page.v2"}},
+      "required": ["profile", "total", "items", "choices", "overflow"], "maxProperties": 16,
+      "if": {"properties": {"overflow": {"const": true}}},
+      "then": {"properties": {"choices": {"maxItems": 0}, "profile": {"type": "null"}}}},
+    {"properties": {"type": {"const": "settings.known.detail.v2"}}, "required": ["profile", "pick"], "maxProperties": 13},
+    {"properties": {"type": {"const": "settings.known.detail.v2"}}, "required": ["profile", "item"], "maxProperties": 13}
   ],
   "$defs": {
+    "profileId": {"type": "integer", "minimum": 1, "maximum": 2147483647},
     "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$(?![\\s\\S])"},
     "sequence": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
     "pick": {"type": "string", "pattern": "^[a-f0-9]{64}$(?![\\s\\S])"},

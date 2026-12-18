@@ -263,6 +263,9 @@ public:
         // Keep existing capabilities when the v2 manifest is full. The server then voices Auto Chat synchronously.
         if (message_queue && result.size() < 128) result.push_back("dialogue.autochat_ordered.v1");
         if (filler_ready && result.size() < 128) result.push_back("dialogue.filler.v1");
+        // Keep the unfiltered directory when the manifest is full.
+        if (variant == core::RuntimeVariant::flat && paired_menu_routes && result.size() < 128)
+            result.push_back("menu.known_profiles.v2");
         return result;
     }
 

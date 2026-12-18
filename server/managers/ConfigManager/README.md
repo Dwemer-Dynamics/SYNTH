@@ -7,6 +7,10 @@ context receipt. Each page contains up to six placements from the loaded playthr
 A dialogue-linked profile can qualify without a placement registration. Conflicting
 bindings, runtime actors, the player and the Narrator are excluded.
 
+The optional profile filter lists distinct assignments across eligible placements before
+search or paging. An unassigned NPC appears under All even if a default profile exists.
+The v2 detail check binds the selected filter and each returned assignment to the page.
+
 `NativeKnown` checks the load and ordered page twice using independent read-only snapshots.
 Detail repeats the lookup and checks the selected placement against that page. Refresh
 after a change. A selection confirms recorded identity only. It confers no edit rights

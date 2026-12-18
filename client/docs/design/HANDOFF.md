@@ -38,6 +38,8 @@ The [NPC directory](CONTROL-MENU-PARITY.md#flat-npc-directory) opens on the whee
 Known NPCs adds a separate read-only search of linked placements in the current playthrough.
 Escape or Back to results closes the identity dialog and rereads the page. Check the name
 before picking again because the order can change.
+When available, the profile filter matches saved assignments across the playthrough.
+Use All to include NPCs without a profile. The wheel group has no assignment filter.
 An older server may refuse this read. The wheel group remains available independently.
 
 ## Flat Global Settings

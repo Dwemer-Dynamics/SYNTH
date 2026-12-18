@@ -343,7 +343,11 @@
         clearTimeout(timer);
         const command = pending;
         pending = null;
-        if (!confirmed) scope.hidden = data.knownNpcs !== true;
+        if (!confirmed) {
+            scope.hidden = data.knownNpcs !== true;
+            knownProfiles = !scope.hidden && data.knownProfiles === true && !!profileField?.contains(profileFilter) &&
+                getComputedStyle(profileFilter).getPropertyValue('--known-profiles-ready').trim() === '1';
+        }
         confirmed = data;
         // Only an acknowledged explicit Unbind returns to the target. Never replay the captured key.
         if (keyConflict && data.outcome === 'ok' && data.values[keyConflict.owner[0]] === 0) {
@@ -1173,8 +1177,50 @@
     }
     let knownActive = false, knownRequest = 0, knownOffset = 0, knownTimer, knownWork;
 
+    const profileField = byId('known-profile-field'), profileFilter = byId('known-profile');
+    let knownProfiles = false, assignedProfile = null;
+
+    // Only offer assignments from a complete, ordered response for this exact page request.
+    function validAssignments({ profile, choices, overflow }, requested) {
+        return profile === requested && typeof overflow === 'boolean' && Array.isArray(choices) &&
+            choices.length <= 64 && (!overflow || !choices.length) &&
+            choices.every((choice, index) => Number.isInteger(choice?.id) && choice.id <= 2147483647 &&
+                choice.id > (index ? choices[index - 1].id : 0) && typeof choice.label === 'string' &&
+                choice.label.length <= 256 && !/[\ud800-\udfff]/u.test(choice.label) && [...choice.label].length <= 128) &&
+            (profile === null || choices.some(choice => choice.id === profile));
+    }
+
+    // Keep the failed selection visible so only an explicit All can broaden the search.
+    function showAssignments(choices, overflow = false) {
+        const all = overflow ? 'All profiles (too many to list)' :
+            choices?.length === 0 ? 'All profiles (none assigned)' : 'All profiles';
+        profileFilter.replaceChildren(new Option(all, ''));
+        if (!choices && assignedProfile !== null) {
+            profileFilter.add(new Option('Unavailable (#' + assignedProfile + ')', String(assignedProfile)));
+        }
+        for (const { id, label } of choices || []) {
+            profileFilter.add(new Option((label.trim() || 'Profile') + ' (#' + id + ')', String(id)));
+        }
+        profileFilter.value = assignedProfile === null ? '' : String(assignedProfile);
+        profileFilter.disabled = profileFilter.length === 1;
+        profileFilter.title = profileFilter.selectedOptions[0].text;
+    }
+
+    if (profileFilter) profileFilter.onchange = () => {
+        if (!knownProfiles || !knownActive || profileFilter.disabled || profileFilter.selectedIndex < 0 ||
+            expired || retired || pending || npcPanel.hidden || detailIndex !== null) return;
+        assignedProfile = profileFilter.value === '' ? null : Number(profileFilter.value);
+        profileFilter.title = profileFilter.selectedOptions[0].text;
+        lookup(0);
+    };
+
     function setScope(active) {
         knownActive = active;
+        if (knownProfiles) {
+            profileField.hidden = !active;
+            assignedProfile = null;
+            showAssignments(null);
+        }
         known.setAttribute('aria-pressed', String(active));
         wheel.setAttribute('aria-pressed', String(!active));
         summary.textContent = active ? 'Known in this playthrough · Read only' : groupSummary;
@@ -1216,7 +1262,9 @@
             return;
         }
         message('Searching known NPCs…');
-        const read = () => requestKnown('page', { query, offset }, moveFocus);
+        const fields = { query, offset };
+        if (knownProfiles) fields.profile = assignedProfile;
+        const read = () => requestKnown('page', fields, moveFocus);
         if (pause) knownTimer = setTimeout(read, pause);
         else read();
     }
@@ -1240,12 +1288,15 @@
             return;
         }
         if (data.state !== 'page' || command.action !== 'page' || !Number.isSafeInteger(total) || total < 0 ||
+            (knownProfiles && !validAssignments(data, command.profile)) ||
             !Array.isArray(rows) || rows.length !== Math.min(6, Math.max(0, total - knownOffset)) ||
             !rows.every(row => label(row?.label) && typeof row.handle === 'string' && /^[a-f0-9]{32}$/.test(row.handle)) ||
             new Set(rows.map(row => row.handle)).size !== rows.length) {
             const refocus = knownDialog?.open || npcGrid.contains(document.activeElement) || [npcBack, npcNext].includes(document.activeElement);
             clearKnown();
-            message('Known NPCs unavailable.', true);
+            if (knownProfiles) showAssignments(null);
+            message(assignedProfile === null ? 'Known NPCs unavailable.' :
+                'Filtered results unavailable. Retry or choose All profiles.', true);
             const retry = element('button', 'button secondary compact', 'Retry');
             retry.type = 'button';
             retry.onclick = () => { if (retry.parentNode === npcGrid) lookup(knownOffset, 0, true); };
@@ -1253,6 +1304,7 @@
             if (refocus || (moveFocus && document.activeElement === npcSearch)) retry.focus();
             return;
         }
+        if (knownProfiles) showAssignments(data.choices, data.overflow);
         message('Read only · Select a result to see its full name and origin.');
         byId('npc-count').textContent = total ? total + (total === 1 ? ' match' : ' matches') : 'No matches';
         byId('npc-position').textContent = total ? 'Page ' + (1 + knownOffset / 6) + ' of ' + Math.ceil(total / 6) : '';

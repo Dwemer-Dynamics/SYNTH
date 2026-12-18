@@ -1342,6 +1342,26 @@ Each row contains `pick` (64 lowercase hex digits bound to the page and placemen
 Name and plugin exclude control characters and leading or trailing ASCII spaces.
 Equal names can identify different placements. Select by pick only.
 
+#### Assigned profile filter
+
+Use the filtered format only with a flat paired menu grant that acknowledged
+`menu.known_profiles.v2` with `menu_known_profiles` true. Otherwise keep the v1
+request and reply shapes. The filter is read-only.
+
+- `settings.known.page.v2` and `settings.known.detail.v2` append `profile` immediately
+  after `page_request_id`, before any pick. Echo it in the same position. Null means
+  All, including unassigned placements. An integer from 1 through 2147483647 matches
+  only that stored profile assignment. Filter before counting and paging.
+- Page success adds `choices` and `overflow` after `items`. Choices list distinct
+  resolved assignments across eligible placements in this playthrough, independent
+  of search text and page. Each has an ascending numeric `id` and nullable `label`
+  of up to 128 Unicode characters. Identify a profile by ID even if labels repeat.
+- More than 64 choices or more than 16384 bytes of compact UTF-8 JSON for the array
+  returns an empty list of choices with `overflow` true for All. Reject a selected
+  filter on overflow or disappearance. Never silently broaden the request.
+- Detail keeps the original selector. The page digest also covers the assignments,
+  choices and overflow state. Reject stale picks and require a fresh page on return.
+
 ### Flat profile inspection and assigned memory flag
 
 Direct POST /api/v1/settings/profiles uses the Globals owner, direct transport, 1024-byte request,
