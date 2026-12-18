@@ -334,8 +334,11 @@ SynthUi.page('profiles', ctx => {
         const switches = h('section', {class: 'pf-section'}, h('h3', {text: 'Switches'}),
             ...SWITCHES.map(([title, rows]) => h('fieldset', {}, h('legend', {text: title}), h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help]) => {
                 const box = h('input', {type: 'checkbox', id: 'pf-meta-' + key});
-                box.checked = ![undefined, null, '', false, 0, '0'].includes(metadata[key]);
-                metaFields[key] = () => (box.checked ? '1' : undefined);
+                const diary = key === 'AUTO_DIARY_ENABLED' || key === 'AUTO_DIARY_WAIT_ENABLED';
+                const initial = diary ? [true, 1, '1'].includes(metadata[key]) : ![undefined, null, '', false, 0, '0'].includes(metadata[key]);
+                box.checked = initial;
+                // Keep untouched diary values when another metadata field changes.
+                metaFields[key] = () => diary && box.checked === initial ? metadata[key] : (box.checked ? '1' : undefined);
                 return h('label', {class: 'pf-check', for: box.id}, box, h('span', {text: name}), h('span', {class: 'st-help', text: help}));
             })))));
 
