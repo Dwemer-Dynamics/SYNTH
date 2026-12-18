@@ -43,15 +43,21 @@ final class ExtensionState
     // An explicit enable clears the extension's failure history and any auto-disable record.
     public function setEnabled(string $id, bool $enabled): void
     {
-        $this->mutate(static function (array $state) use ($id, $enabled): array {
-            $ids = array_values(array_diff($state['enabled'], [$id]));
+        // Read after migration under the short state lock. Preserve typed settings and unknown fields.
+        $this->editSettings(static function (\stdClass $state) use ($id, $enabled): array {
+            $ids = is_array($state->enabled ?? null) ? array_filter($state->enabled, 'is_string') : [];
+            $ids = array_diff(array_unique($ids), [$id]);
             if ($enabled) {
                 $ids[] = $id;
-                unset($state['failures'][$id], $state['auto_disabled'][$id]);
+                foreach (['failures', 'auto_disabled'] as $field) {
+                    if (is_object($state->$field ?? null)) {
+                        unset($state->$field->$id);
+                    }
+                }
             }
             sort($ids);
-            $state['enabled'] = $ids;
-            return $state;
+            $state->enabled = $ids;
+            return [];
         });
     }
 
@@ -138,12 +144,29 @@ final class ExtensionState
         });
     }
 
+    // Keep the per-ID lock separate so settings can still be edited during migrations.
+    public function withOperationLock(string $id, callable $operation): mixed
+    {
+        if (strlen($id) > 64 || preg_match(ExtensionManager::ID_PATTERN, $id) !== 1) {
+            throw new \InvalidArgumentException('invalid_extension_id');
+        }
+        // A second flock in the same call stack would wait on itself.
+        static $active = [];
+        if (isset($active[$id])) throw new \LogicException('extension_operation_in_progress');
+        $active[$id] = true;
+        try {
+            return $this->locked($operation, '.operation.'.$id);
+        } finally {
+            unset($active[$id]);
+        }
+    }
+
     // Serialize settings edits with ordinary extension state changes.
-    private function locked(callable $operation): mixed
+    private function locked(callable $operation, string $suffix = ''): mixed
     {
         $dir = dirname($this->file);
         if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) throw new \RuntimeException('extension_state_unwritable');
-        $lock = @fopen($this->file.'.lock', 'c');
+        $lock = @fopen($this->file.$suffix.'.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) throw new \RuntimeException('extension_state_unwritable');
         try { return $operation(); }
         finally { flock($lock, LOCK_UN); fclose($lock); }

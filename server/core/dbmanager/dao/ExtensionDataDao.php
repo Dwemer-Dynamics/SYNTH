@@ -73,6 +73,36 @@ final class ExtensionDataDao
         ));
     }
 
+    // Separate roots share the ledger. Keep one session lock across file commits and state publication.
+    public function withMigrationLock(string $id, callable $operation): mixed
+    {
+        $connection = $this->connection();
+        // A caller-owned transaction cannot guarantee independent commits or release after an error.
+        $driver = $connection->getDriver();
+        if ($connection->isTransactionActive()
+            || ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver && !$driver->session()->isTransactionIdle())) {
+            throw new \LogicException('extension_operation_requires_idle_session');
+        }
+        $key = ['synth-extension:'.$id];
+        $connection->fetchOne('SELECT pg_advisory_lock(hashtextextended(?, 0))', $key);
+        try {
+            return $operation();
+        } finally {
+            $connection->fetchOne('SELECT pg_advisory_unlock(hashtextextended(?, 0))', $key);
+        }
+    }
+
+    // A retry skips only files whose SQL and digest committed together.
+    public function applyMigration(string $id, string $name, string $sha256, array $statements): void
+    {
+        $this->inTransaction(function () use ($id, $name, $sha256, $statements): void {
+            foreach ($statements as $statement) {
+                $this->run($statement);
+            }
+            $this->recordMigration($id, $name, $sha256);
+        });
+    }
+
     /** @return array<string, string> applied migration name => SHA-256 */
     public function appliedMigrations(string $id): array
     {
