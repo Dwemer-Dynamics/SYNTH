@@ -269,6 +269,9 @@ public:
         // Smart Wait tells a wait only the exact flat rest observation can see.
         if (variant == core::RuntimeVariant::flat && rest_events_available && result.size() < 128)
             result.push_back("narrator.smart_wait.v1");
+        // In-game Hypnosis asks the player in the confirmation box first, so it needs that presenter; VR never lists it.
+        if (variant == core::RuntimeVariant::flat && player_confirm_available && result.size() < 128)
+            result.push_back("npc.hypnosis.v1");
         return result;
     }
 

@@ -283,6 +283,14 @@ public:
     [[nodiscard]] bool readable_notes_ready() const noexcept {
         return readable_notes_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // In-game Hypnosis (npc.hypnosis.v1): flat v2 only, granted by an init acknowledgement that carried npc_hypnosis.
+    [[nodiscard]] bool uses_npc_hypnosis_contract() const noexcept {
+        return options_.protocol_version == 2 && options_.runtime_variant == "flat" &&
+            std::ranges::find(options_.capabilities, "npc.hypnosis.v1") != options_.capabilities.end();
+    }
+    [[nodiscard]] bool npc_hypnosis_ready() const noexcept {
+        return npc_hypnosis_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
+    }
     [[nodiscard]] bool social_tasks_ready() const noexcept {
         return social_tasks_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
@@ -513,6 +521,7 @@ public:
             player_mood_negotiated_.store(false, std::memory_order_release);
             everyone_negotiated_.store(false, std::memory_order_release);
             readable_notes_negotiated_.store(false, std::memory_order_release);
+            npc_hypnosis_negotiated_.store(false, std::memory_order_release);
             combat_targets_negotiated_.store(false, std::memory_order_release);
             combat_contacts_negotiated_.store(false, std::memory_order_release);
             enemy_awareness_negotiated_.store(false, std::memory_order_release);
@@ -606,6 +615,9 @@ public:
                 std::memory_order_release);
             readable_notes_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->readable_notes && uses_readable_notes_contract(),
+                std::memory_order_release);
+            npc_hypnosis_negotiated_.store(supported_init && status->code.starts_with("init_") &&
+                status->code.ends_with("_accepted") && status->npc_hypnosis && uses_npc_hypnosis_contract(),
                 std::memory_order_release);
             social_tasks_negotiated_.store(supported_init && status->code.starts_with("init_") &&
                 status->code.ends_with("_accepted") && status->social_tasks &&
@@ -1431,6 +1443,29 @@ public:
         }
         return send_event(request.request_id, request.turn_id, request.generation, request.body, {}, true, "/main.php",
                           ContextBinding{request.generation, request.sequence, std::move(cancellation), request.turn_id});
+    }
+
+    // Worker-only in-game Hypnosis event bound to an acknowledged context of this generation. The server makes one model
+    // call, so the answer may take a while; a transport failure leaves the outcome unknown and is never retried here.
+    [[nodiscard]] RequestOutcome send_npc_hypnosis(ContextBinding binding,
+                                                   const std::function<std::string(const protocol_native::EventContext&)>& encode) {
+        std::scoped_lock request_lock{request_mutex_};
+        std::string request_id, turn_id, body;
+        std::uint64_t generation{};
+        {
+            std::scoped_lock state_lock{state_mutex_};
+            require_ready();
+            if (!npc_hypnosis_ready() || binding.generation != generation_ || binding.sequence == 0 ||
+                binding.sequence > context_sequence_)
+                throw std::invalid_argument{"npc hypnosis owner is not current"};
+            request_id = next_id("npc-hypnosis");
+            turn_id = next_id("npc-hypnosis-turn");
+            binding.turn_id = turn_id;
+            generation = generation_;
+            body = encode(context(request_id, turn_id, binding));
+        }
+        return send_event(request_id, turn_id, generation, std::move(body), {}, true, "/main.php", std::move(binding), false,
+                          120000);
     }
 
     [[nodiscard]] RequestOutcome activate(const protocol_native::Identity& actor,
@@ -2760,6 +2795,7 @@ private:
     std::atomic_bool player_mood_negotiated_{};
     std::atomic_bool everyone_negotiated_{};
     std::atomic_bool readable_notes_negotiated_{};
+    std::atomic_bool npc_hypnosis_negotiated_{};
     bool halt_attempted_{};
     std::optional<InterruptedTurn> active_turn_anchor_;
     std::atomic_bool halted_{};

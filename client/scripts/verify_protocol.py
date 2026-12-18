@@ -319,6 +319,9 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.event.v2" and payload_type in {"note_read", "note_share"}:
         catalog_path = PROTOCOL / "v2/schemas/note.schema.json"
         payload_schema = {"$ref": "#/$defs/" + ("read" if payload_type == "note_read" else "share")}
+    if value.get("schema") == "synth.event.v2" and payload_type == "npc_hypnosis":
+        catalog_path = PROTOCOL / "v2/schemas/npc-hypnosis.schema.json"
+        payload_schema = load_json(catalog_path)
     narrator_payloads = {"narrator_command": "command", "narrator_turn": "turn", "narrator_receipt": "receipt",
                          "narrator_reply": "reply", "narrator_state": "state"}
     if value.get("schema") in {"synth.event.v2", "synth.response.line.v2"} and payload_type in narrator_payloads:
@@ -356,6 +359,10 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
     if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "runtime_actor_result":
         result_path = PROTOCOL / "v2/schemas/runtime-actor-result.schema.json"
         validate(parse_json(payload.get("detail", "")), load_json(result_path), result_path, f"{path}:payload.detail")
+    # An in-game Hypnosis result carries its changed fields and undo token as JSON in the status detail (npc.hypnosis.v1).
+    if value.get("schema") == "synth.response.line.v2" and payload_type == "status"             and payload.get("code") in {"npc_hypnosis_applied", "npc_hypnosis_undone"}:
+        result_path = PROTOCOL / "v2/schemas/npc-hypnosis.schema.json"
+        validate(parse_json(payload.get("detail", "")), {"$ref": "#/$defs/result"}, result_path, f"{path}:payload.detail")
     # A save rollback offer carries its counts as JSON in the status detail (session.save_rollback).
     if value.get("schema") == "synth.response.line.v2" and payload_type == "status" and payload.get("code") == "save_rollback_offered":
         offer_path = PROTOCOL / "v2/schemas/save-rollback.schema.json"

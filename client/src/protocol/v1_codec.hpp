@@ -263,7 +263,7 @@ struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncR
 struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Identity actor; bool sleep{};
     std::uint16_t start_minute{}, end_minute{}; std::string location_form_id, location_origin_plugin; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool npc_hypnosis{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
@@ -849,7 +849,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "npc_hypnosis", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -940,6 +940,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
         if (payload.find("readable_notes"))
             std::get<Status>(line.payload).readable_notes = boolean(payload, "readable_notes");
+        if (payload.find("npc_hypnosis"))
+            std::get<Status>(line.payload).npc_hypnosis = boolean(payload, "npc_hypnosis");
         if (payload.find("plugin_actions"))
             std::get<Status>(line.payload).plugin_actions = boolean(payload, "plugin_actions");
         if (payload.find("menu_portraits"))
@@ -1470,7 +1472,7 @@ inline std::string encode_event(const EventContext& context, std::string type, j
             || type == "trigger" || type == "profile_refresh" || type == "diary_request" || type == "action_result"
             || type == "social_task_request" || type == "social_task_progress" || type == "speech_receipt"
             || type == "narrator_command" || type == "narrator_turn" || type == "narrator_receipt"
-            || type == "note_read" || type == "note_share";
+            || type == "note_read" || type == "note_share" || type == "npc_hypnosis";
         if (context.context_sequence > 9'007'199'254'740'991ULL
             || (bound ? context.context_sequence == 0 : context.context_sequence != 0))
             throw std::invalid_argument{"event context binding is invalid"};
@@ -1917,6 +1919,54 @@ inline std::string encode_note_share(const EventContext& context, std::string_vi
     require_readable_notes(context, true);
     if (mode != "STANDARD" && mode != "WHISPER" && mode != "CLOSE") throw std::invalid_argument{"invalid note share mode"};
     return encode_event(context, "note_share", json::Value{object({{"mode", std::string{mode}}})});
+}
+// In-game Hypnosis (protocol/v2/schemas/npc-hypnosis.schema.json): flat only, bound to an acknowledged context of a
+// session that listed npc.hypnosis.v1. Apply carries the player's instruction; undo carries the token the apply returned.
+struct NpcHypnosisUndo { std::uint64_t revision_id{}, expected_revision{}; };
+inline std::string encode_npc_hypnosis(const EventContext& context, const Identity& actor, std::string_view instruction,
+                                       const std::optional<NpcHypnosisUndo>& undo) {
+    if (context.protocol_version != 2 || context.runtime_variant != "flat" || context.context_sequence == 0 ||
+        std::ranges::find(context.capabilities, "npc.hypnosis.v1") == context.capabilities.end())
+        throw std::invalid_argument{"npc hypnosis requires a bound, negotiated flat v2 context"};
+    auto payload = object({{"action", std::string{undo ? "undo" : "apply"}}, {"actor", identity_value(actor)}});
+    if (undo) {
+        constexpr std::uint64_t wire_max = 9'007'199'254'740'991ULL;
+        if (undo->revision_id == 0 || undo->revision_id > wire_max || undo->expected_revision != undo->revision_id)
+            throw std::invalid_argument{"invalid npc hypnosis undo token"};
+        payload.emplace_back("undo", json::Value{object({{"revision_id", undo->revision_id}, {"expected_revision", undo->expected_revision}})});
+    } else {
+        payload.emplace_back("instruction", std::string{instruction});
+    }
+    return encode_event(context, "npc_hypnosis", json::Value{std::move(payload)});
+}
+// The JSON detail of status npc_hypnosis_applied or npc_hypnosis_undone: whether the profile changed, and the token that
+// undoes an applied change (none when nothing changed). nullopt for any other status or a bad detail.
+struct NpcHypnosisResult { bool changed{}; std::optional<NpcHypnosisUndo> undo; };
+[[nodiscard]] inline std::optional<NpcHypnosisResult> npc_hypnosis_result(const Status& status) {
+    if ((status.code != "npc_hypnosis_applied" && status.code != "npc_hypnosis_undone") || status.detail.empty()) return std::nullopt;
+    try {
+        const auto value = json::parse(status.detail);
+        const auto* changed = value.is_object() ? value.find("changed") : nullptr;
+        if (!changed || !changed->is_bool()) return std::nullopt;
+        NpcHypnosisResult result{changed->as_bool(), std::nullopt};
+        const auto* undo = value.find("undo");
+        if (undo && undo->is_object()) {
+            const auto number = [&](const char* key) -> std::uint64_t {
+                const auto* found = undo->find(key);
+                if (!found) return 0;
+                if (const auto* unsigned_value = std::get_if<std::uint64_t>(&found->storage())) return *unsigned_value;
+                if (const auto* signed_value = std::get_if<std::int64_t>(&found->storage()); signed_value && *signed_value > 0)
+                    return static_cast<std::uint64_t>(*signed_value);
+                return 0;
+            };
+            NpcHypnosisUndo token{number("revision_id"), number("expected_revision")};
+            if (token.revision_id == 0 || token.expected_revision != token.revision_id) return std::nullopt;
+            result.undo = token;
+        }
+        return result;
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
 }
 inline std::string encode_init(const EventContext& context, std::string locale, bool hmd_pose_fresh=false,
                                const std::vector<LoadedPlugin>& loaded_plugins = {},

@@ -641,6 +641,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     // Readable notes: only an exact audited flat init with its plugin manifest, on a migrated schema.
     $readableNotes=$status==='init_accepted' && \Synth\Bootstrap::has('db')
         && \Synth\Managers\ReadingManager\ReadableNotes::isOffered(\Synth\Bootstrap::db(),$event);
+    // In-game Hypnosis: a flat init that listed it, only while NPC_HYPNOSIS_ENABLED is on.
+    $npcHypnosis=$status==='init_accepted'
+        && \Synth\Managers\CharacterManager\NpcHypnosisWire::isOffered(\Synth\Bootstrap::has('db') ? \Synth\Bootstrap::db() : null,$event);
     if ($status === 'init_accepted' && ($event['type'] ?? '') === 'init'
         && ($event['protocol_version'] ?? 1) === 2 && ($event['runtime_variant'] ?? '') === 'flat') {
         $quests = in_array('context.quest_events', $event['capabilities'] ?? [], true);
@@ -718,6 +721,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
+    if ($npcHypnosis) $statusPayload['npc_hypnosis'] = true;
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.
     if (is_array($detail['spectator'] ?? null) && ($event['type'] ?? '') === 'init'
         && str_starts_with($status, 'init_') && str_ends_with($status, '_accepted')) $statusPayload['spectator'] = $detail['spectator'];

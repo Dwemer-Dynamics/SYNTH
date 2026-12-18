@@ -106,6 +106,9 @@
         },
         "readable_notes": {
           "type": "boolean"
+        },
+        "npc_hypnosis": {
+          "type": "boolean"
         }
       },
       "maxProperties": 64

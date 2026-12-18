@@ -117,7 +117,7 @@ are added only where a package needs a server endpoint (for the web UI or a new 
 | `context/history-delete`, `dialogue/scene-note` | `context/history-delete` and `dialogue/scene-note` (the in-game chat panel). SYNTH keeps one player scene note per playthrough for one hour in `core_player_scene_note` | P48 |
 | `locations/place`, `locations/sync-status` | `locations/save`; `locations/catalog` (the Locations page's reads, P41) | P03 |
 | `vision/` background, equipment, policy, status | `vision/describe`. Background frames, the policy and status routes and the equipment report are not ported (P26: background frames would call the vision provider without a click) | P26 |
-| `npc/hypnosis`, `save/rollback-decision`, `narrator/web` | `npcs/{id}/hypnosis` (NPC editor only, off by default; Undo is the profile-revisions Revert). No in-game chat mode | P18, P50, P24 |
+| `npc/hypnosis`, `save/rollback-decision`, `narrator/web` | `npcs/{id}/hypnosis` (NPC editor, off by default; Undo is the profile-revisions Revert); in game `/hypnosis <instruction>` and `/hypnosis undo` (flat, v2 `npc_hypnosis`) | P18, P50, P24 |
 | `speech/` open-mic, target, test; `tts/` connector-test, narrator-preview; `connectors/test` | `speech/transcribe`, `tts/*` (four) | P49, P36 |
 | `config/*`, `player-summary`, `npc-info`, `player-voice/menu`, `gallery/file` | Served by `ui/*.php` pages | P35, P40, P37 |
 | `mcp` | `mcp` (`api/v1/mcp.php`, answered before the extension hooks) | parity (P46) |

@@ -191,6 +191,25 @@ a model. A shared note reaches only that recipient's later prompts, as quoted
 document text, from a save that contains the share.
 On the server a shared revision is also kept as a `note` readable, so its recipient
 can read it aloud on request like a terminal entry; that adds nothing to the wire.
+## In-game Hypnosis (2026-12-18)
+
+`npc.hypnosis.v1` is flat v2 only; a VR, v1 or undeclared use is rejected at ingress. The client lists it only when it
+has the confirmation box. Only an init whose status carries `npc_hypnosis: true` grants it, and the server grants it only
+while `NPC_HYPNOSIS_ENABLED` is on. The client sends `npc_hypnosis` only after that grant and after the player's Yes.
+
+`npc_hypnosis` (`npc-hypnosis.schema.json`) is bound to a context the client publishes before the box opens. `actor` is
+the NPC an ordinary typed turn would address. `action: "apply"` carries `instruction`: 1 to 500 characters, no control
+characters, not blank. `action: "undo"` carries `undo`, the token an apply returned (`revision_id` equals
+`expected_revision`). The server resolves the actor to the NPC the game registered for the session's playthrough; a
+runtime `0xFF` actor or an unregistered one is `not_found`. Apply makes one model call on the Dynamic Profile connector
+after the claim is committed, so an exact repeat is answered `request_pending` while it runs and replayed afterwards.
+
+Acknowledgements: status `npc_hypnosis_applied` or `npc_hypnosis_undone` with a JSON `detail` (`$defs/result`):
+`changed`, `fields`, `shadowed` (fields a save's dynamic profile revision hides, or null) and `undo` (null after an undo
+or when nothing changed). Refusals are terminal statuses (`$defs/refusal`): `disabled`, `no_connector`, `not_found`,
+`profile_locked`, `changed_meanwhile`, `stale_revision` (the profile changed after that Hypnosis, or it was already
+undone) and `not_generated` (the model answer was unusable). Nothing is stored on a refusal.
+
 ## Event comments (2026-12-09)
 
 Capability `dialogue.event_comments`, flat and v2 only. Only an init whose status carries `event_comments: true` grants

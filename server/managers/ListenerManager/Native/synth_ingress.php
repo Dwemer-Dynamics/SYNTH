@@ -1020,6 +1020,13 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         synth_protocol_expect_exact_keys($payload,$type==='note_share' ? ['mode'] : ['book','body'],$type==='note_share' ? [] : ['title'],'payload');
         try {$payload=\Synth\Managers\ReadingManager\ReadableNotes::validatePayload($type,$payload);}
         catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}
+    } elseif ($type === 'npc_hypnosis') {
+        // In-game Hypnosis (managers/CharacterManager/NpcHypnosisWire): v2 only, a closed apply or undo payload.
+        if ($version!==2) synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>'npc_hypnosis_v2_required']]);
+        if (!array_key_exists('actor',$payload)) synth_protocol_fail('invalid_payload',422,[['field'=>'payload.actor','issue'=>'required']]);
+        $payload['actor']=synth_protocol_validate_identity($payload['actor'],'payload.actor');
+        try {$payload=\Synth\Managers\CharacterManager\NpcHypnosisWire::validatePayload($payload);}
+        catch (DomainException $error) {synth_protocol_fail('invalid_payload',422,[['field'=>'payload','issue'=>$error->getMessage()]]);}
     } elseif (in_array($type,['narrator_command','narrator_turn','narrator_receipt'],true)) {
         require_once dirname(__DIR__, 3).'/lib'.'/synth_private_narrator.php';
         $payload=synth_private_narrator_validate_payload($type,$payload);
@@ -1068,7 +1075,7 @@ function synth_protocol_validate_event(array $event): array
 
     $types = ['init', 'input_text', 'input_audio', 'context', 'activate', 'trigger', 'profile_refresh', 'diary_request', 'action_result', 'cancel', 'halt'];
     if ($version === 2) array_push($types,'control','social_task_request','social_task_progress','speech_receipt',
-        'narrator_command','narrator_turn','narrator_receipt','location_catalog','save_created','save_rollback','note_read','note_share',
+        'narrator_command','narrator_turn','narrator_receipt','location_catalog','save_created','save_rollback','note_read','note_share','npc_hypnosis',
         ...\Synth\Managers\NpcRegistration\RuntimeActorWire::TYPES);
     $valid = in_array($version, [1, 2], true)
         && $event['schema'] === 'synth.event.v' . $version
@@ -1091,7 +1098,7 @@ function synth_protocol_validate_event(array $event): array
         synth_protocol_fail('invalid_envelope', 422, [['field' => 'event', 'issue' => 'invalid']]);
     }
     if ($version === 2) {
-        $bound = in_array($event['type'], ['input_text', 'input_audio', 'activate', 'trigger', 'profile_refresh', 'diary_request', 'action_result','social_task_request','social_task_progress','speech_receipt','narrator_command','narrator_turn','narrator_receipt','note_read','note_share'], true);
+        $bound = in_array($event['type'], ['input_text', 'input_audio', 'activate', 'trigger', 'profile_refresh', 'diary_request', 'action_result','social_task_request','social_task_progress','speech_receipt','narrator_command','narrator_turn','narrator_receipt','note_read','note_share','npc_hypnosis'], true);
         $sequence = $event['context_sequence'];
         if (!is_int($sequence) || $sequence > 9007199254740991
             || ($bound ? $sequence < 1 : $sequence !== 0)) {
@@ -1193,6 +1200,10 @@ function synth_protocol_validate_event(array $event): array
     if ((isset($seen['note.read.v1']) || isset($seen['note.share.v1']) || str_starts_with($event['type'],'note_'))
         && !\Synth\Managers\ReadingManager\ReadableNotes::supported($event,isset($seen['note.share.v1']) || $event['type']==='note_share'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_note_capability_required']]);
+    // In-game Hypnosis is flat-only; a VR, v1 or undeclared use is refused rather than silently ignored.
+    if ((isset($seen[\Synth\Managers\CharacterManager\NpcHypnosisWire::CAPABILITY]) || $event['type']==='npc_hypnosis')
+        && !\Synth\Managers\CharacterManager\NpcHypnosisWire::supported($event))
+        synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_hypnosis_capability_required']]);
     // Daily routines are applied by the flat game only; a VR or v1 declaration is refused rather than silently ignored.
     if (isset($seen[\Synth\Managers\NpcTaskManager\NpcSchedules::CAPABILITY]) && !\Synth\Managers\NpcTaskManager\NpcSchedules::supported($event))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_npc_schedules_capability_required']]);

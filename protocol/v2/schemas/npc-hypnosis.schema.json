@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synth.local/protocol/v2/schemas/npc-hypnosis.schema.json",
+  "title": "SYNTH v2 in-game Hypnosis (npc.hypnosis.v1): rewrite or restore the addressed NPC's personality, speech style and goals",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action", "actor"],
+  "properties": {
+    "action": {"enum": ["apply", "undo"]},
+    "actor": {"$ref": "../../v1/schemas/identity.schema.json"},
+    "instruction": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*[^\\s\\u0000-\\u001F\\u007F][^\\u0000-\\u001F\\u007F]*$"
+    },
+    "undo": {"$ref": "#/$defs/undo"}
+  },
+  "if": {"properties": {"action": {"const": "apply"}}},
+  "then": {"required": ["instruction"], "not": {"required": ["undo"]}},
+  "else": {"required": ["undo"], "not": {"required": ["instruction"]}},
+  "$defs": {
+    "undo": {
+      "title": "The undo token of the newest Hypnosis change: both numbers name that recorded profile change",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revision_id", "expected_revision"],
+      "properties": {
+        "revision_id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+        "expected_revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991}
+      }
+    },
+    "result": {
+      "title": "The JSON detail of status npc_hypnosis_applied or npc_hypnosis_undone",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["changed", "fields", "shadowed", "undo"],
+      "properties": {
+        "changed": {"type": "boolean"},
+        "fields": {
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {"enum": ["personality", "speechstyle", "goals"]}
+        },
+        "shadowed": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "array", "maxItems": 3, "uniqueItems": true, "items": {"enum": ["personality", "speechstyle", "goals"]}}
+          ]
+        },
+        "undo": {
+          "anyOf": [
+            {"type": "null"},
+            {"$ref": "#/$defs/undo"}
+          ]
+        }
+      }
+    },
+    "refusal": {
+      "title": "The terminal status code of a refused npc_hypnosis; nothing was stored",
+      "enum": ["disabled", "no_connector", "not_found", "profile_locked", "changed_meanwhile", "stale_revision", "not_generated"]
+    }
+  }
+}
