@@ -1,4 +1,4 @@
-// Settings navigation searches rendered pages. Only the editor supplies editable rows.
+// Search rendered pages and settings. Only the editor supplies live controls.
 (() => {
     'use strict';
     const dialog = document.querySelector('.synth-settings-nav [data-search]');
@@ -18,7 +18,7 @@
 
     const available = link =>
         link.matches('.synth-top-all a.synth-top-item[href]') && link.isConnected &&
-        !link.closest('[hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]');
+        !link.closest('[disabled], [hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]');
 
     const current = source => available(source.link) && source.link.href === source.href;
 
@@ -46,6 +46,34 @@
         return items;
     };
 
+    // Outside the editor, join the optional index to the current compact menu.
+    const settings = menu => {
+        if (editor) return catalog;
+        const destinations = SynthUi.settingDestinations;
+        if (!Array.isArray(destinations)) return [];
+        const sections = new Map();
+        for (const {link, label} of menu) {
+            const category = link.dataset.settingsSection;
+            if (!category || sections.has(category) || link.origin !== location.origin) continue;
+            const params = new URL(link.href).searchParams;
+            if (params.get('tab') === 'settings' && params.get('settings_tab') === category) {
+                sections.set(category, {link, label});
+            }
+        }
+        const items = [];
+        const seen = new Set();
+        for (const entry of destinations) {
+            const {key, label, category, section, id} = entry ?? {};
+            const page = sections.get(category);
+            if (!page || ![key, label, section, id].every(value => typeof value === 'string' && value.trim()) ||
+                !/^setting-global-[A-Za-z0-9_-]+$/.test(id) || seen.has(id)) continue;
+            seen.add(id);
+            const where = 'Settings › ' + page.label + ' › ' + section + ' · ' + key;
+            items.push({link: page.link, id, label, where});
+        }
+        return items;
+    };
+
     // Keep the active descendant inside the scrollable result area.
     const select = option => {
         if (!option || active === option) return;
@@ -64,7 +92,8 @@
         field.removeAttribute('aria-activedescendant');
         active = null;
         let count = 0;
-        for (const [kind, items, limit] of [['Settings', catalog, 12], ['Pages', pages(), 8], ['Prompts', prompts?.items ?? [], 6]]) {
+        const menu = pages();
+        for (const [kind, items, limit] of [['Settings', settings(menu), 12], ['Pages', menu, 8], ['Prompts', prompts?.items ?? [], 6]]) {
             if (!terms.length) break;
             const rank = item => {
                 const name = item.label.toLowerCase();
@@ -81,24 +110,28 @@
                 const source = item.link?.href;
                 const address = new URL(source ?? location.href);
                 if (kind === 'Prompts') address.searchParams.set('prompt', item.label);
-                else if (!item.link) {
-                    address.searchParams.set('settings_tab', item.category);
+                else if (kind === 'Settings') {
+                    if (editor) address.searchParams.set('settings_tab', item.category);
                     address.hash = item.id;
                 }
                 const option = h('a', {role: 'option', id: 'st-option-' + count++, href: address.href, tabindex: -1,
-                    title: kind === 'Prompts' ? item.label + ' · ' + item.where : null},
+                    title: kind === 'Prompts' || (kind === 'Settings' && !editor) ? item.label + ' · ' + item.where : null},
                     h('span', {text: item.icon ? item.icon + ' ' + item.label : item.label}),
                     h('span', {class: 'synth-muted', text: item.where}));
                 const activate = event => {
                     if (!dialog.open || !list.contains(option)) return event.preventDefault();
-                    if (option.href !== address.href || (item.link && (!available(item.link) || item.link.href !== source))) {
+                    const offPage = kind === 'Settings' && !editor;
+                    const stale = offPage && !settings(pages()).some(row => row.link === item.link &&
+                        row.id === item.id && row.label === item.label && row.where === item.where);
+                    if (stale ||
+                        option.href !== address.href || (item.link && (!available(item.link) || item.link.href !== source))) {
                         event.preventDefault();
                         render();
                         return;
                     }
                     if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
                     dialog.close();
-                    if (kind === 'Prompts') return;
+                    if (offPage || kind === 'Prompts') return;
                     event.preventDefault();
                     // Reuse the original category handler and the browser's leave-page guard.
                     if (item.link) item.link.click();

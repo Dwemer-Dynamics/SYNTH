@@ -43,6 +43,20 @@ final class FavoriteSettings {
     ];
     private readonly array $eligible;
 
+    /** Search only the global editor's keys. Never send definitions, defaults or saved preferences. */
+    public static function searchLabels(): array {
+        $definitions = ConfigManager::declaredDefinitions();
+        $labels = [];
+        foreach (self::CATALOG as $key) {
+            if (($definitions[$key]['readonly'] ?? true) === false
+                && ($key !== 'PROMPT_CONTEXT_OPTIONS' || array_filter(synthGetPromptContextOptionCatalog()))) {
+                $labels[$key] = synthPrettySettingLabel($key);
+            }
+        }
+
+        return $labels;
+    }
+
     /** Intersect the page layout with this server's published, editable definitions. */
     public function __construct() {
         $definitions = ConfigManager::shared()->definitions();
