@@ -205,6 +205,12 @@ SynthUi.page('settings', ctx => {
     let tabs = [];
     const rows = [];
     let busy = false;
+    let favoritePending = false;
+
+    // A lost reply can mean the write committed. Keep the lock and drafts until reload.
+    const unknownWrite = () => {
+        status(statusLine, 'The server did not confirm the change. Copy any drafts, then reload to check what was saved before trying again.', 'error');
+    };
 
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const dirtyRows = () => rows.filter(row => !same(row.read(), row.saved));
@@ -233,7 +239,7 @@ SynthUi.page('settings', ctx => {
         }
         updatePreview?.();
     };
-    const release = guard(() => dirtyRows().length > 0);
+    const release = guard(() => busy || dirtyRows().length > 0);
 
     const frame = root.closest('.synth-page-frame');
     // Track the card under the sticky jump bar, including after a search or tab change.
@@ -463,7 +469,6 @@ SynthUi.page('settings', ctx => {
         const notice = h('p', {class: 'synth-status', role: 'status', hidden: true});
         panelsBox.before(notice);
         const homes = new Map();
-        let pending = false;
         const place = () => {
             for (const [key, {row, marker, category, where, star}] of homes) {
                 const on = saved.favorites.includes(key);
@@ -487,8 +492,9 @@ SynthUi.page('settings', ctx => {
 
         // A lost acknowledgement may have committed. Read once and never replay the click.
         const toggle = async (key, star) => {
-            if (pending || star.disabled || signal.aborted) return;
-            pending = true;
+            if (favoritePending || panelsBox.inert || star.disabled || signal.aborted) return;
+            favoritePending = true;
+            syncPresetButtons();
             notice.hidden = true;
             const favorite = !saved.favorites.includes(key);
             const expected = saved.revision;
@@ -522,7 +528,8 @@ SynthUi.page('settings', ctx => {
             }
             if (signal.aborted) return;
             place();
-            pending = false;
+            favoritePending = false;
+            syncPresetButtons();
             for (const home of homes.values()) home.star.disabled = locked;
             if (focused && document.activeElement === document.body) {
                 if (!locked && star.getClientRects().length) star.focus();
@@ -690,6 +697,7 @@ SynthUi.page('settings', ctx => {
         // Keep the validated batch stable while earlier requests are in flight.
         const submitted = new Map(dirty.map(row => [row, row.read()]));
         busy = true;
+        syncPresetButtons();
         updatePreview?.invalidate?.();
         refresh();
         status(statusLine, `Saving ${dirty.length} setting${dirty.length === 1 ? '' : 's'}…`);
@@ -699,23 +707,35 @@ SynthUi.page('settings', ctx => {
             const value = submitted.get(row);
             try {
                 const answer = await api.json(url.edit('/config/' + encodeURIComponent(row.key)), {method: 'PATCH', body: {value}, purpose: api.EDIT, signal});
-                row.saved = answer.item?.value ?? value;
+                if (answer.ok !== true || answer.item?.key !== row.key || !Object.hasOwn(answer.item, 'value')) {
+                    throw new Error();
+                }
+                row.saved = answer.item.value;
                 if (same(row.read(), value)) {
                     row.write(row.saved);
                     row.saved = row.read();
                 }
                 error.hidden = true;
             } catch (problem) {
-                if (problem?.name === 'AbortError') return;
+                if (signal.aborted) return;
+                if (problem.unknown !== false) {
+                    error.textContent = 'Save unconfirmed. The batch stopped here.';
+                    error.hidden = false;
+                    refresh();
+                    unknownWrite();
+                    reveal(row);
+                    return;
+                }
                 failed += 1;
-                error.textContent = problem.unknown ? 'The server did not confirm this change. Reload to see whether it was saved.' : problem.message;
+                error.textContent = problem.message;
                 error.hidden = false;
             }
         }
         busy = false;
+        syncPresetButtons();
         refresh();
         if (failed) {
-            status(statusLine, `${failed} setting${failed === 1 ? ' was' : 's were'} unconfirmed. Each one says why.`, 'error');
+            status(statusLine, `${failed} setting${failed === 1 ? ' was' : 's were'} rejected. Each one says why.`, 'error');
             const first = rows.find(row => !row.node.querySelector('.st-row-error').hidden);
             if (first) reveal(first);
         } else {
@@ -724,6 +744,7 @@ SynthUi.page('settings', ctx => {
         }
     });
     discard.addEventListener('click', () => {
+        if (busy) return;
         for (const row of dirtyRows()) { row.write(row.saved); row.node.querySelector('.st-row-error').hidden = true; }
         status(statusLine, '');
         refresh();
@@ -768,9 +789,10 @@ SynthUi.page('settings', ctx => {
     const chosenPreset = () => presetState.presets.find(preset => preset.id === presetSelect.value) || null;
     const syncPresetButtons = () => {
         const preset = chosenPreset();
-        presetButtons.apply.disabled = !preset;
-        presetButtons.save.disabled = !presetState.token;
-        presetButtons.overwrite.disabled = !preset || preset.built_in;
+        presetSelect.disabled = busy || !presetState.token;
+        presetButtons.apply.disabled = presetSelect.disabled || favoritePending || !preset;
+        presetButtons.save.disabled = presetSelect.disabled;
+        presetButtons.overwrite.disabled = presetSelect.disabled || !preset || preset.built_in;
         presetNote.textContent = preset?.description || 'Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.';
     };
     const showPresets = (presets, keep) => {
@@ -778,7 +800,6 @@ SynthUi.page('settings', ctx => {
         presetSelect.replaceChildren(h('option', {value: '', text: presetState.presets.length ? 'Choose a preset…' : 'No presets yet'}),
             ...presetState.presets.map(preset => h('option', {value: preset.id, text: preset.name + (preset.built_in ? ' (built in)' : '')})));
         presetSelect.value = presetState.presets.some(preset => preset.id === keep) ? keep : '';
-        presetSelect.disabled = false;
         syncPresetButtons();
     };
     const loadPresets = async () => {
@@ -809,42 +830,60 @@ SynthUi.page('settings', ctx => {
         try { context = JSON.parse(byKey.get(CONTEXT)?.read() || '{}'); } catch { context = {}; }
         return {settings, prompt_context_options: context};
     };
-    const presetPost = body => api.json(presetEndpoint, {method: 'POST', body: {...body, csrf_token: presetState.token}, purpose: api.EDIT, signal});
-    presetButtons.apply.addEventListener('click', async () => {
+    // Only Apply reloads. Freeze editors after consent so later input cannot be lost.
+    const presetPost = async body => {
+        const applying = body.action === 'apply';
+        busy = true;
+        panelsBox.inert = applying;
+        syncPresetButtons();
+        refresh();
+        status(statusLine, applying ? 'Applying preset…' : 'Saving preset…');
+        try {
+            const answer = await api.json(presetEndpoint, {method: 'POST', body: {...body, csrf_token: presetState.token}, purpose: api.EDIT, signal});
+            if (signal.aborted) return;
+            if (answer.ok !== true || !answer.preset?.id || (body.preset_id && answer.preset.id !== body.preset_id)) throw new Error();
+            if (applying) {
+                if (!Number.isInteger(answer.settings_updated) || answer.settings_updated < 0) throw new Error();
+                release();
+                toast(`Applied "${answer.preset.name}" (${answer.settings_updated} settings). Reloading…`);
+                window.location.reload();
+                return;
+            }
+            if (!answer.presets?.some(item => item.id === answer.preset.id)) throw new Error();
+            showPresets(answer.presets, answer.preset.id);
+            toast(`Saved "${answer.preset.name}". Active settings are unchanged.`);
+        } catch (error) {
+            if (signal.aborted) return;
+            panelsBox.inert = false;
+            if (error.unknown !== false) {
+                unknownWrite();
+                return;
+            }
+            toast(error.message, {kind: 'error'});
+        }
+        busy = false;
+        syncPresetButtons();
+        refresh();
+        status(statusLine, '');
+    };
+    presetButtons.apply.addEventListener('click', () => {
+        if (presetButtons.apply.disabled) return;
         const preset = chosenPreset();
-        if (!preset) return;
         const drafts = dirtyRows().length ? ' Your unsaved changes are discarded.' : '';
-        if (!window.confirm(`Apply "${preset.name}" to your global settings and reload the page?${drafts}`)) return;
-        try {
-            const answer = await presetPost({action: 'apply', preset_id: preset.id});
-            release();
-            toast(`Applied "${preset.name}" (${Number(answer.settings_updated) || 0} settings). Reloading…`);
-            window.location.reload();
-        } catch (error) {
-            if (error?.name !== 'AbortError') toast(error.message || 'The preset could not be applied.', {kind: 'error'});
+        if (window.confirm(`Apply "${preset.name}" to your global settings and reload the page?${drafts}`)) {
+            presetPost({action: 'apply', preset_id: preset.id});
         }
     });
-    presetButtons.save.addEventListener('click', async () => {
+    presetButtons.save.addEventListener('click', () => {
+        if (presetButtons.save.disabled) return;
         const name = (window.prompt('Name the new preset. It stores the values shown here, unsaved changes included; nothing is applied.') || '').trim();
-        if (!name) return;
-        try {
-            const answer = await presetPost({action: 'save', name, ...snapshot()});
-            showPresets(answer.presets, answer.preset?.id);
-            toast(`Saved "${answer.preset?.name || name}". Active settings are unchanged.`);
-        } catch (error) {
-            if (error?.name !== 'AbortError') toast(error.message || 'The preset could not be saved.', {kind: 'error'});
-        }
+        if (name) presetPost({action: 'save', name, ...snapshot()});
     });
-    presetButtons.overwrite.addEventListener('click', async () => {
+    presetButtons.overwrite.addEventListener('click', () => {
+        if (presetButtons.overwrite.disabled) return;
         const preset = chosenPreset();
-        if (!preset || preset.built_in) return;
-        if (!window.confirm(`Replace "${preset.name}" with the values shown here? Active settings are unchanged.`)) return;
-        try {
-            const answer = await presetPost({action: 'overwrite', preset_id: preset.id, name: preset.name, ...snapshot()});
-            showPresets(answer.presets, preset.id);
-            toast(`Updated "${preset.name}".`);
-        } catch (error) {
-            if (error?.name !== 'AbortError') toast(error.message || 'The preset could not be saved.', {kind: 'error'});
+        if (window.confirm(`Replace "${preset.name}" with the values shown here? Active settings are unchanged.`)) {
+            presetPost({action: 'overwrite', preset_id: preset.id, name: preset.name, ...snapshot()});
         }
     });
 
