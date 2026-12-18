@@ -156,7 +156,20 @@
         byId('chat-scene-toggle').setAttribute('aria-expanded', String(open));
     }
 
+    const roleplayFields = Array.from(byId('roleplay-section').querySelectorAll('[data-roleplay]'));
+    const discardRoleplay = document.createElement('button');
+    discardRoleplay.hidden = true;
+    byId('profile-close').before(discardRoleplay);
+
+    function roleplayDirty() {
+        return roleplayFields.some(field => field.value !== field.dataset.saved);
+    }
+
     function closeProfile() {
+        // The editor belongs only to the selected row in this frozen opening.
+        discardRoleplay.hidden = true;
+        for (const field of roleplayFields) field.value = field.dataset.saved = '';
+        byId('roleplay-status').textContent = '';
         clearTimeout(profileTimer);
         dialog.hidden = true;
         byId('profile-close').textContent = 'Back';
@@ -957,6 +970,7 @@
         profileTimer = setTimeout(() => {
             if (number !== pendingProfile || disconnected || pendingClose) return;
             writing = false;
+            discardRoleplay.hidden = true;
             byId('profile-close').textContent = 'Back';
             if (!retrying) return readProfile(true);
             pendingProfile = 0;
@@ -967,6 +981,7 @@
 
     function readProfile(retrying = false) {
         if (!selected || writing) return;
+        discardRoleplay.hidden = true;
         revision = '';
         settings.hidden = settings.disabled = true;
         byId('profile-refresh').disabled = true;
@@ -978,11 +993,11 @@
 
     function editProfile(action, fields) {
         if (!selected || settings.disabled || writing || !revision) return;
-        if (action !== 'profileRoleplay' && Array.from(byId('roleplay-section').querySelectorAll('[data-roleplay]'))
-            .some(field => field.value !== field.dataset.saved)) {
+        if (action !== 'profileRoleplay' && roleplayDirty()) {
             byId('profile-problem').textContent = 'Save or undo your roleplay edits first.';
             return;
         }
+        discardRoleplay.hidden = true;
         writing = true;
         byId('profile-close').textContent = 'Close chat';
         settings.disabled = byId('profile-refresh').disabled = true;
@@ -995,7 +1010,8 @@
     // Each field is limited to 4,000 bytes, as the server checks.
     byId('roleplay-save').onclick = () => {
         const fields = {};
-        for (const field of byId('roleplay-section').querySelectorAll('[data-roleplay]')) {
+        if (byId('roleplay-section').hidden || byId('roleplay-save').disabled) return;
+        for (const field of roleplayFields) {
             if (new TextEncoder().encode(field.value).length > 4000) {
                 byId('roleplay-status').textContent = field.previousElementSibling.textContent + ' is too long.';
                 return field.focus();
@@ -1021,6 +1037,7 @@
         if (!selected || reply.rid !== selected.rid || reply.request !== pendingProfile ||
             !pendingProfile || reply.writing) return;
         clearTimeout(profileTimer);
+        discardRoleplay.hidden = true;
         const saved = writing;
         writing = false;
         byId('profile-close').textContent = 'Back';
@@ -1071,15 +1088,26 @@
         byId('connector-section').hidden = !connectors.childElementCount;
         // Null text is longer than the in-game editor takes; it stays a dashboard edit.
         const roleplay = data.roleplay;
-        const fields = byId('roleplay-section').querySelectorAll('[data-roleplay]');
-        byId('roleplay-section').hidden = roleplay === undefined || !can('profileRoleplay');
-        fields.forEach(field => {
-            field.value = typeof roleplay?.[field.dataset.roleplay] === 'string' ? roleplay[field.dataset.roleplay] : '';
-            field.dataset.saved = field.value;
-            field.readOnly = !roleplay;
-        });
-        byId('roleplay-save').disabled = !roleplay;
+        const available = roleplayFields.every(field =>
+            typeof roleplay?.[field.dataset.roleplay] === 'string');
+        byId('roleplay-section').hidden = !can('profileRoleplay') || (!available && roleplay !== null);
+        for (const field of roleplayFields) {
+            field.readOnly = !available;
+            if (!available) {
+                if (field.value === field.dataset.saved) field.value = field.dataset.saved = '';
+                continue;
+            }
+            // A read rebases untouched fields. Only a confirmed write replaces the whole draft.
+            const keep = !saved && field.value !== field.dataset.saved;
+            field.dataset.saved = roleplay[field.dataset.roleplay].replace(/\r\n?/g, '\n');
+            if (!keep) field.value = field.dataset.saved;
+        }
+        byId('roleplay-save').disabled = !available;
         byId('roleplay-status').textContent = roleplay === null ? 'Too long to edit in game. Use the server dashboard.' : '';
+        if (roleplayDirty()) {
+            byId('profile-problem').textContent = available && !data.locked ?
+                'Unsaved roleplay edits kept. Review before saving.' : 'Unsaved roleplay edits kept. Read again to retry.';
+        }
         settings.hidden = false;
         settings.disabled = data.locked === true;
     }
@@ -1242,7 +1270,19 @@
     byId('show-npcs').onclick = () => showDescription(false);
     byId('description').onclick = () => showDescription(byId('notes').hidden);
     byId('chat-scene-toggle').onclick = () => showScene(drawer.hidden);
-    byId('profile-close').onclick = () => writing ? close() : closeProfile();
+    discardRoleplay.onclick = () => writing ? close() : closeProfile();
+    byId('roleplay-section').oninput = () => {
+        discardRoleplay.hidden = true;
+        byId('profile-problem').textContent = roleplayDirty() ? 'Unsaved roleplay edits.' : '';
+    };
+    byId('profile-close').onclick = () => {
+        if (!roleplayDirty()) return writing ? close() : closeProfile();
+        discardRoleplay.textContent = writing ? 'Discard draft and close chat' : 'Discard draft and go back';
+        discardRoleplay.hidden = false;
+        byId('profile-problem').textContent = writing ?
+            'The save may still finish.' : 'Keep editing or discard your unsaved roleplay edits.';
+        byId('profile-close').focus();
+    };
     byId('profile-refresh').onclick = () => readProfile();
     note.oninput = () => { byId('note-status').textContent = ''; };
     byId('save').onclick = () => changeNote(false);
