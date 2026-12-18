@@ -22,24 +22,7 @@ final class RoutineHoursProposal {
 
         $start = $from * 60;
         $end = $to * 60;
-        $target = null;
-        $seen = [];
-        foreach ($slots as $row) {
-            if (!is_array($row) || !self::ownedSlot($row, $owner) || isset($seen[$row['activity']])) {
-                return null;
-            }
-            $seen[$row['activity']] = true;
-            // Rank is global. Even an unsent sibling can conflict with a revised window.
-            if ($row['id'] === $id) {
-                if ($target !== null || $row['rank'] > NpcSchedules::MAX_ENTRIES
-                    || ($row['start_minute'] === $start && $row['end_minute'] === $end)) {
-                    return null;
-                }
-                $target = $row;
-            } elseif (NpcSchedules::overlaps($start, $end, $row['start_minute'], $row['end_minute'])) {
-                return null;
-            }
-        }
+        $target = self::target($owner, $slots, $id, $start, $end);
         if ($target === null) {
             return null;
         }
@@ -59,6 +42,67 @@ final class RoutineHoursProposal {
             ],
             'warning' => 'Changing these hours may cause another attempt on the same game day.',
         ];
+    }
+
+    /** A remembered alias may be rebound. Match the versioned choice, never the name alone. */
+    public static function place(array $context, array $owner, array $slots, int $id, array $input): ?array {
+        if (!self::eligible($context, $owner) || !array_is_list($slots) || count($slots) > 2
+            || !($target = self::target($owner, $slots, $id))) {
+            return null;
+        }
+        $places = [];
+        $current = $target['place'];
+        foreach ($context['remembered'] as $place) {
+            if (!self::record($place['location_form_id'], $place['location_plugin'])
+                || NpcTaskActions::line($place['name'], 60) !== $place['name']
+                || ($current !== null && $current['location_form_id'] === $place['location_form_id']
+                    && strcasecmp($current['location_plugin'], $place['location_plugin']) === 0)) {
+                continue;
+            }
+            $places[] = $place;
+            if ($input['choice'] === $place['choice']) {
+                return [
+                    'id' => $id, 'revision' => $target['revision'],
+                    'who' => [
+                        'playthrough_id' => $owner['playthrough_id'], 'actor' => $owner['actor'],
+                        'npc_form_id' => $target['npc_form_id'], 'npc_plugin' => $target['npc_plugin'],
+                    ],
+                    'what' => ['activity' => $target['activity'], 'place' => $current, 'proposed' => $place],
+                    'when' => ['daily' => true, 'current' => NpcSchedules::window($target['start_minute'], $target['end_minute'])],
+                    'warning' => 'Changing this place may cause another attempt on the same game day.',
+                ];
+            }
+        }
+
+        return $input['choice'] === null ? ['places' => $places] : null;
+    }
+
+    /** A destination edit keeps the exact stored minutes, including overnight windows. */
+    private static function target(array $owner, array $slots, int $id, ?int $start = null, ?int $end = null): ?array {
+        $target = null;
+        $seen = [];
+        foreach ($slots as $row) {
+            if (!is_array($row) || !self::ownedSlot($row, $owner) || isset($seen[$row['activity']])) {
+                return null;
+            }
+            $seen[$row['activity']] = true;
+            // Rank is global. Even an unsent sibling can conflict with a revised window.
+            if ($row['id'] === $id) {
+                if ($target !== null || $row['rank'] > NpcSchedules::MAX_ENTRIES
+                    || ($start !== null && $row['start_minute'] === $start && $row['end_minute'] === $end)) {
+                    return null;
+                }
+                $target = $row;
+            } else {
+                $sibling = $row;
+            }
+        }
+        if ($target !== null && isset($sibling) && NpcSchedules::overlaps($start ?? $target['start_minute'],
+            $end ?? $target['end_minute'], $sibling['start_minute'], $sibling['end_minute'])) {
+            return null;
+        }
+
+        return $target;
     }
 
     /** Require a saved flat context and an independently resolved non-player identity. */

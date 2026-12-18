@@ -56,6 +56,23 @@ final class Automations {
         return $edit->confirm($id, $hours, $decision) ? ['saved' => true] : null;
     }
 
+    /** Resolve only choices generated for this routine on the displayed load. */
+    public static function routinePlace(array $body): ?array {
+        $edit = $body['confirm'] === 'EDIT_ROUTINE_PLACE';
+        if ($edit !== isset($body['expected']) || ($edit && !is_string($body['expected']))) {
+            return null;
+        }
+        $result = Automation::routineEdit((int) $body['id'], ['choice' => $body['choice'] ?? null],
+            RoutineHoursProposal::place(...), static fn (array $load): bool => self::verifiedLoad($body, $load) !== null,
+            $body['expected'] ?? null, NpcTaskActions::MAX_PLACES);
+        if ($result === null || $body['confirm'] !== 'REVIEW_ROUTINE_PLACE') {
+            return $result;
+        }
+        $result['id'] = $body['id'];
+
+        return ['review' => $result];
+    }
+
     /** Discard the overview if the active load changes during the read. */
     public static function overview(object $db): ?array {
         $load = AiQuest::loadedSession();
@@ -109,6 +126,7 @@ final class Automations {
             'schedule_limit' => $flat && in_array(NpcSchedules::CAPABILITY, $capabilities, true) ? NpcSchedules::MAX_ENTRIES : 0,
             'social' => $social, 'routines' => $data['routines'], 'commitments' => $data['commitments'], 'visits' => $visits,
             'recent_visits' => $recentVisits, 'hours_available' => $data['hours_available'],
+            'places_available' => $data['hours_available'],
         ];
     }
 

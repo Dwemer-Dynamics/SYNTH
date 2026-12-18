@@ -50,7 +50,7 @@
 .automations details p { margin: 6px 0 0; font-size: .85em; }
 .automations details button { margin-top: 8px; }
 .automations [data-claimed] { border-inline-start: 4px solid currentColor; }
-.automations [data-hours] { margin-inline-start: 8px; }
+.automations :is([data-hours], [data-place]) { margin-inline-start: 8px; }
 .automations .routine-hours {
     width: min(520px, 94vw);
     max-width: revert;
