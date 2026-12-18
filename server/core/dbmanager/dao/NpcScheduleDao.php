@@ -113,11 +113,24 @@ final class NpcScheduleDao
     /** Removes the NPC's entry for one activity, or every entry when $activity is null; returns how many went. */
     public function clear(string $playthroughId, string $npcFormId, string $npcPlugin, ?string $activity): int
     {
-        return $this->connection()->executeStatement(
-            'DELETE FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ?
-               AND lower(npc_plugin) = lower(?) AND (CAST(? AS text) IS NULL OR activity = ?)',
-            [$playthroughId, $npcFormId, $npcPlugin, $activity, $activity]
-        );
+        $db = $this->connection();
+        $active = $db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver
+            ? pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
+            : $db->isTransactionActive();
+
+        $clear = function () use ($db, $playthroughId, $npcFormId, $npcPlugin, $activity): int {
+            // Take the same lock as set and hours before DELETE can visit the slots in either order.
+            $db->fetchOne("SELECT pg_advisory_xact_lock(hashtextextended('synth-schedule:' || ? || ':' || ?, 0))",
+                [$playthroughId, $npcFormId]);
+
+            return $db->executeStatement(
+                'DELETE FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ?
+                   AND lower(npc_plugin) = lower(?) AND (CAST(? AS text) IS NULL OR activity = ?)',
+                [$playthroughId, $npcFormId, $npcPlugin, $activity, $activity]
+            );
+        };
+
+        return $active ? $clear() : $this->inTransaction($clear);
     }
 
     /** @return list<array<string, mixed>> */
