@@ -342,6 +342,8 @@ deployment or game acceptance. See [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-
 
 ## AI Quest Manager
 
+Quest writes keep the editor on the original playthrough until the result is checked. Retry refresh only reads saved quests. Review an uncertain new save before submitting again.
+
 The [quest editor](../managers/QuestManager/README.md) can stop every active authored quest in the loaded
 playthrough. The web action requires typed confirmation and preserves revisions and progress. No migration,
 game command or asset cleanup is involved. [Acceptance checks](ALPHA-ACCEPTANCE.md#ai-quest-manager) remain open.
