@@ -259,10 +259,10 @@ public:
     [[nodiscard]] bool private_narrator_object_ready() const noexcept {
         return private_narrator_object_negotiated_.load(std::memory_order_acquire) && private_narrator_ready();
     }
-    // `/narrator read` (narrator.reading.v1) rides on the private narrator; this client listed it in its manifest.
+    // `/narrator read` rides on the private narrator with no manifest entry of its own (the v2 manifest is full). It is
+    // offered only where the server can have stored a readable: flat reading capture or note sharing. VR has neither.
     [[nodiscard]] bool private_narrator_reading_ready() const noexcept {
-        return private_narrator_ready() &&
-            std::ranges::find(options_.capabilities, "narrator.reading.v1") != options_.capabilities.end();
+        return private_narrator_ready() && protocol_native::narrator_reading_source(options_.capabilities);
     }
     // Everyone is offered and encoded only after this init carried a structured control_audience acknowledgement.
     [[nodiscard]] bool uses_everyone_contract() const noexcept {
@@ -2299,7 +2299,7 @@ private:
                     if (const auto* state = std::get_if<protocol_native::NarratorState>(&line.payload)) {
                         if (state->offer && std::ranges::find(options_.capabilities, "narrator.offers.v1") == options_.capabilities.end())
                             throw std::invalid_argument{"unnegotiated narrator offer"};
-                        if (state->reading && std::ranges::find(options_.capabilities, "narrator.reading.v1") == options_.capabilities.end())
+                        if (state->reading && !protocol_native::narrator_reading_source(options_.capabilities))
                             throw std::invalid_argument{"unnegotiated narrator reading"};
                         if ((!state->guest_id.empty() || (state->offer && state->offer->switch_selection)) &&
                             std::ranges::find(options_.capabilities, "narrator.conversation.v1") == options_.capabilities.end())

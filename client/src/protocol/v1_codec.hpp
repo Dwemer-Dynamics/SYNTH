@@ -282,7 +282,7 @@ struct NarratorObjectRef {
 struct NarratorObjectBinding { std::string definition_id; NarratorObjectRef object; };
 // A Narration page update waiting for the player's answer (narrator.offers.v1): a revision or selection change.
 struct NarratorOffer { std::uint64_t offer_id{}; NarratorRef narrator; bool switch_selection{}; };
-// The answer to `/narrator read` (narrator.reading.v1): the readable's title and the passage read or reached, of all.
+// The answer to `/narrator read`: the readable's title and the passage read or reached, of all.
 struct NarratorReading { std::string title, status; std::uint64_t passage{}, passages{}; };
 struct NarratorState {
     std::uint64_t state_id{};
@@ -1812,14 +1812,20 @@ inline void require_private_narrator_object(const EventContext& context) {
     if (std::ranges::find(context.capabilities, "narrator.object.v1") == context.capabilities.end())
         throw std::invalid_argument{"talking objects require the negotiated narrator.object.v1 capability"};
 }
+// `/narrator read` has no capability of its own: it needs a manifest that can store a readable (flat reading capture or
+// note sharing). The server sends `reading` only in answer to a read command.
+inline bool narrator_reading_source(const std::vector<std::string>& capabilities) {
+    return std::ranges::find(capabilities, "context.reading_events") != capabilities.end() ||
+        std::ranges::find(capabilities, "note.share.v1") != capabilities.end();
+}
 inline std::string encode_narrator_command(const EventContext& context, NarratorAction action, std::string definition_id = {}, std::string cursor = {},
                                            std::optional<NarratorObjectRef> bound_object = std::nullopt, std::uint64_t offer_id = 0,
                                            std::string_view read_op = {}) {
     require_private_narrator(context);
-    // `/narrator read` (narrator.reading.v1) names start, next or stop, and nothing else does.
+    // `/narrator read` names start, next or stop, and nothing else does.
     const auto reads = action == NarratorAction::read;
-    if (reads && std::ranges::find(context.capabilities, "narrator.reading.v1") == context.capabilities.end())
-        throw std::invalid_argument{"reading aloud requires the negotiated narrator.reading.v1 capability"};
+    if (reads && !narrator_reading_source(context.capabilities))
+        throw std::invalid_argument{"reading aloud requires context.reading_events or note.share.v1"};
     if (reads != !read_op.empty() || (reads && read_op != "start" && read_op != "next" && read_op != "stop"))
         throw std::invalid_argument{"invalid narrator read"};
     const auto binds = action == NarratorAction::bind_object, retires = action == NarratorAction::retire;

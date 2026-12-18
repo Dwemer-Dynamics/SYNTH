@@ -18,8 +18,9 @@ final class PrivateNarratorProtocol
     // Narration page updates the player accepts or declines in game (accept_offer / decline_offer).
     public const OFFERS_CAPABILITY = 'narrator.offers.v1';
     public const CONVERSATION_CAPABILITY = 'narrator.conversation.v1';
-    // `/narrator read`: the selected narrator reads the readable just opened aloud, passage by passage (action read).
-    public const READING_CAPABILITY = 'narrator.reading.v1';
+    // `/narrator read`: the selected narrator reads the readable just opened aloud, passage by passage (action read). It has
+    // no capability of its own (the v2 manifest is full); a client that can store a readable lists one of these (flat only).
+    public const READING_SOURCES = ['context.reading_events', 'note.share.v1'];
     public const READING_OPS = ['start', 'next', 'stop'];
     // Smart Wait (flat): trigger kind smart_wait carries the player's description of a finished wait and its hours.
     public const SMART_WAIT_CAPABILITY = 'narrator.smart_wait.v1';
@@ -48,7 +49,8 @@ final class PrivateNarratorProtocol
                 && ($payload['trigger']['kind'] ?? null) === 'smart_wait' => self::SMART_WAIT_CAPABILITY,
             $type === 'narrator_command' && ($payload['action'] ?? null) === 'retire' => self::ROSTER_CAPABILITY,
             $type === 'narrator_command' && in_array($payload['action'] ?? null, ['accept_offer', 'decline_offer'], true) => self::OFFERS_CAPABILITY,
-            $type === 'narrator_command' && ($payload['action'] ?? null) === 'read' => self::READING_CAPABILITY,
+            $type === 'narrator_command' && ($payload['action'] ?? null) === 'read'
+                && array_intersect(self::READING_SOURCES, $event['capabilities'] ?? []) === [] => self::READING_SOURCES[0],
             default => null,
         };
         return $needed === null || in_array($needed, $event['capabilities'] ?? [], true) ? null : $needed;

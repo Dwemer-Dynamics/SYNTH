@@ -331,11 +331,11 @@ public:
         return submit_turn(std::move(snapshot), protocol_native::NarratorTurnKind::trigger, {}, {}, std::move(cue));
     }
 
-    // `/narrator read [next | stop]` (narrator.reading.v1): the selected narrator reads the terminal entry, mod book or shared
+    // `/narrator read [next | stop]` (flat): the selected narrator reads the terminal entry, mod book or shared
     // note the player opened last aloud, one passage per command, word for word. The server keeps the place and the text;
     // nothing here is player speech or NPC history. Stop silences the passage at once.
     [[nodiscard]] bool read_aloud(Snapshot snapshot, std::string_view argument) {
-        if (!client_.private_narrator_reading_ready()) { notify_("SYNTH private narrator: this server cannot read aloud"); return false; }
+        if (!client_.private_narrator_reading_ready()) { notify_("SYNTH private narrator: reading aloud needs the flat game with reading capture or note sharing"); return false; }
         if (argument == "stop") cancel_local();
         return submit_command(std::move(snapshot), protocol_native::NarratorAction::read, {}, false, {}, std::nullopt, 0,
                               argument.empty() ? std::string{"start"} : std::string{argument});

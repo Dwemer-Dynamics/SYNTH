@@ -38,7 +38,7 @@
           ]
         },
         "op": {
-          "$comment": "read only (narrator.reading.v1): start the readable opened last, read the next passage or stop.",
+          "$comment": "read only (flat, with context.reading_events or note.share.v1): start the readable opened last, read the next passage or stop.",
           "enum": [
             "start",
             "next",
@@ -556,7 +556,7 @@
       }
     },
     "reading": {
-      "$comment": "The answer to a read command (narrator.reading.v1): the readable's title and the passage just read (reading, finished) or reached (stopped), of all its passages.",
+      "$comment": "The answer to a read command: the readable's title and the passage just read (reading, finished) or reached (stopped), of all its passages.",
       "type": "object",
       "additionalProperties": false,
       "required": [

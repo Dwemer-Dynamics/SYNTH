@@ -2498,9 +2498,9 @@
       "then": {"properties": {"capabilities": {"contains": {"const": "narrator.offers.v1"}}}}
     },
     {
-      "$comment": "narrator-reading-capability",
+      "$comment": "narrator-reading-source: read has no capability of its own; it needs a manifest that can store a readable (flat).",
       "if": {"properties": {"type": {"const": "narrator_command"}, "payload": {"properties": {"action": {"const": "read"}}, "required": ["action"]}}, "required": ["type", "payload"]},
-      "then": {"properties": {"capabilities": {"contains": {"const": "narrator.reading.v1"}}}}
+      "then": {"properties": {"capabilities": {"anyOf": [{"contains": {"const": "context.reading_events"}}, {"contains": {"const": "note.share.v1"}}]}}}
     },
     {
       "$comment": "narrator-roster-capability",

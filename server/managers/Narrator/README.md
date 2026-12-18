@@ -26,7 +26,8 @@ persona history. See [Private narrator](../../docs/PRIVATE-NARRATOR.md) for the 
 
 ## Reading aloud (`/narrator read`)
 
-`narrator_command` action `read` (`narrator.reading.v1`, flat and VR) with `op` `start`, `next` or `stop`. The selected
+`narrator_command` action `read` (flat; no capability of its own, since the manifest is full: the event lists
+`context.reading_events` or `note.share.v1`) with `op` `start`, `next` or `stop`. The selected
 narrator reads, word for word in its own voice and with no model call, the readable the player opened last on this load
 (session and generation): the newest reading capture or note share. Only a terminal entry, a mod book or a note the
 player already shared has stored text in `core_readable`; a magazine or holotape is refused (`reading_kind_unsupported`),

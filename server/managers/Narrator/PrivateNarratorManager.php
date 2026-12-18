@@ -78,7 +78,7 @@ final class PrivateNarratorManager
         $this->output->complete();
     }
 
-    // `/narrator read` (narrator.reading.v1): the selected narrator reads the readable the player opened last aloud, one
+    // `/narrator read` (flat): the selected narrator reads the readable the player opened last aloud, one
     // passage per request, word for word in its own voice and with no model call. The text comes from core_readable only;
     // passages are CompanionReading's, so the same text always reads the same way. Each passage read adds one transcript
     // line; NARRATOR_READING_COMMENTS (off by default: a model call) adds one short remark to the passage's audio.

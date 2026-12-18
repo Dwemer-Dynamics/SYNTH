@@ -16,7 +16,7 @@ Open SYNTH chat and type `/narrator` for help:
 - `/narrator transcript` opens the latest transcript page in chat; `/narrator older` opens the previous page.
 - `/narrator cancel` stops the current private reply.
 - `/narrator wait <what happens>` (flat) holds a Smart Wait description for your next wait; see below.
-- `/narrator read`, `/narrator read next` and `/narrator read stop` read what you just opened aloud; see below.
+- `/narrator read`, `/narrator read next` and `/narrator read stop` (flat) read what you just opened aloud; see below.
 
 An acknowledged context checkpoint captures the applied revisions, selection and transcript branch. The next
 game save stores that existing checkpoint. A save made before the latest acknowledgment keeps its older state.
@@ -59,7 +59,7 @@ wait.
 A sleep, a wait that was cut short, a load, or no wait within five minutes drops the description, and the game says so.
 The description is never sent to NPCs or their history; it appears only in the narrator's private transcript.
 
-## Reading aloud
+## Reading aloud (flat)
 
 The selected narrator can read what you just opened aloud, in its own voice, word for word. It makes no model call.
 
