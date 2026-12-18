@@ -48,6 +48,10 @@ final class EntityEditor
 
     public const LIBRARY = ['item-description-custom', 'npc-biography-template-custom'];
 
+    // Match JavaScript trim() when comparing aliases, preserving the actual stock spelling.
+    private const BIO_PADDING = " \t\n\r\v\f\u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}"
+        . "\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
+
     // Bind drafts to the physical version too, including replacements with identical text.
     private const BIO_REVISION = "encode(sha256(convert_to(json_build_array(npc_name, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
     private const ITEM_REVISION = "encode(sha256(convert_to(json_build_array(plugin, baseid, name, description, origin, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
@@ -312,8 +316,9 @@ final class EntityEditor
             throw EditError::invalid('Supply a nonblank key.', 'invalid_key');
         }
         if ($name === 'npc-biography-template-custom') {
-            $where = ' WHERE lower(btrim(npc_name)) = lower(?)';
-            $params[0] = trim($params[0]);
+            $where = ' WHERE lower(btrim(npc_name, ?)) = lower(btrim(?, ?))';
+            $params = [self::BIO_PADDING, $params[0], self::BIO_PADDING];
+            $types = array_fill(0, 3, 'string');
         }
         $rows = $this->db()->executeQuery(
             'SELECT ' . $this->selectList($name) . ' FROM ' . $this->readTable($name) . $where
@@ -324,6 +329,24 @@ final class EntityEditor
         }
 
         return $rows === [] ? null : $this->toArray($name, $rows[0]);
+    }
+
+    /** Creation and Undo must both resolve to a key accepted by the single-record reader. */
+    private function biographyInsertName(string $name): string
+    {
+        $canonical = $this->db()->fetchOne('SELECT lower(btrim(?, ?))', [$name, self::BIO_PADDING]);
+        $stock = $this->db()->fetchFirstColumn(
+            'SELECT npc_name FROM public.core_npc_biography_template WHERE lower(btrim(npc_name, ?)) = ? LIMIT 2',
+            [self::BIO_PADDING, $canonical]
+        );
+        if (count($stock) > 1) {
+            throw EditError::conflict('More than one stock template matches this name.', 'ambiguous_key');
+        }
+        $target = $stock[0] ?? $canonical;
+        if ($canonical === '' || strlen($target) > self::MAX_KEY_LENGTH || preg_match('/[\x00-\x1F\x7F]/', $target)) {
+            throw EditError::invalid('Cannot use this biography name for creation or Undo.', 'invalid_key');
+        }
+        return $target;
     }
 
     /** Lock the displayed version through verification. Absent creates also rely on the unique key at INSERT. */
@@ -341,16 +364,7 @@ final class EntityEditor
             }
             if ($name === 'npc-biography-template-custom') {
                 if ($create) {
-                    // The combined view joins on literal spelling. All aliases must choose the same insert key.
-                    $canonical = $this->db()->fetchOne('SELECT lower(?)', [trim($values['npc_name'] ?? '')]);
-                    $stock = $this->db()->fetchFirstColumn(
-                        'SELECT npc_name FROM public.core_npc_biography_template WHERE lower(btrim(npc_name)) = ? LIMIT 2',
-                        [$canonical]
-                    );
-                    if (count($stock) > 1) {
-                        throw EditError::conflict('More than one stock template matches this name.', 'ambiguous_key');
-                    }
-                    $values['npc_name'] = $stock[0] ?? $canonical;
+                    $values['npc_name'] = $this->biographyInsertName($values['npc_name'] ?? '');
                 }
                 if (($create || array_key_exists('core', $values)) && trim($values['core'] ?? '') === '') {
                     throw EditError::invalid('Supply a summary biography.', 'invalid_value');
@@ -377,6 +391,7 @@ final class EntityEditor
             if ($values === null) {
                 // Imported JSON can exceed the decoder depth accepted by the restore endpoint.
                 if ($name === 'npc-biography-template-custom') {
+                    $this->biographyInsertName($before['npc_name']);
                     $raw = trim($before['relationships'] ?? '');
                     $seed = json_decode($raw);
                     if ($raw !== '' && !is_object($seed) && $seed !== []) {

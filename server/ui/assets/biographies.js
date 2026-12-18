@@ -106,7 +106,9 @@ SynthUi.page('biographies', ctx => {
         const snapshot = pick(row.item);
         snapshot.npc_name = createName(name);
         if (snapshot.relationships?.trim() === '') snapshot.relationships = null;
-        if (!snapshot.core?.trim() || ambiguous.has(identity(name)) || !toRecord(snapshot)) {
+        const target = snapshot.npc_name;
+        if (!target.trim() || /[\x00-\x1f\x7f]/.test(target) || new Blob([target]).size > 512
+            || !snapshot.core?.trim() || ambiguous.has(identity(name)) || !toRecord(snapshot)) {
             ctx.toast('Cannot safely undo this deletion. Check the summary, relationships and name first.', {kind: 'error'});
             return;
         }
