@@ -70,6 +70,12 @@ SynthUi.page('roleplay-events', ctx => {
     const gameDay = gamets => Number(gamets) > 0 ? 'Day ' + (Math.floor(Number(gamets) / 10000000) + 1) : '—';
     const validId = id => (typeof id === 'number' || (typeof id === 'string' && /^[1-9][0-9]*$/.test(id)))
         && Number.isSafeInteger(Number(id)) && Number(id) > 0;
+    // The event projection allows nullable text and returns bigint columns as integers or decimal strings.
+    const timestamp = value => Number.isSafeInteger(value)
+        || (typeof value === 'string' && /^-?[0-9]+$/.test(value) && Number.isSafeInteger(Number(value)));
+    const validRow = item => validId(item?.rowid)
+        && ['type', 'data', 'people', 'location'].every(key => item[key] === null || typeof item[key] === 'string')
+        && timestamp(item.gamets) && timestamp(item.localts) && Number(item.localts) <= 8640000000000;
     const chosen = () => [...rows.querySelectorAll('input[data-pick]:checked')].map(box => Number(box.value));
     const refreshChoice = () => {
         const count = chosen().length;
@@ -119,15 +125,21 @@ SynthUi.page('roleplay-events', ctx => {
     let writing = false;
     let acknowledgement = '';
 
-    // Undo can supersede a pending refresh. Only the newest read owns the rows and address.
-    const load = async (message = acknowledgement, corrected = false) => {
-        const request = ++generation;
-        const current = () => !signal.aborted && request === generation;
-        acknowledgement = message;
+    let suspended = false;
+    const retireRows = () => {
         retry.hidden = region.hidden = pager.hidden = true;
         actions.forEach(button => { button.disabled = true; });
         rows.replaceChildren();
         refreshChoice();
+    };
+
+    // Undo can supersede a pending refresh. Only the newest read owns the rows and address.
+    const load = async (message = acknowledgement, corrected = false) => {
+        if (signal.aborted || suspended) return;
+        const request = ++generation;
+        const current = () => !signal.aborted && request === generation;
+        acknowledgement = message;
+        retireRows();
         status(line, message + 'Loading events…');
         try {
             if (hiddenTypes === null) {
@@ -143,8 +155,9 @@ SynthUi.page('roleplay-events', ctx => {
             if (state.q) query.set('q', state.q);
             const list = await api.json(url.edit('/context-event?' + query), {signal});
             if (!current()) return;
-            if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total) || list.total < 0
-                || list.items.length > state.limit || list.items.some(item => !validId(item?.rowid))
+            if (list.ok !== true || list.entity !== 'context-event' || list.limit !== state.limit || list.offset !== state.offset
+                || !Array.isArray(list.items) || !Number.isSafeInteger(list.total) || list.total < 0
+                || list.items.length > state.limit || list.items.some(item => !validRow(item))
                 || new Set(list.items.map(item => Number(item.rowid))).size !== list.items.length) throw new Error();
             if (state.offset && state.offset >= list.total && !list.items.length) {
                 if (corrected) throw new Error();
@@ -251,6 +264,7 @@ SynthUi.page('roleplay-events', ctx => {
                         }
                         const restored = await undo(item.id);
                         if (item.channel === 'game') gameUndoPending = false;
+                        if (signal.aborted || suspended || !recentDialog.open) return;
                         if (restored) return showRecent();
                         if (item.channel !== 'game') {
                             button.disabled = false;
@@ -333,6 +347,23 @@ Type ${words} to continue.`);
             if (error?.name !== 'AbortError') status(hiddenStatus, error.message || 'The hidden types could not be saved.', 'error');
         }
     });
+
+    // A cached page can return with different events and preferences. Never restore its edit selection.
+    window.addEventListener('pagehide', event => {
+        if (!event.persisted) return;
+        suspended = true;
+        ++generation;
+        ++recentRequest;
+        retireRows();
+        recentDialog.close();
+        hiddenDialog.close();
+    }, {signal});
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted) return;
+        suspended = false;
+        hiddenTypes = null;
+        load();
+    }, {signal});
 
     loadTypes();
     load();
