@@ -97,3 +97,27 @@
 .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 
 @media (prefers-reduced-motion: reduce) { .synth-toast { transition: none; } }
+
+/* World Knowledge navigation shared by the library, playthrough views and Control audit. */
+.wk-views {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    box-sizing: border-box; width: 622px; max-width: 100%; margin: 8px auto 18px; padding: 4px;
+    border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-3);
+}
+.wk-views .wk-tab {
+    flex: 1 1 180px; min-width: 0; min-height: 0; box-sizing: border-box;
+    display: inline-flex; align-items: center; justify-content: center; margin: 0; padding: 8px 18px;
+    border: 1px solid transparent; border-radius: 6px; background: #383838;
+    /* Override global body a:not(...) link and hover colors. */
+    color: var(--synth-text) !important;
+    font-size: 15px; font-weight: bold; line-height: 1.2; text-align: center; text-decoration: none;
+    white-space: normal; overflow-wrap: anywhere;
+}
+.wk-views .wk-tab:hover { border-color: var(--synth-accent-bright); }
+.wk-views .wk-tab[aria-current="page"] {
+    background: var(--synth-accent); border-color: var(--synth-accent-border); color: var(--synth-accent-on) !important;
+}
+.wk-views .wk-tab:focus-visible { outline: 2px solid var(--synth-accent-bright); outline-offset: 2px; }
+@media (max-width: 600px) {
+    .wk-views .wk-tab { flex-basis: 100%; padding: 9px 12px; }
+}
