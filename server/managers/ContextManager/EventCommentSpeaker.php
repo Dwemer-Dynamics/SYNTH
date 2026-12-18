@@ -314,6 +314,7 @@ final class EventCommentSpeaker
                 'companion_combat_comment' => EventCommentCatalog::COMBAT_END,
                 'player_reaction', 'world_reaction' => $row['event_kind'],
                 'quest_updated' => EventCommentCatalog::QUEST_UPDATED,
+                'overheard_reaction' => EventCommentCatalog::OVERHEARD,
                 default => null,
             },
             'speaker' => self::key(json_decode((string) $row['speaker'], true) ?: []),

@@ -146,10 +146,11 @@ if ($route === 'npcs/pictures' || preg_match('#^npcs/[1-9][0-9]*/template$#D', $
     $synthApiRoutes[$route] = [['POST'], 'npc/ai.php'];
 }
 
-// The Quickstart page (R13d): its state and Save and Continue, the MiniMe check and the local model test and apply.
+// The Quickstart page (R13d): its state and Save and Continue, the MiniMe check, the local model test and apply, and the
+// prompt size plan and apply (A80-4).
 if ($route === 'setup/quickstart') {
     $synthApiRoutes[$route] = [['GET', 'HEAD', 'POST'], 'setup/quickstart.php'];
-} elseif ($route === 'setup/minime-probe' || preg_match('#^setup/local-llm/[a-z]+$#D', $route) === 1) {
+} elseif ($route === 'setup/minime-probe' || preg_match('#^setup/(?:local-llm|prompt-size)/[a-z]+$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['POST'], 'setup/quickstart.php'];
 }
 
@@ -279,6 +280,12 @@ if ($route === 'edit/database' || str_starts_with($route, 'edit/database/')) {
 // The Action Catalog's read-only views (managers/ActionsManager/ActionCatalog), GET or HEAD only.
 if ($route === 'edit/action-catalog' || preg_match('#^edit/action-catalog/[^/]+$#D', $route) === 1) {
     require __DIR__ . '/v1/editing/action-catalog.php';
+    return;
+}
+
+// Request Logs' Compare: one recorded request sent again to another connector, and the side-by-side read; own gates.
+if (preg_match('#^edit/llm-request-log/[^/]+/(?:replay|comparison)$#D', $route) === 1) {
+    require __DIR__ . '/v1/editing/llm-request-replay.php';
     return;
 }
 

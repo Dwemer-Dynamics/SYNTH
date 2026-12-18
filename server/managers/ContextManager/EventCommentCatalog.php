@@ -33,6 +33,7 @@ final class EventCommentCatalog
     public const LEVEL_UP = 'level_up';
     public const QUEST_UPDATED = 'quest_updated';
     public const PARTY_CHANGED = 'party_changed';
+    public const OVERHEARD = 'overheard_conversation';
 
     /** The events, most important first. rank orders events held at the same time (lower wins); cooldown is seconds per playthrough. */
     public const EVENTS = [
@@ -88,6 +89,11 @@ final class EventCommentCatalog
             'label' => 'A quest the Sole Survivor told you about moves on', 'rank' => 12, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => '{player} has made progress on a quest you were told about.',
         ],
+        // Said through an overheard_reaction trigger; OverheardComment appends the two heard lines.
+        self::OVERHEARD => [
+            'label' => 'A companion overhears two NPCs talking', 'rank' => 13, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You have just overheard {first} and {second} talking nearby:',
+        ],
     ];
 
     // RPG_COMMENTS keys and the event each names.
@@ -108,6 +114,8 @@ final class EventCommentCatalog
         'item' => 'something',
         'object' => 'furniture nearby',
         'names' => 'Someone',
+        'first' => 'someone',
+        'second' => 'someone else',
     ];
 
     /** The event an old name now stands for, or the value unchanged. */

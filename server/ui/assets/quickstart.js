@@ -204,6 +204,69 @@ SynthUi.page('quickstart', ctx => {
         keyHint();
     };
 
+    // ---- Prompt size: plan reads, Apply writes the Global values the plan showed ----
+    const SIZE_NAMES = {recommended: 'Recommended', reduced: 'Reduced', simple: 'Simple', custom: 'Custom'};
+    const sizeButtons = root.querySelectorAll('[data-size]');
+    const sizeApply = $('[data-size-apply]');
+    const sizeLine = $('[data-size-status]');
+    let sizePlan = null;
+    let sizeChosen = false;
+    let sizeRequest = 0;
+    const showSizePlan = plan => {
+        sizePlan = plan;
+        sizeButtons.forEach(button => button.setAttribute('aria-pressed', String(sizeChosen && button.dataset.size === plan.size)));
+        $('[data-size-current]').textContent = 'Current prompt size: ' + SIZE_NAMES[plan.current]
+            + (plan.recorded && plan.recorded !== plan.current ? ` (Quickstart last applied ${SIZE_NAMES[plan.recorded] || plan.recorded}).` : '.');
+        const list = $('[data-size-conflict-list]');
+        list.replaceChildren(...plan.conflicts.map(item => h('li', {},
+            h('strong', {text: item.label}),
+            h('span', {text: `Yours: ${item.yours} · ${SIZE_NAMES[plan.size]}: ${item.preset}`}),
+            ...[['keep', 'Keep my value'], ['use', 'Use preset']].map(([value, label]) => h('label', {class: 'qs-check'},
+                h('input', {type: 'radio', name: 'size-keep-' + item.key, value, checked: value === 'keep', 'data-keep': item.key}), label)))));
+        $('[data-size-conflicts]').hidden = !sizeChosen || plan.conflicts.length === 0;
+        const {profiles, npcs} = plan.overrides;
+        $('[data-size-overrides]').textContent = profiles || npcs
+            ? `${profiles} profile${profiles === 1 ? '' : 's'} and ${npcs} NPC${npcs === 1 ? '' : 's'} override these settings. Quickstart counts them and leaves them as they are.`
+            : '';
+        sizeApply.disabled = !sizeChosen || (plan.changes.length === 0 && plan.recorded === plan.size);
+        if (sizeChosen) {
+            status(sizeLine, plan.changes.length ? 'Apply changes: ' + plan.changes.length + ' Global setting' + (plan.changes.length === 1 ? '' : 's') + '.'
+                : plan.recorded === plan.size ? 'Already applied. Nothing to change.' : 'The settings already match. Apply records the size.');
+        }
+    };
+    const planSize = async size => {
+        const request = ++sizeRequest;
+        sizeApply.disabled = true;
+        try {
+            const plan = await post('prompt-size/plan', {size});
+            if (request === sizeRequest) showSizePlan(plan);
+        } catch (error) {
+            if (error?.name !== 'AbortError' && request === sizeRequest) status(sizeLine, error.message || 'The prompt size could not be read.', 'error');
+        }
+    };
+    sizeButtons.forEach(button => button.addEventListener('click', () => {
+        sizeChosen = true;
+        sizeButtons.forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+        status(sizeLine, 'Checking your settings…');
+        planSize(button.dataset.size);
+    }));
+    sizeApply.addEventListener('click', async () => {
+        if (!sizePlan || sizeApply.disabled) return;
+        const plan = sizePlan;
+        const keep = [...root.querySelectorAll('[data-keep]:checked')].filter(input => input.value === 'keep').map(input => input.dataset.keep);
+        sizeApply.disabled = true;
+        status(sizeLine, 'Applying the prompt size…');
+        try {
+            const result = await post('prompt-size/apply', {size: plan.size, revision: plan.revision, keep});
+            await planSize(plan.size);
+            status(sizeLine, `${SIZE_NAMES[plan.size]} applied` + (result.kept.length ? `, keeping ${result.kept.length} of your own value${result.kept.length === 1 ? '' : 's'} (recorded as Custom).` : '.'), 'ok');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            await planSize(plan.size);
+            status(sizeLine, error.message || 'The prompt size could not be applied.', 'error');
+        }
+    });
+
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const button = $('[data-save]');
@@ -274,5 +337,6 @@ SynthUi.page('quickstart', ctx => {
             ? state.general_connectors.map(item => h('li', {}, h('strong', {text: item.name + ': '}), item.label))
             : [h('li', {class: 'synth-muted', text: 'No other connectors are set in Global Settings.'})]));
         fillLocal(state.local_llm || {});
+        planSize('recommended');
     })();
 });

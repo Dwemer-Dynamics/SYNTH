@@ -2,11 +2,14 @@
 
 // Reads and writes core_worldknowledge_acquaintance and core_worldknowledge_fact, the gameplay layer of World Knowledge
 // (managers/WorldKnowledgeManager/GameplayKnowledge). Acquaintances are only added; the one update counts meeting days.
-// Facts are added, merged once into a witnessed murder, and removed when an earlier save is loaded.
+// Facts are added, merged once into a witnessed murder, and removed when an earlier save is loaded. Also reads the day the
+// daily rumor scan (workers/RumorScan) reads next and writes its markers (core_worldknowledge_rumor_scan).
 
 declare(strict_types=1);
 
 namespace Synth\Core\DbManager\Dao;
+
+use Doctrine\DBAL\ParameterType;
 
 /** Who knows whom and the facts NPCs learned, per playthrough. */
 final class WorldKnowledgeGameplayDao
@@ -210,13 +213,187 @@ final class WorldKnowledgeGameplayDao
         ) > 0;
     }
 
-    /** Removes the facts learned after game time $gamets, which the loaded earlier save never reached; returns how many. */
+    /**
+     * Removes the facts learned after game time $gamets, which the loaded earlier save never reached, and the daily rumor scan
+     * markers of those days, so they are scanned again; returns how many facts.
+     */
     public function forgetFactsAfter(string $playthroughId, int $gamets): int
     {
+        $this->connection()->executeStatement(
+            'DELETE FROM public.core_worldknowledge_rumor_scan WHERE playthrough_id = ? AND gamets > ?',
+            [$playthroughId, $gamets]
+        );
+
         return $this->connection()->executeStatement(
             'DELETE FROM public.core_worldknowledge_fact WHERE playthrough_id = ? AND gamets > ?',
             [$playthroughId, $gamets]
         );
+    }
+
+    /**
+     * The sole active load, for the daily rumor scan: its session, generation and newest context, playthrough, game time,
+     * player name and worldspace; null without exactly one active session or a game time.
+     *
+     * @return array{session_id: string, generation: int, sequence: int, playthrough_id: string, gamets: int, player: string, worldspace: string}|null
+     */
+    public function rumorScanLoad(): ?array
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT c.session_id, c.generation, c.snapshot_sequence, c.playthrough_id,
+                    c.context_payload#>>'{world,game_time_ticks}' AS ticks,
+                    COALESCE(c.context_payload#>>'{player,display_name}', '') AS player,
+                    COALESCE(c.context_payload#>>'{world,worldspace}', '') AS worldspace
+               FROM public.core_runtime_session r JOIN public.core_runtime_context c
+                 ON c.session_id = r.session_id AND c.generation = r.active_generation AND c.playthrough_id = r.playthrough_id
+              WHERE r.session_id = (SELECT min(session_id) FROM public.core_runtime_session WHERE state = 'active' HAVING count(*) = 1)
+              ORDER BY c.snapshot_sequence DESC LIMIT 1"
+        );
+        if (!is_array($row) || (string) $row['playthrough_id'] === '' || !is_string($row['ticks'])
+            || preg_match('/^[1-9][0-9]{0,15}$/D', $row['ticks']) !== 1) {
+            return null;
+        }
+
+        return ['session_id' => (string) $row['session_id'], 'generation' => (int) $row['generation'],
+            'sequence' => (int) $row['snapshot_sequence'], 'playthrough_id' => (string) $row['playthrough_id'],
+            'gamets' => (int) $row['ticks'], 'player' => (string) $row['player'], 'worldspace' => (string) $row['worldspace']];
+    }
+
+    /**
+     * The game day the rumor scan reads next, from one snapshot: the newest finished day (before the load's own day) with
+     * dialogue in the load's saved history, unless that day or a later one has its marker. Returns the day, the game time of
+     * its last line or fact, its lines (player lines first, then the newest; at most $maxLines), the display names of the
+     * NPCs who heard them (most lines first) and its other facts; null when no day waits.
+     *
+     * @param array{session_id: string, generation: int, sequence: int, playthrough_id: string, gamets: int} $load
+     * @return array{day: int, gamets: int, lines: list<array{type: string, data: string, gamets: int, location: string}>, hearers: list<string>, facts: list<array{rule: string, fact_text: string, gamets: int}>}|null
+     */
+    public function rumorScanDay(array $load, int $gamesPerDay, int $maxLines): ?array
+    {
+        $connection = $this->connection();
+
+        return $this->inTransaction(function () use ($connection, $load, $gamesPerDay, $maxLines): ?array {
+            $connection->executeStatement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+            $parameters = ['lsession' => $load['session_id'], 'lgeneration' => $load['generation'], 'lsequence' => $load['sequence'],
+                'playthrough' => $load['playthrough_id']];
+            $types = ['lgeneration' => ParameterType::INTEGER, 'lsequence' => ParameterType::INTEGER];
+            $today = intdiv($load['gamets'], $gamesPerDay) * $gamesPerDay;
+            $last = $connection->fetchOne(self::dayLines() . "
+                SELECT d.last FROM (SELECT max(gamets) AS last FROM day_lines WHERE gamets < :today) d
+                 WHERE d.last IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_rumor_scan m
+                                    WHERE m.playthrough_id = :playthrough AND m.game_day >= d.last / :per_day)",
+                $parameters + ['today' => $today, 'per_day' => $gamesPerDay],
+                $types + ['today' => ParameterType::INTEGER, 'per_day' => ParameterType::INTEGER]);
+            if ($last === false || $last === null) {
+                return null;
+            }
+            $day = intdiv((int) $last, $gamesPerDay);
+            $range = ['from' => $day * $gamesPerDay, 'to' => ($day + 1) * $gamesPerDay];
+            $rangeTypes = ['from' => ParameterType::INTEGER, 'to' => ParameterType::INTEGER];
+            $rows = $connection->fetchAllAssociative(self::dayLines() . "
+                SELECT type, data, gamets, location, hearers, player_id FROM day_lines WHERE gamets >= :from AND gamets < :to
+                 ORDER BY (type IN ('inputtext', 'inputtext_s')) DESC, gamets DESC, id DESC LIMIT " . max(1, $maxLines),
+                $parameters + $range, $types + $rangeTypes);
+            $facts = $connection->fetchAllAssociative(
+                "SELECT rule, fact_text, gamets FROM public.core_worldknowledge_fact
+                  WHERE playthrough_id = :playthrough AND rule <> 'rumor' AND gamets >= :from AND gamets < :to
+                  ORDER BY gamets DESC, id DESC LIMIT 20",
+                ['playthrough' => $load['playthrough_id']] + $range, $rangeTypes);
+            $heard = [];
+            $lines = [];
+            foreach ($rows as $row) {
+                $lines[] = ['type' => (string) $row['type'], 'data' => (string) $row['data'], 'gamets' => (int) $row['gamets'],
+                    'location' => (string) $row['location']];
+                foreach ((array) json_decode((string) $row['hearers'], true) as $id) {
+                    if (is_int($id) && $id > 0 && $id !== (int) $row['player_id']) {
+                        $heard[$id] = ($heard[$id] ?? 0) + 1;
+                    }
+                }
+            }
+            arsort($heard);
+            $names = $heard === [] ? [] : $connection->fetchAllKeyValue(
+                "SELECT id, display_name FROM public.core_actor_identity
+                  WHERE playthrough_id = ? AND id = ANY (CAST(? AS bigint[])) AND COALESCE(btrim(display_name), '') <> ''",
+                [$load['playthrough_id'], '{' . implode(',', array_keys($heard)) . '}']);
+            $hearers = [];
+            foreach (array_keys($heard) as $id) {
+                if (isset($names[$id])) {
+                    $hearers[] = (string) $names[$id];
+                }
+            }
+            $gamets = (int) $last;
+            foreach ($facts as $fact) {
+                $gamets = max($gamets, (int) $fact['gamets']);
+            }
+
+            return ['day' => $day, 'gamets' => $gamets, 'lines' => $lines, 'hearers' => $hearers,
+                'facts' => array_map(static fn (array $fact): array => ['rule' => (string) $fact['rule'],
+                    'fact_text' => (string) $fact['fact_text'], 'gamets' => (int) $fact['gamets']], $facts)];
+        });
+    }
+
+    /**
+     * Stores a scanned day's marker and then runs $write (which adds its rumor facts) in one transaction, unless the load
+     * changed (its session is no longer the sole active one or has a newer generation) or the day, or a later one, is
+     * marked already. Returns whether it stored them.
+     *
+     * @param array{session_id: string, generation: int, playthrough_id: string} $load
+     */
+    public function storeRumorScan(array $load, int $day, int $gamets, \Closure $write): bool
+    {
+        $connection = $this->connection();
+
+        return (bool) $this->inTransaction(function () use ($connection, $load, $day, $gamets, $write): bool {
+            $connection->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-rumor-scan:' || ?, 0))",
+                [$load['playthrough_id']]);
+            // FOR SHARE holds the session's generation until this commits, so a later load's rewind sees these rows.
+            $current = $connection->fetchOne(
+                "SELECT 1 FROM public.core_runtime_session r
+                  WHERE r.session_id = ? AND r.state = 'active' AND r.active_generation = ? AND r.playthrough_id = ?
+                    AND (SELECT count(*) FROM public.core_runtime_session WHERE state = 'active') = 1
+                    FOR SHARE",
+                [$load['session_id'], $load['generation'], $load['playthrough_id']]);
+            if ($current === false) {
+                return false;
+            }
+            $marked = $connection->executeStatement(
+                'INSERT INTO public.core_worldknowledge_rumor_scan (playthrough_id, game_day, gamets)
+                 SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM public.core_worldknowledge_rumor_scan
+                                                   WHERE playthrough_id = ? AND game_day >= ?)
+                 ON CONFLICT DO NOTHING',
+                [$load['playthrough_id'], $day, $gamets, $load['playthrough_id'], $day]);
+            if ($marked < 1) {
+                return false;
+            }
+            $write();
+
+            return true;
+        });
+    }
+
+    // The dialogue lines of the load's saved history (BglLifeDao lineage; needs :lsession, :lgeneration, :lsequence,
+    // :playthrough) with their scene's game time and place, and who heard each: the recorded hearers, else the scene's target
+    // and audience. Wait consequences and lines without a game time are left out.
+    private static function dayLines(): string
+    {
+        return BglLifeDao::lineage() . ", day_lines AS (
+            SELECT h.id, h.event_payload->>'type' AS type, h.event_payload->>'data' AS data, o.player_identity_id AS player_id,
+                   COALESCE(o.context_payload#>>'{world,location}', '') AS location,
+                   CASE WHEN jsonb_typeof(h.event_payload->'synth_dialogue_hearer_ids') = 'array'
+                        THEN h.event_payload->'synth_dialogue_hearer_ids'
+                        ELSE o.audience_identity_ids || COALESCE(to_jsonb(o.target_identity_id), '[]'::jsonb) END AS hearers,
+                   CASE WHEN jsonb_typeof(o.context_payload#>'{world,game_time_ticks}') = 'number'
+                         AND (o.context_payload#>>'{world,game_time_ticks}') ~ '^[1-9][0-9]{0,15}$'
+                        THEN (o.context_payload#>>'{world,game_time_ticks}')::bigint END AS gamets
+              FROM public.core_history_event h
+              JOIN public.core_runtime_context o ON o.session_id = h.session_id AND o.generation = h.generation
+               AND o.snapshot_sequence = COALESCE(h.scene_context_sequence, h.context_sequence) AND o.playthrough_id = h.playthrough_id
+             WHERE h.playthrough_id = :playthrough AND " . BglLifeDao::visible('h') . "
+               AND (h.event_payload->>'type' IN ('inputtext', 'inputtext_s', 'backgroundchat')
+                    OR (h.event_payload->>'type' = 'chat'
+                        AND COALESCE(h.event_payload->>'delivery_state', 'spoken') IN ('emitted', 'spoken', 'presented')))
+               AND jsonb_typeof(h.event_payload->'data') = 'string'
+               AND NOT jsonb_exists(h.event_payload, 'synth_wait_consequence')
+        )";
     }
 
     /**

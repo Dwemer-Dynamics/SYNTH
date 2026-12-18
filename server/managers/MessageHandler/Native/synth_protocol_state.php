@@ -2536,14 +2536,20 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
         $worldReaction=\Synth\Managers\ContextManager\WorldEventComment::bind($db,$wireEvent,$context);
         if ($worldReaction===null) return false;
     }
+    // An overheard conversation: only followers who heard both stored lines may be picked (ContextManager\OverheardComment).
+    $overheardReaction=null;
+    if ($kind==='overheard_reaction') {
+        $overheardReaction=\Synth\Managers\ContextManager\OverheardComment::bind($db,$wireEvent,$context);
+        if ($overheardReaction===null) return false;
+    }
     // Offered speakers: the server picks who comments, and every later read of this request's context sees that NPC.
     if (isset($wireEvent['payload']['candidates'])) {
         // A quest update offers only the NPCs already told about a changed quest; with none there is no comment.
         $picked=($playerReaction['kind'] ?? '')==='party_changed'
             ? \Synth\Managers\ContextManager\EventCommentSpeaker::pickParty($db,$wireEvent,$context,$playerReaction['input_event'],\Synth\Bootstrap::config('RPG_COMMENTS'))
             : \Synth\Managers\ContextManager\EventCommentSpeaker::pick($db,$wireEvent,$context,
-            $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'),
-            $kind==='quest_updated' ? \Synth\Managers\QuestManager\QuestCommentCandidates::informedKeys($db,$wireEvent) : null);
+            $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $overheardReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'),
+            $kind==='quest_updated' ? \Synth\Managers\QuestManager\QuestCommentCandidates::informedKeys($db,$wireEvent) : $overheardReaction['hearers'] ?? null);
         if ($picked['identity']===null) {$stopReason=$picked['reason'];return false;}
         \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$wireEvent['request_id'],'owner'=>$wireEvent,
             'identity'=>$picked['identity'],'npc_id'=>$picked['npc_id'] ?? null]);
@@ -2552,6 +2558,7 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
         $actorName=trim(strval($target['display_name'] ?? ''));
         if ($actorName==='') throw new RuntimeException('display_identity_required');
     }
+    if ($overheardReaction!==null && !\Synth\Managers\ContextManager\OverheardComment::canSpeak($overheardReaction,$context)) return false;
     if ($kind==='quest_updated') {
         require_once dirname(__DIR__, 3).'/managers/QuestManager/Native/quest_reaction.php';
         $questReaction=synthBindQuestReaction($db,$wireEvent,$context);
@@ -2610,6 +2617,10 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     if ($worldReaction!==null) {
         $structured['text']=$worldReaction['text'];
         $structured['world_change']=$worldReaction;
+    }
+    if ($overheardReaction!==null) {
+        $structured['text']=$overheardReaction['text'];
+        $structured['overheard_change']=$overheardReaction;
     }
     $actorStates = is_array($context['payload']['actor_states'] ?? null)
         ? $context['payload']['actor_states']

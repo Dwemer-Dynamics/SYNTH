@@ -14,7 +14,7 @@ final class WorldKnowledgeGameplay
 {
     public const LEVELS = ['basic', 'advanced'];
     public const ACQUAINTANCE_RULES = ['talk', 'party', 'heard_of', 'quest'];
-    public const FACT_RULES = ['crime', 'death', 'downed'];
+    public const FACT_RULES = ['crime', 'death', 'downed', 'rumor'];
 
     /** A read-only management page from the sole active playthrough. */
     public static function inspect(string $view, int $limit, int $offset): array
@@ -76,7 +76,25 @@ final class WorldKnowledgeGameplay
             $subjectName, $text, $audienceTags);
     }
 
-    /** Removes the facts learned after game time $gamets (an earlier save was loaded); returns how many. */
+    /** The sole active load the daily rumor scan reads from; see WorldKnowledgeGameplayDao::rumorScanLoad. */
+    public static function rumorScanLoad(): ?array
+    {
+        return WorldKnowledgeGameplayDao::current(null)->rumorScanLoad();
+    }
+
+    /** The day the daily rumor scan reads next, with its lines; see WorldKnowledgeGameplayDao::rumorScanDay. */
+    public static function rumorScanDay(array $load, int $gamesPerDay, int $maxLines): ?array
+    {
+        return WorldKnowledgeGameplayDao::current(null)->rumorScanDay($load, $gamesPerDay, $maxLines);
+    }
+
+    /** Marks a scanned day and runs $write in the same transaction; see WorldKnowledgeGameplayDao::storeRumorScan. */
+    public static function storeRumorScan(array $load, int $day, int $gamets, \Closure $write): bool
+    {
+        return WorldKnowledgeGameplayDao::current(null)->storeRumorScan($load, $day, $gamets, $write);
+    }
+
+    /** Removes the facts learned after game time $gamets (an earlier save was loaded) and the rumor scan markers of those days; returns how many facts. */
     public static function forgetFactsAfter(?object $db, string $playthroughId, int $gamets): int
     {
         return WorldKnowledgeGameplayDao::current($db)->forgetFactsAfter($playthroughId, $gamets);

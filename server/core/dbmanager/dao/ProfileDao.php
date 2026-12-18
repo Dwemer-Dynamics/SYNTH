@@ -233,4 +233,14 @@ final class ProfileDao
 
         return $this->connection()->fetchOne("SELECT id FROM core_profiles WHERE {$column} IS NOT NULL AND {$column} > 0 LIMIT 1") !== false;
     }
+
+    /** How many profiles override at least one of these settings in metadata (not null, '' or []). Reads only. */
+    public function countSettingOverrides(array $keys): int
+    {
+        return (int) $this->connection()->fetchOne(
+            "SELECT count(*) FROM public.core_profiles p WHERE EXISTS (
+                SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(p.metadata) = 'object' THEN p.metadata ELSE '{}'::jsonb END) e WHERE e.key = ANY(?::text[]) AND e.value NOT IN ('null', '\"\"', '[]'))",
+            ['{' . implode(',', $keys) . '}']
+        );
+    }
 }

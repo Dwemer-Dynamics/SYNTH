@@ -1,0 +1,9 @@
+# Structure of Version20261229210000 (daily rumor scan markers). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_worldknowledge_rumor_scan|created_at|timestamp with time zone|timestamptz|NO|now()|
+column|public|core_worldknowledge_rumor_scan|game_day|bigint|int8|NO||
+column|public|core_worldknowledge_rumor_scan|gamets|bigint|int8|NO||
+column|public|core_worldknowledge_rumor_scan|playthrough_id|text|text|NO||
+constraint|public|core_worldknowledge_rumor_scan|core_worldknowledge_rumor_scan_pkey|p|t|PRIMARY KEY (playthrough_id, game_day)
+constraint|public|core_worldknowledge_rumor_scan|core_worldknowledge_rumor_scan_time_check|c|t|CHECK (((game_day >= 0) AND (gamets >= 0)))
+index|public|core_worldknowledge_rumor_scan|core_worldknowledge_rumor_scan_pkey|CREATE UNIQUE INDEX core_worldknowledge_rumor_scan_pkey ON public.core_worldknowledge_rumor_scan USING btree (playthrough_id, game_day)
+table|public|core_worldknowledge_rumor_scan|BASE TABLE

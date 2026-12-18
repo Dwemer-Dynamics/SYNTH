@@ -121,7 +121,7 @@ final class Spectator
     {
         $kind = $event['payload']['kind'] ?? '';
         if ($kind === 'bored' && in_array('dialogue.ambient_npc', $event['capabilities'] ?? [], true)) return false;
-        return in_array($kind, ['auto_greeting', 'bored', 'player_reaction', 'world_reaction',
+        return in_array($kind, ['auto_greeting', 'bored', 'player_reaction', 'world_reaction', 'overheard_reaction',
             'companion_combat_comment', 'quest_updated'], true) && self::enabled($db);
     }
 

@@ -25,6 +25,7 @@
         "player_reaction",
         "companion_combat_comment",
         "world_reaction",
+        "overheard_reaction",
         "reading_continue"
       ]
     },
@@ -46,7 +47,7 @@
       "minLength": 1,
       "maxLength": 1000
     },
-    "event_id": {"type": "string", "pattern": "^(player|world):[1-9][0-9]{0,15}$"},
+    "event_id": {"type": "string", "pattern": "^(player|world|dialogue):[1-9][0-9]{0,15}$"},
     "candidates": {
       "type": "array",
       "minItems": 1,
@@ -73,18 +74,22 @@
       "then": {"required": ["reply_to_request_id", "reply_to_line_id"], "properties": {"kind": {"const": "rechat"}}}
     },
     {
-      "if": {"properties": {"kind": {"enum": ["player_reaction", "companion_combat_comment", "world_reaction"]}}},
+      "if": {"properties": {"kind": {"enum": ["player_reaction", "companion_combat_comment", "world_reaction", "overheard_reaction"]}}},
       "then": {"required": ["event_id"], "not": {"required": ["game_time_ticks"]}},
       "else": {"not": {"required": ["event_id"]}}
     },
     {
       "if": {"properties": {"kind": {"const": "world_reaction"}}},
       "then": {"required": ["candidates"], "properties": {"event_id": {"pattern": "^world:[1-9][0-9]{0,15}$"}}},
-      "else": {"properties": {"event_id": {"pattern": "^player:[1-9][0-9]{0,15}$"}}}
+      "else": {
+        "if": {"properties": {"kind": {"const": "overheard_reaction"}}},
+        "then": {"required": ["candidates"], "properties": {"event_id": {"pattern": "^dialogue:[1-9][0-9]{0,15}$"}}},
+        "else": {"properties": {"event_id": {"pattern": "^player:[1-9][0-9]{0,15}$"}}}
+      }
     },
     {
       "if": {"required": ["candidates"]},
-      "then": {"properties": {"kind": {"enum": ["player_reaction", "world_reaction", "quest_updated"]}}}
+      "then": {"properties": {"kind": {"enum": ["player_reaction", "world_reaction", "overheard_reaction", "quest_updated"]}}}
     },
     {
       "if": {"properties": {"kind": {"const": "quest_updated"}}},
@@ -161,6 +166,7 @@
               "player_reaction",
               "companion_combat_comment",
               "world_reaction",
+              "overheard_reaction",
               "reading_continue"
             ]
           }

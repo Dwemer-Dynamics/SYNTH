@@ -37,7 +37,7 @@ final class TurnProfileBinding
             }
         }
 
-        if (in_array(($gameRequest[0] ?? ''), ['rpg_lvlup', 'combatend', 'combatendmighty', 'combatbark', 'lockpicked', 'goodmorning', 'player_consumed', 'location_changed', 'quest_updated', 'world_reaction', 'party_changed'], true) && synthRuntimeGetActiveProfile() === null) {
+        if (in_array(($gameRequest[0] ?? ''), ['rpg_lvlup', 'combatend', 'combatendmighty', 'combatbark', 'lockpicked', 'goodmorning', 'player_consumed', 'location_changed', 'quest_updated', 'world_reaction', 'party_changed', 'overheard_reaction'], true) && synthRuntimeGetActiveProfile() === null) {
             $rpgTarget = function_exists('synth_extract_conversation_target')
                 ? synth_extract_conversation_target((string)($gameRequest[3] ?? ""))
                 : "";

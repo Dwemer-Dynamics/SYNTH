@@ -12,6 +12,10 @@
  *                                       disable_streaming}: Test sends one prompt to the local server and saves nothing;
  *                                       Apply saves the local connector. Each runs only when pressed, at most once per
  *                                       3 s (test) or 1 s (save) per session.
+ * - POST setup/prompt-size/plan         {csrf_token, size}: what applying recommended, reduced or simple would change
+ *                                       (Quickstart::plan()); writes nothing.
+ * - POST setup/prompt-size/apply        {csrf_token, size, revision, keep: [setting keys]}: writes the size's Global
+ *                                       values (Quickstart::applyPromptSize()). A changed revision is 409 before any write.
  *
  * Gates: the management guard for every route; a POST also takes the edit API's write gate (LocalAccess and
  * "X-Synth-Request: edit-api") and the dashboard session token. The database must use UTF8 and have its migrations applied
@@ -49,7 +53,9 @@ if (!isset($route, $method)) {
         return;
     }
     $localAction = str_starts_with($route, 'setup/local-llm/') ? substr($route, strlen('setup/local-llm/')) : null;
-    if ($localAction !== null && !in_array($localAction, ['test', 'save'], true)) {
+    $sizeAction = str_starts_with($route, 'setup/prompt-size/') ? substr($route, strlen('setup/prompt-size/')) : null;
+    if (($localAction !== null && !in_array($localAction, ['test', 'save'], true))
+        || ($sizeAction !== null && !in_array($sizeAction, ['plan', 'apply'], true))) {
         synthApiRefuse(404, 'No such route.', 'not_found');
         return;
     }
@@ -61,10 +67,14 @@ if (!isset($route, $method)) {
         $allowed = match (true) {
             $localAction !== null => ['csrf_token', 'server_type', 'url', 'model', 'api_key', 'clear_api_key', 'timeout', 'scope', 'disable_streaming'],
             $route === 'setup/quickstart' => ['csrf_token', 'openrouter_api_key', 'nanogpt_api_key', 'deepgram_api_key', 'player2_force_all_llm', 'tts', 'stt'],
+            $sizeAction === 'plan' => ['csrf_token', 'size'],
+            $sizeAction === 'apply' => ['csrf_token', 'size', 'revision', 'keep'],
             default => ['csrf_token'],
         };
         if (!is_array($body) || array_diff(array_keys($body), $allowed) !== []
-            || array_filter($body, static fn (mixed $value): bool => !is_scalar($value) && $value !== null) !== []) {
+            || array_filter($body, static fn (mixed $value, int|string $field): bool => !is_scalar($value) && $value !== null
+                && !($field === 'keep' && is_array($value) && array_is_list($value) && count($value) <= 8
+                    && array_filter($value, 'is_string') === $value), ARRAY_FILTER_USE_BOTH) !== []) {
             synthApiRefuse(400, 'Send a JSON object with ' . implode(', ', $allowed) . '.', 'bad_body');
             return;
         }
@@ -131,6 +141,17 @@ if (!isset($route, $method)) {
         }
         if (!$write) {
             synthApiSend(200, ['ok' => true] + $quickstart->state());
+            return;
+        }
+        if ($sizeAction !== null) {
+            try {
+                synthApiSend(200, ['ok' => true] + ($sizeAction === 'plan' ? $quickstart->plan($body['size'] ?? null)
+                    : $quickstart->applyPromptSize($body['size'] ?? null, $body['revision'] ?? null, $body['keep'] ?? [])));
+            } catch (\DomainException $refused) {
+                // WebSettings refusals: 409 changed since the plan, 422 invalid value, 428 no revision, 503 settings busy.
+                $code = in_array($refused->getCode(), [422, 428, 503], true) ? $refused->getCode() : 409;
+                synthApiRefuse($code, 'Nothing was saved: ' . $refused->getMessage(), $code === 409 ? 'conflict' : 'refused');
+            }
             return;
         }
         $quickstart->save($body);

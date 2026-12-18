@@ -12,6 +12,8 @@ final class EventCommentChance {
     public const QUEST = 'RPG_COMMENTS_QUEST_CHANCE';
     // Party join and leave remarks. Off (0) unless set: it never inherits the shared chance.
     public const PARTY = 'RPG_COMMENTS_PARTY_CHANCE';
+    // Server-wide only, and 0 (off) unless set: each overheard remark is one model call.
+    public const OVERHEARD = 'RPG_COMMENTS_OVERHEARD_CHANCE';
     private const SHARED = 'RPG_COMMENTS_CHANCE';
 
     // Candidate rows contain nested JSON objects, while the loaded character has JSON strings.
@@ -72,6 +74,11 @@ final class EventCommentChance {
         return is_numeric($value) ? max(0, min(100, (int) $value)) : 0;
     }
 
+    /** The overheard-conversation chance, 0 to 100. It never inherits RPG_COMMENTS_CHANCE. */
+    public static function overheardPercent(): int {
+        return self::legacy(Bootstrap::config(self::OVERHEARD) ?? 0);
+    }
+
     // The sentinel and canonical-only aliases do not grant literal prompt permission.
     private static function enabled(mixed $types, string $event): bool {
         return is_array($types) && array_is_list($types) && in_array($event, $types, true);
@@ -97,6 +104,10 @@ final class EventCommentChance {
             return false;
         }
         $kind = $wire['payload']['kind'] ?? '';
+        if ($event === EventCommentCatalog::OVERHEARD) {
+            $percent = $kind === 'overheard_reaction' ? self::overheardPercent() : 0;
+            return $percent === 100 || ($percent > 0 && rand(1, 100) <= $percent);
+        }
         $quest = $event === 'quest_updated' && $kind === 'quest_updated';
         $companion = $event === 'combat_end' && $kind === 'companion_combat_comment';
         $party = $event === EventCommentCatalog::PARTY_CHANGED && $kind === 'player_reaction';

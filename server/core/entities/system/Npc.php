@@ -147,4 +147,10 @@ final class Npc extends AbstractNpc
     {
         return NpcDao::current()->setDynamicProfileFields($id, $fields);
     }
+
+    /** How many NPCs override at least one of these settings (NpcDao::countSettingOverrides). */
+    public static function countSettingOverrides(array $keys): int
+    {
+        return NpcDao::current()->countSettingOverrides($keys);
+    }
 }

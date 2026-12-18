@@ -114,6 +114,55 @@ final class LlmRequestLogDao
         return $this->fresh()->find(AbstractLlmRequestLog::class, $id);
     }
 
+    /** How many replays of one logged request exist (LlmRequestReplayer's cap). */
+    public function replayCount(int $originalId): int
+    {
+        return (int) $this->connection()->fetchOne(
+            'SELECT COUNT(*) FROM public.core_llm_request_log WHERE replay_of_id = :id',
+            ['id' => $originalId]
+        );
+    }
+
+    /**
+     * One logged request and its replays, oldest first, for the Request Logs comparison: the reply and outcome of each,
+     * with the connector label as it is stored now. Empty when the original does not exist.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function comparison(int $originalId, int $limit): array
+    {
+        $rows = $this->connection()->fetchAllAssociative(
+            'SELECT l.id, l.replay_of_id, l.created_at, l.status, l.connector_id, c.label AS connector_label, l.driver, l.model,
+                    l.duration_ms, l.prompt_tokens, l.completion_tokens, l.total_tokens, l.response_content, l.response_truncated,
+                    l.error_class, l.error_message
+             FROM public.core_llm_request_log l
+             LEFT JOIN public.core_llm_connector c ON c.id = l.connector_id
+             WHERE l.id = :id OR l.replay_of_id = :id
+             ORDER BY (l.id <> :id), l.id
+             LIMIT :limit',
+            ['id' => $originalId, 'limit' => max(1, $limit)]
+        );
+
+        return array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'replay_of_id' => $row['replay_of_id'] === null ? null : (int) $row['replay_of_id'],
+            'created_at' => (string) $row['created_at'],
+            'status' => (string) $row['status'],
+            'connector_id' => $row['connector_id'] === null ? null : (int) $row['connector_id'],
+            'connector_label' => $row['connector_label'] === null ? null : (string) $row['connector_label'],
+            'driver' => (string) $row['driver'],
+            'model' => (string) $row['model'],
+            'duration_ms' => $row['duration_ms'] === null ? null : (int) $row['duration_ms'],
+            'prompt_tokens' => $row['prompt_tokens'] === null ? null : (int) $row['prompt_tokens'],
+            'completion_tokens' => $row['completion_tokens'] === null ? null : (int) $row['completion_tokens'],
+            'total_tokens' => $row['total_tokens'] === null ? null : (int) $row['total_tokens'],
+            'response_content' => $row['response_content'] === null ? null : (string) $row['response_content'],
+            'response_truncated' => (bool) $row['response_truncated'],
+            'error_class' => $row['error_class'] === null ? null : (string) $row['error_class'],
+            'error_message' => $row['error_message'] === null ? null : (string) $row['error_message'],
+        ], $rows);
+    }
+
     /**
      * The newest logged requests, newest first.
      *

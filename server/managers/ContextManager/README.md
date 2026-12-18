@@ -98,6 +98,15 @@ a fast-travel arrival reads "You and <player> have just arrived at <destination>
 "their destination" when the trip named none. These five events are listed in the profile `RPG_COMMENTS` choices; a
 saved list does not contain them until it is edited.
 
+`OverheardComment` binds an `overheard_reaction` (event `dialogue:<n>`) to a first-observed NPC line this session stored
+(`Native/observed_dialogue.php`) and its partner: the newest earlier stored line within 20 seconds by another speaker,
+both `scene` lines of the same witness cell or both `misc` lines, each at most 45 seconds old, first claim only. Only
+followers who witnessed both lines and spoke neither may be picked. The fact is built from the two stored rows: "You
+have just overheard <A> and <B> talking nearby: "<line A>" / "<line B>"", each line cut to 160 characters. The catalog
+row `overheard_conversation` is party only, ranked last, with a 300-second cooldown. Its chance is the server-wide
+`RPG_COMMENTS_OVERHEARD_CHANCE` (default 0, never inherited from `RPG_COMMENTS_CHANCE`); the init grants
+`overheard_reactions` only while it is above 0, so by default the client never asks and no model call is made.
+
 A bound `combat_end` (the generic `player_reaction` and the `companion_combat_comment`) names one hard kill when the
 stored death evidence allows it (`synthCombatHardKill()` in `Native/player_reaction.php`): a `death` actor event whose
 batch was recorded in the last 15 real minutes, captured in the two game hours before the combat ended and after the
