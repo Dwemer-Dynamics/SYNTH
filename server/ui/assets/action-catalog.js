@@ -99,6 +99,12 @@ SynthUi.page('action-catalog', ctx => {
             .replace(/[\s-]+/g, '_').replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/g, '_')
             .replace(/_+/g, '_').replace(/^_|_$/g, '');
     };
+    // Older single-action servers can omit the revision. Batch operations require it.
+    const valid = (row, code) => typeof code === 'string' && code.length > 0 && row?.code === code && typeof row.activated === 'boolean'
+        && ['prompt_name', 'description', 'return_message'].every(key => typeof row[key] === 'string')
+        && Array.isArray(row.edited) && Array.isArray(row.parameters) && Array.isArray(row.scopes)
+        && typeof row.offers?.narrator === 'boolean'
+        && (!Object.hasOwn(row, 'revision') || (typeof row.revision === 'string' && /^[a-f0-9]{64}$/.test(row.revision)));
     const editForm = action => {
         const name = h('input', {type: 'text', maxlength: 128, value: action.prompt_name, required: true, spellcheck: 'false'});
         const description = h('textarea', {rows: 4, maxlength: 4000});
@@ -117,26 +123,23 @@ SynthUi.page('action-catalog', ctx => {
         let base = action;
         let checkOnly = false;
         let reason = '';
-        const valid = row => row?.code === action.code && typeof row.activated === 'boolean'
-            && ['prompt_name', 'description', 'return_message'].every(key => typeof row[key] === 'string')
-            && Array.isArray(row.edited) && Array.isArray(row.parameters) && Array.isArray(row.scopes)
-            && typeof row.offers?.narrator === 'boolean'
-            && (!Object.hasOwn(row, 'revision') || (typeof row.revision === 'string' && /^[a-f0-9]{64}$/.test(row.revision)));
         // A dismissed editor must never close a newer dialog or update its draft.
         const active = () => !signal.aborted && dialog.open && dialog.contains(form);
         form.addEventListener('submit', async event => {
             event.preventDefault();
-            if (save.disabled || !active()) return;
+            if (save.disabled || rows.inert || !active()) return;
             const changes = {};
             if (name.value.trim() !== base.prompt_name) changes.action_name = name.value.trim();
             if (description.value !== base.description.replace(/\r\n?/g, '\n')) changes.description = description.value;
             if (returned.value !== base.return_message.replace(/\r\n?/g, '\n')) changes.return_message = returned.value;
             if (activated.checked !== base.activated) changes.activated = activated.checked;
             if (!checkOnly && !Object.keys(changes).length) { status(note, 'Nothing changed.'); return; }
+            rows.inert = true;
+            if (batchStatus) status(batchStatus, '');
             for (const control of form.elements) control.disabled = true;
             try {
                 let current;
-                if (!checkOnly && valid(base)) {
+                if (!checkOnly && valid(base, action.code)) {
                     reason = '';
                     status(note, 'Saving…');
                     const body = {...changes, expected_revision: base.revision};
@@ -144,7 +147,7 @@ SynthUi.page('action-catalog', ctx => {
                         const reply = await api.json(url.edit('/action-catalog/' + encodeURIComponent(action.code)),
                             {method: 'PATCH', body, purpose: api.EDIT, signal});
                         if (!active()) return;
-                        if (reply.ok === true && reply.code === action.code && valid(reply.action)
+                        if (reply.ok === true && reply.code === action.code && valid(reply.action, action.code)
                             && reply.action.revision && reply.activated === reply.action.activated) current = reply.action;
                     } catch (error) {
                         if (!active()) return;
@@ -164,7 +167,7 @@ SynthUi.page('action-catalog', ctx => {
                     const latest = await api.json(url.edit('/action-catalog'), {signal});
                     if (!active()) return;
                     current = latest.actions.find(row => row.code === action.code);
-                    if (!valid(current)) throw new Error();
+                    if (!valid(current, action.code)) throw new Error();
                 }
                 catalog.actions = catalog.actions.map(row => row.code === action.code ? current : row);
                 render();
@@ -196,6 +199,7 @@ SynthUi.page('action-catalog', ctx => {
                 save.textContent = 'Check current values';
                 status(note, 'Could not verify the action. Check current values to resume editing.', 'error');
             } finally {
+                rows.inert = false;
                 // Compare the exact submitted draft until a recovery read confirms the stored values.
                 for (const control of form.elements) control.disabled = checkOnly && control !== save;
             }
@@ -207,6 +211,7 @@ SynthUi.page('action-catalog', ctx => {
     let opener = null;
     const field = (label, value) => h('div', {}, h('dt', {text: label}), h('dd', {}, value));
     const openDetails = (action, button, toggle = false) => {
+        if (rows.inert) return;
         opener = button;
         root.querySelector('[data-dialog-title]').textContent = action.prompt_name;
         const npc = npcView?.actions.find(item => item.code === action.code);
@@ -278,6 +283,84 @@ SynthUi.page('action-catalog', ctx => {
                     NPC_STATES[npc.state][2]) : null), edit);
     };
 
+    const batchStatus = root.querySelector('[data-batch-status]');
+    const checkBatch = root.querySelector('[data-check-batch]');
+    const complete = row => valid(row, row?.code)
+        && !!row.revision && ['family', 'wire', 'capability', 'receipt', 'confirmation', 'dispatch'].every(key => typeof row[key] === 'string')
+        && row.parameters.every(parameter => Array.isArray(parameter?.enum))
+        && Number.isInteger(row.cooldown_seconds) && Object.keys(SCOPES).every(key => typeof row.offers[key] === 'boolean');
+
+    // Clear any NPC result read before or during the batch without resetting the NPC form.
+    const showBatch = actions => {
+        catalog.actions = actions;
+        if (state.npc) {
+            npcSequence++;
+            npcView = null;
+            npcResult.hidden = true;
+            status(npcStatus, 'Check the NPC again for current offers.');
+        }
+        render();
+        rows.inert = false;
+    };
+
+    // Keep writes locked until a complete read resolves a refusal or an unknown outcome.
+    const recoverBatch = async (reason = '') => {
+        checkBatch.hidden = true;
+        status(batchStatus, 'Checking saved actions…');
+        try {
+            const latest = await api.json(url.edit('/action-catalog'), {signal});
+            if (signal.aborted) return;
+            const current = new Map(latest.actions.map(row => [row.code, row]));
+            if (current.size !== catalog.actions.length || current.size !== latest.actions.length || !latest.actions.every(complete)
+                || !catalog.actions.every(row => current.get(row.code)?.family === row.family)) throw new Error();
+            showBatch(latest.actions);
+            status(batchStatus, reason + 'Showing current actions. Review the filtered list before making another change.', reason ? 'error' : 'status');
+        } catch {
+            if (signal.aborted) return;
+            status(batchStatus, reason + 'Could not check saved actions. The list may be out of date.', 'error');
+            checkBatch.hidden = false;
+            checkBatch.focus();
+        }
+    };
+    checkBatch?.addEventListener('click', () => { if (!checkBatch.hidden) recoverBatch(); });
+
+    // Freeze the displayed set, including rows already in the requested state.
+    const switchFamily = async (family, actions, activated) => {
+        if (rows.inert || dialog.open || signal.aborted) return;
+        const changes = actions.map(row => ({code: row.code, expected_revision: row.revision}));
+        const body = {family: family.key, activated, changes};
+        if (new TextEncoder().encode(JSON.stringify(body)).length > 65536) {
+            status(batchStatus, 'Too many actions to send. Narrow the filters first.', 'error');
+            return;
+        }
+        const target = actions.length + ' shown ' + family.label + (actions.length === 1 ? ' action' : ' actions');
+        const direction = activated ? 'on' : 'off';
+        if (!window.confirm('Turn ' + direction + ' ' + target + '? This changes activation in all offered scopes.')) return;
+        rows.inert = true;
+        status(batchStatus, 'Saving…');
+        let reason = 'Save not confirmed.';
+        try {
+            const scope = state.scope === 'narrator' ? '?scope=narrator' : '';
+            const reply = await api.send(url.edit('/action-catalog/batch') + scope, {method: 'POST', body, purpose: api.EDIT, signal});
+            if (signal.aborted) return;
+            const data = reply.data;
+            if (reply.status === 200 && data?.ok === true && data.family === family.key && data.activated === activated
+                && Array.isArray(data.actions) && data.actions.length === changes.length
+                && data.actions.every((row, i) => complete(row) && row.code === changes[i].code
+                    && row.family === family.key && row.activated === activated)) {
+                const saved = new Map(data.actions.map(row => [row.code, row]));
+                showBatch(catalog.actions.map(row => saved.get(row.code) ?? row));
+                status(batchStatus, 'Turned ' + direction + ' ' + target + '.');
+                return;
+            }
+            if (reply.status === 409 && data?.code === 'stale_revision') reason = 'Another edit was saved first. No actions changed.';
+            else if ([400, 403, 404].includes(reply.status)) reason = 'The server refused the change.';
+        } catch {
+            if (signal.aborted) return;
+        }
+        await recoverBatch(reason + ' ');
+    };
+
     const render = () => {
         const list = catalog.actions.filter(action => matchesText(action)
             && (!state.scope || action.offers[state.scope]) && matchesState(action));
@@ -291,9 +374,22 @@ SynthUi.page('action-catalog', ctx => {
             counts[index + 1].textContent = String(actions.length);
             if (!actions.length || (state.family && state.family !== family.key)) return;
             count += actions.length;
+            const codes = new Set(actions.map(row => row.code));
+            const available = actions.length <= 128 && actions.every(complete)
+                && codes.size === actions.length && catalog.actions.filter(row => codes.has(row.code)).length === actions.length;
+            const switchButton = activated => {
+                const text = activated ? 'All on' : 'All off';
+                const button = h('button', {type: 'button', class: 'ac-row-edit', text,
+                    'aria-label': text + ' for ' + actions.length + ' shown in ' + family.label,
+                    disabled: !available || actions.every(row => row.activated === activated)});
+                button.addEventListener('click', () => {
+                    if (button.isConnected && !button.disabled) switchFamily(family, actions, activated);
+                });
+                return button;
+            };
             groups.push(h('section', {class: 'ac-group'},
                 h('div', {class: 'ac-group-head'}, h('h2', {text: family.label}),
-                    h('span', {class: 'ac-group-count', text: String(actions.length)})),
+                    h('span', {class: 'ac-group-count', text: String(actions.length)}), ...(batchStatus && checkBatch ? [switchButton(true), switchButton(false)] : [])),
                 h('div', {class: 'ac-group-rows'}, actions.map(actionRow))));
         });
         rows.replaceChildren(...groups);

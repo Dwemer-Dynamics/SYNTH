@@ -117,8 +117,83 @@ final class ActionOverrides
         }
     }
 
+    /** Switch only the displayed declarations. Even unchanged members must still match the reviewed snapshot. */
+    public static function switchFamily(\stdClass $body, bool $narratorOnly): array
+    {
+        $family = $body->family ?? null;
+        $activated = $body->activated ?? null;
+        $changes = $body->changes ?? null;
+        if (count((array) $body) !== 3 || !is_string($family) || !isset(ActionDefinitions::FAMILIES[$family])
+            || !is_bool($activated) || !is_array($changes) || !$changes || count($changes) > 128) {
+            throw new ActionOverrideRefused(ActionOverrideRefused::INVALID, 'Send one family, activated and 1 to 128 changes.');
+        }
+        $expected = [];
+        foreach ($changes as $change) {
+            $code = $change->code ?? null;
+            $revision = $change->expected_revision ?? null;
+            if (!$change instanceof \stdClass || count((array) $change) !== 2
+                || !is_string($code) || preg_match('/\A[A-Za-z0-9_.:-]{1,128}\z/', $code) !== 1 || isset($expected[$code])
+                || !is_string($revision) || preg_match('/\A[a-f0-9]{64}\z/', $revision) !== 1) {
+                throw new ActionOverrideRefused(ActionOverrideRefused::INVALID, 'Send each exact code once with its catalog revision.');
+            }
+            $expected[$code] = $revision;
+        }
+        if (!synthActionCatalogDbReady()) {
+            throw new ActionOverrideRefused(ActionOverrideRefused::UNAVAILABLE, 'The action catalog tables are not available yet.');
+        }
+
+        try {
+            return ActionCustom::withCatalogLock(static function () use ($expected, $family, $activated, $narratorOnly): array {
+                $before = array_column(ActionCatalog::read()['actions'], null, 'code');
+                $stored = ActionCustom::storedCodes();
+                $pending = [];
+                foreach ($expected as $code => $revision) {
+                    $row = $before[$code] ?? null;
+                    if ($row === null) {
+                        throw new ActionOverrideRefused(ActionOverrideRefused::NOT_FOUND, 'No declared action has this code.');
+                    }
+                    if ($row['family'] !== $family || ($narratorOnly && !$row['offers']['narrator'])) {
+                        throw new ActionOverrideRefused(ActionOverrideRefused::INVALID, 'An action is outside the selected family or scope.');
+                    }
+                    $defaults = self::missingDefaults($code, $stored);
+                    if ($revision !== $row['revision']) {
+                        throw new ActionOverrideRefused(ActionOverrideRefused::STALE, 'An action changed. Reload before saving.');
+                    }
+                    if ($row['activated'] !== $activated) {
+                        $pending[$code] = $defaults;
+                    }
+                }
+
+                foreach ($pending as $code => $defaults) {
+                    if (!ActionCustom::patchCatalog($code, ['activated' => $activated], $defaults)) {
+                        throw new ActionOverrideRefused(ActionOverrideRefused::FAILED, 'The actions could not be saved.');
+                    }
+                }
+
+                // Verify the complete set after the last write, before the transaction owner commits.
+                $after = array_column(ActionCatalog::read()['actions'], null, 'code');
+                $actions = [];
+                $mutable = array_flip(['activated', 'revision', 'edited']);
+                foreach ($expected as $code => $revision) {
+                    $row = $after[$code] ?? null;
+                    if ($row === null || $row['activated'] !== $activated
+                        || array_diff_key($row, $mutable) !== array_diff_key($before[$code], $mutable)) {
+                        throw new ActionOverrideRefused(ActionOverrideRefused::FAILED, 'The saved actions could not be verified.');
+                    }
+                    $actions[] = $row;
+                }
+
+                return ['family' => $family, 'activated' => $activated, 'actions' => $actions];
+            }, lockBase: true);
+        } catch (\Doctrine\DBAL\Exception) {
+            throw new ActionOverrideRefused(ActionOverrideRefused::FAILED, 'The actions could not be saved.');
+        } finally {
+            synthActionCatalogResetCache();
+        }
+    }
+
     /** Use raw defaults only for an unbacked built-in. Catalog reads fold case and trim stored codes. */
-    private static function missingDefaults(string $code): ?array {
+    private static function missingDefaults(string $code, ?array $storedCodes = null): ?array {
         $owner = null;
         foreach (ActionRegistry::declarations() as $declaration) {
             if (strcasecmp(trim($declaration->code), $code) !== 0) {
@@ -132,7 +207,7 @@ final class ActionOverrides
 
         // An exact base and its exact override are one action. A differently spelled match is unsafe to edit.
         $stored = false;
-        foreach (ActionCustom::storedCodes() as $candidate) {
+        foreach ($storedCodes ?? ActionCustom::storedCodes() as $candidate) {
             if (strcasecmp(trim($candidate), $code) !== 0) {
                 continue;
             }

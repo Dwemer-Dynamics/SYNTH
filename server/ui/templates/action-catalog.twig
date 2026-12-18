@@ -38,6 +38,8 @@
         <span data-actor></span>
     </div>
 </form>
+<p class="synth-status" data-batch-status role="status"></p>
+<button type="button" data-check-batch hidden>Check saved actions</button>
 <div class="ac-list" data-rows></div>
 
 <dialog class="ac-dialog" data-test-dialog aria-labelledby="ac-npc-title">
@@ -84,4 +86,4 @@
 {% import 'components/ui.twig' as ui %}
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=action-revision-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/action-catalog.js?v=action-batch-1" defer></script>{% endblock %}

@@ -14,8 +14,11 @@ final class ActionCustomDao
     use UsesEntityManager;
 
     /** Serialize prompt-name checks across codes, including the first override. Ordinary reads remain concurrent. */
-    public function withCatalogLock(\Closure $edit): array {
-        return $this->inTransaction(function () use ($edit): array {
+    public function withCatalogLock(\Closure $edit, bool $lockBase = false): array {
+        return $this->inTransaction(function () use ($edit, $lockBase): array {
+            if ($lockBase) {
+                $this->connection()->executeStatement('LOCK TABLE public.core_action IN SHARE MODE');
+            }
             $this->connection()->executeStatement('LOCK TABLE public.core_action_custom IN SHARE ROW EXCLUSIVE MODE');
 
             return $edit();
