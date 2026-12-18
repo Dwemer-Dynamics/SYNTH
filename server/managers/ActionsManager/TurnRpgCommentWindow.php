@@ -20,6 +20,7 @@ final class TurnRpgCommentWindow
         'goodmorning'   => 'sleep',
         'location_changed' => 'location_changed',
         'quest_updated' => 'quest_updated',
+        'party_changed' => 'party_changed',
     ];
 
     public static function applyChance(TurnContext $turn, array $npc): void {

@@ -638,6 +638,10 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Server-picked event comment speakers and world reactions are flat-only.
     $eventComments=$status==='init_accepted' && \Synth\Managers\ContextManager\EventCommentSpeaker::isOffered($event);
+    // Party join/leave remarks: only for a client that lists dialogue.party_reactions (older clients reject the unknown
+    // status key), with server-picked speakers and player reactions, and only while the party chance is above 0.
+    $partyReactions=$eventComments && count(array_diff(['context.player_events','dialogue.player_reactions','dialogue.party_reactions'],$event['capabilities'] ?? []))===0
+        && \Synth\Managers\ContextManager\EventCommentChance::partyOffered();
     // Overheard remarks need observed dialogue topics and event comments, and are granted only while their chance is above 0.
     $overheardReactions=$eventComments && $observedDialogue && in_array('context.dialogue_topic',$event['capabilities'],true)
         && in_array('dialogue.overheard_reactions',$event['capabilities'],true)
@@ -721,6 +725,7 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     if ($worldEvents) $statusPayload['world_events'] = true;
     if ($pluginActions) $statusPayload['plugin_actions'] = true;
     if ($eventComments) $statusPayload['event_comments'] = true;
+    if ($partyReactions) $statusPayload['party_reactions'] = true;
     if ($overheardReactions) $statusPayload['overheard_reactions'] = true;
     if ($readableNotes) $statusPayload['readable_notes'] = true;
     // dialogue.spectator.v1: SessionEvents passes the grant only for an init that asked for it.

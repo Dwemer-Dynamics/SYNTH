@@ -249,6 +249,9 @@
     "overheard_reactions": {
       "type": "boolean"
     },
+    "party_reactions": {
+      "type": "boolean"
+    },
     "readable_notes": {
       "type": "boolean"
     },

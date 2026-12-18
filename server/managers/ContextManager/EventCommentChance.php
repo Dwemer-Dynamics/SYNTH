@@ -10,6 +10,8 @@ use Synth\Bootstrap;
 final class EventCommentChance {
     public const COMPANION = 'RPG_COMMENTS_COMPANION_CHANCE';
     public const QUEST = 'RPG_COMMENTS_QUEST_CHANCE';
+    // Party join and leave remarks. Off (0) unless set: it never inherits the shared chance.
+    public const PARTY = 'RPG_COMMENTS_PARTY_CHANCE';
     // Server-wide only, and 0 (off) unless set: each overheard remark is one model call.
     public const OVERHEARD = 'RPG_COMMENTS_OVERHEARD_CHANCE';
     private const SHARED = 'RPG_COMMENTS_CHANCE';
@@ -24,11 +26,16 @@ final class EventCommentChance {
 
     // An explicit family value owns its scope. A nearer shared off blocks wider family values.
     public static function percent(string $field, mixed $profile, array $npc): int {
-        if (!in_array($field, [self::COMPANION, self::QUEST], true)) {
+        if (!in_array($field, [self::COMPANION, self::QUEST, self::PARTY], true)) {
             return 0;
         }
-        $event = $field === self::QUEST ? 'quest_updated' : 'combat_end';
-        $runtime = Bootstrap::has($field) ? [$field => Bootstrap::config($field)] : [];
+        $event = match ($field) {
+            self::QUEST => 'quest_updated',
+            self::PARTY => EventCommentCatalog::PARTY_CHANGED,
+            default => 'combat_end',
+        };
+        $runtime = $field === self::PARTY ? [$field => self::partyRuntime()]
+            : (Bootstrap::has($field) ? [$field => Bootstrap::config($field)] : []);
         $family = null;
         $shared = null;
         $blocked = false;
@@ -56,6 +63,9 @@ final class EventCommentChance {
         if ($family !== null) {
             return $blocked ? 0 : $family;
         }
+        if ($field === self::PARTY) {
+            return 0;
+        }
         return $shared ?? (Bootstrap::has(self::SHARED) ? self::legacy(Bootstrap::config(self::SHARED)) : 20);
     }
 
@@ -74,6 +84,20 @@ final class EventCommentChance {
         return is_array($types) && array_is_list($types) && in_array($event, $types, true);
     }
 
+    // Whether an init may be granted party reactions: the server-wide party chance is above 0 and the event is enabled.
+    public static function partyOffered(): bool {
+        return self::partyRuntime() > 0 && self::enabled(Bootstrap::config('RPG_COMMENTS'), EventCommentCatalog::PARTY_CHANGED);
+    }
+
+    // The server-wide party chance: 0 when unset or malformed. A stored setting may arrive as a numeric string.
+    private static function partyRuntime(): int {
+        $value = Bootstrap::has(self::PARTY) ? Bootstrap::config(self::PARTY) : 0;
+        if (is_string($value) && preg_match('/^(?:0|[1-9][0-9]?|100)$/D', $value)) {
+            $value = (int) $value;
+        }
+        return is_int($value) && $value >= 0 && $value <= 100 ? $value : 0;
+    }
+
     // Only the bound turn draws. Recheck the chosen row before using its loaded preferences.
     public static function allows(string $event, array $wire, array $npc): bool {
         if (!self::enabled(Bootstrap::config('RPG_COMMENTS'), $event)) {
@@ -86,7 +110,8 @@ final class EventCommentChance {
         }
         $quest = $event === 'quest_updated' && $kind === 'quest_updated';
         $companion = $event === 'combat_end' && $kind === 'companion_combat_comment';
-        if (!$quest && !$companion) {
+        $party = $event === EventCommentCatalog::PARTY_CHANGED && $kind === 'player_reaction';
+        if (!$quest && !$companion && !$party) {
             return \shouldTriggerRPGComment($event);
         }
         if (($wire['protocol_version'] ?? null) !== 2 || ($wire['type'] ?? '') !== 'trigger'
@@ -94,7 +119,15 @@ final class EventCommentChance {
             return false;
         }
         $bound = Bootstrap::config('SYNTH_EXTERNAL_REQUEST');
-        if ($quest) {
+        if ($party) {
+            // A party remark is always spoken by the server-picked offered NPC (EventCommentSpeaker::pickParty).
+            $picked = Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+            if (($bound['player_change']['kind'] ?? null) !== EventCommentCatalog::PARTY_CHANGED
+                || ($picked['owner'] ?? null) !== $wire || !is_array($picked['identity'] ?? null)) {
+                return false;
+            }
+            $field = self::PARTY;
+        } elseif ($quest) {
             if (!isset($bound['quest_change'])) {
                 return false;
             }
