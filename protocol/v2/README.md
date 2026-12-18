@@ -213,11 +213,12 @@ undone) and `not_generated` (the model answer was unusable). Nothing is stored o
 ## Gesture idles (2026-12-18)
 
 `speech.gesture.v1` is flat v2 only; a VR or v1 declaration is rejected at ingress. Only an init whose status carries
-`speech_gesture: true` grants it, and the server grants it only while `DIALOGUE_GESTURES` is on. Then the first NPC
-dialogue line of a direct reply to `input_text` or `input_audio` may carry `payload.gesture`
+`speech_gesture: true` grants it, and the server grants it only while `DIALOGUE_GESTURES` is on. Then one NPC dialogue
+line of a direct reply to `input_text` or `input_audio` may carry `payload.gesture`
 (`response-line.schema.json#/$defs/gesture`): `cue` (`^[a-z][a-z0-9_]{0,47}$`), `plugin` (always `Fallout4.esm`) and
-`form_id` (the IDLE record's local FormID, `0x` and six uppercase hex digits). The cue comes from the line's mood; there is
-no model call. A reply with an action, Rechat, narrator and trigger lines never carry one. The client refuses a malformed
+`form_id` (the IDLE record's local FormID, `0x` and six uppercase hex digits). The cue comes from the reply's mood; there is
+no model call. It rides the first NPC line sent once the reply's mood and action are known: the first line when the
+model names them before its message, otherwise a later line (the last sentence waits for the end of the stream). A reply with an action, Rechat, narrator and trigger lines never carry one. The client refuses a malformed
 gesture on its own and still delivers the line.
 
 ## Event comments (2026-12-09)

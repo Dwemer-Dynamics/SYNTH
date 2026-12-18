@@ -113,10 +113,19 @@ Built 2026-12-18; flat and VR plugins compile, not run in game. Both switches ar
 client list `speech.gesture.v1`, and the server grants it (init status `speech_gesture`) only while the global
 `DIALOGUE_GESTURES` is on. VR never lists it.
 
-The server picks the gesture from the mood the line already carries (`GestureCatalog`), so there is no model call. Only
-the first NPC line of a direct reply to typed or spoken input can carry `payload.gesture` (`cue`, `plugin`, `form_id`);
-never a reply that carries an action, Rechat, the narrator, Director lines, bored lines or companion remarks. A mood with
-no reviewed idle gives no gesture. The client decodes a malformed gesture as absent and still plays the line.
+The server picks the gesture from the reply's mood (`GestureCatalog`), so there is no model call. A direct reply to typed
+or spoken input gets at most one `payload.gesture` (`cue`, `plugin`, `form_id`); never a reply that carries an action,
+Rechat, the narrator, Director lines, bored lines or companion remarks.
+
+The gesture rides the first NPC line sent once the reply's mood and action are known. A buffered reply is sent whole, so
+that is its first line. A streamed line can leave before the model names them:
+
+- The default prompt format names the mood and action before the message, so the first line carries the gesture.
+- The structured-output schema and `JSON_DIALOGUE_FORMAT_REORDER` put the message first. Earlier sentences leave without
+  a gesture, and it rides a later line. The last sentence always waits for the end of the stream, so a reply with a
+  mapped mood and no action still gets its gesture, and speech is never held back for it.
+
+A mood with no reviewed idle gives no gesture. The client decodes a malformed gesture as absent and still plays the line.
 
 Each cue is one standalone Fallout4.esm IDLE read from the game master (no parent idle and no conditions, human behaviour
 graph): `positive_response` HeadShakeYes `0x038C7B`, `negative_response` HeadShakeNo `0x038C7A`, `shrug` Shrug
@@ -139,7 +148,5 @@ Source: `server/managers/DialogueManager/GestureCatalog.php`, `src/fallout/flat/
   ordering of queued static calls, are unobserved.
 - The duck on spatial lines and the barge-in timing are unit-tested only.
 - Gesture idles: `SYNTHWait.pex` needs a rebuild with `GestureByFormIds`. Whether each idle plays from `PlayIdle`
-  outside a scene, and how it blends with lip sync and head tracking, is unobserved. The ordinary JSON reply names its
-  mood after its message. A buffered reply is sent whole, so the first line takes the reply's mood. A streamed line
-  leaves before the mood and action arrive, so it gets a gesture only when the reply already named both (for example
-  with `JSON_DIALOGUE_FORMAT_REORDER`); an action not yet named counts as an action.
+  outside a scene, and how it blends with lip sync and head tracking, is unobserved. With a message-first reply format
+  the gesture plays on a later line, not as the NPC starts speaking.

@@ -879,9 +879,9 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
 {
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
     synth_protocol_ensure_response_started();
-    // A buffered batch shows its command lines; a streamed line has only the model's reply so far.
-    $replyHasAction = \Synth\Managers\DialogueManager\GestureCatalog::replyHasAction(synth_json_streaming_enabled())
-        || in_array('rolecommand', array_map(static fn ($line) => strtolower(trim(strval($line['action'] ?? ''))), $lines), true);
+    // A buffered batch shows its command lines; GestureCatalog reads the model's reply for the rest.
+    $gestureStreamed = synth_json_streaming_enabled();
+    $batchHasCommand = in_array('rolecommand', array_map(static fn ($line) => strtolower(trim(strval($line['action'] ?? ''))), $lines), true);
     foreach ($lines as $line) {
         if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
         $action = strtolower(trim(strval($line['action'] ?? '')));
@@ -949,9 +949,9 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
                         $payload['speech']['media'] = $ttsStatus['media'];
                     }
                 }
-                // speech.gesture.v1: the first NPC line of a direct reply with a mapped mood and no action in the reply.
+                // speech.gesture.v1: one per direct reply without an action, on its first NPC line whose mood is known.
                 $gesture = \Synth\Managers\DialogueManager\GestureCatalog::forLine(\Synth\Bootstrap::requestEvent()['json'] ?? [],
-                    $line, $replyHasAction);
+                    $line, $gestureStreamed, $batchHasCommand);
                 if ($gesture !== null) $payload['gesture'] = $gesture;
                 synth_protocol_write_response_line('dialogue', $payload, synth_protocol_next_line_suffix('dialogue'), $line);
                 \Synth\Managers\DialogueManager\TurnState::current()->timing?->published(
@@ -1164,7 +1164,7 @@ function synth_buffer_speech_response_line(
 ): void {
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
     $metadata = [
-        // The line's own mood; speech.gesture.v1 derives the first line's gesture from it.
+        // The line's own mood; speech.gesture.v1 derives the reply's gesture from it.
         "mood" => trim($mood),
         "expression" => trim($expression),
         "listener" => trim($listener),

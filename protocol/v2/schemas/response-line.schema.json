@@ -127,7 +127,7 @@
   },
   "$defs": {
     "gesture": {
-      "$comment": "speech.gesture.v1 (flat): one Fallout4.esm IDLE the speaker plays as the first line of a direct reply starts",
+      "$comment": "speech.gesture.v1 (flat): one Fallout4.esm IDLE the speaker plays as this line of a direct reply starts, at most once per reply",
       "type": "object",
       "additionalProperties": false,
       "required": [
