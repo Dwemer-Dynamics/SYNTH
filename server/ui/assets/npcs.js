@@ -292,10 +292,7 @@ SynthUi.page('npcs', ctx => {
         let control;
         if (field.kind === 'flag') {
             control = h('input', {type: 'checkbox', id, name: field.name});
-            return {control, node: h('label', {class: 'npcs-field npcs-check'}, control, h('span', {text: field.label}),
-                field.help ? h('small', {class: 'synth-muted', text: field.help}) : null)};
-        }
-        if (field.kind === 'profile') {
+        } else if (field.kind === 'profile') {
             control = h('select', {id, name: field.name}, h('option', {value: '', text: 'No profile'}),
                 ...profiles.map(profile => h('option', {value: String(profile.id), text: profile.label || 'Profile ' + profile.id})));
         } else if (field.kind === 'textarea') {
@@ -303,9 +300,23 @@ SynthUi.page('npcs', ctx => {
         } else {
             control = h('input', {type: 'text', id, name: field.name, maxlength: field.maxlength || null, required: Boolean(field.required), autocomplete: 'off', spellcheck: 'false'});
         }
-        return {control, node: h('label', {class: 'npcs-field' + (field.kind === 'textarea' ? ' is-wide' : ''), for: id},
-            h('span', {text: field.label + (field.required ? ' *' : '')}), control,
-            field.help ? h('small', {class: 'synth-muted', text: field.help}) : null)};
+        // Keep the disclosure outside the label so tapping help never changes the field.
+        const name = h('span', {class: 'npcs-row-name'},
+            h('label', {for: id, text: field.label + (field.required ? ' *' : '')}));
+        const node = h('div', {class: 'npcs-field npcs-row' + (field.kind === 'textarea' ? ' is-wide' : '')}, name, control);
+        if (field.help) {
+            const note = h('small', {class: 'synth-muted', id: id + '-help', hidden: true, text: field.help});
+            const tip = h('button', {type: 'button', class: 'npcs-tip',
+                'aria-label': 'Help for ' + field.label, 'aria-controls': note.id, 'aria-expanded': 'false'}, h('i', {text: 'i'}));
+            control.setAttribute('aria-describedby', note.id);
+            tip.addEventListener('click', () => {
+                note.hidden = !note.hidden;
+                tip.setAttribute('aria-expanded', String(!note.hidden));
+            });
+            name.prepend(tip);
+            node.append(note);
+        }
+        return {control, node};
     };
 
     const tristate = (name, label, options) => h('select', {name, 'aria-label': label}, ...options.map(([value, text]) => h('option', {value, text})));
