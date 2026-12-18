@@ -1,7 +1,7 @@
 'use strict';
 
 // The host owns the receipt and cursors. Keep only the current page in the DOM.
-function createDiaryReader(byId, read, back) {
+function createDiaryReader(byId, read, back, options) {
     const panel = byId('synth-diaries-panel');
     const authors = byId('diaries-authors');
     const book = byId('diaries-book');
@@ -11,11 +11,14 @@ function createDiaryReader(byId, read, back) {
     const newer = byId('diaries-newer');
     const older = byId('diaries-older');
     const labels = {player: 'My Diary', narrator: 'Narrator Diary'};
-    let role, ticket, timer;
+    // Older menu scripts cannot forward the failed ticket. Keep their latest-entry fallback.
+    const exact = options?.exactRetry ? byId('diaries-exact') : null;
+    let role, ticket, timer, failed;
 
     function state(id) {
         clearTimeout(timer);
-        ticket = 0;
+        ticket = failed = 0;
+        if (exact) exact.hidden = true;
         const loading = id === 'loading-indicator';
         byId('diaries-refresh').disabled = loading;
         // Keep focus on the author while the ticket blocks another read.
@@ -37,12 +40,12 @@ function createDiaryReader(byId, read, back) {
         title.textContent = role = '';
     }
 
-    function request(direction = 'latest') {
+    function request(direction = 'latest', retryOf) {
         if (panel.hidden || ticket) return;
         state('loading-indicator');
         if (!authors.contains(document.activeElement)) book.focus();
         timer = setTimeout(() => state('error-message'), 20000);
-        const id = read(role, direction);
+        const id = read(role, direction, retryOf);
         if (!panel.hidden) ticket = id;
     }
 
@@ -78,6 +81,12 @@ function createDiaryReader(byId, read, back) {
 
     function receive(data) {
         if (panel.hidden || !ticket || data.request !== ticket || data.role !== role) return;
+        if (data.status === 'error' && data.retryable === true && exact) {
+            state('error-message');
+            failed = data.request;
+            exact.hidden = false;
+            return;
+        }
         if (data.status === 'empty') return state('empty-message');
         if (data.status !== 'ready' || typeof data.older !== 'boolean' || typeof data.newer !== 'boolean' ||
             !['topic', 'reason', 'date', 'content'].every(k => typeof data[k] === 'string') ||
@@ -116,6 +125,9 @@ function createDiaryReader(byId, read, back) {
         back();
     };
     byId('diaries-refresh').onclick = byId('diaries-retry').onclick = () => request();
+    if (exact) exact.onclick = () => {
+        if (failed) request('retry', failed);
+    };
     older.onclick = () => request('older');
     newer.onclick = () => request('newer');
 

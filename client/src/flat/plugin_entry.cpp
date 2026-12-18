@@ -1233,10 +1233,10 @@ void pump_runtime_impl() {
             if (request->generation != runtime->generation().value()) {
                 synth::ui::ControlMenu::invalidate();
             } else if (request->action == synth::ui::ControlAction::read_diary) {
-                const auto publish = [ticket = request->diary.ticket](std::optional<synth::DiaryPage> page) {
+                const auto publish = [ticket = request->diary.ticket](std::optional<synth::DiaryPage> page, bool) {
                     synth::ui::ControlMenu::publish_diary(ticket, std::move(page));
                 };
-                if (!session->read_diary(request->diary, request->opening, publish)) publish(std::nullopt);
+                if (!session->read_diary(request->diary, request->opening, publish)) publish(std::nullopt, false);
             } else if (request->action == synth::ui::ControlAction::audience) {
                 // Refuse an old server or an incompatible mode visibly; nothing falls back to Normal silently. The
                 // session records an old server's refused Everyone so new input stays refused until Normal is chosen.

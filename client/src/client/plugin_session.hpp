@@ -410,7 +410,7 @@ public:
 
     // Capture the opening's exact receipt before enqueueing. An expired job is settled by the menu timeout.
     [[nodiscard]] bool read_diary(DiaryRead read, const DiaryOpening& opening,
-                                  std::function<void(std::optional<DiaryPage>)> publish) {
+                                  std::function<void(std::optional<DiaryPage>, bool)> publish) {
         const auto token = cancellation_.token();
         const auto receipt = diary_receipt(token).value_or(SynthClient::ContextReceipt{});
         const auto allowed = client_.diary_opening(receipt);
@@ -424,14 +424,16 @@ public:
             tasks::TaskLanes::Clock::now() + std::chrono::seconds{8}, token,
             [this, read = std::move(read), receipt, token, publish = std::move(publish)](const core::CancellationToken&) {
                 std::optional<DiaryPage> page;
+                bool retryable = false;
                 try {
                     const auto [status, body] = client_.post_chat_panel("diary/page",
                         read.encode(receipt->playthrough_id, receipt->session_id), receipt, token);
+                    retryable = status == 503;
                     if (status == 200)
                         page = DiaryPage::decode(body, read, receipt->playthrough_id, receipt->session_id);
                 } catch (const std::exception&) {}
-                if (diary_receipt(token) != receipt) page.reset();
-                publish(std::move(page));
+                if (diary_receipt(token) != receipt) return publish(std::nullopt, false);
+                publish(std::move(page), retryable);
             }) == tasks::SubmitResult::accepted;
     }
 

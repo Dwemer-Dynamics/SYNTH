@@ -48,15 +48,15 @@
         life.clear();
         command(action);
     });
-    const diaries = createDiaryReader(byId, (role, direction) => {
+    const diaries = createDiaryReader(byId, (role, direction, retryOf) => {
         const ticket = ++request;
-        command('diaryRead', {role, direction}, ticket);
+        command('diaryRead', {role, direction, retryOf}, ticket);
         return ticket;
     }, () => {
         master.hidden = false;
         byId('open-diaries')?.focus();
         command('diaryBack');
-    });
+    }, {exactRetry: true});
     let session = null;
     let disconnected = false;
     let pendingClose = null;

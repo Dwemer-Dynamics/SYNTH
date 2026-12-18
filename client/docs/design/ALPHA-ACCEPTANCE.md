@@ -569,6 +569,9 @@ been seen in the game.
 - [ ] On flat, compare Diaries at 100% and 200% Menu Scale at 720p and 1080p. Check both
       authors when available, scroll a long entry and reach Older and Newer by keyboard.
       After a failed read, confirm Load latest entry is reachable and returns to the same author.
+      Retry an unavailable older entry and check that it opens the requested entry.
+      Confirm a timeout offers only Load latest entry. Change authors and verify
+      the previous retry is gone.
 
 - [x] Flat: user confirms F6 requests the crosshair NPC's diary; Sturges' entry
   completed on the first attempt in about 33 seconds, with valid published

@@ -18,6 +18,13 @@ Voice progress follows the current session and menu opening. The worker reports 
 including automatic samples and a pending Send All. Only the existing ticket grants actions.
 Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
 
+## Flat diary recovery
+
+The wheel keeps one failed entry cursor for the same book and opening.
+Retry this entry uses a fresh ticket tied to the failed read. Back, a new
+author or a changed receipt clears the target. A lost reply cannot establish
+which entry failed, so the reader offers Load latest entry.
+
 ## Flat Settings Status
 
 The session row explains local readiness without requiring hover.

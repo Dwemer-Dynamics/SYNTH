@@ -272,7 +272,14 @@
     text-align: center;
 }
 
-/* Refresh says what it does; Retry inside the error is the same command. Neither is red. */
+@media (max-height: 500px) {
+    #synth-diaries-panel #error-message {
+        flex-flow: row wrap;
+        justify-content: center;
+        padding: 4px;
+    }
+}
+
 #synth-diaries-panel .panel-controls .btn-refresh {
     width: auto;
     padding: 0 10px;
