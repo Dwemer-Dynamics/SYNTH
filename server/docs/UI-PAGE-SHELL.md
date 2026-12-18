@@ -15,6 +15,11 @@ Refresh reads the current page. Retry repeats the failed page request.
 Refresh clears stale selections. Retry preserves filters and reads the last valid page when
 removals leave the requested page empty.
 
+## Event Log auto refresh
+
+Auto refresh uses the existing Event Log filters and hidden types. It starts only on request.
+Selection, edits and Undo stay unavailable during monitoring, including while paused.
+
 ## Prompt bookmarks and recovery
 
 Choosing a prompt updates the prompt query parameter without adding a history entry.
