@@ -50,8 +50,10 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
 - **Introductions.** After an NPC answers the player (legacy v2 pipeline, `TurnPostRequest`), it and each companion
   have met (`talk`, or `party` when the speaker is a companion too). Meeting on 3 different game days makes it advanced.
 - **Overheard names.** A registered NPC named in the player's line is heard of by the answering NPC and the party; in
-  the answer, by the party; in an overheard vanilla line (`context.observed_dialogue`), by its granted witnesses. At
-  most 3 names a line, whole words of four letters or more.
+  the answer, by the party; in an overheard vanilla line (`context.observed_dialogue`), by its granted witnesses; in
+  the title or text of a newly recorded reading (book, magazine, holotape title or terminal), by the companions present
+  (`actor_states` teammates). At most 3 names a line (a reading counts as one, its first 2 KB), whole words of four
+  letters or more.
 - **Quest milestones.** A started quest with reviewed participants (`data/fallout_quest_knowledge_rules.json`)
   introduces its participants to each other.
 - **World events.** `crime_witnessed`: "{{player}} was seen stealing at <place>." for the witnesses, the place after a
@@ -92,7 +94,7 @@ The quest gate applies to quest topics only, so hidden identities and quest outc
 An installed database picks the catalogue up through the Library page's catalogue sync or
 `tools/install-fallout-content.php`.
 
-**Not built.** Background Life, books, followers joining or leaving, places found, suppression,
+**Not built.** Background Life, followers joining or leaving, places found, suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors

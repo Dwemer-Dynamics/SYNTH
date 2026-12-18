@@ -9,7 +9,8 @@
  *   Meeting on PARTY_DAYS different game days makes it advanced. Two companions travelling together count as party.
  * - Overheard names (heard_of): a registered NPC named in the player's line is heard of by the answering NPC and the
  *   party; named in the answer, by the party; named in an overheard vanilla line (context.observed_dialogue), by its
- *   granted witnesses. At most HEARD_PER_LINE names a line.
+ *   granted witnesses; named in a book, magazine or terminal the player read, by the companions present. At most
+ *   HEARD_PER_LINE names a line (a reading counts as one).
  * - Quest milestones (quest): when the game reports a quest started that has reviewed participants
  *   (data/fallout_quest_knowledge_rules.json), its participants have met.
  * - World events (crime, downed): a witnessed crime (context.world_events crime_witnessed) is a fact about the player
@@ -127,6 +128,30 @@ final class GameplayLearning
             }
         }
         self::hear($db, $payload['playthrough_id'], self::gamets($payload), strval($observed['text'] ?? ''), $witnesses,
+            strval($payload['player']['display_name'] ?? ''));
+    }
+
+    /**
+     * Names in a newly recorded reading (title and text), heard of by the companions present (actor_states teammates,
+     * never the player). Runs inside context admission, after ReadingHistory stored the reading.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     */
+    public static function readTogether(object $db, array $event, string $title, string $text): void
+    {
+        $payload = $event['payload'] ?? [];
+        if (!is_string($payload['playthrough_id'] ?? null) || !GameplayKnowledge::enabled()) {
+            return;
+        }
+        $playerTag = GameplayKnowledge::tag(strval($payload['player']['display_name'] ?? ''));
+        $companions = [];
+        foreach ((array) ($payload['actor_states'] ?? []) as $state) {
+            $tag = is_array($state) && ($state['teammate'] ?? false) === true ? GameplayKnowledge::tag(strval($state['actor']['display_name'] ?? '')) : '';
+            if ($tag !== '' && $tag !== $playerTag && count($companions) < self::MAX_PARTY) {
+                $companions[$tag] = true;
+            }
+        }
+        self::hear($db, $payload['playthrough_id'], self::gamets($payload), $title . '. ' . $text, $companions,
             strval($payload['player']['display_name'] ?? ''));
     }
 

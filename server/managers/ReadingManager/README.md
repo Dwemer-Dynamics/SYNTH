@@ -28,6 +28,10 @@ event ID with different content (conflict).
 The row's people token is the capture's target alone, so only the addressed NPC can recall the reading.
 No other NPC in the audience, and no player-side reader, sees it.
 
+The companions present (`actor_states` teammates) do learn, through World Knowledge, the registered NPCs the title
+or text names (`GameplayLearning::readTogether`, `heard_of`, at most 3 names, only while `WORLDKNOWLEDGE_GAMEPLAY` is
+on). They learn who is named, not the text itself. Paper notes never arrive as readings, so they teach nothing.
+
 Terminal entries are captured automatically for that target. This is a deliberate difference from paper notes,
 which stay private until the player explicitly shares one: a terminal is world text anyone at the screen can
 read, a note is a personal item.
