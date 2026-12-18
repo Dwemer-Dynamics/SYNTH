@@ -1259,8 +1259,9 @@ void pump_runtime_impl() {
             } else if (request->action == synth::ui::ControlAction::send_locations) {
                 synth::ui::ControlMenu::publish_status(controls.selection.mode, model, session->request_location_export(*runtime), audience);
             } else if (request->action == synth::ui::ControlAction::open_dashboard) {
-                session->open_control_panel();
-                synth::ui::ControlMenu::publish_status(controls.selection.mode, model, "Server dashboard opened in your browser");
+                const bool accepted = session->open_control_panel();
+                synth::ui::ControlMenu::publish_status(controls.selection.mode, model,
+                    accepted ? "Windows accepted the dashboard request" : "Could not open the server dashboard. Try again.");
             } else if (request->action == synth::ui::ControlAction::configure_npc) {
                 // playthrough_id() throws until the save identity resolves; an empty id fails the editor check.
                 std::string playthrough;
