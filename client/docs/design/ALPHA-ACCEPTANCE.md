@@ -1,5 +1,11 @@
 # SYNTH open-alpha acceptance
 
+## Compact chat drawer
+
+- [ ] At 640 by 480, open Advanced with a long recipient name and an ordinary caption.
+      Verify the caption is readable, scroll the drawer and reach both position buttons.
+      Close the drawer with Escape and check that the draft survives.
+
 ## Background Life from the NPC wheel
 
 - [ ] Open History for another NPC, then choose Wheel NPC profile. Verify the original

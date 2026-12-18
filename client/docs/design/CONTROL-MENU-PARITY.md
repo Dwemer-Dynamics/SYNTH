@@ -21,6 +21,9 @@ choice stays visible. Changing the selection affects only the selected NPC.
 
 ## Chatbox
 
+On short, narrow screens the stacked Advanced drawer keeps space for a caption.
+Its controls scroll independently of the transcript.
+
 **Recent Context** shows up to 12 lines from this load, newest first. It uses NPC captions while SYNTH subtitles are
 enabled and vanilla NPC lines admitted by the existing observer. Private narration, typed input, notes and saved
 history stay out. A confirmed history deletion clears the preview because captions have no server event IDs.

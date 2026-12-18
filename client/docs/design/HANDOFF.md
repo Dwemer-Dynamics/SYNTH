@@ -1,5 +1,10 @@
 # SYNTH developer handoff
 
+## Compact chat drawer
+
+At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most
+40% of the viewport height. Its position controls share a row with the label.
+
 ## Flat Profile sidebar
 
 Matching Settings assets show the full profile list in one scrollable column. Older
