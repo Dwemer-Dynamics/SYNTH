@@ -134,6 +134,16 @@ final class EventCommentCatalog
      */
     public static function fact(string $event, array $values = []): string
     {
+        return self::slotted(self::row($event)['fact'], $values);
+    }
+
+    /**
+     * $template with its slots filled and cleaned as fact() fills a catalog fact.
+     *
+     * @param array<string, string|int> $values
+     */
+    public static function slotted(string $template, array $values): string
+    {
         $clean = [];
         foreach ($values as $slot => $value) {
             $text = trim((string) preg_replace('/[\x00-\x1F\x7F{}|]+/u', ' ', (string) $value));
@@ -143,6 +153,6 @@ final class EventCommentCatalog
         }
 
         return (string) preg_replace_callback('/\{([a-z_]+)\}/', static fn (array $match): string
-            => $clean[$match[1]] ?? self::FALLBACKS[$match[1]] ?? '', self::row($event)['fact']);
+            => $clean[$match[1]] ?? self::FALLBACKS[$match[1]] ?? '', $template);
     }
 }

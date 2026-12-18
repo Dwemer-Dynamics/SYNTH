@@ -89,6 +89,14 @@ again and claims the gap. The history takes the speaker from the recorded dialog
 Survivor alive and out of combat. Its catalog fact is built from the stored event, never from client text. These four
 events are listed in the profile `RPG_COMMENTS` choices; a saved list does not contain them until it is edited.
 
+A bound `combat_end` (the generic `player_reaction` and the `companion_combat_comment`) names one hard kill when the
+stored death evidence allows it (`synthCombatHardKill()` in `Native/player_reaction.php`): a `death` actor event whose
+batch was recorded in the last 15 real minutes, captured in the two game hours before the combat ended, with the Sole
+Survivor or a teammate as killer and a victim at least 10 levels above the player's level after the fight. Names and
+levels come from that batch's own capture context. The fact then reads "<killer> just brought down <victim>." in
+place of "The cause and outcome are unknown."; with no such death it stays neutral. No new comment, model call or
+setting is added: the line is the combat comment the player already gets.
+
 ## Control event
 
 `ControlEvent::acknowledge()` answers the v2 `control` event (`control_state` with the mode and, for an Everyone

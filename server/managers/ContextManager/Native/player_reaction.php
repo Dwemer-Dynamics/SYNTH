@@ -3,6 +3,9 @@
 require_once __DIR__.'/player_event.php';
 require_once __DIR__.'/observation_reaction.php';
 
+// Levels a victim must stand above the Sole Survivor for a party kill to be named in the combat_end fact.
+const SYNTH_HARD_KILL_LEVELS=10;
+
 // Resolve an ID to original acknowledged evidence, never client-provided prose or an inferred victory.
 function synthBindPlayerReaction($db, array $event, array $context): ?array
 {
@@ -10,9 +13,50 @@ function synthBindPlayerReaction($db, array $event, array $context): ?array
     if (!synthObservationReactionAudienceAvailable($context)) return null;
     $transition=synthPlayerReactionEvidence($db,$event,$context,$eventId);
     if ($transition===null || !synthPlayerReactionFirstClaim($db,$event,$eventId,$context['player']['playthrough_id'])) return null;
-    return ['event_id'=>$eventId,'kind'=>$transition['kind'],'input_event'=>$transition,
-        'text'=>\Synth\Managers\ContextManager\EventCommentCatalog::fact($transition['kind'],['player'=>$context['player']['display_name'],
-            'level'=>$transition['after']['level'],'previous'=>$transition['before']['level']])];
+    $text=\Synth\Managers\ContextManager\EventCommentCatalog::fact($transition['kind'],['player'=>$context['player']['display_name'],
+        'level'=>$transition['after']['level'],'previous'=>$transition['before']['level']]);
+    $kill=$transition['kind']==='combat_end' ? synthCombatHardKill($db,$event,$context,$transition) : null;
+    if ($kill!==null) $text=str_replace(' The cause and outcome are unknown.',' '.$kill,$text);
+    return ['event_id'=>$eventId,'kind'=>$transition['kind'],'input_event'=>$transition,'text'=>$text]+($kill!==null?['hard_kill'=>true]:[]);
+}
+
+/**
+ * "<killer> just brought down <victim>." when stored death evidence of this combat shows the Sole Survivor or a teammate
+ * killing an actor at least SYNTH_HARD_KILL_LEVELS above the player's level; null otherwise, so the fact stays neutral.
+ * The combat is the two game hours before its end (six real minutes at the default time scale), recorded in the last
+ * 15 real minutes. Names and levels come from the death batch's own capture context, never from client prose.
+ */
+function synthCombatHardKill($db, array $event, array $context, array $transition): ?string
+{
+    $to=$transition['after']['game_time_ticks'];
+    $rows=\Synth\Core\DbManager\Dao\ActorEventBatchDao::current($db)->recentDeaths(strval($event['session_id']),intval($event['generation']),
+        strval($context['player']['playthrough_id']),max(1,$to-intdiv(10000000,12)),$to);
+    if ($rows===false) throw new RuntimeException('combat_death_read_failed');
+    $key=static fn($identity)=>is_array($identity) ? \Synth\Managers\ContextManager\EventCommentSpeaker::key($identity) : null;
+    $player=$key($context['player']);
+    $best=null;
+    foreach ($rows as $row) {
+        $states=[];
+        foreach (json_decode((string)$row['actor_states'],true) ?: [] as $state) {
+            $stateKey=$key($state['actor'] ?? null);
+            if ($stateKey!==null) $states[$stateKey]=$state;
+        }
+        foreach (json_decode((string)$row['input_payload'],true,flags:JSON_THROW_ON_ERROR)['events'] ?? [] as $record) {
+            $victimKey=$key($record['actor'] ?? null);
+            $killerKey=$key($record['other_actor'] ?? null);
+            $victim=$states[$victimKey ?? ''] ?? null;
+            $killer=$states[$killerKey ?? ''] ?? null;
+            if (($record['kind'] ?? '')!=='death' || $victim===null || $killer===null || $killerKey===$victimKey
+                || ($killerKey!==$player && ($killer['teammate'] ?? false)!==true)
+                || !is_int($victim['level'] ?? null) || $victim['level']<$transition['after']['level']+SYNTH_HARD_KILL_LEVELS
+                || ($best!==null && $victim['level']<=$best['level'])) continue;
+            $best=['level'=>$victim['level'],'victim'=>strval($victim['actor']['display_name'] ?? ''),
+                'killer'=>$killerKey===$player ? strval($context['player']['display_name']) : strval($killer['actor']['display_name'] ?? '')];
+        }
+    }
+    if ($best===null || trim($best['killer'])==='' || trim($best['victim'])==='') return null;
+    return \Synth\Managers\ContextManager\EventCommentCatalog::slotted('{killer} just brought down {victim}.',
+        ['killer'=>str_replace('|',' ',$best['killer']),'victim'=>str_replace('|',' ',$best['victim'])]);
 }
 
 // Select only among the end's stored participant evidence; current teammate status alone never proves participation.
@@ -26,9 +70,10 @@ function synthBindCompanionCombatComment($db, array $event, array $context): ?ar
         || !synthPlayerReactionFirstClaim($db,$event,$eventId,$context['player']['playthrough_id'])) return null;
     $name=str_replace('|',' ',trim($context['player']['display_name']));
     $speaker=str_replace('|',' ',trim($context['target']['display_name']));
+    $kill=synthCombatHardKill($db,$event,$context,$transition);
     return ['event_id'=>$eventId,'kind'=>'combat_end','input_event'=>$transition,'companion'=>true,
         'text'=>'Combat ended near '.$name.'. '.$speaker.' was observed in that combat as their teammate.'
-            .' The cause and outcome are unknown.'];
+            .' '.($kill ?? 'The cause and outcome are unknown.')]+($kill!==null?['hard_kill'=>true]:[]);
 }
 
 function synthPlayerReactionOwner(array $event, array $context, array $capabilities): string
@@ -105,7 +150,9 @@ function synthApplyPlayerReactionPrompt(array &$prompts, array $reaction, string
     $type=$reaction['kind']==='level_up'?'rpg_lvlup':'combatend';
     $constraint=$reaction['kind']==='level_up'
         ? 'Do not invent a perk, skill, reward, or the cause of this change.'
-        : 'Do not assume victory, defeated enemies, kills, weapons, or why combat stopped.';
+        : (!empty($reaction['hard_kill'])
+            ? 'Do not assume victory, other defeated enemies or kills, weapons, or why combat stopped.'
+            : 'Do not assume victory, defeated enemies, kills, weapons, or why combat stopped.');
     if (!empty($reaction['companion'])) {
         $prompts[$type]['cue']=['As their companion, make one brief in-character remark now that this recorded combat is over: '
             .$reaction['text'].' '.$constraint.' Do not describe specific moments of the fight.'
