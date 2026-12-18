@@ -257,8 +257,9 @@ archive and log, the image gallery, Quickstart and setup, Home and the two log p
 
 R13b also ported the last small World and Control Panel pages and retired their classic scripts (302 to the new URLs):
 
-- `/ui/configuration?tab=serverplugins` (`server-plugins.twig`, `assets/server-plugins.js`): the installed bundled packages
-  from `ui/api/plugin_packages.php?action=packages`. Read-only.
+- `/ui/configuration?tab=serverplugins` (`server-plugins.twig`, `assets/server-plugins.js`) reads installation
+  records from `GET ui/api/plugin_packages.php?action=inventory`. The read-only list flags incomplete
+  results and missing details. Installation records cannot tell you which extensions are running.
 - `/ui/configuration?tab=extensions` (`extensions.twig`, `assets/extensions.js`) lists extensions from
   `GET /api/v1/extensions`. Enable and Disable use the edit API write gate. The Talk Awareness
   **Settings** panel reads `GET /api/v1/extensions/talk-awareness/settings`. **Reset to default**
