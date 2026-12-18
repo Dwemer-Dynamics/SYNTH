@@ -61,6 +61,7 @@ final class ReadingHistory
         \synth_protocol_persist_observation_history($db, $event, 'reading_event', ReadingEvent::describe($reading, $name),
             self::people($payload), (string) ($payload['world']['location'] ?? ''), $metadata,
             $gamets > 0 ? $gamets : (int) $payload['snapshot_sequence']);
+        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::readTogether($db, $event, $reading['title'], (string) ($reading['text'] ?? ''));
     }
 
     // Keeps the text once in core_readable, keyed by plugin and plugin-local form id, and returns its id. A title-only reading,

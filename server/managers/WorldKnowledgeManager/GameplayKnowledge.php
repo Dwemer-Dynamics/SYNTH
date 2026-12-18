@@ -14,7 +14,8 @@
  *   tags meet its audience, or a spread step's tags once that step's game time has passed. Facts about the reader
  *   itself are left out.
  *
- * Rows learned after the loaded game time are ignored, so loading an earlier save hides them. Off when
+ * Rows learned after the loaded game time are ignored, so loading an earlier save hides them; admission also removes
+ * such facts (GameplayLearning::rewind). Off when
  * WORLDKNOWLEDGE_GAMEPLAY or World Knowledge itself is off; a failed read leaves everything as authored.
  */
 declare(strict_types=1);

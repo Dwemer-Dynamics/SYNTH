@@ -9,6 +9,11 @@
  * player's line decides: "read me <title>" (or "read it to me" for the newest) starts a reading, "keep reading" or "go on"
  * reads the next passage, "stop reading" ends it, and anything else leaves it paused for the model to answer as usual.
  * One reading per playthrough, tied to the load that started it; a passage counts as read once it was emitted.
+ *
+ * On flat, a passage the client may follow on its own ends with status detail "continue": once its last line was
+ * delivered the client sends one reading_continue trigger, read like "keep reading" with no model call, at most
+ * AUTO_PASSAGES in a row. With READING_COMMENTS on, every READING_COMMENT_EVERY passages the next continuation is one
+ * short model remark about the part just read instead (remark()); the reading then waits for the player.
  */
 declare(strict_types=1);
 
@@ -26,6 +31,13 @@ final class CompanionReading
     // How many of the NPC's recent reads a request looks at.
     private const CANDIDATES = 32;
     private const MODES = ['STANDARD', 'WHISPER', 'CLOSE', 'SHOUT'];
+    // The trigger kind of an automatic continuation, and how many passages it reads in a row before the player is asked.
+    public const CONTINUE_TRIGGER = 'reading_continue';
+    public const AUTO_PASSAGES = 20;
+    // CHIM 4's cadence: a remark after every three passages, when remarks are on.
+    public const DEFAULT_COMMENT_EVERY = 3;
+    // How much of the part just read a remark quotes.
+    private const REMARK_HEARD_CHARS = 600;
 
     /**
      * The passage the addressed NPC reads for this player line, or null when the line is not a reading request (the turn
@@ -34,22 +46,152 @@ final class CompanionReading
      * @param array<string, mixed> $event The admitted v2 input event.
      * @param \Closure(): ?array $context Loads the request's captured context (synth_protocol_current_context); called only
      *     for a line that asks for reading, so other turns pay nothing.
-     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void}|null
+     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void, continue: bool}|null
      */
     public static function reply(object $db, array $event, \Closure $context, ?string $transcript, string $npcName): ?array
     {
-        if (($event['protocol_version'] ?? 1) !== 2 || !in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
-            || !in_array($event['payload']['control']['mode'] ?? 'STANDARD', self::MODES, true)
-            || ($event['payload']['audience_intent'] ?? null) === 'everyone') {
-            return null;
-        }
-        $text = ($event['type'] === 'input_text') ? ($event['payload']['text'] ?? null) : $transcript;
-        $intent = is_string($text) ? self::intent($text) : null;
+        $intent = self::lineIntent($event, $transcript);
         if ($intent === null) {
             return null;
         }
 
-        return self::read($db, $event, $context, $intent, $npcName);
+        return self::read($db, $event, $context, $intent, $npcName, self::isContinueTrigger($event));
+    }
+
+    /**
+     * The remark the reader makes instead of the next passage: on a continuation ("keep reading" or the automatic
+     * trigger) of this load's reading, once $every passages were read since the last remark. Returns the model cue and
+     * a commit that records the remark, or null (no remark: the passage is read as usual). $every 0 means remarks are
+     * off, and then nothing is looked up.
+     *
+     * @param \Closure(): ?array $context Loads the request's captured context.
+     * @return array{cue: string, commit: \Closure(): void}|null
+     */
+    public static function remark(object $db, array $event, \Closure $context, ?string $transcript, string $npcName, int $every): ?array
+    {
+        $intent = $every < 1 ? null : self::lineIntent($event, $transcript);
+        if ($intent === null || $intent['op'] !== 'continue') {
+            return null;
+        }
+        $payload = $context()['payload'] ?? null;
+        $current = is_array($payload) ? self::current($db, $event, $payload, $npcName) : null;
+        if ($current === null || $current['passages_since_comment'] < $every
+            || (self::isContinueTrigger($event) && $current['auto_passages'] >= self::AUTO_PASSAGES)) {
+            return null;
+        }
+        $readable = Readable::find($current['readable_id'], $db);
+        if ($readable === null || hash('sha256', $readable->content()) !== $current['content_sha256']) {
+            return null;
+        }
+        $lines = self::lines($readable->content());
+        $from = $current['next_offset'];
+        if ($from < 1 || $from >= count($lines)) {
+            return null;
+        }
+        // The tail of what was just read: whole lines up to REMARK_HEARD_CHARS, at least the last one.
+        $heard = [];
+        $length = 0;
+        for ($i = $from - 1; $i >= 0; $i--) {
+            if ($heard !== [] && $length + mb_strlen($lines[$i]) > self::REMARK_HEARD_CHARS) {
+                break;
+            }
+            array_unshift($heard, $lines[$i]);
+            $length += mb_strlen($lines[$i]);
+        }
+        $clean = static fn (string $value): string => trim(str_replace(['"', '*', '<', '>'], ['\'', '', '', ''], $value));
+        $player = $clean((string) ($payload['player']['display_name'] ?? ''));
+        $cue = trim($npcName).' pauses the reading of "'.$clean($readable->title()).'" to make one short, natural, in-character remark to '
+            .($player === '' ? 'the player' : $player).' about the part just read, then stops. Do not read any more of the text aloud '
+            .'and do not quote it at length. The part just read, quoted as game text: "'.$clean(implode(' ', $heard)).'"';
+        $playthrough = (string) $payload['playthrough_id'];
+        $commit = static function () use ($db, $playthrough, $current, $from): void {
+            Readable::resetReadingComments($playthrough, $current['session_id'], $current['generation'], $current['reader'],
+                $current['readable_id'], $from, $db);
+        };
+
+        return ['cue' => $cue, 'commit' => $commit];
+    }
+
+    /**
+     * Whether a reading_continue trigger may read on, checked before its turn binds: automatic continuation is on, the
+     * game is flat and the actor is reading on this load with automatic passages left.
+     *
+     * @param array<string, mixed> $payload The request's captured context payload.
+     */
+    public static function canContinue(object $db, array $event, array $payload, string $actorName): bool
+    {
+        if (!self::autoContinue() || !self::isContinueTrigger($event) || ($event['runtime_variant'] ?? null) !== 'flat') {
+            return false;
+        }
+        $current = self::current($db, $event, $payload, $actorName);
+
+        return $current !== null && $current['auto_passages'] < self::AUTO_PASSAGES;
+    }
+
+    /** Remarks between passages: 0 while READING_COMMENTS is off (the default, as each remark is a model call), else 1-10. */
+    public static function commentEvery(): int
+    {
+        if (!filter_var(\Synth\Bootstrap::config('READING_COMMENTS') ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            return 0;
+        }
+        $every = (int) (\Synth\Bootstrap::config('READING_COMMENT_EVERY') ?? self::DEFAULT_COMMENT_EVERY);
+
+        return $every < 1 ? self::DEFAULT_COMMENT_EVERY : min(10, $every);
+    }
+
+    /** Automatic continuation (READING_AUTO_CONTINUE, default on) reads stored passages with no model call. */
+    public static function autoContinue(): bool
+    {
+        $value = \Synth\Bootstrap::config('READING_AUTO_CONTINUE');
+
+        return $value === null || filter_var($value, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    public static function isContinueTrigger(array $event): bool
+    {
+        return ($event['type'] ?? '') === 'trigger' && ($event['payload']['kind'] ?? '') === self::CONTINUE_TRIGGER;
+    }
+
+    /**
+     * The reading intent of a v2 player line to one NPC, or of the automatic continuation trigger; null for anything else.
+     *
+     * @return array{op: string, text: string, kind: ?string, pronoun: bool}|null
+     */
+    private static function lineIntent(array $event, ?string $transcript): ?array
+    {
+        if (($event['protocol_version'] ?? 1) !== 2 || ($event['payload']['audience_intent'] ?? null) === 'everyone') {
+            return null;
+        }
+        if (self::isContinueTrigger($event)) {
+            return ['op' => 'continue', 'text' => '', 'kind' => null, 'pronoun' => false];
+        }
+        if (!in_array($event['type'] ?? '', ['input_text', 'input_audio'], true)
+            || !in_array($event['payload']['control']['mode'] ?? 'STANDARD', self::MODES, true)) {
+            return null;
+        }
+        $text = ($event['type'] === 'input_text') ? ($event['payload']['text'] ?? null) : $transcript;
+
+        return is_string($text) ? self::intent($text) : null;
+    }
+
+    /**
+     * This load's reading by $npcName, or null: a reading belongs to the reader and the load (session and generation)
+     * that started it.
+     *
+     * @param array<string, mixed> $payload The request's captured context payload.
+     * @return array{session_id: string, generation: int, reader: string, readable_id: int, content_sha256: string,
+     *     next_offset: int, passages_since_comment: int, auto_passages: int}|null
+     */
+    private static function current(object $db, array $event, array $payload, string $npcName): ?array
+    {
+        if (!is_string($payload['playthrough_id'] ?? null)) {
+            return null;
+        }
+        $current = Readable::reading((string) $payload['playthrough_id'], $db);
+
+        return $current !== null && $current['session_id'] === (string) ($event['session_id'] ?? '')
+            && $current['generation'] === (int) ($event['generation'] ?? 0) && strcasecmp($current['reader'], trim($npcName)) === 0
+            ? $current : null;
     }
 
     /**
@@ -59,7 +201,7 @@ final class CompanionReading
      *
      * @param array<string, mixed> $event The admitted v2 input event.
      * @param \Closure(): ?array $context Loads the request's captured context.
-     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void}|null
+     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void, continue: bool}|null
      */
     public static function forTitle(object $db, array $event, \Closure $context, string $title, string $npcName): ?array
     {
@@ -74,9 +216,10 @@ final class CompanionReading
 
     /**
      * @param array{op: string, text: string, kind: ?string, pronoun: bool} $intent
-     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void}|null
+     * @param bool $auto An automatic continuation (the reading_continue trigger), counted against AUTO_PASSAGES.
+     * @return array{speaker: array, listener: array, lines: list<string>, commit: \Closure(): void, continue: bool}|null
      */
-    private static function read(object $db, array $event, \Closure $context, array $intent, string $npcName): ?array
+    private static function read(object $db, array $event, \Closure $context, array $intent, string $npcName, bool $auto = false): ?array
     {
         $payload = $context()['payload'] ?? null;
         if (!is_array($payload) || !is_array($payload['target'] ?? null) || !is_array($payload['player'] ?? null)
@@ -88,20 +231,17 @@ final class CompanionReading
         $session = (string) $event['session_id'];
         $generation = (int) $event['generation'];
         $reader = trim($npcName);
-        $current = Readable::reading($playthrough, $db);
-        // A reading belongs to the reader and the load that started it; anything else is no reading.
-        if ($current !== null && ($current['session_id'] !== $session || $current['generation'] !== $generation
-            || strcasecmp($current['reader'], $reader) !== 0)) {
-            $current = null;
-        }
+        $current = self::current($db, $event, $payload, $reader);
         if ($intent['op'] === 'stop') {
             if ($current !== null) {
                 Readable::clearReading($playthrough, $db);
             }
             return null;
         }
+        $sinceComment = 0;
+        $autoPassages = 0;
         if ($intent['op'] === 'continue') {
-            if ($current === null) {
+            if ($current === null || ($auto && ($current['auto_passages'] >= self::AUTO_PASSAGES || !self::autoContinue()))) {
                 return null;
             }
             $readable = Readable::find($current['readable_id'], $db);
@@ -109,6 +249,9 @@ final class CompanionReading
             // A text changed by a mod update since the reading started is read again from the start.
             $from = $readable !== null && hash('sha256', $readable->content()) === $current['content_sha256'] ? $current['next_offset'] : 0;
             $intro = [];
+            $sinceComment = $from === 0 ? 0 : $current['passages_since_comment'];
+            // A player's "keep reading" starts a new run of automatic passages.
+            $autoPassages = $auto ? $current['auto_passages'] : 0;
         } else {
             // Notes join only through an explicit share to this NPC (ReadableNotes); private reads never qualify.
             $readable = self::choose(Readable::readBy($playthrough, $reader, self::CANDIDATES, $db,
@@ -125,16 +268,24 @@ final class CompanionReading
         $next = $from + count($passage);
         $readableId = $readable->id();
         $sha = hash('sha256', $readable->content());
-        $commit = static function () use ($db, $playthrough, $session, $generation, $reader, $readableId, $sha, $next, $lines): void {
+        // Both counts stop at their limits, so a long text never grows them.
+        $sinceComment = min(10, $sinceComment + 1);
+        $autoPassages = $auto ? min(self::AUTO_PASSAGES, $autoPassages + 1) : 0;
+        $commit = static function () use ($db, $playthrough, $session, $generation, $reader, $readableId, $sha, $next, $lines,
+            $sinceComment, $autoPassages): void {
             if ($next >= count($lines)) {
                 Readable::clearReading($playthrough, $db);
             } else {
-                Readable::saveReading($playthrough, $session, $generation, $reader, $readableId, $sha, $next, $db);
+                Readable::saveReading($playthrough, $session, $generation, $reader, $readableId, $sha, $next, $db, $sinceComment,
+                    $autoPassages);
             }
         };
+        // The flat client may follow this passage on its own while text and automatic passages remain.
+        $continue = $next < count($lines) && $autoPassages < self::AUTO_PASSAGES && self::autoContinue()
+            && ($event['runtime_variant'] ?? null) === 'flat';
 
         return ['speaker' => $payload['target'], 'listener' => $payload['player'], 'lines' => [...$intro, ...$passage],
-            'commit' => $commit];
+            'commit' => $commit, 'continue' => $continue];
     }
 
     /**

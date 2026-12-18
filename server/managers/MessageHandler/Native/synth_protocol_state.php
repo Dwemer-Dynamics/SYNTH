@@ -401,20 +401,30 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         synth_protocol_persist_actor_factions($db, $verified);
     }
     if (($event['protocol_version'] ?? 1) === 2) {
+        // Only the first context of a session generation (a load or reconnect) can rewind. Later contexts of the same
+        // generation arrive out of game-time order (separate event queues, retries resend their captured scene).
+        if (!$latest) {
+            \Synth\Managers\WorldKnowledgeManager\GameplayLearning::rewind($db, $event);
+        }
         synth_protocol_persist_quest_history($db, $event);
         synth_protocol_persist_quest_events($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/player_event.php';
         synthPersistPlayerEvent($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/actor_event.php';
-        synthPersistActorEvents($db, $event);
+        $newActorEvents = synthPersistActorEvents($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/observed_dialogue.php';
         synthPersistObservedDialogue($db, $event);
         \Synth\Managers\WorldKnowledgeManager\GameplayLearning::observedDialogue($db, $event);
         require_once dirname(__DIR__, 3).'/lib'.'/../managers/ReadingManager/ReadingHistory.php';
         \Synth\Managers\ReadingManager\ReadingHistory::persist($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/WorldEventHistory.php';
-        \Synth\Managers\ContextManager\WorldEventHistory::persist($db, $event);
-        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::worldEvents($db, $event);
+        $newWorldEvents = \Synth\Managers\ContextManager\WorldEventHistory::persist($db, $event);
+        if ($newWorldEvents) {
+            \Synth\Managers\WorldKnowledgeManager\GameplayLearning::worldEvents($db, $event, $newWorldEvents);
+        }
+        if ($newActorEvents) {
+            \Synth\Managers\WorldKnowledgeManager\GameplayLearning::actorDeaths($db, $event);
+        }
         // Finish the new checkpoint inside admission's transaction/lock. These facts belong to
         // this capture; subsequent dialogue/worker writes must never move an acknowledged frontier.
         if (!$contexts->finalizeHistoryFrontier($sessionId, $generation, $sequence, $playthroughId, strval($event['request_id']))) {
@@ -2502,6 +2512,16 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
     $kind = strval($wireEvent['payload']['kind'] ?? '');
     $internalType = $kind === 'combat_bark' ? 'combatbark' : $kind;
     if ($selectedNarrator) $internalType='narration';
+    // Automatic read-aloud continuation: only the reader of this load's reading may read on; the next passage needs no
+    // model. It runs as that NPC's external comment so its profile and audience bind as for one, and a due remark (only
+    // with READING_COMMENTS on) uses that turn's model call (ReadingManager\TurnCompanionReading).
+    if ($kind==='reading_continue') {
+        if (!\Synth\Managers\ReadingManager\CompanionReading::canContinue($db,$wireEvent,$context['payload'] ?? [],$actorName)) {
+            $stopReason='ineligible';
+            return false;
+        }
+        $internalType='external_comment';
+    }
     $questReaction=null;
     $playerReaction=null;
     if ($kind==='player_reaction' || $kind==='companion_combat_comment') {

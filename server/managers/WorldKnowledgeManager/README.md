@@ -50,13 +50,30 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
 - **Introductions.** After an NPC answers the player (legacy v2 pipeline, `TurnPostRequest`), it and each companion
   have met (`talk`, or `party` when the speaker is a companion too). Meeting on 3 different game days makes it advanced.
 - **Overheard names.** A registered NPC named in the player's line is heard of by the answering NPC and the party; in
-  the answer, by the party; in an overheard vanilla line (`context.observed_dialogue`), by its granted witnesses. At
-  most 3 names a line, whole words of four letters or more.
+  the answer, by the party; in an overheard vanilla line (`context.observed_dialogue`), by its granted witnesses; in
+  the title or text of a newly recorded reading (book, magazine, holotape title or terminal), by the companions present
+  (`actor_states` teammates). At most 3 names a line (a reading counts as one, its first 2 KB), whole words of four
+  letters or more.
 - **Quest milestones.** A started quest with reviewed participants (`data/fallout_quest_knowledge_rules.json`)
   introduces its participants to each other.
 - **World events.** `crime_witnessed`: "{{player}} was seen stealing at <place>." for the witnesses, the place after a
   game day, and the worldspace region after three for murder. `downed` of a registered NPC: "<name> was badly hurt at
   <place>." for the audience present, the place after a game day.
+- **Deaths.** A `death` record in a new `context.actor_events` batch whose victim is a registered NPC: "<victim> was
+  killed by <killer> at <place>." (or "<victim> died at <place>." with no known killer) for the victim, a registered
+  killer and the audience present, the place after a game day and the worldspace region after three. Names come from
+  the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen.
+- **Witnessed player kills.** The client sends the kill (`actor_events`) and the witnessed murder (`world_events`) in
+  separate contexts, in either order. The second folds into the first when both are at the same place within one game
+  hour: one witnessed (`crime`) fact, "<victim> was killed by {{player}} at <place>.", for the witnesses and the
+  audience present. Each fact pairs once. The witnessed murder names no victim, so two kills at one place within the
+  hour may pair the wrong way round.
+- **Loading an earlier save.** The first v2 context of a new session generation (a load or reconnect) removes the
+  facts learned after its game time, whatever the setting, so a kill a reload undid is never told. Later contexts of
+  the same generation never rewind, since world, actor, reading and dialogue events and their retries arrive out of
+  game-time order. Acquaintances are only hidden after the loaded game time.
+- **Retries.** A world event or actor event batch already recorded adds no fact again, so a retry after a fold never
+  repeats the crime.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.
@@ -77,7 +94,7 @@ The quest gate applies to quest topics only, so hidden identities and quest outc
 An installed database picks the catalogue up through the Library page's catalogue sync or
 `tools/install-fallout-content.php`.
 
-**Not built.** Deaths (the client sends no death event), Background Life, books, followers joining or leaving, places found, suppression,
+**Not built.** Background Life, followers joining or leaving, places found, suppression,
 per-NPC learn and track switches, and learning on the native turn (it runs no post-reply side effects).
 
 **Playthrough inspector.** World Knowledge links to quest milestones, acquaintances, facts and rumors

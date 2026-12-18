@@ -132,6 +132,16 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
         return NpcProfileRevisionDao::current()->revert($npcId, $revisionId, $expectedRevision);
     }
 
+    /**
+     * Stores a Hypnosis answer while the profile is still the one read before the model call; see the DAO.
+     *
+     * @return array{outcome: string, revision: int}
+     */
+    public static function hypnotize(int $npcId, int $expectedRevision, array $expected, array $values): array
+    {
+        return NpcProfileRevisionDao::current()->hypnotize($npcId, $expectedRevision, $expected, $values);
+    }
+
     /** Assignment and middle-term memory have a separate witness from authored biography history. */
     public static function chatProfile(array $request): array
     {

@@ -208,6 +208,18 @@ it; VR and older servers never do, so the client never sends `candidates` or `wo
 The server keeps its unprompted-line pacing (a 30-second gap, at most 3 lines per 10 minutes, the event's cooldown and
 a 90-second per-NPC cooldown). Design: `managers/ContextManager/README.md` in Synthserver.
 
+## Companion read-aloud continuation (2026-12-18)
+
+Flat and v2 only; no capability. A companion read-aloud passage ends with status `companion_reading_passage`. Its
+`detail` is `continue` only when the server allows the client to ask for the next passage on its own: flat, text left,
+the reader's automatic continuation on and fewer than 20 automatic passages in a row. Once the passage's last NPC line
+was delivered (its audio completed, or its caption shown in full), the client sends one `trigger` of kind
+`reading_continue` for that reader, with `actor` only (no `game_time_ticks`, `instruction` or `text`). Any player input
+in between cancels it. The server answers with the next passage (no model call), a remark when the reader's remarks are
+on and due, status `companion_reading_stopped` when nothing is left, or `reading_continue_suppressed` (detail
+`ineligible`) when the actor is not reading on this load. VR and other runtimes are refused. Design:
+`managers/ReadingManager/README.md` in the server.
+
 ## World events (2026-12-09)
 
 Capability `context.world_events`, flat and v2 only. Only an init whose status carries `world_events: true` grants it; VR

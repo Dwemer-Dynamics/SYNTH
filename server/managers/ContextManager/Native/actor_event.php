@@ -76,10 +76,11 @@ function synthBindActorEvents(array $batch,array $payload): array
 }
 
 // Context admission holds the session transaction lock. Raw source batches never enter eventlog or NPC memory.
-function synthPersistActorEvents($db,array $event): void
+// Returns true only when this context stored a new batch (never for a retry).
+function synthPersistActorEvents($db,array $event): bool
 {
     $payload=$event['payload'];
-    if (!isset($payload['actor_events'])) return;
+    if (!isset($payload['actor_events'])) return false;
     if (($event['protocol_version']??1)!==2 || ($event['runtime_variant']??'')!=='flat'
         || !in_array('context.actor_events',$event['capabilities']??[],true)) throw new DomainException('actor_events_capability_required');
     $batch=synthValidateActorEvents($payload['actor_events']);
@@ -94,13 +95,13 @@ function synthPersistActorEvents($db,array $event): void
         if (synth_protocol_sort_keys(json_decode($row['player_payload'],true,flags:JSON_THROW_ON_ERROR))!==synth_protocol_sort_keys($player)
             || synth_protocol_sort_keys(json_decode($row['input_payload'],true,flags:JSON_THROW_ON_ERROR))!==synth_protocol_sort_keys($input))
             throw new DomainException('actor_event_batch_conflict');
-        return; // A retry never changes the original context, age or knowledge projection.
+        return false; // A retry never changes the original context, age or knowledge projection.
     }
     $known=synthBindActorEvents($batch,$payload);
     if (!$batches->insertForActiveContext(strval($owner[0]),intval($owner[1]),strval($owner[2]),strval($owner[3]),intval($payload['snapshot_sequence']),
         strval($event['request_id']),json_encode($player,JSON_THROW_ON_ERROR),json_encode($input,JSON_THROW_ON_ERROR),intval($batch['age_ms'])))
         throw new RuntimeException('actor_event_batch_insert_failed');
-    if (!$known) return;
+    if (!$known) return true;
     $descriptions=[];
     foreach ($known as $record) $descriptions[]=$record['subject_name'].' '.$record['event']['kind'].' '.$record['event']['item']['display_name'];
     $metadata=['schema'=>'synth.actor.equipment.v1','batch_id'=>$batch['batch_id'],'player'=>$player,'events'=>$known,
@@ -109,4 +110,5 @@ function synthPersistActorEvents($db,array $event): void
     synth_protocol_persist_observation_history($db,$event,'actor_equipment',implode('; ',$descriptions).
         '. Native equip/unequip observations; item labels describe base forms. Inventory counts, consumption and NPC witnesses are not established.',
         '|'.$name.'|','',$metadata,$payload['world']['game_time_ticks']);
+    return true;
 }
