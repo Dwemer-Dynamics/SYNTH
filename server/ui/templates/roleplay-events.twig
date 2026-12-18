@@ -33,7 +33,7 @@
 <p class="synth-status" data-status role="status">Loading events…</p>
 <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Recorded events" data-region hidden>
     <table class="synth-table control-table roleplay-events-table">
-        <thead><tr><th scope="col"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th><th scope="col">Type</th><th scope="col">Text</th><th scope="col">People</th><th scope="col">Game day</th><th scope="col">Time (UTC)</th><th scope="col">Location</th><th scope="col">ID</th></tr></thead>
+        <thead><tr><th scope="col"><input type="checkbox" autocomplete="off" data-select-all aria-label="Select every event on this page"></th><th scope="col">Type</th><th scope="col">Text</th><th scope="col">People</th><th scope="col">Game day</th><th scope="col">Time (UTC)</th><th scope="col">Location</th><th scope="col">ID</th></tr></thead>
         <tbody data-rows></tbody>
     </table>
 </div>
@@ -59,4 +59,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/roleplay-events.js?v=read-retry-1" defer></script>{% endblock %}

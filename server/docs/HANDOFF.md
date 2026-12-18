@@ -5,6 +5,11 @@
 Home and Control share save-pages.js. Both retain confirmed rows when a read fails.
 Control checks the active save separately and shows Unknown if that lookup fails.
 
+## Event Log recovery
+
+The Event Log reads hidden types before loading rows. A failed preference read stops the list.
+Retry repeats reads only. A confirmed delete remains undoable after a failed refresh.
+
 ## Prompt bookmarks and recovery
 
 Prompts keeps the requested key across a failed list read. Try again repeats only the

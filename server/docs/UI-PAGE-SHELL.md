@@ -10,6 +10,11 @@ hero inside the gutters.
 Browse 25 saves at a time. Home sorts by creation date and Control by last game time.
 Refresh reads the current page. Retry repeats the failed page request.
 
+## Event Log recovery
+
+Refresh clears stale selections. Retry preserves filters and reads the last valid page when
+removals leave the requested page empty.
+
 ## Prompt bookmarks and recovery
 
 Choosing a prompt updates the prompt query parameter without adding a history entry.
