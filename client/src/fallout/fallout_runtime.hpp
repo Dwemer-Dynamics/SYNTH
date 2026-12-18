@@ -6,6 +6,7 @@
 #include "../core/runtime_identity.hpp"
 #include "../core/snapshot.hpp"
 #include "../features/bgl/BglPositions.h"
+#include "../features/npcs/NpcTravel.h"
 #include "../features/vision/NpcPerception.h"
 #include "../radio/diagnostic.hpp"
 
@@ -430,6 +431,18 @@ public:
     [[nodiscard]] virtual std::optional<BglPositions::Read> read_position_snapshot(std::span<const BglPositions::Target>) {
         assert_game_thread();
         return std::nullopt;
+    }
+    // Game thread: starts one NPC editor move (game RPC npc.travel). Only the flat adapter moves anyone; every other adapter
+    // returns nothing and the method is never advertised there.
+    [[nodiscard]] virtual std::optional<NpcTravel::Start> start_npc_travel(const NpcTravel::Request&) {
+        assert_game_thread();
+        return std::nullopt;
+    }
+    // Game thread: hands one fixed line to the NPC's exact-speech path (game RPC npc.say); true when the game took it. Flat
+    // only, like start_npc_travel.
+    [[nodiscard]] virtual bool npc_say(const NpcTravel::Request&, std::string_view) {
+        assert_game_thread();
+        return false;
     }
 };
 

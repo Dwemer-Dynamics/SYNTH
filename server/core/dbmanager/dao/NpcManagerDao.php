@@ -1,9 +1,9 @@
 <?php
 
 // The statements of the NPC manager page API (ui/api/synth_npc_manager.php): NPC lookup and paging, the NPC's visible event
-// history and type counts, a single visible event row, an injected event, the nearest named location and the temporary
-// return-location marker. Same SQL and literals on the same legacy session, so results are unchanged. The visibility and
-// people filters come from ContextEventDao::visibleWhereSql() and ::peopleMatchSql().
+// history and type counts, a single visible event row and an injected event (also the NPC editor's Say a line row,
+// managers/ContextManager/NpcTravel). Same SQL and literals on the same legacy session, so results are unchanged. The
+// visibility and people filters come from ContextEventDao::visibleWhereSql() and ::peopleMatchSql().
 
 declare(strict_types=1);
 
@@ -77,37 +77,6 @@ final class NpcManagerDao
     public function insertEvent(array $row): mixed
     {
         return $this->db->insertReturningId('core_context_event', $row, 'rowid');
-    }
-
-    /** The legacy location best matching this name (exact first, then trigram similarity), as fetchOne returns it. */
-    public function locationByName(string $locationName): mixed
-    {
-        $escapedLocation = $this->db->escape($locationName);
-
-        return $this->db->fetchOne(
-            "SELECT name, formid, worldspace, " .
-            "CASE WHEN lower(name) = lower('{$escapedLocation}') THEN 1.0 ELSE similarity(name, '{$escapedLocation}') END AS score " .
-            "FROM core_location_legacy WHERE COALESCE(name, '') <> '' " .
-            "ORDER BY CASE WHEN lower(name) = lower('{$escapedLocation}') THEN 1 ELSE 0 END DESC, score DESC, name ASC LIMIT 1"
-        );
-    }
-
-    /** Removes the NPC's return-location marker; false when the statement failed. */
-    public function clearReturnLocation(int $npcId): bool
-    {
-        return $this->db->execQuery(
-            "UPDATE core_npc SET metadata = COALESCE(metadata, '{}'::jsonb) - 'npc_manager_return_location' WHERE id = {$npcId}"
-        ) !== false;
-    }
-
-    /** Sets the NPC's return-location marker to this JSON text; false when the statement failed. */
-    public function saveReturnLocation(int $npcId, string $encoded): bool
-    {
-        return $this->db->execQuery(
-            "UPDATE core_npc SET metadata = jsonb_set(" .
-            "COALESCE(metadata, '{}'::jsonb), '{npc_manager_return_location}', '" .
-            $this->db->escape($encoded) . "'::jsonb, true) WHERE id = {$npcId}"
-        ) !== false;
     }
 
     // The page's fixed narrative event list as an IN filter.
