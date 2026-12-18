@@ -15,6 +15,15 @@ class NpcMaster
     private $rows;
     private string $lastError = '';
 
+    private bool $turnMetadataOnly = false;
+
+    // Keep incidental turn writes separate from assignment edits, even with a stale NPC snapshot.
+    public function forTurnMetadata(): self {
+        $writer = clone $this;
+        $writer->turnMetadataOnly = true;
+        return $writer;
+    }
+
     public static function profileExists($npcName)
     {
         if (!\Synth\Bootstrap::has('db')) \Synth\Bootstrap::set('db', new \sql());
@@ -216,13 +225,19 @@ class NpcMaster
     private function persistProfileUpdate(int $id, $data, array $existing)
     {
         $data = $this->normalizeNpcDataForPersistence($data, $existing ?: null);
-        if (!empty($existing['actor_identity_id']) && !array_key_exists('profile_id',$data)) {
-            $data['profile_id']=$existing['profile_id'] ?? null;
+        if ($this->turnMetadataOnly) {
+            // Voice and autofill pass a full snapshot. Only the randomizer owns metadata.
+            $field = array_key_exists('extended_data', $data) ? 'extended_data' : 'metadata';
+            $data = array_intersect_key($data, [$field => true]);
+        } else {
+            if (!empty($existing['actor_identity_id']) && !array_key_exists('profile_id', $data)) {
+                $data['profile_id'] = $existing['profile_id'] ?? null;
+            }
+            $data = $this->normalizeProfileAssignment($data);
         }
-        $data = $this->normalizeProfileAssignment($data);
 
         // A display-name edit must never replace an existing canonical row's stable profile token.
-        if (!empty($existing['actor_identity_id'])) {
+        if (!$this->turnMetadataOnly && !empty($existing['actor_identity_id'])) {
             $data['md5']=$existing['md5'];
         }
 
