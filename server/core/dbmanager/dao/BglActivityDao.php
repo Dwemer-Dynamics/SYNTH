@@ -137,27 +137,32 @@ final class BglActivityDao
     }
 
     /**
-     * The done sale or purchase between two NPCs (either one the buyer or seller) at game time $gamets visible from the load,
-     * or null: what a meeting stored for a deal was about.
+     * Join the pending meeting itself so a later snapshot at the same game time cannot supply its deal.
+     * Count competing visits and deals before checking place and write order. Either makes attribution uncertain.
      *
      * @param array{session_id: string, generation: int, sequence: int} $load
      * @return array<string, mixed>|null
      */
-    public function dealBetween(string $playthroughId, array $load, string $left, string $right, int $gamets): ?array
+    public function dealBetween(string $playthroughId, array $load, int $encounterId): ?array
     {
-        $row = $this->connection()->fetchAssociative(
+        $rows = $this->connection()->fetchAllAssociative(
             BglLifeDao::lineage() . "
              SELECT a.id, a.npc_form_id, a.npc_name, a.action, a.status, a.refusal, a.place_name, a.other_form_id, a.other_name,
-                    a.goods, a.goods_count, a.caps, a.reason, a.gamets FROM public.core_bgl_activity a
-              WHERE a.playthrough_id = :playthrough AND a.gamets = :gamets AND a.status = 'done' AND a.action IN ('sell', 'buy')
-                AND ((a.npc_form_id = :left AND a.other_form_id = :right) OR (a.npc_form_id = :right AND a.other_form_id = :left))
-                AND " . BglLifeDao::visible('a') . '
-              ORDER BY a.id DESC LIMIT 1',
-            BglLifeDao::loadParameters($playthroughId, $load) + ['gamets' => $gamets, 'left' => $left, 'right' => $right],
-            ['gamets' => ParameterType::INTEGER]
+                    a.goods, a.goods_count, a.caps, a.reason, a.gamets,
+                    a.created_at <= c.created_at AND a.place_name = c.place_name AS matches_meeting
+               FROM public.core_bgl_encounter c
+               JOIN public.core_bgl_activity a ON a.playthrough_id = c.playthrough_id AND a.gamets = c.gamets
+                AND a.session_id = c.session_id AND a.generation = c.generation AND a.context_sequence = c.context_sequence
+                AND ((a.npc_form_id = c.npc_form_id AND a.other_form_id = c.other_form_id)
+                  OR (a.npc_form_id = c.other_form_id AND a.other_form_id = c.npc_form_id))
+              WHERE c.id = :encounter AND c.playthrough_id = :playthrough AND c.conversation = 'pending'
+                AND a.status = 'done' AND a.action IN ('sell', 'buy', 'socialize')
+                AND " . BglLifeDao::visible('c') . ' LIMIT 2',
+            BglLifeDao::loadParameters($playthroughId, $load) + ['encounter' => $encounterId]
         );
 
-        return is_array($row) ? self::row($row) : null;
+        return count($rows) === 1 && self::flag($rows[0]['matches_meeting']) && $rows[0]['action'] !== 'socialize'
+            ? self::row($rows[0]) : null;
     }
 
     /**

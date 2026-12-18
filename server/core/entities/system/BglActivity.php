@@ -60,9 +60,9 @@ final class BglActivity
      * @param array{session_id: string, generation: int, sequence: int} $load
      * @return array<string, mixed>|null
      */
-    public static function dealBetween(?object $db, string $playthroughId, array $load, string $left, string $right, int $gamets): ?array
+    public static function dealBetween(?object $db, string $playthroughId, array $load, int $encounterId): ?array
     {
-        return BglActivityDao::current($db)->dealBetween($playthroughId, $load, $left, $right, $gamets);
+        return BglActivityDao::current($db)->dealBetween($playthroughId, $load, $encounterId);
     }
 
     /**
