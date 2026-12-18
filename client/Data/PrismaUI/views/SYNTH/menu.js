@@ -242,8 +242,7 @@
 
     function showScene(open) {
         if (open && compactDrawers) showAdvanced(false);
-        drawer.hidden = !open;
-        byId('chat-scene-toggle').setAttribute('aria-expanded', String(open));
+        setDrawer(drawer, 'chat-scene-toggle', open);
     }
 
     const roleplaySection = byId('roleplay-section');
@@ -347,6 +346,9 @@
         pendingSend = pendingNote = 0;
         byId('context-bar').hidden = true;
         byId('context-status').textContent = '';
+        following = true;
+        unread.clear();
+        newContext.hidden = true;
         showContext(true);
         savingNote = false;
         noteIntent = null;
@@ -371,8 +373,7 @@
 
     function showAdvanced(open) {
         if (open && compactDrawers) showScene(false);
-        advanced.hidden = !open;
-        byId('chat-advanced-toggle').setAttribute('aria-expanded', String(open));
+        setDrawer(advanced, 'chat-advanced-toggle', open);
     }
 
     function disarmHalt() {
@@ -916,8 +917,103 @@
         byId('context-bar').hidden = false;
     }
 
+    const captions = byId('lines');
+    const newContext = document.createElement('button');
+    newContext.type = 'button';
+    newContext.textContent = 'New context';
+    newContext.hidden = true;
+    newContext.setAttribute('aria-controls', 'lines');
+    byId('context-toggle').after(newContext);
+    const unread = new Set();
+    let following = true;
+
+    // Capture the scroll intent before drawer reflow. A snapshot may arrive before ResizeObserver.
+    function setDrawer(panel, toggle, open) {
+        const follow = !chat.hidden && nearEnd();
+        panel.hidden = !open;
+        byId(toggle).setAttribute('aria-expanded', String(open));
+        if (follow) followCaptions();
+        else if (!chat.hidden) following = nearEnd();
+    }
+
+    function nearEnd() {
+        return captions.scrollHeight - captions.scrollTop - captions.clientHeight < 24;
+    }
+
+    function followCaptions() {
+        unread.clear();
+        newContext.hidden = true;
+        captions.scrollTop = captions.scrollHeight;
+        following = true;
+    }
+
+    newContext.onclick = () => {
+        followCaptions();
+        if (!message.disabled && !message.hidden) message.focus({preventScroll: true});
+        else byId('context-toggle').focus({preventScroll: true});
+    };
+    captions.addEventListener('scroll', () => {
+        following = nearEnd();
+        if (following) {
+            unread.clear();
+            newContext.hidden = true;
+        }
+    });
+    if (window.ResizeObserver) new ResizeObserver(() => {
+        if (!chat.hidden && (following || nearEnd())) followCaptions();
+    }).observe(captions);
+
+    // Keep the first surviving visible row stable across eviction or snapshot replacement.
+    function updateCaptions(earlier, live) {
+        const follow = nearEnd();
+        const rows = Array.from(captions.children);
+        const top = captions.scrollTop;
+        const offset = row => row.offsetTop - captions.offsetTop;
+        const visible = follow ? [] : rows.filter(row => row.offsetHeight &&
+            offset(row) + row.offsetHeight > top && offset(row) < top + captions.clientHeight);
+        const anchors = visible.map(row => [row, offset(row) - top]);
+        const retained = new Map();
+        if (live) {
+            captions.append(live);
+            if (!follow) unread.add(live);
+            if (captions.children.length > 100) captions.firstChild.remove();
+        } else {
+            // Snapshots have no IDs. Match in order so a withdrawal alone is not an arrival.
+            const previous = rows.filter(row => row.classList.contains('earlier'));
+            let next = 0;
+            for (const item of earlier) {
+                const index = previous.findIndex((row, i) => i >= next && row.isEqualNode(item));
+                if (index < 0) {
+                    if (!follow && !captions.classList.contains('collapsed')) unread.add(item);
+                } else {
+                    if (unread.has(previous[index])) unread.add(item);
+                    retained.set(previous[index], item);
+                    next = index + 1;
+                }
+            }
+            previous.forEach(row => row.remove());
+            captions.prepend(...earlier);
+        }
+        if (follow) return followCaptions();
+        let position = top;
+        for (const [row, distance] of anchors) {
+            const match = row.isConnected ? row : retained.get(row);
+            if (!match) continue;
+            position = offset(match) - distance;
+            break;
+        }
+        captions.scrollTop = position;
+        if (nearEnd()) return followCaptions();
+        following = false;
+        // Withdrawals and eviction can remove the last unseen line.
+        for (const row of unread) if (!row.isConnected) unread.delete(row);
+        newContext.hidden = unread.size === 0;
+    }
+
     function showContext(open) {
-        byId('lines').classList.toggle('collapsed', !open);
+        const resume = open && captions.classList.contains('collapsed') && nearEnd();
+        captions.classList.toggle('collapsed', !open);
+        if (resume) followCaptions();
         byId('context-toggle').textContent = open ? 'Minimize captions' : 'Expand captions';
         byId('context-toggle').setAttribute('aria-expanded', String(open));
     }
@@ -1079,23 +1175,23 @@
     // Replace only the local preview. Live lines retain their arrival order and identity.
     function showRecent(data) {
         const list = byId('lines');
-        list.querySelectorAll('.earlier').forEach(line => line.remove());
+        const liveCount = list.querySelectorAll('p:not(.earlier)').length;
         const lines = data.lines;
         if (!Array.isArray(lines) || lines.length > 12 ||
             lines.some(row => typeof row?.speaker !== 'string' || typeof row.text !== 'string' ||
                 typeof row.vanilla !== 'boolean')) {
+            updateCaptions([]);
             byId('context-status').textContent = 'Recent context unavailable.';
             return;
         }
-        const room = Math.max(0, 100 - list.children.length);
+        const room = Math.max(0, 100 - liveCount);
         const earlier = (room ? lines.slice(-room) : []).map(row => {
             const line = chatLine((row.vanilla ? '[Vanilla] ' : '') + row.speaker, row.text, 'npc');
             line.classList.add('earlier');
             return line;
         });
-        list.prepend(...earlier);
+        updateCaptions(earlier);
         byId('context-status').textContent = list.children.length ? '' : 'Nothing yet.';
-        list.scrollTop = list.scrollHeight;
     }
 
     function readNote(retrying = false) {
@@ -1453,11 +1549,8 @@
             return showRecent(data);
         case 'chatAddLine': {
             if (data.context !== session.token || typeof data.text !== 'string') return;
-            const lines = byId('lines');
             byId('context-status').textContent = '';
-            lines.append(chatLine(data.speaker, data.text, data.kind));
-            if (lines.children.length > 100) lines.firstChild.remove();
-            lines.scrollTop = lines.scrollHeight;
+            updateCaptions([], chatLine(data.speaker, data.text, data.kind));
             break;
         }
         case 'chatSendResult':
@@ -1663,7 +1756,7 @@
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
             if (!root) return;
-            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary'))
+            const controls = Array.from(root.querySelectorAll('button,input,textarea,select,.workspace summary,#lines'))
                 .filter(node => node.offsetWidth && !node.matches(':disabled'));
             const first = controls[0];
             const last = controls[controls.length - 1];

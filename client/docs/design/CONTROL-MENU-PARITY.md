@@ -21,6 +21,9 @@ choice stays visible. Changing the selection affects only the selected NPC.
 
 ## Chatbox
 
+New context appears when more captions arrive while the player is reading older lines.
+Use it or scroll to the bottom to resume following. Replaced or expired lines can disappear.
+
 On short, narrow screens the stacked Advanced drawer keeps space for a caption.
 Its controls scroll independently of the transcript.
 

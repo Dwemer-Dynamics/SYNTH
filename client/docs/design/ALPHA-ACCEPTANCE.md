@@ -1,5 +1,11 @@
 # SYNTH open-alpha acceptance
 
+## Chat reading position
+
+- [ ] Scroll back and wait for more captions. Verify the draft stays intact and New context
+      returns to the latest line. Open Advanced and check Tab and Shift+Tab reach the position
+      controls. Close and reopen chat and verify the old notification is gone.
+
 ## Compact chat drawer
 
 - [ ] At 640 by 480, open Advanced with a long recipient name and an ordinary caption.
