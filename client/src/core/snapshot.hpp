@@ -607,6 +607,11 @@ public:
         for (const auto& value:stats) if (value && !value->valid()) throw std::invalid_argument{"invalid actor stats"};
         actor_stats_=std::move(stats);return std::move(*this);
     }
+    // Flat shallow read of Fallout4.esm CurrentCompanionFaction; nullopt when it could not be read. Not published.
+    [[nodiscard]] std::optional<bool> companion_faction() const noexcept { return companion_faction_; }
+    [[nodiscard]] ActorSnapshot with_companion_faction(std::optional<bool> member) && {
+        companion_faction_ = member; return std::move(*this);
+    }
     [[nodiscard]] const std::vector<InventoryItemSnapshot>& inventory() const noexcept {
         return inventory_;
     }
@@ -771,6 +776,7 @@ private:
     std::optional<bool> wait_held_;
     ActorStats actor_stats_{};
     std::optional<ActorCondition> actor_condition_;
+    std::optional<bool> companion_faction_;
 };
 
 class RuntimeSnapshot final {

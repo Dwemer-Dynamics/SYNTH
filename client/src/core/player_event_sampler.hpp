@@ -169,8 +169,9 @@ public:
     }
 
     // Game thread, flat only: every party_look, bring the remembered party up to date with a periodic scene. A member
-    // in the scene without the companion flags has left; one not in the scene stays. A change is sent once, as one
-    // party_changed transition, after it has held for one look; changes in the load grace are taken silently.
+    // in the scene without the companion flags has left, unless its faction could not be read; one not in the scene
+    // stays. A change is sent once, as one party_changed transition, after it has held for one look; changes in the
+    // load grace are taken silently.
     void observe_party(const RuntimeSnapshot& scene) {
         if (!previous_ || scene.generation() != generation_ || scene.variant() != RuntimeVariant::flat || variant_ != RuntimeVariant::flat ||
             scene.player().form_id() != previous_->form_id || scene.player().origin_plugin() != previous_->origin_plugin ||
@@ -185,14 +186,18 @@ public:
             if (!actor.alive() || actor.disabled() || actor.form_id() == 0 || actor.form_id() == previous_->form_id ||
                 actor.origin_plugin().empty() || actor.origin_plugin().size() > 260 || actor.playthrough_id() != previous_->playthrough_id ||
                 actor.name().empty() || actor.name().size() > 255) continue;
-            const auto companion = actor.teammate() || std::ranges::any_of(actor.factions(), [](const auto& faction) {
-                return faction.editor_id == "CurrentCompanionFaction" && faction.rank >= 0;
-            });
+            // Fallout4.esm CurrentCompanionFaction is 00023C01; the shallow scene carries it as companion_faction.
+            const auto in_faction = actor.companion_faction() == true ||
+                std::ranges::any_of(actor.factions(), [](const auto& faction) {
+                    return faction.form_id == 0x00023C01U && faction.origin_plugin == "Fallout4.esm" && faction.rank >= 0;
+                });
+            const auto companion = actor.teammate() || in_faction;
             const auto found = std::ranges::find_if(party_, [&](const auto& old) {
                 return old.member.form_id == actor.form_id() && old.member.origin_plugin == actor.origin_plugin();
             });
             if (!companion) {
-                if (found != party_.end()) party_.erase(found);
+                // An unread faction membership is unknown, not a departure.
+                if (found != party_.end() && actor.companion_faction().has_value()) party_.erase(found);
             } else if (found != party_.end()) {
                 found->member.display_name = actor.name();
                 found->seen_ticks = ticks;
