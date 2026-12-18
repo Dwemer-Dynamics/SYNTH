@@ -42,7 +42,10 @@ SynthUi.page('player', ctx => {
     const dirty = () => !form.hidden && (busy || pending !== null || Object.keys(changes()).length > 0);
     const previewStatus = $('[data-preview-status]');
     let previewNeedsSave = false;
+    const transfer = $('[data-player-transfer]');
+    let invalidateImport = null;
     const refreshSave = () => {
+        if (dirty()) invalidateImport?.();
         save.disabled = !revisions || busy || !!pending || !dirty();
         if (check) {
             check.hidden = !pending;
@@ -225,12 +228,116 @@ SynthUi.page('player', ctx => {
             preview.disabled = false;
         }
     });
+    // Only the matching template exposes transfer, and only after a revisioned summary.
+    const bindTransfer = () => {
+        const labels = {bio: 'Biography', appearance: 'Appearance', speech_style: 'Speech style'};
+        const names = Object.keys(labels);
+        const opener = $('[data-import-player]');
+        const message = $('[data-transfer-status]');
+        const panel = $('[data-transfer-review]');
+        const stage = $('[data-stage-player]');
+        const summary = $('[data-transfer-summary]');
+        const mayImport = () => !signal.aborted && root.isConnected && !dirty() && !generate.disabled;
+        let selection = null;
+        let draft = null;
+        const reset = text => {
+            selection = draft = null;
+            panel.hidden = true;
+            summary.textContent = '';
+            status(message, text);
+        };
+        invalidateImport = () => {
+            if (selection) reset('Import stopped. Finish editing before importing a file.');
+        };
+        $('[data-export-player]').addEventListener('click', () => {
+            if (busy || pending) return status(message, 'Resolve the current save before exporting.');
+            const data = Object.fromEntries(names.map(key => [key, saved[key]]));
+            const file = JSON.stringify({format: 'SYNTH-settings', version: 1, scope: 'player', data}, null, 2);
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(new Blob([file], {type: 'application/json'}));
+            link.download = 'SYNTH_Player.json';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+            status(message, 'Exported saved text. Unsaved edits were excluded.');
+        });
+        opener.addEventListener('click', () => {
+            reset('');
+            if (!mayImport()) return status(message, 'Finish editing before importing a file.');
+            const picker = document.createElement('input');
+            picker.type = 'file';
+            picker.accept = '.json,application/json';
+            selection = picker;
+            picker.addEventListener('cancel', () => {
+                if (selection === picker) reset('Import cancelled.');
+            });
+            picker.addEventListener('change', async () => {
+                const file = picker.files[0];
+                if (selection !== picker || !mayImport() || !file) return;
+                if (file.size > 524288) return reset('Choose a Player file up to 512 KiB.');
+                let parsed;
+                try {
+                    const bytes = await file.arrayBuffer();
+                    parsed = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
+                } catch {
+                    if (selection === picker && mayImport()) reset('Choose a valid UTF-8 JSON file.');
+                    return;
+                }
+                if (selection !== picker || !mayImport()) return;
+                const data = parsed?.data;
+                if (parsed?.format !== 'SYNTH-settings' || parsed.version !== 1 || parsed.scope !== 'player'
+                    || !data || typeof data !== 'object' || Array.isArray(data)) {
+                    return reset('Choose a SYNTH Player export (version 1).');
+                }
+                const edits = [];
+                for (const key of names) {
+                    if (!Object.hasOwn(data, key)) continue;
+                    const value = data[key];
+                    if (typeof value !== 'string' || /[\0\uD800-\uDFFF]/u.test(value) || value.length > 20000) {
+                        return reset('Invalid ' + key + '. Use text up to 20,000 characters.');
+                    }
+                    const text = value.replace(/\r\n?/g, '\n');
+                    if (text !== saved[key]) edits.push([key, text]);
+                }
+                // Include the revision envelope in the existing background request limit.
+                const expected = Object.fromEntries(edits.map(([key]) => [key, revisions[key]]));
+                const body = {...Object.fromEntries(edits), expected_revisions: expected};
+                if (new Blob([JSON.stringify(body)]).size > 262144) return reset('The edited text is too large to save together.');
+                const skipped = Object.keys(data).filter(key => !names.includes(key));
+                const shown = skipped.slice(0, 5).map(key => key.slice(0, 64));
+                const more = skipped.length > shown.length ? ' and ' + (skipped.length - shown.length) + ' more' : '';
+                draft = edits;
+                summary.textContent = file.name + ' · Changed fields: ' + edits.length
+                    + (edits.length ? ' (' + edits.map(([key]) => labels[key]).join(', ') + ')' : '')
+                    + '. Skipped fields: ' + skipped.length + (shown.length ? ' (' + shown.join(', ') + more + ')' : '') + '.';
+                stage.disabled = !edits.length;
+                panel.hidden = false;
+                (edits.length ? stage : $('[data-cancel-player]')).focus();
+            }, {once: true});
+            picker.click();
+        });
+        $('[data-cancel-player]').addEventListener('click', () => {
+            reset('Import cancelled.');
+            opener.focus();
+        });
+        stage.addEventListener('click', () => {
+            if (!draft?.length || !mayImport()) return invalidateImport();
+            const first = draft[0][0];
+            for (const [key, text] of draft) form.querySelector('[data-field="' + key + '"]').value = text;
+            reset('');
+            status(line, 'Text staged. Review your edits, then Save to apply them.');
+            refreshSave();
+            form.querySelector('[data-field="' + first + '"]').focus();
+        });
+        transfer.hidden = false;
+    };
+
     const generate = $('[data-generate]');
     generate.addEventListener('click', async () => {
         const line = $('[data-generate-status]') || $('[data-save-status]');
         const speech = $('[data-field="speech_style"]');
         const original = speech.value;
         generate.disabled = true;
+        invalidateImport?.();
         status(line, 'Generating a speech style…');
         try {
             const response = await api.send(url.root('/player/speech-style'), {method: 'POST', purpose: api.EDIT, signal,
@@ -327,6 +434,7 @@ SynthUi.page('player', ctx => {
         form.hidden = false;
         syncEleven();
         refreshSave();
+        if (transfer && revisions) bindTransfer();
         renderGame(data.game ?? {});
 
         const diary = Array.isArray(data.diary) ? data.diary : [];
