@@ -1,10 +1,10 @@
 /* Keep the existing status filter visible alongside the compact search controls. */
 [data-page="roleplay-memories"] .control-filters { align-items: center; gap: 6px 12px; margin-bottom: 8px; }
-[data-page="roleplay-memories"] .control-filters label { display: inline-flex; align-items: center; gap: 6px; flex: none; max-width: 100%; }
+[data-page="roleplay-memories"] .control-filters label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: none; max-width: 100%; }
 [data-page="roleplay-memories"] .control-filters :is(input, select) {
     width: auto; min-width: 0; max-width: 100%; min-height: 32px; margin: 0; padding: 5px 8px; font-size: .8rem;
 }
-[data-page="roleplay-memories"] .control-filters select { width: 195px; }
+[data-page="roleplay-memories"] .control-filters select { width: max(195px, 9em); }
 [data-page="roleplay-memories"] .control-filter-actions :is(button, .button) { box-sizing: border-box; }
 [data-page="roleplay-memories"] .control-filter-actions button { min-width: 73px; }
 
