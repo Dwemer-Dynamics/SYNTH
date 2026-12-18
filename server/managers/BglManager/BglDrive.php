@@ -116,10 +116,10 @@ final class BglDrive
                 $places[] = $merchant['place'];
             }
         }
-        $seen = [];
-        $places = array_slice(array_values(array_filter($places, static function (string $candidate) use (&$seen, $place): bool {
+        $seen = [mb_strtolower($place['name'], 'UTF-8') => true];
+        $places = array_slice(array_values(array_filter($places, static function (string $candidate) use (&$seen): bool {
             $key = mb_strtolower($candidate, 'UTF-8');
-            if (isset($seen[$key]) || strcasecmp($candidate, $place['name']) === 0) {
+            if (isset($seen[$key])) {
                 return false;
             }
 
@@ -258,21 +258,31 @@ final class BglDrive
         if ($action['name'] === 'rest') {
             return self::activity($action, 'done', null, $place['name']);
         }
-        $person = self::person($offer['people'], $action['with'] ?? ($action['name'] === 'travel' ? $action['place'] : null));
+        $person = isset($action['with']) ? self::person($offer['people'], $action['with']) : null;
         if ($action['name'] === 'socialize') {
             return $person === null ? self::activity($action, 'refused', 'unknown_npc', $place['name'])
                 : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']]
                     + self::activity($action, 'done', null, $person['place'] !== '' ? $person['place'] : $place['name']);
         }
-        $target = $person !== null && $person['place'] !== '' ? $person['place'] : (string) ($action['place'] ?? $action['with'] ?? '');
+        // A listed travel destination wins over a person's name unless a companion was specified.
+        $places = [];
         foreach ($offer['places'] as $candidate) {
-            if ($target !== '' && strcasecmp($candidate, $target) === 0) {
-                return ($person === null ? [] : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']])
-                    + self::activity($action, 'done', null, $candidate);
-            }
+            $places[mb_strtolower($candidate, 'UTF-8')] = $candidate;
+        }
+        $target = (string) ($action['place'] ?? $action['with'] ?? '');
+        $key = mb_strtolower($target, 'UTF-8');
+        if (!isset($action['with']) && !isset($places[$key])) {
+            $person = self::person($offer['people'], $target);
+        }
+        if ($person !== null && $person['place'] !== '') {
+            $key = mb_strtolower($person['place'], 'UTF-8');
+        }
+        if ($key !== '' && isset($places[$key])) {
+            return ($person === null ? [] : ['other_form_id' => $person['form_id'], 'other_name' => $person['name']])
+                + self::activity($action, 'done', null, $places[$key]);
         }
 
-        return self::activity($action, 'refused', $target !== '' && strcasecmp($target, $place['name']) === 0 ? 'already_there'
+        return self::activity($action, 'refused', $key !== '' && $key === mb_strtolower($place['name'], 'UTF-8') ? 'already_there'
             : 'unknown_place', $place['name']);
     }
 
