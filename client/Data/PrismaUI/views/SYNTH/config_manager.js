@@ -519,6 +519,28 @@
         return row;
     }
 
+    // Opening metadata is optional and never participates in the editable settings catalog.
+    function openingStatusCard() {
+        const sample = confirmed.status;
+        const valid = sample?.asOf === 'opening';
+        const build = valid && typeof sample.build === 'string' && /^[!-~]{1,96}$/.test(sample.build) &&
+            sample.build !== 'unknown' ? sample.build : 'Unknown';
+        const session = valid ? sample.session : null;
+        const readiness = session === 'ready' ? 'Ready' : session === 'not_ready' ? 'Not ready' : 'Unknown';
+        const card = element('section', 'settings-section');
+        card.append(element('h2', '', 'Status when opened'));
+        for (const [label, value, help] of [
+            ['SYNTH.dll build', build, 'Build of the running SYNTH plugin.'],
+            ['Session at opening', readiness, 'Session readiness when this menu opened. Close and reopen to check again.']
+        ]) {
+            const row = element('div', 'field mcm-row');
+            row.dataset.help = help;
+            row.append(element('span', '', label), element('strong', 'mcm-status-value', value));
+            card.append(row);
+        }
+        return card;
+    }
+
     function render() {
         document.querySelector('.mcm-confirm')?.remove();
         hideHelp();
@@ -539,6 +561,7 @@
         for (const column of pages[page]) {
             if (!Object.keys(column).length) continue;
             const holder = element('div', 'mcm-column');
+            if (page === 'Status') holder.append(openingStatusCard());
             for (const [title, items] of Object.entries(column)) {
                 const card = element('section', 'settings-section');
                 card.append(element('h2', '', title), ...items.map(rowControl));

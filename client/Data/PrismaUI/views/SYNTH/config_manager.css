@@ -100,6 +100,7 @@ html.synth-mcm, :where(.synth-mcm) body { width: 100%; height: 100%; margin: 0; 
 :where(.synth-mcm) .mcm-key { min-width: 150px; text-align: left; }
 :where(.synth-mcm) .mcm-key.capturing { border-color: var(--accent); color: #fff; background: #274735; }
 :where(.synth-mcm) .mcm-slider { flex: 1 1 160px; min-width: 0; accent-color: var(--accent); }
+:where(.synth-mcm) .mcm-status-value { color: var(--accent); font-size: .8rem; }
 :where(.synth-mcm) .mcm-value { min-width: 84px; color: var(--accent); font-size: .78rem; }
 :where(.synth-mcm) .mcm-toggle { flex: 1 1 auto; margin-bottom: 0; }
 @media (max-width: 560px) {
