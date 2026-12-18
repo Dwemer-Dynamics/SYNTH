@@ -41,6 +41,10 @@ php bin/llm-request-log.php replay ID [--connector=ID] --send
 
 `replay` without `--send` prints what it would send. With `--send` it loads the connector as stored now (the original, or another by id), calls the same driver through `LlmWrapper` with the stored messages and parameters, and logs the replay as a new row with `replay_of_id`. The report says whether the new provider body equals the original's (`body_matches`; null when either body is missing). A replay is a real provider call and costs what the original cost.
 
+Refused, with nothing sent: a request with no recorded provider body or one cut for size, a row that is itself a replay, an original that already has 12 replays (`LlmRequestReplayer::MAX_REPLAYS`), and a prompt holding an assistant action call on a stateful driver (those drivers write it to the event log while sending).
+
+Request Logs' **Compare** (dialogue rows) does the same from the dashboard: the player picks a connector (label, driver and model are shown before sending), one click sends one replay (`POST /api/v1/edit/llm-request-log/{id}/replay`), and the original and its replays are shown side by side (`GET .../comparison`). The answer is only a log row: it is never queued for the game, voiced, or written to history, events or memory.
+
 ## Files in `log/`
 
 The per-request files (`context_sent_to_llm.log`, `context_sent_to_llm_fast.log`, `output_from_llm.log`, `output_from_llm_fast.log`, `debugStream.log`) are **kept**. The database log does not replace them: they hold the raw streamed lines and the Server Logs page and the log trim read them. The database log adds structure, redaction, replay and retention; the files stay the unredacted debugging trail.

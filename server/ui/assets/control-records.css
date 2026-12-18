@@ -107,3 +107,25 @@
     .record-toolbar .control-filters :is(input, select) { width: 100%; }
     .record-card .record-view { min-height: 32px !important; }
 }
+/* Request Logs' Compare: the connector picker and the original next to its replays. */
+.request-logs-page .compare-send { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.request-logs-page .compare-send label { display: grid; gap: 2px; min-width: 0; max-width: 100%; font-size: 12px; font-weight: 600; color: var(--synth-accent); }
+.request-logs-page .compare-send select { min-width: min(24rem, 100%); max-width: 100%; margin: 0; }
+.request-logs-page .compare-send button { margin: 0; }
+.request-logs-page .compare-note { margin: 8px 0 0; font-size: .85rem; }
+.request-logs-page .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+    gap: 12px;
+    margin-top: 12px;
+}
+.request-logs-page .compare-card { min-width: 0; padding: 10px 12px; border: 1px solid var(--synth-border); border-radius: 8px; background: var(--synth-surface-2); }
+.request-logs-page .compare-card.is-original { border-color: var(--synth-accent-border); }
+.request-logs-page .compare-card h3 { margin: 0; font-size: .95rem; color: var(--synth-accent); overflow-wrap: anywhere; }
+.request-logs-page .compare-card .compare-meta { margin: 2px 0 6px; font-size: .8rem; overflow-wrap: anywhere; }
+.request-logs-page .compare-card pre { max-height: 45vh; margin: 0; overflow: auto; font-family: inherit; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.request-logs-page .record-compare { display: block; margin-top: 4px !important; }
+@media (max-width: 600px) {
+    .request-logs-page .compare-send :is(select, button) { width: 100%; min-height: 44px !important; }
+    .request-logs-page .compare-send label { flex: 1 1 100%; }
+}
