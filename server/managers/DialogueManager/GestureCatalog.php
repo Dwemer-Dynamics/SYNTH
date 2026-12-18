@@ -87,13 +87,23 @@ final class GestureCatalog
             || ($event['payload']['control']['mode'] ?? '') === 'DIRECTOR'
             || (\Synth\Bootstrap::gameRequest()[0] ?? '') === 'rechat'
             || \Synth\Managers\ContextManager\Spectator::npcTurn()) return null;
-        return self::forMood(strval($line['metadata']['mood'] ?? ''));
+        $mood = strval($line['metadata']['mood'] ?? '');
+        // A model reply usually names its mood after its message, so a line cut from the stream carries the
+        // 'default' placeholder; the reply's own mood wins once it has arrived.
+        $reply = \Synth\Bootstrap::config('LAST_LLM_RESPONSE');
+        if (in_array(strtolower(trim($mood)), ['', 'default'], true) && is_array($reply)) $mood = strval($reply['mood'] ?? '');
+        return self::forMood($mood);
     }
 
-    /** True when the model's reply names a real action (not Talk or None). */
-    public static function replyHasAction(): bool
+    /**
+     * True when the model's reply names a real action (not Talk or None). A streamed line can leave before the
+     * model has named its action, so a partial reply without one counts as having an action.
+     */
+    public static function replyHasAction(bool $streamed = false): bool
     {
-        $action = strtolower(trim(strval(\Synth\Bootstrap::config('LAST_LLM_RESPONSE')['action'] ?? '')));
+        $reply = \Synth\Bootstrap::config('LAST_LLM_RESPONSE');
+        if ($streamed && is_array($reply) && !array_key_exists('action', $reply)) return true;
+        $action = strtolower(trim(strval(is_array($reply) ? ($reply['action'] ?? '') : '')));
         return !in_array($action, ['', 'talk', 'none'], true);
     }
 }

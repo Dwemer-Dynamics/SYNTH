@@ -109,7 +109,7 @@ Source: `src/features/speech/VoiceMuteHold.*`, `src/fallout/flat/flat_speech_exc
 
 ## Gesture idles on the first line (A81-3)
 
-Built 2026-12-18; compiled, not run in game. Both switches are off by default: `[Speech] Gestures=true` makes the flat
+Built 2026-12-18; flat and VR plugins compile, not run in game. Both switches are off by default: `[Speech] Gestures=true` makes the flat
 client list `speech.gesture.v1`, and the server grants it (init status `speech_gesture`) only while the global
 `DIALOGUE_GESTURES` is on. VR never lists it.
 
@@ -140,4 +140,6 @@ Source: `server/managers/DialogueManager/GestureCatalog.php`, `src/fallout/flat/
 - The duck on spatial lines and the barge-in timing are unit-tested only.
 - Gesture idles: `SYNTHWait.pex` needs a rebuild with `GestureByFormIds`. Whether each idle plays from `PlayIdle`
   outside a scene, and how it blends with lip sync and head tracking, is unobserved. The ordinary JSON reply names its
-  mood after its message, so a line streamed before the mood arrives carries no gesture.
+  mood after its message. A buffered reply is sent whole, so the first line takes the reply's mood. A streamed line
+  leaves before the mood and action arrive, so it gets a gesture only when the reply already named both (for example
+  with `JSON_DIALOGUE_FORMAT_REORDER`); an action not yet named counts as an action.

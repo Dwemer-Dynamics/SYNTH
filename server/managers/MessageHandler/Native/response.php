@@ -880,7 +880,7 @@ function synth_emit_json_response_envelope(array $lines, bool $close = false): v
     if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
     synth_protocol_ensure_response_started();
     // A buffered batch shows its command lines; a streamed line has only the model's reply so far.
-    $replyHasAction = \Synth\Managers\DialogueManager\GestureCatalog::replyHasAction()
+    $replyHasAction = \Synth\Managers\DialogueManager\GestureCatalog::replyHasAction(synth_json_streaming_enabled())
         || in_array('rolecommand', array_map(static fn ($line) => strtolower(trim(strval($line['action'] ?? ''))), $lines), true);
     foreach ($lines as $line) {
         if (function_exists('synth_protocol_assert_request_active')) synth_protocol_assert_request_active();
