@@ -1376,7 +1376,11 @@ public:
             };
             std::erase_if(candidates, [&](const auto& candidate) { return rank(candidate) == 2; });
             std::ranges::stable_sort(candidates, {}, rank);
-            if (candidates.empty()) return false;
+            // No eligible speaker: drop this party change so it cannot hold later level-up or combat remarks behind it.
+            if (candidates.empty()) {
+                (void)observations_.consume_player_reaction(event->serial);
+                return false;
+            }
             actor = candidates.front();
         }
         const auto serial = event->serial;

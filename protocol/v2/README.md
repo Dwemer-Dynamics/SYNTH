@@ -208,6 +208,11 @@ it; VR and older servers never do, so the client never sends `candidates` or `wo
 The server keeps its unprompted-line pacing (a 30-second gap, at most 3 lines per 10 minutes, the event's cooldown and
 a 90-second per-NPC cooldown). Design: `managers/ContextManager/README.md` in Synthserver.
 
+Capability `dialogue.party_reactions` (2026-12-18), flat and v2 only, with `dialogue.event_comments`,
+`dialogue.player_reactions` and `context.player_events`. Only an init that lists it may get status
+`party_reactions: true`, and only while the server's party chance is above 0; a client without it never sees the key.
+A granted client may send a `party_changed` `player_reaction` with `candidates`.
+
 ## Companion read-aloud continuation (2026-12-18)
 
 Flat and v2 only; no capability. A companion read-aloud passage ends with status `companion_reading_passage`. Its

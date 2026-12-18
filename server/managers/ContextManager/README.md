@@ -78,8 +78,8 @@ applies to bound companion combat, RPG_COMMENTS_QUEST_CHANCE to bound quest upda
 NPC before scoring. A missed roll ends the turn without another pick.
 
 A `party_changed` player reaction (someone joined or left the party) is off by default: RPG_COMMENTS_PARTY_CHANCE
-(conf schema, default 0) never inherits the shared chance, and init status grants `party_reactions: true` only while it
-is above 0 and `party_changed` is in the server's `RPG_COMMENTS`. Only a granted flat client keeps the transition for a
+(conf schema, default 0) never inherits the shared chance, and init status grants `party_reactions: true` only to a
+client listing `dialogue.party_reactions`, only while it is above 0 and `party_changed` is in the server's `RPG_COMMENTS`. Only a granted flat client keeps the transition for a
 remark, offering joined members first, then idle teammates. The bound fact names only the stored transition's members
 ("<names> just joined <player>'s party." and/or "<names> just left <player>'s party."). `EventCommentSpeaker::pickParty()`
 picks a joined member when one passes, else a remaining teammate, and never a member who left.

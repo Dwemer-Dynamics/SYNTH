@@ -638,8 +638,9 @@ function synth_protocol_encode_ack(string $status, array $detail = [], ?array $w
     $pluginActions=$status==='init_accepted' && \Synth\Managers\ActionsManager\PluginActions::isOffered($event);
     // Server-picked event comment speakers and world reactions are flat-only.
     $eventComments=$status==='init_accepted' && \Synth\Managers\ContextManager\EventCommentSpeaker::isOffered($event);
-    // Party join/leave remarks: only with server-picked speakers and player reactions, and only while the party chance is above 0.
-    $partyReactions=$eventComments && count(array_diff(['context.player_events','dialogue.player_reactions'],$event['capabilities'] ?? []))===0
+    // Party join/leave remarks: only for a client that lists dialogue.party_reactions (older clients reject the unknown
+    // status key), with server-picked speakers and player reactions, and only while the party chance is above 0.
+    $partyReactions=$eventComments && count(array_diff(['context.player_events','dialogue.player_reactions','dialogue.party_reactions'],$event['capabilities'] ?? []))===0
         && \Synth\Managers\ContextManager\EventCommentChance::partyOffered();
     // Readable notes: only an exact audited flat init with its plugin manifest, on a migrated schema.
     $readableNotes=$status==='init_accepted' && \Synth\Bootstrap::has('db')

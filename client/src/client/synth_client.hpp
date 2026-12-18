@@ -744,7 +744,8 @@ public:
                 std::memory_order_release);
             party_reactions_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->party_reactions &&
-                player_reactions_negotiated_.load(std::memory_order_acquire) && event_comments_negotiated_.load(std::memory_order_acquire),
+                player_reactions_negotiated_.load(std::memory_order_acquire) && event_comments_negotiated_.load(std::memory_order_acquire) &&
+                std::ranges::find(options_.capabilities, "dialogue.party_reactions") != options_.capabilities.end(),
                 std::memory_order_release);
             // Grant only after the continuation contract and the init owner are both known.
             if (options_.spectator_changed) {
