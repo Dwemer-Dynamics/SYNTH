@@ -21,6 +21,13 @@ Later schema changes are new classes in `core/dbmanager/migrations/` (namespace 
 foundation adds no migration beyond the baseline. It does not redesign actor identity, application writes,
 transactions or ORM use.
 
+## Ordered Auto Chat speech
+
+Migration 59 (Version20261229200000) adds a nullable job ID and a unique partial index on
+the message queue. Existing messages remain unbound. Follow the [exclusive upgrade steps](HANDOFF.md#auto-chat-speech-upgrade)
+before changing the schema. The migration refuses retained job markers. Downgrade also refuses
+remaining bindings. Reconcile these records before rolling back any earlier migration.
+
 ## Native Globals receipts
 
 Migration 58 (`Version20261229190000`) reserves `public.core_native_globals_edit.favorite_nonce`
