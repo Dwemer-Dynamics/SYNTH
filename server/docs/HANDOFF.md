@@ -1221,6 +1221,7 @@ rendering and key-test provider resolution are described under
 The Slim API Keys page (`/ui/configuration?tab=keys`, `ui/assets/keys.js`, P36) keeps the same rules over the edit API
 entity `api-badge`: a key field is always empty, a blank field keeps the saved key, Clear (SYNTH-only keys only) is
 confirmed, and global changes carry the row's revision. Retry loading keys starts at the first page.
+The page replaces drafts only after validating the complete list and checking for duplicate references.
 It never repeats a write or runs Test. A successful read cannot confirm a previously unacknowledged change.
 The connector workbench names a key by reference only (`PUT /api/v1/edit/<kind>-connector/<id>/key`).
 

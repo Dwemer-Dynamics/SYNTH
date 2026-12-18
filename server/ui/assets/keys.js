@@ -274,12 +274,34 @@ SynthUi.page('keys', ctx => {
     const load = async () => {
         try {
             const items = [];
-            let store = null;
+            const seen = new Set();
+            let store, total;
             for (let offset = 0; ; offset += 200) {
                 const page = await api.json(endpoint + '?limit=200&offset=' + offset, {signal});
-                items.push(...(page.items || []));
+                // Only replace drafts once every slice of the same list is accounted for.
+                if (!Array.isArray(page?.items) || !Number.isSafeInteger(page.total) || page.total < 0 ||
+                    page.limit !== 200 || page.offset !== offset || typeof page.store?.available !== 'boolean' ||
+                    (offset > 0 && (page.total !== total || page.store.available !== store.available)) ||
+                    page.items.length !== Math.min(200, page.total - offset)) {
+                    throw new Error('Incomplete key list.');
+                }
+                total = page.total;
                 store = page.store;
-                if (items.length >= page.total || !(page.items || []).length) break;
+                for (const item of page.items) {
+                    const validId = item?.store === 'local'
+                        ? /^[1-9][0-9]{0,9}$/.test(item.key_id) && Number(item.key_id) <= 2147483647
+                        : item?.store === 'shared' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(item.key_id);
+                    if (!validId || typeof item.key_id !== 'string' ||
+                        item.id !== item.store + ':' + item.key_id || seen.has(item.id) ||
+                        typeof item.label !== 'string' || typeof item.configured !== 'boolean' ||
+                        typeof item.provider !== 'string' || typeof item.origin !== 'string' ||
+                        !Number.isSafeInteger(item.revision) || item.revision < 0) {
+                        throw new Error('Invalid key list.');
+                    }
+                    seen.add(item.id);
+                    items.push(item);
+                }
+                if (items.length === total) break;
             }
             render(items, store);
             retry.hidden = true;
