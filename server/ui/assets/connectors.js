@@ -472,12 +472,12 @@ SynthUi.page('connectors', ctx => {
         setRecordParam(record ? record.id : null);
         if (record) draw({record, saved: true}); else showEmpty();
     };
-    const showEmpty = () => {
+    const showEmpty = (unavailable = false) => {
         current = null;
         picker.querySelector('strong').textContent = 'Choose a connector';
         picker.setAttribute('aria-expanded', 'true');
         editor.replaceChildren(h('div', {class: 'cw-placeholder'},
-            h('strong', {text: records.length ? 'No connector selected' : 'No ' + kind + ' connectors yet'}),
+            h('strong', {text: unavailable ? 'Requested connector unavailable' : records.length ? 'No connector selected' : 'No ' + kind + ' connectors yet'}),
             h('div', {text: 'Select a connector to edit its settings, choose New or start from a service.'})),
             presetSelect.closest('label'));
         dirty = false;
@@ -579,9 +579,12 @@ SynthUi.page('connectors', ctx => {
                 ...setup.drivers.filter(driver => !driver.disables).map(driver => h('option', {value: driver.name, text: driver.label})));
             presetSelect.disabled = false;
             await loadRecords();
-            const wanted = Number(new URLSearchParams(window.location.search).get('record'));
-            const record = records.find(candidate => candidate.id === wanted) || null;
-            if (record) draw({record, saved: true}); else showEmpty();
+            const ids = new URLSearchParams(window.location.search).getAll('record');
+            if (!ids.length) return showEmpty();
+            const wanted = Number(ids[0]);
+            const matches = ids.length === 1 && /^[1-9]\d*$/.test(ids[0]) && Number.isSafeInteger(wanted)
+                ? records.filter(candidate => candidate.id === wanted) : [];
+            if (matches.length === 1) draw({record: matches[0], saved: true}); else showEmpty(true);
         } catch (error) {
             if (error?.name === 'AbortError') return;
             editor.replaceChildren(h('p', {class: 'synth-callout is-error', role: 'alert', text: 'The connectors could not be loaded: ' + error.message}));

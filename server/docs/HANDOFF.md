@@ -1,5 +1,10 @@
 # SYNTH server developer handoff
 
+## Connector catalog
+
+[Connector search](../managers/ConfigManager/README.md#connector-catalog) shares the editor's
+first page. Keep setup, readiness and provider calls out of this read.
+
 ## Prompt catalog
 
 [Prompt search metadata](../managers/PromptManager/README.md#prompt-catalog) is a separate read.
