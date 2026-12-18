@@ -303,9 +303,10 @@ final class LocationStore
             throw new \RuntimeException('location_catalog_transaction_unavailable');
     }
 
+    // PostgreSQL can answer COMMIT with ROLLBACK on an aborted transaction.
     private function commit(): void
     {
-        if ((new \Synth\Core\DbManager\Dao\SessionTransactionDao($this->db))->commit() === false) throw new \RuntimeException('location_catalog_commit_failed');
+        if (!(new \Synth\Core\DbManager\Dao\SessionTransactionDao($this->db))->commitAttested()) throw new \RuntimeException('location_catalog_commit_failed');
     }
 
     private function rollback(): void
