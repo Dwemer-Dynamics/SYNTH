@@ -77,7 +77,8 @@ const synthSettingsLayout = (() => {
                 'BGL_LETTER_ROUTES']],
             ['Encounters & trade', 'Conversations, encounters and trading limits.', ['BGL_ENCOUNTERS', 'BGL_CONVERSATIONS', ['BGL_CONVERSATIONS_PER_DAY', {min: 1, max: 10}], 'BGL_DRIVE', 'BGL_ECONOMY',
                 ['BGL_CAPS_MAX', {min: 100, max: 20000}], ['BGL_TRADES_PER_DAY', {min: 1, max: 10}],
-                ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}]]],
+                ['BGL_TRADE_MAX_CAPS', {min: 10, max: 2000}], ['BGL_TRADE_BUDGET_CAPS', {min: 100, max: 20000}],
+                ['BGL_SUSPEND_NET_CAPS', {min: 50, max: 20000}]]],
         ],
     };
     // Keep the original Memory and Lore URLs pointing to their cards in the combined categories.
@@ -125,7 +126,7 @@ SynthUi.page('settings', ctx => {
         'JEV_ACTION_TIMEOUT_MS', 'JEV_ACTION_MIN_CONFIDENCE', 'TWO_STEP_ACTION_TIMEOUT_MS',
         'WORLDKNOWLEDGE_EXTRACTOR_TIMEOUT_MS', 'BGL_AUTO_ENROLL_MIN_LINES', 'BGL_ROSTER_MAX', 'BGL_TRACK_MINUTES',
         'BGL_LIFE_PERIOD_HOURS', 'BGL_LIFE_NPCS_PER_RUN', 'BGL_LIFE_CALLS_PER_HOUR', 'BGL_LETTER_TRAVEL_HOURS',
-        'BGL_CAPS_MAX', 'BGL_TRADES_PER_DAY', 'BGL_TRADE_MAX_CAPS',
+        'BGL_CAPS_MAX', 'BGL_TRADES_PER_DAY', 'BGL_TRADE_MAX_CAPS', 'BGL_TRADE_BUDGET_CAPS', 'BGL_SUSPEND_NET_CAPS',
     ]);
     const BUCKETS = {enabled_sections: 'Top-level sections', enabled_character_subsections: 'Character', enabled_appearance_subsections:
         'Appearance & state', enabled_general_subsections: 'General instructions', enabled_nearby_actor_subsections: 'Nearby actor details'};

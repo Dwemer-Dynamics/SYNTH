@@ -90,6 +90,60 @@ final class BglActivityDao
     }
 
     /**
+     * Each purse's trade after $since as the load sees it (the rolling budget, BglEconomy::budget): `traded`, the caps of the
+     * done sales and purchases it took part in, as buyer, seller or merchant, each deal once; `net`, its done caps change
+     * from shifts and deals; `suspended`, whether a refused trigger (`caps_anomaly` of its own, `merchant_anomaly` naming it
+     * as the merchant) lies in the window. Refused rows never add to `traded` or `net`.
+     *
+     * @param list<string> $purses form ids
+     * @param array{session_id: string, generation: int, sequence: int} $load
+     * @return array<string, array{traded: int, net: int, suspended: bool}> by form id
+     */
+    public function tradeWindow(string $playthroughId, array $purses, array $load, int $since): array
+    {
+        $parameters = BglLifeDao::loadParameters($playthroughId, $load) + ['since' => $since];
+        $values = [];
+        foreach (array_values(array_unique($purses)) as $index => $purse) {
+            $parameters['p' . $index] = $purse;
+            $values[] = '(CAST(:p' . $index . ' AS text))';
+        }
+        if ($values === []) {
+            return [];
+        }
+        $window = [];
+        foreach ($this->connection()->fetchAllAssociative(
+            BglLifeDao::lineage() . "
+             SELECT p.purse,
+                    COALESCE(sum(abs(a.caps)) FILTER (WHERE a.status = 'done' AND a.action IN ('sell', 'buy')), 0) AS traded,
+                    COALESCE(sum(CASE WHEN a.npc_form_id = p.purse THEN a.caps ELSE -a.caps END) FILTER (WHERE a.status = 'done'), 0) AS net,
+                    COALESCE(bool_or(a.status = 'refused' AND ((a.npc_form_id = p.purse AND a.refusal = 'caps_anomaly')
+                        OR (a.other_form_id = p.purse AND a.refusal = 'merchant_anomaly'))), false) AS suspended
+               FROM (VALUES " . implode(', ', $values) . ") p (purse)
+               LEFT JOIN public.core_bgl_activity a ON a.playthrough_id = :playthrough AND a.gamets > :since
+                    AND (a.npc_form_id = p.purse OR (a.other_form_id = p.purse AND a.action IN ('sell', 'buy')))
+                    AND " . BglLifeDao::visible('a') . '
+              GROUP BY p.purse',
+            $parameters,
+            ['since' => ParameterType::INTEGER]
+        ) as $row) {
+            $window[(string) $row['purse']] = ['traded' => (int) $row['traded'], 'net' => (int) $row['net'],
+                'suspended' => self::flag($row['suspended'])];
+        }
+
+        return $window;
+    }
+
+    /**
+     * Holds the playthrough's economy lock until the caller's transaction ends, so two settlements that share a purse read and
+     * write one after the other. Call inside the run's transaction, after BglLifeDao::storeRun's NPC lock.
+     */
+    public function lockEconomy(string $playthroughId): void
+    {
+        $this->connection()->executeQuery("SELECT pg_advisory_xact_lock(hashtextextended('synth-bgl-economy:' || ?, 0))",
+            [$playthroughId]);
+    }
+
+    /**
      * One NPC's activity visible from the load at or after $since, newest first, with the merchant's side of a deal another
      * NPC made with it (`as_other` true).
      *
