@@ -34,6 +34,14 @@ declare(strict_types=1);
  *                                        change (409 profile_locked or stale_revision; 404 revision_not_found).
  * - POST   /edit/npc/{id}/profile-refresh {}: asks the game to update the NPC's dynamic profile now (202; `woken` says
  *                                        whether the wake-up channel took the hint; 409 no_actor).
+ * - POST   /edit/npc/{id}/travel {"action": "visit"|"teleport"|"return"}
+ *                                        Visit, Bring here or Send back in the loaded game (NpcTravel): 200 {"state":
+ *                                        done|blocked|no_return|full, "can_return"} or {"state": "unavailable"} when the
+ *                                        game did not confirm (the move may or may not have happened; never retried);
+ *                                        409 session_not_active, no_actor or game_paused.
+ * - POST   /edit/npc/{id}/say {"text"}   Say a line (1 to 500 characters) in the loaded game: 200 {"state": sent|not_sent|
+ *                                        unavailable}; a sent line is written once to the event log; 429 rate_limited;
+ *                                        409 as for travel.
  *
  * A PATCH of an NPC records the change of its authored profile text in core_npc_profile_revision in the same transaction
  * (NpcProfileRevision). Send dynamic_profile_fields (a list, empty to inherit) instead of a full metadata column
@@ -306,6 +314,66 @@ function synthEditServeEntity(array $parts, string $method, string $route): void
                 default => null,
             };
             synthApiSend(200, ['ok' => true, 'changed' => $reverted['outcome'] === 'reverted', 'revision' => $reverted['revision']]);
+            return;
+        }
+
+        // NPC editor game actions (managers/ContextManager/NpcTravel): POST travel moves in the loaded game, POST say hands it
+        // one line. They take the same write gate as every other edit API write and answer only fixed states.
+        if ($entityName === 'npc' && count($key) === 2 && in_array($key[1], ['travel', 'say'], true)) {
+            if (!$answerMethods(['POST'])) {
+                return;
+            }
+            if (preg_match('/^[1-9][0-9]{0,9}$/D', $key[0]) !== 1 || (int) $key[0] > 2147483647) {
+                throw EditError::invalid('An NPC is named by its numeric id.', 'invalid_key');
+            }
+            if ($_GET !== []) {
+                throw EditError::invalid('This route accepts no query parameters.', 'unknown_parameter');
+            }
+            if (PHP_SAPI !== 'cli' && (
+                !\Synth\Lib\LocalAccess::allows($_SERVER, synthManagementConfiguredHosts())
+                || synthManagementRequestRefusal($_SERVER, 'browser', true) !== null
+                || ($_SERVER['HTTP_X_SYNTH_REQUEST'] ?? '') !== 'edit-api'
+            )) {
+                synthApiRefuse(403, 'Request not allowed', 'forbidden');
+                return;
+            }
+            $values = synthEditReadBody();
+            if ($values === null) {
+                return;
+            }
+            header('Cache-Control: no-store');
+            $field = $key[1] === 'travel' ? 'action' : 'text';
+            if (array_keys($values) !== [$field] || !is_string($values[$field])) {
+                throw EditError::invalid($field === 'action' ? 'A move is {"action": "visit"|"teleport"|"return"}.'
+                    : 'A line is {"text": "..."} of 1 to 500 characters.', 'bad_body');
+            }
+            synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
+            \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
+            try {
+                $actions = \Synth\Managers\ContextManager\NpcTravel::createDefault();
+                $answer = $field === 'action' ? $actions->travel((int) $key[0], $values['action'])
+                    : $actions->say((int) $key[0], $values['text']);
+            } catch (\InvalidArgumentException) {
+                throw EditError::invalid($field === 'action' ? 'Unknown move.' : 'A line is 1 to 500 characters.', 'bad_body');
+            }
+            $state = $answer['state'];
+            match ($state) {
+                'inactive' => throw EditError::conflict('No loaded game is connected for this session. Load the game and try again.',
+                    'session_not_active'),
+                'no_actor' => throw EditError::conflict('This NPC is not in the loaded playthrough.', 'no_actor'),
+                'paused' => throw EditError::conflict('The game is paused or in a menu.', 'game_paused'),
+                default => null,
+            };
+            if ($state === 'rate_limited') {
+                synthApiRefuse(429, 'Wait a few seconds before the next line.', 'rate_limited');
+                return;
+            }
+            if ($state === 'unavailable') {
+                \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'edit', 'npc ' . $key[1] . ' unavailable: '
+                    . preg_replace('/[^A-Za-z0-9_]/', '', (string) ($answer['reason'] ?? 'unknown')));
+                $answer = ['state' => 'unavailable'];
+            }
+            synthApiSend(200, ['ok' => true, 'npc_id' => (int) $key[0]] + $answer);
             return;
         }
 

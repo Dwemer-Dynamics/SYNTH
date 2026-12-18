@@ -82,7 +82,25 @@ public:
         assert_game_thread();
         return position_snapshot_ ? position_snapshot_(targets) : std::nullopt;
     }
+    // The flat NPC editor moves and lines (fallout/flat/FlatNpcTravel). Without them neither is answered.
+    using TravelPump = std::function<std::optional<NpcTravel::Start>(const NpcTravel::Request&)>;
+    using SayPump = std::function<bool(const NpcTravel::Request&, std::string_view)>;
+    void set_npc_editor_pumps(TravelPump travel, SayPump say) {
+        assert_game_thread();
+        travel_ = std::move(travel);
+        say_ = std::move(say);
+    }
+    [[nodiscard]] std::optional<NpcTravel::Start> start_npc_travel(const NpcTravel::Request& request) override {
+        assert_game_thread();
+        return travel_ ? travel_(request) : std::nullopt;
+    }
+    [[nodiscard]] bool npc_say(const NpcTravel::Request& request, std::string_view text) override {
+        assert_game_thread();
+        return say_ && say_(request, text);
+    }
 private:
+    TravelPump travel_;
+    SayPump say_;
     PositionsPump position_snapshot_;
     RadioCapturePump radio_capture_;
     RadioActionPump radio_action_;

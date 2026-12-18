@@ -35,8 +35,8 @@ Source: `managers/ContextManager/WorldEvent.php` (validation, grant, prompt sent
   - `<Text>` for a `mod_event`: the reporting mod's line, cleaned like a name and shown as reported, never followed as
     an instruction. Its `source` and `name` are stored with the event but not shown.
 
-A nearby companion may comment on `downed`, `container_exchange`, `item_picked_up` and `furniture_used` through a
+A nearby companion may comment on `downed`, `fast_travel`, `container_exchange`, `item_picked_up` and `furniture_used` through a
 `world_reaction` trigger (`managers/ContextManager/WorldEventComment.php`; see `managers/ContextManager/README.md`).
 
-The flat client does not send `fast_travel` yet, and sends `crime_witnessed` only when its INI turns it on; the server
-handles both already.
+The flat client infers `fast_travel` from a game-time jump and a move to a far exterior cell (the client
+`docs/design/WORLD-EVENTS.md`), and sends `crime_witnessed` only when its INI turns it on.
