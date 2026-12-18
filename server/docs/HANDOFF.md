@@ -1,5 +1,10 @@
 # SYNTH server developer handoff
 
+## Prompt bookmarks and recovery
+
+Prompts keeps the requested key across a failed list read. Try again repeats only the
+list request. A missing key stays unselected until the user chooses another prompt.
+
 ## Known NPCs in flat Settings
 
 The NPC picker opens on Wheel group. A compatible flat wheel can also offer Known NPCs for the

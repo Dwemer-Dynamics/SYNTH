@@ -1,5 +1,11 @@
 # SYNTH server open-alpha acceptance
 
+## Prompt bookmarks and recovery
+
+- [ ] Choose a prompt and reload its address. Fail the list read, then use Try again.
+  Confirm the same prompt opens and no edits are submitted. Cancel switching away
+  from an unsaved draft and verify both the draft and address stay unchanged.
+
 ## Known NPCs in flat Settings
 
 - [ ] Open Settings from the wheel. Confirm Wheel group opens first and works on an older host.

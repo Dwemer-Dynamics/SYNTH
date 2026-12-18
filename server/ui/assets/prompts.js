@@ -22,6 +22,8 @@ SynthUi.page('prompts', ctx => {
     const badge = item => h('span', {class: 'synth-pill' + (isCustom(item) ? ' is-ok' : ''), text: isCustom(item) ? 'Custom' : 'Default'});
 
     let prompts = [];
+    let loaded = false;
+    let reading = false;
     let current = null; // {item, dirty(), changed()}
     let busy = false;
     const release = guard(() => Boolean(current?.dirty()));
@@ -29,11 +31,12 @@ SynthUi.page('prompts', ctx => {
     const leaveCurrent = () => !current?.dirty() || window.confirm(`Discard the unsaved wording of “${current.item.prompt_key}”?`);
 
     const drawList = () => {
+        clearSearch.hidden = !search.value;
+        if (!loaded) return;
         const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         const shown = prompts.filter(item => (!customOnly.checked || isCustom(item))
             && words.every(word => (item.prompt_key + ' ' + (item.description || '')).toLowerCase().includes(word)));
         count.textContent = prompts.length ? `${shown.length} of ${prompts.length} prompts · ${prompts.filter(isCustom).length} customised` : 'No prompts are stored yet.';
-        clearSearch.hidden = !search.value;
         $('.pm-empty').hidden = shown.length > 0 || !prompts.length;
         listBox.removeAttribute('aria-busy');
         listBox.replaceChildren(...shown.map(item => {
@@ -46,6 +49,13 @@ SynthUi.page('prompts', ctx => {
             button.addEventListener('click', () => {
                 if (!on && (busy || !leaveCurrent())) return;
                 if (!on) open(item.prompt_key);
+                // Only an explicit choice changes the bookmark, including a click on the default row.
+                const address = new URL(window.location.href);
+                if (address.searchParams.get('prompt') !== item.prompt_key) {
+                    address.searchParams.set('prompt', item.prompt_key);
+                    try { history.replaceState(history.state, '', address); }
+                    catch { toast('The address could not be updated.', {kind: 'error'}); }
+                }
                 layout.dataset.pane = 'detail';
                 $('.pm-title').focus();
             });
@@ -346,16 +356,36 @@ SynthUi.page('prompts', ctx => {
             + (unknown.length ? ` Unknown keys skipped: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? '…' : ''}.` : ''), {kind: failed.length ? 'error' : undefined});
     });
 
-    (async () => {
+    const retry = h('button', {type: 'button', class: 'synth-btn', text: 'Try again'});
+    const loadPrompts = async () => {
+        if (reading || loaded || signal?.aborted) return;
+        reading = true;
+        listBox.setAttribute('aria-busy', 'true');
+        count.textContent = 'Loading prompts…';
+        retry.disabled = true;
         try {
             const answer = await api.json(url.root('/prompts'), {signal});
-            prompts = Array.isArray(answer.items) ? answer.items : [];
+            if (signal?.aborted) return;
+            if (!Array.isArray(answer.items) || answer.items.some(item => typeof item?.prompt_key !== 'string' || !item.prompt_key)) {
+                throw new Error('The prompts could not be read.');
+            }
+            prompts = answer.items;
+            loaded = true;
         } catch (error) {
-            if (error?.name === 'AbortError') return;
+            if (signal?.aborted || error?.name === 'AbortError') return;
             listBox.removeAttribute('aria-busy');
-            layout.dataset.pane = 'detail';
-            editorBox.replaceChildren(h('p', {class: 'error', role: 'alert', text: error.message || 'The prompts could not be read.'}));
+            editorBox.replaceChildren();
+            count.textContent = error.message || 'The prompts could not be read.';
+            retry.disabled = false;
+            count.after(retry);
+            retry.focus();
             return;
+        } finally {
+            reading = false;
+        }
+        if (retry.isConnected) {
+            retry.remove();
+            if (wanted === null) search.focus();
         }
         if (prompts.some(item => item.prompt_key === wanted)) {
             open(wanted);
@@ -363,12 +393,16 @@ SynthUi.page('prompts', ctx => {
             $('.pm-title').focus();
         } else if (wanted !== null) {
             layout.dataset.pane = 'detail';
-            editorBox.replaceChildren(h('p', {class: 'error', role: 'alert',
-                text: 'The requested prompt is unavailable. Choose another prompt from the list.'}));
+            const unavailable = h('p', {class: 'error', role: 'alert', tabindex: '-1',
+                text: 'The requested prompt is unavailable. Choose another prompt from the list.'});
+            editorBox.replaceChildren(unavailable);
+            unavailable.focus();
             drawList();
         } else if (prompts.length && !narrow.matches) open(prompts[0].prompt_key);
         else { editorBox.replaceChildren(h('p', {class: 'synth-muted', text: prompts.length ? 'Choose a prompt to see its wording.' : 'No prompts are stored yet.'})); drawList(); }
-    })();
+    };
+    retry.addEventListener('click', loadPrompts);
+    loadPrompts();
 
     return release;
 });

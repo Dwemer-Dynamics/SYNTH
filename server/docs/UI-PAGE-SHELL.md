@@ -5,6 +5,11 @@ shell: the SYNTH top bar, the row of the page's own menu, 10% frame gutters and
 one compact header bar. Home is the only exception: it keeps its own dashboard
 hero inside the gutters.
 
+## Prompt bookmarks and recovery
+
+Choosing a prompt updates the prompt query parameter without adding a history entry.
+Opening the first row automatically leaves the address unchanged.
+
 ## Navigation: `ui/nav.php`
 
 `ui/nav.php` holds every tab list (`settings`, `hub`, `control`, `roleplay`,
