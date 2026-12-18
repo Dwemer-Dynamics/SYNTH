@@ -117,6 +117,14 @@ An extension declares what it adds in its manifest: `permissions` (`http.routes`
   Before upgrading existing data, take a [database backup](../DatabaseBackups/README.md).
   Restoring it affects the entire database.
 
+After successful core setup, pause extension work and package changes. Run
+`php bin/extensions.php check-migrations` from the server root to compare installed forward SQL
+(including disabled extensions) with the current database ledger. JSON keys are extension IDs,
+then migration names. An empty name describes the whole extension. Exit zero means only
+`matching` or `no_sql` results, including an empty report (`{}`). On any other result or inspection
+failure the command exits nonzero. Stay paused and reconcile manually. It runs no extension code
+or migrations and cannot verify backups, table ownership or runtime readiness.
+
 ## Writing an extension
 
 See `extensions/talk-awareness/`: a manifest, an entry class implementing `ExtensionInterface` in namespace

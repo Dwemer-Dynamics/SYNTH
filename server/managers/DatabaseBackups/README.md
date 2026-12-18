@@ -50,11 +50,14 @@ from a remaining legacy file.
 
 1. Pause extension traffic and workers before restoring. Keep a matching copy of the installed files
    and settings separately from the database backup.
-2. After restore and core migration, compare every installed extension's forward SQL files with the
+2. After restore and successful core migration, run `php bin/extensions.php check-migrations` from
+   the server root while package changes and migrations are paused. It compares forward SQL with the
    restored `core_extension_migration` rows, including disabled extensions. Match `extension_id`, the
    filename without `.sql` and the SHA-256 of the exact file bytes. Check both directions.
-3. Keep affected extensions paused if files are missing, unreadable, changed or pending, or if a
-   recorded extension is absent. Reconcile versions before enabling or migrating. Matching core
+   This read-only check cannot verify archive contents, table ownership or runtime readiness.
+3. Stay paused if inspection fails. Keep affected extensions paused if files are missing,
+   unreadable, changed or pending, or if a recorded extension is absent.
+   Reconcile versions before enabling or migrating. Matching core
    versions alone cannot confirm compatibility. Restart workers after reconciliation.
 
 ## Not here

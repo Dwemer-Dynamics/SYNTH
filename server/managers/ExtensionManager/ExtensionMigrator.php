@@ -77,6 +77,92 @@ final class ExtensionMigrator
         return ['problems' => $problems, 'plan' => $plan];
     }
 
+    /**
+     * Offline comparison after database bootstrap, with package and migration work paused.
+     * Includes disabled owners. A match says nothing about table ownership or a backup archive.
+     * Ledger failures propagate. An unavailable inventory cannot establish absence.
+     *
+     * @return array<string, array<string, string>> owner => migration stem => status, empty stem for owner issues
+     */
+    public function compatibilityReport(): array {
+        clearstatcache();
+        $base = $this->root.'/extensions';
+        $entries = is_link($base) ? false : @scandir($base);
+        if ($entries === false || strpbrk($base, '*?[') !== false
+            || (DIRECTORY_SEPARATOR === '/' && str_contains($base, '\\'))) {
+            throw new \RuntimeException('extension_inventory_unreadable');
+        }
+        $present = array_fill_keys($entries, true);
+        $owners = (new ExtensionMigrations($this->dao))->ledger();
+        foreach ($entries as $id) {
+            if (strlen($id) <= 64 && preg_match(ExtensionManager::ID_PATTERN, $id) === 1) {
+                if (!is_file($base.'/'.$id) || is_link($base.'/'.$id)) $owners[$id] ??= [];
+            }
+        }
+        ksort($owners, SORT_STRING);
+        $report = [];
+        foreach ($owners as $id => $applied) {
+            $folder = $base.'/'.$id;
+            if (!isset($present[$id])) {
+                $report[$id] = ['' => 'missing_owner'];
+                continue;
+            }
+            $contents = is_link($folder) ? false : @scandir($folder);
+            if ($contents === false || isset($applied[''])) {
+                $report[$id] = ['' => 'unreadable'];
+                continue;
+            }
+            if (!in_array('extension.json', $contents, true)) {
+                if ($applied !== [] || in_array('migrations', $contents, true)) {
+                    $report[$id] = ['' => 'missing_owner'];
+                }
+                continue;
+            }
+            $plan = $this->checkedInventory($id, $folder, in_array('migrations', $contents, true));
+            if ($plan === null) {
+                $report[$id] = ['' => 'unreadable'];
+                continue;
+            }
+            $files = $applied + $plan;
+            ksort($files, SORT_STRING);
+            foreach ($files as $name => $_) {
+                $report[$id][$name] = match (true) {
+                    !isset($plan[$name]) => 'missing_file',
+                    !isset($applied[$name]) => 'pending',
+                    $plan[$name]['sha'] !== $applied[$name] => 'changed',
+                    default => 'matching',
+                };
+            }
+            $report[$id] ??= ['' => 'no_sql'];
+        }
+
+        return $report;
+    }
+
+    // Reject incomplete captures as a unit. Never open linked or special files for inspection.
+    private function checkedInventory(string $id, string $folder, bool $hasDirectory): ?array {
+        $file = $folder.'/extension.json';
+        if (is_link($file) || !is_file($file)) return null;
+        $manifest = json_decode((string) @file_get_contents($file), true);
+        if (ManifestValidator::validate($manifest, $id) !== []) return null;
+        if (!$hasDirectory) return [];
+
+        $dir = $folder.'/migrations';
+        $entries = is_link($dir) ? false : @scandir($dir);
+        if ($entries === false) return null;
+        foreach ($entries as $entry) {
+            if (!str_ends_with($entry, '.sql')) continue;
+            $path = $dir.'/'.$entry;
+            if ($entry[0] === '.' || is_link($path) || !is_file($path)) return null;
+        }
+        ['problems' => $problems, 'plan' => $plan] = $this->inspect($id);
+        if ($problems !== [] || ($plan !== [] && !in_array('storage.tables', $manifest['permissions'] ?? [], true))) {
+            return null;
+        }
+
+        return $plan;
+    }
+
     /** @return list<string> names not applied yet */
     public function pending(string $id): array
     {

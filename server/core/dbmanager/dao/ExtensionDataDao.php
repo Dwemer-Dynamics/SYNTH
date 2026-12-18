@@ -2,7 +2,7 @@
 
 // The database side of the extension host: the per-extension key/value store (core_extension_store), the ledger of applied
 // extension migrations (core_extension_migration), and a parameterized door to an extension's own ext_<id>_* tables.
-// Statement-only (no mapped entity): rows are never hydrated as objects. Every statement is scoped to one extension id.
+// Statement-only (no mapped entity): rows are never hydrated as objects. Only the read-only migration inventory spans owners.
 
 declare(strict_types=1);
 
@@ -101,6 +101,18 @@ final class ExtensionDataDao
             }
             $this->recordMigration($id, $name, $sha256);
         });
+    }
+
+    /** @return array<string, array<string, string>> Recorded digests by exact owner and migration name. */
+    public function migrationLedger(): array {
+        $ledger = [];
+        foreach ($this->connection()->iterateAssociative(
+            'SELECT extension_id, name, sha256 FROM public.core_extension_migration'
+        ) as $row) {
+            $ledger[$row['extension_id']][$row['name']] = $row['sha256'];
+        }
+
+        return $ledger;
     }
 
     /** @return array<string, string> applied migration name => SHA-256 */
