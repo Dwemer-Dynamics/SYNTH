@@ -20,6 +20,7 @@ declare(strict_types=1);
 namespace Synth\Managers\Diary;
 
 use Synth\Core\DbManager\Connectors\DiaryDispatch;
+use Synth\Managers\ConfigManager\ConfigManager;
 use Synth\Core\Entities\System\WaitDiaryConsent;
 
 final class DiaryConsent
@@ -38,8 +39,40 @@ final class DiaryConsent
         return $reason === 'manual' || self::approvedDispatch($npcId, $reason, $connectorId) !== null;
     }
 
+    // The caller has verified and locked the author. Do not run cooldown or pending-job admission again.
+    public static function enabledForJob(array $npc, string $reason): bool
+    {
+        if (isset($npc['profile_id'])) {
+            WaitDiaryConsent::lockProfile((int) $npc['profile_id']);
+        }
+        return self::enabled(WaitDiaryConsent::author((int) $npc['id']), $reason);
+    }
+
+    private static function enabled(?array $author, string $reason): bool
+    {
+        require_once dirname(__DIR__) . '/MemoryManager/Native/synth_diary_config.php';
+        return $author !== null && \synth_diary_resolve_automation('npc', $reason, $author, $author, [])['enabled'];
+    }
+
+    // Re-select locally under lock after the idle transport check, including for restored checkpoints.
+    public static function requirePublication(array $npc, string $reason, ?DiaryDispatch $dispatch, mixed $fingerprint): void
+    {
+        $scope = DiaryConsentScope::forReason($reason);
+        $id = (int) $npc['id'];
+        if ($scope !== null && $dispatch?->matchesGrant($fingerprint) && self::enabledForJob($npc, $reason)) {
+            $config = ConfigManager::shared();
+            $config->getManyForShare('general', ['CORE_CONNECTOR_DIARY']);
+            $config->getManyForShare('conf', ['PLAYER2_FORCE_ALL_LLM', 'PLAYER2_FORCE_CONNECTOR_ID']);
+            [$current] = self::connectorFor(WaitDiaryConsent::author($id));
+            if ($current === (int) $dispatch->connector()['id'] && $dispatch->lockForPublication($id, $scope->value)) {
+                return;
+            }
+        }
+        throw new DiaryConsentRefused(DiaryConsentRefused::CHANGED, 'Diary approval changed.');
+    }
+
     /** Check the selected destination now and again at the driver's send boundary. Automatic NPCs only. */
-    public static function approvedDispatch(int $npcId, string $reason, ?int $connectorId): ?DiaryDispatch
+    public static function approvedDispatch(int $npcId, string $reason, ?int $connectorId, bool $job = false): ?DiaryDispatch
     {
         $scope = DiaryConsentScope::forReason($reason);
         if ($scope === null || $npcId < 1 || $connectorId === null || $connectorId < 1) {
@@ -55,7 +88,10 @@ final class DiaryConsent
             return null;
         }
         return WaitDiaryConsent::approvedDispatch($npcId, $scope->value, $connectorId, $source === 'global',
-            static fn (): ?DiaryDispatch => self::approvedDispatch($npcId, $reason, $connectorId));
+            static function () use ($npcId, $reason, $connectorId, $job): ?DiaryDispatch {
+                $live = self::approvedDispatch($npcId, $reason, $connectorId, $job);
+                return $job && !self::enabled(WaitDiaryConsent::author($npcId), $reason) ? null : $live;
+            });
     }
 
     /**

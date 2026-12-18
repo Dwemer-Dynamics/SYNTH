@@ -22,6 +22,11 @@ final class WaitDiaryConsent extends AbstractWaitDiaryConsent
         return self::copyOf($mapped);
     }
 
+    public static function lockProfile(int $profileId): void
+    {
+        WaitDiaryConsentDao::current()->lockProfile($profileId);
+    }
+
     /** @return array<string, mixed>|null The NPC's name, profile and profile diary connector. */
     public static function author(int $npcId): ?array
     {

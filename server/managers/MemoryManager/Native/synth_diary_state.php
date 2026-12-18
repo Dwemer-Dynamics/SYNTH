@@ -303,11 +303,12 @@ function synth_diary_publish_narrator($db, int $inputId, array $value, ?string $
 }
 
 // The role is explicit at publication; a caller cannot turn an NPC input into a Narrator result.
-function synth_diary_publish_character($db, int $inputId, array $value, ?string $expectedInputHash, string $role): int
+function synth_diary_publish_character($db, int $inputId, array $value, ?string $expectedInputHash, string $role,
+    ?\Synth\Core\DbManager\Connectors\DiaryDispatch $dispatch=null): int
 {
     if (!in_array($role,['npc','player','narrator'],true)) throw new InvalidArgumentException('Invalid diary publication role.');
     synth_diary_validate_result($value);
-    return $db->withNativeRequestLock(static function($connection,array $event) use($db,$inputId,$value,$expectedInputHash,$role) {
+    return $db->withNativeRequestLock(static function($connection,array $event) use($db,$inputId,$value,$expectedInputHash,$role,$dispatch) {
         synth_diary_assert_owner($connection,$event,true);
         $playerOwned=$role!=='npc';$narrator=$role==='narrator';
         $row=\Synth\Core\DbManager\Dao\DiaryInputDao::current($db)->consistentForPublication(intval($inputId),strval($event['session_id']),
@@ -316,7 +317,11 @@ function synth_diary_publish_character($db, int $inputId, array $value, ?string 
         $input=json_decode($row['input_payload'],true,flags:JSON_THROW_ON_ERROR);
         if (synth_protocol_canonical_json($input['owner'])!==synth_protocol_canonical_json($event)) throw new LogicException('Diary publication owner mismatch.');
         $binding=synth_diary_revalidate_binding($db,$event,$input,$role);
-        synth_diary_lock_binding($db,$binding);
+        $locked=synth_diary_lock_binding($db,$binding);
+        if ($role==='npc' && $event['payload']['reason']!=='manual') {
+            \Synth\Managers\Diary\DiaryConsent::requirePublication($locked,$event['payload']['reason'],$dispatch,
+                $input['automation']['consent_fingerprint'] ?? null);
+        }
         $resultJson=json_encode($value,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
         $results=\Synth\Core\DbManager\Dao\DiaryResultDao::current($db);
         $existing=$results->resultForInput(intval($inputId));

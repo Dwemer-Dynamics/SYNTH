@@ -12,6 +12,7 @@ use Synth\Core\Entities\Base\AbstractDiaryJobResult;
 final class DiaryJobResultDao
 {
     use UsesEntityManager;
+    use TextRows;
 
     /** One row by its primary key, or null. */
     public function find(int|string $jobId): ?AbstractDiaryJobResult
@@ -35,7 +36,7 @@ final class DiaryJobResultDao
             [$inputSha256, $jobId]
         );
 
-        return $row === false ? null : $row;
+        return self::textRow($row);
     }
 
     /** Stores the accepted result of one job. False when the statement fails. */
@@ -66,7 +67,7 @@ final class DiaryJobResultDao
             [$jobId]
         );
 
-        return $row === false ? null : $row;
+        return self::textRow($row);
     }
 
     /** Records the optional embedding attempt (a vector JSON text or null) once. False when the statement fails. */

@@ -12,6 +12,7 @@ use Synth\Core\Entities\Base\AbstractDiaryResult;
 class DiaryResultDao
 {
     use UsesEntityManager;
+    use TextRows;
 
     /** One row by its primary key, or null. */
     public function find(int|string $historyEventId): ?AbstractDiaryResult
@@ -95,7 +96,7 @@ class DiaryResultDao
             [$inputId]
         );
 
-        return $row === false ? null : $row;
+        return self::textRow($row);
     }
 
     /** True when a diary result of this actor and role is newer than the snapshot's acknowledged history (it awaits a new snapshot). */
