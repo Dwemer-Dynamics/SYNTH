@@ -21,6 +21,11 @@ final class LocationDao
     /** The longest ancestor walk, as the catalog design bounds it. */
     public const MAX_ANCESTRY = 16;
 
+    /** Serialize catalog writers through recomputation, which can touch rows outside the submitted batch. */
+    public function lockCatalogWriter(): void {
+        $this->connection()->executeStatement("SELECT pg_advisory_xact_lock(hashtextextended('synth-location-catalog', 0))");
+    }
+
     /** One location by id, or null. */
     public function find(int $locationId): ?AbstractLocation
     {

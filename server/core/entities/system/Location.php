@@ -21,6 +21,11 @@ final class Location extends AbstractLocation
         return self::copyOf($mapped);
     }
 
+    /** Take the catalog writer lock inside the caller's transaction. */
+    public static function lockCatalogWriter(object $db): void {
+        LocationDao::current($db)->lockCatalogWriter();
+    }
+
     /** Up to two mapped worlds matching a manifest key, with their place counts and extents. */
     public static function mapWorldspaces(?object $db, string $plugin, string $editorId): array
     {
