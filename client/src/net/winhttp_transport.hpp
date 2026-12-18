@@ -184,6 +184,7 @@ public:
 
     [[nodiscard]] HttpResult send(const HttpRequest& request,
                                   const Cancelled& cancelled) override {
+        if (request.target == "/api/v1/settings/known") return {TransportFailure::protocol_error, {}};
         return send_impl(request, cancelled, false);
     }
 
@@ -244,13 +245,18 @@ public:
 #else
         const bool globals = inspection || request.target == "/api/v1/settings/globals";
 #endif
-        const bool reader = globals || request.target == "/api/v1/diary/page" || request.target == "/api/v1/bgl/page";
+        const bool known = request.target == "/api/v1/settings/known";
+        if (known && (!request.binding.empty() ||
+            (!request.body.starts_with(R"({"type":"settings.known.page.v1",)") &&
+             !request.body.starts_with(R"({"type":"settings.known.detail.v1",)"))))
+            return {TransportFailure::protocol_error, {}};
+        const bool reader = known || globals || request.target == "/api/v1/diary/page" || request.target == "/api/v1/bgl/page";
         const bool recent = request.target == "/api/v1/context/history-recent-delete";
         if (((recent || globals) && !request.binding.empty()) || (!profile && !reader && !recent && request.target != "/api/v1/dialogue/scene-note") ||
             request.method != HttpMethod::post || request.content_type != "application/json" ||
             request.accept != "application/json" || request.body.empty() || request.body.size() > (reader ? 1024U : recent ? 2048U : profile ? 20480U : 4096U) ||
             request.response_chunk || !request.timeout_ms || request.timeout_ms > 8000 ||
-            !request.maximum_response_bytes || request.maximum_response_bytes > (inspection ? 524288U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
+            !request.maximum_response_bytes || request.maximum_response_bytes > (known ? 32768U : inspection ? 524288U : recent || globals ? 2048U : reader ? 512U * 1024U : profile ? 131072U : 16384U) ||
             !supports_direct_menu()) return {TransportFailure::protocol_error, {}};
         return send_impl(request, cancelled, true);
     }

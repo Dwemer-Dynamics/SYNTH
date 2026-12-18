@@ -39,6 +39,13 @@
 
 ## Flat NPC directory
 
+- [ ] From the wheel, open Settings and switch from Wheel group to Known NPCs. Search for
+      duplicate names across pages. Select the second result and check its plugin and local
+      form ID. Verify Back refreshes the list and no chat, targeting or edit occurs.
+- [ ] Change saves during a lookup. Verify the old result clears. Check retry, controller
+      navigation and the wheel group with an older server. Verify a host without Known
+      support offers only the wheel group.
+
 - [ ] Open Settings from a paired wheel with duplicate names and more than six eligible NPCs.
       Search, page and select by group position. Verify the target is first and selection changes
       no actor, profile or activation state. Check keyboard focus and scrolling at high UI scale.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "features/diary/DiaryPage.h"
+#include "features/settings/KnownNpcDirectory.h"
 
 #include "client/conversation_continuity.hpp"
 #include "net/http.hpp"
@@ -142,6 +143,7 @@ namespace director { class DirectorSceneRequest; }
 
 class SynthClient final {
     friend class director::DirectorSceneRequest;
+    struct MenuGrant { core::CancellationToken token; bool portraits; };
 public:
     // Identities and sequence come from the same encoded publication, including negotiated runtime IDs.
     struct ContextActor {
@@ -1182,6 +1184,56 @@ public:
         return options_.runtime_variant == "flat" && options_.protocol_version == 2 &&
             std::ranges::find(options_.capabilities, "control.menu") != options_.capabilities.end() &&
             paired_menu_routes_ready();
+    }
+
+    using KnownGrant = std::shared_ptr<const MenuGrant>;
+    using KnownDirectory = KnownNpcDirectory<ContextReceipt, KnownGrant>;
+
+    // Sample across the publication poll. Contention is retryable only for an already bound opening.
+    template<class Poll>
+    [[nodiscard]] KnownDirectory::Sample knownSample(const ContextReceipt& owner,
+        core::CancellationToken session, std::uint64_t opening, bool focusedAndBound, Poll poll) const {
+        const auto grant = paired_menu_grant_.load();
+        const auto receipt = poll(session);
+        const bool allowed = focusedAndBound && opening && owner && owner->scene &&
+            owner->scene->valid(!owner->scene->worldspace_form_id) && owner->session_id == runtime_session_id() &&
+            !owner->playthrough_id.empty() && owner->playthrough_id != "unknown" &&
+            !owner->playthrough_id.starts_with("unbound:") && owner->generation == session.generation() &&
+            (!receipt || *receipt == owner) && grant && session.same_owner(grant->token) &&
+            !session.is_cancelled() && transport_.supports_direct_menu() && globalsAllowed() &&
+            grant == paired_menu_grant_.load();
+        return {receipt, grant, session, opening, allowed};
+    }
+
+    // Worker only. Never substitute a newer grant, even if it acknowledges the same session.
+    [[nodiscard]] std::string readKnown(const KnownDirectory::Job& job) {
+        using Clock = KnownDirectory::Clock;
+        if (!job || !job->grant || !job->receipt || !job->token.child_of(job->grant->token) ||
+            job->body.size() > 1024 || job->body != KnownNpcCodec::encode(job->request)) return {};
+        const auto& r = job->request;
+        const auto& owner = *job->receipt;
+        if (r.sessionId != owner.session_id || r.playthroughId != owner.playthrough_id ||
+            r.generation != owner.generation.value() || r.contextRequestId != owner.context_request_id ||
+            r.contextSequence != owner.sequence) return {};
+        const Cancelled stopped = [this, job] {
+            if (job->token.is_cancelled() || Clock::now() >= job->deadline) return true;
+            const auto sample = knownSample(job->receipt, job->grant->token, job->request.opening, true,
+                [this](const auto& token) { return poll_context(token.generation()); });
+            return !sample.allowed || sample.grant != job->grant || sample.receipt != job->receipt;
+        };
+        if (stopped()) return {};
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(job->deadline - Clock::now());
+        if (left.count() <= 0) return {};
+        HttpRequest request{
+            .method = HttpMethod::post, .target = "/api/v1/settings/known",
+            .content_type = "application/json", .body = job->body,
+            .timeout_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(8000, left.count())),
+            .accept = "application/json", .maximum_response_bytes = 32768,
+        };
+        auto result = transport_.send_direct_menu(request, stopped);
+        if (stopped() || !result.delivered() || result.response.status != 200 ||
+            result.response.body.size() > request.maximum_response_bytes) return {};
+        return std::move(result.response.body);
     }
 
     // Reuse the paired flat profile and enrollment grants without growing the v2 manifest.
@@ -2574,7 +2626,6 @@ private:
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};
-    struct MenuGrant { core::CancellationToken token; bool portraits; };
     std::atomic<std::shared_ptr<const MenuGrant>> paired_menu_grant_{};
     // A weak slot binds this exact in-memory preview to one init grant. Dropping the last
     // preview releases its secret. No raw-body entry point is added to post_chat_panel.

@@ -1,5 +1,13 @@
 # SYNTH server open-alpha acceptance
 
+## Known NPCs in flat Settings
+
+- [ ] Open Settings from the wheel. Confirm Wheel group opens first and works on an older host.
+- [ ] Search Known NPCs for two characters with the same name. Page forward, select the
+  second character and confirm its plugin and local ID. Verify no edit or scene starts.
+- [ ] Change the loaded save during a read. Check that the old result disappears and cannot
+  carry into a new opening. Verify retry, Back, keyboard and controller focus in game.
+
 ## Server package recovery
 
 - [ ] Pause activation and check that status still reports progress. Stop the installer before publication.

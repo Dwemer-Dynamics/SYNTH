@@ -11,6 +11,25 @@ use Synth\Core\DbManager\Dao\RuntimeSessionDao;
 
 /** Settings reads only the selected generation's player and that playthrough's durable rows. */
 final class Automation {
+    /** Scope a Known page to the completed flat receipt and the saved player of the current load. */
+    public static function knownSnapshot(array $input, \Closure $read): array {
+        return AutomationDao::current()->loadedSnapshot(static function (array $load, array $context) use ($input, $read): array {
+            $generation = (int) $load['active_generation'];
+            $sequence = (int) $context['snapshot_sequence'];
+            if ($load['session_id'] !== $input['session_id'] || $load['playthrough_id'] !== $input['playthrough_id']
+                || $generation !== $input['generation'] || $sequence !== $input['context_sequence']
+                || !RuntimeContext::canReadGlobals($input)) {
+                throw new \DomainException();
+            }
+            $player = RuntimeContext::savedPlayerIdentityId($load['session_id'], $generation, $sequence);
+            if ($player < 1 || (string) $player !== (string) $context['player_identity_id']) {
+                throw new \DomainException();
+            }
+
+            return $read($load['playthrough_id'], $player, (string) $context['history_event_id'], $context['anchor']);
+        });
+    }
+
     /** Require a saved player before reading playthrough records. */
     public static function read(object $db, array $load): ?array {
         $dao = AutomationDao::current($db);

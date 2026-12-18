@@ -12,6 +12,12 @@ Voice progress follows the current session and menu opening. The worker reports 
 including automatic samples and a pending Send All. Only the existing ticket grants actions.
 Closing the menu does not stop work. See [Voice cloning](VOICE-CLONING.md).
 
+## Flat NPC search
+
+The [NPC directory](CONTROL-MENU-PARITY.md#flat-npc-directory) opens on the wheel group.
+Known NPCs adds a separate read-only search of linked placements in the current playthrough.
+An older server may refuse this read. The wheel group remains available independently.
+
 ## Flat Global Settings
 
 The flat configuration menu keeps the local draft separate from two paired server pages.

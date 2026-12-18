@@ -4,6 +4,15 @@ The [v2 game RPC contract](../../protocol/v2/README.md#game-rpc-over-the-wake-up
 reserves `actors.positions.snapshot` for a private flat fixture. Require explicit advertisement in the bound
 session. Never substitute `actors.positions`. Normal flat and VR sessions omit the method.
 
+## Flat Known NPC reads
+
+Direct local native POST `/api/v1/settings/known` accepts the
+[page and detail bodies](../../protocol/v2/README.md#flat-known-npc-reads) without URL parameters.
+Keep the existing native panel and loaded-session checks. No new permission or edit operation.
+The server rechecks the page and selected placement before returning a no-store reply.
+Reject malformed requests (400), disallowed origins (403), unavailable or changed context
+or selection (409) and service failures (503). A refusal is never an empty page.
+
 ## Flat Profiles edit fixture
 
 The existing direct flat POST to `/api/v1/settings/profiles` reads `settings.profiles.v1`.

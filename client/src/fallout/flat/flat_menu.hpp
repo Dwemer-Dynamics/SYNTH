@@ -38,7 +38,7 @@ void collect_startup_probe() noexcept;
 void stop_startup_probe() noexcept;
 void set_scale(std::uint32_t percent) noexcept;
 bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&);
-std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit);
+std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool blocked, Capture, Submit, Capture);
 bool active() noexcept;
 bool captures_input() noexcept;
 void close() noexcept;
@@ -50,7 +50,7 @@ std::optional<client::MenuBridgeCodec::ControlChange> take_control() noexcept;
 #else
 inline void set_scale(std::uint32_t) noexcept {}
 inline bool open(const core::RuntimeSnapshot&, const Target&, const std::vector<Target>&) { return false; }
-inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit) { return {}; }
+inline std::optional<Fallback> pump(client::PluginSession&, core::RuntimeGeneration, bool, Capture, Submit, Capture) { return {}; }
 inline bool active() noexcept { return false; }
 inline bool captures_input() noexcept { return false; }
 inline void close() noexcept {}

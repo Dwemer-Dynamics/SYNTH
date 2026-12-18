@@ -349,6 +349,32 @@ public:
         return client_.poll_context(token.generation());
     }
 
+    // Pass the original wheel receipt and current Settings opening on every game-thread sample.
+    [[nodiscard]] SynthClient::KnownDirectory::Sample knownSample(const SynthClient::ContextReceipt& owner,
+        core::CancellationToken session, std::uint64_t opening, bool focusedAndBound) const {
+        return client_.knownSample(owner, session, opening, focusedAndBound,
+            [this](const auto& token) { return diary_receipt(token); });
+    }
+
+    // Own settlement on queue rejection too. The worker retains only immutable opening work.
+    void queueKnown(SynthClient::KnownDirectory::Job job) {
+        if (!job) return;
+        try {
+            if (!job->token.is_cancelled() && job->token.child_of(cancellation_.token()) &&
+                tasks::TaskLanes::Clock::now() < job->deadline &&
+                network_.try_submit("network", tasks::TaskClass::background, job->deadline, job->token,
+                    [this, job](const core::CancellationToken&) {
+                        std::string bytes;
+                        try {
+                            if (diary_receipt(job->token) == job->receipt) bytes = client_.readKnown(job);
+                            if (diary_receipt(job->token) != job->receipt) bytes.clear();
+                        } catch (const std::exception&) {}
+                        job->finish(bytes);
+                    }) == tasks::SubmitResult::accepted) return;
+        } catch (const std::exception&) {}
+        job->finish({});
+    }
+
     [[nodiscard]] bool background_life_allowed() const { return client_.background_life_allowed(); }
 
     // A private child token stops this read without cancelling the conversation or another opening.

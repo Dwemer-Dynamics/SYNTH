@@ -1,5 +1,14 @@
 # SYNTH server developer handoff
 
+## Known NPCs in flat Settings
+
+The NPC picker opens on Wheel group. A compatible flat wheel can also offer Known NPCs for the
+current playthrough. The list includes linked placements with consistent identity evidence.
+It can omit actors seen only in a snapshot and actors with conflicting registrations.
+Returning to Wheel group keeps the original wheel list. Keep the paired client and server together.
+A refused read requires a refresh or a new opening. It never selects a similarly named actor.
+See [ConfigManager](../managers/ConfigManager/README.md#known-npcs) for the read path.
+
 ## Interrupted server package installs
 
 If a package reports `recovery_required`, stop uploads and follow the
