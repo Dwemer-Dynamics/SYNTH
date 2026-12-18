@@ -24,6 +24,19 @@
     </div>
     <section class="synth-card" aria-labelledby="player-background-heading">
         <h2 id="player-background-heading">Background</h2>
+        <div data-player-transfer hidden>
+            <p class="synth-muted">Transfer saved biography, appearance and speech style only. Check your text for private information before sharing.</p>
+            <div class="pl-footer">
+                <button type="button" class="btn-sm" data-export-player>Export saved</button>
+                <button type="button" class="btn-sm" data-import-player>Import file</button>
+            </div>
+            <p class="synth-status" role="status" data-transfer-status></p>
+            <div role="group" aria-label="Review Player import" data-transfer-review hidden>
+                <p data-transfer-summary id="player-transfer-summary"></p>
+                <button type="button" class="btn-sm" aria-describedby="player-transfer-summary" data-stage-player>Stage changes</button>
+                <button type="button" class="btn-sm" aria-describedby="player-transfer-summary" data-cancel-player>Cancel</button>
+            </div>
+        </div>
         <div class="pl-character">
             <div>
                 <label for="player-bio">Biography</label>
@@ -103,4 +116,4 @@
     <div class="pl-game" data-game><p class="synth-muted">Loading…</p></div>
 </section>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/player.js?revisions=2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/player.js?revisions=3" defer></script>{% endblock %}
