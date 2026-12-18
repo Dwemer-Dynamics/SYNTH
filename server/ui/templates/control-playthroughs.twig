@@ -11,8 +11,13 @@
 <p class="snapshot-note">Saving, restoring and switching playthrough snapshots are paused. The active marker belongs to the saved profile.</p>
 <div class="synth-card-grid control-stats" data-stats></div>
 <h2>Saved playthroughs</h2>
-<p class="synth-status" data-status role="status">Loading playthroughs…</p>
-<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-region hidden>
+<p class="synth-status" data-saves-status role="status">Loading playthroughs…</p>
+<div class="synth-toolbar" role="group" aria-label="Saved playthrough pages">
+    <button type="button" class="btn-sm" data-saves-prev>Previous</button>
+    <button type="button" class="btn-sm" data-saves-next>Next</button>
+    <button type="button" class="btn-sm" data-saves-refresh>Refresh</button>
+</div>
+<div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-saves-region hidden>
     <table class="synth-table control-table">
         <thead><tr><th scope="col">Playthrough</th><th scope="col">Saved (UTC)</th><th scope="col">Contents</th><th scope="col">Notes</th></tr></thead>
         <tbody data-rows></tbody>
@@ -35,4 +40,6 @@
 </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/playthroughs.js" defer></script>{% endblock %}
+{% block scripts %}
+<script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-1" defer></script>{% endblock %}

@@ -171,6 +171,11 @@
     <div class="hd-card-head"><h2 id="home-saves-heading">Saved playthroughs</h2><button type="button" class="btn-sm" data-saves-close aria-label="Close">×</button></div>
     <p class="synth-muted">The game picks the active playthrough when a save loads. Manage saves lists them; saving and restoring snapshots are paused.</p>
     <p class="synth-status" data-saves-status role="status"></p>
+    <div class="hd-actions" role="group" aria-label="Saved playthrough pages">
+        <button type="button" class="btn-sm" data-saves-prev>Previous</button>
+        <button type="button" class="btn-sm" data-saves-next>Next</button>
+        <button type="button" class="btn-sm" data-saves-refresh>Refresh</button>
+    </div>
     <div class="synth-table-scroll" tabindex="0" role="region" aria-label="Saved playthroughs" data-saves-region hidden>
         <table class="synth-table">
             <caption class="visually-hidden">Saved playthroughs</caption>
@@ -180,4 +185,6 @@
     </div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/home.js?v=home-saves-sequence" defer></script>{% endblock %}
+{% block scripts %}
+<script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
+<script src="{{ ui_base_path }}/assets/home.js?v=saves-1" defer></script>{% endblock %}

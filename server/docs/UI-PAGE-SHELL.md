@@ -5,6 +5,11 @@ shell: the SYNTH top bar, the row of the page's own menu, 10% frame gutters and
 one compact header bar. Home is the only exception: it keeps its own dashboard
 hero inside the gutters.
 
+## Saved playthrough pages
+
+Browse 25 saves at a time. Home sorts by creation date and Control by last game time.
+Refresh reads the current page. Retry repeats the failed page request.
+
 ## Prompt bookmarks and recovery
 
 Choosing a prompt updates the prompt query parameter without adding a history entry.

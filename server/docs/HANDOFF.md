@@ -1,5 +1,10 @@
 # SYNTH server developer handoff
 
+## Saved playthrough pages
+
+Home and Control share save-pages.js. Both retain confirmed rows when a read fails.
+Control checks the active save separately and shows Unknown if that lookup fails.
+
 ## Prompt bookmarks and recovery
 
 Prompts keeps the requested key across a failed list read. Try again repeats only the

@@ -6,9 +6,6 @@
 SynthUi.page('playthroughs', ctx => {
     'use strict';
     const {root, h, api, status, signal, url} = ctx;
-    const line = root.querySelector('[data-status]');
-    const region = root.querySelector('[data-region]');
-    const rows = root.querySelector('[data-rows]');
     const stats = root.querySelector('[data-stats]');
 
     const details = root.querySelector('[data-impact] details');
@@ -116,27 +113,35 @@ SynthUi.page('playthroughs', ctx => {
     };
     const stat = (label, value) => h('div', {class: 'synth-card'}, h('p', {class: 'synth-stat-label', text: label}), h('div', {class: 'synth-stat-value', text: value}));
 
-    (async () => {
+    // The active saved profile may be on any page.
+    const active = stat('Active saved profile', 'Loading…');
+    stats.append(active);
+    let activeSequence = 0;
+    async function refreshActive() {
+        const token = ++activeSequence;
+        let name = 'Unknown';
         try {
-            const list = await api.json(url.edit('/playthrough-profile') + '?limit=200&order=-last_gamets', {signal});
-            const items = Array.isArray(list.items) ? list.items : [];
-            const active = items.find(item => item.is_active === true);
-            rows.replaceChildren(...items.map(item => h('tr', {},
-                h('td', {}, h('strong', {text: item.name || 'Unnamed'}),
-                    item.is_active ? [' ', h('span', {class: 'synth-pill is-ok', text: 'Active'})] : '',
-                    h('div', {class: 'synth-muted', text: [item.player_name, item.game].filter(Boolean).join(' · ')})),
-                h('td', {}, String(item.created_at ?? '').slice(0, 19).replace('T', ' '),
-                    h('div', {class: 'synth-muted', text: gameDay(item.last_gamets)})),
-                h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
-                    h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),
-                    h('div', {class: 'synth-muted', text: size(item.size_bytes)})),
-                h('td', {text: item.notes ?? ''}))));
-            region.hidden = items.length === 0;
-            status(line, items.length ? `${list.total} saved playthrough${list.total === 1 ? '' : 's'}.` : 'No playthroughs saved yet.');
-            stats.replaceChildren(stat('Active saved profile', active ? active.name || 'Unnamed' : 'None'));
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'The playthroughs could not be read.', 'error');
-        }
+            const list = await api.json(url.edit('/playthrough-profile?limit=1&filter[is_active]=true'), {signal});
+            if (Array.isArray(list.items)) {
+                if (list.items[0]?.is_active === true) name = list.items[0].name || 'Unnamed';
+                else if (!list.items.length && list.total === 0) name = 'None';
+            }
+        } catch { /* A failed lookup cannot establish that there is no active profile. */ }
+        if (!signal.aborted && token === activeSequence) active.lastElementChild.textContent = name;
+    }
+
+    SynthSavePages(ctx, root, '-last_gamets', item => h('tr', {},
+        h('td', {}, h('strong', {text: item.name || 'Unnamed'}),
+            item.is_active ? [' ', h('span', {class: 'synth-pill is-ok', text: 'Active'})] : '',
+            h('div', {class: 'synth-muted', text: [item.player_name, item.game].filter(Boolean).join(' · ')})),
+        h('td', {}, String(item.created_at ?? '').slice(0, 19).replace('T', ' '),
+            h('div', {class: 'synth-muted', text: gameDay(item.last_gamets)})),
+        h('td', {}, 'Events: ' + Number(item.eventlog_count ?? 0).toLocaleString(),
+            h('div', {text: 'World knowledge: ' + Number(item.worldknowledge_count ?? 0).toLocaleString()}),
+            h('div', {class: 'synth-muted', text: size(item.size_bytes)})),
+        h('td', {text: item.notes ?? ''})), refreshActive);
+
+    (async () => {
         try {
             const summary = await api.json(url.root('/home/summary'), {signal});
             const events = summary.events;
