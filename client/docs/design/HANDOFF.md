@@ -1,5 +1,11 @@
 # SYNTH developer handoff
 
+## Chat reading position
+
+Flat chat follows new captions when fewer than 24 pixels remain below the viewport.
+When reading earlier lines, New context returns to the latest line. Matching uses
+visible content because repeated captions have no stable identifiers.
+
 ## Compact chat drawer
 
 At up to 700 pixels wide and 540 pixels high, the Advanced drawer uses at most
