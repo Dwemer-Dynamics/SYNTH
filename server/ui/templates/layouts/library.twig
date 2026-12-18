@@ -11,7 +11,7 @@
   when it overrides styles; its scripts block must call parent() before its own module.
 #}
 {% extends 'layouts/page.twig' %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/library.css?v=tablet-1">{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}

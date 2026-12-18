@@ -64,3 +64,31 @@
     .library-page .library-fields { grid-template-columns: minmax(0, 1fr); }
     .library-page .library-search input { max-width: none; }
 }
+
+/* Keep both authored catalogs readable in the tablet viewport and scroll the table on phones. */
+@media (max-width: 1000px) {
+    .library-page:is(.biographies-page, .descriptions-page) .library-table {
+        table-layout: fixed;
+        min-width: 680px;
+    }
+    .library-page:is(.biographies-page, .descriptions-page) .library-table :is(th, td) {
+        min-width: 0;
+        padding: 6px 4px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .library-page:is(.biographies-page, .descriptions-page) .library-source .synth-pill { box-sizing: border-box; padding-inline: 3px; }
+    .library-page.biographies-page .library-table th:nth-child(2) { width: 28%; }
+    .library-page.biographies-page .library-table th:nth-child(5) { width: 12%; }
+    .library-page.biographies-page .library-table th:nth-child(6) { width: 13%; }
+    .library-page.descriptions-page .library-table th:nth-child(2) { width: 15%; }
+    .library-page.descriptions-page .library-table th:nth-child(4) { width: 22%; }
+    .library-page.descriptions-page .library-table th:nth-child(5) { width: 10%; }
+    .library-page.descriptions-page .library-actions button { display: block; width: 100%; margin: 0; }
+    .library-page.descriptions-page .library-actions button + button { margin-top: 4px; }
+}
+
+@media (max-width: 380px) {
+    .library-page:is(.biographies-page, .descriptions-page) .library-card:nth-child(2) > summary h2 { font-size: 1.2rem; }
+    .library-page.biographies-page #entries { font-size: 1.1rem; }
+}
