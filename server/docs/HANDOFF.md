@@ -362,6 +362,9 @@ or gameplay acceptance is claimed; VR remains unavailable.
 
 ## Plugin-local location ancestry
 
+The Locations browser resolves Latest on each list read. Related details use that playthrough ID.
+If a playthrough cannot be matched, the browser hides discovery and clearing flags.
+
 Flat v2 contexts that negotiate `context.location_identity` and `context.location_ancestry`
 may carry `world.location_ancestry`: the current location and its parent chain as bounded
 plugin-local IDs with an explicit end. Ingress validates it strictly (`managers/ListenerManager/Native/synth_location.php`),
