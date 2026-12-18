@@ -70,13 +70,6 @@
                     ["Audio.VanillaVoiceRestoreSeconds", "Vanilla Voice Hold", "integer", "Flat only. Seconds an NPC's own game voice stays silent after its SYNTH line, so it does not bark between lines. 0 gives the voice back at once.", 0.0, 30.0, 1.0],
                     ["Audio.MuteListenerVoice", "Mute Listener's Vanilla Voice", "toggle", "Flat only. Also silence the game voice of the NPC a SYNTH line is addressed to."],
                     ["Rechat.EndConversationCooldown", "End Conversation Cooldown", "integer", "Seconds before an actor who ended a SYNTH conversation can be activated again.", 0.0, 300.0, 5.0]
-                ],
-                "Combat": [
-                    ["Behavior.EnableCombatDialogue", "Allow Combat Dialogue", "toggle", "Allow regular AI dialogue requests while the player is in combat."],
-                    ["Behavior.CancelDialogueOnCombat", "Clear Dialogue Entering Combat", "toggle", "Cancel active AI dialogue and queued responses when combat begins."],
-                    ["RpgEvents.CombatBarksEnabled", "Enable Combat Barks", "toggle", "Allow nearby AI agents to make combat bark comments."],
-                    ["RpgEvents.CombatBarkPeriodSeconds", "Combat Bark Cooldown", "integer", "Seconds between combat bark attempts during combat.", 5.0, 120.0, 5.0],
-                    ["RpgEvents.CompanionCombatComments", "Companion Combat Comments", "toggle", "After combat, let one following companion who fought nearby comment (flat)."]
                 ]
             },
             {
@@ -84,6 +77,13 @@
                     ["Behavior.ShowAISubtitles", "Show AI Subtitles", "toggle", "Display passive Fallout-style subtitles while AI audio plays."],
                     ["Menu.UiScale", "Menu Scale (%)", "integer", "Enlarge the optional flat menu, wheel and chat where space allows. Applies on settings reload. Set 100 to restore normal size.", 100.0, 200.0, 10.0],
                     ["Server.ConnectionNotice", "Server Connection Notice", "toggle", "Show a notice when the SYNTH server stops answering and another when it answers again."]
+                ],
+                "Combat": [
+                    ["Behavior.EnableCombatDialogue", "Allow Combat Dialogue", "toggle", "Allow regular AI dialogue requests while the player is in combat."],
+                    ["Behavior.CancelDialogueOnCombat", "Clear Dialogue Entering Combat", "toggle", "Cancel active AI dialogue and queued responses when combat begins."],
+                    ["RpgEvents.CombatBarksEnabled", "Enable Combat Barks", "toggle", "Allow nearby AI agents to make combat bark comments."],
+                    ["RpgEvents.CombatBarkPeriodSeconds", "Combat Bark Cooldown", "integer", "Seconds between combat bark attempts during combat.", 5.0, 120.0, 5.0],
+                    ["RpgEvents.CompanionCombatComments", "Companion Combat Comments", "toggle", "After combat, let one following companion who fought nearby comment (flat)."]
                 ]
             }
         ],
@@ -129,6 +129,13 @@
         ]
     };
     const rows = Object.values(pages).flatMap(columns => columns.flatMap(column => Object.values(column).flat()));
+    // Keep rows in native order for duplicate ownership. Only rearrange the displayed groups.
+    const [tools, npc] = pages.Controls;
+    const [chat, talk, halt, control, mute, ...extraTools] = tools['Chat & Tools'];
+    const [activate, pipVision, ...remaining] = npc['NPC Controls'];
+    tools['Chat & Tools'] = [control, chat, talk, mute, pipVision, halt, ...extraTools];
+    npc['NPC Controls'] = [activate, ...remaining];
+
     const byId = id => document.getElementById(id);
     const tabs = byId('mcm-tabs');
     const sections = byId('mcm-sections');

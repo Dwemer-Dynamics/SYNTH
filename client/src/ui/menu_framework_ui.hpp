@@ -917,9 +917,29 @@ inline void draw_voice_import_controls() {
     ImGuiMCP::Dummy(ImGuiMCP::ImVec2{area.x, card_height});
 }
 
-inline void __stdcall render_controls() { draw_page(pages[0]); }
+inline void __stdcall render_controls() {
+    // Keep the catalog in wire order. Only the framework's Controls page uses this layout.
+    static constexpr auto layout = [] {
+        const auto& [tools, start, saving, conflicts, chat, talk, halt, control, mute,
+                     npc, activate, pip_vision, diary, cancel, resume, hud] = hotkeys_page;
+        return std::array{tools, start, saving, conflicts, control, chat, talk, mute, pip_vision,
+                          halt, npc, activate, diary, cancel, resume, hud};
+    }();
+    draw_page({pages[0].title, layout, pages[0].right_heading});
+}
 inline void __stdcall render_voice() { draw_page(pages[1]); }
-inline void __stdcall render_dialogue() { draw_page(pages[2]); }
+inline void __stdcall render_dialogue() {
+    // Group Combat below HUD without changing the serialized settings catalog.
+    static constexpr auto layout = [] {
+        const auto& [scenes, safety, timeout, hold, mute, cooldown,
+                     combat, allow, cancel, barks, period, comments,
+                     hud, subtitles, scale, notice] = behavior_page;
+        return std::array{scenes, safety, timeout, hold, mute, cooldown,
+                          hud, subtitles, scale, notice,
+                          combat, allow, cancel, barks, period, comments};
+    }();
+    draw_page({pages[2].title, layout, pages[2].right_heading});
+}
 inline void __stdcall render_activation() { draw_page(pages[3]); }
 inline void __stdcall render_world() { draw_page(pages[4]); }
 
