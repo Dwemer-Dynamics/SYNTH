@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/menu_bridge.hpp"
+#include "ui/hud_layout.hpp"
 #include "voice/VoiceProgress.h"
 #include "protocol/json.hpp"
 #include "features/diary/DiaryPage.h"
@@ -27,7 +28,7 @@ public:
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
         Id voice_ticket{};
-        bool background_life{}, initial_utilities{};
+        bool background_life{}, initial_utilities{}, hud_corners{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -61,6 +62,12 @@ public:
     };
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
     struct VoiceRequest { Id ticket; bool cancel; };
+    struct HudAction {
+        Id request{};
+        std::optional<ui::HudPanel> panel;
+        config::HudCorners expected{};
+        char digit{};
+    };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
         std::vector<std::string> receive;
@@ -72,6 +79,7 @@ public:
         bool settings{};
         std::optional<VoiceRequest> voice{};
         std::optional<BglAction> life{};
+        std::optional<HudAction> hud{};
     };
     struct Slot { Id id{}; std::string label; };
     struct Connector { std::string role, label; };
@@ -154,6 +162,7 @@ public:
         opening_ = *wheel;
         token_ = std::move(token);
         allowed_ = allowed;
+        if (now.variant() != core::RuntimeVariant::flat) allowed_.hud_corners = false;
         name_ = rows.front().name;
         group_ = std::move(targets);
         auto result = message("masterMenuSetState", {{"server", server}, {"capabilities", capabilities()},
@@ -168,6 +177,8 @@ public:
         auto result = opening_.serial ? message("close", {}) : std::string{};
         bridge_.close();
         opening_ = {};
+        hud_displayed_.reset();
+        hud_request_ = 0;
         voice_sent_.reset();
         token_.clear();
         chat_parent_.clear();
@@ -224,6 +235,32 @@ public:
         chat_parent_.clear();
         if (action == "close" && count == 7) return revoke();
         if (!chat_) {
+            if (allowed_.hud_corners && (action == "hudCorners" || action == "contextCorner" || action == "infoHudCorner")) {
+                HudAction edit{request, {}};
+                if (action == "hudCorners") {
+                    if (count != 7) return {};
+                } else {
+                    // Zero is a valid corner. Never coerce a missing or malformed field to zero.
+                    const auto matches = [&](const char* key, unsigned expected) {
+                        const auto* value = data->find(key);
+                        const auto* id = value ? std::get_if<Id>(&value->storage()) : nullptr;
+                        return id && *id == expected;
+                    };
+                    const auto digit = field(*data, "value");
+                    if (count != 10 || hud_request_ || !hud_displayed_ ||
+                        !matches("contextCorner", hud_displayed_->context) || !matches("infoHudCorner", hud_displayed_->status) ||
+                        digit.size() != 1 || digit[0] < '0' || digit[0] > '3') return {};
+                    edit.panel = action == "contextCorner" ? ui::HudPanel::context : ui::HudPanel::status;
+                    edit.expected = *hud_displayed_;
+                    edit.digit = digit[0];
+                }
+                if (!bridge_.wheel(now, opening_)) return revoke();
+                hud_request_ = request;
+                hud_displayed_.reset();
+                Event event;
+                event.hud = edit;
+                return event;
+            }
             if (allowed_.voice_ticket && count == 7 && (action == "voiceImport" || action == "voiceCancel")) {
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 const VoiceRequest voice{allowed_.voice_ticket, action == "voiceCancel"};
@@ -557,6 +594,20 @@ public:
         return message("bglPage", std::move(fields));
     }
 
+    [[nodiscard]] std::string hud_reply(const Snapshot& now, Bridge::Opening page, Id request,
+                                        const char* status, std::optional<config::HudCorners> pair) {
+        if (!request || hud_request_ != request || page != opening_ || !allowed_.hud_corners ||
+            chat_ || !bridge_.wheel(now, page)) return {};
+        Object fields{{"request", request}, {"status", status}};
+        if (pair) {
+            fields.emplace_back("contextCorner", Id{pair->context});
+            fields.emplace_back("infoHudCorner", Id{pair->status});
+        }
+        hud_request_ = 0;
+        hud_displayed_ = pair;
+        return message("hudCorners", std::move(fields));
+    }
+
     // Expose directions only. Receipt, save identifiers and entry IDs stay native.
     [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page) const {
         Object fields{{"role", action.role}, {"request", action.request},
@@ -601,6 +652,10 @@ private:
         if (!chat_ && allowed_.voice_ticket) {
             result.emplace_back("voiceUtilities");
             if (allowed_.initial_utilities) result.emplace_back("initialUtilities");
+        }
+        if (!chat_ && allowed_.hud_corners) {
+            result.emplace_back("contextCorner");
+            result.emplace_back("infoHudCorner");
         }
         if (!chat_ && allowed_.settings) result.emplace_back("settings");
         if (allowed_.chat) result.emplace_back("chat");
@@ -718,7 +773,8 @@ private:
     Bridge::Opening opening_{};
     Permissions allowed_{};
     std::optional<voice::Progress> voice_sent_;
-    Id voice_revision_{};
+    Id voice_revision_{}, hud_request_{};
+    std::optional<config::HudCorners> hud_displayed_;
     Array group_;
     std::string page_, token_, name_, decision_;
     std::string chat_parent_;

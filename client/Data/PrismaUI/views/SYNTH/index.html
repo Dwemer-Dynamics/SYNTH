@@ -78,6 +78,12 @@
         <div class="choices">
             <p id="fallback">Aim at a managed NPC and reopen the menu.</p>
             <div id="shortcuts" class="prisma-panels-layout"></div>
+            <section id="hud-layout" aria-labelledby="hud-layout-title" hidden>
+                <h2 id="hud-layout-title">HUD layout</h2>
+                <label>Context history position<select id="contextCorner" disabled></select></label>
+                <label>Info HUD position<select id="infoHudCorner" disabled></select></label>
+            </section>
+            <p id="hud-layout-error" role="alert" hidden></p>
         </div>
         <footer class="menu-footer">
             <div id="hover-description" role="status">Choose a shortcut or return to the NPC wheel.</div>

@@ -1,5 +1,6 @@
 #pragma once
 #include "ui/narrator_transcript.hpp"
+#include "ui/hud_layout.hpp"
 
 // SYNTH's native F4SE Menu Framework surface.
 //
@@ -122,6 +123,7 @@
 
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
 #include "fallout/flat/prisma_settings_host.hpp"
+#include "fallout/flat/flat_menu_hud.hpp"
 #include "fallout/flat/prisma_settings_store.hpp"
 #endif
 
@@ -1312,7 +1314,7 @@ inline void __stdcall render_chatbox() {
 // that frame iterates it. Hotkey registry work is intentionally absent here;
 // it happens only from an explicit Controls-page edit. The permanent, guarded
 // listener also avoids unregistering from inside the framework traversal.
-// Status HUD (P48): a passive card below any visible Recent Context while a game is loaded, drawn from the status the game thread
+// Status HUD (P48): a passive card stacked inward from Recent Context on a shared corner while a game is loaded, drawn from the status the game thread
 // publishes each frame. It takes no input and no focus. The Status HUD hotkey hides and shows it.
 inline std::atomic<bool> status_hud_visible{true};
 inline bool status_hud_requested = false;  // render thread only
@@ -1325,32 +1327,29 @@ inline void __stdcall render_status_hud() {
     if (!status.session) return;
     const auto* viewport = ImGuiMCP::GetMainViewport();
     if (!viewport || !(viewport->WorkSize.x > 0 && viewport->WorkSize.y > 0)) return;
-    float top = viewport->WorkSize.y * 0.10f;
-    if (show_recent) {
-        const auto lines = ChatPanel::get().recent();
-        if (lines.front()) {
-            top += std::min(300.0f, viewport->WorkSize.y * 0.32f) + 14.0f;
-            ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - 16.0f,
-                                                        viewport->WorkPos.y + 16.0f},
-                                       ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{1.0f, 0.0f});
-            ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{std::min(viewport->WorkSize.x * 0.42f, 560.0f),
-                                                         std::min(viewport->WorkSize.y * 0.24f, 200.0f)}, ImGuiMCP::ImGuiCond_Always);
-            ImGuiMCP::SetNextWindowBgAlpha(0.45f);
-            if (ImGuiMCP::Begin("##SYNTH.RecentContext", nullptr,
-                                ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
-                                    ImGuiMCP::ImGuiWindowFlags_NoSavedSettings | ImGuiMCP::ImGuiWindowFlags_NoNav |
-                                    ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing)) {
-                ImGuiMCP::TextDisabled("Recent Context");
-                draw_recent_context(lines, true);
-            }
-            ImGuiMCP::End();
+    const auto configuration = published_configuration.load();
+    const auto corners = configuration ? configuration->hud_corners : config::HudCorners{};
+    const auto lines = show_recent ? ChatPanel::get().recent() : ChatPanel::Recent{};
+    const auto layout = hud_layout(viewport->WorkPos.x, viewport->WorkPos.y,
+                                   viewport->WorkSize.x, viewport->WorkSize.y,
+                                   corners, show_recent && lines.front(), show_status, ImGuiMCP::GetFontSize());
+    if (layout.context) {
+        const auto& box = *layout.context;
+        ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{box.x, box.y}, ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{0.0f, 0.0f});
+        ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{box.width, box.height}, ImGuiMCP::ImGuiCond_Always);
+        ImGuiMCP::SetNextWindowBgAlpha(0.45f);
+        if (ImGuiMCP::Begin("##SYNTH.RecentContext", nullptr,
+                            ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
+                                ImGuiMCP::ImGuiWindowFlags_NoSavedSettings | ImGuiMCP::ImGuiWindowFlags_NoNav |
+                                ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing)) {
+            ImGuiMCP::TextDisabled("Recent Context");
+            draw_recent_context(lines, true);
         }
+        ImGuiMCP::End();
     }
-    if (!show_status) return;
-
-    const float font = ImGuiMCP::GetFontSize();
-    const float width = std::clamp(font * 16.0f, 208.0f, 280.0f);
-    if (!(font > 0 && width + 20.0f <= viewport->WorkSize.x && top + 5 * font + 48.0f <= viewport->WorkSize.y)) return;
+    if (!layout.status) return;
+    const auto& card = *layout.status;
+    const float width = card.width;
     const auto measure = [](const char* text) {
         ImGuiMCP::ImVec2 size{};
         ImGuiMCP::CalcTextSize(&size, text, nullptr, false, -1.0f);
@@ -1380,9 +1379,8 @@ inline void __stdcall render_status_hud() {
         speaker += "...";
     }
 
-    ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{viewport->WorkPos.x + viewport->WorkSize.x - 20.0f, viewport->WorkPos.y + top},
-                               ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{1.0f, 0.0f});
-    ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{width, 0.0f}, ImGuiMCP::ImGuiCond_Always);
+    ImGuiMCP::SetNextWindowPos(ImGuiMCP::ImVec2{card.x, card.y}, ImGuiMCP::ImGuiCond_Always, ImGuiMCP::ImVec2{0.0f, 0.0f});
+    ImGuiMCP::SetNextWindowSize(ImGuiMCP::ImVec2{width, card.height}, ImGuiMCP::ImGuiCond_Always);
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowPadding, ImGuiMCP::ImVec2{10.0f, 9.0f});
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_ItemSpacing, ImGuiMCP::ImVec2{6.0f, 5.0f});
     ImGuiMCP::PushStyleVar(ImGuiMCP::ImGuiStyleVar_WindowRounding, 3.0f);
@@ -1390,7 +1388,7 @@ inline void __stdcall render_status_hud() {
     ImGuiMCP::PushStyleColor(ImGuiMCP::ImGuiCol_Text, ImGuiMCP::ImVec4{0.95f, 0.94f, 0.91f, 1.0f});
     if (ImGuiMCP::Begin("##SYNTH.StatusHud", nullptr,
                         ImGuiMCP::ImGuiWindowFlags_NoDecoration | ImGuiMCP::ImGuiWindowFlags_NoInputs |
-                            ImGuiMCP::ImGuiWindowFlags_AlwaysAutoResize | ImGuiMCP::ImGuiWindowFlags_NoSavedSettings |
+                            ImGuiMCP::ImGuiWindowFlags_NoSavedSettings |
                             ImGuiMCP::ImGuiWindowFlags_NoFocusOnAppearing | ImGuiMCP::ImGuiWindowFlags_NoNav)) {
         ImGuiMCP::TextUnformatted("SYNTH");
         const auto accent = ImGuiMCP::ImVec4{0.65f, 0.85f, 0.68f, 1.0f};
@@ -1418,6 +1416,7 @@ inline void __stdcall on_framework_lifecycle(F4SEMenuFramework::Events::Type typ
     framework_input_captured.store(blocked, std::memory_order_relaxed);
 #if defined(SYNTH_PRISMA_F4) && !defined(SYNTH_WITH_F4SEVR)
     if (adapters::mcm::owner.load() == adapters::mcm::Owner::render) {
+        adapters::flat_menu::hud::dispatch<adapters::PrismaSettingsStore>(blocked, adapters::mcm::registry_ready);
         if (blocked) adapters::mcm::revoke();
         else adapters::mcm::dispatch<adapters::PrismaSettingsStore>();
     }

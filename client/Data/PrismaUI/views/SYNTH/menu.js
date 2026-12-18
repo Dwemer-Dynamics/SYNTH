@@ -151,6 +151,7 @@
         } catch {
             life.clear();
             diaries.clear();
+            retireHud();
             disconnected = true;
             byId('status').textContent = 'Connection lost. Press Escape to close.';
             byId('status').hidden = false;
@@ -161,6 +162,76 @@
         if (!session || disconnected || pendingClose) return;
         const {opening, token, generation} = session;
         post({action, opening, token, generation, request: number, ...fields});
+    }
+
+    const hudLayout = byId('hud-layout'), hudError = byId('hud-layout-error');
+    const corners = [byId('contextCorner'), byId('infoHudCorner')];
+    const hasLayout = hudLayout && hudError && corners.every(select => hudLayout.contains(select));
+    const validCorner = value => Number.isInteger(value) && value >= 0 && value <= 3;
+    let hudPair, hudPending, hudTimer;
+
+    function retireHud() {
+        clearTimeout(hudTimer);
+        hudPending = hudPair = null;
+        if (!hasLayout) return;
+        hudLayout.hidden = hudError.hidden = true;
+        for (const select of corners) select.disabled = true;
+    }
+
+    // Keep the confirmed pair until the host reconciles both positions.
+    function requestHud(action = 'hudCorners', fields = {}, recovery = false, focus = document.activeElement) {
+        const ticket = ++request;
+        hudPending = {ticket, action, recovery, focus: corners.includes(focus) && focus};
+        for (const select of corners) select.disabled = true;
+        hudTimer = setTimeout(() => {
+            if (hudPending?.ticket !== ticket) return;
+            hudPending = hudPair = null;
+            hudError.textContent = 'HUD positions unconfirmed. Reopen the menu to check.';
+            hudError.hidden = false;
+            if (!recovery) requestHud('hudCorners', {}, true, focus);
+        }, panelTimeout);
+        command(action, fields, ticket);
+    }
+
+    function receiveHud(data) {
+        if (!hudPending || data.request !== hudPending.ticket) return;
+        const {action, recovery, focus} = hudPending;
+        const {status, contextCorner, infoHudCorner} = data;
+        if (status === 'unavailable') {
+            retireHud();
+            hudError.textContent = 'HUD positions unavailable. Reopen the menu to retry.';
+            hudError.hidden = false;
+            return;
+        }
+        const read = action === 'hudCorners';
+        const success = status === (read ? 'ready' : 'saved');
+        if ((!success && (read || !['stale', 'write_failed', 'unconfirmed'].includes(status))) ||
+            !validCorner(contextCorner) || !validCorner(infoHudCorner)) return;
+        clearTimeout(hudTimer);
+        hudPending = null;
+        hudPair = {contextCorner, infoHudCorner};
+        for (const select of corners) {
+            select.value = String(hudPair[select.id]);
+            select.disabled = false;
+        }
+        hudLayout.hidden = false;
+        hudError.hidden = success && !recovery;
+        hudError.textContent = recovery ? 'Request timed out. Showing reloaded positions.' :
+            'Could not confirm the change. Showing current positions.';
+        if (focus && document.activeElement === document.body && !master.hidden) focus.focus();
+    }
+
+    if (hasLayout) for (const select of corners) {
+        ['Top left', 'Top right', 'Bottom left', 'Bottom right'].forEach((label, i) =>
+            select.add(new Option(label, String(i))));
+        select.onchange = () => {
+            if (!hudPair) return;
+            const value = select.value;
+            select.value = String(hudPair[select.id]);
+            if (hudPending || master.hidden || destination || disconnected || pendingClose ||
+                !/^[0-3]$/.test(value) || value === select.value) return;
+            requestHud(select.id, {value, ...hudPair});
+        };
     }
 
     function showScene(open) {
@@ -244,6 +315,7 @@
     }
 
     function reset() {
+        retireHud();
         dismissDiscard();
         lastEditor = null;
         voiceRevision = 0;
@@ -359,6 +431,7 @@
         if (!session) return;
         const {opening, token, generation} = session;
         // The wheel allows only one outstanding chat transition. Its reply may still be queued.
+        retireHud();
         const awaitingChat = destination && !['browserHome', 'serverPlugins', 'serverLife', 'serverLifeHistory', 'voiceImport', 'voiceCancel'].includes(destination);
         const transition = awaitingChat && session.type === 'masterMenuSetState' ? {chatRequest: request} : {};
         // A retry must retain the original parent request even if chat has since opened.
@@ -367,6 +440,7 @@
     }
 
     function showMenu(data) {
+        if (hasLayout && corners.every(select => can(select.id))) requestHud();
         const npc = data.npc;
         const available = npc?.managed === true && npc.active === true && !npc.dead && can('chat');
         byId('master-menu-server').textContent = data.server ? 'Server: connected' : 'Server: offline';
@@ -614,6 +688,7 @@
                 byId('npc-wheel-menu').click();
                 return;
             }
+            retireHud();
             destination = button.dataset.slot;
             command(destination === 'settings' ? 'settings' : 'chat');
         };
@@ -1297,6 +1372,7 @@
         if (!session || data.opening !== session.opening || data.token !== session.token ||
             data.generation !== session.generation) return;
         if (data.type === 'close') return reset();
+        if (data.type === 'hudCorners') return receiveHud(data);
         if (data.type === 'voiceProgress') return voiceProgress(data);
         if (data.type === 'bglPage') return life.receive(data);
         if (data.type === 'diaryPage') return diaries.receive(data);

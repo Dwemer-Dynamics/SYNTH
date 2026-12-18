@@ -373,6 +373,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
         if (utilities && (!allowed.voice_ticket || owner->halting() ||
             scene->player().playthrough_id() != target.playthrough_id)) return false;
         allowed.initial_utilities = utilities;
+        allowed.hud_corners = mcm::owner.load() == mcm::Owner::render;
         const auto state = codec.open(*scene, target.session, token, rows, allowed, true);
         if (state.empty()) return false;
         if (!focus_view()) return false;
@@ -387,6 +388,12 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (!views.HasFocus(view)) return false;
     const auto previous = codec.opening();
     const auto event = codec.command(*scene, raw);
+    if (previous != codec.opening()) hud::retire();
+    if (event.hud) {
+        if (mcm::owner.load() != mcm::Owner::render) return false;
+        hud::submit(previous, target.session, *event.hud);
+        return true;
+    }
     if (event.life) {
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
         diary.back();
@@ -514,6 +521,7 @@ bool captures_input() noexcept {
 }
 
 void close() noexcept {
+    hud::retire();
     const auto old = std::exchange(view, 0);
     if (!old && !recipient && !startup_generation && !settings_session) return;
     utilities_return.reset();
@@ -944,6 +952,19 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
             if (!view || serial != epoch) return {};
         } catch (...) {
             return failure();
+        }
+    }
+    if (focused && recipient) {
+        if (auto answer = hud::take()) {
+            try {
+                const auto epoch = serial;
+                const auto now = capture(recipient->form_id);
+                if (!view || serial != epoch) return {};
+                if (!now || !foreground() || !views.HasFocus(view)) return failure();
+                const auto reply = codec.hud_reply(*now, answer->opening, answer->request, answer->status, answer->pair);
+                if (reply.empty() || !publish(epoch, reply)) return failure();
+                return {};
+            } catch (...) { return failure(); }
         }
     }
     if (life.receipt && focused && recipient && owner) {

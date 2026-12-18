@@ -142,6 +142,13 @@ struct ToolsConfig {
     bool initialize_requested{};
 };
 
+// Flat passive overlays. Invalid display preferences fall back independently.
+struct HudCorners {
+    bool operator==(const HudCorners&) const = default;
+    unsigned context{1};
+    unsigned status{1};
+};
+
 struct Config {
     bool operator==(const Config&) const = default;
     ServerConfig server{};
@@ -154,6 +161,7 @@ struct Config {
     AudioConfig audio{};
     ToolsConfig tools{};
     std::uint32_t menu_scale{100};
+    HudCorners hud_corners{};
 };
 
 struct FileRevision {
@@ -488,6 +496,11 @@ inline void apply(Config& config,
         config.audio.head_tracking = parse_bool(value, qualified);
     else if (section == "Audio" && key == "HeadTrackingReleaseSeconds")
         config.audio.head_tracking_release_seconds = parse_range(value, 0, 60, qualified);
+    else if (section == "Menu" && (key == "ContextCorner" || key == "InfoHudCorner")) {
+        auto& corner = key == "ContextCorner" ? config.hud_corners.context : config.hud_corners.status;
+        corner = value.size() == 1 && value.front() >= '0' && value.front() <= '3'
+                     ? static_cast<unsigned>(value.front() - '0') : 1u;
+    }
     else if (section == "Menu" && key == "UiScale") {
         // A malformed display preference must not prevent startup or disable native chat.
         std::uint32_t percent{};

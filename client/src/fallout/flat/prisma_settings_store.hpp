@@ -4,6 +4,7 @@
 #include "fallout/native_microphone.hpp"
 #include "ui/prisma_settings.hpp"
 #include "ui/settings_store.hpp"
+#include "ui/hud_layout.hpp"
 
 namespace synth::adapters {
 
@@ -24,6 +25,15 @@ public:
     [[nodiscard]] config::Config load() const {
         const auto path = ui::settings_override_path();
         return config::load(path.parent_path() / "SYNTH.ini", path);
+    }
+
+    template<class Live>
+    [[nodiscard]] ui::HudSave save_corner(config::HudCorners expected, ui::HudPanel panel,
+                                          std::string_view value, Live valid) const {
+        return ui::save_hud_corner(*this, expected, panel, value, valid,
+            [](std::string_view key, std::string_view digit) {
+                return ui::write_setting("Menu", key, digit);
+            });
     }
 
     [[nodiscard]] std::vector<ui::PrismaSettings::Device> devices() const {
