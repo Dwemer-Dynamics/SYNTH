@@ -11,7 +11,27 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'settings', class: 'settings-page', title: 'Settings'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=common-star-1">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css?v=common-star-1">
+<style>
+body .settings-page .st-chance button.st-chance-tick {
+    padding: 0 !important;
+    min-height: 24px !important;
+    font-size: 11px !important;
+    background: transparent !important;
+    border: 0 !important;
+}
+.st-chance-tick:hover { text-decoration: underline; }
+@media (min-width: 761px) {
+    .settings-page .st-row.is-wide:has(> .st-chance) {
+        display: grid;
+        grid-template-columns: minmax(130px, 2fr) minmax(0, 3fr);
+        align-items: center;
+        row-gap: 3px;
+    }
+    .settings-page .st-row:has(> .st-chance) > :is(.st-help, .st-row-error) { grid-column: 1 / -1; }
+}
+</style>
+{% endblock %}
 {% block page_attrs %} data-labels="{{ setting_labels|json_encode }}" data-context-options="{{ context_options|json_encode }}"{% endblock %}
 {% block page_head %}{% import 'components/ui.twig' as ui %}{% set actions %}<button type="button" data-preset-toggle aria-expanded="false" aria-controls="st-presets">Presets</button><button type="button" data-global-test>Test Global Connectors</button><button type="button" data-export-globals disabled>Export</button><button type="button" data-import-globals disabled>Import</button><button type="button" data-discard disabled>Discard</button><button type="button" class="btn-save" data-save-all disabled>Save All</button>{% endset %}{{ ui.page_head(page.title, 'Global defaults for every NPC. Profiles and NPCs can change some of them', {actions_html: actions}) }}{% endblock %}
 {% block page_body %}
@@ -70,4 +90,4 @@
     {% include 'components/menu-help.twig' %}
 </template>
 <script src="{{ ui_base_path }}/assets/menu-help.js" defer></script>
-<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=sparse-presets-1" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/settings-preview.js" defer></script><script src="{{ ui_base_path }}/assets/settings.js?v=comment-chances-3" defer></script>{% endblock %}

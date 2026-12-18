@@ -2523,7 +2523,8 @@ function synth_protocol_bind_trigger_context($db, array $wireEvent, array &$game
             $kind==='quest_updated' ? \Synth\Managers\ContextManager\EventCommentCatalog::QUEST_UPDATED : ($worldReaction ?? $playerReaction)['kind'],\Synth\Bootstrap::config('RPG_COMMENTS'),
             $kind==='quest_updated' ? \Synth\Managers\QuestManager\QuestCommentCandidates::informedKeys($db,$wireEvent) : null);
         if ($picked['identity']===null) {$stopReason=$picked['reason'];return false;}
-        \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$wireEvent['request_id'],'owner'=>$wireEvent,'identity'=>$picked['identity']]);
+        \Synth\Bootstrap::set('SYNTH_EVENT_COMMENT_SPEAKER',['request_id'=>$wireEvent['request_id'],'owner'=>$wireEvent,
+            'identity'=>$picked['identity'],'npc_id'=>$picked['npc_id'] ?? null]);
         $context=synth_protocol_current_context($db,$wireEvent);
         $target=$context['target'];
         $actorName=trim(strval($target['display_name'] ?? ''));

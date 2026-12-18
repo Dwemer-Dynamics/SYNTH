@@ -2,6 +2,7 @@
 
 namespace Synth\Managers\ActionsManager;
 
+use Synth\Managers\ContextManager\EventCommentChance;
 use Synth\Managers\DialogueManager\TurnContext;
 
 // The RPG comment window for a legacy dialogue turn: one 60-second window (30 for companion combat remarks) per native
@@ -20,6 +21,19 @@ final class TurnRpgCommentWindow
         'location_changed' => 'location_changed',
         'quest_updated' => 'quest_updated',
     ];
+
+    public static function applyChance(TurnContext $turn, array $npc): void {
+        // Keep custom opt-outs. World reactions have their own bound cue and chance check.
+        $type = $turn->gameRequest[0];
+        $event = self::EVENT_TYPES[$type] ?? null;
+        if ($event !== null) {
+            $prompts = &\Synth\Bootstrap::ref('PROMPTS');
+            if (empty($prompts[$type]['extra']['dontuse'])
+                && !EventCommentChance::allows($event, $turn->wireEvent, $npc)) {
+                $prompts[$type]['extra']['dontuse'] = true;
+            }
+        }
+    }
 
     public static function admit(TurnContext $turn): void
     {

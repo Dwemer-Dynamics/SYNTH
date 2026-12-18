@@ -33,7 +33,17 @@ final class WebSettings {
         }
         $row = ConfigSetting::image($key, $lock);
         $raw = $row['config_value'] ?? null;
-        $value = $raw === null ? $definition['default'] : synthSettingsNormalizeScalar($raw, $definition);
+        if ($row !== null && isset(CommentChance::LABELS[$key])) {
+            // The general runtime reads a physical SQL NULL as empty text, distinct from a missing row.
+            $raw = (string) $raw;
+            $value = CommentChance::stored($key, $raw);
+            // Legacy readers can disagree on malformed text. Flag it without exposing the raw setting.
+            if ($raw !== (string) $value) {
+                $definition['invalid_saved'] = true;
+            }
+        } else {
+            $value = $raw === null ? $definition['default'] : synthSettingsNormalizeScalar($raw, $definition);
+        }
         unset($definition['options']);
         return $definition + ($lock ? ['missing' => $row === null] : []) + [
             'value' => $value, 'source' => $raw === null ? 'default' : 'global',
@@ -79,6 +89,13 @@ final class WebSettings {
     public static function patch(string $key, mixed $value, mixed $expected): array {
         return ConfigSetting::writeSettings(static function () use ($key, $value, $expected): array {
             self::checkTargets([$key], [$key => $expected]);
+            // Reserve missing keys just like a normal write, then verify physical absence before commit.
+            if (isset(CommentChance::LABELS[$key]) && $value === ['clear' => true]) {
+                if (!ConfigManager::shared()->delete('general', $key) || ConfigSetting::image($key) !== null) {
+                    throw new RuntimeException('The setting could not be cleared.');
+                }
+                return self::item($key);
+            }
             try {
                 $normalized = ConfigManager::shared()->setEditable($key, $value);
             } catch (InvalidArgumentException $error) {

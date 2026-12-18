@@ -282,6 +282,14 @@ class ConfigManager
             ];
         }
 
+        // Keep optional general rows out of the managed seed list and profile override catalog.
+        foreach (CommentChance::LABELS as $key => $description) {
+            $definitions[$key] = [
+                'key' => $key, 'type' => 'integer', 'default' => null, 'description' => $description,
+                'readonly' => false, 'global_only' => false, 'options' => null, 'min' => 0, 'max' => 100,
+            ];
+        }
+
         return $definitions;
     }
 
@@ -306,6 +314,9 @@ class ConfigManager
         }
         if ($definition['readonly']) {
             throw new InvalidArgumentException('This setting is read-only.');
+        }
+        if (isset(CommentChance::LABELS[$key]) && (!is_int($value) || $value < 0 || $value > 100)) {
+            throw new InvalidArgumentException('Expected an integer from 0 to 100.');
         }
         $normalised = $this->normaliseValue($definition, $value);
         if ($key === 'CORE_CONNECTOR_DIARY' && ($normalised < 0 || $normalised > 2147483647
@@ -339,6 +350,9 @@ class ConfigManager
             return $definition['default'] ?? null;
         }
 
+        if (isset(CommentChance::LABELS[$key])) {
+            return CommentChance::stored($key, $raw);
+        }
         return synthSettingsNormalizeScalar($raw, ['type' => $definition['type'] ?? 'string']);
     }
 

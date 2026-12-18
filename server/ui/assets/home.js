@@ -723,7 +723,7 @@ SynthUi.page('home', ctx => {
             const slot = standard[0];
             if (standard.length !== 1 || slot.type !== 'llm' || !validId(slot.connector_id)
                 || slot.status !== 'pending' || slot.job_key !== 'llm:' + slot.connector_id) {
-                skip('No valid Standard LLM.', 'Choose a Standard LLM on the NPC defaults profile and select Save All.');
+                skip('No valid Standard LLM.', 'Choose a Standard LLM on the NPC defaults profile and select Save profile.');
                 return;
             }
             submitted = true;

@@ -1,0 +1,108 @@
+<?php
+
+// Resolve Fallout comment preferences without drawing during candidate selection.
+declare(strict_types=1);
+
+namespace Synth\Managers\ContextManager;
+
+use Synth\Bootstrap;
+
+final class EventCommentChance {
+    public const COMPANION = 'RPG_COMMENTS_COMPANION_CHANCE';
+    public const QUEST = 'RPG_COMMENTS_QUEST_CHANCE';
+    private const SHARED = 'RPG_COMMENTS_CHANCE';
+
+    // Candidate rows contain nested JSON objects, while the loaded character has JSON strings.
+    private static function metadata(mixed $value): ?array {
+        if (is_string($value)) {
+            $value = json_decode($value, true);
+        }
+        return is_array($value) && ($value === [] || !array_is_list($value)) ? $value : null;
+    }
+
+    // An explicit family value owns its scope. A nearer shared off blocks wider family values.
+    public static function percent(string $field, mixed $profile, array $npc): int {
+        if (!in_array($field, [self::COMPANION, self::QUEST], true)) {
+            return 0;
+        }
+        $event = $field === self::QUEST ? 'quest_updated' : 'combat_end';
+        $runtime = Bootstrap::has($field) ? [$field => Bootstrap::config($field)] : [];
+        $family = null;
+        $shared = null;
+        $blocked = false;
+        // Revisit raw scopes because the loaded runtime has already flattened the two keys independently.
+        foreach ([$npc['extended_data'] ?? [], $npc['metadata'] ?? [], $profile ?? [], $runtime] as $value) {
+            $scope = self::metadata($value);
+            if ($scope === null || (array_key_exists('RPG_COMMENTS', $scope)
+                && !self::enabled($scope['RPG_COMMENTS'], $event))) {
+                return 0;
+            }
+            if ($family === null && array_key_exists($field, $scope)) {
+                $family = $scope[$field];
+                if (!is_int($family) || $family < 0 || $family > 100) {
+                    return 0;
+                }
+            }
+            if (array_key_exists(self::SHARED, $scope)) {
+                $legacy = self::legacy($scope[self::SHARED]);
+                $shared ??= $legacy;
+                if ($family === null && $legacy === 0) {
+                    $blocked = true;
+                }
+            }
+        }
+        if ($family !== null) {
+            return $blocked ? 0 : $family;
+        }
+        return $shared ?? (Bootstrap::has(self::SHARED) ? self::legacy(Bootstrap::config(self::SHARED)) : 20);
+    }
+
+    // Preserve old numeric strings and clamping. Invalid shapes must not turn comments on.
+    private static function legacy(mixed $value): int {
+        return is_numeric($value) ? max(0, min(100, (int) $value)) : 0;
+    }
+
+    // The sentinel and canonical-only aliases do not grant literal prompt permission.
+    private static function enabled(mixed $types, string $event): bool {
+        return is_array($types) && array_is_list($types) && in_array($event, $types, true);
+    }
+
+    // Only the bound turn draws. Recheck the chosen row before using its loaded preferences.
+    public static function allows(string $event, array $wire, array $npc): bool {
+        if (!self::enabled(Bootstrap::config('RPG_COMMENTS'), $event)) {
+            return false;
+        }
+        $kind = $wire['payload']['kind'] ?? '';
+        $quest = $event === 'quest_updated' && $kind === 'quest_updated';
+        $companion = $event === 'combat_end' && $kind === 'companion_combat_comment';
+        if (!$quest && !$companion) {
+            return \shouldTriggerRPGComment($event);
+        }
+        if (($wire['protocol_version'] ?? null) !== 2 || ($wire['type'] ?? '') !== 'trigger'
+            || ($wire['runtime_variant'] ?? '') !== 'flat') {
+            return false;
+        }
+        $bound = Bootstrap::config('SYNTH_EXTERNAL_REQUEST');
+        if ($quest) {
+            if (!isset($bound['quest_change'])) {
+                return false;
+            }
+            if (isset($wire['payload']['candidates'])) {
+                $picked = Bootstrap::config('SYNTH_EVENT_COMMENT_SPEAKER');
+                if (($picked['owner'] ?? null) !== $wire || empty($picked['npc_id'])
+                    || (int) $picked['npc_id'] !== (int) ($npc['id'] ?? 0)) {
+                    return false;
+                }
+            }
+            $field = self::QUEST;
+        } else {
+            if (($bound['player_change']['companion'] ?? false) !== true) {
+                return false;
+            }
+            $field = self::COMPANION;
+        }
+        $profile = Bootstrap::config('SYNTH_CORE_CURRENT_PROFILE_DATA');
+        $percent = self::percent($field, $profile['metadata'] ?? [], $npc);
+        return $percent === 100 || ($percent > 0 && rand(1, 100) <= $percent);
+    }
+}

@@ -247,6 +247,10 @@ if (!function_exists('synthRuntimeNeedsDbUpdates')) {
 if (!function_exists('synthRuntimeImportConfigVariables')) {
     function synthRuntimeImportConfigVariables(array $variables): void
     {
+        // A second bootstrap after clear must not reuse an optional row from the previous load.
+        foreach (\Synth\Managers\ConfigManager\CommentChance::LABELS as $key => $_) {
+            \Synth\Bootstrap::forget($key);
+        }
         foreach ($variables as $name => $value) {
             if (!is_string($name) || $name === '' || $name[0] === '_') {
                 continue;

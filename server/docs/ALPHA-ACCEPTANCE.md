@@ -1,5 +1,12 @@
 # SYNTH server open-alpha acceptance
 
+## Event comment chances
+
+- [ ] Check companion combat and quest updates separately with inherited, zero and 100 percent chances.
+  Confirm disabled events stay silent and a missed roll neither selects another speaker nor claims a cooldown.
+- [ ] Repair an invalid General value to zero. Check Inherit, stale edits, lost replies and draft retention
+  across unrelated saves in both editors. Check copied profiles retain their explicit zero overrides.
+
 ## Name catalog
 
 - [ ] Check profile rows 500 and 501, exact NPC IDs, equal labels, literal wildcards,

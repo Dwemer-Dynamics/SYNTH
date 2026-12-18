@@ -3,7 +3,7 @@
   beside one profile's editor. A profile is the connector set, prompt and setting overrides the NPCs assigned to it use.
   The profile that new NPCs start with is shown as NPC defaults; it and the Narrator's default profile cannot be deleted,
   and Make NPC default / Make Narrator default move them (PUT /api/v1/edit/profile/{id}/default). ui/assets/profiles.js
-  (SynthUi.page('profiles')) reads /api/v1/edit/profile, the LLM and TTS connectors and the config schema, and Save All
+  (SynthUi.page('profiles')) reads /api/v1/edit/profile, the LLM and TTS connectors and the config schema, and Save profile
   writes the changed columns of one profile with PATCH /api/v1/edit/profile/{id}. The backup dialogue connectors (P13) are
   llm_fallback_id and metadata LLM_FALLBACK_2_ID/LLM_FALLBACK_3_ID, used only with LLM Fallback Chain on.
   R13b ported the classic page's rest: Export and Import (the classic JSON file, export_version 1.0), the NPC profile
@@ -11,7 +11,32 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'profiles', class: 'profiles-page', title: 'Profiles'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/profiles.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/settings.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/profiles.css">
+<style>
+.profiles-page .pf-chance {
+    display: grid; grid-template-columns: minmax(0,1fr) minmax(0,.9fr); grid-template-areas: "name control" "help control";
+    align-items: center; gap: 3px 10px; padding: 9px; margin-bottom: 8px; border: 1px solid var(--synth-border); border-radius: 6px;
+}
+.profiles-page .pf-chance.is-dirty { border-color: var(--synth-accent); }
+.profiles-page .pf-chance label { grid-area: name; margin: 0; font-size: 13px; font-weight: 700; }
+.profiles-page .pf-chance .st-help { grid-area: help; font-size: 11px; line-height: 1.35; }
+.profiles-page .pf-chance-controls { grid-area: control; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; min-width: 0; }
+.profiles-page .pf-chance-actions { display: flex; gap: 5px; }
+.profiles-page .pf-chance-controls button { margin: 0 !important; padding: 3px 6px !important; min-height: 24px !important; font-size: 12px !important; }
+.profiles-page .pf-percent { flex: 1 1 12rem; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; font-size: 12px; }
+.profiles-page .pf-chance .pf-percent input[type=range] {
+    appearance: auto; accent-color: var(--synth-accent); flex: 1 1 6rem; min-width: 4rem; width: auto;
+    height: 22px; min-height: 0; padding: 0; margin: 0; border: none; background: transparent;
+}
+.profiles-page .pf-chance .pf-percent input[type=text] { box-sizing: border-box; width: 5rem; min-height: 30px; height: 30px; margin: 0; padding: 3px 6px; font-size: 12px; }
+.profiles-page .pf-frequency { flex-basis: 100%; color: var(--synth-accent); font-size: 11.5px; }
+.profiles-page .pf-ticks { display: flex; flex-wrap: wrap; justify-content: space-between; flex-basis: 100%; }
+.profiles-page .pf-ticks button { padding: 2px !important; min-width: 0; min-height: 20px !important; font-size: 11px !important; background: transparent !important; border: none !important; }
+@media (max-width: 720px) {
+    .profiles-page .pf-chance { grid-template-columns: minmax(0,1fr); grid-template-areas: "name" "help" "control"; }
+}
+</style>
+{% endblock %}
 {% block page_attrs %} data-labels="{{ setting_labels|json_encode }}"{% endblock %}
 {% block page_head %}
 {% import 'components/ui.twig' as ui %}
@@ -80,11 +105,11 @@
 <dialog class="st-dialog pf-dialog" data-pf-meta-dialog aria-labelledby="pf-meta-title">
     <form method="dialog" data-pf-meta-form>
         <div class="st-dialog-head"><h2 id="pf-meta-title">Metadata JSON</h2><span><button type="submit" class="btn-save" value="save">Save</button> <button type="button" data-close>Close</button></span></div>
-        <p class="synth-muted">Every metadata key of this profile, saved whole. Keys you remove are removed. Secret values show as "" and are kept when left as "".</p>
+        <p class="synth-muted">Every metadata key of this profile, saved whole. Edit comment chances separately in the profile. Removing other keys deletes them. Secret values show as "" and are kept when left as "".</p>
         <p class="synth-status" data-pf-meta-status role="status"></p>
         <textarea class="pf-meta-text" rows="20" spellcheck="false" aria-label="Profile metadata as JSON" data-pf-meta-text></textarea>
     </form>
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=profile-list-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/lib/connector-tests.js" defer></script><script src="{{ ui_base_path }}/assets/profiles.js?v=comment-chances-3" defer></script>{% endblock %}

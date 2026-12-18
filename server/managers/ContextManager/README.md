@@ -72,7 +72,10 @@ scored (follower +3, last unprompted speaker -2, up to -2 for distance, +0.5 for
 session's triggers that produced a dialogue line (`ProtocolEventDao::unpromptedLinesSince`), so a declined or failed
 request never counts; a `core_config_setting` gap claim stops two concurrent requests both speaking.
 
-The chance roll stays `RPG_COMMENTS_CHANCE` (`prompts.php`).
+EventCommentChance checks the active prompt once before the gap claim. RPG_COMMENTS_COMPANION_CHANCE
+applies to bound companion combat, RPG_COMMENTS_QUEST_CHANCE to bound quest updates. Both inherit RPG_COMMENTS_CHANCE
+(default 20) when absent. A nearer shared zero blocks a wider family value. A zero quest chance removes that
+NPC before scoring. A missed roll ends the turn without another pick.
 
 A client with `dialogue.event_comments` (flat, granted by init status `event_comments: true`) offers up to 8 idle NPCs
 as `candidates` on a `player_reaction` or `world_reaction`. `EventCommentSpeaker::pick()` keeps the offered NPCs the
