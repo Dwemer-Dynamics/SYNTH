@@ -226,6 +226,7 @@ the Event Log's two views (`components/roleplay-views.twig`) under the header:
 - `?section=roleplay&tab=adventure` (`roleplay-adventure.twig`, `assets/roleplay-adventure.js`): one chapter per game day
   from `/api/v1/roleplay/adventure`, picked from a calendar of the Fallout dates that hold story events.
 
+  Browse recorded months without changing the chapter. Retry the selected day independently of the calendar.
 - `?section=roleplay&tab=responselog` (`roleplay-responses.twig`, `assets/roleplay-responses.js`): recorded replies
   (`core_log`) from `/api/v1/roleplay/responses`. Review shows one reply with its prompt; a 1 to 5 star rating and a note
   are saved through `/api/v1/edit/reply-ratings/{rowid}` (`core_reply_rating`); Explain asks the Summaries connector about
