@@ -73,6 +73,8 @@ class ActorIdentityDao
                   AND a.local_id <> '000000' AND a.origin_plugin = btrim(a.origin_plugin)
                   AND octet_length(a.origin_plugin) BETWEEN 5 AND 255 AND a.origin_plugin !~ '[[:cntrl:]]'
                   AND octet_length(btrim(a.display_name)) BETWEEN 1 AND 128 AND a.display_name !~ '[[:cntrl:]]'
+                  -- Exclude labels blank after JavaScript trim before counting and paging.
+                  AND btrim(a.display_name, U&' \00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF') <> ''
                   AND lower(btrim(n.npc_name)) NOT IN ('', 'the narrator')
                   AND lower(btrim(a.display_name)) <> 'the narrator'
                   AND (n.scope_playthrough_id IS NULL OR n.scope_playthrough_id = a.playthrough_id)

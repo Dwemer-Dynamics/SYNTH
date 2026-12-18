@@ -17,16 +17,16 @@ public:
     using Clock = typename Directory::Clock;
     using Time = typename Directory::Time;
 
-    explicit KnownNpcBridge(const Sample& sample)
-        : directory_(sample), opening_(std::to_string(sample.opening)),
-          generation_(std::to_string(sample.session.generation().value())) {}
+    explicit KnownNpcBridge(const Sample& argSample)
+        : directory_(argSample), opening_(std::to_string(argSample.opening)),
+          generation_(std::to_string(argSample.session.generation().value())) {}
 
     // Validate the whole command before advancing the sequence or touching the display.
-    Job command(const Sample& sample, std::string_view bytes, Time now = Clock::now()) {
+    Job command(const Sample& argSample, std::string_view argBytes, Time argNow = Clock::now()) {
         if (closed_) return {};
         json::Value message;
         try {
-            message = json::parse(bytes, {1024, 2, 64, 1, 7});
+            message = json::parse(argBytes, {1024, 2, 64, 1, 7});
             const auto& fields = message.as_object();
             if (fields.size() < 5 || fields[0].first != "type" || fields[0].second.as_string() != type ||
                 fields[1].first != "opening" || fields[1].second.as_string() != opening_ ||
@@ -62,17 +62,17 @@ public:
         }
         displayed_ = State::pending;
         if (action == "page")
-            return directory_.page(sample, last_, fields[5].second.as_string(), fields[6].second.as_uint64(), now);
-        auto job = directory_.select(sample, last_, fields[5].second.as_string(), now);
+            return directory_.page(argSample, last_, fields[5].second.as_string(), fields[6].second.as_uint64(), argNow);
+        auto job = directory_.select(argSample, last_, fields[5].second.as_string(), argNow);
         // An unknown handle must not republish the previous page under the new request.
         if (!job) directory_.discard();
         return job;
     }
 
     // Poll visible views too. Expiry produces one unavailable for the displayed request.
-    std::optional<std::string> poll(const Sample& sample, Time now = Clock::now()) {
+    std::optional<std::string> poll(const Sample& argSample, Time argNow = Clock::now()) {
         if (closed_) return {};
-        const auto view = directory_.poll(sample, now);
+        const auto view = directory_.poll(argSample, argNow);
         if (!displayed_ || view.state == State::pending || view.state == *displayed_) return {};
         json::Value::Object reply{{"type", type}, {"opening", opening_}, {"generation", generation_},
                                   {"request", last_}};

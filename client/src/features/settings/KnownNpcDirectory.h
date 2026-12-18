@@ -48,11 +48,11 @@ public:
         };
 
         // Worker publishes once. Empty input also settles failed submission or transport.
-        void finish(std::string_view bytes) const {
+        void finish(std::string_view argBytes) const {
             if (token.is_cancelled()) return;
             auto result = std::make_shared<Answer>();
             try {
-                result->decoded = Codec::decode(bytes, request);
+                result->decoded = Codec::decode(argBytes, request);
                 if (const auto* page = std::get_if<Codec::Page>(&*result->decoded)) {
                     std::random_device entropy;
                     for (const auto& item : page->items) {
@@ -75,10 +75,10 @@ public:
     };
     using Job = std::shared_ptr<const Work>;
 
-    explicit KnownNpcDirectory(const Sample& sample)
-        : receipt_(sample.receipt.value_or(Receipt{})), grant_(sample.grant),
-          session_(sample.session), opening_(sample.opening) {
-        if (!current(sample)) close();
+    explicit KnownNpcDirectory(const Sample& argSample)
+        : receipt_(argSample.receipt.value_or(Receipt{})), grant_(argSample.grant),
+          session_(argSample.session), opening_(argSample.opening) {
+        if (!current(argSample)) close();
     }
     KnownNpcDirectory(const KnownNpcDirectory&) = delete;
     KnownNpcDirectory& operator=(const KnownNpcDirectory&) = delete;
@@ -94,24 +94,24 @@ public:
     void discard() { clear(); }
 
     // A new search cancels detail even if the codec rejects the new query.
-    Job page(const Sample& sample, std::uint64_t id, std::string query, std::uint64_t offset,
-             Time now = Clock::now()) {
-        if (!admit(sample, id, now)) return {};
+    Job page(const Sample& argSample, std::uint64_t argId, std::string argQuery, std::uint64_t argOffset,
+             Time argNow = Clock::now()) {
+        if (!admit(argSample, argId, argNow)) return {};
         clear();
         return start({receipt_->session_id, receipt_->playthrough_id, session_.generation().value(),
-                      receipt_->context_request_id, receipt_->sequence, opening_, id,
-                      std::move(query), offset, id, {}}, now + std::chrono::seconds{8});
+                      receipt_->context_request_id, receipt_->sequence, opening_, argId,
+                      std::move(argQuery), argOffset, argId, {}}, argNow + std::chrono::seconds{8});
     }
 
-    Job select(const Sample& sample, std::uint64_t id, std::string_view handle, Time now = Clock::now()) {
-        if (!admit(sample, id, now) || view_.state != View::State::page) return {};
+    Job select(const Sample& argSample, std::uint64_t argId, std::string_view argHandle, Time argNow = Clock::now()) {
+        if (!admit(argSample, argId, argNow) || view_.state != View::State::page) return {};
         for (std::size_t i = 0; i < view_.rows.size(); ++i) {
-            if (view_.rows[i].handle != handle) continue;
+            if (view_.rows[i].handle != argHandle) continue;
             auto request = page_;
-            request.requestId = id;
+            request.requestId = argId;
             auto item = items_[i];
             request.pick = item.pick;
-            const auto deadline = std::min(expires_, now + std::chrono::seconds{8});
+            const auto deadline = std::min(expires_, argNow + std::chrono::seconds{8});
             clear();
             selected_ = std::move(item);
             return start(std::move(request), deadline);
@@ -120,8 +120,8 @@ public:
     }
 
     // Only the currently retained job can publish. Check ownership even on idle frames.
-    View poll(const Sample& sample, Time now = Clock::now()) {
-        if (!check(sample, now) || !job_) return view_;
+    View poll(const Sample& argSample, Time argNow = Clock::now()) {
+        if (!check(argSample, argNow) || !job_) return view_;
         const auto answer = job_->answer.load();
         if (!answer) return view_;
         if (!answer->decoded) {
@@ -147,7 +147,7 @@ public:
             child_->cancel();
             child_.reset();
             job_.reset();
-            expires_ = now + std::chrono::seconds{30};
+            expires_ = argNow + std::chrono::seconds{30};
         } catch (const std::exception&) { clear(); }
         return view_;
     }
@@ -165,32 +165,32 @@ private:
     Codec::Item selected_;
     View view_;
 
-    bool current(const Sample& sample) const {
-        return receipt_ && grant_ && opening_ && sample.allowed && sample.opening == opening_ &&
-            sample.grant == grant_ && session_.same_owner(sample.session) && !session_.is_cancelled() &&
+    bool current(const Sample& argSample) const {
+        return receipt_ && grant_ && opening_ && argSample.allowed && argSample.opening == opening_ &&
+            argSample.grant == grant_ && session_.same_owner(argSample.session) && !session_.is_cancelled() &&
             session_.same_owner(grant_->token) && session_.generation() == receipt_->generation &&
-            (!sample.receipt || *sample.receipt == receipt_);
+            (!argSample.receipt || *argSample.receipt == receipt_);
     }
 
-    bool check(const Sample& sample, Time now) {
-        if (!current(sample)) { close(); return false; }
-        if (!sample.receipt) { clear(); return false; }
-        if (now >= expires_) clear();
+    bool check(const Sample& argSample, Time argNow) {
+        if (!current(argSample)) { close(); return false; }
+        if (!argSample.receipt) { clear(); return false; }
+        if (argNow >= expires_) clear();
         return true;
     }
 
-    bool admit(const Sample& sample, std::uint64_t id, Time now) {
-        if (!check(sample, now) || id <= last_ || id > 9007199254740991ULL) return false;
-        last_ = id;
+    bool admit(const Sample& argSample, std::uint64_t argId, Time argNow) {
+        if (!check(argSample, argNow) || argId <= last_ || argId > 9007199254740991ULL) return false;
+        last_ = argId;
         return true;
     }
 
-    Job start(Codec::Request request, Time deadline) {
+    Job start(Codec::Request argRequest, Time argDeadline) {
         try {
-            auto body = Codec::encode(request);
+            auto body = Codec::encode(argRequest);
             child_.emplace(session_);
-            job_.reset(new Work{receipt_, grant_, child_->token(), deadline, std::move(request), std::move(body)});
-            expires_ = deadline;
+            job_.reset(new Work{receipt_, grant_, child_->token(), argDeadline, std::move(argRequest), std::move(body)});
+            expires_ = argDeadline;
             view_.state = View::State::pending;
         } catch (const std::exception&) { clear(); }
         return job_;
