@@ -73,6 +73,12 @@ final class PlaythroughProfileDao
             ) eligible
             SQL, [$id]);
 
-        return $row === false ? null : ['id' => $id, 'counts' => array_map('intval', $row)];
+        if ($row === false) {
+            return null;
+        }
+        $counts = array_map('intval', $row);
+
+        // The delete confirms exactly these counts: it refuses when the digest it is sent no longer matches.
+        return ['id' => $id, 'counts' => $counts, 'digest' => hash('sha256', json_encode([$id, $counts], JSON_THROW_ON_ERROR))];
     }
 }

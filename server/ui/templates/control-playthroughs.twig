@@ -1,10 +1,12 @@
 {#
   Control Panel > Playthrough Manager (/ui/?section=control&tab=playthrough): the saved playthrough profiles and which one
-  is active, read-only from the edit API entity playthrough-profile. Saving, restoring, deleting and switching snapshots
-  stay paused by the owner, so the page offers none of them. ui/assets/playthroughs.js fills it.
+  is active, read-only from the edit API entity playthrough-profile. Saving, restoring and switching snapshots stay paused
+  by the owner. An inactive runtime playthrough's AI data can be deleted after a typed confirmation and a verified safety
+  backup (POST api/v1/control/playthrough-delete with the session token data-csrf). ui/assets/playthroughs.js fills it.
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'playthroughs', class: 'control-view playthroughs-page', title: 'Playthrough Manager', note: 'Saved profiles and inactive runtime records.'} %}
+{% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css"><link rel="stylesheet" href="{{ ui_base_path }}/assets/playthroughs.css">{% endblock %}
 {% block page_body %}
 <div class="synth-card playthroughs-panel">
@@ -28,7 +30,7 @@
     <p class="snapshot-note">Runtime IDs are separate from saved profiles. Only IDs with halted or expired sessions and no active session appear here. Counts combine flat and VR.</p>
     <details>
         <summary>Inspect inactive playthroughs</summary>
-        <p class="snapshot-note">Read-only counts exclude shared profiles, catalogs, global settings, media, private events and indirect history. They cannot determine what is safe to delete.</p>
+        <p class="snapshot-note">Counts cover rows tagged with the playthrough. Deleting also removes the rows that depend on them, such as history, memories and diaries.</p>
         <div class="impact-picker">
             <label>Runtime ID <select data-impact-id disabled></select></label>
             <button type="button" class="btn-sm" data-impact-more hidden>Load more</button>
@@ -36,10 +38,25 @@
         </div>
         <p class="synth-status" role="status" data-impact-status></p>
         <dl data-impact-counts></dl>
+        <button type="button" class="btn-danger" data-delete hidden>Delete this playthrough's data…</button>
     </details>
 </section>
 </div>
+<dialog class="playthrough-dialog" data-delete-dialog aria-labelledby="playthrough-dialog-title">
+    <form method="dialog" data-delete-form>
+        <h2 id="playthrough-dialog-title">Delete <span data-delete-id></span></h2>
+        <div data-delete-body>
+            <p>This deletes all AI data of this inactive playthrough: the rows counted below and what depends on them (history, memories, diaries, facts, Background Life). A verified safety backup is made first; nothing is deleted if it fails.</p>
+            <dl class="playthrough-dialog-counts" data-delete-counts></dl>
+            <p class="snapshot-note"><strong>Kept:</strong> settings, profiles, connectors and keys, registered NPCs (scoped profiles too) and the actor identities they are bound to, World Knowledge articles, the location catalog, prompts, extensions, saved playthrough profiles and backups.</p>
+            <label class="playthrough-confirm"><span>Type <code data-delete-word></code> to confirm</span><input type="text" autocomplete="off" spellcheck="false" data-delete-confirm></label>
+        </div>
+        <p class="synth-status" role="status" data-delete-status></p>
+        <dl class="playthrough-dialog-counts" data-delete-result hidden></dl>
+        <div class="synth-toolbar playthrough-dialog-actions"><button type="button" data-delete-cancel>Cancel</button><button type="submit" class="btn-danger" data-delete-ok disabled>Delete</button></div>
+    </form>
+</dialog>
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path }}/assets/save-pages.js?v=saves-1" defer></script>
-<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-1" defer></script>{% endblock %}
+<script src="{{ ui_base_path }}/assets/playthroughs.js?v=saves-2" defer></script>{% endblock %}

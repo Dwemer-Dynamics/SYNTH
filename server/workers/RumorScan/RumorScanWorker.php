@@ -9,8 +9,8 @@
  * gameplay facts, the player's lines and the facts kept first within WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS. After a skip of
  * several days only the newest is read. The Summaries connector (CORE_CONNECTOR_SUMMARY) is asked once, with no transaction
  * open, for at most WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY rumors. Only rumors about the player or a registered NPC are kept;
- * each becomes a `rumor` fact (GameplayLearning::rumor) for the NPCs who heard the day's lines, heard in its place a game day
- * later and across the region after three. The day's marker (core_worldknowledge_rumor_scan) and the facts are written in
+ * each becomes a `rumor` fact (GameplayLearning::rumor) for the NPCs who heard the day's lines, spread from its place by its
+ * severity (RumorSeverity). The day's marker (core_worldknowledge_rumor_scan) and the facts are written in
  * one transaction after the load is checked again, both dated at the day's last line, so loading a save from before it
  * removes them (GameplayLearning::rewind) and the day is read again. A day without a player line or a fact gets its marker
  * with no call; an unusable answer gets its marker with no rumors; a failed call leaves the day for the next run.
@@ -109,7 +109,7 @@ final class RumorScanWorker extends RuntimeWorker
         $stored = WorldKnowledgeGameplay::storeRumorScan($load, $day['day'], $day['gamets'], static function () use ($load, $day, $rumors): void {
             foreach ($rumors as $number => $rumor) {
                 GameplayLearning::rumor($load['playthrough_id'], $rumor['subject_tag'], $rumor['subject_name'], $rumor['text'],
-                    $rumor['audience'], $rumor['spread'], 'rumor:' . $day['day'] . ':' . $number, $day['gamets']);
+                    $rumor['audience'], $rumor['place'], $rumor['regions'], 'rumor:' . $day['day'] . ':' . $number, $day['gamets']);
             }
         });
         \Logger::info('[' . self::NAME . '] game day ' . $day['day'] . ': ' . ($stored ? count($rumors) . ' rumors' : 'taken or load changed')
@@ -171,12 +171,12 @@ final class RumorScanWorker extends RuntimeWorker
 
     /**
      * The usable rumors of the answer: at most $max, each about the player or a registered NPC, with a text of at most 300
-     * characters, the NPCs who heard the day as audience and the place (one the day named, else the last line's) and region
-     * spread. An unusable answer has none.
+     * characters, the NPCs who heard the day as audience, and the place (one the day named, else the last line's) and regions
+     * it spreads from. An unusable answer has none.
      *
      * @param array{playthrough_id: string, player: string, worldspace: string} $load
      * @param array{gamets: int, lines: list<array{location: string}>, hearers: list<string>} $day
-     * @return list<array{subject_tag: string, subject_name: string, text: string, audience: list<string>, spread: list<array{after: int, tags: list<string>}>}>
+     * @return list<array{subject_tag: string, subject_name: string, text: string, audience: list<string>, place: string, regions: list<string>}>
      */
     private static function rumors(string $answer, int $max, array $load, array $day): array
     {
@@ -236,7 +236,8 @@ final class RumorScanWorker extends RuntimeWorker
                 'subject_name' => $isPlayer ? 'the Sole Survivor' : $registered[$subjectTag],
                 'text' => $player === '' ? $text : str_ireplace($player, GameplayKnowledge::PLAYER, $text),
                 'audience' => $readers,
-                'spread' => GameplayLearning::spread($day['gamets'], isset($places[$place]) ? $place : $fallbackPlace, $regions),
+                'place' => isset($places[$place]) ? $place : $fallbackPlace,
+                'regions' => $regions,
             ];
         }
 
