@@ -1225,6 +1225,8 @@ The Slim API Keys page (`/ui/configuration?tab=keys`, `ui/assets/keys.js`, P36) 
 entity `api-badge`: a key field is always empty, a blank field keeps the saved key, Clear (SYNTH-only keys only) is
 confirmed, and global changes carry the row's revision. Retry loading keys starts at the first page.
 The page replaces drafts only after validating the complete list and checking for duplicate references.
+The editor reports a failed local query or a failed query on a ready shared store as a read error.
+If the shared store is unavailable at the outset, local rows remain accessible with the store warning.
 It never repeats a write or runs Test. A successful read cannot confirm a previously unacknowledged change.
 The connector workbench names a key by reference only (`PUT /api/v1/edit/<kind>-connector/<id>/key`).
 

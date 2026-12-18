@@ -172,7 +172,8 @@ the WSL database above, and `composer install --no-dev` in `server/`. If you kee
 - Enter provider API keys in the UI (Quickstart or Configuration Hub). Never commit them or
   put them in the client INI.
 - If the API Keys list is incomplete or fails to load, choose **Retry loading keys**. This reloads the list
-  without resending changes or running a provider test.
+  without resending changes or running a provider test. If the shared store is unavailable,
+  you can still view SYNTH-only keys.
 
 Quickstart steps:
 
