@@ -8,6 +8,7 @@ namespace Synth\Managers\NpcTaskManager;
 
 use Synth\Core\Entities\System\AiQuest;
 use Synth\Core\Entities\System\Automation;
+use Synth\Managers\ContextManager\AdventureJournal;
 use Synth\Managers\GameRpc\ActiveQuests;
 
 /** Inspect stored work and withdraw one routine or commitment. */
@@ -67,6 +68,7 @@ final class Automations {
         $social = $flat && !array_diff(['social.tasks.v1', 'context.saved_anchor', 'dialogue.turn_ownership'], $capabilities);
         $visits = [];
         $recentVisits = [];
+        $journal = null;
         foreach ($social ? Automation::visits($db, $load, $data) : [] as $row) {
             foreach (['input_origin', 'progress_origin'] as $key) {
                 $origin = json_decode((string) $row[$key], true, 32, JSON_THROW_ON_ERROR);
@@ -87,6 +89,8 @@ final class Automations {
             ];
             // A recorded result has no live claim or revision for controls.
             if ($row['terminal'] ?? false) {
+                $journal ??= new AdventureJournal();
+                $visit['game_time'] = $journal->dateTimeOf($row['observation_ticks'] ?? null);
                 $recentVisits[] = $visit;
                 continue;
             }

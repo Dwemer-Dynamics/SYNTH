@@ -2,24 +2,26 @@
 {% set page = {key: 'automations', class: 'control-view automations', title: 'Automations', note: 'Daily routines, open commitments and social visits for the loaded playthrough. Stored plans do not confirm in-game activity.'} %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path }}/assets/control.css">
-<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=routine-hours-1">
+<link rel="stylesheet" href="{{ ui_base_path }}/assets/automations.css?v=visit-filters-1">
 {% endblock %}
 {% block page_body %}
 <noscript>Enable JavaScript to read automations.</noscript>
 <div class="control-filters" role="search" aria-label="Filter automations">
+    <label class="control-grow"><span class="visually-hidden">Search automations</span><input data-search type="search" maxlength="128" placeholder="NPC, plugin, place or task"></label>
     <label>Show<select data-group>
         <option value="">All work</option>
         <option value="routines">Daily routines</option>
         <option value="commitments">Open commitments</option>
         <option value="visits">Social visits</option>
     </select></label>
-    <label class="control-grow">Search<input data-search type="search" maxlength="128" placeholder="NPC, plugin, place or task"></label>
-    <button type="button" data-clear>Clear filters</button>
-    <button type="button" data-refresh>Refresh</button>
+    <div class="work-actions">
+        <button type="button" data-clear>Clear filters</button>
+        <button type="button" data-refresh>Refresh</button>
+    </div>
 </div>
 <p class="synth-status" role="status" data-status></p>
 <p class="synth-status" role="status" data-result hidden></p>
 <p class="synth-muted" data-context></p>
 <div data-work></div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/automations.js?v=routine-hours-2" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/automations.js?v=visit-filters-1" defer></script>{% endblock %}

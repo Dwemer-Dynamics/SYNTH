@@ -319,11 +319,11 @@ final class AutomationDao {
         $social = new SocialTaskDao($db);
         $rows = $social->visibleRows($cte, $scope, $scope + ['request_id' => ''], $player);
         $visits = [];
-        $recentCount = 0;
+        $recent = [];
         foreach ($rows as $row) {
             // Keep the pending-first window intact and stop checking history after five verified results.
             $terminal = in_array($row['status'], ['completed', 'cancelled', 'failed'], true);
-            if ($terminal && $recentCount >= 5) {
+            if ($terminal && count($recent) >= 5) {
                 continue;
             }
             $proof = $this->connection()->fetchAssociative(
@@ -351,12 +351,34 @@ final class AutomationDao {
             }
             if ($terminal) {
                 $visits[] = $row + $proof + ['terminal' => true];
-                ++$recentCount;
+                $recent[(int) $row['history_event_id']] = array_key_last($visits);
                 continue;
             }
             $row['claimed'] = $row['progress_session'] === $session && (int) $row['progress_generation'] === $generation
                 && $row['execution_id'] !== null && $social->leaseHeld($row['task_id'], $scope, $row['execution_id']);
             $visits[] = $row + $proof;
+        }
+
+        // Date only the selected observations. A visible event can outlive its snapshot on rewind.
+        if ($recent) {
+            $ids = implode(',', array_keys($recent));
+            $clocks = $db->fetchAll($cte . " SELECT h.id, c.context_payload#>>'{world,game_time_ticks}' AS ticks
+                FROM public.core_history_event h
+                JOIN public.core_runtime_context c ON c.session_id = h.session_id AND c.generation = h.generation
+                    AND c.playthrough_id = h.playthrough_id
+                    AND c.snapshot_sequence = COALESCE(h.scene_context_sequence, h.context_sequence)
+                WHERE h.id IN ($ids) AND c.player_identity_id = $player
+                    AND jsonb_typeof(c.context_payload#>'{world,game_time_ticks}') = 'number'
+                    AND EXISTS (SELECT 1 FROM native_ancestry scope
+                        WHERE scope.session_id = c.session_id AND scope.generation = c.generation
+                            AND scope.playthrough_id = c.playthrough_id AND scope.reader_player_id = c.player_identity_id
+                            AND c.snapshot_sequence <= scope.snapshot_sequence AND c.history_event_id <= scope.history_event_id)");
+            foreach ($clocks ?: [] as $clock) {
+                $ticks = $clock['ticks'];
+                if (preg_match('/^[1-9][0-9]{0,15}$/D', $ticks) === 1 && (int) $ticks <= 9007199254740991) {
+                    $visits[$recent[$clock['id']]]['observation_ticks'] = (int) $ticks;
+                }
+            }
         }
 
         return $visits;
