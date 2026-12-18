@@ -120,6 +120,7 @@ summary.synth-top-link::after { content: '▾'; color: var(--synth-text-muted, #
 
 .synth-top-all { display: none; }
 .synth-top-panel-all { left: auto; right: 0; --synth-panel-columns: 2; max-height: calc(100vh - 80px); overflow: auto; }
+.synth-top-panel-all .synth-top-item { white-space: normal; }
 @media (max-width: 1200px) {
     .synth-top-link, .synth-top-title { padding: 0 10px; letter-spacing: 0.4px; }
     .synth-top-title .synth-top-label { font-size: 17px; letter-spacing: 1px; }
