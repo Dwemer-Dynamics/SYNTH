@@ -33,6 +33,13 @@ final class TurnCueInjections
                 strval(\Synth\Bootstrap::config('TEMPLATE_DIALOG') ?? ''),shouldTriggerRPGComment($worldChange['kind']));
         }
 
+        // An overheard reaction's cue is the two stored lines (ContextManager\OverheardComment); its own chance, default 0.
+        if ($gameRequest[0]==='overheard_reaction' && isset(\Synth\Bootstrap::config('SYNTH_EXTERNAL_REQUEST')['overheard_change'])) {
+            $PROMPTS['overheard_reaction']=\Synth\Managers\ContextManager\OverheardComment::prompt(
+                \Synth\Bootstrap::config('SYNTH_EXTERNAL_REQUEST')['overheard_change'],strval(\Synth\Bootstrap::config('TEMPLATE_DIALOG') ?? ''),
+                \Synth\Managers\ContextManager\EventCommentChance::allows(\Synth\Managers\ContextManager\EventCommentCatalog::OVERHEARD,$wireEvent,[]));
+        }
+
         // Inject random narration prompt if this is a narration event
         // This must happen AFTER the prompt table is built to avoid being overwritten
         // Inject as the "cue" so it appears as the penultimate user message (like section 81 for normal NPCs)

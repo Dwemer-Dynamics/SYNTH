@@ -219,6 +219,8 @@ public:
             if (observed_dialogue_available) {
                 result.push_back("context.observed_dialogue");
                 result.push_back("context.dialogue_topic");
+                // A follower's remark on two overheard lines; the server grants it only while its chance is above 0.
+                result.push_back("dialogue.overheard_reactions");
             }
             // Reading capture is an audited flat adapter; VR never advertises it.
             if (reading_events_available) result.push_back("context.reading_events");

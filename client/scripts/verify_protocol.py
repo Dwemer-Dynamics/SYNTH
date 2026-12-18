@@ -425,6 +425,8 @@ def validate_payloads(value: dict[str, Any], path: Path) -> None:
         raise ValidationError(f"{path}: player reaction ID exceeds wire-safe integer")
     if payload_type == "trigger" and payload.get("kind") == "world_reaction" and int(payload["event_id"][6:]) > 9007199254740991:
         raise ValidationError(f"{path}: world reaction ID exceeds wire-safe integer")
+    if payload_type == "trigger" and payload.get("kind") == "overheard_reaction" and int(payload["event_id"][9:]) > 9007199254740991:
+        raise ValidationError(f"{path}: overheard reaction ID exceeds wire-safe integer")
     if payload_type == "trigger" and "candidates" in payload:
         # The asked actor is one of the offered speakers, and every offer belongs to its playthrough.
         key = lambda actor: (actor["form_id"].upper(), actor["origin_plugin"].lower(), actor["playthrough_id"])
