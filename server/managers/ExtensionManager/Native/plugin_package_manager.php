@@ -468,7 +468,7 @@ final class DwemerPluginPackageManager
                 }
                 // Suppressed removal errors can leave either path behind.
                 clearstatcache();
-                if (!file_exists($stage) && !is_link($stage) && !file_exists($archive) && !is_link($archive)) {
+                if ($this->confirmedAbsent($stage) && $this->confirmedAbsent($archive)) {
                     return true;
                 }
             } catch (Throwable) {
@@ -476,6 +476,14 @@ final class DwemerPluginPackageManager
             }
         }
         return false;
+    }
+
+    // A failed lookup can mean the parent directory is inaccessible, even when the file still exists.
+    private function confirmedAbsent(string $path): bool {
+        $parent = dirname($path);
+        return is_dir($parent) && is_readable($parent)
+            && (DIRECTORY_SEPARATOR !== '/' || is_executable($parent))
+            && !file_exists($path) && !is_link($path);
     }
 
     private function activateServerComponent(array $job): array
