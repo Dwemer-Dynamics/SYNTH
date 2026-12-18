@@ -8,10 +8,14 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     const summary = byId('life-summary').querySelector('span'), server = byId('life-server');
     let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
-    let displayed;
+    const target = byId('home-target'), tabs = roster.parentElement, content = byId('life-content');
+    let displayed, home;
 
     function clear() {
-        displayed = undefined;
+        displayed = home = undefined;
+        target.textContent = '';
+        target.hidden = true;
+        panel.classList.remove('home');
         panel.hidden = true;
         server.hidden = true;
         list.replaceChildren();
@@ -23,6 +27,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
 
     // Keep only same-roster refreshes and confirmed earlier pages visible during a read.
     function read(direction) {
+        if (panel.hidden || (home && !home.read)) return;
         if (!slot) displayed = undefined;
         const append = direction === 'older';
         const keepRoster = !slot && actor.length > 0;
@@ -55,10 +60,14 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         older.disabled = append;
         summary.textContent = slot ? 'Recent history · ' + actor.value + ' · Up to 100 entries' : 'Enrolled NPCs';
         status.textContent = 'Loading…';
-        server.textContent = slot ? 'Open history on server' : 'Open on server';
-        server.title = slot ? "Close this page and open the server's History" :
-            "Close this page and open the server's Background Life page";
-        pending = send(direction, slot, displayed?.roster);
+        if (!home) {
+            server.textContent = slot ? 'Open history on server' : 'Open on server';
+            server.title = slot ? "Close this page and open the server's History" :
+                "Close this page and open the server's Background Life page";
+        }
+        // Posting can synchronously clear the reader on disconnect.
+        const ticket = send(direction, slot, displayed?.roster);
+        if (!panel.hidden) pending = ticket;
     }
 
     function latest() { read(slot ? 'latest' : 'roster'); }
@@ -79,13 +88,22 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         latest();
     };
     back.onclick = () => {
+        if (panel.hidden) return;
+        const wasHome = !!home, owned = !home || home.read;
         clear();
-        menu();
-        send('back');
+        menu(wasHome);
+        if (owned) send('back');
     };
     server.onclick = event => {
-        if (event.isTrusted && document.hasFocus() && !panel.hidden && !server.hidden)
-            dashboard(slot ? 'serverLifeHistory' : 'serverLife');
+        if (!event.isTrusted || !document.hasFocus() || panel.hidden || server.hidden) return;
+        if (home) {
+            // A second pointer click may land where the launcher used to be.
+            const first = home.click;
+            if (document.activeElement !== server || event.detail > 1 ||
+                (event.detail && first.detail && event.timeStamp - first.timeStamp < 800 &&
+                    Math.hypot(event.clientX - first.clientX, event.clientY - first.clientY) < 12)) return;
+            dashboard('browserHome');
+        } else dashboard(slot ? 'serverLifeHistory' : 'serverLife');
     };
     byId('life-close').onclick = close;
     refresh.onclick = retry.onclick = latest;
@@ -102,6 +120,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
 
     function renderRoster(rows, binding) {
         displayed = binding;
+        if (home) summary.textContent = 'Background Life · ' + rows.length + (rows.length === 1 ? ' NPC' : ' NPCs');
         history.onclick = () => {
             if (displayed === binding && !slot && !pending && actor.length) selectActor(actor.selectedIndex);
         };
@@ -167,7 +186,9 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         const size = Array.isArray(data.rows) ? data.rows.length : -1;
         const invalid = slot ? data.pageIndex !== page || page > 9 || size > 10 ||
             (page > 0 && !size) || (data.more && (page === 9 || size !== 10)) : size > 200;
-        if (!data.ok || size < 0 || invalid) {
+        const invalidRoster = home && !slot && (data.pageIndex !== 0 || data.more ||
+            (size > 0 && (typeof data.roster !== 'string' || !data.roster)));
+        if (!data.ok || size < 0 || invalid || invalidRoster) {
             list.replaceChildren();
             byId('life-columns').hidden = true;
             if (!slot) actor.replaceChildren();
@@ -215,5 +236,33 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         } else if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
     }
 
-    return {open(granted) { clear(); panel.hidden = false; server.hidden = !granted; latest(); roster.focus(); }, clear, receive, key, active: () => !panel.hidden};
+    // Both presentations use one native cursor. Home may have only the external grant.
+    function open(granted, context) {
+        clear();
+        home = context;
+        panel.hidden = false;
+        server.hidden = !granted;
+        byId('life-title').textContent = home ? 'Server Home' : 'Background Life';
+        byId('life-close').textContent = home ? '× Close' : '×';
+        back.textContent = home ? 'Back' : 'Menu';
+        tabs.hidden = refresh.hidden = content.hidden = !!home && !home.read;
+        if (home) {
+            panel.classList.add('home');
+            target.hidden = false;
+            target.textContent = 'Target · ' + home.name;
+            server.textContent = 'Open full dashboard in browser';
+            server.title = 'Close this menu and open Server Home in your browser';
+            back.focus();
+            if (!home.read) {
+                summary.textContent = 'Background Life unavailable. Reopen the menu to try again.';
+                return;
+            }
+        }
+        latest();
+        if (!context) roster.focus();
+    }
+
+    // Drop local observations if focus is lost before native retirement.
+    window.addEventListener('blur', () => { if (home) back.click(); });
+    return {open, clear, receive, key, active: () => !panel.hidden};
 }
