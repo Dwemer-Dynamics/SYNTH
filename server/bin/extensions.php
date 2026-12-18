@@ -14,7 +14,7 @@ $manager = new ExtensionManager(dirname(__DIR__));
 // The command-line database session, for what needs the extension's own tables.
 $bootDatabase = static function (): void {
     require_once dirname(__DIR__).'/lib/runtime_bootstrap.php';
-    synthRuntimeBootstrap(dirname(__DIR__).DIRECTORY_SEPARATOR, ['run_db_updates' => false]);
+    synthRuntimeBootstrap(dirname(__DIR__).DIRECTORY_SEPARATOR, ['run_db_updates' => false, 'throw_db_connection_errors' => true]);
     \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
 };
 $command = $argv[1] ?? 'list';
