@@ -139,7 +139,7 @@ public:
             return;
         }
         if (answer.accepted && answer.received == in_flight_ && answer.valid <= in_flight_ &&
-            answer.refused <= in_flight_ - answer.valid) {
+            answer.refused <= 16 && answer.refused <= in_flight_ - answer.valid) {
             const auto stored = std::min(answer.valid, in_flight_);
             progress_.accepted += stored;
             progress_.refused += in_flight_ - stored;
