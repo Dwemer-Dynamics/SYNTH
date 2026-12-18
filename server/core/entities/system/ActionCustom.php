@@ -19,9 +19,14 @@ final class ActionCustom extends AbstractActionCustom
         return ActionCustomDao::current()->withCatalogLock($edit);
     }
 
+    /** Include codes hidden by the combined view when checking ownership. */
+    public static function storedCodes(): array {
+        return ActionCustomDao::current()->storedCodes();
+    }
+
     /** Save changed editor fields while holding the catalog lock. */
-    public static function patchCatalog(string $code, array $changes): bool {
-        return ActionCustomDao::current()->patchCatalog($code, $changes);
+    public static function patchCatalog(string $code, array $changes, ?array $defaults = null): bool {
+        return ActionCustomDao::current()->patchCatalog($code, $changes, $defaults);
     }
 
     /** Copies a loaded row into an untracked system object. */

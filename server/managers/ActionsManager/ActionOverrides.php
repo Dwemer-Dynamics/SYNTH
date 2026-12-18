@@ -59,6 +59,11 @@ final class ActionOverrides
                 throw new ActionOverrideRefused(ActionOverrideRefused::INVALID, $field . ' must be text of at most ' . ($field === 'action_name' ? self::MAX_NAME : self::MAX_TEXT) . ' characters.');
             }
             $patch[$field] = self::forStorage($value);
+            // Runtime tokens can expand beyond the registry's byte limit even for short input.
+            if (strlen($patch[$field]) > ActionRegistry::MAX_OVERRIDE_TEXT_BYTES) {
+                throw new ActionOverrideRefused(ActionOverrideRefused::INVALID,
+                    $field . ' exceeds ' . ActionRegistry::MAX_OVERRIDE_TEXT_BYTES . ' bytes after name substitution.');
+            }
         }
         if (array_key_exists('action_name', $patch)) {
             $patch['action_name'] = synthNormalizeActionCatalogDisplayActionName($patch['action_name']);
@@ -95,7 +100,7 @@ final class ActionOverrides
                         throw new ActionOverrideRefused(ActionOverrideRefused::CONFLICT, 'The prompt name is taken by ' . trim((string) $conflict['code_name']) . '. Keep prompt names unique.');
                     }
                 }
-                if (!ActionCustom::patchCatalog($code, $patch)) {
+                if (!ActionCustom::patchCatalog($code, $patch, self::missingDefaults($code))) {
                     throw new ActionOverrideRefused(ActionOverrideRefused::FAILED, 'The action could not be saved.');
                 }
                 $after = ActionCatalog::readAction($code);
@@ -110,6 +115,34 @@ final class ActionOverrides
         } finally {
             synthActionCatalogResetCache();
         }
+    }
+
+    /** Use raw defaults only for an unbacked built-in. Catalog reads fold case and trim stored codes. */
+    private static function missingDefaults(string $code): ?array {
+        $owner = null;
+        foreach (ActionRegistry::declarations() as $declaration) {
+            if (strcasecmp(trim($declaration->code), $code) !== 0) {
+                continue;
+            }
+            if ($owner !== null || $declaration->code !== $code) {
+                throw new ActionOverrideRefused(ActionOverrideRefused::INVALID, 'The action code is ambiguous.');
+            }
+            $owner = $declaration;
+        }
+
+        // An exact base and its exact override are one action. A differently spelled match is unsafe to edit.
+        $stored = false;
+        foreach (ActionCustom::storedCodes() as $candidate) {
+            if (strcasecmp(trim($candidate), $code) !== 0) {
+                continue;
+            }
+            if ($candidate !== $code) {
+                throw new ActionOverrideRefused(ActionOverrideRefused::INVALID, 'The action code is ambiguous.');
+            }
+            $stored = true;
+        }
+
+        return $stored ? null : $owner?->row();
     }
 
     /** The classic editor's storage form: player and NPC words become the runtime name tokens. */
