@@ -959,6 +959,9 @@ evidence. In-game flat and VR checks are listed in the SYNTH client's `docs/desi
 
 ## Configuration and UI
 
+- [ ] Edit a pronunciation and clear each list filter independently. Verify focus returns to the
+      corresponding search and the draft survives. Cancel the edit to enable Delete for that rule.
+
 - [ ] Move the NPC default and then the Narrator default. After each move, edit the former default
       without reloading the page and check that unrelated metadata survives. Fail the refresh and
       verify that retry only reads. Check Save All and Metadata JSON in two tabs. A stale draft must

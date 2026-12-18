@@ -187,6 +187,7 @@ SYNTH driver, so its tab only says so. Fallback Voices edits each TTS connector'
 every `xtts_clone.php?tab=` URL answers 302 to its Studio tab (the classic page is only a redirect since P43b). Pronunciations is `/ui/tts-studio/pronunciations` (`pronunciations.twig`,
 `assets/pronunciations.js`): the rules over `/api/v1/tts/pronunciations` (edit API write gate), with ▶ buttons that speak a
 spelling through the Audition route; `xtts_clone.php?tab=pronunciations` answers 302 there.
+Clear filter resets only its own list and returns focus to its search. Cancel an edit before deleting that rule.
 
 Their Configuration hub tabs (`globals`, `profiles`, `prompts`) answer 302 there. R13b moved the classic pages' rest here
 and retired `ui/global_settings.php`, `ui/core/core_profiles.php` and `ui/prompts_manager.php` (302 to these pages):
