@@ -56,9 +56,12 @@ final class TurnCompanionReading
         }
         if ($companionReading!==null) {
             synth_protocol_assert_request_active();
-            // TtsStudio/Native/player_tts.php reads the turn's $gameRequest from the including scope.
-            $gameRequest = $turn->gameRequest;
-            require dirname(__DIR__).'/TtsStudio/Native/player_tts.php';
+            // Only a real player line keeps its transcript: the automatic trigger has none, and player_tts.php would voice
+            // the trigger's Narrator history text as player speech. player_tts.php reads $gameRequest from this scope.
+            if (in_array($readingEvent['type'] ?? '', ['input_text', 'input_audio'], true)) {
+                $gameRequest = $turn->gameRequest;
+                require dirname(__DIR__).'/TtsStudio/Native/player_tts.php';
+            }
             \Synth\Bootstrap::set('SCRIPTLINE_LISTENER', $companionReading['listener']['display_name'] ?? \Synth\Bootstrap::config('PLAYER_NAME'));
             returnLines($companionReading['lines'],true,false);
             synth_protocol_assert_request_active();
