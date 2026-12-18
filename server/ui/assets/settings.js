@@ -28,7 +28,7 @@ const synthSettingsLayout = (() => {
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
         ],
         'global-connectors': [
-            ['Decision', 'Choose how NPCs select actions. Dialogue models are chosen per profile.', [
+            ['Decision Model', 'Choose how NPCs select actions. Dialogue models are chosen per profile.', [
                 'JEV_ACTIONS_ENABLED', 'CORE_CONNECTOR_DECISION', ['JEV_ACTION_TIMEOUT_MS', {min: 50, max: 750}], 'JEV_ACTION_MIN_CONFIDENCE']],
             ['Two-step actions', 'Choose the model and time limit for two-step actions.', [
                 'TWO_STEP_ACTIONS_ENABLED', 'CORE_CONNECTOR_TWO_STEP', ['TWO_STEP_ACTION_TIMEOUT_MS', {min: 500, max: 10000}]]],
