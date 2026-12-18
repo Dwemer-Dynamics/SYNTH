@@ -83,10 +83,10 @@ final class EventCommentCatalog
             'label' => 'A quest the Sole Survivor told you about moves on', 'rank' => 11, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => '{player} has made progress on a quest you were told about.',
         ],
-        // Said through an overheard_reaction trigger; the heard lines are added by OverheardComment.
+        // Said through an overheard_reaction trigger; OverheardComment appends the two heard lines.
         self::OVERHEARD => [
             'label' => 'A companion overhears two NPCs talking', 'rank' => 12, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
-            'fact' => 'You have just overheard {first} and {second} talking nearby.',
+            'fact' => 'You have just overheard {first} and {second} talking nearby:',
         ],
     ];
 
