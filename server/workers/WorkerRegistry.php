@@ -22,6 +22,7 @@ use Synth\Workers\Player2\Player2HealthWorker;
 use Synth\Workers\Profiles\DynamicProfileWorker;
 use Synth\Workers\Profiles\ProfileAutofillWorker;
 use Synth\Workers\Relationships\RelationshipWorker;
+use Synth\Workers\RumorScan\RumorScanWorker;
 use Synth\Workers\Speech\SpeechWorker;
 use Synth\Workers\WaitDiary\WaitDiaryWorker;
 
@@ -44,6 +45,7 @@ final class WorkerRegistry
         SpeechWorker::NAME => SpeechWorker::class,
         ProfileAutofillWorker::NAME => ProfileAutofillWorker::class,
         ExtensionEventsWorker::NAME => ExtensionEventsWorker::class,
+        RumorScanWorker::NAME => RumorScanWorker::class,
         // The former name of memory-context, in no lane; kept so older launch scripts still work.
         MemoryWorker::NAME => MemoryWorker::class,
     ];
@@ -67,6 +69,7 @@ final class WorkerRegistry
             BglLettersWorker::NAME,
             Player2HealthWorker::NAME,
             ExtensionEventsWorker::NAME,
+            RumorScanWorker::NAME,
         ],
         'speech' => [SpeechWorker::NAME],
     ];
