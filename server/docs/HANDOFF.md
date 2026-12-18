@@ -1,20 +1,5 @@
 # SYNTH server developer handoff
 
-## Auto Chat speech upgrade
-
-Migration 59 (`Version20261229200000`) binds new Auto Chat speech messages to their jobs.
-Older processes can complete or replay these messages without checking ownership. Use an exclusive upgrade.
-
-1. Stop admission and drain requests, workers, scheduled jobs and connection pools on every host.
-   Prevent retired processes from reconnecting. Disabling a login leaves existing sessions active.
-   Verify that retired sessions have closed and that only the replacement build can use the new access.
-2. Apply the migration as the schema owner. Verify the ledger, schema manifest and queue bindings before
-   starting fresh processes. If versions overlapped, reconcile suspect rows before reopening traffic.
-   A shared cache key cannot establish which job owns a message.
-3. For rollback, drain and isolate the replacement processes first. The downgrade refuses retained job
-   markers or queue bindings. Keep compatible code in place until those records are reconciled.
-   Verify migration 58 before restoring older access.
-
 ## Event comment chances
 
 [Event comments](../managers/ContextManager/README.md#event-comments) use separate companion combat and
@@ -175,6 +160,21 @@ private player grant. An explicit `note_share` hands the newest visible read to 
 which then gets the bounded, quoted `<shared_notes>` block on both prompt routes and can read the note aloud (a
 `core_readable` row of kind `note`), only from saves that contain the share. Ported to the `core_*` schema and
 ReadingManager in P27b (2026-12-10); not run against a database or in game. See [READABLE-NOTES.md](READABLE-NOTES.md).
+
+## Auto Chat speech upgrade
+
+Migration 59 (`Version20261229200000`) binds new Auto Chat speech messages to their jobs.
+Older processes can complete or replay these messages without checking ownership. Use an exclusive upgrade.
+
+1. Stop admission and drain requests, workers, scheduled jobs and connection pools on every host.
+   Prevent retired processes from reconnecting. Disabling a login leaves existing sessions active.
+   Verify that retired sessions have closed and that only the replacement build can use the new access.
+2. Apply the migration as the schema owner. Verify the ledger, schema manifest and queue bindings before
+   starting fresh processes. If versions overlapped, reconcile suspect rows before reopening traffic.
+   A shared cache key cannot establish which job owns a message.
+3. For rollback, drain and isolate the replacement processes first. The downgrade refuses retained job
+   markers or queue bindings. Keep compatible code in place until those records are reconciled.
+   Verify migration 58 before restoring older access.
 
 ## Auto Chat candidate
 
