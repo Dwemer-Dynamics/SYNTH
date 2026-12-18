@@ -83,6 +83,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         actor.selectedIndex = index;
         selectedForm = actor.value;
         slot = index + 1;
+        history.disabled = false;
         if (document.activeElement !== actor) history.focus();
         latest();
     }
