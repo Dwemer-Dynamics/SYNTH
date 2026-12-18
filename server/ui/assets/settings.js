@@ -559,7 +559,7 @@ SynthUi.page('settings', ctx => {
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
                 'aria-label': 'Show ' + row.label + ' on the Common tab'});
             star.addEventListener('click', () => toggle(row.key, star));
-            row.node.querySelector('.st-row-head').nextElementSibling.after(star);
+            row.node.querySelector('.st-row-head').prepend(star);
             homes.set(row.key, {row, marker, category: row.category, where: row.where, star});
         }
         place();
