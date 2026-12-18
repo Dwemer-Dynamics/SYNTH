@@ -104,3 +104,39 @@
     #life-actor { width: calc(100% - 42px); }
     #life-status { flex-basis: 100%; }
 }
+
+/* Browser shell proportions with local menu zoom and the shared Life scrollport. */
+#life-panel.home {
+    width: calc(80vw / var(--scale, 1));
+    height: calc(80vh / var(--scale, 1));
+    background: rgba(20,20,24,.95);
+    border-color: rgba(242,124,17,.45);
+    border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(0,0,0,.55);
+    overflow: hidden;
+}
+#life-panel.home header { justify-content: flex-end; padding: 8px 10px; }
+.home #life-title { margin-right: auto; }
+.home #life-close {
+    border: 2px solid #f27c11;
+    border-radius: 6px;
+    background: #f27c11;
+    color: #1c1c20;
+    font: 600 16px Arial, sans-serif;
+    padding: 10px 20px;
+}
+.home #life-close:hover { background: #ff9b42; }
+#home-target {
+    padding: 6px 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    flex: none;
+}
+.home #life-summary { flex: none; flex-wrap: wrap; }
+.home #life-server { max-width: 100%; }
+.home #life-list button { scroll-margin: 6px; }
+@media (max-width: 900px) {
+    #life-panel.home { width: calc(96vw / var(--scale, 1)); height: calc(94vh / var(--scale, 1)); }
+    .home #life-close { padding: 10px 12px; }
+}

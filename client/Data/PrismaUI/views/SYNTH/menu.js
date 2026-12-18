@@ -33,14 +33,15 @@
         const ticket = ++request;
         command('bglRead', slot ? {direction, slot, roster} : {direction}, ticket);
         return ticket;
-    }, () => {
+    }, home => {
         master.hidden = false;
-        byId('open-life')?.focus();
+        byId(home ? 'browser-home-button' : 'open-life')?.focus();
     }, close, action => {
-        if (!session || destination || pendingClose || disconnected || !can('backgroundLife') || !can('lifeDashboard')) return;
+        if (!session || session.type !== 'masterMenuSetState' || destination || pendingClose || disconnected) return;
+        if (action === 'browserHome' ? !can('browserHome') : !can('backgroundLife') || !can('lifeDashboard')) return;
         destination = action;
-        command(action);
         life.clear();
+        command(action);
     });
     const diaries = createDiaryReader(byId, (role, direction) => {
         const ticket = ++request;
@@ -508,7 +509,7 @@
         for (const [action, id, label, help, icon] of [
             ['voiceUtilities', 'utilities-button', 'Utilities', 'Import game voices or stop an import.',
                 'M3 6h18 M3 12h18 M3 18h18 M8 3v6 M16 9v6 M8 15v6'],
-            ['browserHome', 'browser-home-button', 'Server Home', 'Open Server Home in your web browser.',
+            ['browserHome', 'browser-home-button', 'Server Home', 'View the target and Background Life here, or open the full dashboard in your browser.',
                 'M2 11 12 2l10 9 M5 9v12h5v-7h4v7h5V9'],
             ['serverPlugins', 'server-plugins-button', 'Server Plugins', 'View installed server plugins in your web browser.',
                 'M9 2v6 M15 2v6 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4']
@@ -527,6 +528,13 @@
             button.append(svg, label);
             button.onclick = event => {
                 if (session !== data || master.hidden || destination || disconnected || pendingClose || !can(action)) return;
+                // Home stays inside the current master opening until an explicit handoff.
+                if (action === 'browserHome') {
+                    if (!chat.hidden || !dialog.hidden || !available || !document.hasFocus()) return;
+                    master.hidden = true;
+                    life.open(true, {name: npc.name, read: can('backgroundLife'), click: event});
+                    return;
+                }
                 if (action === 'voiceUtilities') {
                     utilitiesClick = event.detail ? { x: event.clientX, y: event.clientY, time: event.timeStamp } : null;
                     master.hidden = true;
