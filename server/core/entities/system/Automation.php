@@ -63,22 +63,28 @@ final class Automation {
 
     /** Bind the review to the same generation whose load was probed. Check its stored init under the session lock. */
     public static function routineHours(int $id, array $hours, \Closure $review, \Closure $verifyLoad, ?string $expected): ?array {
+        return self::routineEdit($id, $hours, $review, $verifyLoad, $expected);
+    }
+
+    /** Share the load and schedule guards across hours and destination changes. */
+    public static function routineEdit(int $id, array $input, \Closure $review, \Closure $verifyLoad, ?string $expected,
+        int $placeLimit = 0): ?array {
         $load = AiQuest::loadedSession();
         if ($load === null) {
             return null;
         }
-        $checkedReview = static function (array $context, array $owner, array $slots, int $id, array $hours) use ($load, $review): ?array {
+        $checkedReview = static function (array $context, array $owner, array $slots, int $id, array $input) use ($load, $review): ?array {
             $session = RuntimeSessionDao::shared()->visualValidationRow($load['session_id']);
             if (($session['protocol_version'] ?? null) !== '2' || $session['active_generation'] !== $load['active_generation']
                 || $session['playthrough_id'] !== $load['playthrough_id'] || $session['state'] !== 'active') {
                 return null;
             }
 
-            return $review($context, $owner, $slots, $id, $hours);
+            return $review($context, $owner, $slots, $id, $input);
         };
 
-        return AutomationDao::shared()->routineHours($id, $hours, $checkedReview,
-            static fn (array $current): bool => $current === $load && $verifyLoad($current), $expected);
+        return AutomationDao::shared()->routineEdit($id, $input, $checkedReview,
+            static fn (array $current): bool => $current === $load && $verifyLoad($current), $expected, $placeLimit);
     }
 
     /** Keep social visits on the same player and snapshot. */

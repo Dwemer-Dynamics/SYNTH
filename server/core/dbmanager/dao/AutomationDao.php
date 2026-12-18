@@ -160,6 +160,12 @@ final class AutomationDao {
      * Never join an outer transaction or report success before our own commit.
      */
     public function routineHours(int $id, array $hours, \Closure $review, \Closure $verifyLoad, ?string $expected): ?array {
+        return $this->routineEdit($id, $hours, $review, $verifyLoad, $expected);
+    }
+
+    /** Share the load and schedule guards across hours and destination changes. */
+    public function routineEdit(int $id, array $input, \Closure $review, \Closure $verifyLoad, ?string $expected,
+        int $placeLimit = 0): ?array {
         $db = $this->connection();
         $idle = static fn (): bool => $db->isAutoCommit() && !$db->isTransactionActive()
             && (!($db->getDriver() instanceof \Synth\Core\Doctrine\SharedSessionDriver)
@@ -170,7 +176,7 @@ final class AutomationDao {
             return null;
         }
 
-        return $this->inTransaction(function () use ($db, $sessions, $load, $id, $hours, $review, $expected): ?array {
+        return $this->inTransaction(function () use ($db, $sessions, $load, $id, $input, $review, $expected, $placeLimit): ?array {
             $play = $load['playthrough_id'];
             // A reconnect must never let the final update escape the original transaction.
             $transaction = $db->fetchOne('SELECT pg_current_xact_id()::text');
@@ -212,6 +218,32 @@ final class AutomationDao {
             $owner['actor'] = (int) $owner['actor'];
             $owner['npc_form_id'] = $form;
 
+            // Lock the small remembered set in stable order before computing ranks or matching a choice.
+            if ($placeLimit > 0) {
+                $placeSql = 'SELECT id, playthrough_id, npc_form_id, npc_plugin, npc_name, place_name,
+                                    location_form_id, location_plugin, location_name, gamets, xmin::text AS version
+                               FROM public.core_npc_place
+                              WHERE playthrough_id = ? AND npc_form_id = ? AND lower(npc_plugin) = lower(?)
+                              ORDER BY id LIMIT ' . ($placeLimit + 1);
+                $keys = [$play, $form, $owner['npc_plugin']];
+                $remembered = $db->fetchAllAssociative($placeSql . ' FOR SHARE', $keys);
+                if (count($remembered) > $placeLimit) {
+                    return null;
+                }
+                $context['remembered'] = [];
+                foreach ($remembered as $place) {
+                    if (strcasecmp($place['npc_plugin'], $owner['npc_plugin']) !== 0) {
+                        return null;
+                    }
+                    $context['remembered'][] = [
+                        'choice' => hash('sha256', json_encode(['routine-place-v1', $load, $player, $context['anchor'],
+                            $owner, $rows, $id, $place], JSON_THROW_ON_ERROR)),
+                        'name' => $place['place_name'], 'location_form_id' => $place['location_form_id'],
+                        'location_plugin' => $place['location_plugin'],
+                    ];
+                }
+            }
+
             // Calculate global ranks after all lock waits, including a wait on a concurrent withdrawal.
             $rankSql = 'SELECT s.id, (SELECT count(*) FROM public.core_npc_schedule prior
                                         WHERE prior.playthrough_id = s.playthrough_id AND prior.id <= s.id) AS rank
@@ -239,16 +271,32 @@ final class AutomationDao {
                 && ($this->context($load)['snapshot_sequence'] ?? null) === $context['snapshot_sequence']
                 && $db->fetchAllAssociative($ownerSql, [$play, $form]) === $owners
                 && $db->fetchAllKeyValue($rankSql, [$play, $form]) === $ranks;
-            if (!$target || !($proposal = $review($context, $owner, $slots, $id, $hours)) || !$current()) {
+            if (!$target || !($proposal = $review($context, $owner, $slots, $id, $input)) || !$current()) {
                 return null;
             }
 
             // Ordinary publications can advance the frontier without changing the reviewed save.
-            $from = $hours['from_hour'] * 60;
-            $to = $hours['to_hour'] * 60;
-            $digest = hash('sha256', json_encode(['edit-routine-hours-v1', $load, $context['runtime_variant'],
-                $player, $context['anchor'], $context['capabilities'], $owner, $slots,
-                $id, $from, $to], JSON_THROW_ON_ERROR));
+            if ($placeLimit > 0) {
+                if (isset($proposal['places'])) {
+                    return $expected === null ? $proposal : null;
+                }
+                $place = $proposal['what']['proposed'];
+                $from = $target['start_minute'];
+                $to = $target['end_minute'];
+                $set = 'place_name = ?, location_form_id = ?, location_plugin = ?';
+                $values = [$place['name'], $place['location_form_id'], $place['location_plugin']];
+                $digest = hash('sha256', json_encode(['edit-routine-place-v1', $context['capabilities'], $slots,
+                    $proposal], JSON_THROW_ON_ERROR));
+            } else {
+                $from = $input['from_hour'] * 60;
+                $to = $input['to_hour'] * 60;
+                $digest = hash('sha256', json_encode(['edit-routine-hours-v1', $load, $context['runtime_variant'],
+                    $player, $context['anchor'], $context['capabilities'], $owner, $slots,
+                    $id, $from, $to], JSON_THROW_ON_ERROR));
+                $place = $target['place'];
+                $set = 'start_minute = ?, end_minute = ?';
+                $values = [$from, $to];
+            }
             if ($expected === null) {
                 return $proposal + ['expected' => $digest];
             }
@@ -257,12 +305,12 @@ final class AutomationDao {
             }
 
             $changed = $db->executeStatement(
-                'UPDATE public.core_npc_schedule SET start_minute = ?, end_minute = ?, revision = revision + 1,
+                'UPDATE public.core_npc_schedule SET ' . $set . ', revision = revision + 1,
                         updated_at = clock_timestamp()
                   WHERE playthrough_id = ? AND id = ? AND npc_form_id = ? AND npc_plugin = ? AND activity = ?
                     AND start_minute = ? AND end_minute = ? AND revision = ? AND xmin::text = ?
                     AND pg_current_xact_id()::text = ?',
-                [$from, $to, $play, $id, $form, $target['npc_plugin'], $target['activity'], $target['start_minute'],
+                [...$values, $play, $id, $form, $target['npc_plugin'], $target['activity'], $target['start_minute'],
                     $target['end_minute'], $target['revision'], $target['version'], $transaction]
             );
             // A trigger can retain or rewrite values even when PostgreSQL counts one updated row.
@@ -273,13 +321,14 @@ final class AutomationDao {
                     AND place_name IS NOT DISTINCT FROM ? AND location_form_id IS NOT DISTINCT FROM ?
                     AND location_plugin IS NOT DISTINCT FROM ? AND pg_current_xact_id()::text = ?',
                 [$play, $id, $form, $target['npc_plugin'], $target['activity'], $from, $to, $target['revision'] + 1,
-                    $target['npc_name'], $target['place_name'], $target['location_form_id'], $target['location_plugin'],
+                    $target['npc_name'], $place['name'] ?? null, $place['location_form_id'] ?? null, $place['location_plugin'] ?? null,
                     $transaction]
             );
             // Confirm that updating this window did not also change another activity.
             $siblings = static fn (array $list): array => array_filter($list,
                 static fn (array $row): bool => (int) $row['id'] !== $id);
             if (!$saved || !$current()
+                || ($placeLimit > 0 && $remembered !== $db->fetchAllAssociative($placeSql, $keys))
                 || $siblings($rows) !== $siblings($db->fetchAllAssociative($scheduleSql, [$play, $form]))) {
                 throw new \RuntimeException('Routine changed during confirmation.');
             }

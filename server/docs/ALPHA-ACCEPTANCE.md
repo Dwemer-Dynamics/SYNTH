@@ -156,6 +156,14 @@
 
 ## Automations
 
+- [ ] On flat, edit the place of an overnight work routine. Review the old and new places, including
+      their plugins. Cancel and verify no change. Save and verify one revision increase, unchanged
+      hours and an unchanged sleep routine. Check the next accepted context for the new destination.
+- [ ] Reassign the same remembered name before saving. Verify refusal and a fresh review. Repeat
+      after changing loads. Lose a save reply and verify the page reads again without repeating the save.
+- [ ] Check a sleep routine without a fixed place, an NPC without alternatives, an entry beyond the
+      first 32 and a VR session. Only eligible flat routines should offer a destination change.
+
 - [ ] Flat: drop one commitment and verify the other plugin’s task survives. Refuse stale confirmations after reload or disconnect. Check VR has no Drop button.
 
 - [ ] Flat: check overnight schedules, more than 32 entries, same form across plugins, deadlines, expired visit claims and reloading an older checkpoint. Confirm private visits stay hidden.

@@ -180,6 +180,10 @@ difference between a predicted routine place and an observed position.
 
 Settings → Tools → Automations shows the loaded playthrough and can drop one confirmed commitment on flat. See [NpcTaskManager](../managers/NpcTaskManager/README.md#automations).
 
+On flat, Edit place lets you review a remembered destination before changing one work or sleep
+routine. Check the plugin and form ID when names match. The game receives the saved destination
+with its next updated schedule. Travel or sleep already underway can continue.
+
 ## NPC profile selection
 
 Open saved shared profile follows the last confirmed assignment. View assigned NPCs filters by that

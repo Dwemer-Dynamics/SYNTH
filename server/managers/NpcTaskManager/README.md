@@ -90,6 +90,17 @@ window, destination and row version. Removal is permanent. The game replaces its
 an updated schedule status. Travel or sleep already started can continue. A later entry beyond
 the 32-entry limit can now enter the list. There is no execution or interruption receipt.
 
+Edit place uses the same management route and loaded flat game as Edit hours. For an eligible
+routine in the first 32 entries, send the string ID and load digest with `LIST_ROUTINE_PLACES`.
+Choose from this NPC's remembered places. Send the returned `choice` with `REVIEW_ROUTINE_PLACE`.
+Check the actor, current and proposed destinations, daily window and warning. Only an explicit
+Save sends `EDIT_ROUTINE_PLACE` with that choice and the review's `expected` digest.
+
+Changing a remembered destination requires a fresh choice and review. A successful edit advances
+one revision and leaves the activity, hours and other routine intact. A changed revision can cause
+another attempt on the same game day. After a lost reply, reload and check the saved routine before
+editing again. Saving does not establish arrival or bed use.
+
 ## Not proven
 
 - Nothing here has run against a live database or in game.

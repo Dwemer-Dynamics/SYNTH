@@ -1,6 +1,6 @@
 <?php
 
-/** Inspect automations, review routine hours or confirm a single change. */
+/** Inspect automations, review a routine or confirm a single change. */
 
 declare(strict_types=1);
 
@@ -54,7 +54,14 @@ if ($write) {
     $body = is_string($raw) ? json_decode($raw, true, 4) : null;
     $action = $body['confirm'] ?? null;
     $hours = in_array($action, ['REVIEW_ROUTINE_HOURS', 'EDIT_ROUTINE_HOURS'], true);
-    $fields = $hours ? ($action === 'EDIT_ROUTINE_HOURS' ? 6 : 5) : 4;
+    $places = in_array($action, ['LIST_ROUTINE_PLACES', 'REVIEW_ROUTINE_PLACE', 'EDIT_ROUTINE_PLACE'], true);
+    $edit = in_array($action, ['EDIT_ROUTINE_HOURS', 'EDIT_ROUTINE_PLACE'], true);
+    $fields = match ($action) {
+        'LIST_ROUTINE_PLACES' => 3,
+        'EDIT_ROUTINE_PLACE', 'REVIEW_ROUTINE_HOURS' => 5,
+        'EDIT_ROUTINE_HOURS' => 6,
+        default => 4,
+    };
     // No allowed value contains a colon. Count separators too so duplicate JSON keys cannot disappear.
     if (!is_array($body) || count($body) !== $fields || strlen($raw) > $limit || substr_count($raw, ':') !== $fields
         || !is_string($body['id'] ?? null) || preg_match('/^[1-9][0-9]{0,18}$/D', $body['id']) !== 1
@@ -63,9 +70,11 @@ if ($write) {
         || ($hours && (!is_int($body['from_hour'] ?? null) || !is_int($body['to_hour'] ?? null)
             || min($body['from_hour'], $body['to_hour']) < 0 || max($body['from_hour'], $body['to_hour']) > 23
             || $body['from_hour'] === $body['to_hour']))
-        || ($action === 'EDIT_ROUTINE_HOURS' && (!is_string($body['expected'] ?? null)
+        || ($places && $action !== 'LIST_ROUTINE_PLACES' && (!is_string($body['choice'] ?? null)
+            || preg_match('/^[a-f0-9]{64}$/D', $body['choice']) !== 1))
+        || ($edit && (!is_string($body['expected'] ?? null)
             || preg_match('/^[a-f0-9]{64}$/D', $body['expected']) !== 1))
-        || (!$hours && (!in_array($action, ['DROP', 'CANCEL_ROUTINE'], true)
+        || (!$hours && !$places && (!in_array($action, ['DROP', 'CANCEL_ROUTINE'], true)
             || !is_string($body['revision'] ?? null) || preg_match('/^[a-f0-9]{64}$/D', $body['revision']) !== 1))) {
         synthApiRefuse(400, 'Choose one open commitment or daily routine.', 'bad_body');
         return;
@@ -77,10 +86,12 @@ try {
     $db = \Synth\Bootstrap::db();
     \Synth\Core\DbManager\Database::boot($db);
     if ($write) {
-        if ($hours) {
-            $result = Automations::routineHours($body);
+        if ($hours || $places) {
+            $result = $places ? Automations::routinePlace($body) : Automations::routineHours($body);
             if ($result === null) {
-                synthApiRefuse(409, 'Could not verify these routine hours. Refresh and review again.', 'stale_routine');
+                $message = $places ? 'Could not verify this routine place. Refresh and review again.'
+                    : 'Could not verify these routine hours. Refresh and review again.';
+                synthApiRefuse(409, $message, 'stale_routine');
                 return;
             }
             synthApiSend(200, ['ok' => true] + $result);
