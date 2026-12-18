@@ -1,7 +1,15 @@
 # Mod API, version 2
 
-Other Fallout 4 mods can feed SYNTH and extend it, the way CHIM 4's `CHIM_API` lets Skyrim plugins
-do. Version 2 adds two things to the [native event API](NATIVE-EVENT-API.md) (version 1, unchanged):
+To ask a loaded NPC to speak, start with the [native event API](NATIVE-EVENT-API.md)
+and the [V1 C++ request](../../examples/plugin-actions/sample_external_request.cpp).
+For flat scripts, see the [Papyrus bridge](PAPYRUS-API.md) and
+[activation example](../../examples/plugin-actions/SampleSynthCommentOnActivate.psc).
+Both [examples](../../examples/plugin-actions/README.md) are source only.
+
+For server work, choose between a [bundled package](../../../server/managers/ExtensionManager/Native/README.md)
+and a [server extension](../../../server/managers/ExtensionManager/README.md).
+
+Version 2 keeps the V1 request functions and adds two features.
 
 - **Context events.** A mod reports a line NPCs may see in their prompts ("Raiders are attacking
   Sanctuary Hills."). Native plugins and Papyrus scripts can both send one.
@@ -25,6 +33,22 @@ do. Version 2 adds two things to the [native event API](NATIVE-EVENT-API.md) (ve
 - `SYNTH_GetExternalAPI(2)` returns `SynthExternalAPIV2`. Its first four fields are the version 1
   table. Check `size == sizeof(SynthExternalAPIV2)` (48 bytes on x64) and `version == 2`.
 - Any other version returns null. Fields are only ever appended.
+
+Use the sample's `GetProcAddress` lookup for `SYNTH_GetExternalAPI` on the already loaded
+DLL. Pass the resulting function pointer to this check before using any V2 fields.
+
+```cpp
+const SynthExternalAPIV2* findV2(SynthGetExternalAPIFn getApi) {
+    if (!getApi) return nullptr;
+    const auto* table = getApi(SYNTH_EXTERNAL_API_VERSION_2);
+    if (!table || table->size != sizeof(SynthExternalAPIV2) ||
+        table->version != SYNTH_EXTERNAL_API_VERSION_2) return nullptr;
+    return reinterpret_cast<const SynthExternalAPIV2*>(table);
+}
+```
+
+If this returns null, skip V2 features. For [plugin actions](#plugin-actions), register
+before the session starts and complete each callback once.
 
 Status codes are the version 1 codes: 0 accepted, 1 invalid, 2 unavailable, 4 busy (3, stale, is
 only for version 1 requests).
