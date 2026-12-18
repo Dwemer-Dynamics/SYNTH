@@ -129,12 +129,18 @@ final class ExtensionState
         if (!file_exists($this->file)) return new \stdClass();
         $json = is_file($this->file) ? @file_get_contents($this->file, false, null, 0, 1048577) : false;
         if ($json === false || strlen($json) > 1048576) throw new \RuntimeException('extension_state_invalid');
-        return self::decodeObject($json);
+        return self::readObject($json, true);
     }
 
     // Reject duplicate properties and lossy number conversions. Strip strings before comparing
     // JSON structure so escaped characters and whitespace inside a value remain immaterial.
     public static function decodeObject(string $json): \stdClass
+    {
+        return self::readObject($json, false);
+    }
+
+    // Saved files can contain equivalent decimal spellings. Keep the request decoder strict.
+    private static function readObject(string $json, bool $stored): \stdClass
     {
         $data = json_decode($json, false, 64, JSON_THROW_ON_ERROR);
         $structure = static function (string $text): string {
@@ -142,10 +148,30 @@ final class ExtensionState
             if ($bare === null) throw new \JsonException();
             return str_replace([" ", "\n", "\t", "\r"], '', $bare);
         };
-        if (!$data instanceof \stdClass || $structure($json) !== $structure(json_encode($data, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION))) {
+        if (!$data instanceof \stdClass) throw new \JsonException();
+        $before = $structure($json);
+        $after = $structure(json_encode($data, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION));
+        if ($before !== $after && (!$stored || self::decimalShape($before) !== self::decimalShape($after))) {
             throw new \JsonException();
         }
         return $data;
+    }
+
+    // Compare significant digits and powers of ten without rounding either token to a float.
+    // Strings are already stripped. Keep integer tokens distinct from decimal and exponent forms.
+    private static function decimalShape(string $structure): string
+    {
+        $shape = preg_replace_callback('~(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?~',
+            static function (array $parts): string {
+                if (!isset($parts[3])) return $parts[0];
+                $digits = ltrim($parts[2].$parts[3], '0');
+                if ($digits === '') return $parts[1].'0e0';
+                $significant = rtrim($digits, '0');
+                $power = (int) ($parts[4] ?? 0) + strlen($digits) - strlen($significant) - strlen($parts[3]);
+                return $parts[1].$significant.'e'.$power;
+            }, $structure);
+        if ($shape === null) throw new \JsonException();
+        return $shape;
     }
 
     /** @param callable(\stdClass): array $edit Validates and edits the snapshot in place, returning its public projection. */
