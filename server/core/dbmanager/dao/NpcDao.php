@@ -814,4 +814,16 @@ class NpcDao
 
         return $row === false ? null : $row;
     }
+
+    /** How many NPCs override at least one of these settings in metadata or extended_data (not null, '' or []). Reads only. */
+    public function countSettingOverrides(array $keys): int
+    {
+        return (int) $this->connection()->fetchOne(
+            "SELECT count(*) FROM public.core_npc n WHERE EXISTS (
+                SELECT 1 FROM jsonb_each(CASE WHEN jsonb_typeof(n.metadata) = 'object' THEN n.metadata ELSE '{}'::jsonb END
+                    || CASE WHEN jsonb_typeof(n.extended_data) = 'object' THEN n.extended_data ELSE '{}'::jsonb END) e
+                WHERE e.key = ANY(?::text[]) AND e.value NOT IN ('null', '\"\"', '[]'))",
+            ['{' . implode(',', $keys) . '}']
+        );
+    }
 }

@@ -15,10 +15,14 @@ use Synth\Drivers\Llm\OpenAiCompatibleDriver;
  * It rebuilds the driver input from the stored request (messages and parameters), loads the connector as it is stored now
  * (the original one, or another by id), and calls the same driver through LlmWrapper, so the replay is logged as a new row
  * whose replay_of_id points at the original. The result says whether the provider body of the replay equals the original.
- * A request that was cut for size is refused: a replay of a partial prompt would not be a replay.
+ * A request that was cut for size, or has no recorded provider body, is refused: a replay of a partial prompt would not
+ * be a replay. A replay cannot be replayed (compare from its original), and one original has at most MAX_REPLAYS replays.
+ * The stateful drivers write an assistant tool call in the prompt to the event log while sending, so such a request is
+ * refused on that path: a replay must leave no trace but its own log row.
  */
 final class LlmRequestReplayer
 {
+    public const MAX_REPLAYS = 12;
     private const STREAM_DEADLINE_SECONDS = 300;
 
     /**
@@ -63,13 +67,20 @@ final class LlmRequestReplayer
         $messages = $request['messages'];
         $parameters = is_array($request['parameters'] ?? null) ? $request['parameters'] : [];
         $driver = (string) $connector['driver'];
+        $typed = ($request['call'] ?? '') === 'stream' && $driver === 'openaijson';
+        if (!$typed && array_filter($messages, static fn ($message): bool => is_array($message) && isset($message['tool_calls'])) !== []) {
+            throw new \DomainException('This request carries an action call, which this connector would write to the event log; it cannot be replayed.');
+        }
+        if ($this->dao->replayCount($id) >= self::MAX_REPLAYS) {
+            throw new \DomainException('This request already has ' . self::MAX_REPLAYS . ' replays.');
+        }
 
         LlmRequestScope::replayOf($id);
         LlmRequestScope::setLastLogId(null);
         $reply = '';
         $error = null;
         try {
-            if (($request['call'] ?? '') === 'stream' && $driver === 'openaijson') {
+            if ($typed) {
                 $this->replayTyped($connector, $messages, $reply);
             } else {
                 $reply = $this->replayLegacy($connector, $driver, $entry->getCallKind(), $messages, $parameters, $request['call_name'] ?? null);
@@ -102,6 +113,12 @@ final class LlmRequestReplayer
         }
         if ($entry->isRequestTruncated() || !is_array($entry->getRequest()['messages'] ?? null)) {
             throw new \DomainException("Logged request {$id} was cut for size and cannot be replayed faithfully.");
+        }
+        if ($entry->getRequestBody() === null) {
+            throw new \DomainException("Logged request {$id} has no recorded provider body and cannot be replayed faithfully.");
+        }
+        if ($entry->getReplayOfId() !== null) {
+            throw new \DomainException("Logged request {$id} is itself a replay; replay its original instead.");
         }
 
         return $entry;

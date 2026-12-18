@@ -67,4 +67,10 @@ final class Profile extends AbstractProfile
     {
         \Synth\Core\DbManager\Dao\ProfileDao::current()->applyQuickstartTts($previousId, $selectedId);
     }
+
+    /** How many profiles override at least one of these settings (ProfileDao::countSettingOverrides). */
+    public static function countSettingOverrides(array $keys): int
+    {
+        return \Synth\Core\DbManager\Dao\ProfileDao::current()->countSettingOverrides($keys);
+    }
 }

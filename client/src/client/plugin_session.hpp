@@ -1387,6 +1387,32 @@ public:
         return true;
     }
 
+    // A follower's remark on two NPC lines the party just overheard. The client offers up to 8 idle followers who
+    // witnessed both lines and spoke neither; the server picks who speaks, or no one.
+    [[nodiscard]] bool maybe_trigger_overheard_reaction(Snapshot snapshot, core::SnapshotClock::time_point now) {
+        if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat || !client_.overheard_reactions_ready() ||
+            !observations_.observed_dialogue_ready() || snapshot->player().in_combat() ||
+            dialogue_.recording() || runtime_paused() || terminal_.load(std::memory_order_acquire) ||
+            !client_.ready() || !speech_.playback_idle() || speech_.jobs_active() ||
+            requests_.responses() != 0 || actions_.active() != 0) return false;
+        const auto overheard = observations_.overheard_reaction(now);
+        if (!overheard) return false;
+        std::vector<protocol_native::Identity> candidates;
+        const auto selected = activation_.select_observation_reactor(*snapshot, now, &candidates,
+            [&](const core::ActorSnapshot& actor) {
+                return actor.teammate() && std::ranges::any_of(overheard->hearers, [&](const core::WitnessIdentity& hearer) {
+                    return hearer.form_id == actor.form_id() && hearer.origin_plugin == actor.origin_plugin(); });
+            });
+        if (!selected || candidates.empty()) return false;
+        if (!activation_.queue_context_trigger("overheard_reaction", identity(*selected), std::move(snapshot),
+            "overheard reaction stopped", std::nullopt, std::nullopt, overheard->serial, now + std::chrono::seconds{15},
+            std::nullopt, std::move(candidates))) return false;
+        observations_.consume_overheard_reaction(overheard->serial);
+        return true;
+    }
+    // Game thread: the player is in a conversation of their own, so the lines heard so far never pair.
+    void reset_overheard() { observations_.reset_overheard(); }
+
     // Flat only: the remembered party and its single party_changed event; see PlayerEventSampler::observe_party.
     void observe_party(const Snapshot& snapshot) {
         if (!snapshot || snapshot->variant() != core::RuntimeVariant::flat ||

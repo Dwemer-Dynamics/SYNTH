@@ -125,3 +125,9 @@ stars with a note (`core_reply_rating`, removed with its reply). `explain()` is 
 completion through the Summaries connector Diagnose uses, with the recorded prompt (its last 24,000 characters) and reply
 sent as untrusted data, request purpose `reply_explain`. Nothing goes to the game. Routes: `roleplay/responses*` and
 `edit/reply-ratings/{rowid}` (`api/v1/README.md`).
+
+Comparing a reply on another connector is not here: `core_log` keeps no request to resend. Request Logs' Compare
+(`ui/assets/request-logs.js`, `api/v1/editing/llm-request-replay.php`) sends one recorded dialogue request again to a
+connector the player picks through `LlmRequestReplayer` (one provider call per click, at most 12 per original) and shows
+the original and its replays side by side. A replay is only a `core_llm_request_log` row with `replay_of_id`: never
+queued, voiced, or written to history, events, memory or NPC state.

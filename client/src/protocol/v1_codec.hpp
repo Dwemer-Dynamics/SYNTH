@@ -263,7 +263,7 @@ struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncR
 struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Identity actor; bool sleep{};
     std::uint16_t start_minute{}, end_minute{}; std::string location_form_id, location_origin_plugin; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
-    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool readable_notes{}; bool npc_hypnosis{}; bool message_outbox{}; bool plugin_actions{};
+    std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
     bool paired_menu_routes{}; bool menu_portraits{}; bool dialogue_topic{}; bool player_mood{}; bool filler_media{}; bool menu_known_profiles{}; };
 struct SocialTaskOffer { runtime::SocialTaskDescriptor task; };
@@ -849,7 +849,7 @@ inline Line decode_line(std::string_view wire) {
         }
     }
     else if(type=="status") {
-        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "readable_notes", "npc_hypnosis", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
+        if (line.protocol_version == 2) closed_object(payload, {"code", "detail", "rechat_scene", "combat_targets", "ambient_npc", "combat_contacts", "enemy_awareness", "social_tasks", "native_turn", "actor_stats", "actor_condition", "companion_combat_comments", "location_ancestry", "private_narrator", "observed_dialogue", "dialogue_topic", "trade_confirmation", "reading_events", "control_audience", "player_mood", "chat_modes", "delivery_receipts", "conversation", "narrator_object", "location_catalog", "location_sync", "notify_wake", "rpc_game", "runtime_actors", "player_confirm", "world_events", "event_comments", "overheard_reactions", "readable_notes", "npc_hypnosis", "message_outbox", "paired_menu_routes", "menu_portraits", "menu_known_profiles", "plugin_actions", "npc_schedules", "spectator", "filler_media"});
         else closed_object(payload, {"code", "detail"});
         line.payload=Status{text(payload,"code"), payload.find("detail")?text(payload,"detail"):"",
             payload.find("rechat_scene") ? boolean(payload, "rechat_scene") : false,
@@ -938,6 +938,8 @@ inline Line decode_line(std::string_view wire) {
             std::get<Status>(line.payload).world_events = boolean(payload, "world_events");
         if (payload.find("event_comments"))
             std::get<Status>(line.payload).event_comments = boolean(payload, "event_comments");
+        if (payload.find("overheard_reactions"))
+            std::get<Status>(line.payload).overheard_reactions = boolean(payload, "overheard_reactions");
         if (payload.find("readable_notes"))
             std::get<Status>(line.payload).readable_notes = boolean(payload, "readable_notes");
         if (payload.find("npc_hypnosis"))
@@ -2619,13 +2621,20 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
             !player_event_serial || *player_event_serial == 0 || *player_event_serial > core::RuntimeGeneration::maximum_wire_value ||
             candidates.empty() || std::ranges::find(context.capabilities, "context.world_events") == context.capabilities.end())
             throw std::invalid_argument{"world reaction requires an owned flat world event"};
+    } else if (kind == "overheard_reaction") {
+        // player_event_serial carries the later overheard line's observation serial here.
+        if (context.protocol_version != 2 || context.runtime_variant != "flat" || instruction || text || capture_id || game_time_ticks ||
+            !player_event_serial || *player_event_serial == 0 || *player_event_serial > core::RuntimeGeneration::maximum_wire_value ||
+            candidates.empty() || std::ranges::find(context.capabilities, "dialogue.overheard_reactions") == context.capabilities.end())
+            throw std::invalid_argument{"overheard reaction requires an owned flat dialogue observation"};
     } else if (player_event_serial) throw std::invalid_argument{"unexpected player event identity"};
     // Offered speakers (dialogue.event_comments): the actor among 1 to 8 distinct NPCs of its playthrough.
     if (!candidates.empty()) {
         const auto same = [](const Identity& left, const Identity& right) {
             return left.form_id == right.form_id && left.origin_plugin == right.origin_plugin && left.playthrough_id == right.playthrough_id;
         };
-        if ((kind != "player_reaction" && kind != "world_reaction" && kind != "quest_updated") || candidates.size() > 8 ||
+        if ((kind != "player_reaction" && kind != "world_reaction" && kind != "overheard_reaction" && kind != "quest_updated") ||
+            candidates.size() > 8 ||
             std::ranges::find(context.capabilities, "dialogue.event_comments") == context.capabilities.end() ||
             std::ranges::none_of(candidates, [&](const Identity& candidate) { return same(candidate, actor); }))
             throw std::invalid_argument{"event comment candidates must include the actor"};
@@ -2645,7 +2654,7 @@ inline std::string encode_trigger(const EventContext& context, std::string kind,
     } else if (previous_context_sequence) throw std::invalid_argument{"unexpected previous quest observation"};
     if (capture_id && (context.protocol_version != 2 || kind != "external_reaction" || capture_id->empty()))
         throw std::invalid_argument{"capture binding requires a native visual reaction"};
-    const auto event_prefix = kind == "world_reaction" ? "world:" : "player:";
+    const auto event_prefix = kind == "world_reaction" ? "world:" : kind == "overheard_reaction" ? "dialogue:" : "player:";
     auto payload = object({{"kind",std::move(kind)}, {"actor",identity_value(actor)}});
     if (game_time_ticks) payload.emplace_back("game_time_ticks", *game_time_ticks);
     if (instruction) payload.emplace_back("instruction", std::move(*instruction));

@@ -212,6 +212,12 @@ public:
         return result;
     }
 
+    // Game thread: the player's own dialogue menu is open, so lines now are spoken to the player, not overheard.
+    [[nodiscard]] static bool player_dialogue_open() {
+        const auto* ui = RE::UI::GetSingleton();
+        return ui && ui->GetMenuOpen<RE::DialogueMenu>();
+    }
+
     // Only on a new eligible observation, in the same pump. Exact speaker cell, live NPCs within the policy
     // radius of the actual speaker; an over-budget or unresolvable scene grants nothing.
     [[nodiscard]] static std::optional<Witnesses> witnesses(const core::DialogueLine& line) {

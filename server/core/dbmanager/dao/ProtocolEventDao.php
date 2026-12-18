@@ -135,8 +135,8 @@ class ProtocolEventDao
     }
 
     /**
-     * The request id of the first trigger of this generation that carries this player reaction, companion combat comment or
-     * world reaction event id for this playthrough: null when none, false when the read failed.
+     * The request id of the first trigger of this generation that carries this player reaction, companion combat comment,
+     * world reaction or overheard reaction event id for this playthrough: null when none, false when the read failed.
      */
     public function firstReactionRequestId(string $sessionId, int $generation, string $eventId, string $playthroughId): string|null|false
     {
@@ -144,7 +144,7 @@ class ProtocolEventDao
             $row = $this->connection()->fetchAssociative(
                 "SELECT request_id FROM public.core_protocol_event
                  WHERE session_id = :session AND generation = :generation AND event_type = 'trigger'
-                   AND canonical_event->'payload'->>'kind' IN ('player_reaction','companion_combat_comment','world_reaction')
+                   AND canonical_event->'payload'->>'kind' IN ('player_reaction','companion_combat_comment','world_reaction','overheard_reaction')
                    AND canonical_event->'payload'->>'event_id' = :event
                    AND canonical_event->'payload'->'actor'->>'playthrough_id' = :playthrough ORDER BY id LIMIT 1",
                 ['session' => $sessionId, 'generation' => $generation, 'event' => $eventId, 'playthrough' => $playthroughId]
@@ -157,7 +157,7 @@ class ProtocolEventDao
     }
 
     /**
-     * The unprompted lines (player and world reactions, post-combat remarks, bored lines) of this session and playthrough
+     * The unprompted lines (player, world and overheard reactions, post-combat remarks, bored lines) of this session and playthrough
      * asked in the last $seconds that reached the client as dialogue, newest first, other than $excludeRequestId. Each row
      * has the trigger kind, the NPC who spoke its first line (the server may have picked another offered NPC than the
      * asked actor), the commented player or world event's kind (null for a bored line) and when it was asked (Unix seconds).
@@ -179,7 +179,7 @@ class ProtocolEventDao
                  JOIN LATERAL (SELECT r.speaker FROM public.core_dialogue_route r
                     WHERE r.session_id = p.session_id AND r.request_id = p.request_id ORDER BY r.created_at, r.line_id LIMIT 1) r ON true
                  WHERE p.session_id = :session AND p.generation = :generation AND p.event_type = 'trigger'
-                   AND p.canonical_event->'payload'->>'kind' IN ('player_reaction','companion_combat_comment','world_reaction','quest_updated','bored')
+                   AND p.canonical_event->'payload'->>'kind' IN ('player_reaction','companion_combat_comment','world_reaction','overheard_reaction','quest_updated','bored')
                    AND p.canonical_event->'payload'->'actor'->>'playthrough_id' = :playthrough
                    AND p.received_at > clock_timestamp() - make_interval(secs => :seconds) AND p.request_id <> :exclude
                  ORDER BY p.received_at DESC, p.id DESC",

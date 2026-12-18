@@ -343,6 +343,10 @@ public:
     [[nodiscard]] bool event_comments_ready() const noexcept {
         return event_comments_negotiated_.load(std::memory_order_acquire) && !halted_.load(std::memory_order_acquire);
     }
+    // Overheard-conversation remarks: granted only while the server's chance for them is above 0.
+    [[nodiscard]] bool overheard_reactions_ready() const noexcept {
+        return overheard_reactions_negotiated_.load(std::memory_order_acquire) && event_comments_ready() && dialogue_topic_ready();
+    }
     // Confirmed NPC sales: granted only by an init whose acknowledgement carries trade_confirmation, over the
     // player-payment contract it extends. Older servers and VR never acknowledge it.
     [[nodiscard]] bool uses_trade_contract() const noexcept {
@@ -537,6 +541,7 @@ public:
             world_events_negotiated_.store(false, std::memory_order_release);
             plugin_actions_negotiated_.store(false, std::memory_order_release);
             event_comments_negotiated_.store(false, std::memory_order_release);
+            overheard_reactions_negotiated_.store(false, std::memory_order_release);
             message_outbox_negotiated_.store(false, std::memory_order_release);
             {
                 // Acknowledgements name the old session's requests; the new session has none of them.
@@ -665,6 +670,10 @@ public:
             event_comments_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
                 status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->event_comments &&
                 std::ranges::find(options_.capabilities,"dialogue.event_comments")!=options_.capabilities.end(),
+                std::memory_order_release);
+            overheard_reactions_negotiated_.store(supported_init && options_.runtime_variant == "flat" &&
+                status->code.starts_with("init_") && status->code.ends_with("_accepted") && status->overheard_reactions &&
+                std::ranges::find(options_.capabilities,"dialogue.overheard_reactions")!=options_.capabilities.end(),
                 std::memory_order_release);
             // Queued replies (message.outbox) are v2 only and need the listing and the server's grant.
             message_outbox_negotiated_.store(supported_init && options_.protocol_version == 2 &&
@@ -1512,7 +1521,8 @@ public:
             if (kind != "auto_greeting" && kind != "bored" && kind != "combat_bark" &&
                 kind != "rechat" && kind != "external_comment" && kind != "external_reaction" &&
                 kind != "external_tts" && kind != "quest_updated" && kind != "player_reaction" &&
-                kind != "companion_combat_comment" && kind != "world_reaction" && kind != "reading_continue") {
+                kind != "companion_combat_comment" && kind != "world_reaction" && kind != "overheard_reaction" &&
+                kind != "reading_continue") {
                 throw std::invalid_argument{"invalid dialogue trigger"};
             }
             // Read-aloud continuation is flat only (the server refuses it elsewhere).
@@ -1528,6 +1538,8 @@ public:
                 throw std::invalid_argument{"event comments were not negotiated"};
             if (kind == "world_reaction" && !world_events_ready())
                 throw std::invalid_argument{"world events were not negotiated"};
+            if (kind == "overheard_reaction" && !overheard_reactions_ready())
+                throw std::invalid_argument{"overheard reactions were not negotiated"};
             if (kind == "bored" && std::ranges::find(options_.capabilities, "dialogue.ambient_npc") != options_.capabilities.end()
                 && !ambient_npc_ready()) throw std::invalid_argument{"ambient NPC exchange was not negotiated"};
             if (kind == "auto_greeting" && (!game_time_ticks || *game_time_ticks == 0)) {
@@ -2666,6 +2678,7 @@ private:
     std::atomic_bool world_events_negotiated_{};
     std::atomic_bool plugin_actions_negotiated_{};
     std::atomic_bool event_comments_negotiated_{};
+    std::atomic_bool overheard_reactions_negotiated_{};
     std::atomic<std::shared_ptr<const MenuGrant>> paired_menu_grant_{};
     // A weak slot binds this exact in-memory preview to one init grant. Dropping the last
     // preview releases its secret. No raw-body entry point is added to post_chat_panel.

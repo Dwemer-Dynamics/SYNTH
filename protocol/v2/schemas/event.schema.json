@@ -653,6 +653,46 @@
             "const": "trigger"
           },
           "payload": {
+            "properties": {
+              "kind": {
+                "const": "overheard_reaction"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtime_variant": {
+            "const": "flat"
+          },
+          "capabilities": {
+            "allOf": [
+              {
+                "contains": {
+                  "const": "dialogue.event_comments"
+                }
+              },
+              {
+                "contains": {
+                  "const": "dialogue.overheard_reactions"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "trigger"
+          },
+          "payload": {
             "required": [
               "candidates"
             ]

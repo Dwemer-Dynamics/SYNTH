@@ -286,6 +286,32 @@ class HistoryEventDao
     }
 
     /**
+     * The witnessed dialogue observations of this owner recorded in the last $seconds while its generation is the active one,
+     * newest first, at most eight: each row's observation binding (JSON text) and the milliseconds since it was recorded.
+     * False when the read failed.
+     *
+     * @return list<array{observation: string, elapsed_ms: mixed}>|false
+     */
+    public function recentObservedDialogues(string $sessionId, int $generation, string $playthroughId, int $seconds): array|false
+    {
+        try {
+            return $this->connection()->fetchAllAssociative(
+                "SELECT h.event_payload->'synth_witness_observation' AS observation,
+                        EXTRACT(EPOCH FROM (clock_timestamp()-h.recorded_at))*1000 AS elapsed_ms
+                 FROM public.core_history_event h JOIN public.core_runtime_session s ON s.session_id = h.session_id
+                 WHERE h.session_id = :session AND h.generation = :generation AND h.playthrough_id = :playthrough
+                   AND h.event_payload->'synth_witness_observation'->>'schema' = 'synth.dialogue.observed.v1'
+                   AND h.recorded_at > clock_timestamp() - make_interval(secs => :seconds)
+                   AND s.active_generation = h.generation AND s.state = 'active'
+                 ORDER BY h.id DESC LIMIT 8",
+                ['session' => $sessionId, 'generation' => $generation, 'playthrough' => $playthroughId, 'seconds' => $seconds]
+            );
+        } catch (\Doctrine\DBAL\Exception) {
+            return false;
+        }
+    }
+
+    /**
      * Publishes a witnessed dialogue as a background-chat context event and its history row in one statement, against the
      * active runtime context. True when the history row was written, false when the context is not active or the statement failed.
      */

@@ -887,7 +887,7 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
         $payload['actor'] = synth_protocol_validate_identity($payload['actor'] ?? null, 'payload.actor');
         if (!in_array($payload['kind'] ?? null, [
             'auto_greeting', 'bored', 'combat_bark', 'rechat',
-            'external_comment', 'external_reaction', 'external_tts', ...($version === 2 ? ['quest_updated','player_reaction','companion_combat_comment','world_reaction','reading_continue'] : []),
+            'external_comment', 'external_reaction', 'external_tts', ...($version === 2 ? ['quest_updated','player_reaction','companion_combat_comment','world_reaction','overheard_reaction','reading_continue'] : []),
         ], true)) {
             synth_protocol_fail('invalid_payload', 422, [['field' => 'payload.kind', 'issue' => 'invalid']]);
         }
@@ -924,16 +924,17 @@ function synth_protocol_validate_payload(string $type, $payload, int $version = 
                 }
             }
         }
-        if (in_array($kind,['player_reaction','companion_combat_comment','world_reaction'],true)
+        if (in_array($kind,['player_reaction','companion_combat_comment','world_reaction','overheard_reaction'],true)
             ? (!is_string($payload['event_id'] ?? null)
-                || !preg_match($kind==='world_reaction' ? '/^world:([1-9][0-9]{0,15})$/D' : '/^player:([1-9][0-9]{0,15})$/D',$payload['event_id'],$eventNumber)
+                || !preg_match(match ($kind) {'world_reaction' => '/^world:([1-9][0-9]{0,15})$/D',
+                    'overheard_reaction' => '/^dialogue:([1-9][0-9]{0,15})$/D', default => '/^player:([1-9][0-9]{0,15})$/D'},$payload['event_id'],$eventNumber)
                 || intval($eventNumber[1])>9007199254740991 || array_key_exists('game_time_ticks',$payload))
             : array_key_exists('event_id',$payload)) {
             synth_protocol_fail('invalid_payload',422,[['field'=>'payload.event_id','issue'=>'invalid']]);
         }
         // Offered speakers: shapes here, the actor among them and one playthrough in EventCommentSpeaker.
-        if (array_key_exists('candidates',$payload) || $kind==='world_reaction') {
-            if (!in_array($kind,['player_reaction','world_reaction','quest_updated'],true) || !is_array($payload['candidates'] ?? null))
+        if (array_key_exists('candidates',$payload) || in_array($kind,['world_reaction','overheard_reaction'],true)) {
+            if (!in_array($kind,['player_reaction','world_reaction','overheard_reaction','quest_updated'],true) || !is_array($payload['candidates'] ?? null))
                 synth_protocol_fail('invalid_payload',422,[['field'=>'payload.candidates','issue'=>'invalid']]);
             foreach ($payload['candidates'] as $index=>$candidate)
                 $payload['candidates'][$index]=synth_protocol_validate_identity($candidate,'payload.candidates.'.$index);
@@ -1278,10 +1279,11 @@ function synth_protocol_validate_event(array $event): array
     if ($event['type']==='trigger' && $event['payload']['kind']==='reading_continue'
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'))
         synth_protocol_fail('invalid_payload',422,[['field'=>'runtime_variant','issue'=>'flat_reading_continue_required']]);
-    if ($event['type']==='trigger' && ($event['payload']['kind']==='world_reaction' || array_key_exists('candidates',$event['payload']))
+    if ($event['type']==='trigger' && (in_array($event['payload']['kind'],['world_reaction','overheard_reaction'],true) || array_key_exists('candidates',$event['payload']))
         && ($event['protocol_version']!==2 || $event['runtime_variant']!=='flat'
             || !in_array('dialogue.event_comments',$event['capabilities'],true)
-            || ($event['payload']['kind']==='world_reaction' && !in_array('context.world_events',$event['capabilities'],true))))
+            || ($event['payload']['kind']==='world_reaction' && !in_array('context.world_events',$event['capabilities'],true))
+            || ($event['payload']['kind']==='overheard_reaction' && !in_array('dialogue.overheard_reactions',$event['capabilities'],true))))
         synth_protocol_fail('invalid_payload',422,[['field'=>'capabilities','issue'=>'flat_event_comments_required']]);
     if ($event['type']==='context' && isset($event['payload']['player_event']['participants'])
         && !in_array('dialogue.companion_combat_comments',$event['capabilities'],true))
