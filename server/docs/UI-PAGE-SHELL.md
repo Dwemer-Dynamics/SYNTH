@@ -235,6 +235,7 @@ the Event Log's two views (`components/roleplay-views.twig`) under the header:
   read-only edit API with Edit, Forget, Restore, Undo, Change history, Sync now and Rebuild digest over P10's
   `/api/v1/edit/memory-edits`. Delete all memory summaries (R13b) takes the typed words DELETE ALL MEMORY SUMMARIES,
   checked again by the server, and cannot be undone.
+  The optional `memory` query value selects a unique row on this page. Retry repeats the list read.
 - `?section=roleplay&tab=diaries[&npc=Name]` (`roleplay-diaries.twig`, `assets/roleplay-diaries.js`): a shelf of every NPC
   with diary entries and one book per NPC, read entry by entry (`/api/v1/roleplay/diaries`); it marks the Diaries menu.
   R13d moved the older diary log's tools here and deleted `ui/diarylog.php`: Edit and Delete of the open entry

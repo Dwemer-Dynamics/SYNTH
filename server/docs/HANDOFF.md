@@ -1107,6 +1107,10 @@ These ran on the uncommitted cleanup working tree, before the final documentatio
 
 No in-game or live-provider evidence is implied.
 
+## Memories selection
+
+Memories stores the inspected row ID in the URL. Restore it only on a unique match on the requested page. Retry reads that page again.
+
 ## Roleplay page cleanup
 
 Roleplay follows CHIM's standard Events, AI Responses, Adventure Log, Memories and Diaries

@@ -692,6 +692,10 @@ receipts only; nothing below has been seen in the game or with a live model.
       save and Reload compares it with the latest values. Simulate a lost reply and
       check that no write repeats. Verify both destination approvals remain unchanged.
 
+## Memories selection
+
+- [ ] Reopen a filtered page with a selected memory. Check missing and duplicate IDs, failed reads and keyboard Retry. Verify no edit repeats.
+
 ## Manual diary shortcut and reader
 
 - [ ] Change one automatic diary override and clear the other while a relationship update waits.

@@ -98,7 +98,7 @@ SynthUi.page('roleplay-memories', ctx => {
     const chosen = () => [...rows.querySelectorAll('input[data-pick]:checked')].map(box => Number(box.value));
     const refreshChoice = () => {
         const ids = chosen();
-        const picked = items.filter(item => ids.includes(Number(item.rowid)));
+        const picked = items.filter(item => validId(item.rowid) && ids.includes(Number(item.rowid)));
         forgetSelected.disabled = !picked.some(item => item.status !== 'forgotten');
         restoreSelected.disabled = !picked.some(item => item.status === 'forgotten');
         const boxes = rows.querySelectorAll('input[data-pick]');
@@ -109,7 +109,7 @@ SynthUi.page('roleplay-memories', ctx => {
         rows.querySelectorAll('input[data-pick]').forEach(box => { box.checked = selectAll.checked; });
         refreshChoice();
     });
-    const pickedWith = wanted => items.filter(item => chosen().includes(Number(item.rowid)) && (item.status === 'forgotten') === wanted).map(item => Number(item.rowid));
+    const pickedWith = wanted => items.filter(item => validId(item.rowid) && chosen().includes(Number(item.rowid)) && (item.status === 'forgotten') === wanted).map(item => Number(item.rowid));
     forgetSelected.addEventListener('click', () => setStatus('forget', pickedWith(false)));
     restoreSelected.addEventListener('click', () => setStatus('restore', pickedWith(true)));
 
@@ -249,8 +249,20 @@ Type ${words} to continue.`);
             Math.max(0, Math.min(buttons.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)));
         buttons[target].focus();
     });
-    // The legacy row ID only identifies a selection within this mounted page.
-    let selectedId = null;
+    // Resolve the URL hint against fresh rows before showing actions.
+    const requested = params.getAll('memory');
+    let selectedId = requested.length === 1 && validId(requested[0]) ? Number(requested[0]) : null;
+    const remember = id => {
+        selectedId = id;
+        const address = new URL(window.location.href);
+        if (id === null) address.searchParams.delete('memory');
+        else address.searchParams.set('memory', String(id));
+        history.replaceState(history.state, '', address);
+    };
+    if (requested.length && selectedId === null) remember(null);
+    const retry = h('button', {type: 'button', class: 'btn-sm', hidden: true, text: 'Retry loading memories'});
+    line.after(retry);
+    line.tabIndex = -1;
     let returnFocus = null;
     // A conflict refresh can replace the opener while the user reviews their draft.
     editDialog.addEventListener('close', () => {
@@ -261,14 +273,18 @@ Type ${words} to continue.`);
     });
     const render = list => {
         items = list.items;
-        if (selectedId !== null && items.filter(item => validId(item.rowid) && Number(item.rowid) === selectedId).length !== 1) {
-            selectedId = null;
+        const counts = new Map();
+        for (const {rowid} of items) {
+            if (!validId(rowid)) continue;
+            const id = Number(rowid);
+            counts.set(id, (counts.get(id) ?? 0) + 1);
         }
+        const unique = id => validId(id) && counts.get(Number(id)) === 1;
+        const missing = selectedId !== null && !unique(selectedId);
         let selectedButton;
         rows.replaceChildren();
         details.textContent = items.length ? 'Choose a memory to read its full text and edit it.' : '';
         inspector.hidden = !items.length;
-        selectAll.disabled = !items.length;
         let day, group;
         for (const item of items) {
             const stamp = time(item.localts);
@@ -283,9 +299,9 @@ Type ${words} to continue.`);
                 h('span', {class: 'memory-row-meta'}, h('strong', {text: stamp ? stamp.slice(11) + ' UTC' : ''}),
                     forgotten ? h('span', {text: 'Forgotten'}) : null, item.companions || '#' + item.rowid),
                 h('span', {class: 'memory-row-text', text: item.summary ?? ''}));
-            const id = validId(item.rowid) ? Number(item.rowid) : null;
+            const id = unique(item.rowid) ? Number(item.rowid) : null;
             const inspect = moveFocus => {
-                selectedId = id;
+                if (moveFocus) remember(id);
                 rows.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
                 button.setAttribute('aria-pressed', 'true');
                 const back = h('button', {type: 'button', class: 'memory-back', 'data-memory-action': 'back', text: 'Back to timeline'});
@@ -298,7 +314,7 @@ Type ${words} to continue.`);
                     h('div', {class: 'synth-muted', text: ['#' + item.rowid, stamp && stamp + ' UTC', forgotten ? 'Forgotten' : 'Remembered'].filter(Boolean).join(' · ')}),
                     h('p', {class: 'memory-full', text: item.summary ?? ''}),
                     h('div', {class: 'synth-muted', text: [item.companions, item.location, item.tags].filter(Boolean).join(' · ')}),
-                    h('div', {class: 'synth-toolbar'}, edit, toggle));
+                    id === null ? 'This memory has no unique ID on this page.' : h('div', {class: 'synth-toolbar'}, edit, toggle));
                 inspector.scrollTop = 0;
                 if (moveFocus && window.matchMedia('(max-width: 900px)').matches) inspector.focus();
             };
@@ -308,7 +324,7 @@ Type ${words} to continue.`);
                 inspect(false);
             }
             group.append(h('li', {class: forgotten ? 'roleplay-forgotten' : null},
-                validId(item.rowid) ? h('input', {type: 'checkbox', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select memory ' + item.rowid}) : null,
+                id !== null ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select memory ' + item.rowid}) : null,
                 button));
         }
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
@@ -328,9 +344,10 @@ Type ${words} to continue.`);
         }
         returnFocus = null;
         const first = items.length ? state.offset + 1 : 0;
-        status(line, items.length === 0
+        const summary = items.length === 0
             ? (state.offset > 0 ? 'No memories on this page.' : filtered ? 'No memories match these filters.' : 'No memories yet. They are written as you talk with NPCs.')
-            : `Showing ${first}–${state.offset + items.length} of ${list.total} memories.`);
+            : `Showing ${first}–${state.offset + items.length} of ${list.total} memories.`;
+        status(line, missing ? 'The selected memory is missing or appears more than once on this page. ' + summary : summary);
         pager.hidden = list.total <= LIMIT && state.offset === 0;
         const previous = pager.querySelector('[data-previous]');
         const next = pager.querySelector('[data-next]');
@@ -339,12 +356,17 @@ Type ${words} to continue.`);
         next.hidden = state.offset + items.length >= list.total;
         next.href = pageUrl({offset: state.offset + LIMIT});
         pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / LIMIT) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / LIMIT));
+        selectAll.disabled = !items.length;
+        if (missing) remember(null);
     };
     let listVersion = 0;
     const load = async () => {
         if (signal.aborted) return;
         const version = ++listVersion;
         const active = document.activeElement;
+        const retrying = active === retry;
+        retry.hidden = true;
+        status(line, 'Loading memories…');
         if (active !== document.body) {
             returnFocus = details.contains(active) ? active.dataset.memoryAction :
                 active === rows.querySelector('[aria-pressed="true"]') ? 'row' : null;
@@ -363,14 +385,25 @@ Type ${words} to continue.`);
             if (signal.aborted || version !== listVersion) return;
             if (!Array.isArray(list.items) || !Number.isSafeInteger(list.total)) throw new Error('Memories could not be read.');
             render(list);
+            if (retrying && document.activeElement === document.body) {
+                (rows.querySelector('[aria-pressed="true"]') ?? line).focus();
+            }
         } catch (error) {
             if (signal.aborted || version !== listVersion) return;
-            selectedId = returnFocus = null;
+            returnFocus = null;
+            region.hidden = inspector.hidden = pager.hidden = true;
+            items = [];
+            rows.replaceChildren();
+            refreshChoice();
             details.replaceChildren();
-            if (error?.name !== 'AbortError') status(line, error.message || 'Memories could not be read.', 'error');
+            if (error?.name === 'AbortError') return;
+            status(line, error.message || 'Memories could not be read.', 'error');
+            retry.hidden = false;
+            if (retrying && document.activeElement === document.body) retry.focus();
         }
     };
 
+    retry.addEventListener('click', load);
     readAdmin().catch(() => {});
     load();
 });
