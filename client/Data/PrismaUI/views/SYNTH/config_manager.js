@@ -1156,7 +1156,21 @@
 
     const scope = byId('npc-scope'), wheel = byId('wheel'), known = byId('known');
     const summary = npcPanel.querySelector('.npc-summary span'), groupSummary = summary.textContent;
-    let returnIndex = 0;
+    const knownDialog = byId('known-dialog'), identity = byId('known-identity');
+    let returnIndex = 0, detailIndex = null;
+
+    // A result position can guide focus, but only a new page can supply usable handles.
+    function returnToResults() {
+        if (detailIndex !== null) lookup(knownOffset, 0, true, detailIndex);
+    }
+
+    if (knownDialog) {
+        byId('known-close').onclick = byId('known-return').onclick = returnToResults;
+        knownDialog.oncancel = event => {
+            event.preventDefault();
+            returnToResults();
+        };
+    }
     let knownActive = false, knownRequest = 0, knownOffset = 0, knownTimer, knownWork;
 
     function setScope(active) {
@@ -1182,6 +1196,9 @@
     function clearKnown() {
         clearTimeout(knownTimer);
         if (knownWork) requestKnown('discard');
+        detailIndex = null;
+        if (knownDialog?.open) knownDialog.close();
+        if (identity) identity.textContent = '';
         npcGrid.replaceChildren();
         npcDetail.textContent = byId('npc-count').textContent = byId('npc-position').textContent = '';
         npcBack.disabled = npcNext.disabled = true;
@@ -1189,8 +1206,8 @@
 
     function lookup(offset, pause = 0, moveFocus = false, focusIndex = 0) {
         if (!knownActive || expired || retired || pending || npcPanel.hidden) return;
-        if (moveFocus) npcSearch.focus();
         clearKnown();
+        if (moveFocus) npcSearch.focus();
         knownOffset = offset;
         returnIndex = focusIndex;
         const query = npcSearch.value;
@@ -1214,7 +1231,10 @@
         const label = value => typeof value === 'string' && value.trim().length > 0;
         const { rows, total } = data;
         if (data.state === 'detail' && command.action === 'detail' && label(data.label)) {
-            npcDetail.textContent = data.label;
+            if (knownDialog?.open) {
+                identity.textContent = data.label;
+                identity.scrollTop = 0;
+            } else npcDetail.textContent = data.label;
             if (npcGrid.contains(document.activeElement)) npcDetail.scrollIntoView({ block: 'nearest' });
             message('Read only · Back to results to choose another NPC.');
             return;
@@ -1223,7 +1243,7 @@
             !Array.isArray(rows) || rows.length !== Math.min(6, Math.max(0, total - knownOffset)) ||
             !rows.every(row => label(row?.label) && typeof row.handle === 'string' && /^[a-f0-9]{32}$/.test(row.handle)) ||
             new Set(rows.map(row => row.handle)).size !== rows.length) {
-            const refocus = npcGrid.contains(document.activeElement) || [npcBack, npcNext].includes(document.activeElement);
+            const refocus = knownDialog?.open || npcGrid.contains(document.activeElement) || [npcBack, npcNext].includes(document.activeElement);
             clearKnown();
             message('Known NPCs unavailable.', true);
             const retry = element('button', 'button secondary compact', 'Retry');
@@ -1253,23 +1273,29 @@
             card.append(initial, copy);
             card.onclick = () => {
                 if (card.parentNode !== npcGrid || !knownActive || expired || retired || pending || npcPanel.hidden) return;
-                // Selection consumes every handle on this page. Back needs a fresh page.
-                const back = element('button', 'button secondary compact', 'Back to results');
-                back.type = 'button';
-                back.onclick = () => {
-                    if (back.parentNode !== npcGrid) return;
-                    lookup(knownOffset, 0, true, index);
-                };
-                npcGrid.replaceChildren(back);
+                detailIndex = index;
                 npcBack.disabled = npcNext.disabled = true;
-                byId('npc-count').textContent = byId('npc-position').textContent = '';
-                back.focus();
+                if (knownDialog?.showModal && getComputedStyle(knownDialog).getPropertyValue('--known-ready')) {
+                    // Keep the grid visible behind the dialog without retaining the consumed click handlers.
+                    for (const result of npcGrid.children) result.onclick = null;
+                    byId('known-title').textContent = 'Known NPC · Result ' + (knownOffset + index + 1);
+                    identity.textContent = 'Checking known NPC…';
+                    knownDialog.showModal();
+                } else {
+                    // Older view assets still support the inline return path.
+                    const back = element('button', 'button secondary compact', 'Back to results');
+                    back.type = 'button';
+                    back.onclick = () => { if (back.parentNode === npcGrid) returnToResults(); };
+                    npcGrid.replaceChildren(back);
+                    byId('npc-count').textContent = byId('npc-position').textContent = '';
+                    back.focus();
+                }
                 message('Checking known NPC…');
                 requestKnown('detail', { handle });
             };
             npcGrid.append(card);
         });
-        if (moveFocus && document.activeElement === npcSearch) (npcGrid.children[returnIndex] || npcGrid.firstElementChild)?.focus();
+        if (moveFocus && document.activeElement === npcSearch) npcGrid.children[returnIndex]?.focus();
     }
 
     wheel.onclick = () => { if (knownActive) readNpcs(); };
@@ -1637,8 +1663,8 @@
         confirmed = null;
     });
     window.addEventListener('keydown', event => {
-        // Holding Enter through Keep editing must not activate the restored control.
-        if (event.repeat && !globalPanel.hidden && document.activeElement.matches('button') &&
+        // Holding Enter through a dialog transition must not activate the next button.
+        if (event.repeat && (!globalPanel.hidden || knownActive) && document.activeElement.matches('button') &&
             (event.key === 'Enter' || event.key === ' ')) {
             event.preventDefault();
             return;
@@ -1651,6 +1677,7 @@
         if (!capture && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
+        if (detailIndex !== null) return returnToResults();
         if (review?.open) return review.close();
         if (byId('cancel-utilities')) return byId('cancel-utilities').click();
         if (keyConflict && !pending && !expired) return cancelConflict();

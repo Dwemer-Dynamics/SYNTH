@@ -36,6 +36,8 @@ keep the general conflict message. Each retry reads the current default again.
 
 The [NPC directory](CONTROL-MENU-PARITY.md#flat-npc-directory) opens on the wheel group.
 Known NPCs adds a separate read-only search of linked placements in the current playthrough.
+Escape or Back to results closes the identity dialog and rereads the page. Check the name
+before picking again because the order can change.
 An older server may refuse this read. The wheel group remains available independently.
 
 ## Flat Global Settings

@@ -84,6 +84,17 @@
         </section>
     </main>
     <div id="mcm-help-tip" aria-hidden="true" hidden></div>
+    <dialog id="known-dialog" aria-labelledby="known-title" aria-describedby="known-identity">
+        <header class="panel-header">
+            <div>
+                <h2 id="known-title">Known NPC</h2>
+                <p>Read only</p>
+            </div>
+            <button id="known-close" class="icon-button" type="button" aria-label="Back to results" autofocus>&times;</button>
+        </header>
+        <p id="known-identity" role="status" tabindex="0"></p>
+        <footer><button id="known-return" class="button secondary compact" type="button">Back to results</button></footer>
+    </dialog>
     <dialog id="global-review" aria-labelledby="review-title" aria-describedby="review-summary">
         <h2 id="review-title">Discard unsaved changes?</h2>
         <p id="review-summary"></p>
