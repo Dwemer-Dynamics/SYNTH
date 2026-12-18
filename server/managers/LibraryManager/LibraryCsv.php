@@ -3,13 +3,13 @@
 /**
  * The CSV tools of the three library pages (R13c; formerly ui/npc_upload.php, ui/description_upload.php and
  * ui/worldknowledge_upload.php): import a CSV of your entries, export them, download the example file and delete all of
- * yours. Stock entries are never touched. Each import reads the file the way its classic page did (column order, header
- * handling and normalisation), so a file the old page took still imports and an export uploads straight back.
+ * yours. Stock entries are never touched. Descriptions and biographies are checked in full before import.
  */
 declare(strict_types=1);
 
 namespace Synth\Managers\LibraryManager;
 
+use Synth\Core\Entities\System\AuthoredLibrary;
 use Synth\Core\Entities\System\ItemDescriptionCustom;
 use Synth\Core\DbManager\Dao\NpcBiographyTemplateCustomDao;
 use Synth\Core\DbManager\Dao\WorldknowledgeArticleDao;
@@ -37,31 +37,105 @@ final class LibraryCsv
         }
     }
 
-    /**
-     * Imports one uploaded CSV file of at most MAX_BYTES; a row with the same key replaces your entry.
-     * @return array{imported: int, skipped: int, errors: list<string>, encoding: string}
-     * @throws \InvalidArgumentException when the file is not a readable CSV
-     */
+    /** A null result means the supplied review no longer describes this exact transfer. */
+    public function review(string $name, string $path, string $secret, ?string $expected): ?array
+    {
+        $parsed = $this->parse($name, $path);
+        $items = $this->kind === 'items';
+
+        return AuthoredLibrary::transaction(
+            $items,
+            $expected !== null,
+            function (AuthoredLibrary $store) use ($parsed, $items, $secret, $expected): ?array {
+                $digest = hash_init('sha256', HASH_HMAC, $secret);
+                hash_update($digest, serialize([$this->kind, $parsed['sha256'], $parsed['columns'], $parsed['delimiter']]));
+                $report = $parsed['invalid'];
+                $rows = $parsed['rows'];
+                $summary = ['action' => 'preview', 'encoding' => $parsed['encoding'], 'review_token' => null,
+                    'total' => count($rows) + count($report), 'creates' => 0, 'collisions' => 0,
+                    'origin_changes' => 0, 'duplicates' => 0, 'invalid' => count($report)];
+                $seen = [];
+                foreach ($store->inspect($rows) as $number => $target) {
+                    $row = $rows[$number];
+                    $origin = $target['origin'] ?? null;
+                    if ($items) {
+                        $key = ['plugin' => $row['plugin'], 'baseid' => $row['baseid']];
+                        $row['origin'] = 'import';
+                    } else {
+                        $row['npc_name'] = $target['npc_name'] ?? $target['stock_name'] ?? $target['normalized'];
+                        $key = ['npc_name' => $row['npc_name']];
+                    }
+                    $identity = $items ? serialize($key) : $target['normalized'];
+                    $error = null;
+                    if (isset($seen[$identity])) {
+                        $status = 'duplicate';
+                        ++$summary['duplicates'];
+                        $error = "Same key as CSV record {$seen[$identity]}.";
+                    } elseif ((int) ($target['matches'] ?? 0) > 1) {
+                        $status = 'invalid';
+                        ++$summary['invalid'];
+                        $error = 'Multiple stored biographies match this name.';
+                    } elseif ((int) ($target['stock_matches'] ?? 0) > 1) {
+                        $status = 'invalid';
+                        ++$summary['invalid'];
+                        $error = 'Multiple stock biographies match this name.';
+                    } elseif (!$items && (!self::validName($row['npc_name'])
+                        || ($target['stock_name'] !== null && !self::validName($target['stock_name'])))) {
+                        // Undo can target stock spelling even when Apply replaces a custom alias.
+                        $status = 'invalid';
+                        ++$summary['invalid'];
+                        $key = null;
+                        $error = 'The stored biography name cannot be used as an editor key.';
+                    } elseif ($target['version'] !== null) {
+                        $status = 'replace';
+                        ++$summary['collisions'];
+                        if ($items && $origin !== 'import') {
+                            ++$summary['origin_changes'];
+                        }
+                    } else {
+                        $status = 'create';
+                        ++$summary['creates'];
+                    }
+                    $seen[$identity] ??= $number;
+                    $rows[$number] = $row;
+                    hash_update($digest, serialize([$number, $row, $target]));
+                    if ($expected === null) {
+                        $report[$number] = ['record' => $number, 'key' => $key, 'status' => $status,
+                            'origin' => $origin, 'new_origin' => $row['origin'] ?? null, 'error' => $error];
+                    }
+                }
+                if (!$summary['invalid'] && !$summary['duplicates']) {
+                    $summary['review_token'] = hash_final($digest);
+                }
+                if ($expected === null) {
+                    ksort($report);
+                    return $summary + ['rows' => array_values($report)];
+                }
+                if ($summary['review_token'] === null || !hash_equals($summary['review_token'], $expected)) {
+                    return null;
+                }
+                unset($seen);
+                $store->replace($rows);
+
+                return ['action' => 'apply', 'review_token' => $expected, 'imported' => count($rows),
+                    'skipped' => 0, 'errors' => [], 'encoding' => $parsed['encoding']];
+            }
+        );
+    }
+
+    /** World Knowledge retains its independent article import. */
     public function import(string $name, string $path): array
     {
-        if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'csv') {
-            throw new \InvalidArgumentException('Only .csv files are taken.');
+        if ($this->kind !== 'worldknowledge') {
+            throw new \InvalidArgumentException('Preview the CSV before applying it.');
         }
-        $size = @filesize($path);
-        if ($size === false || $size > self::MAX_BYTES) {
-            throw new \InvalidArgumentException('The file is larger than 8 MiB.');
-        }
-        $data = @file_get_contents($path);
-        if (!is_string($data) || trim($data) === '') {
-            throw new \InvalidArgumentException('The file is empty or could not be read.');
-        }
-        [$text, $encoding] = self::utf8($data);
+
+        [$text, $encoding] = self::readFile($name, $path);
         $stream = fopen('php://memory', 'r+');
         fwrite($stream, $text);
         rewind($stream);
-        $delimiter = $this->kind === 'npcbio' ? self::delimiter($text) : ',';
         $rows = [];
-        while (($row = fgetcsv($stream, 0, $delimiter, '"', '\\')) !== false) {
+        while (($row = fgetcsv($stream, 0, ',', '"', '\\')) !== false) {
             if (count($rows) >= self::MAX_ROWS + 1) {
                 fclose($stream);
                 throw new \InvalidArgumentException('The file has more than ' . self::MAX_ROWS . ' rows. Split it and import the parts.');
@@ -69,11 +143,7 @@ final class LibraryCsv
             $rows[] = array_map(static fn($value): string => (string) $value, $row);
         }
         fclose($stream);
-        $result = match ($this->kind) {
-            'npcbio' => $this->importBiographies($rows),
-            'items' => $this->importDescriptions($rows),
-            'worldknowledge' => $this->importArticles($rows),
-        };
+        $result = $this->importArticles($rows);
         $result['errors'] = array_slice($result['errors'], 0, self::MAX_ERRORS);
 
         return $result + ['encoding' => $encoding];
@@ -128,23 +198,66 @@ final class LibraryCsv
         };
     }
 
+    private static function readFile(string $name, string $path): array
+    {
+        if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'csv') {
+            throw new \InvalidArgumentException('Only .csv files are taken.');
+        }
+        clearstatcache(true, $path);
+        $size = @filesize($path);
+        if ($size === false || $size > self::MAX_BYTES) {
+            throw new \InvalidArgumentException('The file is larger than 8 MiB.');
+        }
+        $data = @file_get_contents($path, false, null, 0, self::MAX_BYTES + 1);
+        if (!is_string($data) || strlen($data) !== $size || trim($data) === '') {
+            throw new \InvalidArgumentException('The file is empty or could not be read.');
+        }
+
+        return [...self::utf8($data), hash('sha256', $data)];
+    }
+
     // The file as UTF-8 and the encoding it arrived in: UTF-16 with or without a byte order mark, UTF-8 (BOM stripped) or
     // Windows-1252.
     private static function utf8(string $data): array
     {
         $encoding = 'UTF-8';
-        if (str_contains($data, "\0")) {
-            $bom = substr($data, 0, 2);
-            [$data, $encoding] = match ($bom) {
-                "\xFF\xFE" => [mb_convert_encoding(substr($data, 2), 'UTF-8', 'UTF-16LE'), 'UTF-16LE'],
-                "\xFE\xFF" => [mb_convert_encoding(substr($data, 2), 'UTF-8', 'UTF-16BE'), 'UTF-16BE'],
-                default => [mb_convert_encoding($data, 'UTF-8', 'UTF-16'), 'UTF-16'],
-            };
+        $bom = substr($data, 0, 2);
+        if ($bom === "\xFF\xFE" || $bom === "\xFE\xFF" || str_contains($data, "\0")) {
+            if ($bom === "\xFF\xFE" || $bom === "\xFE\xFF") {
+                $encoding = $bom === "\xFF\xFE" ? 'UTF-16LE' : 'UTF-16BE';
+                $data = substr($data, 2);
+            } else {
+                // A BOM-less file still has a two-byte comma, semicolon or tab.
+                $length = strlen($data);
+                for ($i = 0; $i + 1 < $length; $i += 2) {
+                    if ($data[$i + 1] === "\0" && str_contains(",;\t", $data[$i])) {
+                        $encoding = 'UTF-16LE';
+                        break;
+                    }
+                    if ($data[$i] === "\0" && str_contains(",;\t", $data[$i + 1])) {
+                        $encoding = 'UTF-16BE';
+                        break;
+                    }
+                }
+                if ($encoding === 'UTF-8') {
+                    throw new \InvalidArgumentException('Check the CSV encoding or include a UTF-16 byte order mark.');
+                }
+            }
+            if (!mb_check_encoding($data, $encoding)) {
+                throw new \InvalidArgumentException('Invalid UTF-16 file.');
+            }
+            $data = mb_convert_encoding($data, 'UTF-8', $encoding);
         }
         if (str_starts_with($data, "\xEF\xBB\xBF")) {
             $data = substr($data, 3);
+            if (!mb_check_encoding($data, 'UTF-8')) {
+                throw new \InvalidArgumentException('Invalid UTF-8 file.');
+            }
         }
         if (!mb_check_encoding($data, 'UTF-8')) {
+            if (!mb_check_encoding($data, 'Windows-1252')) {
+                throw new \InvalidArgumentException('Invalid CSV encoding.');
+            }
             $data = mb_convert_encoding($data, 'UTF-8', 'Windows-1252');
             $encoding = 'Windows-1252';
         }
@@ -155,89 +268,163 @@ final class LibraryCsv
         return [$data, $encoding];
     }
 
-    // The most frequent of comma, semicolon and tab on the first non-empty line (the biography page's rule).
-    private static function delimiter(string $text): string
+    /** Keep logical record numbers for the review, even across malformed rows. */
+    private function parse(string $name, string $path): array
     {
-        foreach (preg_split('/\R/', $text) ?: [] as $line) {
-            if (trim($line) !== '') {
-                $counts = [',' => substr_count($line, ','), ';' => substr_count($line, ';'), "\t" => substr_count($line, "\t")];
-                arsort($counts);
-
-                return (string) array_key_first($counts);
-            }
+        if ($this->kind === 'worldknowledge') {
+            throw new \InvalidArgumentException('Only biographies and descriptions support authored transfers.');
         }
-
-        return ',';
-    }
-
-    // Biographies: columns by position, an optional npc_name header, name and core required, relationships a JSON object.
-    private function importBiographies(array $rows): array
-    {
-        $dao = NpcBiographyTemplateCustomDao::current(\Synth\Bootstrap::db());
-        $result = ['imported' => 0, 'skipped' => 0, 'errors' => []];
-        foreach ($rows as $row) {
-            if (count($row) < 2 || strtolower(trim($row[0])) === 'npc_name') {
-                continue;
-            }
-            $value = static fn(int $index): ?string => isset($row[$index]) && trim($row[$index]) !== '' ? trim($row[$index]) : null;
-            $name = substr(strtolower(trim($row[0])), 0, 128);
-            $core = trim($row[1]);
-            if ($name === '' || $core === '') {
-                $result['skipped']++;
-                continue;
-            }
-            $relationships = $value(6);
-            if ($relationships !== null) {
-                $decoded = str_starts_with($relationships, '{') ? json_decode($relationships, true) : null;
-                if (!is_array($decoded)) {
-                    $result['errors'][] = "NPC '$name': relationships must be a JSON object of per-target seeds.";
+        [$text, $encoding, $sha256] = self::readFile($name, $path);
+        $columns = self::COLUMNS[$this->kind];
+        $delimiter = $this->kind === 'items' ? ',' : self::biographyDelimiter($text);
+        $rows = $invalid = [];
+        $header = null;
+        foreach (self::records($text, $delimiter, count($columns)) as $number => $cells) {
+            if ($header === null) {
+                $names = array_map(static fn(string $cell): string => strtolower(trim($cell)), $cells);
+                // Reserve recognizable header rows so misspelled columns cannot become positional data.
+                if ($this->kind === 'items' || in_array('npc_name', $names, true)
+                    || in_array($names[0], $columns, true) || count(array_intersect($names, $columns)) >= 2
+                    || ($names[0] === 'name' && in_array('core', $names, true))) {
+                    $required = $this->kind === 'items' ? $columns : ['npc_name', 'core'];
+                    if (array_diff($required, $names) || array_diff($names, $columns) || count(array_unique($names)) !== count($names)) {
+                        throw new \InvalidArgumentException('Missing, unknown or repeated CSV column. Check the example header.');
+                    }
+                    $header = $names;
                     continue;
                 }
-                $relationships = json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                // Legacy biographies have no header. The first record fixes the positional width.
+                $header = array_slice($columns, 0, count($cells));
             }
-            $fields = ['npc_name' => $name, 'core' => $core, 'worldknowledge_tags' => $value(2) ?? '', 'relationships' => $relationships];
-            foreach ([3 => 'npc_static_bio', 4 => 'personality', 5 => 'appearance', 7 => 'occupation', 8 => 'skills', 9 => 'speechstyle',
-                10 => 'goals', 11 => 'voiceid', 12 => 'gender', 13 => 'race', 14 => 'refid'] as $index => $column) {
-                $fields[$column] = $value($index);
+            if (count($rows) + count($invalid) >= self::MAX_ROWS) {
+                throw new \InvalidArgumentException('The file has more than ' . self::MAX_ROWS . ' rows. Split it and import the parts.');
             }
             try {
-                $dao->upsert($fields);
-                $result['imported']++;
-            } catch (\Throwable $error) {
-                $result['errors'][] = "NPC '$name': it could not be saved (" . get_class($error) . ').';
+                $rows[$number] = $this->authoredRow($header, $cells, $number);
+            } catch (\InvalidArgumentException $error) {
+                $invalid[$number] = ['record' => $number, 'key' => null, 'status' => 'invalid',
+                    'origin' => null, 'new_origin' => null, 'error' => $error->getMessage()];
             }
         }
+        if (!$rows && !$invalid) {
+            throw new \InvalidArgumentException('The CSV contains no entries.');
+        }
 
-        return $result;
+        return ['encoding' => $encoding, 'delimiter' => $delimiter, 'columns' => $header,
+            'sha256' => $sha256, 'rows' => $rows, 'invalid' => $invalid];
     }
 
-    // Descriptions: the plugin, baseid, name, description header is required; a form id is upper-cased.
-    private function importDescriptions(array $rows): array
+    // The editor rejects control characters and the biography key column holds 128 characters.
+    private static function validName(string $name): bool
     {
-        if ($rows === [] || strtolower(trim($rows[0][0] ?? '')) !== 'plugin') {
-            throw new \InvalidArgumentException('Invalid CSV header. Expected: plugin, baseid, name, description.');
+        return $name !== '' && mb_strlen($name, 'UTF-8') <= 128 && preg_match('/[\x00-\x1F\x7F]/', $name) === 0;
+    }
+
+    private function authoredRow(array $header, array $cells, int $number): array
+    {
+        $columns = self::COLUMNS[$this->kind];
+        if (count($cells) !== count($header) || count($cells) < 2) {
+            throw new \InvalidArgumentException("CSV record $number has the wrong number of columns.");
         }
-        $db = \Synth\Bootstrap::db();
-        $result = ['imported' => 0, 'skipped' => 0, 'errors' => []];
-        foreach (array_slice($rows, 1) as $row) {
-            $baseid = trim($row[1] ?? '');
-            if ($baseid === '') {
-                $result['skipped']++;
+        $row = array_combine($header, $cells);
+        if ($this->kind === 'npcbio') {
+            $padding = AuthoredLibrary::NAME_PADDING;
+            $row['npc_name'] = preg_replace("/\A[$padding]++|(?<![$padding])[$padding]++\z/u", '', $row['npc_name']) ?? '';
+        }
+        if (strtolower($row['npc_name'] ?? '') === 'npc_name'
+            || (strtolower(trim($row['plugin'] ?? '')) === 'plugin' && strtolower(trim($row['baseid'])) === 'baseid')) {
+            throw new \InvalidArgumentException("CSV record $number repeats the header.");
+        }
+        if ($this->kind === 'items') {
+            $row['plugin'] = trim($row['plugin']);
+            $id = trim($row['baseid']);
+            if ($id === '' || mb_strlen($id, 'UTF-8') > 128) {
+                throw new \InvalidArgumentException("CSV record $number needs a base ID of 1 to 128 characters.");
+            }
+            $row['baseid'] = preg_match('/^(XX[0-9A-Fa-f]{6}|FEXXX[0-9A-Fa-f]{3}|[0-9A-Fa-f]{8})$/', $id) ? strtoupper($id) : $id;
+        } else {
+            if (!self::validName($row['npc_name']) || trim($row['core']) === '') {
+                throw new \InvalidArgumentException("CSV record $number needs a name of 1 to 128 characters without controls and a core description.");
+            }
+            foreach ($columns as $column) {
+                if (($row[$column] ?? '') === '') {
+                    $row[$column] = $column === 'worldknowledge_tags' ? '' : null;
+                }
+            }
+            // Validate without re-encoding nested objects, numeric keys or large numbers.
+            $json = $row['relationships'];
+            if ($json !== null && (!str_starts_with(ltrim($json), '{')
+                || !(function_exists('json_validate') ? json_validate($json) : json_decode($json) instanceof \stdClass))) {
+                throw new \InvalidArgumentException("CSV record $number needs a JSON object in relationships.");
+            }
+        }
+        return $row;
+    }
+
+    // Test the first logical record, ignoring punctuation inside quoted fields.
+    private static function biographyDelimiter(string $text): string
+    {
+        $matches = [];
+        foreach ([',', ';', "\t"] as $delimiter) {
+            try {
+                $first = self::records($text, $delimiter, count(self::COLUMNS['npcbio']))->current();
+            } catch (\InvalidArgumentException) {
                 continue;
             }
-            if (preg_match('/^(XX[0-9A-Fa-f]{6}|FEXXX[0-9A-Fa-f]{3}|[0-9A-Fa-f]{8})$/', $baseid) === 1) {
-                $baseid = strtoupper($baseid);
-            }
-            $baseid = substr($baseid, 0, 128);
-            try {
-                ItemDescriptionCustom::importRow($db, trim($row[0] ?? ''), $baseid, $row[2] ?? '', $row[3] ?? '');
-                $result['imported']++;
-            } catch (\Throwable $error) {
-                $result['errors'][] = "Base id '$baseid': it could not be saved (" . get_class($error) . ').';
+            if (count($first ?? []) >= 2) {
+                $matches[] = $delimiter;
             }
         }
+        if (count($matches) !== 1) {
+            throw new \InvalidArgumentException('Check biography quoting and delimiter. Use a header for ambiguous data.');
+        }
 
-        return $result;
+        return $matches[0];
+    }
+
+    // fgetcsv tolerates unfinished quotes and allocates every column before checking the width.
+    // Read doubled quotes as written by export. Backslashes are ordinary text.
+    private static function records(string $text, string $delimiter, int $width): \Generator
+    {
+        $length = strlen($text);
+        $offset = $number = 0;
+        while ($offset < $length) {
+            $offset += strspn($text, "\r\n", $offset);
+            if ($offset === $length) {
+                break;
+            }
+            ++$number;
+            $cells = [];
+            do {
+                if (count($cells) >= $width) {
+                    throw new \InvalidArgumentException("CSV record $number has too many columns.");
+                }
+                if (($text[$offset] ?? '') === '"') {
+                    $start = ++$offset;
+                    while (true) {
+                        $end = strpos($text, '"', $offset);
+                        if ($end === false) {
+                            throw new \InvalidArgumentException("CSV record $number has an unfinished quoted field.");
+                        }
+                        $offset = $end + 1;
+                        if (($text[$offset] ?? '') !== '"') {
+                            break;
+                        }
+                        ++$offset;
+                    }
+                    $cells[] = str_replace('""', '"', substr($text, $start, $end - $start));
+                } else {
+                    $size = strcspn($text, $delimiter . "\"\r\n", $offset);
+                    $cells[] = substr($text, $offset, $size);
+                    $offset += $size;
+                }
+                $separator = $text[$offset++] ?? '';
+                if (!in_array($separator, [$delimiter, "\r", "\n", ''], true)) {
+                    throw new \InvalidArgumentException("CSV record $number has invalid quoting.");
+                }
+            } while ($separator === $delimiter);
+            yield $number => $cells;
+        }
     }
 
     // World Knowledge: named columns when a topic header is present, else the eight columns by position; topics,

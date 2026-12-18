@@ -6,8 +6,8 @@
  *
  * - GET  library/{kind}/export.csv    your entries as CSV (the import's columns).
  * - GET  library/{kind}/example.csv   the example file.
- * - POST library/{kind}/import        multipart: csrf_token, file (one .csv of at most 8 MiB) -> {imported, skipped,
- *                                     errors, encoding}.
+ * - POST library/{items|npcbio}/import/review   multipart csrf_token, file, action=preview|apply and review_token on apply.
+ * - POST library/worldknowledge/import          multipart csrf_token and file.
  * - POST library/{kind}/delete-all    {csrf_token, confirm}: deletes all your entries; confirm must be the typed words
  *                                     (DELETE ALL BIOGRAPHIES, DELETE ALL DESCRIPTIONS or DELETE ALL ARTICLES). Stock stays.
  * - POST library/worldknowledge/catalog-sync  {csrf_token}: reinstalls the shipped World Knowledge catalog; your articles stay.
@@ -39,7 +39,10 @@ if (!isset($route, $method)) {
     [, $kind, $action] = array_pad(explode('/', $route, 3), 3, '');
     $words = ['npcbio' => 'DELETE ALL BIOGRAPHIES', 'items' => 'DELETE ALL DESCRIPTIONS', 'worldknowledge' => 'DELETE ALL ARTICLES'];
     $isWrite = $method === 'POST';
-    $known = $isWrite ? ['import', 'delete-all'] + ($kind === 'worldknowledge' ? [2 => 'catalog-sync'] : []) : ['export.csv', 'example.csv'];
+    $authored = $action === 'import/review' && $kind !== 'worldknowledge';
+    $known = $isWrite
+        ? ($kind === 'worldknowledge' ? ['import', 'delete-all', 'catalog-sync'] : ['import/review', 'delete-all'])
+        : ['export.csv', 'example.csv'];
     if (!isset($words[$kind]) || !in_array($action, $known, true)) {
         synthApiRefuse(404, 'Unknown library route.', 'unknown_route');
         return;
@@ -55,7 +58,7 @@ if (!isset($route, $method)) {
         return;
     }
     $body = [];
-    if ($action === 'import') {
+    if ($authored || $action === 'import') {
         // PHP drops the whole form when it exceeds post_max_size, token included; say so instead of "page expired".
         if ($_POST === [] && $_FILES === []) {
             synthApiRefuse(413, 'The upload is larger than this server accepts. Send a smaller file.', 'too_large');
@@ -77,6 +80,23 @@ if (!isset($route, $method)) {
             synthApiRefuse(403, 'The page expired. Reload it and try again.', 'csrf');
             return;
         }
+        if ($authored) {
+            $apply = ($body['action'] ?? null) === 'apply';
+            $allowed = $apply ? ['csrf_token', 'action', 'review_token'] : ['csrf_token', 'action'];
+            if ((!$apply && ($body['action'] ?? null) !== 'preview')
+                || ($apply && (!is_string($body['review_token'] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $body['review_token'])))
+                || array_diff(array_keys($body), $allowed) || array_diff(array_keys($_FILES), ['file'])) {
+                synthApiRefuse(400, 'Preview the file, then apply that review.', 'bad_body');
+                return;
+            }
+            // One outstanding review per library in this session. Consume before releasing the session lock.
+            if ($apply) {
+                $secret = $_SESSION['library_review'][$kind] ?? null;
+                unset($_SESSION['library_review'][$kind]);
+            } else {
+                $secret = $_SESSION['library_review'][$kind] = bin2hex(random_bytes(32));
+            }
+        }
         session_write_close();
         if ($action === 'delete-all' && ($body['confirm'] ?? null) !== $words[$kind]) {
             synthApiRefuse(400, 'Type ' . $words[$kind] . ' to confirm.', 'confirm');
@@ -84,7 +104,7 @@ if (!isset($route, $method)) {
         }
     }
     $file = null;
-    if ($action === 'import') {
+    if ($authored || $action === 'import') {
         $upload = $_FILES['file'] ?? null;
         if (!is_array($upload) || !is_string($upload['name'] ?? null) || !is_string($upload['tmp_name'] ?? null)) {
             synthApiRefuse(400, 'Choose one .csv file.', 'bad_body');
@@ -101,7 +121,14 @@ if (!isset($route, $method)) {
         synthRuntimeBootstrapIfNeeded($root, ['run_db_updates' => false]);
         \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
         $library = new LibraryCsv($kind);
-        if ($action === 'import') {
+        if ($authored) {
+            $result = $secret === null ? null : $library->review($file[0], $file[1], $secret, $body['review_token'] ?? null);
+            if ($result === null) {
+                synthApiRefuse(409, 'The review expired or the data changed. Preview the file again.', 'stale_review');
+                return;
+            }
+            synthApiSend(200, ['ok' => true] + $result);
+        } elseif ($action === 'import') {
             synthApiSend(200, ['ok' => true] + $library->import($file[0], $file[1]));
         } elseif ($action === 'delete-all') {
             $library->deleteAll();
