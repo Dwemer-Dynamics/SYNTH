@@ -752,8 +752,23 @@ SynthUi.page('profiles', ctx => {
         [profiles, llm, tts] = lists.slice(0, 3).map(list => (Array.isArray(list.items) ? list.items : []));
         definitions = Object.fromEntries((lists[3].entity?.settings || []).map(definition => [definition.key, definition]));
         globals = Object.fromEntries((lists[4].items || []).map(item => [item.key, item.value]));
-        const wanted = Number(new URLSearchParams(window.location.search).get('profile'));
-        open((profiles.find(item => item.id === wanted) || profiles.find(isNpcDefaults) || profiles[0])?.id);
+        // Only a visit without a profile selector may fall back to the default editor.
+        const query = new URLSearchParams(window.location.search);
+        const ids = query.getAll('profile');
+        const nested = [...query.keys()].some(key => key.startsWith('profile['));
+        if (!ids.length && !nested) {
+            open((profiles.find(isNpcDefaults) || profiles[0])?.id);
+            return;
+        }
+        const id = Number(ids[0]);
+        if (!nested && ids.length === 1 && /^[1-9][0-9]{0,9}$/.test(ids[0]) && id <= 2147483647
+            && profiles.filter(item => item.id === id).length === 1) {
+            open(id);
+            return;
+        }
+        drawList();
+        syncPicker();
+        editorBox.replaceChildren(h('p', {class: 'error', role: 'alert', text: 'The requested profile is unavailable. Choose a profile from the list.'}));
     })();
 
     return release;
