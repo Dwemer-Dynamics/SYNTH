@@ -281,12 +281,10 @@ Type ${words} to continue.`);
         }
         const unique = id => validId(id) && counts.get(Number(id)) === 1;
         const missing = selectedId !== null && !unique(selectedId);
-        if (missing) remember(null);
         let selectedButton;
         rows.replaceChildren();
         details.textContent = items.length ? 'Choose a memory to read its full text and edit it.' : '';
         inspector.hidden = !items.length;
-        selectAll.disabled = !items.length;
         let day, group;
         for (const item of items) {
             const stamp = time(item.localts);
@@ -326,7 +324,7 @@ Type ${words} to continue.`);
                 inspect(false);
             }
             group.append(h('li', {class: forgotten ? 'roleplay-forgotten' : null},
-                id !== null ? h('input', {type: 'checkbox', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select memory ' + item.rowid}) : null,
+                id !== null ? h('input', {type: 'checkbox', autocomplete: 'off', value: String(item.rowid), 'data-pick': true, 'aria-label': 'Select memory ' + item.rowid}) : null,
                 button));
         }
         rows.querySelectorAll('input[data-pick]').forEach(box => box.addEventListener('change', refreshChoice));
@@ -358,6 +356,8 @@ Type ${words} to continue.`);
         next.hidden = state.offset + items.length >= list.total;
         next.href = pageUrl({offset: state.offset + LIMIT});
         pager.querySelector('[data-range]').textContent = 'Page ' + (Math.floor(state.offset / LIMIT) + 1) + ' of ' + Math.max(1, Math.ceil(list.total / LIMIT));
+        selectAll.disabled = !items.length;
+        if (missing) remember(null);
     };
     let listVersion = 0;
     const load = async () => {
