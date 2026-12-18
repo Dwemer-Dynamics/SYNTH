@@ -57,6 +57,9 @@ The flat settings view also uses two direct server requests independent of the l
 control RPC. Both require the paired menu grant and the latest acknowledged context. Each page
 numbers its own requests within an opening. Only the current request can publish a result.
 
+- When the Global Settings draft is editable and idle, Close or Escape lists changed switches
+  across filters. Keep editing has initial focus. Discard leaves Settings open. Pending saves
+  and recovery still use the existing confirmation and refresh checks.
 - Globals shows eight Background Life switches. The native host keeps the edit revision and
   accepts a save only against its preceding snapshot. A confirmed save must echo all eight
   requested values. Choose Discard to reload after an uncertain result. The server may have committed.

@@ -34,6 +34,10 @@
 
 ## Flat Globals
 
+- [ ] Change four switches and filter one out. Try Close and Escape. Expand the review and
+      check all four names at enlarged scale. Hold Enter on Keep editing and verify focus,
+      filter and draft survive. Discard should leave Settings open without saving.
+
 - [ ] Open Common with ordered, empty and web-only favorites. With an older server, check that
       Background Life still opens with all eight switches and Common stays hidden.
 - [ ] Edit across both tabs and search. Save once and verify all eight values. Check that a late

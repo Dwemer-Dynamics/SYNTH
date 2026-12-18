@@ -84,5 +84,18 @@
         </section>
     </main>
     <div id="mcm-help-tip" aria-hidden="true" hidden></div>
+    <dialog id="global-review" aria-labelledby="review-title" aria-describedby="review-summary">
+        <h2 id="review-title">Discard unsaved changes?</h2>
+        <p id="review-summary"></p>
+        <div class="review-list">
+            <ul id="review-first"></ul>
+            <ul id="review-rest" hidden></ul>
+        </div>
+        <button id="review-more" type="button" aria-controls="review-rest" aria-expanded="false" hidden></button>
+        <div class="review-actions">
+            <button id="review-keep" type="button" class="button secondary" autofocus>Keep editing</button>
+            <button id="review-discard" type="button" class="button">Discard</button>
+        </div>
+    </dialog>
 </body>
 </html>

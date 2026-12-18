@@ -253,6 +253,10 @@
             return;
         }
         if (op === 'close' && !globalPanel.hidden && (starWork || saving || dirtyGlobals())) {
+            if (!starWork && !saving && !waiting && !expired && !uncertain && !recovery && !conflict &&
+                snapshot.editable === true && review?.showModal && getComputedStyle(review).getPropertyValue('--review-ready')) {
+                return reviewGlobals();
+            }
             message(saving ? 'Saving global settings…' : 'Save or discard your changes before closing.', true);
             return;
         }
@@ -810,6 +814,40 @@
 
     function dirtyGlobals() {
         return snapshot && keys.some(key => draft[key] !== snapshot.values[key]);
+    }
+
+    const review = byId('global-review');
+
+    // Include switches hidden by search. The modal restores focus without rebuilding the draft.
+    function reviewGlobals() {
+        if (review.open) return;
+        const changes = keys.filter(key => draft[key] !== snapshot.values[key]);
+        const first = byId('review-first'), rest = byId('review-rest'), more = byId('review-more');
+        byId('review-summary').textContent = 'You have ' + changes.length +
+            (changes.length === 1 ? ' unsaved change.' : ' unsaved changes.') + ' Settings will stay open if you discard.';
+        first.replaceChildren();
+        rest.replaceChildren();
+        changes.forEach((key, index) => {
+            const item = element('li', '', switches[key]);
+            item.append(element('span', '', ' – Global Settings'));
+            (index < 3 ? first : rest).append(item);
+        });
+        more.hidden = !rest.childElementCount;
+        const expand = expanded => {
+            rest.hidden = !expanded;
+            more.setAttribute('aria-expanded', String(expanded));
+            more.textContent = expanded ? 'Show fewer' : 'Show ' + rest.childElementCount + ' more';
+        };
+        expand(false);
+        more.onclick = () => expand(rest.hidden);
+        byId('review-keep').onclick = () => review.close();
+        byId('review-discard').onclick = () => {
+            if (!review.open) return;
+            review.close();
+            discardGlobals.click();
+        };
+        review.showModal();
+        first.parentElement.scrollTop = 0;
     }
 
     function globalActions() {
@@ -1550,6 +1588,7 @@
     window.addEventListener('pagehide', () => {
         hideHelp();
         retired = true;
+        if (review?.open) review.close();
         clearNpcs();
         clearProfiles();
         clearTimeout(globalTimer);
@@ -1565,6 +1604,12 @@
         confirmed = null;
     });
     window.addEventListener('keydown', event => {
+        // Holding Enter through Keep editing must not activate the restored control.
+        if (event.repeat && !globalPanel.hidden && document.activeElement.matches('button') &&
+            (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            return;
+        }
         if (event.repeat && (capture || event.key === 'Escape' || (keyConflict && scan.get(event.code) === keyConflict.code) ||
             (event.key === 'Enter' && document.activeElement.closest('.mcm-confirm, [data-setting^="Hotkeys."]')))) {
             event.preventDefault();
@@ -1573,6 +1618,7 @@
         if (!capture && event.key !== 'Escape') return;
         event.preventDefault();
         event.stopPropagation();
+        if (review?.open) return review.close();
         if (byId('cancel-utilities')) return byId('cancel-utilities').click();
         if (keyConflict && !pending && !expired) return cancelConflict();
         if (!capture) return send('close');
