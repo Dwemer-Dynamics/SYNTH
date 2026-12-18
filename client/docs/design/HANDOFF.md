@@ -1,5 +1,11 @@
 # SYNTH developer handoff
 
+## Background Life from the NPC wheel
+
+The [wheel shortcut](BACKGROUND-LIFE.md#flat-menu) opens chat for the original recipient
+and requests a fresh Profile. Only the existing Profile controls can change enrollment.
+Home and the roster have no additional write access.
+
 ## Flat Utilities
 
 Voice progress follows the current session and menu opening. The worker reports the current job,

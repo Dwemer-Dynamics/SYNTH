@@ -1,5 +1,12 @@
 # SYNTH open-alpha acceptance
 
+## Background Life from the NPC wheel
+
+- [ ] Open History for another NPC, then choose Wheel NPC profile. Verify the original
+  wheel NPC opens and enrollment stays unchanged until explicitly toggled.
+- [ ] Hold Enter while opening a locked Profile or one without a Background Life switch.
+  Verify Back stays focused, no further reads occur and a fresh press returns to chat.
+
 ## Flat Utilities
 
 - [ ] Reopen during discovery and automatic sampling. Check counts, Stop, immediate Send All

@@ -9,11 +9,13 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
     const target = byId('home-target'), tabs = roster.parentElement, content = byId('life-content');
-    let displayed, home, fromWheel;
+    let displayed, home, fromWheel, profile;
 
     function clear() {
         displayed = home = undefined;
         fromWheel = false;
+        profile?.remove();
+        profile = undefined;
         target.textContent = '';
         target.hidden = true;
         panel.classList.remove('home');
@@ -268,10 +270,23 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     }
 
     // Both presentations use one native cursor. Home may have only the external grant.
-    function open(granted, context, wheelEntry = false) {
+    function open(granted, context, wheelEntry = false, openProfile) {
         clear();
         home = context;
         fromWheel = wheelEntry;
+        if (fromWheel && !home && openProfile) {
+            const button = document.createElement('button');
+            button.id = 'life-profile';
+            button.textContent = 'Wheel NPC profile';
+            button.title = 'Manage Background Life for the original wheel NPC, regardless of the History selection.';
+            button.onclick = event => {
+                if (!event.isTrusted || !document.hasFocus() || panel.hidden || profile !== button) return;
+                back.click();
+                openProfile();
+            };
+            profile = button;
+            refresh.before(button);
+        }
         panel.hidden = false;
         server.hidden = !granted;
         byId('life-title').textContent = home ? 'Server Home' : 'Background Life';

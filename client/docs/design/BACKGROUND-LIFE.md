@@ -11,7 +11,12 @@ Open Background Life to see enrolled NPCs. Choose a name and form ID to read the
 Use the Roster and History tabs to switch views. Load more appends up to ten older entries at a time. Escape returns to the roster, then the launcher.
 When the latest acknowledged game snapshot includes a matching NPC and a combat flag, the roster shows
 whether the NPC was in combat at capture time. This may be an older observation. Missing observations
-leave the state blank. Refresh clears the previous observations while it reads the current view again. The menu cannot change enrollment or start an activity.
+leave the state blank. Refresh clears the previous observations while it reads the current view again. The roster cannot start an activity.
+
+When you open Background Life from an NPC wheel, choose **Wheel NPC profile** to manage
+the original wheel NPC. Selecting another NPC in History does not change this target.
+When available, the Profile opens on the Background Life switch. Change it deliberately,
+then reopen Background Life to refresh the roster.
 
 With dashboard access, choose **Open on server** from Roster or **Open history on server**
 from History. The menu closes and your browser opens the corresponding dashboard page.

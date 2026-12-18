@@ -678,6 +678,13 @@
         byId('shortcuts').firstElementChild.focus();
     };
 
+    // Profile is a child of the wheel chat. Native revalidates its frozen recipient before opening.
+    function enterWheelSlot(slot) {
+        retireHud();
+        destination = slot;
+        command(destination === 'settings' ? 'settings' : 'chat');
+    }
+
     slots.forEach(button => {
         button.onpointerenter = () => button.focus();
         button.onfocus = () => {
@@ -702,16 +709,20 @@
             if (button.dataset.slot === 'npcBackgroundLife') {
                 if (wheel.hidden || button.hidden || disconnected || pendingClose || !can('backgroundLife')) return;
                 wheel.hidden = true;
-                life.open(can('lifeDashboard'), undefined, true);
+                const owner = session;
+                const profile = wheel.querySelector('[data-slot=profile]');
+                life.open(can('lifeDashboard'), undefined, true, !profile || profile.hidden || !can('chat') ? undefined : () => {
+                    if (session !== owner || wheel.hidden || profile.hidden || destination || disconnected ||
+                        pendingClose || !can('chat') || !can('profileRefresh')) return;
+                    enterWheelSlot('lifeProfile');
+                });
                 return;
             }
             if (button.dataset.slot === 'menu') {
                 byId('npc-wheel-menu').click();
                 return;
             }
-            retireHud();
-            destination = button.dataset.slot;
-            command(destination === 'settings' ? 'settings' : 'chat');
+            enterWheelSlot(button.dataset.slot);
         };
     });
 
@@ -1144,7 +1155,8 @@
             button.hidden = !can('profileRefresh');
             button.onclick = () => {
                 if (writing || !dialog.hidden || !row.isConnected) return;
-                selected = {rid, button, focusRoleplay: destination === 'profile' && rid === 1};
+                selected = {rid, button, focusRoleplay: destination === 'profile' && rid === 1,
+                    focusLife: destination === 'lifeProfile' && rid === 1};
                 // Keep keyboard order aligned with the entry point, including after Back.
                 if (selected.focusRoleplay) settings.prepend(roleplaySection);
                 else settings.append(roleplaySection);
@@ -1160,7 +1172,9 @@
             list.append(row);
         }
         syncControls();
-        if (destination === 'profile' && can('profileRefresh')) list.querySelector('button').click();
+        if (['profile', 'lifeProfile'].includes(destination) && can('profileRefresh')) {
+            list.querySelector('[data-rid="1"] button').click();
+        }
         destination = '';
     }
 
@@ -1312,6 +1326,11 @@
         }
         settings.hidden = false;
         settings.disabled = data.locked === true;
+        if (selected.focusLife) {
+            selected.focusLife = false;
+            const toggle = byId('profile-bgl');
+            if (!toggle.parentElement.hidden && document.activeElement === byId('profile-close')) toggle.focus();
+        }
         if (selected.focusRoleplay && !saved && available && !roleplaySection.hidden && !settings.disabled) {
             selected.focusRoleplay = false;
             roleplayFields[0].focus({preventScroll: true});
@@ -1578,6 +1597,12 @@
                     else keepEditing();
                 }
             }
+            return;
+        }
+        // Back keeps focus when the enrollment switch is missing or locked.
+        if (event.repeat && ['Enter', ' '].includes(event.key) &&
+            (selected?.focusLife || event.target === byId('profile-bgl') || event.target === byId('profile-close'))) {
+            event.preventDefault();
             return;
         }
         if (life.active()) return life.key(event);
