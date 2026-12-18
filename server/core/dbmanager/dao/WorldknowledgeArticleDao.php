@@ -276,38 +276,6 @@ class WorldknowledgeArticleDao
         );
     }
 
-    /** Whether an active custom row is byte-equal to a legacy seed row. $row holds the trimmed seed fields. */
-    public function customSeedRowExists(string $canonical, array $row): bool
-    {
-        [$predicate, $parameters] = $this->customSeedPredicate($canonical, $row);
-        try {
-            return $this->connection()->fetchAssociative('SELECT entry_id FROM public.core_worldknowledge_article'.$predicate.' LIMIT 1', $parameters) !== false;
-        } catch (DbalException|DriverException $error) {
-            return false;
-        }
-    }
-
-    /** Deletes the rows customSeedRowExists() matches; false when the statement fails. */
-    public function deleteCustomSeedRow(string $canonical, array $row): bool
-    {
-        [$predicate, $parameters] = $this->customSeedPredicate($canonical, $row);
-
-        return $this->run('DELETE FROM public.core_worldknowledge_article'.$predicate, $parameters);
-    }
-
-    /** @return array{0: string, 1: list<string>} */
-    private function customSeedPredicate(string $canonical, array $row): array
-    {
-        $predicate = " WHERE source_kind='custom' AND is_active AND canonical_topic=? AND topic=?"
-            ." AND coalesce(aliases,'')=? AND coalesce(topic_desc,'')=? AND coalesce(knowledge_class,'')=?"
-            ." AND coalesce(topic_desc_basic,'')=? AND coalesce(knowledge_class_basic,'')=?"
-            ." AND coalesce(tags,'')=? AND coalesce(category,'')=?";
-
-        return [$predicate, [$canonical, strval($row['topic'] ?? ''), strval($row['aliases'] ?? ''), strval($row['topic_desc'] ?? ''),
-            strval($row['knowledge_class'] ?? ''), strval($row['topic_desc_basic'] ?? ''), strval($row['knowledge_class_basic'] ?? ''),
-            strval($row['tags'] ?? ''), strval($row['category'] ?? '')]];
-    }
-
     /** Deletes every factory article; false when the statement fails. */
     public function deleteFactoryRows(): bool
     {
