@@ -187,8 +187,10 @@ SynthUi.page('bgl', ctx => {
         }
         // Only focus on arrival. A refresh after editing must not jump back to the original NPC.
         const requested = !pt && params.get('npc');
-        const save = params.get('playthrough');
-        if (requested && save && save !== 'current' && save !== body.playthrough_id) {
+        // After the first read, even a generic link must stay on the resolved save.
+        const save = requested && params.get('playthrough');
+        const expected = pt || (save !== 'current' && save);
+        if (expected && expected !== body.playthrough_id) {
             status(line, 'The requested playthrough is unavailable. Open the roster again to choose another.', 'error');
             return;
         }

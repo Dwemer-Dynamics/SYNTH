@@ -175,6 +175,7 @@ See `managers/ContextManager/README.md` ("NpcPerception").
 
 ## Background Life history
 
+- [ ] After a roster edit, return another save on refresh. Check the warning and confirm subsequent actions still target the original save.
 - [ ] Follow a same-name NPC from History to Roster and Map. Check the save and form ID at each step.
 - [ ] Leave a letter draft open. Open Map in a new tab and locate the NPC on another map. Verify the draft survives.
 - [ ] Try an unavailable save and an unplaced actor. Check for a refusal or details without a false map point.
