@@ -145,3 +145,9 @@
     #life-panel.home { width: calc(96vw / var(--scale, 1)); height: calc(94vh / var(--scale, 1)); }
     .home #life-close { padding: 10px 12px; }
 }
+
+/* Keep the Home history count beside the selector when both fit. Leave room for retry messages. */
+@container (min-width: 470px) and (max-width: 700px) {
+    .home #life-heading:has(#life-retry[hidden]) #life-actor { flex: 1 1 220px; min-width: 0; width: auto; }
+    .home #life-heading:has(#life-actor:not([hidden])):has(#life-retry[hidden]) #life-status { flex: 0 1 auto; }
+}
