@@ -97,15 +97,40 @@
             <p data-minime role="status"></p>
         </section>
     </div>
+    <section class="qs-panel qs-size" aria-labelledby="qs-size">
+        <h2 id="qs-size"><span>4</span> Prompt size</h2>
+        <p>Smaller prompts answer faster on small or local models, but NPCs get less history and scene detail. Nothing changes until you press Apply prompt size.</p>
+        <div class="qs-options qs-sizes" role="group" aria-label="Prompt size">
+            {% for id, item in {
+                recommended: ['Recommended', 'The full prompt, about 4,500 tokens.', 'L'],
+                reduced: ['Reduced', 'Shorter history and fewer scene details, about 3,800 tokens.', 'M'],
+                simple: ['Simple', 'The essentials for small models, about 2,900 tokens.', 'S']
+            } %}
+                <button type="button" data-size="{{ id }}" aria-pressed="false">
+                    <i aria-hidden="true">{{ item[2] }}</i>
+                    <strong>{{ item[0] }}</strong><span>{{ item[1] }}</span>
+                </button>
+            {% endfor %}
+        </div>
+        <small class="synth-muted">Local model: an 8K context window fits Simple only; 16K fits Simple or Reduced.</small>
+        <p data-size-current role="status"></p>
+        <fieldset class="qs-conflicts" data-size-conflicts hidden>
+            <legend>These Global settings hold your own values</legend>
+            <ul data-size-conflict-list></ul>
+        </fieldset>
+        <p class="synth-muted" data-size-overrides></p>
+        <div class="qs-line"><button type="button" data-size-apply disabled>Apply prompt size</button></div>
+        <p class="synth-status" data-size-status role="status"></p>
+    </section>
     <section class="qs-player">
-        <h2><span>4</span> Your character <small>Optional</small></h2>
+        <h2><span>5</span> Your character <small>Optional</small></h2>
         <p>After loading a save, tell NPCs about your character’s background and speech style.</p>
         <a href="{{ ui_base_path }}/configuration?tab=player" target="_blank" rel="noopener">Edit player biography ↗</a>
     </section>
     <footer>
         <div class="qs-checks"><span data-choice></span><span data-voice></span><span data-listen></span></div>
         <div class="qs-scope">
-            <p>Save changes to <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>, speech and Player2. Local routing requires Apply local model.</p>
+            <p>Save changes to <a href="{{ ui_base_path }}/configuration?tab=keys">API Keys</a>, speech and Player2. Local routing requires Apply local model; the prompt size requires Apply prompt size.</p>
             <p class="synth-status" data-save-status role="status"></p>
         </div>
         <button type="submit" class="qs-primary" data-save>Save and Continue →</button>
