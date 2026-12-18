@@ -60,8 +60,14 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
 - **Deaths.** A `death` record in a new `context.actor_events` batch whose victim is a registered NPC: "<victim> was
   killed by <killer> at <place>." (or "<victim> died at <place>." with no known killer) for the victim, a registered
   killer and the audience present, the place after a game day and the worldspace region after three. Names come from
-  the context's `actor_states`; a batch retry adds nothing; a player kill the same context reports as a witnessed
-  murder stays one crime fact. Deaths outside the captured actors are not seen.
+  the context's `actor_states`; a batch retry adds nothing. Deaths outside the captured actors are not seen.
+- **Witnessed player kills.** The client sends the kill (`actor_events`) and the witnessed murder (`world_events`) in
+  separate contexts, in either order. The second folds into the first when both are at the same place within one game
+  hour: one witnessed (`crime`) fact, "<victim> was killed by {{player}} at <place>.", for the witnesses and the
+  audience present. Each fact pairs once. The witnessed murder names no victim, so two kills at one place within the
+  hour may pair the wrong way round.
+- **Loading an earlier save.** A v2 context whose game time is before held facts removes the facts learned after it,
+  whatever the setting, so a kill a reload undid is never told. Acquaintances are only hidden after the loaded game time.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.

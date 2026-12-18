@@ -17,6 +17,11 @@
  *   NPC downed is a fact for the audience present, heard in the place after a game day.
  * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
  *   the audience present, heard in the place after a game day and across the region after three.
+ * - A player kill and the witnessed murder of it arrive in separate contexts, in either order. Whichever comes second
+ *   folds into the first (same place, within MURDER_PAIR_GAMETS): one witnessed fact, "<victim> was killed by
+ *   {{player}} at <place>.", for the witnesses and the audience present. Each fact pairs once.
+ * - Loading an earlier save (a context whose game time is before held facts) removes the facts learned after it, so a
+ *   kill undone by a reload is never told once game time passes it again (rewind()).
  *
  * The context-admission producers run inside admission's transaction, so every value is checked against the table
  * constraints before it is written. Nothing is recorded while WORLDKNOWLEDGE_GAMEPLAY is off.
@@ -38,6 +43,8 @@ final class GameplayLearning
 {
     public const PARTY_DAYS = 3;
     public const HEARD_PER_LINE = 3;
+    /** How far apart in game time (one game hour) a player kill and a witnessed murder may be and still be one event. */
+    public const MURDER_PAIR_GAMETS = 416_666; // GAMETS_PER_DAY / 24
     private const MAX_PARTY = 8;
     private const MAX_AUDIENCE = 12;
     private const MAX_QUEST_PARTICIPANTS = 6;
@@ -156,6 +163,12 @@ final class GameplayLearning
                 if ($world['crime'] === 'murder' && $regions !== []) {
                     $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
                 }
+                // A player kill already held as a death fact becomes this witnessed murder.
+                if ($world['crime'] === 'murder' && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'death',
+                    ' was killed by ' . GameplayKnowledge::PLAYER . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
+                    $gamets + self::MURDER_PAIR_GAMETS, null, null, null, array_slice(array_values(array_unique($witnesses)), 0, 16))) {
+                    continue;
+                }
                 $what = ['murder' => 'committing murder', 'assault' => 'attacking someone', 'theft' => 'stealing',
                     'pickpocket' => 'picking someone\'s pocket'][$world['crime']];
                 self::fact($db, $playthrough, self::PLAYER_TAG, 'the Sole Survivor', 'crime',
@@ -179,7 +192,7 @@ final class GameplayLearning
      * Facts from the deaths in a newly admitted actor_events batch (death records, killer in other_actor): a registered
      * NPC killed or dead is a fact for itself, its registered killer and the audience present, heard in the place after
      * a game day and across the region after three. Runs inside context admission, after worldEvents, only for a new
-     * batch. A death the player caused that this context also reports as a witnessed murder is already a crime fact.
+     * batch. A player kill folds into a held witnessed murder fact instead (see the class comment).
      *
      * @param array<string, mixed> $event The admitted v2 context event.
      */
@@ -197,11 +210,6 @@ final class GameplayLearning
         $spread = $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]];
         if ($regions !== []) {
             $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
-        }
-        $witnessedMurder = false;
-        foreach ((array) ($payload['world_events'] ?? []) as $world) {
-            $witnessedMurder = $witnessedMurder
-                || (is_array($world) && ($world['kind'] ?? '') === 'crime_witnessed' && ($world['crime'] ?? '') === 'murder');
         }
         // Names come from this context's actor_states, where admission already bound each actor exactly once.
         $names = [];
@@ -226,9 +234,6 @@ final class GameplayLearning
                 continue;
             }
             $byPlayer = strtoupper(strval($record['other_actor']['form_id'] ?? '')) === '0X00000014';
-            if ($byPlayer && $witnessedMurder) {
-                continue;
-            }
             $killer = $byPlayer ? GameplayKnowledge::PLAYER : $nameOf($record['other_actor'] ?? null);
             $killerTag = $byPlayer ? '' : GameplayKnowledge::tag($killer);
             $audience = [$victimTag];
@@ -237,11 +242,34 @@ final class GameplayLearning
             }
             $text = $killer === '' || $killerTag === $victimTag
                 ? $victim . ' died' . $at . '.' : $victim . ' was killed by ' . $killer . $at . '.';
+            // A witnessed murder of the player already held becomes this death, named.
+            if ($byPlayer && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'crime',
+                GameplayKnowledge::PLAYER . ' was seen committing murder' . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
+                $gamets + self::MURDER_PAIR_GAMETS, $victimTag, mb_substr($victim, 0, 120, 'UTF-8'), mb_substr($text, 0, 300, 'UTF-8'),
+                array_slice(array_values(array_unique(array_merge($audience, $present))), 0, 16))) {
+                continue;
+            }
             $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
                 . strval($batch['batch_id'] ?? '') . ':' . $index;
             if (strlen($key) <= 200) {
                 self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $spread, $key, $gamets);
             }
+        }
+    }
+
+    /**
+     * Forgets the facts an earlier save never reached: a v2 context whose game time is before held facts was captured
+     * after a load, so those facts are removed for the playthrough. Runs inside context admission, before the producers,
+     * whether or not WORLDKNOWLEDGE_GAMEPLAY is on. Game time does not go back within one timeline.
+     *
+     * @param array<string, mixed> $event The admitted v2 context event.
+     */
+    public static function rewind(object $db, array $event): void
+    {
+        $playthrough = $event['payload']['playthrough_id'] ?? null;
+        $gamets = self::gamets($event['payload'] ?? []);
+        if (is_string($playthrough) && $playthrough !== '' && $gamets > 0) {
+            WorldKnowledgeGameplay::forgetFactsAfter($db, $playthrough, $gamets);
         }
     }
 

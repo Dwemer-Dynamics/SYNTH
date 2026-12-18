@@ -401,6 +401,7 @@ function synth_protocol_persist_context($db, array $event, string $sessionId): v
         synth_protocol_persist_actor_factions($db, $verified);
     }
     if (($event['protocol_version'] ?? 1) === 2) {
+        \Synth\Managers\WorldKnowledgeManager\GameplayLearning::rewind($db, $event);
         synth_protocol_persist_quest_history($db, $event);
         synth_protocol_persist_quest_events($db, $event);
         require_once dirname(__DIR__, 3).'/managers/ContextManager/Native/player_event.php';
