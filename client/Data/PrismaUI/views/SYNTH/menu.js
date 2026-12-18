@@ -4,7 +4,7 @@
     const byId = id => document.getElementById(id);
     const master = byId('master-modal');
     const utilities = byId('utilities');
-    let utilitiesClick;
+    let utilitiesClick, utilitiesOpenedAt;
     let voiceRevision = 0;
     const wheel = byId('npc-wheel');
     const chat = byId('focus-chatbox-modal');
@@ -403,7 +403,14 @@
             byId('shortcuts').append(settingsShortcut);
             settingsSlot.hidden = can('profileRefresh');
         }
-        if (available) byId('target').click();
+        utilitiesOpenedAt = null;
+        if (available && can('initialUtilities') && can('voiceUtilities')) {
+            // A new DOM cannot compare click coordinates with the Settings launcher.
+            utilitiesOpenedAt = performance.now();
+            byId('voice-send').disabled = byId('voice-stop').disabled = true;
+            utilities.hidden = false;
+            byId('utilities-back').focus();
+        } else if (available) byId('target').click();
         else {
             master.hidden = false;
             master.querySelector('[data-close]').focus();
@@ -449,6 +456,7 @@
             if (!event.isTrusted || !document.hasFocus() || utilities.hidden || !session || destination ||
                 disconnected || pendingClose || !can('voiceUtilities')) return;
             // A double-click can land on a different button after the launcher disappears.
+            if (event.detail && utilitiesOpenedAt !== null && performance.now() - utilitiesOpenedAt < 800) return;
             if (event.detail && utilitiesClick && event.timeStamp - utilitiesClick.time < 800 &&
                 Math.hypot(event.clientX - utilitiesClick.x, event.clientY - utilitiesClick.y) < 12) return;
             destination = action;

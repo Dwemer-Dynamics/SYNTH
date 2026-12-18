@@ -27,7 +27,7 @@ public:
         bool activate{}, portrait{}, continue_speaking{}, halt{}, controls{}, advanced{}, dashboard{}, settings{};
         bool player_diary{}, narrator_diary{};
         Id voice_ticket{};
-        bool background_life{};
+        bool background_life{}, initial_utilities{};
     };
     // What the chat's Speech, Mode and Model pickers offer, published by the host from the acknowledged control state.
     struct Option {
@@ -598,7 +598,10 @@ private:
         if (!chat_ && allowed_.background_life) result.emplace_back("backgroundLife");
         if (!chat_ && allowed_.player_diary) result.emplace_back("diary.player");
         if (!chat_ && allowed_.narrator_diary) result.emplace_back("diary.narrator");
-        if (!chat_ && allowed_.voice_ticket) result.emplace_back("voiceUtilities");
+        if (!chat_ && allowed_.voice_ticket) {
+            result.emplace_back("voiceUtilities");
+            if (allowed_.initial_utilities) result.emplace_back("initialUtilities");
+        }
         if (!chat_ && allowed_.settings) result.emplace_back("settings");
         if (allowed_.chat) result.emplace_back("chat");
         // Keep the launcher within the capability limit. Chat publishes its own complete grants.
