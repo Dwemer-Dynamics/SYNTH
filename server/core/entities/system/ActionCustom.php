@@ -15,8 +15,8 @@ final class ActionCustom extends AbstractActionCustom
     use CopiesMappedEntity;
 
     /** Keep the override and prompt-name checks in one transaction. */
-    public static function withCatalogLock(\Closure $edit): array {
-        return ActionCustomDao::current()->withCatalogLock($edit);
+    public static function withCatalogLock(\Closure $edit, bool $lockBase = false): array {
+        return ActionCustomDao::current()->withCatalogLock($edit, $lockBase);
     }
 
     /** Include codes hidden by the combined view when checking ownership. */

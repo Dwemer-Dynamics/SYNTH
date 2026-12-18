@@ -13,7 +13,10 @@
  *                                                    scope=narrator refuses an action the narrator is not offered.
  *                                                    -> {code, activated, action}; 404 not_found, 409 name_taken or stale_revision.
  *
- * A PATCH also needs the edit API write gate: LocalAccess, the browser guard for writes and "X-Synth-Request: edit-api".
+ * - POST edit/action-catalog/batch[?scope=narrator] {family, activated, changes: [{code, expected_revision}]}
+ *                                                    -> {family, activated, actions} in request order.
+ *
+ * A PATCH or POST also needs the edit API write gate: LocalAccess, the browser guard for writes and "X-Synth-Request: edit-api".
  *
  * Gates: the dashboard's management guard (allowed host, same-origin), as the edit API's reads. The answers name NPCs
  * of a playthrough, so they are never cached. Unknown query names answer 400. A database failure answers 503 and logs
@@ -43,7 +46,9 @@ if (!isset($route, $method)) {
         return;
     }
     $isOverride = $route !== 'edit/action-catalog' && $route !== 'edit/action-catalog/actor';
-    $methods = $isOverride ? ['PATCH'] : ['GET', 'HEAD'];
+    $batchPath = $route === 'edit/action-catalog/batch';
+    $batch = $batchPath && $method === 'POST';
+    $methods = $batchPath ? ['PATCH', 'POST'] : ($isOverride ? ['PATCH'] : ['GET', 'HEAD']);
     if (!in_array($method, $methods, true)) {
         header('Allow: ' . implode(', ', $methods));
         synthApiRefuse(405, 'Method not allowed');
@@ -63,19 +68,25 @@ if (!isset($route, $method)) {
         }
         \Synth\Lib\RequestBody::limit(65536);
         $raw = \Synth\Lib\RequestBody::read();
+        if ($batch && is_string($raw) && strlen($raw) > 65536) {
+            synthApiRefuse(413, 'The action batch exceeds 64 KiB.', 'too_large');
+            return;
+        }
         try {
-            $body = is_string($raw) ? json_decode($raw, true, 4, JSON_THROW_ON_ERROR) : null;
+            $body = is_string($raw) ? json_decode($raw, !$batch, 4, JSON_THROW_ON_ERROR) : null;
         } catch (\JsonException) {
             $body = null;
         }
-        if (!is_array($body) || ($body !== [] && array_is_list($body))) {
+        if ($batch ? !($body instanceof \stdClass) : (!is_array($body) || ($body !== [] && array_is_list($body)))) {
             synthApiRefuse(400, 'Send a JSON object of the fields to change', 'invalid');
             return;
         }
         try {
             synthRuntimeBootstrapIfNeeded(dirname(__DIR__, 3), ['run_db_updates' => false]);
             \Synth\Core\DbManager\Database::boot(\Synth\Bootstrap::db());
-            $result = \Synth\Managers\ActionsManager\ActionOverrides::apply(rawurldecode(substr($route, strlen('edit/action-catalog/'))), $body, $scope === 'narrator');
+            $result = $batch
+                ? \Synth\Managers\ActionsManager\ActionOverrides::switchFamily($body, $scope === 'narrator')
+                : \Synth\Managers\ActionsManager\ActionOverrides::apply(rawurldecode(substr($route, strlen('edit/action-catalog/'))), $body, $scope === 'narrator');
         } catch (\Synth\Managers\ActionsManager\ActionOverrideRefused $refused) {
             $status = match ($refused->reason) {
                 'not_found' => 404,
