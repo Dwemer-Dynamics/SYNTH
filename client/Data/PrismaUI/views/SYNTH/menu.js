@@ -18,9 +18,9 @@
     const page = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
     const can = action => session.capabilities.includes(action);
-    const life = createLifeReader(byId, (direction, slot) => {
+    const life = createLifeReader(byId, (direction, slot, roster) => {
         const ticket = ++request;
-        command('bglRead', slot ? {direction, slot} : {direction}, ticket);
+        command('bglRead', slot ? {direction, slot, roster} : {direction}, ticket);
         return ticket;
     }, () => {
         master.hidden = false;
@@ -1039,9 +1039,15 @@
         for (const slot of data.slots) {
             if (Number.isSafeInteger(slot?.id) && slot.id > 0) select.add(new Option(slot.label, slot.id));
         }
+        const offered = select.options.length;
+        if (!Array.from(select.options).some(option => option.value === String(data.profile.id))) {
+            const current = new Option(data.profile.label, String(data.profile.id));
+            current.disabled = true;
+            select.add(current, 0);
+        }
         select.value = String(data.profile.id);
         select.dataset.saved = select.value;
-        select.disabled = !can('profileAssign') || !select.options.length;
+        select.disabled = !can('profileAssign') || !offered;
         for (const [key, id] of [['middleTerm', 'profile-middle-term'], ['random', 'profile-random'], ['bgl', 'profile-bgl']]) {
             const button = byId(id);
             const on = data[key]?.on;

@@ -8,7 +8,10 @@ function createLifeReader(byId, send, menu, close, dashboard) {
     const summary = byId('life-summary').querySelector('span'), server = byId('life-server');
     let pending = 0, slot = 0, page = 0, selectedForm = '', restoreRow = false;
 
+    let displayed;
+
     function clear() {
+        displayed = undefined;
         panel.hidden = true;
         server.hidden = true;
         list.replaceChildren();
@@ -20,6 +23,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
 
     // Keep only same-roster refreshes and confirmed earlier pages visible during a read.
     function read(direction) {
+        if (!slot) displayed = undefined;
         const append = direction === 'older';
         const keepRoster = !slot && actor.length > 0;
         if (!append && !keepRoster) {
@@ -54,7 +58,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         server.textContent = slot ? 'Open history on server' : 'Open on server';
         server.title = slot ? "Close this page and open the server's History" :
             "Close this page and open the server's Background Life page";
-        pending = send(direction, slot);
+        pending = send(direction, slot, displayed?.roster);
     }
 
     function latest() { read(slot ? 'latest' : 'roster'); }
@@ -73,12 +77,6 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         actor.replaceChildren();
         roster.focus();
         latest();
-    };
-    history.onclick = () => {
-        if (!slot && !pending && actor.length) selectActor(actor.selectedIndex);
-    };
-    actor.onchange = () => {
-        if (slot && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
     };
     back.onclick = () => {
         clear();
@@ -102,7 +100,14 @@ function createLifeReader(byId, send, menu, close, dashboard) {
         ['met', 'Automatic · Chat threshold reached']
     ]);
 
-    function renderRoster(rows) {
+    function renderRoster(rows, binding) {
+        displayed = binding;
+        history.onclick = () => {
+            if (displayed === binding && !slot && !pending && actor.length) selectActor(actor.selectedIndex);
+        };
+        actor.onchange = () => {
+            if (displayed === binding && slot && actor.selectedIndex >= 0) selectActor(actor.selectedIndex);
+        };
         list.replaceChildren();
         actor.replaceChildren();
         history.disabled = !rows.length;
@@ -124,7 +129,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             button.textContent = 'History';
             button.setAttribute('aria-label', 'History for ' + actor.options[index].text);
             button.onclick = () => {
-                if (!pending && list.contains(button)) selectActor(index);
+                if (displayed === binding && !pending && list.contains(button)) selectActor(index);
             };
             line.append(name, form);
             if (row.membership === 'enrolled' && typeof row.snapshot?.inCombat === 'boolean') {
@@ -171,7 +176,7 @@ function createLifeReader(byId, send, menu, close, dashboard) {
             return;
         }
         if (!slot) {
-            renderRoster(data.rows);
+            renderRoster(data.rows, {roster: data.roster});
             if (restoreRow && document.activeElement === roster && actor.value === selectedForm)
                 list.children[actor.selectedIndex]?.querySelector('button').focus();
             restoreRow = false;

@@ -55,6 +55,9 @@
 
 ## Flat Background Life
 
+- [ ] Package the flat DLL with matching `life.js` and `menu.js`. Refresh a reordered roster and verify that an old
+      selection cannot open the replacement actor's History. An older view without the roster identifier should
+      report a failed History read. Verify current selections still work after closing and reopening the menu.
 - [ ] Open the roster at 100%, 150% and 200% menu scale. Check scrolling, focus and Escape on a short display.
 - [ ] Check both combat states and an unknown flag. Refresh and confirm previous labels disappear immediately.
       Verify enrollment still appears on servers that support only the enrollment header.

@@ -79,7 +79,7 @@ public:
         close();
         const auto& world = snapshot.world();
         const auto& save = snapshot.player().playthrough_id();
-        if (session.is_cancelled() || session.generation() != snapshot.generation() ||
+        if (serial_ == RuntimeGeneration::maximum_wire_value || session.is_cancelled() || session.generation() != snapshot.generation() ||
             save.empty() || save == "unknown" || !world || !world->scene || !world->scene->valid(world->interior) ||
             forms.empty() || forms.size() > 16) return {};
 
@@ -98,7 +98,7 @@ public:
     }
 
     [[nodiscard]] std::optional<Opening> chat(const RuntimeSnapshot& now, Opening wheel) {
-        if (chat_ || !current(now, wheel, 1)) return {};
+        if (serial_ == RuntimeGeneration::maximum_wire_value || chat_ || !current(now, wheel, 1)) return {};
         interact_.reset();
         chat_ = true;
         opening_.serial = ++serial_;

@@ -59,7 +59,7 @@ public:
         Id request{};
         std::string role, direction;
     };
-    struct BglAction { Id request{}, slot{}; std::string direction; };
+    struct BglAction { Id request{}, slot{}; std::string direction, roster; };
     struct VoiceRequest { Id ticket; bool cancel; };
     struct Event {
         std::optional<Bridge::Ticket> dispatch;
@@ -242,11 +242,17 @@ public:
                 const auto slot = number(*data, "slot");
                 if (direction == "back" || direction == "roster") {
                     if (count != 8) return {};
-                } else if (count != 9 || !slot || slot > 200 ||
+                } else if (!slot || slot > 200 ||
                            (direction != "latest" && direction != "older" && direction != "newer")) return {};
+                const auto roster = field(*data, "roster");
+                if (slot && count == 9) {
+                    // Settle an older view's unbound selection without reading a replacement actor.
+                    return {{}, {life_page({request, slot, direction, {}}, false, {}, 0, false)}};
+                }
+                if (slot && (count != 10 || roster.empty())) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 Event result;
-                result.life = BglAction{request, slot, direction};
+                result.life = BglAction{request, slot, direction, roster};
                 return result;
             }
             if (action == "diaryRead" || action == "diaryBack") {
@@ -545,8 +551,10 @@ public:
 
     // Echo the opening and request while keeping native actor handles out of the browser.
     std::string life_page(const BglAction& action, bool ok, Array rows, Id page, bool more) const {
-        return message("bglPage", {{"request", action.request}, {"slot", action.slot}, {"ok", ok},
-            {"rows", std::move(rows)}, {"pageIndex", page}, {"more", more}});
+        Object fields{{"request", action.request}, {"slot", action.slot}, {"ok", ok},
+            {"rows", std::move(rows)}, {"pageIndex", page}, {"more", more}};
+        if (ok && !action.slot) fields.emplace_back("roster", action.roster);
+        return message("bglPage", std::move(fields));
     }
 
     // Expose directions only. Receipt, save identifiers and entry IDs stay native.
