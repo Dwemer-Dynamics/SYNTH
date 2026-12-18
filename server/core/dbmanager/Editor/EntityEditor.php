@@ -613,7 +613,11 @@ final class EntityEditor
     {
         $ids = [];
         foreach (['LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID'] as $key) {
-            $id = self::fallbackId($metadata[$key] ?? null);
+            $value = $metadata[$key] ?? null;
+            if (is_numeric($value) && $value > self::INTEGER_RANGES['integer'][1]) {
+                throw EditError::invalid('Backup connector ID is out of range.', 'invalid_value');
+            }
+            $id = self::fallbackId($value);
             if ($id !== null) {
                 $ids[$id] = $id;
             }
