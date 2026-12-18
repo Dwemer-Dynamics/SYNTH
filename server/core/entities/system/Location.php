@@ -21,10 +21,10 @@ final class Location extends AbstractLocation
         return self::copyOf($mapped);
     }
 
-    /** The map worldspaces that place catalog locations, with their extent (LocationDao::mapWorldspaces). */
-    public static function mapWorldspaces(?object $db): array
+    /** Up to two mapped worlds matching a manifest key, with their place counts and extents. */
+    public static function mapWorldspaces(?object $db, string $plugin, string $editorId): array
     {
-        return LocationDao::current($db)->mapWorldspaces();
+        return LocationDao::current($db)->mapWorldspaces($plugin, $editorId);
     }
 
     /** @param list<int> $mapIds @param list<array{plugin: string, baseid: int}>|null $visits @return list<array<string, mixed>> */

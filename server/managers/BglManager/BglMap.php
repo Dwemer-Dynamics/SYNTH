@@ -97,7 +97,7 @@ final class BglMap
         foreach ($enrolled as $npc) {
             $location = $npc['where'] === 'routine' ? $npc['routine']['place'] : ($npc['seen']['location'] ?? null);
             $ids[$npc['form_id']] = $placeId($location);
-            $points[$npc['form_id']] = $reveal || $ids[$npc['form_id']] !== null ? self::npcPoint($npc, $maps, $byWorldspace) : null;
+            $points[$npc['form_id']] = $reveal || $ids[$npc['form_id']] !== null ? self::npcPoint($npc, $byWorldspace) : null;
         }
         // A trip goes to a roster NPC (a visit, placed at that NPC's marker) or to a named place the catalog knows.
         $byName = [];
@@ -160,7 +160,7 @@ final class BglMap
             $name = $sample['location']['name'] ?? $sample['cell']['name'] ?? $sample['worldspace']['name'] ?? null;
 
             return ['live' => true, 'place' => $name, 'interior' => $sample['interior'],
-                'position' => self::samplePoint($sample, $maps, $byWorldspace)];
+                'position' => self::samplePoint($sample, $byWorldspace)];
         }
         $world = BglLife::mapWorld(null, $playthroughId);
         if ($world === null) {
@@ -174,16 +174,14 @@ final class BglMap
     }
 
     /**
-     * The maps the page offers, in order: the shipped manifests, each matched to the location catalog's map worldspace (its
-     * plugin and editor id, else the plugin's map with the most places), with the view bounds in game units (the catalog's
-     * places with a margin, else the manifest's cells) and the user's picture when one is set (user manifest `image`). A user
-     * manifest with `"enabled": false` hides the map.
+     * The page offers shipped maps in order. Only a unique plugin and editor id match binds a catalog worldspace.
+     * Bounds use catalog places with a margin, else the manifest's cells. A user manifest can supply a picture (`image`)
+     * or hide a map with `"enabled": false`.
      *
      * @return list<array{id: string, name: string, plugin: string, worldspace_id: ?int, places: int,
      *     bounds: array{x0: float, y0: float, x1: float, y1: float}, image: ?array{nw: array{0: float, 1: float}, se: array{0: float, 1: float}}}>
      */
     public static function maps(bool $recordedPlace = false): array {
-        $catalog = Location::mapWorldspaces(null);
         $maps = [];
         // Recorded places require current visibility and an exact world, even in a reused PHP process.
         $users = self::manifests(self::userDirectory(), $recordedPlace);
@@ -197,13 +195,12 @@ final class BglMap
                 continue;
             }
             $plugin = strtolower($manifest['worldspace']['plugin']);
-            $rows = array_values(array_filter($catalog, static fn (array $row): bool => $row['plugin'] === $plugin));
-            $exact = array_values(array_filter($rows, static fn (array $row): bool
-                => strcasecmp((string) $row['editor_id'], $manifest['worldspace']['editor_id']) === 0));
-            if ($recordedPlace && (count($exact) !== 1 || $manifest['worldspace']['editor_id'] === '')) {
+            $editorId = $manifest['worldspace']['editor_id'];
+            $exact = trim($plugin) === '' || trim($editorId) === '' ? [] : Location::mapWorldspaces(null, $plugin, $editorId);
+            $row = count($exact) === 1 ? $exact[0] : null;
+            if ($recordedPlace && $row === null) {
                 continue;
             }
-            $row = $exact[0] ?? $rows[0] ?? null;
             $cells = $manifest['cells'];
             $margin = self::MARGIN_CELLS * self::CELL;
             $bounds = $row === null
@@ -381,11 +378,10 @@ final class BglMap
      * An NPC's marker point: its newest sample when it was seen near the player or nothing else is known, else the place of the
      * routine entry running now. Null when neither is on a map.
      *
-     * @param list<array<string, mixed>> $maps
      * @param array<int, string> $byWorldspace
      * @return array{map: string, x: float, y: float, precision: string, place: ?string}|null
      */
-    private static function npcPoint(array $npc, array $maps, array $byWorldspace): ?array
+    private static function npcPoint(array $npc, array $byWorldspace): ?array
     {
         if ($npc['where'] === 'routine') {
             $place = $npc['routine']['place'];
@@ -396,7 +392,7 @@ final class BglMap
         if ($npc['seen'] === null) {
             return null;
         }
-        $point = self::samplePoint($npc['seen'], $maps, $byWorldspace);
+        $point = self::samplePoint($npc['seen'], $byWorldspace);
         $seen = $npc['seen'];
 
         return $point === null ? null : $point + ['place' => $seen['location']['name'] ?? $seen['cell']['name'] ?? $seen['worldspace']['name'] ?? null];
@@ -404,20 +400,18 @@ final class BglMap
 
     /**
      * A position sample's map point: its own coordinates outdoors (`exact`), the catalog point of its location indoors or when
-     * its worldspace is on no map (`place`). The worldspace's map comes from the catalog, else from a map of the same plugin.
+     * its worldspace is on no map (`place`). Only a catalog binding establishes the worldspace's map.
      *
-     * @param list<array<string, mixed>> $maps
      * @param array<int, string> $byWorldspace
      * @return array{map: string, x: float, y: float, precision: string}|null
      */
-    private static function samplePoint(array $sample, array $maps, array $byWorldspace): ?array
+    private static function samplePoint(array $sample, array $byWorldspace): ?array
     {
         $worldspace = $sample['interior'] ? null : ($sample['worldspace'] ?? null);
         $ref = $worldspace === null ? null : LocationVicinity::localRef(['form_id' => $worldspace['form_id'], 'origin_plugin' => $worldspace['plugin']]);
         if ($ref !== null) {
             $mapWorldspace = Location::mapOfWorldspace(null, $ref[0], $ref[1]);
-            $same = array_values(array_filter($maps, static fn (array $map): bool => $map['plugin'] === $ref[0]));
-            $map = $mapWorldspace === null ? (count($same) === 1 ? $same[0]['id'] : null) : ($byWorldspace[$mapWorldspace] ?? null);
+            $map = $mapWorldspace === null ? null : ($byWorldspace[$mapWorldspace] ?? null);
             if ($map !== null) {
                 return ['map' => $map, 'x' => (float) $sample['x'], 'y' => (float) $sample['y'], 'precision' => 'exact'];
             }
