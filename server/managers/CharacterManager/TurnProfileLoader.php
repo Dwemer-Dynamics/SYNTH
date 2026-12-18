@@ -389,7 +389,10 @@ final class TurnProfileLoader
                 "voiceid" => $refreshedNpcData["voiceid"] ?? "",
             ], "info");
             if ($refreshedNpcData) {
-                        \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $refreshedNpcData);
+                \Synth\Bootstrap::set('SYNTH_CORE_CURRENT_NPC_DATA', $refreshedNpcData);
+                if (isset($turnWriter, $currentNpcData['id']) && $currentNpcData['id'] === ($refreshedNpcData['id'] ?? null)) {
+                    $currentNpcData = $refreshedNpcData;
+                }
             }
         }
 
@@ -470,26 +473,25 @@ final class TurnProfileLoader
             return $currentNpcData;
         }
 
-        $voiceId = trim((string) ($currentNpcData["voiceid"] ?? ""));
-        if ($voiceId !== "") {
+        $id = (int) ($currentNpcData['id'] ?? 0);
+        $missing = trim((string) ($currentNpcData['voiceid'] ?? '')) === '';
+        if ($id <= 0 || (!$missing && empty($npcMaster->getExtendedData($currentNpcData)['auto_profile_pending']))) {
             return $currentNpcData;
         }
 
-        $extended = $npcMaster->getExtendedData($currentNpcData);
-        $lastRequestedAt = intval($extended["voice_refresh_requested_at"] ?? 0);
-        $cooldownSeconds = 300;
-        $now = time();
-
-        if ($lastRequestedAt > 0 && ($now - $lastRequestedAt) < $cooldownSeconds) {
+        // Autofill may already have cleared pending or stamped a queued job. Keep the selected
+        // profile and identity, and expose only persisted metadata even on cooldown or refusal.
+        $actorId = (int) ($currentNpcData['actor_identity_id'] ?? 0);
+        $requested = $missing && $npcMaster->updateVoiceRefreshRequest($id, time(), expectedActorId: $actorId);
+        $saved = $npcMaster->getById($id);
+        if (!$saved || (int) ($saved['actor_identity_id'] ?? 0) !== $actorId) {
             return $currentNpcData;
         }
-
-        $extended["voice_refresh_requested_at"] = $now;
-        $extended["voice_refresh_attempts"] = intval($extended["voice_refresh_attempts"] ?? 0) + 1;
-        $extended["voice_refresh_last_result"] = "awaiting_plugin_profile";
-
-        $currentNpcData = $npcMaster->setExtendedData($currentNpcData, $extended);
-        $npcMaster->updateByArray($currentNpcData);
+        $currentNpcData['extended_data'] = $saved['extended_data'];
+        $currentNpcData['voiceid'] = $saved['voiceid'];
+        if (!$requested) {
+            return $currentNpcData;
+        }
 
         $refId = trim((string) ($currentNpcData["refid"] ?? ""));
         if ($refId !== "" && stripos($refId, "0x") !== 0) {

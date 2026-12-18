@@ -105,10 +105,9 @@ final class NpcMasterRowsDao
         return $this->db->updateRow($table, $filtered, $where);
     }
 
-    /** Records a missing-voice refresh request on a voiceless NPC row; what execQuery returns. */
-    public function markVoiceRefreshRequested(string $table, mixed $id, mixed $requestedAt, mixed $attempts): mixed
-    {
-        return $this->db->execQuery("
+    /** Records a missing-voice refresh request on a voiceless NPC row and confirms it changed. */
+    public function markVoiceRefreshRequested(string $table, int $id, int $requestedAt, int $attempts): bool {
+        return (bool) $this->db->fetchOne("
             UPDATE {$table}
             SET extended_data = (
                     CASE WHEN jsonb_typeof(extended_data) = 'object' THEN extended_data ELSE '{}'::jsonb END
@@ -119,6 +118,7 @@ final class NpcMasterRowsDao
                 )
             WHERE id = {$id}
               AND NULLIF(trim(voiceid), '') IS NULL
+            RETURNING id
         ");
     }
 

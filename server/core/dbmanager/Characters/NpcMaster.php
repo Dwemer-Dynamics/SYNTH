@@ -174,12 +174,11 @@ class NpcMaster
 
     // ID-based profile edits share the native request lock and re-read ownership; caller snapshots are not authority.
     // Outside a native request an idle session gets its own transaction, so the profile history row lands with the edit.
-    private function withProfileRowWrite(int $id, callable $write)
-    {
+    private function withProfileRowWrite(int $id, callable $write, bool $lockRow = false) {
         $native=synth_npc_native_request();
         $owned=!$native && $this->db->isTransactionIdle();
-        $operation=function() use($id,$write,$native,$owned) {
-            $row=$this->rows->rowForWrite($this->table, $id, $native || $owned);
+        $operation=function() use($id,$write,$native,$owned,$lockRow) {
+            $row=$this->rows->rowForWrite($this->table, $id, $native || $owned || $lockRow);
             if (!$row) {
                 $this->lastError='NPC profile no longer exists.';
                 return false;
@@ -226,7 +225,7 @@ class NpcMaster
     {
         $data = $this->normalizeNpcDataForPersistence($data, $existing ?: null);
         if ($this->turnMetadataOnly) {
-            // Voice and autofill pass a full snapshot. Only the randomizer owns metadata.
+            // Autofill passes a full snapshot. Only the randomizer owns metadata.
             $field = array_key_exists('extended_data', $data) ? 'extended_data' : 'metadata';
             $data = array_intersect_key($data, [$field => true]);
         } else {
@@ -356,16 +355,27 @@ class NpcMaster
     }
 
     // Record a missing-voice refresh without rewriting the NPC row captured by the request.
-    public function updateVoiceRefreshRequest(int $id, int $requestedAt, int $attempts): bool
-    {
+    public function updateVoiceRefreshRequest(int $id, int $requestedAt, ?int $attempts = null, ?int $expectedActorId = null): bool {
         $id = max(0, $id);
         if ($id === 0) {
             return false;
         }
 
         $requestedAt = max(0, $requestedAt);
-        $attempts = max(1, $attempts);
-        $result = $this->withProfileRowWrite($id,fn()=> $this->rows->markVoiceRefreshRequested($this->table, $id, $requestedAt, $attempts));
+        // Serialize competing turns even when the caller already owns the transaction.
+        $result = $this->withProfileRowWrite($id, function ($row) use ($id, $requestedAt, $attempts, $expectedActorId) {
+            if ($expectedActorId !== null && (int) ($row['actor_identity_id'] ?? 0) !== $expectedActorId) {
+                return false;
+            }
+            $extended = $this->getExtendedData($row);
+            $last = (int) ($extended['voice_refresh_requested_at'] ?? 0);
+            if (trim((string) $row['voiceid']) !== '' || ($last > 0 && $requestedAt - $last < 300)) {
+                return false;
+            }
+
+            $next = $attempts ?? ((int) ($extended['voice_refresh_attempts'] ?? 0) + 1);
+            return $this->rows->markVoiceRefreshRequested($this->table, $id, $requestedAt, max(1, $next));
+        }, true);
 
         if ($result === false) {
             $this->lastError = trim((string)$this->rows->lastError());
