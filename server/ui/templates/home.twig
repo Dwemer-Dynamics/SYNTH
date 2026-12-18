@@ -9,7 +9,7 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'home', class: 'home-page', title: 'Home'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=chronicle-alignment">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/home.css?v=home-saves-chronicle">{% endblock %}
 {% block page_head %}<h1 class="visually-hidden">SYNTH Home</h1>{% endblock %}
 {% block page_body %}
 {# Hero: who you are playing, where and when, and whether everything works. Browse saves lists saved playthroughs
@@ -69,10 +69,15 @@
     <div class="hd-card-body">
         <div class="hd-numbers hd-chronicle">
             <a class="hd-number" href="{{ ui_base_path }}/?section=roleplay&amp;tab=eventlog"><span class="hd-number-value" data-count="events">–</span><span class="hd-number-label">Events</span></a>
-            <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests (24h)</span><span class="hd-number-note" data-llm-note></span></button>
-            <button type="button" class="hd-number" data-home-locations aria-haspopup="dialog"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span><span class="hd-number-note">Shared legacy records</span></button>
-            <button type="button" class="hd-number" data-home-mods aria-haspopup="dialog"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span><span class="hd-number-note">Shared plugin records</span></button>
+            <button type="button" class="hd-number" data-llm-cycle aria-describedby="home-llm-note home-llm-hint" disabled><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests (24h)</span></button>
+            <button type="button" class="hd-number" data-home-locations aria-describedby="home-locations-scope" aria-haspopup="dialog"><span class="hd-number-value" data-count="locations">–</span><span class="hd-number-label">Locations</span></button>
+            <button type="button" class="hd-number" data-home-mods aria-describedby="home-mods-scope" aria-haspopup="dialog"><span class="hd-number-value" data-count="mods">–</span><span class="hd-number-label">Mods</span></button>
         </div>
+        <p class="hd-number-note hd-chronicle-notes">
+            <span>AI requests · <span id="home-llm-note" data-llm-note>Unavailable</span>.</span>
+            <span id="home-locations-scope">Locations · Shared legacy records.</span>
+            <span id="home-mods-scope">Mods · Shared plugin records.</span>
+        </p>
         <p id="home-llm-hint" class="visually-hidden">Recorded LLM requests that answered, of all recorded. Press to cycle 24 hours, 72 hours, 7 days and lifetime.</p>
         <p class="synth-status" data-llm-status role="status"></p>
         <p class="synth-status" data-summary-status role="status"></p>
