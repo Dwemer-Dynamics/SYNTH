@@ -41,6 +41,11 @@ final class ConfigPreset extends AbstractConfigPreset
         return ConfigPresetDao::current()->insert($name, $snapshot);
     }
 
+    /** Verify the write before releasing the preset lock. */
+    public static function matchesSnapshot(int $id, string $name, string $snapshot): bool {
+        return ConfigPresetDao::current()->matchesSnapshot($id, $name, $snapshot);
+    }
+
     /** Replace only the checked preset. */
     public static function overwrite(int $id, string $snapshot): bool {
         return ConfigPresetDao::current()->overwrite($id, $snapshot, date('Y-m-d H:i:s'));

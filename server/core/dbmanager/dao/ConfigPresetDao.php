@@ -103,6 +103,14 @@ final class ConfigPresetDao
         ) ?: null;
     }
 
+    /** Compare the entire stored snapshot without relying on JSON object key order. */
+    public function matchesSnapshot(int $id, string $name, string $snapshot): bool {
+        return (int) $this->connection()->fetchOne(
+            'SELECT 1 FROM public.core_config_preset WHERE id = ? AND name = ? AND snapshot = CAST(? AS jsonb)',
+            [$id, $name, $snapshot]
+        ) === 1;
+    }
+
     /** Adds a preset and returns its id, or 0 when the statement fails. */
     public function insert(string $name, string $snapshot): int
     {

@@ -68,7 +68,8 @@ final class WebSettings {
     private static function confirmStored(array $settings): void {
         foreach ($settings as $key => $value) {
             $stored = ConfigSetting::image($key);
-            if (($stored['config_value'] ?? null) !== synthSettingsStringifyValue($value)) {
+            $expected = is_float($value) ? json_encode($value, JSON_THROW_ON_ERROR) : synthSettingsStringifyValue($value);
+            if (($stored['config_value'] ?? null) !== $expected) {
                 throw new RuntimeException('The stored setting did not match the requested value.');
             }
         }
@@ -171,6 +172,9 @@ final class WebSettings {
                 if ($id <= 0) {
                     throw new RuntimeException('Could not save the preset.');
                 }
+            }
+            if (!ConfigPreset::matchesSnapshot($id, $name, $json)) {
+                throw new RuntimeException('The stored preset did not match the submitted draft.');
             }
             return ['id' => 'custom:'.$id, 'name' => $name, 'built_in' => false];
         });
