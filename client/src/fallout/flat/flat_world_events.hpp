@@ -35,6 +35,10 @@ using namespace std::literals;
 //   layout is not pinned, so it is never read); poll() then looks for the player or a teammate in bleedout.
 // - crime_witnessed (off unless [RpgEvents] CrimeEvents=true): the exact 1.11.240 misc-stat crime handlers are triggers only;
 //   poll() keeps a crime only when a nearby non-teammate detects the player with line of sight.
+// - fast_travel: no engine event exists (docs/design/WORLD-EVENTS.md), so poll() compares two of its own samples. Game
+//   time jumped further than the clock explains, outside the sleep/wait menu, and the player now stands outdoors in
+//   another cell or worldspace far from the last sample. Sleep and waiting move time, not the player; a load door moves
+//   the player, not time.
 class FlatWorldEvents final {
 public:
     struct Polled final {
@@ -99,6 +103,7 @@ public:
         exchange_ = {};
         recent_.clear();
         menu_open_ = false;
+        travel_.reset();
     }
 
     // Game pump only. Every engine lookup happens here; the result is copied and bounded.
@@ -140,6 +145,7 @@ public:
         for (std::size_t kind = 0; kind < crime_pending_.size(); ++kind)
             if (crime_pending_[kind].exchange(false, std::memory_order_acq_rel) && crimes)
                 crime_witnessed(*player, static_cast<core::WorldCrimeKind>(kind), now, result.events);
+        fast_travel(*ui, *player, now, result.events);
         if (result.events.size() > core::world_event_capacity) result.events.resize(core::world_event_capacity);
         return result;
     }
@@ -160,6 +166,14 @@ private:
     static constexpr auto repeat_window = 60s;
     static constexpr auto pickup_window = 30s;
     static constexpr double witness_distance = 2048.0;
+    static constexpr double travel_min_hours = 0.1;
+    static constexpr double travel_min_distance = 8192.0;
+    struct TravelSample final {
+        double hours{};
+        std::uint32_t cell{}, worldspace{};
+        RE::NiPoint3 position{};
+        core::SnapshotClock::time_point at{};
+    };
 
     // Writes our observer into one exact slot, only when that slot still holds the expected original handler.
     static bool hook(REL::ID id, std::uintptr_t original_rva, Handler& original, Handler replacement) {
@@ -363,6 +377,32 @@ private:
         keep(std::move(event), out);
     }
 
+    // See the class comment. Each poll replaces the sample; only a jump between two samples can report a trip.
+    static void fast_travel(const RE::UI& ui, RE::PlayerCharacter& player, core::SnapshotClock::time_point now,
+                            std::vector<core::WorldEvent>& out) {
+        const auto* calendar = RE::Calendar::GetSingleton();
+        auto* cell = player.GetParentCell();
+        if (!calendar || !cell || ui.GetMenuOpen("LoadingMenu"sv)) return;
+        const auto hours = static_cast<double>(calendar->GetHoursPassed());
+        if (!std::isfinite(hours)) return;
+        const auto* space = cell->IsInterior() ? nullptr : cell->worldSpace;
+        const auto position = player.GetPosition();
+        const auto last = std::exchange(travel_, TravelSample{hours, cell->GetFormID(), space ? space->GetFormID() : 0u, position, now});
+        if (!last || !space || ui.GetMenuOpen("SleepWaitMenu"sv) || now < last->at) return;
+        const auto scale = calendar->timeScale ? static_cast<double>(calendar->timeScale->GetValue()) : 20.0;
+        const auto clock = std::chrono::duration<double>(now - last->at).count() * (std::isfinite(scale) ? std::max(scale, 0.0) : 20.0) / 3600.0;
+        const auto jumped = hours - last->hours - clock;
+        if (!std::isfinite(jumped) || jumped < travel_min_hours || jumped > 8760.0 || last->cell == cell->GetFormID()) return;
+        const auto dx = position.x - last->position.x, dy = position.y - last->position.y;
+        if (last->worldspace == space->GetFormID() && std::sqrt(dx * dx + dy * dy) < travel_min_distance) return;
+        auto event = base_event(core::WorldEventKind::fast_travel, now);
+        event.game_hours = std::round(jumped * 10.0) / 10.0;
+        if (event.game_hours < travel_min_hours) event.game_hours = travel_min_hours;
+        if (const auto* location = player.GetCurrentLocation())
+            event.destination = core::bound_reading_title(commonlib::bounded_label(location->GetFullName()));
+        keep(std::move(event), out);
+    }
+
     static inline FurnitureSink furniture_sink_;
     static inline ContainerSink container_sink_;
     static inline std::atomic_bool installed_{};
@@ -378,6 +418,7 @@ private:
     static inline Exchange exchange_{};
     static inline std::map<std::string, core::SnapshotClock::time_point> recent_;
     static inline bool menu_open_{};
+    static inline std::optional<TravelSample> travel_{};
 };
 
 }  // namespace synth::adapters
