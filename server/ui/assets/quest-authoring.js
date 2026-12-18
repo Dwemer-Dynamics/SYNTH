@@ -81,8 +81,11 @@ SynthUi.page('questgen', ctx => {
     const addTopic = topic => addRow(topics, '[data-topic-template]', topic);
 
     const showRevision = quest => {
-        $('[data-revision]').textContent = quest ? 'Revision ' + quest.revision + (quest.active_revision === null ? ' · not active'
-            : ' · active revision ' + quest.active_revision + ' · ' + stateOf(quest)) : 'Not saved yet';
+        // The draft keeps its original revision, but activation belongs to the latest saved row.
+        const saved = review ? quests.find(row => row.quest_id === quest?.quest_id) : quest;
+        const activation = !saved ? 'saved quest unavailable' : saved.active_revision === null ? 'not active'
+            : 'active revision ' + saved.active_revision + ' · ' + stateOf(saved);
+        $('[data-revision]').textContent = quest ? 'Revision ' + quest.revision + ' · ' + activation : 'Not saved yet';
         list.querySelectorAll('button').forEach(button => button.setAttribute('aria-current', button.dataset.id === quest?.quest_id ? 'true' : 'false'));
     };
     const fill = quest => {
