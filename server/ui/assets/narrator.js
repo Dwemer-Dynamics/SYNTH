@@ -517,9 +517,15 @@ SynthUi.page('narrator', ctx => {
                 h('div', {class: 'nr-private-actions nr-foot'}, revisions, openable ? [edit, retire] : null));
             if (openable) {
                 card.classList.add('nr-openable');
+                const controls = '.nr-foot, details, summary, a, button, input, label, select, textarea, [contenteditable]';
+                // A press on a control and release outside it can send the click to the card.
+                let startedOnControl = false;
+                card.addEventListener('pointerdown', event => {
+                    if (event.isPrimary) startedOnControl = !!event.target.closest(controls);
+                }, true);
                 card.addEventListener('click', event => {
                     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    if (event.target.closest('.nr-foot, details, summary, a, button, input, label, select, textarea, [contenteditable]')) return;
+                    if (startedOnControl || event.target.closest(controls)) return;
                     if (window.getSelection()?.toString()) return;
                     navigate(narrator);
                 });
