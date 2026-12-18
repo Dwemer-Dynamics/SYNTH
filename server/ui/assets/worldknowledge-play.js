@@ -24,7 +24,7 @@ SynthUi.page('worldknowledge-play', ctx => {
             field('Subject tag', item.subject_tag);
         } else {
             title = item.fact_text;
-            note = (item.rule === 'crime' ? 'Witnessed crime' : 'Downed') + ' · ' + (item.expired ? 'Outside the 10-day window' : 'Within the 10-day window');
+            note = ({crime: 'Witnessed crime', death: 'Death', downed: 'Downed', party: 'Party change', rumor: 'Rumor of the day'}[item.rule] || item.rule) + ' · ' + (item.expired ? 'Outside the 10-day window' : 'Within the 10-day window');
             if (data.view === 'rumors') {
                 const reached = item.spread.filter(step => step.reached).length;
                 note += ' · ' + reached + ' of ' + item.spread.length + ' spread steps reached';

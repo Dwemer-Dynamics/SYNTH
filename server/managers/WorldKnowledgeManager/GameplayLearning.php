@@ -18,6 +18,7 @@
  *   NPC downed is a fact for the audience present, heard in the place after a game day.
  * - Deaths (death): a registered NPC's death in context.actor_events is a fact for itself, its registered killer and
  *   the audience present, heard in the place after a game day and across the region after three.
+ * - Rumors of the day (rumor): written by the daily rumor scan (workers/RumorScan) through rumor(), off by default.
  * - Party changes (party): a registered companion joining or leaving (player_event party_changed) is a fact for itself
  *   and the companions present, heard in the place after a game day.
  * - A player kill and the witnessed murder of it arrive in separate contexts, in either order. Whichever comes second
@@ -53,7 +54,7 @@ final class GameplayLearning
     private const MAX_AUDIENCE = 12;
     private const MAX_QUEST_PARTICIPANTS = 6;
     private const MAX_LINE_BYTES = 2048;
-    private const PLAYER_TAG = 'sole_survivor';
+    public const PLAYER_TAG = 'sole_survivor';
 
     /** After an NPC answered a v2 player turn on the legacy pipeline (TurnPostRequest). Never throws. */
     public static function afterReply(TurnContext $turn): void
@@ -235,12 +236,8 @@ final class GameplayLearning
             return;
         }
         $gamets = self::gamets($payload);
-        $day = GameplayKnowledge::GAMETS_PER_DAY;
         [$at, $place, $regions, $playerTag, $present] = self::scene($payload);
-        $spread = $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]];
-        if ($regions !== []) {
-            $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
-        }
+        $spread = self::spread($gamets, $place, $regions);
         // Names come from this context's actor_states, where admission already bound each actor exactly once.
         $names = [];
         foreach ((array) ($payload['actor_states'] ?? []) as $state) {
@@ -417,6 +414,37 @@ final class GameplayLearning
         } catch (Throwable $exception) {
             \Synth\Lib\Logger::log(\Synth\Lib\Logger::WARN, 'GameplayLearning', 'Nothing learned from the meeting (' . $exception::class . ').');
         }
+    }
+
+    /**
+     * The spread of a death or a rumor of the day: heard in the place a game day after $gamets, and across the regions after
+     * three.
+     *
+     * @param list<string> $regions
+     * @return list<array{after: int, tags: list<string>}>
+     */
+    public static function spread(int $gamets, string $place, array $regions): array
+    {
+        $day = GameplayKnowledge::GAMETS_PER_DAY;
+        $spread = $place === '' ? [] : [['after' => $gamets + $day, 'tags' => [$place]]];
+        if ($regions !== []) {
+            $spread[] = ['after' => $gamets + 3 * $day, 'tags' => $regions];
+        }
+
+        return $spread;
+    }
+
+    /**
+     * A rumor of the day (workers/RumorScan): rule `rumor`, within the table's bounds, skipped when nobody can read it. Runs
+     * inside the scan's marker transaction.
+     *
+     * @param list<string> $audience
+     * @param list<array{after: int, tags: list<string>}> $spread
+     */
+    public static function rumor(string $playthrough, string $subject, string $subjectName, string $text, array $audience,
+        array $spread, string $sourceKey, int $gamets): void
+    {
+        self::fact(null, $playthrough, $subject, self::name($subjectName), 'rumor', $text, $audience, $spread, $sourceKey, $gamets);
     }
 
     // Both NPCs met on game day $day; PARTY_DAYS different days make it advanced, both ways.

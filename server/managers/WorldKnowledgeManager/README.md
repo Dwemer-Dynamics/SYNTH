@@ -69,7 +69,7 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   audience present. Each fact pairs once. The witnessed murder names no victim, so two kills at one place within the
   hour may pair the wrong way round.
 - **Loading an earlier save.** The first v2 context of a new session generation (a load or reconnect) removes the
-  facts learned after its game time, whatever the setting, so a kill a reload undid is never told. Later contexts of
+  facts learned after its game time, and the rumor scan markers of those days, whatever the setting, so a kill a reload undid is never told. Later contexts of
   the same generation never rewind, since world, actor, reading and dialogue events and their retries arrive out of
   game-time order. Acquaintances are only hidden after the loaded game time.
 - **Retries.** A world event or actor event batch already recorded adds no fact again, so a retry after a fold never
@@ -77,6 +77,21 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
 - **Party changes.** A flat `player_event` of kind `party_changed`: each registered companion who joined "<name> now
   travels with {{player}}.", each who left "<name> no longer travels with {{player}}.", for itself and the companions
   present (`actor_states` teammates), the place after a game day. There is no join or leave remark.
+
+- **Rumors of the day.** The `rumor-scan` worker (`workers/RumorScan`, general lane, off by default with
+  `WORLDKNOWLEDGE_RUMOR_SCANNER`) reads each finished game day once, for the sole active load: the newest day before
+  the loaded day with dialogue in the load's saved history (player and NPC lines, background chatter included; private
+  and narrator lines left out) and that day's facts, the player's lines and the facts first, within
+  `WORLDKNOWLEDGE_RUMOR_SCAN_MAX_CHARS` (6000). After a skip of several days only the newest is read. It asks the
+  Summaries connector (`CORE_CONNECTOR_SUMMARY`) once, with no transaction open, for at most
+  `WORLDKNOWLEDGE_RUMOR_SCAN_MAX_PER_DAY` (3) rumors of at most 300 characters, using only what the log shows. Rumors
+  about anyone but the player or a registered NPC are dropped. Each kept one is a `rumor` fact (source
+  `rumor:<day>:<n>`) for the NPCs who heard the day's lines (at most 16), heard in its place (one the day named, else
+  the last line's) a game day later and across the worldspace region after three. The day's marker
+  (`core_worldknowledge_rumor_scan`) and its facts are written in one transaction after the load is checked again,
+  both dated at the day's last line or fact, so loading a save from before it removes both and the day is read again.
+  A day without a player line or a fact gets its marker and no call; an unusable answer gets its marker and no rumor;
+  a failed call leaves the day for a later run. CHIM 4's separate rumor judge, renewals and severities are not built.
 
 The admission producers run inside context admission's transaction; every value is checked against the table
 constraints first.
@@ -87,6 +102,7 @@ people present or named first, never facts about the NPC itself), within 1600 by
 Rows learned after the loaded game time are ignored, so loading an earlier save hides them.
 
 **Setting.** `WORLDKNOWLEDGE_GAMEPLAY` (global, on): records and reads the layer; needs World Knowledge on.
+`WORLDKNOWLEDGE_RUMOR_SCANNER` (global, off) adds the rumors of the day: one model call per game day with talk.
 
 **NPC article pack (P25b).** The factory catalogue ships 193 `person` articles for the named NPCs in
 `data/fallout4_named_bios.csv`, authored in `tools/fallout_npc_articles.py` and merged by
