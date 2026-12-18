@@ -3,6 +3,7 @@
 #include "core/snapshot.hpp"
 #include "features/bgl/BglLetterInbox.h"
 #include "features/bgl/BglPositions.h"
+#include "features/npcs/NpcTravel.h"
 #include "features/vision/NpcPerception.h"
 #include "protocol/json.hpp"
 #include "protocol/v1_codec.hpp"
@@ -21,6 +22,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -183,6 +185,36 @@ using PositionsReader = std::function<PositionsOutcome(std::vector<BglPositions:
         if (status != GameReadStatus::ok) return {status, std::nullopt};
         if (!read) return {GameReadStatus::failed, std::nullopt};
         return {GameReadStatus::ok, std::move(read)};
+    };
+}
+
+// NPC editor (npc.travel, npc.say; flat only): the game-thread step of a move, and the hand-over of one line.
+using NpcTravelStarter = std::function<std::pair<GameReadStatus, std::optional<NpcTravel::Start>>(NpcTravel::Request,
+                                                                                               std::chrono::milliseconds)>;
+using NpcSayer = std::function<std::pair<GameReadStatus, bool>(NpcTravel::Request, std::string, std::chrono::milliseconds)>;
+
+// The plugin's NPC editor runners: each runs its step as a dispatcher command on the game thread, waited for like a read.
+[[nodiscard]] inline NpcTravelStarter dispatched_npc_travel(runtime::GameThreadDispatcher& dispatcher,
+                                                            std::function<core::RuntimeGeneration()> generation,
+                                                            std::function<bool()> stopping) {
+    return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
+               NpcTravel::Request request, std::chrono::milliseconds deadline) {
+        return game_rpc_detail::run_on_game_thread<std::optional<NpcTravel::Start>>(
+            dispatcher, generation(), stopping, deadline,
+            [request = std::move(request)](runtime::IFalloutRuntime& fallout) { return fallout.start_npc_travel(request); });
+    };
+}
+
+[[nodiscard]] inline NpcSayer dispatched_npc_say(runtime::GameThreadDispatcher& dispatcher,
+                                                 std::function<core::RuntimeGeneration()> generation,
+                                                 std::function<bool()> stopping) {
+    return [&dispatcher, generation = std::move(generation), stopping = std::move(stopping)](
+               NpcTravel::Request request, std::string text, std::chrono::milliseconds deadline) {
+        return game_rpc_detail::run_on_game_thread<bool>(
+            dispatcher, generation(), stopping, deadline,
+            [request = std::move(request), text = std::move(text)](runtime::IFalloutRuntime& fallout) {
+                return fallout.npc_say(request, text);
+            });
     };
 }
 
@@ -495,6 +527,8 @@ struct GameRpcReads final {
     bool perception{};                       // Whether actor.perception is offered (flat only; VR has no scan).
     PositionsReader positions;               // Empty: actors.positions is not offered (flat only; VR has no reader).
     bool letters{};                          // Whether bgl.letter.deliver is offered (flat only; VR has no message box yet).
+    NpcTravelStarter travel;                 // Empty: npc.travel is not offered (flat only; VR moves no one).
+    NpcSayer say;                            // Empty: npc.say is not offered (flat only, like npc.travel).
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1
     RpcMethodTable::Method snapshot{};
 #endif
@@ -519,6 +553,35 @@ namespace game_rpc_detail {
     if (text.size() > max_bytes || text.find_first_not_of(" \t\r\n") == std::string::npos) return false;
     const auto characters = std::ranges::count_if(text, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; });
     return static_cast<std::size_t>(characters) <= max;
+}
+
+// The NPC editor's request: exactly the playthrough, the session, the request id, the NPC (form id and plugin) and `extra`,
+// for this session. Nothing for anything else, the player or a form created in the save (0xFF......).
+[[nodiscard]] inline std::optional<NpcTravel::Request> npc_editor_request(const json::Value& params, std::string_view session,
+                                                                          std::string_view extra) {
+    if (params.as_object().size() != 6 ||
+        !only_keys(params, {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin", extra}))
+        return std::nullopt;
+    const auto* playthrough = params.find("playthrough_id");
+    const auto* session_id = params.find("session_id");
+    const auto* request = params.find("request_id");
+    const auto* form = params.find("form_id");
+    const auto* plugin = params.find("origin_plugin");
+    if (!playthrough || !valid_scoped_id(*playthrough) || !session_id || !valid_scoped_id(*session_id) || !request ||
+        !valid_scoped_id(*request) || !form || !form->is_string() || !plugin || !plugin->is_string() ||
+        !valid_plugin(plugin->as_string()) || session_id->as_string() != session)
+        return std::nullopt;
+    const auto form_id = parse_hex_form(form->as_string());
+    if (!form_id || *form_id == 0x14 || (*form_id >> 24) == 0xFF) return std::nullopt;
+    return NpcTravel::Request{*form_id, plugin->as_string(), playthrough->as_string()};
+}
+
+// The echoed ids of an NPC editor request, to which the result adds its own members.
+[[nodiscard]] inline json::Value::Object npc_editor_echo(const json::Value& params) {
+    json::Value::Object echo;
+    for (const auto* key : {"playthrough_id", "session_id", "request_id", "form_id", "origin_plugin"})
+        echo.emplace_back(key, *params.find(key));
+    return echo;
 }
 
 }  // namespace game_rpc_detail
@@ -670,6 +733,57 @@ namespace game_rpc_detail {
                                                                      : "unknown";
             return RpcResult::success(json::Value{json::Value::Object{
                 {"playthrough_id", playthrough->as_string()}, {"letter_id", *letter_id}, {"state", std::string{state}}}});
+        });
+    }
+    if (reads.travel) {
+        // NPC editor Visit, Bring here and Send back: the game thread checks and starts the move, then this thread waits for
+        // the script's answer until a little before the deadline. A move that has not answered is `failed`: it may still
+        // happen, and the server never retries it. A request for another session is `invalid_params`.
+        table.add("npc.travel", [travel = reads.travel, session = reads.session_id](const json::Value& params,
+                                                                                  std::chrono::milliseconds deadline) {
+            const auto until = std::chrono::steady_clock::now() + deadline - std::min(std::chrono::milliseconds{50}, deadline / 10);
+            auto request = npc_editor_request(params, session, "action");
+            const auto* action = params.find("action");
+            if (!request || !action || !action->is_string()) return RpcResult::failure("invalid_params");
+            const auto word = action->as_string();
+            if (word == "visit") request->action = NpcTravel::Action::VISIT;
+            else if (word == "teleport") request->action = NpcTravel::Action::TELEPORT;
+            else if (word == "return") request->action = NpcTravel::Action::RETURN;
+            else return RpcResult::failure("invalid_params");
+            const auto npc = request->formId;
+            const auto [status, start] = travel(std::move(*request), deadline);
+            if (status != GameReadStatus::ok) return read_failure(status);
+            if (!start) return RpcResult::failure("failed");
+            std::optional<NpcTravel::Result> result;
+            if (start->outcome) result = NpcTravel::Result{*start->outcome, NpcTravel::get().hasReturn(npc)};
+            while (!result && std::chrono::steady_clock::now() < until) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{10});
+                result = NpcTravel::get().result(start->ticket);
+            }
+            if (!result) return RpcResult::failure("failed");
+            const auto* outcome = result->outcome == NpcTravel::Outcome::DONE        ? "done"
+                                  : result->outcome == NpcTravel::Outcome::NO_RETURN ? "no_return"
+                                  : result->outcome == NpcTravel::Outcome::FULL      ? "full"
+                                                                                     : "blocked";
+            auto echo = npc_editor_echo(params);
+            echo.emplace_back("action", word);
+            echo.emplace_back("outcome", std::string{outcome});
+            echo.emplace_back("can_return", result->canReturn);
+            return RpcResult::success(json::Value{std::move(echo)});
+        });
+    }
+    if (reads.say) {
+        // NPC editor Say a line: `sent` once the exact-speech queue took the line for the named live NPC. Voice, subtitles and
+        // lip movement then follow the normal external_tts route.
+        table.add("npc.say", [say = reads.say, session = reads.session_id](const json::Value& params, std::chrono::milliseconds deadline) {
+            auto request = npc_editor_request(params, session, "text");
+            const auto* text = params.find("text");
+            if (!request || !valid_letter_text(text, 500, 1000)) return RpcResult::failure("invalid_params");
+            const auto [status, sent] = say(std::move(*request), text->as_string(), deadline);
+            if (status != GameReadStatus::ok) return read_failure(status);
+            auto echo = npc_editor_echo(params);
+            echo.emplace_back("state", std::string{sent ? "sent" : "not_sent"});
+            return RpcResult::success(json::Value{std::move(echo)});
         });
     }
 #if defined(SYNTH_WITH_F4SE) && !defined(SYNTH_WITH_F4SEVR) && defined(SYNTH_FLAT_POSITION_FIXTURE) && SYNTH_FLAT_POSITION_FIXTURE == 1

@@ -60,22 +60,26 @@ final class EventCommentCatalog
             'label' => 'Sole Survivor or a companion goes down', 'rank' => 6, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
             'fact' => '{actor} just went down, badly hurt, and is back on their feet now.',
         ],
+        'fast_travel' => [
+            'label' => 'Party arrives somewhere by fast travel', 'rank' => 7, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
+            'fact' => 'You and {player} have just arrived at {destination} after travelling {hours}.',
+        ],
         'container_exchange' => [
-            'label' => 'Sole Survivor swaps gear with a companion', 'rank' => 7, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Sole Survivor swaps gear with a companion', 'rank' => 8, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
             'fact' => '{player} has just swapped gear with {partner}: {exchange}.',
         ],
         'item_picked_up' => [
-            'label' => 'Sole Survivor picks something up', 'rank' => 8, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Sole Survivor picks something up', 'rank' => 9, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched {player} pick up {item}.',
         ],
         'furniture_used' => [
-            'label' => 'Someone in the party uses a workbench, chair or other furniture', 'rank' => 9, 'cooldown' => 900,
+            'label' => 'Someone in the party uses a workbench, chair or other furniture', 'rank' => 10, 'cooldown' => 900,
             'audience' => self::AUDIENCE_PARTY,
             'fact' => '{actor} has just started using the {object}.',
         ],
         // Said through a quest_updated trigger; the line itself is bound by the quest reaction (QuestManager).
         self::QUEST_UPDATED => [
-            'label' => 'A quest the Sole Survivor told you about moves on', 'rank' => 10, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
+            'label' => 'A quest the Sole Survivor told you about moves on', 'rank' => 11, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => '{player} has made progress on a quest you were told about.',
         ],
     ];
@@ -90,6 +94,7 @@ final class EventCommentCatalog
         'previous' => 'unknown',
         'hours' => 'a while',
         'name' => 'a new place',
+        'destination' => 'their destination',
         'target' => 'something locked',
         'actor' => 'Someone in the party',
         'partner' => 'a companion',
@@ -134,6 +139,16 @@ final class EventCommentCatalog
      */
     public static function fact(string $event, array $values = []): string
     {
+        return self::slotted(self::row($event)['fact'], $values);
+    }
+
+    /**
+     * $template with its slots filled and cleaned as fact() fills a catalog fact.
+     *
+     * @param array<string, string|int> $values
+     */
+    public static function slotted(string $template, array $values): string
+    {
         $clean = [];
         foreach ($values as $slot => $value) {
             $text = trim((string) preg_replace('/[\x00-\x1F\x7F{}|]+/u', ' ', (string) $value));
@@ -143,6 +158,6 @@ final class EventCommentCatalog
         }
 
         return (string) preg_replace_callback('/\{([a-z_]+)\}/', static fn (array $match): string
-            => $clean[$match[1]] ?? self::FALLBACKS[$match[1]] ?? '', self::row($event)['fact']);
+            => $clean[$match[1]] ?? self::FALLBACKS[$match[1]] ?? '', $template);
     }
 }
