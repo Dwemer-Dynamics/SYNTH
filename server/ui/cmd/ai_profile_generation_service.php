@@ -438,7 +438,9 @@ function aiProfileGenerate(array $options): array
         ];
     }
 
-    if (!saveDynamicProfileUpdates($name, $parsedFields, $db, false, $source)) {
+    $attempt = $source === 'auto' && isset($options['autofill_job_id'])
+        ? ['id' => (int) $currentNpcData['id'], 'job' => $options['autofill_job_id']] : null;
+    if (!saveDynamicProfileUpdates($name, $parsedFields, $db, false, $source, $attempt)) {
         return [
             'done' => false,
             'error' => 'The generated profile could not be saved.',

@@ -1534,12 +1534,12 @@ function updateDynamicProfileField($npcName, $field, $historyData, bool $prepare
     }
 }
 
-function saveDynamicProfileUpdates($npcName, $updatedFields, $db, $updateTimeStamp = true, $generationSource = null) {
+function saveDynamicProfileUpdates($npcName, $updatedFields, $db, $updateTimeStamp = true, $generationSource = null, ?array $attempt = null) {
     if (\Synth\Bootstrap::has('SYNTH_NATIVE_PROFILE_BINDINGS')) return synth_profile_record_result($db,$npcName,$updatedFields);
     synth_profile_assert_write_target($db,$npcName);
     try {
         return \Synth\Core\Entities\System\NpcProfileRevision::saveGenerated(
-            $npcName, $updatedFields, $updateTimeStamp, $generationSource, DataLastKnownGameTS()
+            $npcName, $updatedFields, $updateTimeStamp, $generationSource, DataLastKnownGameTS(), $attempt
         );
     } catch (\Throwable $e) {
         Logger::error("saveDynamicProfileUpdates: Error saving updates for $npcName");

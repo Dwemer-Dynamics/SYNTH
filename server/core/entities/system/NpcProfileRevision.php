@@ -44,7 +44,7 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
     }
 
     /** Generation owns only supplied profile text and its completion flags. Keep explicit blanks as clears. */
-    public static function saveGenerated(string $name, array $fields, bool $stamp, ?string $source, int $gamets): bool {
+    public static function saveGenerated(string $name, array $fields, bool $stamp, ?string $source, int $gamets, ?array $attempt = null): bool {
         $changes = array_intersect_key($fields, array_flip(self::FIELDS));
         if (!$changes) {
             return false;
@@ -58,7 +58,8 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
             }
         }
         $target = (new \Synth\Core\DbManager\Characters\NpcMaster())->getByName($name);
-        if (!$target || $target['actor_identity_id'] !== null) {
+        if (!$target || $target['actor_identity_id'] !== null
+            || ($attempt !== null && ($attempt['id'] !== (int) $target['id'] || empty($attempt['job'])))) {
             return false;
         }
         $flags = [];
@@ -71,7 +72,7 @@ final class NpcProfileRevision extends AbstractNpcProfileRevision
             ];
         }
         NpcProfileRevisionDao::current()->saveGenerated(
-            (int) $target['id'], $name, $changes, $flags, $stamp ? $gamets : null
+            (int) $target['id'], $name, $changes, $flags, $stamp ? $gamets : null, $attempt['job'] ?? null
         );
 
         return true;
