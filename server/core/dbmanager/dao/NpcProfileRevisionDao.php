@@ -50,7 +50,7 @@ final class NpcProfileRevisionDao
             }
             if ($flags) {
                 $set[] = "extended_data = (COALESCE(NULLIF(extended_data, '[]'::jsonb), '{}'::jsonb)
-                    - 'auto_profile_last_error' - 'auto_profile_last_attempt_ts') || CAST(? AS jsonb)";
+                    - 'auto_profile_last_error' - 'auto_profile_last_attempt_ts' - 'auto_profile_job_id') || CAST(? AS jsonb)";
                 $values[] = json_encode($flags, JSON_THROW_ON_ERROR);
             }
             $after = $db->fetchAssociative(

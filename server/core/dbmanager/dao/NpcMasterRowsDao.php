@@ -130,14 +130,16 @@ final class NpcMasterRowsDao
     }
 
     /** Merge only the attempt fields into the locked row without re-encoding other JSON values. */
-    public function stampAutofillAttempt(string $table, int $id, string $error, int $at): bool {
+    public function stampAutofillAttempt(string $table, int $id, string $error, int $at, ?string $jobId = null): bool {
         $result = $this->db->execQuery("
             UPDATE {$table}
-            SET extended_data = COALESCE(extended_data, '{}'::jsonb) || jsonb_build_object(
-                'auto_profile_last_error', $2::text, 'auto_profile_last_attempt_ts', $3::bigint
-            )
+            SET extended_data = (COALESCE(extended_data, '{}'::jsonb) - 'auto_profile_job_id')
+                || jsonb_strip_nulls(jsonb_build_object(
+                    'auto_profile_last_error', $2::text, 'auto_profile_last_attempt_ts', $3::bigint,
+                    'auto_profile_job_id', $4::text
+                ))
             WHERE id = $1 AND (extended_data IS NULL OR jsonb_typeof(extended_data) = 'object')",
-            [$id, $error, $at]
+            [$id, $error, $at, $jobId]
         );
         return $result && pg_affected_rows($result) === 1;
     }

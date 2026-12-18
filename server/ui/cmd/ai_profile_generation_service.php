@@ -50,7 +50,7 @@ function aiProfileMarkPendingAutofill(array $currentNpcData, \Synth\Core\DbManag
     $extended['auto_profile_generated'] = false;
     $extended['auto_profile_generated_by'] = null;
     $extended['auto_profile_generated_at_gamets'] = null;
-    unset($extended['auto_profile_last_error'], $extended['auto_profile_last_attempt_ts']);
+    unset($extended['auto_profile_job_id'], $extended['auto_profile_last_error'], $extended['auto_profile_last_attempt_ts']);
 
     return $npcMaster->setExtendedData($currentNpcData, $extended);
 }
@@ -59,7 +59,7 @@ function aiProfileClearPendingAutofill(array $currentNpcData, \Synth\Core\DbMana
 {
     $extended = $npcMaster->getExtendedData($currentNpcData);
     $extended['auto_profile_pending'] = false;
-    unset($extended['auto_profile_last_error'], $extended['auto_profile_last_attempt_ts']);
+    unset($extended['auto_profile_job_id'], $extended['auto_profile_last_error'], $extended['auto_profile_last_attempt_ts']);
     return $npcMaster->setExtendedData($currentNpcData, $extended);
 }
 
@@ -163,21 +163,110 @@ function aiProfileBuildPromptInstructions(string $npcName, array $currentNpcData
 
 function aiProfileParseResponseFields(string $buffer): array
 {
-    $parsed = [];
-    $parsedFieldCount = 0;
-    foreach (array_keys(aiProfileTargetFields()) as $field) {
-        // The lenient reader accepts truncated tags and drops blanks. Only complete text
-        // elements can supply a field, including an explicit empty element to clear it.
-        $attributes = '(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|\'[^\'<]*\'))*';
-        $pattern = "~<{$field}{$attributes}\s*(?:/>|>([^<]*)</{$field}>)~i";
-        if (!preg_match_all($pattern, $buffer, $matches)) {
+    // Scan whole tags so examples in comments, quoted attributes or other fields
+    // cannot become edits. Keep complete siblings even after a malformed field.
+    $targets = aiProfileTargetFields();
+    $elements = [];
+    $stack = [];
+    $allowBlank = true;
+    $offset = 0;
+    $wrappers = ['character_sheet', 'profile', 'response', 'root', 'biography'];
+    $invalidChars = '/[^\x09\x0A\x0D\x20-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]/u';
+    $attribute = <<<'REGEX'
+[ \t\r\n]+([a-zA-Z_][\w.-]*)[ \t\r\n]*=[ \t\r\n]*(?:"[^"<]*"|'[^'<]*')
+REGEX;
+    $token = <<<'REGEX'
+~\G(?: <!--.*?--> | <!\[CDATA\[.*?\]\]> | <\?.*?\?> | <(?![!?])(?:[^>"']++|"[^"]*"|'[^']*')*> )~sx
+REGEX;
+    while (($start = strpos($buffer, '<', $offset)) !== false) {
+        $text = substr($buffer, $offset, $start - $offset);
+        $parent = count($stack) - 1;
+        if ($parent >= 0 && trim($text) !== '') {
+            $stack[$parent]['wrapper'] = false;
+        }
+        if (!preg_match($token, $buffer, $match, 0, $start)) {
+            // Unterminated markup or a declaration makes the remaining context ambiguous.
+            break;
+        }
+        $tag = $match[0];
+        $offset = $start + strlen($tag);
+        if (preg_match('~^</([a-zA-Z_:\x80-\xff][\w.\x80-\xff:-]*)[ \t\r\n]*>$~D', $tag, $close)) {
+            $node = array_pop($stack);
+            if (!$node || $node['name'] !== strtolower($close[1])) {
+                // After an unmatched close, later empty tags may still be inside an example.
+                $allowBlank = false;
+                continue;
+            }
+            if ($node['wrapper']) {
+                array_push($elements, ...$node['children']);
+                continue;
+            }
+            // Any intervening token makes this a non-text field.
+            if (!$node['valid'] || $node['offset'] + strlen($text) !== $start) {
+                continue;
+            }
+            $name = $node['name'];
+        } elseif (preg_match('~^<([a-zA-Z_:\x80-\xff][\w.\x80-\xff:-]*)~', $tag, $open)) {
+            $name = strtolower($open[1]);
+            $valid = preg_match("~^<[\w.:-]+(?:$attribute)*[ \t\r\n]*/?>$~D", $tag);
+            if ($valid && preg_match_all("~$attribute~", $tag, $attrs)) {
+                $valid = count(array_unique($attrs[1])) === count($attrs[1])
+                    && preg_match($invalidChars, $tag) === 0
+                    && !preg_match('/&(?!amp;|lt;|gt;|apos;|quot;|#[0-9]+;|#x[\da-fA-F]+;)/', $tag);
+                if ($valid && preg_match_all('/&#[^;]+;/', $tag, $references)) {
+                    foreach ($references[0] as $reference) {
+                        if (html_entity_decode($reference, ENT_XML1 | ENT_QUOTES, 'UTF-8') === $reference) {
+                            $valid = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!str_ends_with($tag, '/>')) {
+                $stack[] = [
+                    'name' => $name, 'valid' => $valid, 'offset' => $offset,
+                    'wrapper' => !$stack && $valid && in_array($name, $wrappers, true),
+                    'children' => [],
+                ];
+                continue;
+            }
+            if (!$valid) {
+                continue;
+            }
+            $text = '';
+        } else {
             continue;
         }
-        $elements = "<$field>" . implode("</$field><$field>", $matches[1]) . "</$field>";
-        $values = manual_get_all_tag_contents($elements, $field);
-        $fieldContent = trim(strip_tags($values[0] ?? ''));
-        if ($fieldContent === '' && $values !== []) {
-            // Markup stripped to nothing is not an explicit blank.
+
+        if (isset($targets[$name]) && preg_match($invalidChars, $text) === 0) {
+            $value = trim(html_entity_decode($text, ENT_QUOTES | ENT_XML1, 'UTF-8'));
+            if ($value === '' && (!$allowBlank || trim($text) !== '')) {
+                continue;
+            }
+            $element = [$name, $value];
+            if (!$stack) {
+                $elements[] = $element;
+            } elseif (count($stack) === 1 && $stack[0]['wrapper']) {
+                $stack[0]['children'][] = $element;
+            }
+        }
+    }
+
+    $parsed = [];
+    $parsedFieldCount = 0;
+    // Keep the first nonempty occurrence and apply changes in the established field order.
+    $values = [];
+    foreach ($elements as [$name, $value]) {
+        if (($values[$name] ?? '') === '') {
+            $values[$name] = $value;
+        }
+    }
+    foreach (array_keys($targets) as $field) {
+        if (!isset($values[$field])) {
+            continue;
+        }
+        $fieldContent = trim(strip_tags($values[$field]));
+        if ($fieldContent === '' && $values[$field] !== '') {
             continue;
         }
 
@@ -224,7 +313,9 @@ function aiProfileGenerate(array $options): array
     }
 
     $npcMaster = new \Synth\Core\DbManager\Characters\NpcMaster();
-    $currentNpcData = $npcMaster->getByName($name);
+    $currentNpcData = $source === 'auto' && isset($options['autofill_job_id'])
+        ? $npcMaster->queuedAutofillProfile($name, (int) ($options['npc_id'] ?? 0), $options['autofill_job_id'])
+        : $npcMaster->getByName($name);
     if (!$currentNpcData) {
         return [
             'done' => false,
@@ -318,22 +409,7 @@ function aiProfileGenerate(array $options): array
     Logger::debug(__LINE__ . " " . (microtime(true) - $startTime));
 
     if (empty($buffer)) {
-        $lastError = '';
-        try {
-            $auditResult = \Synth\Core\DbManager\Dao\AuditRequestDao::current($db)->latest();
-            if ($auditResult && strpos($auditResult['result'], 'ERROR') === 0) {
-                $lastError = $auditResult['result'];
-            }
-        } catch (Exception $e) {
-        }
-
         $errorMessage = 'LLM did not return a response.';
-        if ($lastError !== '') {
-            $errorParts = explode('|', $lastError);
-            if (count($errorParts) >= 3 && trim($errorParts[2]) !== '') {
-                $errorMessage = trim($errorParts[2]);
-            }
-        }
 
         if ($source === 'auto') {
             aiProfileStampGenerationFailure($currentNpcData, $npcMaster, $errorMessage);
@@ -343,7 +419,7 @@ function aiProfileGenerate(array $options): array
             'done' => false,
             'error' => $errorMessage,
             'error_type' => 'no_response',
-            'audit_detail' => $lastError,
+            'audit_detail' => '',
         ];
     }
 

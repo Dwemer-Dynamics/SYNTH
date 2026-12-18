@@ -82,6 +82,8 @@ try {
         'name' => $npcName,
         'event_limit' => intval($job['event_limit'] ?? 20),
         'source' => 'auto',
+        'npc_id' => (int) ($job['npc_id'] ?? 0),
+        'autofill_job_id' => (string) ($job['autofill_job_id'] ?? ''),
     ];
     if ($selectedEventsProvided) {
         $generateOptions['selected_events'] = $selectedEvents;

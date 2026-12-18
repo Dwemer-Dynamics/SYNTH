@@ -251,15 +251,19 @@ final class TurnProfileLoader
                     if (!empty(\Synth\Bootstrap::config('AUTOFILL_CUSTOM_PROFILES'))) {
                         require_once $path . "ui" . DIRECTORY_SEPARATOR . "cmd" . DIRECTORY_SEPARATOR . "ai_profile_generation_service.php";
                         require_once $path . "workers/Profiles/Native/profile_autofill_async.php";
-                        if (aiProfileShouldAttemptAutofill($currentNpcData, $turnWriter)) {
+                        // The detached worker can only load unbound NPCs. Keep pending cleanup for every turn.
+                        if (aiProfileShouldAttemptAutofill($currentNpcData, $turnWriter) && $currentNpcData['actor_identity_id'] === null) {
                             $trigger = aiProfileGetAutofillTrigger($currentNpcData, $npcMaster);
-                            $queuedProfileJob = synthSpawnProfileAutofillWorker([
-                                'name' => $currentNpcData["npc_name"],
-                                'event_limit' => $trigger,
-                                'source' => 'auto',
-                            ]);
+                            $queuedProfileJob = $turnWriter->queueAutofill($currentNpcData,
+                                static fn (string $jobId) => synthSpawnProfileAutofillWorker([
+                                    'name' => $currentNpcData["npc_name"],
+                                    'npc_id' => $currentNpcData['id'],
+                                    'autofill_job_id' => $jobId,
+                                    'event_limit' => $trigger,
+                                    'source' => 'auto',
+                                ])
+                            );
                             if ($queuedProfileJob) {
-                                aiProfileStampAutofillQueued($currentNpcData, $turnWriter);
                                 \Logger::info("[PROFILE_AUTOFILL] Queued async profile generation for {$currentNpcData["npc_name"]}; continuing dialogue turn");
                             } else {
                                 \Logger::warn("[PROFILE_AUTOFILL] Failed to queue async profile generation for {$currentNpcData["npc_name"]}; continuing dialogue turn");
