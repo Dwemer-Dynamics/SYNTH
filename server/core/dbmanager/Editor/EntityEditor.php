@@ -375,6 +375,14 @@ final class EntityEditor
                 $key = array_map(static fn ($column) => $before[$column], $columns);
             }
             if ($values === null) {
+                // Imported JSON can exceed the decoder depth accepted by the restore endpoint.
+                if ($name === 'npc-biography-template-custom') {
+                    $raw = trim($before['relationships'] ?? '');
+                    $seed = json_decode($raw);
+                    if ($raw !== '' && !is_object($seed) && $seed !== []) {
+                        throw EditError::invalid('Edit Relationships before deleting so Undo can restore this biography.', 'invalid_value');
+                    }
+                }
                 $this->deleteRecord($name, $key);
                 if ($this->libraryRow($name, $key) !== null) {
                     throw EditError::conflict('Deletion could not be verified.', 'verification_failed');

@@ -254,6 +254,11 @@
         };
 
         const removeAuthored = async (item, snapshot, label) => {
+            // Undo posts the full record, including JSON escaping, through the edit API.
+            if (new Blob([JSON.stringify(snapshot)]).size > 1048576) {
+                toast('This entry is too large to restore. Nothing was deleted.', {kind: 'error'});
+                return;
+            }
             // An uncertain DELETE may only be checked, never replayed. Keep the snapshot across read failures.
             let uncertain = false;
             const check = async () => {

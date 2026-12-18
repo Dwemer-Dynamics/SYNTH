@@ -106,9 +106,8 @@ SynthUi.page('biographies', ctx => {
         const snapshot = pick(row.item);
         snapshot.npc_name = createName(name);
         if (snapshot.relationships?.trim() === '') snapshot.relationships = null;
-        if (!snapshot.core?.trim() || ambiguous.has(identity(name)) || !toRecord(snapshot)
-            || new Blob([JSON.stringify(snapshot)]).size > 1048576) {
-            ctx.toast('Cannot safely undo this deletion. Check the summary, relationships, name and entry size first.', {kind: 'error'});
+        if (!snapshot.core?.trim() || ambiguous.has(identity(name)) || !toRecord(snapshot)) {
+            ctx.toast('Cannot safely undo this deletion. Check the summary, relationships and name first.', {kind: 'error'});
             return;
         }
         const detail = row.alias ? ' Undo will use the stock spelling and replace that template.'
