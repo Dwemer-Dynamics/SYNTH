@@ -237,6 +237,12 @@ SynthUi.page('player', ctx => {
         const panel = $('[data-transfer-review]');
         const stage = $('[data-stage-player]');
         const summary = $('[data-transfer-summary]');
+        const invalidText = value => typeof value !== 'string' || /[\0\uD800-\uDFFF]/u.test(value) || value.length > 20000;
+        // Check the largest save this file could require on another Player page.
+        const fitsSave = data => {
+            const expected = Object.fromEntries(Object.keys(data).map(key => [key, revisions[key]]));
+            return new Blob([JSON.stringify({...data, expected_revisions: expected})]).size <= 262144;
+        };
         const mayImport = () => !signal.aborted && root.isConnected && !dirty() && !generate.disabled;
         let selection = null;
         let draft = null;
@@ -252,6 +258,9 @@ SynthUi.page('player', ctx => {
         $('[data-export-player]').addEventListener('click', () => {
             if (busy || pending) return status(message, 'Resolve the current save before exporting.');
             const data = Object.fromEntries(names.map(key => [key, saved[key]]));
+            const invalid = names.find(key => invalidText(data[key]));
+            if (invalid) return status(message, labels[invalid] + ' exceeds the editor limits. No file was exported.', 'error');
+            if (!fitsSave(data)) return status(message, 'The saved text is too large to import together. No file was exported.', 'error');
             const file = JSON.stringify({format: 'SYNTH-settings', version: 1, scope: 'player', data}, null, 2);
             const link = document.createElement('a');
             link.href = URL.createObjectURL(new Blob([file], {type: 'application/json'}));
@@ -292,16 +301,13 @@ SynthUi.page('player', ctx => {
                 for (const key of names) {
                     if (!Object.hasOwn(data, key)) continue;
                     const value = data[key];
-                    if (typeof value !== 'string' || /[\0\uD800-\uDFFF]/u.test(value) || value.length > 20000) {
+                    if (invalidText(value)) {
                         return reset('Invalid ' + key + '. Use text up to 20,000 characters.');
                     }
                     const text = value.replace(/\r\n?/g, '\n');
                     if (text !== saved[key]) edits.push([key, text]);
                 }
-                // Include the revision envelope in the existing background request limit.
-                const expected = Object.fromEntries(edits.map(([key]) => [key, revisions[key]]));
-                const body = {...Object.fromEntries(edits), expected_revisions: expected};
-                if (new Blob([JSON.stringify(body)]).size > 262144) return reset('The edited text is too large to save together.');
+                if (!fitsSave(Object.fromEntries(edits))) return reset('The edited text is too large to save together.');
                 const skipped = Object.keys(data).filter(key => !names.includes(key));
                 const shown = skipped.slice(0, 5).map(key => key.slice(0, 64));
                 const more = skipped.length > shown.length ? ' and ' + (skipped.length - shown.length) + ' more' : '';
