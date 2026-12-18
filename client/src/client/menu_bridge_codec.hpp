@@ -59,6 +59,7 @@ public:
     struct DiaryAction {
         Id request{};
         std::string role, direction;
+        Id retryOf{};
     };
     struct BglAction { Id request{}, slot{}; std::string direction, roster; };
     struct VoiceRequest { Id ticket; bool cancel; };
@@ -296,14 +297,17 @@ public:
                 if (!allowed_.player_diary && !allowed_.narrator_diary) return {};
                 const auto role = field(*data, "role");
                 const auto direction = field(*data, "direction");
+                const auto retryOf = number(*data, "retryOf");
                 if (action == "diaryBack") {
                     if (count != 7) return {};
-                } else if (count != 9 ||
-                    !(role == "player" ? allowed_.player_diary : role == "narrator" && allowed_.narrator_diary) ||
-                    (direction != "latest" && direction != "older" && direction != "newer")) return {};
+                } else if (!(role == "player" ? allowed_.player_diary : role == "narrator" && allowed_.narrator_diary)) {
+                    return {};
+                } else if (direction == "retry") {
+                    if (count != 10 || !retryOf || retryOf >= request) return {};
+                } else if (count != 9 || (direction != "latest" && direction != "older" && direction != "newer")) return {};
                 if (!bridge_.wheel(now, opening_)) return revoke();
                 Event result;
-                result.diary = DiaryAction{request, role, direction};
+                result.diary = DiaryAction{request, role, direction, retryOf};
                 return result;
             }
             if ((action == "npcActivate" && allowed_.activate) || (action == "npcPortrait" && allowed_.portrait) ||
@@ -614,9 +618,10 @@ public:
     }
 
     // Expose directions only. Receipt, save identifiers and entry IDs stay native.
-    [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page) const {
+    [[nodiscard]] std::string diary_page(const DiaryAction& action, const DiaryPage* page, bool argRetryable = false) const {
         Object fields{{"role", action.role}, {"request", action.request},
                       {"status", !page ? "error" : page->id ? "ready" : "empty"}};
+        if (!page && argRetryable) fields.emplace_back("retryable", true);
         if (page && page->id) {
             fields.insert(fields.end(), {{"date", page->date}, {"topic", page->topic}, {"content", page->content},
                 {"reason", page->reason}, {"older", page->older != 0}, {"newer", page->newer != 0}});

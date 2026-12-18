@@ -454,7 +454,7 @@ bool handle(client::PluginSession* owner, const std::string& raw, Capture captur
     if (event.diary) {
         life.back();
         if (scene->player().playthrough_id() != target.playthrough_id) return false;
-        return diary.start(*owner, *event.diary, target.session.generation().value());
+        return diary.start(*owner, *event.diary, previous);
     }
     if (event.voice) {
         // Use the same session revision and single pending action as Status. Never retry on retirement.

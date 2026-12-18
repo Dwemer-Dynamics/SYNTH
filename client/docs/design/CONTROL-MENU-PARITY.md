@@ -34,6 +34,8 @@ registration unconfirmed. Opening the panel never activates an NPC.
 ## Layout and first use
 
 On flat, Menu Scale enlarges diary text, author choices and paging controls together.
+The reader offers Retry this entry after a queue refusal or a temporary service
+failure on an older or newer entry. Timeouts retain Load latest entry only.
 The menu limits enlargement to fit the available screen. On small screens the reader
 can stay at its default size. Scroll within the book to reach longer entries.
 
