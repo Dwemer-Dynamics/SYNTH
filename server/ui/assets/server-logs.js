@@ -91,12 +91,31 @@ SynthUi.page('server-logs', ctx => {
     const time = value => String(value ?? '').replace('T', ' ').replace(/\.\d+Z$/, '').replace(/Z$/, '');
     const plain = row => `${row.ts} ${String(row.severity).toUpperCase()} ${row.source} ${row.component ?? ''}${row.request_id ? ' rid=' + row.request_id : ''} ${row.message}`
         + (row.detail ? '\n' + row.detail : '');
+    const download = root.querySelector('[data-download]');
+    const exportStatus = root.querySelector('[data-export-status]');
+    const displayed = new WeakMap();
+
+    // Freeze only rendered entries in list order, excluding pending Live updates and trimmed rows.
+    download?.addEventListener('click', () => {
+        const rows = Array.from(list.children, item => displayed.get(item));
+        if (!rows.length) return;
+        try {
+            const file = new Blob([rows.join('\n') + '\n'], {type: 'text/plain;charset=utf-8'});
+            const href = URL.createObjectURL(file);
+            window.setTimeout(() => URL.revokeObjectURL(href), 30000);
+            h('a', {href, download: 'synth-server-logs.txt'}).click();
+            status(exportStatus, 'Download requested.');
+        } catch {
+            status(exportStatus, 'Could not prepare the download.', 'error');
+        }
+    });
     const showPinned = () => {
         pinnedLine.textContent = pinned.size ? `${pinned.size} ${pinned.size === 1 ? 'entry' : 'entries'} pinned for Diagnose.` : 'No entries pinned.';
     };
     const entry = row => {
         const severity = LEVELS.includes(row.severity) ? row.severity : 'info';
         const key = `${row.source}|${row.ts}|${row.message}`;
+        const rowText = plain(row);
         const pin = h('input', {type: 'checkbox', 'aria-label': 'Pin for Diagnose'});
         pin.checked = pinned.has(key);
         pin.addEventListener('change', () => {
@@ -105,14 +124,25 @@ SynthUi.page('server-logs', ctx => {
                 status(line, `Pin at most ${MAX_PINNED} entries.`, 'error');
                 return;
             }
-            if (pin.checked) pinned.set(key, plain(row).slice(0, 1500)); else pinned.delete(key);
+            if (pin.checked) pinned.set(key, rowText.slice(0, 1500)); else pinned.delete(key);
             showPinned();
         });
         const facts = [['Time (UTC)', time(row.ts)], ['Log', labels[row.source] ?? row.source], ['Component', row.component], ['Where', row.where], ['Request ID', row.request_id]]
             .filter(([, value]) => value);
-        const actions = [h('label', {class: 'control-inline'}, pin, 'Pin for Diagnose')];
+        const copy = h('button', {type: 'button', text: 'Copy row'});
+        const feedback = h('span', {class: 'synth-status slv-status', role: 'status'});
+        copy.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(rowText);
+                status(feedback, 'Row copied.');
+            } catch {
+                status(feedback, 'Clipboard unavailable. Select and copy the text manually.', 'error');
+            }
+        });
+        const actions = [copy, h('label', {class: 'control-inline'}, pin, 'Pin for Diagnose')];
         if (row.request_id) actions.push(h('a', {class: 'button', href: pageUrl({request: row.request_id, source: '', q: '', range: ''}), text: 'Trace request'}));
-        return h('li', {class: 'slv-line is-' + severity},
+        actions.push(feedback);
+        const item = h('li', {class: 'slv-line is-' + severity},
             h('details', {},
                 h('summary', {},
                     h('span', {class: 'slv-time synth-mono', text: time(row.ts)}),
@@ -126,8 +156,17 @@ SynthUi.page('server-logs', ctx => {
                     h('dl', {class: 'control-summary'}, facts.map(([name, value]) => h('div', {}, h('dt', {text: name}), h('dd', {text: value})))),
                     row.detail ? h('pre', {class: 'control-pre', text: row.detail}) : null,
                     h('div', {class: 'synth-toolbar'}, actions))));
+        displayed.set(item, rowText);
+        return item;
     };
-    const trim = () => { while (list.children.length > MAX_ROWS) list.lastElementChild.remove(); };
+    const trim = () => {
+        while (list.children.length > MAX_ROWS) list.lastElementChild.remove();
+        if (!download) return;
+        download.hidden = false;
+        const count = list.children.length;
+        download.disabled = !count;
+        download.textContent = `Download ${count} displayed ${count === 1 ? 'row' : 'rows'} (.txt)`;
+    };
 
     let cursor = null;
     let tail = null;

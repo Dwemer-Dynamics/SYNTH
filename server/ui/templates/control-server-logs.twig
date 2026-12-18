@@ -33,7 +33,11 @@
     </div>
 </form>
 <div class="slv-head">
-    <p class="synth-muted slv-note">Newest first. Expand a row for details, request tracing and pinning.</p>
+    <button type="button" data-download hidden disabled>Download 0 displayed rows (.txt)</button>
+    <span class="synth-status slv-status" data-export-status role="status"></span>
+</div>
+<div class="slv-head">
+    <p class="synth-muted slv-note">Newest first. Expand a row for details, copying, request tracing and pinning.</p>
     <p class="synth-status slv-status" data-status role="status">Loading the logs…</p>
 </div>
 <p class="synth-callout slv-trace" data-trace hidden>Tracing request <code data-trace-id></code> across the logs. <a data-trace-requests>Open its model requests in Request Logs</a></p>
@@ -59,4 +63,4 @@
     </dialog>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/server-logs.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/server-logs.js?v=displayed-1" defer></script>{% endblock %}
