@@ -100,7 +100,7 @@ final class Automations {
             'runtime' => $data['runtime_variant'], 'context_at' => $data['received_at'],
             'schedule_limit' => $flat && in_array(NpcSchedules::CAPABILITY, $capabilities, true) ? NpcSchedules::MAX_ENTRIES : 0,
             'social' => $social, 'routines' => $data['routines'], 'commitments' => $data['commitments'], 'visits' => $visits,
-            'recent_visits' => $recentVisits,
+            'recent_visits' => $recentVisits, 'hours_available' => $data['hours_available'],
         ];
     }
 }

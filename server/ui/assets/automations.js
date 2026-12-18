@@ -55,7 +55,7 @@ SynthUi.page('automations', ctx => {
         const action = routine || (group === 'commitments' && row.revision)
             ? h('button', {type: 'button', text: routine ? 'Cancel routine' : 'Drop commitment'}) : null;
         if (action) action.addEventListener('click', () => withdraw(group, row, identity, title));
-        const edit = routine && data.runtime === 'flat' && index < data.schedule_limit
+        const edit = routine && data.hours_available === true && data.runtime === 'flat' && index < data.schedule_limit
             && typeof row.id === 'string' && /^[1-9][0-9]{0,18}$/.test(row.id)
             && typeof data.load === 'string' && /^[a-f0-9]{64}$/.test(data.load)
             ? h('button', {type: 'button', 'data-hours': true, text: 'Edit hours'}) : null;

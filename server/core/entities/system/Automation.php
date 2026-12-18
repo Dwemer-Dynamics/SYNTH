@@ -25,6 +25,10 @@ final class Automation {
         }
         $context['capabilities'] = json_decode($context['capabilities'], true, 8, JSON_THROW_ON_ERROR);
 
+        $context['hours_available'] = $context['runtime_variant'] === 'flat'
+            && in_array('context.saved_anchor', $context['capabilities'], true)
+            && $dao->hoursPlayer($load, $context, false) !== null;
+
         return $context + $dao->entries($load, $context) + ['player' => $player];
     }
 

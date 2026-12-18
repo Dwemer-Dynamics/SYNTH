@@ -161,12 +161,10 @@ final class AutomationDao {
             }
 
             // Same slot ordering for either activity. Cancellation locks its row before the load too.
-            $rows = $db->fetchAllAssociative(
-                'SELECT id, playthrough_id, npc_form_id, npc_plugin, npc_name, activity, start_minute, end_minute,
+            $scheduleSql = 'SELECT id, playthrough_id, npc_form_id, npc_plugin, npc_name, activity, start_minute, end_minute,
                         place_name, location_form_id, location_plugin, revision, xmin::text AS version
-                   FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? ORDER BY id FOR UPDATE',
-                [$play, $form]
-            );
+                   FROM public.core_npc_schedule WHERE playthrough_id = ? AND npc_form_id = ? ORDER BY id';
+            $rows = $db->fetchAllAssociative($scheduleSql . ' FOR UPDATE', [$play, $form]);
             $ownerSql = "SELECT id AS actor, playthrough_id, full_form_id AS npc_form_id, origin_plugin AS npc_plugin
                            FROM public.core_actor_identity WHERE game = 'fo4' AND playthrough_id = ?
                             AND upper(full_form_id) = upper(?) ORDER BY id";
@@ -251,7 +249,11 @@ final class AutomationDao {
                     $target['npc_name'], $target['place_name'], $target['location_form_id'], $target['location_plugin'],
                     $transaction]
             );
-            if (!$saved || !$current()) {
+            // Confirm that updating this window did not also change another activity.
+            $siblings = static fn (array $list): array => array_filter($list,
+                static fn (array $row): bool => (int) $row['id'] !== $id);
+            if (!$saved || !$current()
+                || $siblings($rows) !== $siblings($db->fetchAllAssociative($scheduleSql, [$play, $form]))) {
                 throw new \RuntimeException('Routine changed during confirmation.');
             }
 
@@ -260,16 +262,16 @@ final class AutomationDao {
     }
 
     /** Require the current saved player and a real flat anchor for that same player and playthrough. */
-    private function hoursPlayer(array $load, array $context): ?array {
-        $anchor = json_decode($context['anchor'] ?? 'null', true, 8, JSON_THROW_ON_ERROR);
-        $player = $context['player_identity_id'];
+    public function hoursPlayer(array $load, array $context, bool $lock = true): ?array {
+        $anchor = json_decode($context['anchor'] ?? 'null', true, 8);
+        $player = (int) $context['player_identity_id'];
         if (!is_array($anchor) || count($anchor) !== 4 || ($anchor['playthrough_id'] ?? null) !== $load['playthrough_id']
             || !is_string($anchor['session_id'] ?? null) || !preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/D', $anchor['session_id'])
             || !is_int($anchor['generation'] ?? null) || !is_int($anchor['context_sequence'] ?? null)
             || min($anchor['generation'], $anchor['context_sequence']) < 1
             || max($anchor['generation'], $anchor['context_sequence']) > 9007199254740991
             || !($identity = $this->connection()->fetchAssociative(
-                'SELECT id, full_form_id, origin_plugin FROM public.core_actor_identity WHERE id = ? FOR SHARE', [$player]
+                'SELECT id, full_form_id, origin_plugin FROM public.core_actor_identity WHERE id = ?' . ($lock ? ' FOR SHARE' : ''), [$player]
             ))) {
             return null;
         }
@@ -283,7 +285,7 @@ final class AutomationDao {
                    JOIN public.core_runtime_session r ON r.session_id = c.session_id
                   WHERE c.session_id = ? AND c.generation = ? AND c.snapshot_sequence = ?
                     AND c.playthrough_id = ? AND c.player_identity_id = ? AND r.runtime_variant = 'flat'
-                  FOR SHARE OF c, r",
+                  " . ($lock ? 'FOR SHARE OF c, r' : ''),
                 [$anchor['session_id'], $anchor['generation'], $anchor['context_sequence'], $load['playthrough_id'], $player]
             ) !== false
             && $contexts->savedPlayerIdentityId($anchor['session_id'], $anchor['generation'], $anchor['context_sequence']) === $player
