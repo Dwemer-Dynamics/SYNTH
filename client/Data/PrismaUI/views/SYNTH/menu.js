@@ -15,6 +15,17 @@
     const select = byId('profile-select');
     const message = byId('chat-input');
     const note = byId('note');
+    const discard = byId('discard-chat');
+    if (discard) {
+        discard.style.color = 'inherit';
+        discard.style.zoom = 'var(--scale, 1)';
+        discard.style.maxWidth = 'min(390px, calc(94vw / var(--scale, 1)))';
+        discard.style.maxHeight = 'calc(94vh / var(--scale, 1))';
+        discard.querySelector('.row').style.flexWrap = 'wrap';
+        discard.querySelector('.row').style.marginTop = '12px';
+    }
+    let lastEditor = null;
+    message.onfocus = note.onfocus = event => { lastEditor = event.target; };
     const page = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
     const serial = value => typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value);
     const can = action => session.capabilities.includes(action);
@@ -233,6 +244,8 @@
     }
 
     function reset() {
+        dismissDiscard();
+        lastEditor = null;
         voiceRevision = 0;
         byId('voice-status').textContent = '';
         byId('voice-progress').hidden = true;
@@ -288,6 +301,58 @@
         clearTimeout(haltTimer);
         byId('chat-halt').classList.remove('armed');
         byId('chat-halt').textContent = 'Halt AI Actions';
+    }
+
+    // Delivery and note reconciliation continue while the user decides.
+    function hasDraft() {
+        return message.value !== '' || note.value !== note.dataset.saved || noteIntent !== null;
+    }
+
+    function dismissDiscard() {
+        if (!discard) return;
+        byId('discard-close').onclick = null;
+        if (discard.open) discard.close();
+    }
+
+    function keepEditing() {
+        dismissDiscard();
+        if (!dialog.hidden) return byId('profile-close').focus();
+        if (pendingSend) return byId('query').focus();
+        if (lastEditor === note && !note.disabled) {
+            showScene(true);
+            showDescription(true);
+            note.focus();
+        } else if (!message.disabled && can('send')) message.focus();
+        else byId('chat-scene-toggle').focus();
+    }
+
+    function refreshDiscard() {
+        if (!discard?.open) return;
+        if (!hasDraft()) return keepEditing();
+        byId('discard-warning').textContent = pendingSend ?
+            'Delivery is unconfirmed. Keep editing to check delivery. Closing cannot cancel a send.' :
+            noteIntent !== null ? 'The Scene update may still finish. Local drafts will be lost.' :
+            'Unsent text and unsaved Scene changes will be lost.';
+    }
+
+    if (discard) {
+        byId('keep-chat').onclick = keepEditing;
+        discard.oncancel = event => {
+            event.preventDefault();
+            keepEditing();
+        };
+    }
+
+    // Keep any host action local to this prompt and forget it on cancellation or retirement.
+    function requestClose(action = close, label = 'close') {
+        if (!discard?.showModal || chat.hidden || disconnected || pendingClose || !hasDraft()) return action();
+        byId('discard-close').textContent = 'Discard and ' + label;
+        byId('discard-close').onclick = () => {
+            dismissDiscard();
+            action();
+        };
+        discard.showModal();
+        refreshDiscard();
     }
 
     function close() {
@@ -947,6 +1012,7 @@
             'Clear unconfirmed. Reopen to refresh.' : noteIntent ?
             'Save unconfirmed. Copy your draft before reopening.' : 'Note unconfirmed. Reopen to refresh.';
         noteIntent = null;
+        refreshDiscard();
     }
 
     function watchNote(number, retrying = false) {
@@ -1282,7 +1348,8 @@
             byId('send').hidden = false;
             syncControls();
             byId('query').hidden = true;
-            if (dialog.hidden) message.focus();
+            if (discard?.open) refreshDiscard();
+            else if (dialog.hidden) message.focus();
             break;
         case 'chatSetStandingNote': {
             if (!pendingNote || data.request !== pendingNote) return;
@@ -1305,12 +1372,13 @@
             }
             noteIntent = null;
             syncControls();
+            refreshDiscard();
             break;
         }
         }
     };
 
-    document.querySelectorAll('[data-close]').forEach(button => { button.onclick = close; });
+    document.querySelectorAll('[data-close]').forEach(button => { button.onclick = () => requestClose(); });
     // Keep profiles reachable while editing a scene description.
     function showDescription(open) {
         const available = can('standingNoteRead') || !!note.value || !!note.dataset.saved;
@@ -1334,13 +1402,13 @@
     byId('show-npcs').onclick = () => showDescription(false);
     byId('description').onclick = () => showDescription(byId('notes').hidden);
     byId('chat-scene-toggle').onclick = () => showScene(drawer.hidden);
-    discardRoleplay.onclick = () => writing ? close() : closeProfile();
+    discardRoleplay.onclick = () => writing ? requestClose() : closeProfile();
     roleplaySection.oninput = () => {
         discardRoleplay.hidden = true;
         byId('profile-problem').textContent = roleplayDirty() ? 'Unsaved roleplay edits.' : '';
     };
     byId('profile-close').onclick = () => {
-        if (!roleplayDirty()) return writing ? close() : closeProfile();
+        if (!roleplayDirty()) return writing ? requestClose() : closeProfile();
         discardRoleplay.textContent = writing ? 'Discard draft and close chat' : 'Discard draft and go back';
         discardRoleplay.hidden = false;
         byId('profile-problem').textContent = writing ?
@@ -1359,7 +1427,9 @@
     };
     advanced.querySelectorAll('[data-advanced]').forEach(button => {
         button.onclick = () => {
-            if (!pendingSend && dialog.hidden) command('chatAdvanced', {kind: button.dataset.advanced});
+            if (!pendingSend && dialog.hidden) {
+                requestClose(() => command('chatAdvanced', {kind: button.dataset.advanced}), button.textContent.toLowerCase());
+            }
         };
     });
     // Placement only moves the page's own chat; it is not saved.
@@ -1374,7 +1444,7 @@
     });
     // Both close the chat. Native acts once the game has input again.
     byId('chat-continue').onclick = () => {
-        if (!pendingSend && dialog.hidden) command('chatContinue');
+        if (!pendingSend && dialog.hidden) requestClose(() => command('chatContinue'), 'continue speaking');
     };
     // Stop also ends NPC orders, so it needs a second press within four seconds.
     byId('chat-halt').onclick = () => {
@@ -1400,6 +1470,19 @@
 
     document.addEventListener('keydown', event => {
         if (!session || event.isComposing || event.defaultPrevented) return;
+        if (discard?.open) {
+            if (event.repeat && ['Enter', ' '].includes(event.key)) event.preventDefault();
+            if (event.key === 'Escape' || event.key === 'Tab') {
+                event.preventDefault();
+                if (event.key === 'Tab') {
+                    (document.activeElement === byId('keep-chat') ? byId('discard-close') : byId('keep-chat')).focus();
+                } else if (!event.repeat) {
+                    if (disconnected || pendingClose) close();
+                    else keepEditing();
+                }
+            }
+            return;
+        }
         if (life.active()) return life.key(event);
         if (diaries.active()) return diaries.key(event);
         if (!utilities.hidden && event.repeat && ['Enter', ' '].includes(event.key)) {
@@ -1446,7 +1529,7 @@
             else if (!drawer.hidden) {
                 showScene(false);
                 byId('chat-scene-toggle').focus();
-            } else close();
+            } else requestClose();
         } else if (event.key === 'Tab') {
             const root = [dialog, chat, wheel, utilities, master].find(node => !node.hidden);
             if (!root) return;
