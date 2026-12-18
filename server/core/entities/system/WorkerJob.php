@@ -43,4 +43,25 @@ final class WorkerJob extends AbstractWorkerJob
     {
         return TtsStudioDao::deletionBlocker($db, $driver, $key, $metaKey, $id, $metadata);
     }
+
+    // Use the admission transaction so a job and its pending message become visible together.
+    public static function bindAutoChat($connection, array $input, int $jobId): void
+    {
+        \Synth\Core\DbManager\Dao\MessageQueueDao::bindAutoChat($connection, $input, $jobId);
+    }
+
+    public static function autoChatPending(object $db, int $jobId, string $token, array $binding): bool
+    {
+        return WorkerJobDao::current($db)->autoChatPending($jobId, $token, $binding);
+    }
+
+    public static function claimSpeechAttempt($connection, int $jobId, ?int $messageId): ?array
+    {
+        return TtsStudioDao::claimAttempt($connection, $jobId, $messageId);
+    }
+
+    public static function finishSpeechAttempt($connection, int $jobId, string $token, ?string $mediaId): void
+    {
+        TtsStudioDao::finishAttempt($connection, $jobId, $token, $mediaId);
+    }
 }

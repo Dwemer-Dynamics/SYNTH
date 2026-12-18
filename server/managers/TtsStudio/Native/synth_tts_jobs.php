@@ -45,7 +45,7 @@ function synth_tts_job_validate_entry($db, array $entry, array $event, string $r
 
 // Admission is idempotent per utterance and stores only an opaque input reference/hash in general job metadata.
 // The v2 API passes its explicit claimed owner; legacy callers keep the claimed request globals and leases.
-function synth_tts_enqueue_job($db, array $entry, string $root, ?SYNTHClaimedRequest $owner = null): int
+function synth_tts_enqueue_job($db, array $entry, string $root, ?SYNTHClaimedRequest $owner = null, ?int $messageId = null): int
 {
     if ($owner!==null) {
         $event=$owner->event;
@@ -57,6 +57,15 @@ function synth_tts_enqueue_job($db, array $entry, string $root, ?SYNTHClaimedReq
     }
     $actor=synth_tts_job_validate_entry($db,$entry,$event,$root);
     $input=array_intersect_key($entry,array_flip(['speaker','text','mood','cache_seed','cache_key','tts_plan','speaker_identity','utterance_id']));
+    if ($messageId !== null) {
+        require_once dirname(__DIR__, 2).'/Conversation/Rechat/synth_autochat.php';
+        if (!synth_autochat_selected($event) || !synth_tts_requires_single_attempt($entry['tts_plan'], $event)
+            || $entry['utterance_id'] !== synth_autochat_utterance_id($event)
+            || !in_array('dialogue.autochat_ordered.v1', $event['capabilities'] ?? [], true)) {
+            throw new LogicException('Invalid ordered player speech');
+        }
+        $input['autochat_message_id'] = $messageId;
+    }
     $input['protocol_event']=$event;
     $input['request_id']=$event['request_id'];$input['turn_id']=$event['turn_id'];$input['generation']=$event['generation'];
     $input['speaker_identity_id']=$actor;
@@ -79,8 +88,11 @@ function synth_tts_enqueue_job($db, array $entry, string $root, ?SYNTHClaimedReq
                 $jobId=intval($row['id']);
             } else {
                 $payload=json_encode(['schema'=>'synth.tts.job.v1','context_sequence'=>$event['context_sequence'],
-                    'input_id'=>$id,'input_sha256'=>$hash],JSON_THROW_ON_ERROR);
+                    'input_id'=>$id,'input_sha256'=>$hash] + array_intersect_key($input, ['autochat_message_id'=>true]),JSON_THROW_ON_ERROR);
                 $jobId=\Synth\Core\DbManager\Dao\TtsStudioDao::admitJob($connection,$event,$actor,$input['utterance_id'],$input['cache_key'],$payload);
+            }
+            if (isset($input['autochat_message_id'])) {
+                \Synth\Core\Entities\System\WorkerJob::bindAutoChat($connection, $input, $jobId);
             }
             // Attach the durable id even on replay. Storage preserves ready audio and other live owners.
             if (!synth_write_npc_tts_status($input['cache_key'],'pending',
@@ -105,6 +117,9 @@ function synth_tts_assert_job_lease($db, array $lease): void
     $event=\Synth\Bootstrap::requestEvent()['json'];
     if (!\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->ttsLeaseActive($id,$token,strval($event['session_id']),strval($event['request_id']),intval($event['generation']),
         strval($event['turn_id']),strval($event['context_sequence']))) throw new SYNTHProtocolCancelled('speech_lease_lost');
+    if (isset($lease['binding']) && !\Synth\Core\Entities\System\WorkerJob::autoChatPending($db,$id,$token,$lease['binding'])) {
+        throw new SYNTHProtocolCancelled('speech_binding_changed');
+    }
     if (microtime(true)-($lease['heartbeat_at'] ?? 0)>=1) {
         if (!\Synth\Core\DbManager\Dao\WorkerJobDao::current($db)->renewTtsLease($id,$token)) throw new SYNTHProtocolCancelled('speech_lease_lost');
         \Synth\Bootstrap::setAt('SYNTH_TTS_JOB_LEASE', 'heartbeat_at', microtime(true));
@@ -136,7 +151,8 @@ function synth_tts_run_job($db, int $jobId, string $root, callable $generate): b
         $bytes=file_get_contents($path);
         if (!hash_equals(strval($payload['input_sha256'] ?? ''),hash('sha256',$bytes))) throw new LogicException('Speech input changed');
         $input=json_decode($bytes,true,64,JSON_THROW_ON_ERROR);
-        if (synth_protocol_canonical_json($input['protocol_event'] ?? null)!==synth_protocol_canonical_json($event)
+        if (($input['autochat_message_id'] ?? null) !== ($payload['autochat_message_id'] ?? null)
+            || synth_protocol_canonical_json($input['protocol_event'] ?? null)!==synth_protocol_canonical_json($event)
             || ($input['cache_key'] ?? null)!==$job['cache_key'] || ($input['utterance_id'] ?? null)!==$job['utterance_id']) {
             throw new LogicException('Speech input owner mismatch');
         }
@@ -149,8 +165,9 @@ function synth_tts_run_job($db, int $jobId, string $root, callable $generate): b
             \Synth\Drivers\Tts\TtsProviderRegistry::load($driver);
             $pin = \Synth\Managers\TtsStudio\CloudVoiceClone::speechPin($driver);
         }
-        $attempt=$db->withNativeRequestLock(static function($connection) use($jobId): ?array {
-            return \Synth\Core\DbManager\Dao\TtsStudioDao::claimAttempt($connection,$jobId);
+        $messageId = $input['autochat_message_id'] ?? null;
+        $attempt=$db->withNativeRequestLock(static function($connection) use($jobId,$messageId): ?array {
+            return \Synth\Core\Entities\System\WorkerJob::claimSpeechAttempt($connection,$jobId,$messageId);
         },2000);
         if ($attempt===null) return false;
         $token=$attempt['lease_token'];
@@ -158,11 +175,25 @@ function synth_tts_run_job($db, int $jobId, string $root, callable $generate): b
         // An expired lease cannot tell us whether the player provider already accepted the request.
         $autoChat = synth_tts_requires_single_attempt($input['tts_plan'], $event);
         if ($autoChat && intval($attempt['attempts']) !== 1) throw new LogicException('Uncertain player speech attempt');
-        if (!$generate($input)) throw new RuntimeException('Speech generation failed');
-        return $db->withNativeRequestLock(static function($connection) use($db,$jobId,$token,$input,$root): bool {
+        if ($messageId !== null) {
+            \Synth\Bootstrap::setAt('SYNTH_TTS_JOB_LEASE', 'binding', [
+                'message_id'=>$messageId, 'utterance_id'=>$input['utterance_id'], 'cache_key'=>$input['cache_key'],
+                'actor'=>$actor, 'input_sha256'=>$payload['input_sha256'], 'input_id'=>$payload['input_id'],
+            ]);
+            synth_protocol_assert_request_active();
+        }
+        $generated = $generate($input);
+        if (!$generated) throw new RuntimeException('Speech generation failed');
+        return $db->withNativeRequestLock(static function($connection) use($db,$jobId,$token,$input,$root,$generated): bool {
             $status=\Synth\Drivers\Tts\SpeechStorage::completedStatus($input['cache_key'],$root,$db);
             if (($status['status'] ?? '')!=='ready' || !is_array($status['media'] ?? null)) throw new RuntimeException('Speech media unavailable');
-            \Synth\Core\DbManager\Dao\TtsStudioDao::finishAttempt($connection,$jobId,$token);
+            // Pin the object actually registered under this attempt's cache lock.
+            $mediaId = null;
+            if (isset($input['autochat_message_id'])) {
+                if (!is_array($generated) || $generated !== $status['media']) throw new RuntimeException('Player speech media changed');
+                $mediaId = $generated['media_id'];
+            }
+            \Synth\Core\Entities\System\WorkerJob::finishSpeechAttempt($connection,$jobId,$token,$mediaId);
             return true;
         },2000);
     } catch (Throwable $error) {

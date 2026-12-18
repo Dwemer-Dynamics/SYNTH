@@ -2,6 +2,15 @@
 
 Outbound delivery of completed NPC lines to the game, through a durable queue.
 
+## Auto Chat speech recovery
+
+New ordered Auto Chat messages retain the worker job ID and the job records the message ID.
+If the worker exits after committing its result, a status check or numeric fetch can settle the pending
+message from the retained job. Recovery checks the current turn, player, request, utterance and result.
+A ready result also requires the recorded media. A cache match alone cannot authorize delivery.
+Unacknowledged reads recheck ownership and expiry. Cancellation cannot recall a provider call already
+in progress. Follow the [exclusive upgrade procedure](../../docs/HANDOFF.md#auto-chat-speech-upgrade).
+
 ## The queue
 
 `core_message_queue` (migration `Version20261120110000`, entity `MessageQueueEntry`, `MessageQueueDao`) holds one row per

@@ -1,5 +1,20 @@
 # SYNTH server developer handoff
 
+## Auto Chat speech upgrade
+
+Migration 59 (`Version20261229200000`) binds new Auto Chat speech messages to their jobs.
+Older processes can complete or replay these messages without checking ownership. Use an exclusive upgrade.
+
+1. Stop admission and drain requests, workers, scheduled jobs and connection pools on every host.
+   Prevent retired processes from reconnecting. Disabling a login leaves existing sessions active.
+   Verify that retired sessions have closed and that only the replacement build can use the new access.
+2. Apply the migration as the schema owner. Verify the ledger, schema manifest and queue bindings before
+   starting fresh processes. If versions overlapped, reconcile suspect rows before reopening traffic.
+   A shared cache key cannot establish which job owns a message.
+3. For rollback, drain and isolate the replacement processes first. The downgrade refuses retained job
+   markers or queue bindings. Keep compatible code in place until those records are reconciled.
+   Verify migration 58 before restoring older access.
+
 ## Event comment chances
 
 [Event comments](../managers/ContextManager/README.md#event-comments) use separate companion combat and
@@ -35,7 +50,7 @@ switch positions. Omit them for older clients, invalid preferences and save repl
 revision stays on the server during native reads. Switch grants and revisions remain separate.
 
 Native star changes remain disabled. The private CLI fixture requires a compatible worker set
-and the exact migration 58 ledger. Withdrawing readiness or removing the route leaves issued
+and the exact migration 59 ledger. Withdrawing readiness or removing the route leaves issued
 receipts valid. Follow [receipt revocation](../managers/ConfigManager/README.md#receipt-revocation)
 on rollback, after restore and before any fixture restart. Keep production admission closed.
 

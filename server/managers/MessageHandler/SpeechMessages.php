@@ -52,6 +52,9 @@ final class SpeechMessages
             return 'waiting';
         }
         $handler ??= MessageHandler::current();
+        if (isset($job['autochat_message_id'])) {
+            return $handler->settleAutoChat((int) $job['autochat_message_id'], $jobId);
+        }
         $messageId = $handler->idFor($job['session_id'], strval($job['request_id']), $job['utterance_id']);
         if ($messageId === null) {
             return 'skipped';

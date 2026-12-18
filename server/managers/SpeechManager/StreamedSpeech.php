@@ -68,7 +68,7 @@ final class StreamedSpeech
         $root = dirname(__DIR__, 2);
         require_once $root.'/managers/TtsStudio/Native/synth_tts_worker.php';
         try {
-            $job = synth_tts_enqueue_job(Bootstrap::db(), $entry, $root);
+            $job = synth_tts_enqueue_job(Bootstrap::db(), $entry, $root, messageId: $messageId);
         } catch (\SYNTHProtocolCancelled $error) {
             SpeechStorage::withdrawPending($entry['cache_key'], $entry['utterance_id'], $root);
             throw $error;

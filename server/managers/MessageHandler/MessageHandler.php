@@ -159,6 +159,14 @@ final class MessageHandler
         return $this->dao->visibleStatus($id);
     }
 
+    // A worker and a numeric read compete for the same pending transition. Only the winning worker announces.
+    public function settleAutoChat(int $id, int $jobId): string
+    {
+        $result = \Synth\Core\Entities\System\MessageQueueEntry::settleAutoChat($this->dao, $id, $jobId);
+        if ($result === 'completed') $this->announce($id);
+        return $result;
+    }
+
     // A cancelled utterance does not revoke the request's reply or its other speech.
     public function cancelSpeech(int $id): bool
     {
