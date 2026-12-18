@@ -47,6 +47,78 @@
         source.link.lastElementChild?.textContent === source.label &&
         tabs.get(configurationTab(source.link, document.querySelector('.synth-page-root[data-api-root]'))) === source.kind;
 
+    const records = new Map();
+    let nameTimer;
+    const nameGroups = [
+        {kind: 'profile', tab: 'profiles', label: 'Profiles', group: 'Profiles'},
+        {kind: 'npc', tab: 'npc', label: 'SYNTH NPCs', group: 'NPCs'},
+    ];
+
+    // Only the unique bare menu destination may supply an editor URL.
+    const nameLink = ({tab, label}) => {
+        const root = document.querySelector('.synth-page-root[data-api-root]');
+        if (!root?.dataset.uiBase || !root.dataset.apiRoot) return;
+        const href = new URL(SynthUi.url.for(root).ui('/configuration?tab=' + tab), location.href).href;
+        const links = [...document.querySelectorAll('.synth-top-all a.synth-top-item[href]')]
+            .filter(link => available(link) && link.origin === location.origin && link.href === href);
+        if (links.length === 1 && links[0].lastElementChild?.textContent === label) return links[0];
+    };
+
+    const currentNames = source => dialog.open && records.get(source.kind) === source &&
+        field.value.trim() === source.query && current(source) && nameLink(source) === source.link;
+
+    const clearNames = () => {
+        clearTimeout(nameTimer);
+        for (const source of records.values()) source.controller.abort();
+        records.clear();
+    };
+
+    // Each request owns one group for one input generation, even if a previous query repeats.
+    const readNames = async source => {
+        if (!currentNames(source)) return;
+        const {kind, link, query, controller} = source;
+        try {
+            const root = document.querySelector('.synth-page-root[data-api-root]');
+            const path = '/names/catalog?' + new URLSearchParams({kind, q: query});
+            const reply = await SynthUi.api.json(SynthUi.url.for(root).root(path), {signal: controller.signal});
+            if (!currentNames(source)) return;
+            if (!Array.isArray(reply.items) || reply.items.length > 6) throw new Error();
+            const seen = new Set();
+            source.items = reply.items.map(({id, label}) => {
+                if (!Number.isInteger(id) || id < 1 || id > 2147483647 || seen.has(id) ||
+                    typeof label !== 'string' || !label.trim()) throw new Error();
+                seen.add(id);
+                const address = new URL(source.href);
+                address.searchParams.set(kind, id);
+                if (kind === 'npc') address.searchParams.set('npcTab', 'general');
+                const where = (kind === 'npc' ? 'NPC #' : 'Profile #') + id;
+                return {link, label, where, names: source, destination: address.href};
+            });
+            source.status = '';
+        } catch {
+            if (!currentNames(source)) return;
+            source.items = [];
+            source.status = source.group + ' unavailable.';
+        }
+        render(active);
+    };
+
+    const searchNames = event => {
+        clearNames();
+        const query = field.value.trim();
+        const length = [...query].length;
+        if (dialog.open && !event.isComposing && event.type !== 'compositionstart' &&
+            length >= 2 && length <= 64 && !/[\p{Cc}\p{Cs}]/u.test(field.value)) {
+            for (const group of nameGroups) {
+                const link = nameLink(group);
+                if (link) records.set(group.kind, {...group, link, href: link.href, query,
+                    controller: new AbortController(), status: 'Loading ' + group.group.toLowerCase() + '…'});
+            }
+            if (records.size) nameTimer = setTimeout(() => records.forEach(readNames), 250);
+        }
+        render();
+    };
+
     // Studio tabs inherit access from the single compact Studio entry, including after a menu change.
     const studio = dialog.querySelector('template[data-studio]');
     const studioPages = items => {
@@ -144,15 +216,19 @@
         let count = 0;
         const menu = pages();
         const sources = [...connectors.values()].filter(currentConnector);
+        const names = [...records.values()].filter(currentNames);
         const rows = sources.flatMap(source => source.items ?? []);
         for (const [kind, items, limit] of [['Settings', settings(menu), 12], ['Pages', menu, 8],
-            ['Connectors', rows, 6], ['Prompts', prompts?.items ?? [], 6], ['Plugins', plugins?.items ?? [], 6]]) {
+            ['Connectors', rows, 6], ['Prompts', prompts?.items ?? [], 6], ['Plugins', plugins?.items ?? [], 6],
+            ...names.map(source => [source.group, source.items ?? [], 6])]) {
             if (!terms.length) break;
             const rank = item => {
                 const name = item.label.toLowerCase();
                 return (terms.every(term => name.includes(term)) ? 2 : 0) + Number(name.startsWith(terms[0]));
             };
             const matches = items.filter(item => {
+                // Name results already matched this query under the database locale.
+                if (item.names) return true;
                 const text = item.text ?? (item.label + ' ' + item.where).toLowerCase();
                 return terms.every(term => text.includes(term));
             }).sort((a, b) => rank(b) - rank(a)).slice(0, limit);
@@ -170,7 +246,7 @@
                     address.hash = item.id;
                 }
                 const option = h('a', {role: 'option', id: 'st-option-' + count++, href: address.href, tabindex: -1,
-                    title: item.plugin || item.connector || kind === 'Prompts' || (kind === 'Settings' && !editor) ? item.label + ' · ' + item.where : null},
+                    title: item.names || item.plugin || item.connector || kind === 'Prompts' || (kind === 'Settings' && !editor) ? item.label + ' · ' + item.where : null},
                     h('span', {text: item.icon ? item.icon + ' ' + item.label : item.label}),
                     h('span', {class: 'synth-muted', text: item.where}));
                 const activate = event => {
@@ -180,6 +256,13 @@
                     const stale = liveRows && !liveRows.some(row =>
                         row.link === item.link && row.destination === item.destination && row.id === item.id &&
                         row.label === item.label && row.where === item.where);
+                    if (item.names && (!currentNames(item.names) || !item.names.items.includes(item) ||
+                        option.firstElementChild?.textContent !== item.label || option.lastElementChild?.textContent !== item.where ||
+                        document.querySelector('dialog[open]:not(.st-nav-search), .pf-section[inert], [data-pf-list][aria-busy="true"]'))) {
+                        event.preventDefault();
+                        render(active);
+                        return;
+                    }
                     if (stale || (item.plugin && (!currentPlugin(item.plugin) || !item.plugin.items.includes(item))) ||
                         (item.connector && (!currentConnector(item.connector) || !item.connector.items.includes(item))) ||
                         option.href !== address.href || (item.link && (!available(item.link) || item.link.href !== source))) {
@@ -208,10 +291,11 @@
         const unavailable = sources.filter(source => source.failed).map(source => source.kind.toUpperCase());
         const truncated = sources.filter(source => source.truncated).map(source => source.kind.toUpperCase());
         const summary = !terms.length ? '' : count ? count + ' shown.'
-            : loading || (plugins && !plugins.items) || (prompts && !prompts.items) ? '' : 'Nothing matches. Try another word.';
+            : loading || names.some(source => !source.items) || (plugins && !plugins.items) || (prompts && !prompts.items) ? '' : 'Nothing matches. Try another word.';
         status.textContent = [summary, loading && 'Loading connectors…',
             unavailable.length && 'Connectors unavailable: ' + unavailable.join(', ') + '.',
-            truncated.length && 'First 500 only: ' + truncated.join(', ') + '.', prompts?.status, plugins?.status].filter(Boolean).join(' ');
+            truncated.length && 'First 500 only: ' + truncated.join(', ') + '.', prompts?.status, plugins?.status,
+            ...names.map(source => source.status)].filter(Boolean).join(' ');
     };
 
     // Only read searchable metadata. Reopening retries an unavailable or older server.
@@ -287,6 +371,7 @@
     };
 
     const resetSearch = () => {
+        clearNames();
         pluginSource?.controller.abort();
         pluginSource = null;
         for (const source of connectors.values()) source.controller.abort();
@@ -294,6 +379,10 @@
         promptSource?.controller.abort();
         promptSource = null;
     };
+    window.addEventListener('pagehide', () => {
+        if (dialog.open) dialog.close();
+        resetSearch();
+    });
     dialog.addEventListener('close', () => {
         if (!dialog.open) resetSearch();
     });
@@ -353,7 +442,9 @@
         event.preventDefault();
         open();
     });
-    field.addEventListener('input', () => render());
+    field.addEventListener('input', searchNames);
+    field.addEventListener('compositionstart', searchNames);
+    field.addEventListener('compositionend', searchNames);
     field.addEventListener('keydown', event => {
         if (event.isComposing) return;
         if (event.key === 'Escape') {

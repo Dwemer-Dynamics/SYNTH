@@ -1,5 +1,18 @@
 # ConfigManager
 
+## Name catalog
+
+GET /api/v1/names/catalog?kind=profile&q=Jo or use kind=npc. Send one literal kind and
+one form-encoded q in either order, without other fields or a body. Use 2–64 Unicode
+code points after trimming whitespace, at most 256 decoded bytes before trimming and
+800 bytes on the wire for the query string. Controls and malformed UTF-8 are invalid.
+
+Each guarded read returns only {"items":[{"id":7,"label":"Jo"}]} with up to six literal
+case-insensitive substring matches ordered by lowercased label then ID. Profiles use
+the first 500 rows by ID before filtering. NPCs use the editor primary key across pages.
+Keep the request kind with the results. Display labels as text and distinguish equal
+names by ID. Never select a target by label. HEAD has no body.
+
 ## Connector catalog
 
 GET /api/v1/connectors/catalog?kind=llm-connector accepts exactly one of llm-connector,

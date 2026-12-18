@@ -54,7 +54,7 @@
     </template>
     <div class="st-nav-search-field">
         <span aria-hidden="true">🔎</span>
-        <input id="st-query" type="search" role="combobox" aria-label="Search settings, pages, connectors, prompts and plugins" placeholder="Search settings, pages, connectors, prompts and plugins…" aria-controls="st-results" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false" autofocus>
+        <input id="st-query" type="search" role="combobox" aria-label="Search settings, pages, connectors, prompts, plugins, profiles and NPCs" placeholder="Search settings, pages, connectors, prompts, plugins, profiles and NPCs…" aria-controls="st-results" aria-expanded="true" aria-autocomplete="list" autocomplete="off" spellcheck="false" autofocus>
         <button type="button" aria-label="Close search">Esc</button>
     </div>
     <div id="st-results" role="listbox" aria-label="Results"></div>
@@ -67,7 +67,7 @@
 {% if setting_search_labels|default([]) %}
 <script src="{{ ui_base_path }}/assets/settings.js?v=destinations-1" data-setting-labels="{{ setting_search_labels|json_encode|e('html_attr') }}" defer></script>
 {% endif %}
-<script src="{{ ui_base_path }}/assets/settings-search.js?v=studio-1" defer></script>
+<script src="{{ ui_base_path }}/assets/settings-search.js?v=records-1" defer></script>
 {% endif %}
 {% block scripts %}{% endblock %}
 </body>

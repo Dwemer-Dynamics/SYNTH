@@ -8,12 +8,18 @@ namespace Synth\Core\Entities\System;
 
 use Synth\Core\DbManager\Dao\NpcDao;
 use Synth\Core\DbManager\Dao\NpcRuntimeActorDao;
+use Synth\Core\DbManager\Editor\NameLookup;
 use Synth\Core\Entities\Base\AbstractNpc;
 
 /** One row of core_npc. */
 final class Npc extends AbstractNpc
 {
     use CopiesMappedEntity;
+
+    /** Return only the names and IDs available to dashboard search. */
+    public static function searchNames(string $query): array {
+        return NameLookup::search('npc', $query);
+    }
 
     /** Only the last delivered speaker and the public fields needed by Global Settings. */
     public static function previewSpeaker(array $session): ?array
