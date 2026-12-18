@@ -745,6 +745,7 @@ void pump_runtime_impl() {
     trace_pump_phase("menu and combat query");
     const auto menu_mode = synth::adapters::commonlib::menu_mode_active();
     if(menu_mode)synth::adapters::commonlib::FlatWaitPackage::note_menu_pause(now);
+    else synth::adapters::FlatRestEvents::note_menu_free(); // Smart Wait: read the calendar as the Wait menu closes.
     if (!session || menu_mode) dialogue_subtitles.present({});
     if (menu_mode) synth::adapters::FlatPickedReference::invalidate();
     else synth::adapters::FlatPickedReference::arm();
@@ -1479,10 +1480,11 @@ void pump_runtime_impl() {
                 auto snapshot = runtime->capture_snapshot(now);
                 if (session.get() != owner || runtime->generation() != generation) return;
                 if (smart_wait) {
-                    // The Wait menu has closed by this pump. The wait counts only when the calendar reached the end the
-                    // player chose (a two-minute tolerance); a sleep among these starts drops the description.
+                    // The wait counts only when the calendar, read at the first menu-free pump after it (before any
+                    // combat hold), reached the end the player chose (a two-minute tolerance); a sleep among these
+                    // starts drops the description.
                     const auto window = synth::adapters::FlatRestEvents::take_wait_window();
-                    const auto hours = synth::adapters::FlatRestEvents::hours_now();
+                    const auto hours = window ? window->closed_hours : std::nullopt;
                     const bool slept = std::ranges::any_of(starts.events.begin(), starts.events.begin() + starts.size,
                         [](synth::core::RestStart start) { return start == synth::core::RestStart::sleep; });
                     const bool finished = window && hours && *hours + 2.0 / 60.0 >= window->end_hours;

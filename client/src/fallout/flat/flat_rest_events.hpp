@@ -54,14 +54,25 @@ public:
     [[nodiscard]] static std::uint64_t dropped_total() noexcept { return mailbox_.dropped_total(); }
 
     // Smart Wait: the game hours of the last observed wait, from its start to the end the player chose.
-    struct WaitWindow final { double start_hours{}, end_hours{}; };
+    // closed_hours is the calendar at the first menu-free pump after the wait, whatever the combat state.
+    struct WaitWindow final { double start_hours{}, end_hours{}; std::optional<double> closed_hours; };
+    // Game thread, on every menu-free pump: stamp the calendar once for the pending wait, as its menu has closed.
+    static void note_menu_free() noexcept {
+        const auto packed = last_wait_.load(std::memory_order_acquire);
+        if (packed == 0 || packed == closed_for_) return;
+        closed_for_ = packed;
+        closed_hours_ = hours_now();
+    }
     // The last wait's window, taken once; nothing when no wait started since or its times could not be confirmed.
     [[nodiscard]] static std::optional<WaitWindow> take_wait_window() noexcept {
         const auto packed = last_wait_.exchange(0, std::memory_order_acq_rel);
+        const auto closed = packed != 0 && packed == closed_for_ ? closed_hours_ : std::nullopt;
+        closed_for_ = 0;
+        closed_hours_.reset();
         if (packed == 0) return std::nullopt;
         const auto start = std::bit_cast<float>(static_cast<std::uint32_t>(packed >> 32));
         const auto end = std::bit_cast<float>(static_cast<std::uint32_t>(packed));
-        return WaitWindow{static_cast<double>(start) * 24.0, static_cast<double>(end) * 24.0};
+        return WaitWindow{static_cast<double>(start) * 24.0, static_cast<double>(end) * 24.0, closed};
     }
     // Game thread: the calendar's game hours now, or nothing when it is unavailable.
     [[nodiscard]] static std::optional<double> hours_now() noexcept {
@@ -105,6 +116,8 @@ private:
 
     static inline core::RestEventMailbox mailbox_;
     static inline std::atomic_uint64_t last_wait_{};
+    static inline std::uint64_t closed_for_{}; // Game thread only.
+    static inline std::optional<double> closed_hours_;
     static inline Handler original_sleep_{}, original_wait_{};
     static inline std::atomic_bool installed_{};
 };
