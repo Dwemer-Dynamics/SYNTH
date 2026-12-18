@@ -430,9 +430,6 @@ final class DwemerPluginPackageManager
             $job['error'] = null;
             $this->writeJob($job);
             $this->recordInstalledPackage($job, $serverState);
-            $this->removeDirectory((string)$job['stage_root']);
-            @unlink((string)$job['archive_path']);
-            return $this->publicJob($job);
         } catch (Throwable $error) {
             $job['status'] = 'failed';
             $job['error'] = $error->getMessage();
@@ -440,6 +437,53 @@ final class DwemerPluginPackageManager
             $this->writeJob($job);
             return $this->publicJob($job);
         }
+
+        // Inventory publication succeeded. Only temporary file removal may be retried.
+        if (!$this->cleanupCompletedJob($job)) {
+            $job['cleanup_warning'] = true;
+            try {
+                @$this->writeJob($job);
+            } catch (Throwable) {
+                // Keep the completed record even if the warning cannot be saved.
+            }
+        }
+        return $this->publicJob($job);
+    }
+
+    // Retry this job's residual files once without touching its backup.
+    private function cleanupCompletedJob(array $job): bool {
+        $stage = (string)$job['stage_root'];
+        $archive = (string)$job['archive_path'];
+        for ($attempt = 0; $attempt < 2; ++$attempt) {
+            try {
+                if (!is_link($stage)) {
+                    $this->removeDirectory($stage);
+                }
+            } catch (Throwable) {
+                // An unreadable staging tree must not prevent archive cleanup.
+            }
+            try {
+                if (file_exists($archive) || is_link($archive)) {
+                    @unlink($archive);
+                }
+                // Suppressed removal errors can leave either path behind.
+                clearstatcache();
+                if ($this->confirmedAbsent($stage) && $this->confirmedAbsent($archive)) {
+                    return true;
+                }
+            } catch (Throwable) {
+                // A throwing filesystem handler also leaves cleanup unconfirmed.
+            }
+        }
+        return false;
+    }
+
+    // A failed lookup can mean the parent directory is inaccessible, even when the file still exists.
+    private function confirmedAbsent(string $path): bool {
+        $parent = dirname($path);
+        return is_dir($parent) && is_readable($parent)
+            && (DIRECTORY_SEPARATOR !== '/' || is_executable($parent))
+            && !file_exists($path) && !is_link($path);
     }
 
     private function activateServerComponent(array $job): array
@@ -562,7 +606,7 @@ final class DwemerPluginPackageManager
 
     private function publicJob(array $job): array
     {
-        return [
+        $result = [
             'id' => $job['id'],
             'status' => $job['status'],
             'name' => $job['name'],
@@ -571,6 +615,11 @@ final class DwemerPluginPackageManager
             'updated_at' => $job['updated_at'],
             'error' => $job['error'] ?? null,
         ];
+        // Never expose filesystem details from stored job data.
+        if (($job['cleanup_warning'] ?? false) === true) {
+            $result['cleanup_warning'] = 'Package cleanup incomplete.';
+        }
+        return $result;
     }
 
     private function writeJob(array $job): void
