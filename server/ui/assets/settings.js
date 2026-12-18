@@ -598,7 +598,7 @@ SynthUi.page('settings', ctx => {
                     if (configVersioned && validRevision(item?.revision) && Object.hasOwn(item, 'value')) {
                         revisions.set(key, item.revision);
                     }
-                    const row = {key, category, node, read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
+                    const row = {key, category, node, foreign: definition.type?.startsWith('foreign:'), read: made.read, write: made.write, check: made.check || (() => ''), saved: made.read()};
                     rows.push(row);
                     if (!definition.readonly && node.querySelector('input:enabled, select:enabled, textarea:enabled')) {
                         const where = tab.querySelector('.tab-label').textContent + ' › ' + title;
@@ -722,6 +722,7 @@ SynthUi.page('settings', ctx => {
                     method: 'PATCH', body: {value, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
                 });
                 if (answer.ok !== true || answer.revision_version !== 1 || answer.item?.key !== row.key
+                    || !same(answer.item.value, row.foreign ? String(value) : value)
                     || answer.item.revision === revisions.get(row.key)
                     || !validRevision(answer.item.revision) || !Object.hasOwn(answer.item, 'value')) {
                     throw new Error();

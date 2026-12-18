@@ -64,15 +64,26 @@ final class WebSettings {
         ConfigSetting::reserve($missing);
     }
 
+    /** A trigger can report an updated row while retaining its old value. */
+    private static function confirmStored(array $settings): void {
+        foreach ($settings as $key => $value) {
+            $stored = ConfigSetting::image($key);
+            if (($stored['config_value'] ?? null) !== synthSettingsStringifyValue($value)) {
+                throw new RuntimeException('The stored setting did not match the requested value.');
+            }
+        }
+    }
+
     /** Use the same validation and storage path as other editable settings. */
     public static function patch(string $key, mixed $value, mixed $expected): array {
         return ConfigSetting::writeSettings(static function () use ($key, $value, $expected): array {
             self::checkTargets([$key], [$key => $expected]);
             try {
-                ConfigManager::shared()->setEditable($key, $value);
+                $normalized = ConfigManager::shared()->setEditable($key, $value);
             } catch (InvalidArgumentException $error) {
                 throw new DomainException($error->getMessage(), 422, $error);
             }
+            self::confirmStored([$key => $normalized]);
             return self::item($key);
         });
     }
@@ -175,6 +186,7 @@ final class WebSettings {
                     throw new RuntimeException('Could not apply global settings.');
                 }
             }
+            self::confirmStored($settings);
             return ['preset' => ['id' => $id, 'name' => $preset['name']], 'settings_updated' => count($settings)];
         });
     }
