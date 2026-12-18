@@ -103,7 +103,9 @@ final class ManifestValidator
     {
         return match ($definition['type'] ?? null) {
             'string' => is_string($value),
-            'integer' => is_int($value),
+            'integer' => is_int($value)
+                && (!array_key_exists('min', $definition) || (is_int($definition['min']) && $value >= $definition['min']))
+                && (!array_key_exists('max', $definition) || (is_int($definition['max']) && $value <= $definition['max'])),
             'boolean' => is_bool($value),
             'enum' => is_string($value) && in_array($value, $definition['options'] ?? [], true),
             default => false,
@@ -156,13 +158,16 @@ final class ManifestValidator
             if (!is_array($definition) || !in_array($definition['type'] ?? null, self::SETTING_TYPES, true)) {
                 $errors[] = "setting {$name}: type must be one of ".implode(', ', self::SETTING_TYPES); continue;
             }
-            foreach (array_diff(array_keys($definition), self::SETTING_KEYS) as $key) $errors[] = "setting {$name}: unknown field {$key}";
+            $keys = $definition['type'] === 'integer' ? [...self::SETTING_KEYS, 'min', 'max'] : self::SETTING_KEYS;
+            foreach (array_diff(array_keys($definition), $keys) as $key) $errors[] = "setting {$name}: unknown field {$key}";
             if ($definition['type'] === 'enum' && (!is_array($definition['options'] ?? null) || $definition['options'] === []
                 || array_filter($definition['options'], 'is_string') !== $definition['options'])) {
                 $errors[] = "setting {$name}: enum needs a non-empty list of string options"; continue;
             }
             if (!array_key_exists('default', $definition) || !self::settingValueValid($definition, $definition['default'])) {
-                $errors[] = "setting {$name}: default is missing or does not match its type";
+                $errors[] = array_key_exists('min', $definition) || array_key_exists('max', $definition)
+                    ? "setting {$name}: expected integer bounds with min <= default <= max"
+                    : "setting {$name}: default is missing or does not match its type";
             }
         }
         return $errors;
