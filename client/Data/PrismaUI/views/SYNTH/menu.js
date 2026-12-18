@@ -718,12 +718,12 @@
     function showChat(data, intent) {
         chat.hidden = false;
         if (can('controlSet')) awaitControls();
-        byId('recipient').textContent = data.name;
+        byId('recipient').textContent = 'Talking to ' + data.name;
+        byId('recipient').title = data.name;
         byId('composer').hidden = !can('send');
         byId('chat-continue').hidden = !can('chatContinue');
         byId('chat-halt').hidden = !can('chatHalt');
         byId('chat-advanced-toggle').hidden = !can('chatAdvanced');
-        byId('description').hidden = !can('standingNoteRead');
         note.disabled = byId('save').disabled = byId('clear').disabled = true;
         showScene(intent !== 'talk' || !can('send'));
         showDescription(intent === 'scene');
@@ -925,6 +925,13 @@
         pendingNote = 0;
         session.capabilities = session.capabilities.filter(key => typeof key === 'string' && !key.startsWith('standingNote'));
         syncControls();
+        // Keep an unconfirmed draft available for review without allowing another write.
+        if (!note.value && !note.dataset.saved) {
+            if (document.activeElement === byId('description')) byId('show-npcs').focus();
+            showDescription(false);
+        } else if (!drawer.hidden && !byId('notes').hidden && document.activeElement === document.body) {
+            byId('description').focus();
+        }
         byId('note-status').textContent = 'Note unconfirmed. Reopen to refresh.';
     }
 
@@ -951,11 +958,13 @@
             const label = document.createElement('span');
             label.textContent = name;
             const detail = document.createElement('small');
-            detail.textContent = [rid === 1 ? 'Talking to' : 'Nearby', role].filter(Boolean).join(' · ');
+            const relation = rid === 1 ? 'Talking to' : 'Nearby · Inspect only';
+            detail.textContent = [relation, role].filter(Boolean).join(' · ');
             label.append(detail);
             const button = document.createElement('button');
             button.className = 'scene-profile';
             button.textContent = 'Profile';
+            button.setAttribute('aria-label', 'Profile · ' + name + ' · ' + relation + ' · ' + rid);
             button.hidden = !can('profileRefresh');
             button.onclick = () => {
                 if (writing || !dialog.hidden || !row.isConnected) return;
@@ -963,7 +972,7 @@
                 // Keep keyboard order aligned with the entry point, including after Back.
                 if (selected.focusRoleplay) settings.prepend(roleplaySection);
                 else settings.append(roleplaySection);
-                byId('profile-panel-target').textContent = name + ' · ' + (role || rid);
+                byId('profile-panel-target').textContent = name + ' · ' + relation + ' · ' + (role || rid);
                 dialog.hidden = false;
                 chat.setAttribute('aria-hidden', 'true');
                 byId('profile-close').focus();
@@ -1275,7 +1284,11 @@
     document.querySelectorAll('[data-close]').forEach(button => { button.onclick = close; });
     // Keep profiles reachable while editing a scene description.
     function showDescription(open) {
-        const expanded = open && can('standingNoteRead');
+        const available = can('standingNoteRead') || !!note.value || !!note.dataset.saved;
+        byId('description').hidden = !available;
+        const fallback = byId('description-unavailable');
+        if (fallback) fallback.hidden = available;
+        const expanded = open && available;
         byId('chat-target-list').hidden = expanded;
         byId('notes').hidden = !expanded;
         byId('description').setAttribute('aria-expanded', String(expanded));
