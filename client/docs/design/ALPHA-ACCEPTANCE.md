@@ -24,6 +24,11 @@
 
 ## Flat Profiles overview
 
+- [ ] Browse a second-page namesake. Refresh after reordering and changing the assignment.
+      Check that the same ID stays selected and the banner reflects the new assignment.
+      Remove that ID and refresh. Check the reset notice and current card. After a failed
+      read or a new opening, verify that the previous selection is gone.
+
 - [ ] Check slots 1–4 with a missing placement, a duplicate and a match on the next page.
       Browse a profile above slot 4. Confirm the target assignment stays unchanged and
       Refresh clears the old summary while loading. Check scrolling at enlarged menu scale.
