@@ -17,7 +17,8 @@
  * returned as "" and kept on update when the new value leaves the key out or sends "" (null clears it), so a client can
  * write a JSON column back whole without seeing or losing a stored secret. A record matching the entity's
  * undeletable_when is refused on delete. Database rule failures (duplicate key, missing reference, check) answer 400 or
- * 409 with a fixed message. Library edits and connector reference checks hold locks through their writes.
+ * 409 with a fixed message. Each write uses the session's native connection (see write()). Multi-step edits share
+ * a transaction with their locking reads and verification.
  *
  * Ported from the generic core of chevo's EntityEditor (list, read, create, update, delete, describe). chevo's NPC
  * revisions, relationships, player background, settings overrides, Oghma and connector setup are not part of it.
@@ -57,6 +58,8 @@ final class EntityEditor
 
     // Bind a web draft to one PostgreSQL row version without hashing any stored secrets.
     private const PROFILE_REVISION = "encode(sha256(convert_to(json_build_array(id, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
+
+    private const COMMENT_KEYS = ['RPG_COMMENTS_COMPANION_CHANCE', 'RPG_COMMENTS_QUEST_CHANCE'];
 
     /** Query parameters a list accepts; anything else is refused. */
     private const LIST_PARAMETERS = ['limit', 'offset', 'order', 'q', 'filter', 'prefix', 'exclude'];
@@ -510,7 +513,7 @@ final class EntityEditor
             }
             return ['item' => $this->create('profile', $profile), 'llm_ids' => $llmIds, 'tts_id' => $ttsId];
         };
-        return $this->inReferenceTransaction($work);
+        return $this->inProfileTransaction($work);
     }
 
     /**
@@ -527,10 +530,12 @@ final class EntityEditor
             return $this->changeLibraryRow($name, null, $values, null);
         }
 
-        if ($name === 'profile' && isset($values['metadata'])) {
-            return $this->withFallbackLocks((array) $values['metadata'], fn () => $this->insertRecord($name, $values));
+        if ($name === 'profile') {
+            // A clone or import inserts all overrides together and reads them back before commit.
+            return $this->inProfileTransaction(fn () => $this->withFallbackLocks(
+                (array) ($values['metadata'] ?? []), fn () => $this->insertRecord($name, $values)
+            ));
         }
-
         return $this->insertRecord($name, $values);
     }
 
@@ -581,11 +586,107 @@ final class EntityEditor
             return $this->changeLibraryRow($name, $key, $values, $expectedRevision);
         }
 
+        if (in_array($name, ['profile', 'npc'], true) && array_key_exists('comment_chances', $values)) {
+            return $this->changeCommentChances($name, $key, $values, $expectedRevision);
+        }
+        if ($name === 'npc' && array_intersect(['metadata', 'extended_data'], array_keys($values))) {
+            // An import has no revision. Lock the document until its protected fields are restored.
+            return $this->inProfileTransaction(fn () => $this->updateRecord($name, $key, $values));
+        }
         if ($name === 'profile' && isset($values['metadata'])) {
             return $this->withFallbackLocks((array) $values['metadata'], fn () => $this->updateRecord($name, $key, $values, $expectedRevision));
         }
-
         return $this->updateRecord($name, $key, $values, $expectedRevision);
+    }
+
+    // recordedEdit already owns the NPC lock and must commit history and the edit together.
+    private function inProfileTransaction(\Closure $work): mixed {
+        $db = $this->db();
+        $driver = $db->getDriver();
+        if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver) {
+            // The shared session manages BEGIN outside DBAL, so only PostgreSQL sees its transaction.
+            return pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
+                ? $work()
+                : $driver->session()->withManagementTransaction($work);
+        }
+        return $db->isTransactionActive() ? $work() : $db->transactional($work);
+    }
+
+    // Only an explicit, versioned edit may override a saved opt-out. Keep unrelated JSON in PostgreSQL.
+    private function changeCommentChances(string $name, array $key, array $values, ?string $revision): array {
+        $this->requireWritable($name);
+        [$where, $params, $types] = $this->keyCondition($name, $key);
+        if ($name === 'npc') {
+            $revision = $values['expected_revision'] ?? null;
+            unset($values['expected_revision']);
+        }
+        if (!is_string($revision) || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
+            throw EditError::invalid('Supply the current expected_revision.', 'invalid_revision');
+        }
+        $changes = $values['comment_chances'];
+        if (count($values) !== 1 || !is_array($changes) || !$changes || array_diff(array_keys($changes), self::COMMENT_KEYS)) {
+            throw EditError::invalid('Send only supported comment chances.', 'invalid_value');
+        }
+
+        // Empty PHP maps may have been stored as []. Never replace a nonempty list or scalar.
+        $expression = "CASE WHEN jsonb_typeof(metadata) = 'object' THEN metadata ELSE '{}'::jsonb END";
+        $where .= ' AND ' . self::PROFILE_REVISION . " = ? AND (metadata IS NULL OR metadata = '[]'::jsonb"
+            . " OR jsonb_typeof(metadata) = 'object')";
+        $percentages = [];
+        foreach ($changes as $field => $value) {
+            // Field names come exclusively from COMMENT_KEYS. Extended data takes precedence.
+            if ($name === 'npc') {
+                $where .= " AND NOT COALESCE(jsonb_exists(extended_data, '{$field}'), false)";
+            }
+            if ($value === ['clear' => true]) {
+                $expression = "({$expression} - '{$field}'::text)";
+            } elseif (is_int($value) && $value >= 0 && $value <= 100) {
+                $expression = "jsonb_set({$expression}, ARRAY['{$field}'], to_jsonb(?::integer))";
+                $percentages[] = $value;
+            } else {
+                throw EditError::invalid('Use a whole percentage from 0 to 100 or clear.', 'invalid_value');
+            }
+        }
+        return $this->inProfileTransaction(function () use (
+            $name, $key, $expression, $where, $params, $types, $revision, $percentages
+        ): array {
+            $sql = 'UPDATE ' . $this->table($name) . " SET metadata = {$expression}{$where}";
+            $bindings = [...array_fill(0, count($percentages), 'integer'), ...$types, 'text'];
+            if ($this->write($sql, [...$percentages, ...$params, $revision], $bindings)['count'] !== 1) {
+                throw EditError::conflict('Reload and check the row revision, metadata and overrides.', 'stale_revision');
+            }
+            return $this->read($name, $key);
+        });
+    }
+
+    // Whole-document editors can echo or omit a chance. Retain its exact stored JSON, even for malformed legacy values.
+    private static function preserveCommentChances(string $column, array|\stdClass|null $document, ?string $raw): string {
+        // Inspect a field map without changing the JSON object bound to the update.
+        $incoming = (array) $document;
+        $stored = $raw === null ? null : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+        $expression = '?';
+        foreach (self::COMMENT_KEYS as $field) {
+            $exists = is_array($stored) && array_key_exists($field, $stored);
+            if (array_key_exists($field, $incoming)) {
+                // Accept the editor's off projection and older browser echoes. SQL restores the original JSON.
+                $echo = is_float($stored[$field] ?? null) && is_int($incoming[$field])
+                    && ($incoming[$field] === 0 || (float) $incoming[$field] === $stored[$field]);
+                if (!$exists || (!$echo && $incoming[$field] !== $stored[$field])) {
+                    throw EditError::invalid('Edit comment chances separately.', 'invalid_value');
+                }
+            }
+            if (!$exists) {
+                continue;
+            }
+            if (is_array($document) && $incoming && array_is_list($incoming)) {
+                throw EditError::invalid('Cannot preserve comment chances in a list.', 'invalid_value');
+            }
+            if ($expression === '?') {
+                $expression = $incoming ? '?::jsonb' : "COALESCE(NULLIF(?::jsonb, '[]'::jsonb), '{}'::jsonb)";
+            }
+            $expression .= " || jsonb_build_object('{$field}', {$column}->'{$field}')";
+        }
+        return $expression;
     }
 
     // Apply the field changes after any required Library row lock has been acquired.
@@ -609,15 +710,23 @@ final class EntityEditor
         if ($name === 'item-description-custom') {
             $set['origin'] = ['manual', 'text'];
         }
+        $expressions = [];
         $jsonColumns = array_keys(array_filter($set, static fn (array $value): bool => $value[1] === 'json'));
         if ($jsonColumns !== []) {
             // The client saw "" for each stored secret; put the stored value back wherever it was left out or sent as "".
             $stored = $this->db()->executeQuery(
-                'SELECT ' . implode(', ', array_map($this->quote(...), $jsonColumns)) . ' FROM ' . $this->table($name) . $whereSql,
+                'SELECT ' . implode(', ', array_map($this->quote(...), $jsonColumns)) . ' FROM ' . $this->table($name) . $whereSql
+                    . ($name === 'npc' ? ' FOR UPDATE' : ''),
                 $keyParams,
                 $keyTypes
             )->fetchAssociative() ?: [];
             foreach ($jsonColumns as $columnName) {
+                if (($name === 'profile' || $name === 'npc') && in_array($columnName, ['metadata', 'extended_data'], true)) {
+                    if (!$stored && $name === 'profile') {
+                        throw EditError::conflict('The profile changed. Reload before saving.', 'stale_revision');
+                    }
+                    $expressions[$columnName] = self::preserveCommentChances($columnName, $set[$columnName][0], $stored[$columnName] ?? null);
+                }
                 $set[$columnName][0] = self::restoreSecrets($this->db(), $set[$columnName][0], $stored[$columnName] ?? null);
             }
         }
@@ -625,7 +734,7 @@ final class EntityEditor
             $set[$columnName] = [new DateTimeImmutable(), $this->column($name, $columnName)['type']];
         }
 
-        $assignments = implode(', ', array_map(fn (string $column): string => $this->quote($column) . ' = ?', array_keys($set)));
+        $assignments = implode(', ', array_map(fn (string $column): string => $this->quote($column) . ' = ' . ($expressions[$column] ?? '?'), array_keys($set)));
         $changed = $this->write(
             'UPDATE ' . $this->table($name) . " SET {$assignments}{$whereSql}",
             [...array_column(array_values($set), 0), ...$keyParams],
@@ -661,7 +770,7 @@ final class EntityEditor
                 throw EditError::invalid('Supply the current expected_revision.', 'invalid_revision');
             }
             [, $params] = $this->keyCondition($name, $key);
-            $this->inReferenceTransaction(function () use ($name, $key, $params, $expectedRevision): void {
+            $this->inProfileTransaction(function () use ($name, $key, $params, $expectedRevision): void {
                 $db = $this->db();
                 // Take DELETE's table lock before the row lock to avoid a lock upgrade against ProfileDefaults.
                 $db->executeStatement('LOCK TABLE core_profiles IN ROW EXCLUSIVE MODE');
@@ -698,7 +807,7 @@ final class EntityEditor
 
         if ($name === 'llm-connector') {
             [, $params] = $this->keyCondition($name, $key);
-            $this->inReferenceTransaction(function () use ($name, $key, $params): void {
+            $this->inProfileTransaction(function () use ($name, $key, $params): void {
                 $db = $this->db();
                 if ($db->fetchOne('SELECT id FROM core_llm_connector WHERE id = ? FOR UPDATE', $params) === false) {
                     throw EditError::notFound('No record has this key.', 'record_not_found');
@@ -752,7 +861,7 @@ final class EntityEditor
         }
         sort($ids);
 
-        return $this->inReferenceTransaction(function () use ($ids, $save): array {
+        return $this->inProfileTransaction(function () use ($ids, $save): array {
             foreach ($ids as $id) {
                 if ($this->db()->fetchOne('SELECT id FROM core_llm_connector WHERE id = ? FOR KEY SHARE', [$id]) === false) {
                     throw EditError::conflict('A backup connector no longer exists.', 'reference');
@@ -761,20 +870,6 @@ final class EntityEditor
 
             return $save();
         });
-    }
-
-    // Join a caller's import transaction. The shared session opens it outside DBAL.
-    private function inReferenceTransaction(\Closure $work): mixed
-    {
-        $db = $this->db();
-        $driver = $db->getDriver();
-        if ($driver instanceof \Synth\Core\Doctrine\SharedSessionDriver) {
-            return pg_transaction_status($db->getNativeConnection()) === PGSQL_TRANSACTION_INTRANS
-                ? $work()
-                : $driver->session()->withManagementTransaction($work);
-        }
-
-        return $db->isTransactionActive() ? $work() : $db->transactional($work);
     }
 
     // Check usable assignments on the deleting session after the profile lock. History alone does not block deletion.
@@ -981,6 +1076,18 @@ final class EntityEditor
             $refusal = $this->writeRefusal($name, $column, $creating);
             if ($refusal !== null) {
                 throw EditError::invalid('Column ' . $column['column'] . ' ' . $refusal . '.', 'not_writable');
+            }
+            if ($creating && in_array($name, ['npc', 'profile'], true) && in_array($columnName, ['metadata', 'extended_data'], true)
+                && is_array($value)) {
+                // Missing keys inherit. A new profile can carry a saved zero, but never a PATCH clear instruction.
+                foreach (array_intersect(self::COMMENT_KEYS, array_keys($value)) as $field) {
+                    if ($name !== 'profile' || $columnName !== 'metadata') {
+                        throw EditError::invalid('Edit comment chances after creation.', 'invalid_value');
+                    }
+                    if (!is_int($value[$field]) || $value[$field] < 0 || $value[$field] > 100) {
+                        throw EditError::invalid('Use a whole percentage from 0 to 100.', 'invalid_value');
+                    }
+                }
             }
             $converted[$column['column']] = [$this->convertInput($column, $value), $column['type']];
         }
@@ -1216,7 +1323,17 @@ final class EntityEditor
             $raw = $row[$column['column']] ?? null;
             if ($column['type'] === 'json' && is_string($raw)) {
                 // Decoded as objects so an empty object stays {} in the answer instead of becoming [].
-                $record[$column['column']] = self::redactSecrets(json_decode($raw, false, 512, JSON_THROW_ON_ERROR));
+                $value = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+                if (is_object($value) && in_array($name, ['profile', 'npc'], true)
+                    && in_array($column['column'], ['metadata', 'extended_data'], true)) {
+                    // EventCommentChance treats floats as off. Project that before a copy can turn 37.0 into 37.
+                    foreach (self::COMMENT_KEYS as $field) {
+                        if (is_float($value->{$field} ?? null)) {
+                            $value->{$field} = 0;
+                        }
+                    }
+                }
+                $record[$column['column']] = self::redactSecrets($value);
                 continue;
             }
             $value = Type::getType($column['type'])->convertToPHPValue($raw, $platform);
@@ -1226,7 +1343,7 @@ final class EntityEditor
             $record[$column['column']] = $value;
         }
 
-        if ($name === 'profile' || $name === 'npc-biography-template-custom') {
+        if ($name === 'profile' || $name === 'npc' || $name === 'npc-biography-template-custom') {
             $record['revision'] = $row['revision'];
         }
         if ($name === 'item-description-custom' || $name === 'item-description') {
@@ -1558,7 +1675,7 @@ final class EntityEditor
         if (in_array($name, ['npc-biography-template', 'npc-biography-template-custom'], true)) {
             $list[] = 'lower(npc_name) AS biography_alias';
         }
-        if ($name === 'profile') {
+        if ($name === 'profile' || $name === 'npc') {
             $list[] = self::PROFILE_REVISION . ' AS revision';
         } elseif ($name === 'npc-biography-template-custom') {
             $list[] = self::BIO_REVISION . ' AS revision';

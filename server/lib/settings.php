@@ -1,5 +1,9 @@
 <?php
 
+use Synth\Managers\ConfigManager\CommentChance;
+
+require_once dirname(__DIR__) . '/managers/ConfigManager/CommentChance.php';
+
 // The DAOs this file's statements run through; required here so they load even before the autoloader can find them.
 require_once dirname(__DIR__) . '/core/dbmanager/dao/GeneralSettingsDao.php';
 require_once dirname(__DIR__) . '/core/dbmanager/dao/NpcRowsDao.php';
@@ -1052,8 +1056,11 @@ if (!function_exists('synthGeneralSettingsToRuntimeGlobals')) {
 
             $flatId = strval($row['id']);
             $rawValue = strval($row['value'] ?? '');
-            $definition = synthGetSchemaDefinition($flatId);
-            $normalizedValue = synthSettingsNormalizeScalar($rawValue, $definition);
+            // Preserve nonnumeric legacy text for the two existing readers with different invalid-value rules.
+            $normalizedValue = isset(CommentChance::LABELS[$flatId])
+                && ($flatId !== CommentChance::SHARED || is_numeric($rawValue))
+                ? CommentChance::stored($flatId, $rawValue)
+                : synthSettingsNormalizeScalar($rawValue, synthGetSchemaDefinition($flatId));
 
             if (strpos($flatId, '@') === false) {
                 \Synth\Bootstrap::set($flatId, $normalizedValue);

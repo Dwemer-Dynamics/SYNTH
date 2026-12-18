@@ -19,6 +19,12 @@ const synthSettingsLayout = (() => {
     'use strict';
     const CONTEXT = 'PROMPT_CONTEXT_OPTIONS';
 
+    const chances = new Map([
+        ['RPG_COMMENTS_CHANCE', 'Shared event chance'],
+        ['RPG_COMMENTS_COMPANION_CHANCE', 'After-fight comments'],
+        ['RPG_COMMENTS_QUEST_CHANCE', 'Quest comments'],
+    ]);
+
     // [category, [[card title, note, [setting or [setting, {min, max, values}]]]]]
     const LAYOUT = {
         'prompt-rechat': [
@@ -26,6 +32,7 @@ const synthSettingsLayout = (() => {
                 'COMPACT_NPC_CONTEXT_HISTORY', 'SHORT_TERM_MEMORY_IN_COMPACT_CHAT', 'PROMPT_HEAD_MARKDOWN_ENABLED']],
             ['Rechat', 'How NPCs answer one another.', [
                 ['RECHAT_MODE', {values: ['tight', 'conversational', 'group', 'random']}], 'ENFORCE_STRICT_RECHAT_RESPONSE']],
+            ['Unprompted speech', '0% turns a chance off. A specific chance can override a shared zero. Only enabled events qualify.', [...chances.keys()]],
         ],
         'global-connectors': [
             ['Decision Model', 'Choose how NPCs select actions. Dialogue models are chosen per profile.', [
@@ -90,7 +97,7 @@ const synthSettingsLayout = (() => {
             }
         }
     }
-    const labelFor = (key, labels) => key === 'BGL_MAP_REVEAL_ALL' ? 'Reveal all map locations' : labels[key] || key;
+    const labelFor = (key, labels) => key === 'BGL_MAP_REVEAL_ALL' ? 'Reveal all map locations' : chances.get(key) || labels[key] || key;
 
     // Older templates supply no metadata. Keep the editor and the existing catalog link independent.
     const source = document.currentScript?.dataset.settingLabels;
@@ -103,7 +110,7 @@ const synthSettingsLayout = (() => {
                 .map(item => ({...item, label: labelFor(item.key, labels)}));
         }
     }
-    return {LAYOUT, merged, CONTEXT, destinations, labelFor};
+    return {LAYOUT, merged, CONTEXT, destinations, labelFor, chances};
 })();
 
 SynthUi.page('settings', ctx => {
@@ -111,7 +118,7 @@ SynthUi.page('settings', ctx => {
     const {root, h, api, status, toast, signal, url, guard} = ctx;
     const $ = selector => root.querySelector(selector);
     const labels = JSON.parse(root.dataset.labels || '{}');
-    const {LAYOUT, merged, CONTEXT, destinations, labelFor} = synthSettingsLayout;
+    const {LAYOUT, merged, CONTEXT, destinations, labelFor, chances} = synthSettingsLayout;
     const contextOptions = JSON.parse(root.dataset.contextOptions || '{}');
     const MORE = new Set([
         'JEV_ACTION_TIMEOUT_MS', 'JEV_ACTION_MIN_CONFIDENCE', 'TWO_STEP_ACTION_TIMEOUT_MS',
@@ -403,6 +410,51 @@ SynthUi.page('settings', ctx => {
         });
     };
     bindFinder($('[data-find]'));
+    // Only the physical general row is known. Never position a slider at a guessed fallback.
+    const validChance = item => item?.source === 'default' ? item.value === null
+        : item?.source === 'global' && Number.isInteger(item.value) && item.value >= 0 && item.value <= 100;
+    const chanceControl = (key, id, label) => {
+        const fallback = key === 'RPG_COMMENTS_CHANCE' ? 'Local configuration' : 'Shared chance';
+        const number = h('input', {id, type: 'number', min: 0, max: 100, step: 1, style: 'width:5rem;min-height:30px;padding:4px;margin:0', 'aria-describedby': id + '-state'});
+        const slider = h('input', {type: 'range', min: 0, max: 100, step: 1, 'aria-label': label, style: 'flex:1;min-width:5rem;height:22px'});
+        const state = h('span', {id: id + '-state', class: 'st-help'});
+        const inherit = h('button', {type: 'button', class: 'btn-sm', text: 'Inherit', 'aria-label': label + ' · Inherit from ' + fallback});
+        const frequency = n => n === 0 ? 'Never' : n <= 3 ? 'Very rare' : n <= 15 ? 'Rare'
+            : n <= 35 ? 'Sometimes' : n <= 70 ? 'Often' : n < 100 ? 'Very often' : 'Always';
+        // Empty typing is an unfinished draft. Only Inherit requests deletion.
+        let inherited;
+        const read = () => inherited ? null : number.value === '' ? '' : number.valueAsNumber;
+        const check = () => inherited || (number.value !== '' && number.validity.valid) ? '' : 'Enter a whole percentage from 0 to 100 or choose Inherit.';
+        const paint = () => {
+            slider.hidden = inherited || !!check();
+            slider.disabled = slider.hidden;
+            inherit.disabled = inherited;
+            state.textContent = inherited ? 'Inherited · ' + fallback : check() ? '' : frequency(read());
+            if (!slider.hidden) {
+                slider.value = number.value;
+                slider.setAttribute('aria-valuetext', number.value + '%');
+            }
+        };
+        const write = value => {
+            inherited = value === null;
+            number.value = value ?? '';
+            paint();
+        };
+        number.addEventListener('input', () => { inherited = false; paint(); });
+        slider.addEventListener('input', () => write(slider.valueAsNumber));
+        inherit.addEventListener('click', () => { write(null); refresh(); number.focus(); });
+        const ticks = [0, 5, 25, 50, 100].map(n => {
+            const name = label + ' · ' + n + '%';
+            const button = h('button', {type: 'button', class: 'st-chance-tick', text: frequency(n), title: name, 'aria-label': name});
+            button.addEventListener('click', () => { write(n); refresh(); });
+            return button;
+        });
+        const style = 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px';
+        const control = h('div', {class: 'st-chance'}, h('div', {style: style + ';justify-content:flex-start'}, slider, number, '%'),
+            h('div', {style}, state, inherit), h('div', {style}, ticks));
+        return {control, read, write, check, wide: true};
+    };
+
     // One control for a declared setting. Returns {control, read, write}; read() gives the value Save All sends.
     const controlFor = (definition, extra, id, connectors) => {
         const type = String(definition.type || 'string');
@@ -554,7 +606,8 @@ SynthUi.page('settings', ctx => {
             }
         };
         for (const row of catalog) {
-            if (byKey[row.key].readonly !== false) continue;
+            // Optional comment rows are outside the server's favorites catalog.
+            if (chances.has(row.key) || byKey[row.key].readonly !== false) continue;
             const marker = document.createComment('home');
             row.node.before(marker);
             const star = h('button', {type: 'button', class: 'btn-sm', 'data-favorite': '',
@@ -705,7 +758,11 @@ SynthUi.page('settings', ctx => {
                     if (!definition) continue;
                     const {id} = destinations.get(key);
                     const label = labelFor(key, labels);
-                    const made = key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors);
+                    const chance = chances.has(key);
+                    if (chance && (!configVersioned || definition.type !== 'integer' || definition.readonly !== false
+                        || definition.default !== null || definition.global_only !== false || !validChance(valueOf[key])
+                        || !validRevision(valueOf[key].revision))) continue;
+                    const made = chance ? chanceControl(key, id, label) : key === CONTEXT ? contextControl(id, definition.readonly === true) : controlFor(definition, extra, id, connectors);
                     if (PICKERS.includes(key)) made.control = h('div', {class: 'st-pick-field'}, made.control, pickButton(key, made));
                     const scope = definition.global_only ? 'Global only' : 'Profiles can override';
                     const node = h('div', {class: 'st-row' + (made.wide || definition.type === 'longstring' ? ' is-wide' : ''), 'data-key': key},
@@ -853,10 +910,13 @@ SynthUi.page('settings', ctx => {
             const error = row.node.querySelector('.st-row-error');
             const value = submitted.get(row);
             try {
-                const answer = await api.json(url.edit('/config/' + encodeURIComponent(row.key)), {
-                    method: 'PATCH', body: {value, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
+                const chance = chances.has(row.key);
+                const payload = chance && value === null ? {clear: true} : value;
+                const answer = await api.json(url.edit('/config/' + encodeURIComponent(row.key)) + (chance ? '?scope=general' : ''), {
+                    method: 'PATCH', body: {value: payload, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
                 });
                 if (answer.ok !== true || answer.revision_version !== 1 || answer.item?.key !== row.key
+                    || (chance && !validChance(answer.item))
                     || !same(answer.item.value, row.foreign ? String(value) : value)
                     || answer.item.revision === revisions.get(row.key)
                     || !validRevision(answer.item.revision) || !Object.hasOwn(answer.item, 'value')) {
@@ -881,7 +941,13 @@ SynthUi.page('settings', ctx => {
                     return;
                 }
                 failed += 1;
-                error.textContent = problem.message;
+                // Keep a stale draft visible, but never resubmit it against a newer baseline.
+                if (chances.has(row.key) && problem.status === 409) {
+                    revisions.delete(row.key);
+                    error.textContent = reloadHint;
+                } else {
+                    error.textContent = problem.message;
+                }
                 error.hidden = false;
             }
         }

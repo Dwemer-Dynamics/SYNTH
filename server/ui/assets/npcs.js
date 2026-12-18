@@ -417,18 +417,175 @@ SynthUi.page('npcs', ctx => {
         }
         return out;
     };
-    const dirty = () => Object.keys(changes()).length > 0;
+    const families = {
+        RPG_COMMENTS_COMPANION_CHANCE: 'After-fight comments',
+        RPG_COMMENTS_QUEST_CHANCE: 'Quest comments',
+    };
+    const percentage = value => Number.isInteger(value) && value >= 0 && value <= 100;
+    const versioned = item => typeof item?.revision === 'string' && /^[a-f0-9]{64}$/.test(item.revision)
+        && Object.hasOwn(item, 'metadata') && Object.hasOwn(item, 'extended_data');
+    const chanceDirty = () => Boolean(editor?.chanceDraft?.size);
+
+    // Keep the raw draft across biography saves and conflict reads. Absence and explicit zero differ.
+    const showChances = () => {
+        const current = editor;
+        const {record, panels} = current;
+        const drafts = current.chanceDraft ??= new Map();
+        const box = h('fieldset', {class: 'npcs-group', 'data-comment-chances': ''},
+            h('legend', {text: 'Unprompted speech'}));
+        panels.general.querySelector('[data-comment-chances]')?.remove();
+        panels.general.lastElementChild.append(box);
+        if (current.id === null) {
+            box.append('New NPCs inherit comment chances. Save the NPC first to set percentages.');
+            return;
+        }
+        const metadata = objectOf(record.metadata);
+        const extended = objectOf(record.extended_data);
+        const save = h('button', {type: 'button', text: 'Save chances'});
+        const reload = h('button', {type: 'button', text: 'Reload chances'});
+        const note = h('small', {role: 'status'});
+        const rows = [];
+        box.append(h('small', {text: 'For eligible companion fights and quest updates only. Blank inherits. Zero turns comments off. Save chances separately.'}));
+        for (const [key, label] of Object.entries(families)) {
+            const shadow = Object.hasOwn(extended, key);
+            const own = Object.hasOwn(metadata, key);
+            const before = own && percentage(metadata[key]) ? String(metadata[key]) : '';
+            const locked = shadow || !versioned(record);
+            const value = shadow ? extended[key] : own ? metadata[key] : undefined;
+            const input = h('input', {type: 'text', inputmode: 'numeric', placeholder: 'Inherit',
+                'aria-label': label + ' (%)', disabled: locked});
+            const track = h('input', {type: 'range', min: 0, max: 100, step: 1, 'aria-label': label, disabled: locked});
+            const hint = h('small', {class: 'synth-muted'});
+            const ticks = h('div', {class: 'npcs-refresh-row npcs-frequency'});
+            if (shadow && drafts.has(key)) {
+                const discard = h('button', {type: 'button', text: 'Discard blocked edit'});
+                discard.addEventListener('click', () => {
+                    drafts.delete(key);
+                    showChances();
+                    refreshSave();
+                });
+                ticks.append(discard);
+            }
+            input.value = shadow ? (percentage(value) ? String(value) : '') : drafts.get(key) ?? (percentage(value) ? before : '');
+            // A blank exact input has no inherited percentage to plot.
+            const paint = () => {
+                const raw = input.value;
+                const valid = raw === '' || /^(0|[1-9][0-9]?|100)$/.test(raw);
+                input.setAttribute('aria-invalid', String(!valid));
+                track.value = valid && raw ? raw : '0';
+                track.setAttribute('aria-valuetext', !valid ? 'Invalid' : raw ? raw + '%' : 'Inherit');
+                const saved = percentage(value) ? value + '%' : shadow || own ? 'invalid value' : 'Inherit';
+                hint.textContent = shadow ? 'Extended data overrides this setting (' + saved + ').'
+                    : !valid ? 'Enter a whole percentage from 0 to 100.' : 'Saved here — ' + saved;
+                if (shadow && drafts.has(key)) hint.textContent += ' Pending edit blocked (' + (drafts.get(key) || 'Inherit') + ').';
+            };
+            // Only deliberate edits enter the PATCH.
+            const edit = raw => {
+                if (locked || current.busy) return;
+                input.value = raw;
+                if (raw === before && (!own || percentage(value))) drafts.delete(key);
+                else drafts.set(key, raw);
+                paint();
+                refreshSave();
+            };
+            input.addEventListener('input', () => edit(input.value));
+            input.addEventListener('keydown', event => {
+                if (event.key === 'Enter') event.preventDefault();
+            });
+            track.addEventListener('input', () => edit(track.value));
+            for (const [word, raw] of [['Never', '0'], ['Rare', '5'], ['Sometimes', '25'], ['Often', '50'], ['Always', '100'], ['Inherit', '']]) {
+                const button = h('button', {type: 'button', class: 'btn-sm', disabled: locked, text: word,
+                    'aria-label': label + ' · ' + word + (raw ? ' ' + raw + '%' : '')});
+                button.addEventListener('click', () => edit(raw));
+                ticks.append(button);
+            }
+            paint();
+            rows.push({key, input, shadow});
+            box.append(h('div', {class: 'npcs-field is-wide'}, h('span', {text: label}),
+                h('div', {class: 'npcs-percent'}, track, input, '%'), ticks, hint));
+        }
+        const reset = h('button', {type: 'button', text: 'Discard chance edits'});
+        reset.addEventListener('click', () => {
+            drafts.clear();
+            showChances();
+            refreshSave();
+        });
+        box.append(h('div', {class: 'npcs-refresh-row'}, save, reload, reset), note);
+        current.refreshChances = other => {
+            const invalid = rows.some(({input}) => input.getAttribute('aria-invalid') === 'true');
+            const blocked = rows.some(({key, shadow}) => shadow && drafts.has(key));
+            box.disabled = current.busy;
+            reset.disabled = !drafts.size;
+            reload.disabled = other;
+            save.disabled = !drafts.size || other || invalid || blocked || current.recheck || !versioned(record);
+            note.textContent = other ? 'Save other changes first.'
+                : current.recheck || !versioned(record) ? 'Reload chances before saving. Check saved values against your draft.'
+                : blocked ? 'Discard blocked edits before saving.' : '';
+        };
+        save.addEventListener('click', () => updateChances(false));
+        reload.addEventListener('click', () => updateChances(true));
+    };
+
+    // A lost response may have committed. Only a fresh read and explicit review permit another write.
+    async function updateChances(read) {
+        const current = editor;
+        if (!current || current.busy || Object.keys(changes()).length) return;
+        const {id, record, chanceDraft} = current;
+        const body = {expected_revision: record.revision, comment_chances: {}};
+        for (const [key, raw] of chanceDraft) body.comment_chances[key] = raw === '' ? {clear: true} : Number(raw);
+        current.busy = true;
+        tabsBox.inert = panelsBox.inert = more.inert = true;
+        refreshSave();
+        status(editorLine, read ? 'Reloading…' : 'Saving chances…');
+        try {
+            const answer = await api.json(url.edit('/npc/' + id), read ? {signal} : {method: 'PATCH', body, purpose: api.EDIT, signal});
+            if (editor !== current) return;
+            const item = answer.item;
+            if (answer.ok !== true || !validId(item?.id) || Number(item.id) !== id || !versioned(item)
+                || (!read && item.revision === record.revision)) throw new Error();
+            const metadata = objectOf(item.metadata);
+            const extended = objectOf(item.extended_data);
+            for (const [key, raw] of chanceDraft) {
+                const matched = raw === '' ? !Object.hasOwn(metadata, key)
+                    : Object.hasOwn(metadata, key) && percentage(metadata[key]) && String(metadata[key]) === raw;
+                if (matched && !Object.hasOwn(extended, key)) chanceDraft.delete(key);
+            }
+            current.record = item;
+            current.recheck = !read && chanceDraft.size > 0;
+            fillForm();
+            // Rebuild Info lazily without starting unrelated consent reads here.
+            current.panels.info.querySelector('[data-info]').replaceChildren();
+            const message = read ? 'Chances reloaded.' : 'Chances saved.';
+            status(editorLine, current.recheck ? 'Save not confirmed. Reload chances before trying again.'
+                : chanceDraft.size ? 'Review the remaining chance edits before saving.' : message);
+        } catch (error) {
+            if (editor !== current || signal.aborted) return;
+            current.recheck = true;
+            status(editorLine, error?.status === 409 ? 'The NPC changed. Reload chances to review your draft.'
+                : 'Chances could not be confirmed. Reload chances to check your draft.', 'error');
+        } finally {
+            if (editor === current) {
+                current.busy = false;
+                tabsBox.inert = panelsBox.inert = more.inert = false;
+                refreshSave();
+            }
+        }
+    }
+
+    const dirty = () => chanceDirty() || Object.keys(changes()).length > 0;
     const draft = $('[data-draft]');
     const refreshSave = () => {
         if (!editor) return;
-        const changed = dirty();
+        const changed = Object.keys(changes()).length > 0;
+        editor.refreshChances?.(changed);
         saveButton.disabled = editor.busy || editor.createUnknown || !changed;
-        draft.textContent = changed ? 'Unsaved changes' : 'No unsaved changes';
+        draft.textContent = chanceDirty() ? 'Unsaved chances on General' : changed ? 'Unsaved changes' : 'No unsaved changes';
     };
 
     // Apply server normalization only to fields that still match the submitted draft.
     const controlValue = control => control.type === 'checkbox' ? control.checked : control.value;
     const fillForm = submitted => {
+        showChances();
         const changed = control => submitted && controlValue(control) !== submitted.get(control);
         const {record, controls, overrides} = editor;
         for (const field of RECORD_FIELDS) {
@@ -633,6 +790,17 @@ SynthUi.page('npcs', ctx => {
         download(String(record.npc_name || 'npc').toLowerCase().replace(/[^a-z0-9_-]+/g, '_') + '_export.json', JSON.stringify(data, null, 4));
     });
 
+    // Generic imports and history restores must leave both protected scopes to the dedicated editor.
+    const omitChances = body => {
+        for (const column of ['metadata', 'extended_data']) {
+            const data = body[column];
+            if (!data || typeof data !== 'object' || Array.isArray(data)) continue;
+            body[column] = {...data};
+            for (const key of Object.keys(families)) delete body[column][key];
+        }
+        return body;
+    };
+
     // An export file as edit API columns. A relationships seed (a JSON object) goes to extended_data.relationships.
     const importBody = file => {
         const body = {};
@@ -641,7 +809,7 @@ SynthUi.page('npcs', ctx => {
         const extended = file.extended_data && typeof file.extended_data === 'object' ? withoutMarker(file.extended_data) : null;
         const seed = typeof file.relationships === 'string' ? asObject(file.relationships) : (file.relationships && typeof file.relationships === 'object' ? file.relationships : null);
         if (extended || (seed && Object.keys(seed).length)) body.extended_data = {...(extended ?? {}), ...(seed && Object.keys(seed).length ? {relationships: seed} : {})};
-        return body;
+        return omitChances(body);
     };
     const readFile = async input => {
         const chosen = input.files[0];
@@ -656,7 +824,7 @@ SynthUi.page('npcs', ctx => {
         try {
             const file = await readFile(event.target);
             if (!file) return;
-            const name = window.prompt('Name of the new NPC:', String(file.npc_name ?? '').trim());
+            const name = window.prompt('Comment chances are skipped. Set them on General after import. Name of the new NPC:', String(file.npc_name ?? '').trim());
             if (name === null || !name.trim()) return;
             const answer = await api.json(url.edit('/npc'), {method: 'POST', body: {...importBody(file), npc_name: name.trim()}, purpose: api.EDIT, signal});
             toast(name.trim() + ' imported.');
@@ -675,7 +843,7 @@ SynthUi.page('npcs', ctx => {
             const file = await readFile(event.target);
             if (!file || editor !== current || current.record !== record || current.busy) return;
             if (dirty()) { status(editorLine, 'Save or discard your changes before importing.', 'error'); return; }
-            if (!window.confirm('Replace this NPC\'s biography with the file? Its name stays.')) return;
+            if (!window.confirm('Replace this NPC\'s biography with the file? Its name and comment chances stay.')) return;
             const body = importBody(file);
             // Legacy expertise joins the background once; skills stay clear (the classic import's rule).
             if (typeof body.skills === 'string' && body.skills.trim()) {
@@ -695,8 +863,9 @@ SynthUi.page('npcs', ctx => {
         const button = h('button', {type: 'button', class: 'btn-sm', text: 'Restore this snapshot'});
         button.addEventListener('click', async () => {
             if (!editor || editor.id === null) return;
+            if (editor.busy || dirty()) { status(editorLine, 'Save or discard edits before restoring.', 'error'); return; }
             if (editor.record.lock_profile) { status(editorLine, 'Unlock the NPC before restoring a snapshot.', 'error'); return; }
-            if (!window.confirm('Copy this snapshot back over the NPC?')) return;
+            if (!window.confirm('Copy this snapshot back over the NPC? Comment chances stay.')) return;
             const body = {};
             ['npc_name', 'profile_id', 'gender', 'race', 'voiceid', 'refid', 'core', 'base', 'npc_static_bio', 'personality', 'relationships',
                 'occupation', 'appearance', 'skills', 'speechstyle', 'goals', 'worldknowledge_tags', 'emote_moods', 'prompt_head', 'tags']
@@ -704,6 +873,7 @@ SynthUi.page('npcs', ctx => {
             body.dynamic_profile = item.dynamic_profile ? 1 : 0;
             if ('metadata' in item) body.metadata = item.metadata;
             if ('extended_data' in item) body.extended_data = withoutMarker(item.extended_data);
+            omitChances(body);
             button.disabled = true;
             try {
                 await api.json(url.edit('/npc/' + editor.id), {method: 'PATCH', body, purpose: api.EDIT, signal});
@@ -1628,7 +1798,7 @@ SynthUi.page('npcs', ctx => {
 
     async function saveChanges(body, importing = false) {
         editor.busy = true;
-        saveButton.disabled = true;
+        refreshSave();
         more.inert = true;
         status(editorLine, 'Saving…');
         const current = editor;
@@ -1660,7 +1830,7 @@ SynthUi.page('npcs', ctx => {
             editor.historyLoaded = false;
             fillForm(submitted);
             if (created && editor.tab === 'history') loadHistory();
-            status(editorLine, dirty() ? 'Saved. Newer changes are still unsaved.' : 'Saved.');
+            status(editorLine, chanceDirty() ? 'NPC saved. Review and save chances separately on General.' : dirty() ? 'Saved. Newer changes are still unsaved.' : 'Saved.');
             fillInfo();
             if (!editor.panels.info.hidden) loadObservations();
             const settings = await api.json(url.edit('/npc/' + editor.id + '/settings'), {signal}).catch(() => null);

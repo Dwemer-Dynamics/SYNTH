@@ -18,7 +18,7 @@
  * unprompted line -2, -1 per 1000 units of distance (at most -2), +0.5 when it
  * sees the Sole Survivor; ties go to the nearer, then the lower actor key.
  *
- * The chance roll is RPG_COMMENTS_CHANCE in prompts.php and runs before this. The
+ * Only the chosen turn rolls before admission. The
  * history holds only lines that reached the client (see
  * ProtocolEventDao::unpromptedLinesSince), so a declined or failed request never counts.
  */
@@ -158,7 +158,7 @@ final class EventCommentSpeaker
      * @param array<string, mixed> $event The admitted trigger with payload.candidates.
      * @param array<string, mixed> $context synth_protocol_current_context() for it.
      * @param mixed $defaultTypes The RPG_COMMENTS list of a profile that sets none.
-     * @return array{reason: string, identity: ?array<string, mixed>}
+     * @return array{reason: string, identity: ?array<string, mixed>, npc_id?: int}
      * @throws \DomainException When the context or event is unusable.
      * @throws \RuntimeException When a read failed.
      */
@@ -195,6 +195,7 @@ final class EventCommentSpeaker
         $candidates = array_values(array_filter(self::candidatesFromContext($context['payload'], array_keys($heard)),
             static fn (array $candidate): bool => isset($free[$candidate['key']])));
         $types = [];
+        $npcIds = [];
         if ($candidates !== []) {
             $found = NpcDao::current()->rechatCandidates(json_encode(array_values(array_intersect_key($heard,
                 array_flip(array_column($candidates, 'key')))), JSON_THROW_ON_ERROR), (string) $event['session_id']);
@@ -202,9 +203,22 @@ final class EventCommentSpeaker
                 throw new \RuntimeException('event_comment_candidates_read_failed');
             }
             foreach ($found as $row) {
-                $metadata = json_decode((string) ($row['profile_metadata'] ?? '{}'), true) ?: [];
+                $metadata = json_decode((string) ($row['profile_metadata'] ?? '{}'), true);
+                if (!is_array($metadata) && $name === EventCommentCatalog::QUEST_UPDATED) {
+                    continue;
+                }
+                $metadata = is_array($metadata) ? $metadata : [];
                 $key = self::key(json_decode((string) $row['identity'], true) ?: []);
                 if ($key !== null) {
+                    // A zero quest chance excludes this informed NPC before scoring. No draw or second query.
+                    if ($name === EventCommentCatalog::QUEST_UPDATED) {
+                        $npc = json_decode((string) ($row['npc'] ?? ''), true);
+                        if (!is_array($npc) || empty($row['npc_id'])
+                            || EventCommentChance::percent(EventCommentChance::QUEST, $metadata, $npc) === 0) {
+                            continue;
+                        }
+                        $npcIds[$key] = (int) $row['npc_id'];
+                    }
                     $types[$key] = array_key_exists('RPG_COMMENTS', $metadata) ? $metadata['RPG_COMMENTS'] : $defaultTypes;
                 }
             }
@@ -212,7 +226,12 @@ final class EventCommentSpeaker
         $result = (new self(static fn (string $key): mixed => $types[$key] ?? null))
             ->choose($name, $candidates, self::history($db, $event, $context), microtime(true));
 
-        return ['reason' => $result['reason'], 'identity' => $result['candidate'] === null ? null : $heard[$result['candidate']['key']]];
+        $key = $result['candidate']['key'] ?? null;
+        $pick = ['reason' => $result['reason'], 'identity' => $key === null ? null : $heard[$key]];
+        if (isset($npcIds[$key])) {
+            $pick['npc_id'] = $npcIds[$key];
+        }
+        return $pick;
     }
 
     /**

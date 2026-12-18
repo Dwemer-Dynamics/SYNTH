@@ -2,6 +2,7 @@
 
 namespace Synth\Managers\PromptManager;
 
+use Synth\Managers\ActionsManager\TurnRpgCommentWindow;
 use Synth\Managers\DialogueManager\TurnContext;
 
 // The prompt texts of an admitted legacy turn, formerly prompt.includes.php and prompts/ (dialogue_prompt.php,
@@ -9,8 +10,7 @@ use Synth\Managers\DialogueManager\TurnContext;
 // (PROMPTS), the prompt head, the MoveTo and Inspect targets, the command prompt texts, then the action definitions
 // (ActionsManager/Native/functions.php) and the request type's extra settings. Every value goes to the runtime configuration
 // (RuntimeConfig) under its legacy name instead of a plain global; TEMPLATE_DIALOG and PROMPTS are references to their
-// configuration values while they are built, so readers see each write as they saw the old globals. Same text, same
-// order, same random rolls. Moved unchanged (R14a); prompt.includes.php and prompts/ are deleted.
+// configuration values while they are built. Only the active event rolls for an RPG comment.
 // No strict_types: the moved code calls legacy functions with the same loosely typed values as before.
 final class TurnPrompts
 {
@@ -28,6 +28,7 @@ final class TurnPrompts
         \Synth\Managers\ContextManager\Spectator::begin($turn->db);
         self::load($gameRequest, $currentNpcData, $turn->startTime);
         $gameRequest[0] = strtolower($gameRequest[0]); // one more time in case it was changed by an extension
+        TurnRpgCommentWindow::applyChance($turn, (array) $currentNpcData);
         \Logger::phaseEnd("prompt_includes", [
             "type" => $gameRequest[0] ?? "",
             "npc" => \Synth\Bootstrap::config("SYNTH_NAME") ?? "",
@@ -268,7 +269,7 @@ final class TurnPrompts
                     ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the type of enemies that was defeated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
                     ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " notes something peculiar about last enemy defeated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))
                 ],
-                "extra" => shouldTriggerRPGComment("combat_end") ? [] : ["dontuse" => true]
+                "extra" => []
             ],
             // Database Prompt (Combat End Mighty)
             "combatendmighty"=>[
@@ -281,7 +282,7 @@ final class TurnPrompts
                     ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " makes a comment about the type of enemies that was defeated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
                     ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " notes something peculiar about last enemy defeated) " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))
                 ],
-                "extra" => shouldTriggerRPGComment("combat_end") ? [] : ["dontuse" => true]
+                "extra" => []
             ],
             // Database Prompt (Quest) - player_request loaded from database in request.php
             "quest"=>[
@@ -354,7 +355,7 @@ final class TurnPrompts
             "goodmorning"=>[
                 "cue"=>[("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comment about " . \Synth\Bootstrap::config('PLAYER_NAME') . "s time asleep. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
                 "player_request"=>[(\Synth\Bootstrap::config('PLAYER_NAME') . " wakes up from sleeping. ahhhh")],
-                "extra" => shouldTriggerRPGComment("sleep") ? [] : ["dontuse" => true]
+                "extra" => []
             ],
 
             "inputtext"=>[
@@ -414,7 +415,7 @@ final class TurnPrompts
                     ("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comments about the lock picking event. Consider the context as it can be a door, a chest, etc. Also, consider the purpose, can be; stealing, looting, dungeon doors, etc. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG')),
                 ],
                 "player_request"=>[("(" . \Synth\Bootstrap::config('PLAYER_NAME') . " has picked a lock: {$gameRequest[3]})")],
-                "extra" => shouldTriggerRPGComment("lockpick") ? [] : ["dontuse" => true]
+                "extra" => []
             ],
             // Database Prompt (Player Consumed Aid)
             "player_consumed"=>[
@@ -468,7 +469,7 @@ final class TurnPrompts
                     $payload = json_decode((string)($gameRequest[3] ?? ""), true);
                     return is_array($payload) ? (string)($payload["text"] ?? "") : (string)($gameRequest[3] ?? "");
                 })()],
-                "extra" => shouldTriggerRPGComment("location_changed") ? [] : ["dontuse" => true]
+                "extra" => []
             ],
             "quest_updated"=>[
                 "cue"=>[("(" . \Synth\Bootstrap::config('SYNTH_NAME') . " comments briefly on the active quest or objective changing. Do not invent objectives beyond the supplied event and active quest context. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
@@ -476,7 +477,7 @@ final class TurnPrompts
                     $payload = json_decode((string)($gameRequest[3] ?? ""), true);
                     return is_array($payload) ? (string)($payload["text"] ?? "") : (string)($gameRequest[3] ?? "");
                 })()],
-                "extra" => shouldTriggerRPGComment("quest_updated") ? [] : ["dontuse" => true]
+                "extra" => []
             ],
             // Database Prompt (Rechat)
             // Encourages natural multi-party conversation - NPCs can address each other directly
@@ -516,7 +517,7 @@ final class TurnPrompts
             // Database Prompt (RPG Level Up)
             "rpg_lvlup"=> [
                 "cue"   => [("Comment about the experience gained by " . \Synth\Bootstrap::config('PLAYER_NAME') . " in an immersive way. " . \Synth\Bootstrap::config('TEMPLATE_DIALOG'))],
-                "extra" => shouldTriggerRPGComment("levelup") ? [] : ["dontuse" => true]
+                "extra" => []
             ],
             // Database Prompt (Instruction)
             "instruction"=>[

@@ -1,7 +1,7 @@
 /**
  * Profiles (templates/profiles.twig): the profile list beside one profile's editor, over the edit API entity `profile`
  * (/api/v1/edit/profile), with the LLM and TTS connectors for the connector choices and the config schema for setting
- * overrides. Every change is a draft until Save All, which sends one PATCH /api/v1/edit/profile/{id}?expected_revision=<revision> with the changed
+ * overrides. Comment chances have a separate save. Save profile sends one PATCH /api/v1/edit/profile/{id}?expected_revision=<revision> with the changed
  * columns ({purpose: SynthUi.api.EDIT}). Metadata is written whole: the keys this page edits are replaced and every other
  * key the profile stores is kept as read. Switches and backup connectors are stored as the classic page stores them
  * ("1" when on, removed when off; a connector id as text, removed when none).
@@ -60,8 +60,22 @@ SynthUi.page('profiles', ctx => {
             ['LLM_FALLBACK_3_ID', 'Backup LLM 3', 'Tried last.', 'llm', true],
         ]],
     ];
+    const chances = {
+        RPG_COMMENTS_COMPANION_CHANCE: ['Companion combat', 'Requires combat end comments and companion participation.'],
+        RPG_COMMENTS_QUEST_CHANCE: ['Quest updates', 'Requires quest update comments and an informed NPC.'],
+    };
+    const chanceKeys = Object.keys(chances);
+    const percentage = value => Number.isInteger(value) && value >= 0 && value <= 100;
+    const frequency = n => {
+        if (n === 0) return 'Never';
+        if (n <= 3) return 'Very rare';
+        if (n <= 15) return 'Rare';
+        if (n <= 35) return 'Sometimes';
+        if (n <= 70) return 'Often';
+        return n < 100 ? 'Very often' : 'Always';
+    };
     // Metadata keys with their own controls on this or the classic page; never offered as setting overrides.
-    const RESERVED = new Set([...SWITCHES.flatMap(([, rows]) => rows.map(([key]) => key)), 'LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID',
+    const RESERVED = new Set([...chanceKeys, ...SWITCHES.flatMap(([, rows]) => rows.map(([key]) => key)), 'LLM_FALLBACK_2_ID', 'LLM_FALLBACK_3_ID',
         'RPG_COMMENTS', 'RPG_COMMENTS_CHANCE', 'DYNAMIC_PROFILE_FIELDS', 'TTSFUNCTION', 'ENFORCE_ACTIONS_PROMPT', 'RECHAT_H', 'RECHAT_P', 'RECHAT_ALLOW_ACTIONS']);
 
     let profiles = [];
@@ -181,7 +195,7 @@ SynthUi.page('profiles', ctx => {
         }
         if (type === 'integer' || type === 'number') {
             const input = h('input', {type: 'number', id, step: type === 'integer' ? '1' : 'any', value: value ?? ''});
-            // An empty number is '': Save All refuses it, so an override is never dropped without Clear.
+            // An empty number is '': Save profile refuses it, so an override is never dropped without Clear.
             return {node: input, read: () => (input.value.trim() === '' ? '' : Number(input.value))};
         }
         const input = type === 'longstring' ? h('textarea', {id, rows: 4}) : h('input', {type: 'text', id});
@@ -191,9 +205,12 @@ SynthUi.page('profiles', ctx => {
 
     const patchPath = profile => url.edit('/profile/' + profile.id) + '?expected_revision=' + encodeURIComponent(profile.revision);
 
+    // Recovery must receive a complete versioned row before replacing either draft.
+    const versioned = (item, id) => item?.id === id && /^[a-f0-9]{64}$/.test(item.revision)
+        && Object.hasOwn(item, 'metadata') && Object.hasOwn(item, 'label');
     const readProfile = async id => {
         const answer = await api.json(url.edit('/profile/' + id), {signal});
-        if (answer.item?.id !== id || !answer.item.revision) throw new Error('Could not reload the profile.');
+        if (!versioned(answer.item, id)) throw new Error('Could not reload the profile.');
         return answer.item;
     };
 
@@ -223,7 +240,8 @@ SynthUi.page('profiles', ctx => {
     };
     const conflict = 'This profile changed elsewhere. Your draft is still here. Copy any changes you want to keep before reloading.';
 
-    const open = id => {
+    // Retain the raw chance inputs across a separate profile save, including unfinished numbers.
+    const open = (id, draft = {}) => {
         const profile = profiles.find(item => item.id === id);
         $('#pf-search').value = '';
         if (!profile) { current = null; editorBox.replaceChildren(); drawList(); return; }
@@ -233,7 +251,7 @@ SynthUi.page('profiles', ctx => {
 
         const npcDefaults = isNpcDefaults(profile);
         const protectedProfile = npcDefaults || isNarratorDefault(profile);
-        const saveAll = h('button', {type: 'button', class: 'btn-save', text: 'Save All', disabled: true});
+        const saveProfile = h('button', {type: 'button', class: 'btn-save', text: 'Save profile', disabled: true});
         const testButton = h('button', {type: 'button', text: 'Test', title: 'Send one short request through each connector this profile uses'});
         testButton.addEventListener('click', () => testProfile(profile));
         const remove = h('button', {type: 'button', 'data-pf-delete': true, class: 'danger', text: 'Delete', disabled: protectedProfile || profiles.length <= 1,
@@ -244,7 +262,7 @@ SynthUi.page('profiles', ctx => {
             const button = h('button', {type: 'button', class: 'btn-sm', text});
             button.addEventListener('click', async () => {
                 if (busy) return;
-                if (current?.dirty()) { status(line, 'Save All or undo your changes first.', 'error'); return; }
+                if (current?.dirty()) { status(line, 'Save or undo your changes first.', 'error'); return; }
                 const column = role === 'npc' ? 'default_npc' : 'default_narrator';
                 setBusy(true);
                 status(line, 'Saving…');
@@ -316,7 +334,7 @@ SynthUi.page('profiles', ctx => {
             })))));
 
         const connectors = h('section', {class: 'pf-section'}, h('h3', {text: 'Connector Selection'}),
-            h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save All.'}),
+            h('p', {class: 'st-help', text: 'ⓘ Choose connector assignments for each role. Saved with Save profile.'}),
             h('div', {class: 'pf-groups'},
                 ...CONNECTORS.map(([title, note, rows]) => h('fieldset', {}, h('legend', {text: title}), h('p', {class: 'st-help', text: note}),
                     h('div', {class: 'pf-grid'}, ...rows.map(([key, name, help, kind = 'llm', inMetadata = false]) => {
@@ -383,25 +401,131 @@ SynthUi.page('profiles', ctx => {
             const now = read();
             return Object.fromEntries(Object.keys(now).filter(key => !same(now[key], saved[key])).map(key => [key, now[key]]));
         };
-        current = {profile, dirty: () => Object.keys(changes()).length > 0};
+        const chanceSave = h('button', {type: 'button', class: 'btn-save', text: 'Save chances'});
+        const chanceStatus = h('p', {class: 'synth-status', role: 'status'});
+        const chanceRows = chanceKeys.map(key => {
+            const [name, help] = chances[key];
+            const present = Object.hasOwn(metadata, key);
+            const stored = present ? metadata[key] : undefined;
+            const valid = percentage(stored);
+            const limits = {min: 0, max: 100, step: 1};
+            const input = h('input', {...limits, id: 'pf-' + key, type: 'number', 'aria-label': name + ' percent'});
+            const range = h('input', {...limits, type: 'range', 'aria-label': name});
+            const word = h('span', {class: 'pf-frequency'});
+            const clear = h('button', {type: 'button', text: 'Inherit', 'aria-label': 'Inherit ' + name});
+            const reset = h('button', {type: 'button', text: 'Undo', 'aria-label': 'Undo ' + name});
+            const row = h('div', {class: 'pf-chance'}, h('label', {for: input.id, text: name}),
+                h('span', {class: 'st-help', text: help}),
+                h('div', {class: 'pf-chance-controls'}, h('div', {class: 'pf-percent'}, range, input, '%', word,
+                    h('div', {class: 'pf-ticks'}, [0, 5, 25, 50, 100].map(n => {
+                        const tick = h('button', {type: 'button', text: frequency(n), title: name + ' · ' + n + '%',
+                            'aria-label': name + ' · ' + frequency(n) + ' · ' + n + '%'});
+                        tick.onclick = () => edit(String(n));
+                        return tick;
+                    }))), h('span', {class: 'pf-chance-actions'}, clear, reset)));
+            // Missing means inherited. Only the Inherit button can clear a stored override.
+            const paint = () => {
+                const inherited = draft[key] === null || (!Object.hasOwn(draft, key) && !present);
+                const value = input.valueAsNumber;
+                word.textContent = inherited ? 'Inherited' : percentage(value) ? frequency(value)
+                    : present && !valid && !Object.hasOwn(draft, key) ? 'Invalid stored value' : 'Enter a whole number from 0 to 100.';
+                range.value = percentage(value) ? value : 0;
+                range.style.opacity = percentage(value) ? '' : '0.45';
+                range.setAttribute('aria-valuetext', percentage(value) ? value + '%' : word.textContent);
+                clear.disabled = inherited;
+                reset.disabled = !Object.hasOwn(draft, key);
+                row.classList.toggle('is-dirty', !reset.disabled);
+            };
+            const edit = raw => {
+                if (raw !== undefined) input.value = raw ?? '';
+                if (raw === null ? !present : valid && input.valueAsNumber === stored) delete draft[key];
+                else draft[key] = raw === null ? null : input.value;
+                paint();
+                changed();
+            };
+            input.oninput = () => edit();
+            range.oninput = () => edit(range.value);
+            clear.onclick = () => edit(null);
+            reset.onclick = () => {
+                delete draft[key];
+                input.value = valid ? stored : '';
+                paint();
+                changed();
+            };
+            input.value = Object.hasOwn(draft, key) ? draft[key] ?? '' : valid ? stored : '';
+            paint();
+            return row;
+        });
+        const chanceSection = h('section', {class: 'pf-section'}, h('h3', {text: 'Comment chances'}),
+            h('p', {class: 'st-help', text: '0% turns that event off. Inherit removes the profile override. These settings leave the event list and shared chance unchanged. Clones and imports keep saved chances. Missing values inherit.'}),
+            chanceRows, chanceStatus, chanceSave);
+        const hasDraft = () => Object.keys(draft).length > 0;
+        current = {profile, dirty: () => hasDraft() || Object.keys(changes()).length > 0 || !reload.hidden};
         const changed = () => {
-            saveAll.disabled = busy || !reload.hidden || !current.dirty();
+            const other = Object.keys(changes()).length > 0;
+            const invalid = Object.values(draft).some(raw => raw !== null && (!raw || !percentage(Number(raw))));
+            saveProfile.disabled = busy || !reload.hidden || !other;
+            chanceSave.disabled = busy || !reload.hidden || !hasDraft() || other || invalid || !versioned(profile, id);
+            if (!busy && reload.hidden) {
+                const hint = hasDraft() && other ? 'Save profile first. Your chance edits will stay here.' : '';
+                status(chanceStatus, versioned(profile, id) ? hint : 'Reload the page to get the profile revision before saving chances.');
+            }
             listBox.querySelector('.pf-item.is-current')?.classList.toggle('is-dirty', current.dirty());
         };
 
         const head = h('div', {class: 'pf-editor-head'},
             h('div', {}, h('small', {text: 'Editing Profile'}), h('h2', {text: profile.label || 'Profile #' + profile.id})),
-            line, saveAll, reload);
+            line, saveProfile, reload);
         $('[data-pf-delete]').replaceWith(remove);
         metadataButton.hidden = false;
         const actions = h('div', {class: 'pf-actions'}, metadataButton, testButton);
-        editorBox.replaceChildren(head, actions, core, connectors, switches, overrides);
+        editorBox.replaceChildren(head, actions, core, connectors, switches, chanceSection, overrides);
         syncPicker();
         editorBox.oninput = changed;
         editorBox.onchange = changed;
         drawList();
+        changed();
 
-        saveAll.addEventListener('click', async () => {
+        // A lost response can mean the write committed. Require an explicit reload before another save.
+        const accept = (answer, remaining) => {
+            const item = answer?.item;
+            if (!versioned(item, id) || item.revision === profile.revision) throw Object.assign(new Error(), {unknown: true});
+            profiles = profiles.map(row => row.id === id ? item : row);
+            setBusy(false);
+            current = null;
+            open(id, remaining);
+        };
+        const failed = error => {
+            if (error?.name === 'AbortError') return;
+            setBusy(false);
+            const stale = error.status === 409 || error.code === 'stale_revision';
+            if (stale || error.unknown) reload.hidden = false;
+            changed();
+            const message = stale ? conflict : error.unknown
+                ? 'Save unconfirmed. Copy your drafts before reloading to check the stored profile.' : error.message;
+            status(line, message, 'error');
+            status(chanceStatus, message, 'error');
+        };
+        chanceSave.onclick = async () => {
+            changed();
+            if (chanceSave.disabled) return;
+            const comment_chances = Object.fromEntries(Object.entries(draft)
+                .map(([key, raw]) => [key, raw === null ? {clear: true} : Number(raw)]));
+            setBusy(true);
+            changed();
+            status(chanceStatus, 'Saving chances…');
+            try {
+                const answer = await api.json(patchPath(profile), {method: 'PATCH', body: {comment_chances}, purpose: api.EDIT, signal});
+                const values = metadataOf(answer?.item || {});
+                if (Object.entries(comment_chances).some(([key, value]) => value.clear ? Object.hasOwn(values, key) : !Object.hasOwn(values, key) || values[key] !== value)) {
+                    throw Object.assign(new Error(), {unknown: true});
+                }
+                accept(answer);
+                toast('Comment chances saved.');
+            } catch (error) { failed(error); }
+        };
+
+        saveProfile.addEventListener('click', async () => {
             const body = changes();
             if (busy || !reload.hidden || !Object.keys(body).length) return;
             if (body.label === '') { status(line, 'A profile needs a name.', 'error'); label.focus(); return; }
@@ -421,24 +545,14 @@ SynthUi.page('profiles', ctx => {
                     if ((check.items || []).some(item => item.id !== id)) throw Object.assign(new Error(`Slot ${body.slot} is already assigned to another profile.`), {unknown: false});
                 }
                 const answer = await api.json(patchPath(profile), {method: 'PATCH', body, purpose: api.EDIT, signal});
-                profiles = profiles.map(item => (item.id === id ? answer.item : item));
-                setBusy(false);
-                current = null;
-                open(id);
-                toast('Profile saved. NPCs using it pick up the change from their next request.');
-            } catch (error) {
-                if (error?.name === 'AbortError') return;
-                setBusy(false);
-                if (error.code === 'stale_revision') reload.hidden = false;
-                changed();
-                if (!reload.hidden) return status(line, conflict, 'error');
-                status(line, error.unknown ? 'The server did not confirm the change. Reload to see whether it was saved.' : error.message, 'error');
-            }
+                accept(answer, draft);
+                toast(hasDraft() ? 'Profile saved. Save chances separately.' : 'Profile saved. NPCs using it pick up the change from their next request.');
+            } catch (error) { failed(error); }
         });
         remove.addEventListener('click', async () => {
             if (busy || signal.aborted || current?.profile !== profile || !remove.isConnected
                 || protectedProfile || profiles.length <= 1 || remove.disabled || metaDialog.open) return;
-            if (current.dirty()) return status(line, 'Save All or undo your changes before deleting this profile.', 'error');
+            if (current.dirty()) return status(line, 'Save or undo your changes before deleting this profile.', 'error');
             if (!reload.hidden || !validId(id) || profiles.filter(item => item.id === id).length !== 1
                 || typeof profile.revision !== 'string' || !/^[a-f0-9]{64}$/.test(profile.revision)) {
                 return status(line, 'Reload the page to check this profile before deleting it.', 'error');
@@ -505,7 +619,7 @@ SynthUi.page('profiles', ctx => {
     $('[data-pf-export]').addEventListener('click', () => {
         const profile = current?.profile;
         if (!profile) { toast('Choose a profile first.', {kind: 'error'}); return; }
-        if (current.dirty()) toast('Unsaved changes are not in the file. Save All first to include them.');
+        if (current.dirty()) toast('Unsaved changes are not in the file. Save first to include them.');
         const metadata = metadataOf(profile);
         const ids = new Set([...LLM_REFS.map(column => profile[column]), ...LLM_META_REFS.map(key => metadata[key])]
             .filter(id => id !== null && id !== undefined && id !== '' && Number(id) > 0).map(String));
@@ -517,14 +631,14 @@ SynthUi.page('profiles', ctx => {
     });
 
     // A record from a file as the entity takes it on create: writable columns only, values in the column's type.
-    const creatable = (fields, row, skip = []) => {
+    const creatable = (fields, row, skip = [], reviver) => {
         const values = {};
         for (const field of fields) {
             if (!field.writable_on_create || field.generated || field.server_set || field.write_only || skip.includes(field.name) || !(field.name in row)) continue;
             let value = row[field.name];
             const type = [].concat(field.type)[0];
             if (value === '' || value === null || value === undefined) { if (field.nullable) values[field.name] = null; continue; }
-            if (field.db_type === 'json' && typeof value === 'string') { try { value = JSON.parse(value); } catch { throw new Error('invalid JSON in ' + field.name); } }
+            if (field.db_type === 'json' && typeof value === 'string') { try { value = JSON.parse(value, reviver); } catch { throw new Error('invalid JSON in ' + field.name); } }
             else if (type === 'integer' && typeof value !== 'number') value = {t: 1, f: 0, true: 1, false: 0}[String(value).toLowerCase()] ?? Number(value);
             else if (type === 'number' && typeof value === 'string') value = field.db_type === 'decimal' ? value : Number(value);
             else if (type === 'boolean' && typeof value !== 'boolean') value = ['1', 't', 'true', 'yes', 'on'].includes(String(value).toLowerCase());
@@ -544,14 +658,24 @@ SynthUi.page('profiles', ctx => {
         let submitted = false;
         try {
             if (file.size > 1048576) throw new Error('the file is larger than 1 MB');
+            // Parsing can round a decimal or exponent to an integer. Track its immediate owner
+            // so only the profile's own metadata counts, including when stored as JSON text.
+            const chanceErrors = new WeakMap();
+            function checkChance(key, value, context) {
+                if (chanceKeys.includes(key) && typeof value === 'number') {
+                    if (!context?.source) chanceErrors.set(this, 'Update your browser to verify comment chances.');
+                    else if (!/^-?\d+$/.test(context.source)) chanceErrors.set(this, 'Use whole numbers from 0 to 100 for comment chances.');
+                }
+                return value;
+            }
             let data;
-            try { data = JSON.parse(await file.text()); } catch { throw new Error('the file is not JSON'); }
+            try { data = JSON.parse(await file.text(), checkChance); } catch { throw new Error('the file is not JSON'); }
             if (data?.export_version !== '1.0' || !data.profile || typeof data.profile !== 'object' || Array.isArray(data.profile)) throw new Error('this is not a profile export (export_version 1.0)');
             const [llmSchema, ttsSchema, profileSchema] = await Promise.all(['llm-connector', 'tts-connector', 'profile']
                 .map(entity => api.json(url.edit('/' + entity + '/_schema'), {signal}).then(answer => answer.entity.fields)));
             // Reject incomplete schema projections before creating any connector or profile.
-            const transfer = (fields, row, skip) => {
-                const values = creatable(fields, row, skip);
+            const transfer = (fields, row, skip, reviver) => {
+                const values = creatable(fields, row, skip, reviver);
                 if (Object.keys(row).some(key => !['id', 'revision', ...skip].includes(key) && !Object.hasOwn(values, key))) {
                     throw new Error('the server cannot copy all fields in this file.');
                 }
@@ -575,7 +699,8 @@ SynthUi.page('profiles', ctx => {
             if (!Array.isArray(data.llm_connectors ?? [])) throw new Error('invalid connector list');
             const llms = (data.llm_connectors ?? []).map(row => connector(llmSchema, row));
             const voice = data.tts_connector == null ? null : connector(ttsSchema, data.tts_connector);
-            const values = transfer(profileSchema, data.profile, ['slot', 'default_npc', 'default_narrator']);
+            const values = transfer(profileSchema, data.profile, ['slot', 'default_npc', 'default_narrator'], checkChance);
+            if (chanceErrors.has(values.metadata)) throw new Error(chanceErrors.get(values.metadata));
             const sources = new Set([...LLM_REFS.map(key => values[key]), ...LLM_META_REFS.map(key => values.metadata?.[key])]
                 .filter(id => ![undefined, null, '', 0, '0'].includes(id)).map(id => String(sourceId(id))));
             if (sources.size !== llms.length || llms.some(row => !sources.delete(String(row.source_id)))
@@ -736,7 +861,7 @@ SynthUi.page('profiles', ctx => {
     metadataButton.addEventListener('click', () => {
         if (busy) return;
         if (!current?.profile) { toast('Choose a profile first.', {kind: 'error'}); return; }
-        if (current.dirty()) { toast('Save All or discard the open changes first.', {kind: 'error'}); return; }
+        if (current.dirty()) { toast('Save or discard the open changes first.', {kind: 'error'}); return; }
         metaReload.hidden = true;
         metaSave.disabled = false;
         metaText.value = JSON.stringify(metadataOf(current.profile), null, 2);
@@ -749,6 +874,11 @@ SynthUi.page('profiles', ctx => {
         let metadata;
         try { metadata = JSON.parse(metaText.value); } catch (error) { status(metaStatus, 'This is not valid JSON: ' + error.message, 'error'); return; }
         if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) { status(metaStatus, 'Metadata must be a JSON object.', 'error'); return; }
+        const stored = metadataOf(current.profile);
+        if (chanceKeys.some(key => Object.hasOwn(metadata, key) !== Object.hasOwn(stored, key) || (Object.hasOwn(metadata, key) && JSON.stringify(metadata[key]) !== JSON.stringify(stored[key])))) {
+            status(metaStatus, 'Leave comment chances unchanged here. Use Comment chances to edit or clear them.', 'error');
+            return;
+        }
         const id = current.profile.id;
         setBusy(true);
         metaText.readOnly = metaSave.disabled = metaClose.disabled = true;
@@ -867,7 +997,7 @@ SynthUi.page('profiles', ctx => {
             setBusy(false);
             current = null;
             open(answer.item.id);
-            toast('Profile created. Choose its connectors, then Save All.');
+            toast('Profile created. Choose its connectors, then Save profile.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
             setBusy(false);

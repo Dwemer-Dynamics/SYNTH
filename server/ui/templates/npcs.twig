@@ -12,7 +12,16 @@
 #}
 {% extends 'layouts/page.twig' %}
 {% set page = {key: 'npcs', class: 'npcs-page', title: 'SYNTH NPCs', note: 'The characters SYNTH voices in the Commonwealth: biography, voice, profile and per-NPC overrides.'} %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path }}/assets/npcs.css">
+<style>
+.npcs-page .npcs-percent { display: grid; grid-template-columns: minmax(0, 1fr) 5rem auto; font-size: 12px; align-items: center; gap: 5px; }
+.npcs-page .npcs-percent input { min-width: 0; width: 100%; margin: 0; }
+.npcs-page .npcs-percent input[type=range] { height: 22px; accent-color: var(--synth-accent); }
+.npcs-page .npcs-percent input[type=text] { min-height: 30px !important; height: 30px !important; padding: 3px 6px !important; }
+.npcs-page .npcs-frequency { justify-content: space-between; gap: 2px; }
+.npcs-page .npcs-frequency button.btn-sm { margin: 0 !important; padding: 2px !important; font-size: 11px !important; }
+</style>
+{% endblock %}
 {% block page_attrs %} data-csrf="{{ csrf_token() }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
@@ -112,4 +121,4 @@
 </dialog>
 {{ ui.toast() }}
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=recollections-1" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path }}/assets/npcs.js?v=comment-chances-1" defer></script>{% endblock %}

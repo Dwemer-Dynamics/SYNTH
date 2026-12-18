@@ -15,8 +15,7 @@
  * fallback wording, so a fact never shows a brace. Facts state only what the
  * game recorded: never a victory, a kill or a cause it did not report.
  *
- * The chance roll stays with RPG_COMMENTS_CHANCE (prompts.php), so a row has no
- * chance of its own.
+ * EventCommentChance resolves the active prompt separately from this catalog.
  */
 declare(strict_types=1);
 
