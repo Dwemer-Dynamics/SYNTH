@@ -38,6 +38,11 @@ final class BglDrive
     private const OWN_PLACES = 8;
     private const ACTIVITY_SHOWN = 4;
     private const ACTIVITY_DAYS = 3;
+    // The pace summary: the NPC's own done choices of the last PACE_SLOTS inner-life slots (at most PACE_ROWS rows), and how
+    // many work or travel choices in a row, with no rest and no slot without a record between them, make it rather rest.
+    private const PACE_SLOTS = 6;
+    private const PACE_ROWS = 12;
+    private const REST_AFTER = 3;
 
     /** Whether driven NPCs act: BGL_DRIVE (off by default) with the inner life on. */
     public static function enabled(): bool
@@ -170,6 +175,22 @@ final class BglDrive
         if ($done !== []) {
             $data .= "What {$name} did lately, oldest first:\n" . implode("\n", $done) . "\n";
         }
+        $period = BglEconomy::hours(BglInnerLife::periodHours());
+        $pace = self::pace(BglActivity::ownDone(null, $playthroughId, $formId, $load,
+            (intdiv($load['gamets'], $period) - self::PACE_SLOTS) * $period, self::PACE_ROWS), $load['gamets'], $period);
+        if ($pace['counts'] !== []) {
+            $data .= "{$name}'s own recorded choices of the last " . self::PACE_SLOTS * BglInnerLife::periodHours()
+                . ' game hours (one per run; how long each lasted is not known): ' . implode(', ', array_map(
+                    static fn (string $action, int $count): string => "{$action} {$count}", array_keys($pace['counts']),
+                    $pace['counts'])) . ".\n";
+            if ($pace['gaps'] > 0) {
+                $data .= "Runs with nothing recorded: {$pace['gaps']}; what {$name} did then is not known.\n";
+            }
+            if ($pace['rest']) {
+                $data .= "{$name} worked or travelled in each of their last {$pace['streak']} recorded runs without resting; they "
+                    . "would rather rest now unless something presses.\n";
+            }
+        }
 
         $goods = implode('|', array_keys(BglEconomy::GOODS));
         $system = "- action (optional): the one thing {$name} does next, as an object with \"name\" and a short \"reason\" (at most "
@@ -183,11 +204,55 @@ final class BglDrive
                     . ', "with": a merchant\'s name}: buy from a merchant who sells it' : null,
                 in_array('travel', $actions, true) ? '  {"name": "travel", "place": one of the places listed}: go there' : null,
                 in_array('socialize', $actions, true) ? '  {"name": "socialize", "with": one of the people listed}: go and see them' : null,
-                '  {"name": "rest"}: rest where they are',
+                '  {"name": "rest"}: rest where they are' . ($pace['rest'] ? ' (what they would rather do now)' : ''),
             ])) . "\n";
 
         return ['npc_plugin' => $plugin, 'rule' => $rule, 'actions' => $actions, 'places' => $places, 'people' => $people,
-            'merchants' => $merchants, 'data' => $data, 'system' => $system];
+            'merchants' => $merchants, 'data' => $data, 'system' => $system, 'pace' => $pace];
+    }
+
+    /**
+     * A driven NPC's recent pace from its own done choices (BglActivity::ownDone, any order): the choices per action, counted
+     * once per inner-life slot so repeated timestamps count once; the slots without a record between its oldest choice and the
+     * run being asked for (`gaps`, left unknown); the work or travel choices in a row before that run (`streak`), broken by a
+     * rest, by a slot with no work or travel, or by any slot without a record; and whether it would rather rest (`rest`, from REST_AFTER in a row). A choice is not
+     * a duration: nothing here says how long an NPC worked, travelled or slept.
+     *
+     * @param list<array{action: string, gamets: int}> $rows
+     * @return array{counts: array<string, int>, gaps: int, streak: int, rest: bool}
+     */
+    public static function pace(array $rows, int $now, int $period): array
+    {
+        $period = max(1, $period);
+        $slots = [];
+        foreach ($rows as $row) {
+            if ($row['gamets'] <= $now && in_array($row['action'], self::ACTIONS, true)) {
+                $slots[intdiv($row['gamets'], $period)][$row['action']] = true;
+            }
+        }
+        krsort($slots);
+        $counts = [];
+        $gaps = 0;
+        $streak = 0;
+        $running = true;
+        // The run being asked for is in the slot of $now; a choice of the slot right before it is the last run's.
+        $next = intdiv($now, $period);
+        foreach ($slots as $slot => $actions) {
+            foreach (array_keys($actions) as $action) {
+                $counts[$action] = ($counts[$action] ?? 0) + 1;
+            }
+            $missing = max(0, $next - $slot - 1);
+            $gaps += $missing;
+            $running = $running && $missing === 0 && !isset($actions['rest'])
+                && (isset($actions['work']) || isset($actions['travel']));
+            if ($running) {
+                $streak++;
+            }
+            $next = $slot;
+        }
+        ksort($counts);
+
+        return ['counts' => $counts, 'gaps' => $gaps, 'streak' => $streak, 'rest' => $streak >= self::REST_AFTER];
     }
 
     /**
