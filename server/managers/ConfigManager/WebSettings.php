@@ -86,6 +86,9 @@ final class WebSettings {
             $row['built_in'] = false;
             $row['snapshot'] = json_decode($row['snapshot'], true, 32, JSON_THROW_ON_ERROR);
         }
+        if (!is_array($row['snapshot'])) {
+            throw new InvalidArgumentException('Invalid preset settings.');
+        }
         $snapshot = synthSettingsPresetNormalizeSnapshot($row['snapshot']);
         $settings = $snapshot['settings'] + ['PROMPT_CONTEXT_OPTIONS' => $snapshot['prompt_context_options']];
         $row['revision'] = hash('sha256', serialize(['preset-v1', $row['id'], $row['name'], $snapshot, $row['version'] ?? null]));
@@ -97,12 +100,16 @@ final class WebSettings {
     /** Never expose stored drafts to the catalog. */
     public static function catalog(): array {
         $result = [];
-        foreach (array_merge(synthSettingsPresetBuiltIns(), ConfigPreset::catalogRows()) as $row) {
+        foreach (synthSettingsPresetBuiltIns() as $row) {
+            $result[] = self::selection($row)[0];
+        }
+        foreach (ConfigPreset::catalogRows() as $row) {
             try {
                 $result[] = self::selection($row)[0];
-            } catch (InvalidArgumentException $error) {
-                // A catalog failure after Save is not a refusal of the submitted draft.
-                throw new RuntimeException('Could not read preset storage.', 0, $error);
+            } catch (InvalidArgumentException | \JsonException) {
+                // Keep the name visible without offering a revision for an unusable snapshot.
+                $result[] = ['id' => 'custom:'.$row['id'], 'name' => $row['name'],
+                    'built_in' => false, 'unavailable' => true];
             }
         }
         return $result;

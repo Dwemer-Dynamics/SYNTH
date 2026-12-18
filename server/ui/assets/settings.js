@@ -722,6 +722,7 @@ SynthUi.page('settings', ctx => {
                     method: 'PATCH', body: {value, expected_revision: revisions.get(row.key)}, purpose: api.EDIT, signal,
                 });
                 if (answer.ok !== true || answer.revision_version !== 1 || answer.item?.key !== row.key
+                    || answer.item.revision === revisions.get(row.key)
                     || !validRevision(answer.item.revision) || !Object.hasOwn(answer.item, 'value')) {
                     throw new Error();
                 }
@@ -815,7 +816,8 @@ SynthUi.page('settings', ctx => {
         presetButtons.save.disabled = presetSelect.disabled;
         presetButtons.overwrite.disabled = presetSelect.disabled || !paired || preset.built_in;
         if (presetState.token) {
-            presetNote.textContent = preset && !covered ? reloadHint : preset?.description
+            presetNote.textContent = preset?.unavailable ? 'This saved preset cannot be read. Choose another preset.'
+                : preset && !covered ? reloadHint : preset?.description
                 || 'Presets hold the global switches, limits and context selections. Prompts, connectors and profiles stay as they are.';
         }
     };
@@ -868,7 +870,7 @@ SynthUi.page('settings', ctx => {
             if (signal.aborted) return;
             if (answer.ok !== true || !answer.preset?.id || (body.preset_id && answer.preset.id !== body.preset_id)) throw new Error();
             if (applying) {
-                if (!Number.isInteger(answer.settings_updated) || answer.settings_updated < 0) throw new Error();
+                if (answer.settings_updated !== Object.keys(body.expected_settings).length) throw new Error();
                 release();
                 toast(`Applied "${answer.preset.name}" (${answer.settings_updated} settings). Reloading…`);
                 window.location.reload();
