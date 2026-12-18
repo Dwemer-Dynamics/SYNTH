@@ -235,6 +235,11 @@
 }
 #npc-wheel-refresh:focus, #npc-wheel-refresh:hover { color: var(--accent); }
 #npc-wheel .npc-slot { width: 24%; }
+#npc-wheel .npc-slot[data-slot=npcBackgroundLife] { width: 30%; letter-spacing: .04em; }
+/* With five sectors the label sits on the lower right curve. */
+#npc-wheel .npc-slot[data-slot=npcBackgroundLife]:has(~ :is([data-slot=settings], [data-slot=profile]):not([hidden])) span {
+    transform: translateX(-26%);
+}
 #npc-wheel .npc-slot[data-slot=menu] { width: 42%; }
 .npc-wheel-portrait svg { display: block; height: 100%; opacity: .6; }
 /* Flat can offer both actions together, even on an active NPC. */

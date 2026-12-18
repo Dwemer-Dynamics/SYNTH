@@ -33,7 +33,12 @@
         const ticket = ++request;
         command('bglRead', slot ? {direction, slot, roster} : {direction}, ticket);
         return ticket;
-    }, home => {
+    }, (home, fromWheel) => {
+        if (fromWheel) {
+            wheel.hidden = false;
+            wheel.querySelector('[data-slot=npcBackgroundLife]').focus();
+            return;
+        }
         master.hidden = false;
         byId(home ? 'browser-home-button' : 'open-life')?.focus();
     }, close, action => {
@@ -452,6 +457,7 @@
         byId('npc-wheel-detail').textContent = npc?.location || '';
         byId('companion').hidden = !npc?.follower;
         wheel.querySelector('[data-slot=profile]').hidden = !can('profileRefresh');
+        wheel.querySelector('[data-slot=npcBackgroundLife]').hidden = !available || !can('backgroundLife');
         const settingsSlot = wheel.querySelector('[data-slot=settings]');
         settingsSlot.hidden = !can('settings');
         let settingsShortcut;
@@ -684,6 +690,7 @@
                 talk: 'Open the chat to talk with ' + name + '.',
                 scene: 'Open the scene with ' + name + '.',
                 settings: 'Edit local SYNTH settings.',
+                npcBackgroundLife: 'Browse Background Life. Highlight ' + name + ' if the roster confirms a match.',
                 menu: 'Return to the SYNTH menu.',
                 profile: 'View roleplay and profile settings for ' + name + '.'
             };
@@ -692,6 +699,12 @@
         };
         button.onclick = () => {
             if (destination) return;
+            if (button.dataset.slot === 'npcBackgroundLife') {
+                if (wheel.hidden || button.hidden || disconnected || pendingClose || !can('backgroundLife')) return;
+                wheel.hidden = true;
+                life.open(can('lifeDashboard'), undefined, true);
+                return;
+            }
             if (button.dataset.slot === 'menu') {
                 byId('npc-wheel-menu').click();
                 return;

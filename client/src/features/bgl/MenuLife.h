@@ -1,7 +1,8 @@
 // One flat menu opening owns the roster, displayed page and cancellable worker result.
 #pragma once
 
-#include "client/menu_bridge_codec.hpp"
+#include "client/menu_panels.hpp"
+#include "integration/prompt_target.hpp"
 #include "features/bgl/BglPage.h"
 
 #include <atomic>
@@ -58,9 +59,51 @@ public:
         return true;
     }
 
+    // Only snapshot-v1 joins enrollment to a unique acknowledged actor by full form AND plugin.
+    // A missing snapshot is never evidence, even if the display name and form match.
+    template<class Receipt>
+    static std::uint64_t wheelSlot(const BglPage& page, const Receipt& context, const core::RuntimeSnapshot& now,
+                                   const integration::PromptTarget& original, const integration::PromptTarget& target) {
+        using Panels = MenuPanels<Receipt>;
+        if (now.variant() != core::RuntimeVariant::flat || page.rows.size() != page.actors.size()) return 0;
+        const auto form = original.form_id;
+        const auto& actors = now.actors();
+        const auto it = std::ranges::find(actors, form, &core::ActorSnapshot::form_id);
+        if (!original.session.same_owner(target.session) || target.session.is_cancelled() ||
+            target.session.generation() != now.generation() || !Panels::matches(context, now) ||
+            original.playthrough_id != context->playthrough_id || form == now.player().form_id() || form == 0x14 ||
+            it == actors.end() || std::ranges::count(actors, form, &core::ActorSnapshot::form_id) != 1 ||
+            !it->alive() || it->disabled() || !original.matches(*it) || !target.matches(*it) ||
+            !Panels::placed(context, {form, original.base_form_id, original.origin_plugin, original.base_origin_plugin, {}}))
+            return 0;
+        const auto& plugins = now.loaded_plugins();
+        const auto loaded = [&](std::uint32_t id, const std::string& plugin) {
+            return core::plugin_local_form_id(id, plugin, plugins) &&
+                std::ranges::count(plugins, plugin, &core::LoadedPlugin::name) == 1 &&
+                std::ranges::count_if(plugins, [&](const auto& entry) {
+                    return entry.light ? (id >> 12) == (0xFE000U | entry.partial_index) : (id >> 24) == entry.compile_index;
+                }) == 1;
+        };
+        if (!loaded(form, original.origin_plugin) || !loaded(original.base_form_id, original.base_origin_plugin)) return 0;
+
+        const auto expected = core::runtime_form_text(form);
+        const auto local = [](std::string_view id) { return id.substr(id.starts_with("0xFE") ? 7 : 4); };
+        std::uint64_t slot{};
+        for (std::size_t i = 0; i < page.rows.size(); ++i) {
+            const auto& row = page.rows[i];
+            const auto& id = row.find("form")->as_string();
+            // Another index with the same local ID could be an old enrollment after a load-order change.
+            if (local(id) != local(expected)) continue;
+            const auto* snapshot = row.find("snapshot");
+            if (slot || id != expected || !snapshot || snapshot->is_null()) return 0;
+            slot = i + 1;
+        }
+        return slot;
+    }
+
     // A busy receipt lock postpones publication. A revoked grant retires even an idle displayed page.
-    template<class Owner, class Codec>
-    bool poll(Owner& argOwner, const core::CancellationToken& argSession, const Codec& argCodec, std::string& argReply) {
+    template<class Owner, class Codec, class Resolve>
+    bool poll(Owner& argOwner, const core::CancellationToken& argSession, const Codec& argCodec, std::string& argReply, Resolve resolve) {
         if (!currentAction.request) return true;
         if (argSession.is_cancelled() || !argOwner.background_life_allowed() || argCodec.opening().serial != currentRead.opening ||
             argCodec.opening().generation != argSession.generation()) return false;
@@ -71,13 +114,23 @@ public:
         const bool expired = Clock::now() >= deadline;
         if (!expired && !pending->done.load(std::memory_order_acquire)) return true;
         auto result = pending;
+        std::uint64_t slot{};
+        if (!expired && result->page && !currentAction.slot && !result->page->rows.empty()) {
+            slot = resolve(*result->page, *current);
+            if (pending != result) return true;
+            const auto latest = argOwner.diary_receipt(argSession);
+            if (!latest) return Clock::now() < deadline;
+            if (argSession.is_cancelled() || !argOwner.background_life_allowed() ||
+                argCodec.opening().serial != currentRead.opening || latest != current ||
+                Clock::now() >= deadline) return false;
+        }
         cancel();
         if (!expired && result->page) {
             auto& page = *result->page;
             // The bridge never reuses a ticket within an opening. History keeps this roster binding.
             if (!currentAction.slot)
                 currentAction.roster = std::to_string(currentRead.opening) + "/" + std::to_string(currentAction.request);
-            argReply = argCodec.life_page(currentAction, true, std::move(page.rows), currentRead.page, page.more);
+            argReply = argCodec.life_page(currentAction, true, std::move(page.rows), currentRead.page, page.more, slot);
             if (!argReply.empty()) {
                 if (!currentAction.slot) actors = std::move(page.actors);
                 revision = std::move(page.revision);

@@ -971,7 +971,15 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
         try {
             const auto epoch = serial;
             std::string reply;
-            if (!life.poll(*owner, recipient->session, codec, reply)) return failure();
+            const auto session = recipient->session;
+            // Recapture only for a completed roster. History and idle pumps need no scene scan.
+            const auto resolve = [&](const BglPage& page, const auto& context) -> std::uint64_t {
+                const auto now = capture(recipient->form_id);
+                if (!view || serial != epoch || !recipient || frozen.empty() || !now ||
+                    !foreground() || !views.HasFocus(view)) return 0;
+                return client::MenuLife::wheelSlot(page, context, *now, frozen.front(), *recipient);
+            };
+            if (!life.poll(*owner, session, codec, reply, resolve)) return failure();
             if (!reply.empty() && !publish(epoch, reply)) return failure();
             if (!view || serial != epoch) return {};
         } catch (...) { return failure(); }
