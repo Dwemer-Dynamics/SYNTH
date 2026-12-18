@@ -29,7 +29,9 @@ The flat configuration menu keeps the local draft separate from two paired serve
 Globals shows eight Background Life switches. Save requires a matching edit acknowledgement.
 Common shows the dashboard's starred switches in order and shares the Background Life draft.
 Manage stars on the dashboard. A missing list hides Common. An empty list shows guidance.
-Profiles inspects the published target's assignment or default and the available slots.
+Profiles shows the target assignment or display default above a read-only summary of
+profile slots 1–4. Use all returned rows for the summary, including those on other pages.
+Browsing a card leaves the assignment unchanged.
 It cannot change the NPC. Both pages require a current direct connection and a flat v2 menu grant.
 Closing retires pending results. If a save reply is lost, choose Discard to reload the stored values.
 

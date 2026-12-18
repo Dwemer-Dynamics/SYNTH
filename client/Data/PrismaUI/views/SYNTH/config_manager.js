@@ -1337,8 +1337,21 @@
         const current = profiles.find(item => item.current);
         // Names can repeat even when the assigned card is on another page.
         const profileName = item => item.label.trim() ? item.label + ' (#' + item.id + ')' : '#' + item.id;
-        byId('profile-summary').textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
+        const summary = byId('profile-summary');
+        summary.textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
             profileName(current);
+        // Profile placements come from the whole snapshot, independently of the stored model slot.
+        for (let position = 1; position <= 4; position++) {
+            const matches = profiles.filter(item => item.slot === position);
+            const placement = element('span', 'profile-placement');
+            let value = 'Unreported';
+            if (matches.length > 1) value = 'Duplicate · ' + matches.length + ' profiles';
+            if (matches.length === 1) value = '#' + matches[0].id + ' ' + matches[0].label.trim();
+            const owner = element('span', '', value.trim());
+            owner.title = owner.textContent;
+            placement.append(element('strong', '', 'Profile slot ' + position + ' '), owner);
+            summary.append(document.createElement('br'), placement);
+        }
         list.replaceChildren();
         profiles.slice(start, start + 4).forEach((item, i) => {
             const card = element('button', 'button secondary');
