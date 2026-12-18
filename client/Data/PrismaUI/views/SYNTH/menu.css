@@ -372,7 +372,7 @@ header [data-close], #hide-scene { background: none; border-color: transparent; 
 #lines .earlier { opacity: .72; }
 #lines.collapsed .earlier { display: none; }
 .thread { width: 700px; max-width: 96vw; overflow: auto; }
-.thread header { flex-wrap: wrap; }
+.thread header { flex-wrap: wrap; position: sticky; top: 0; z-index: 1; background: #101614; }
 .thread header button { flex-shrink: 0; }
 aside { width: 300px; flex-shrink: 0; font-size: 14px; }
 .workspace aside { font-size: 16px; }
@@ -411,8 +411,9 @@ aside h2 { font-family: "Bahnschrift SemiCondensed", sans-serif; letter-spacing:
                 radial-gradient(circle at 50% 101%, #e4dfce 33%, transparent 35%), #39594c;
 }
 .scene-row:first-child { background: var(--wash); border: 1px dashed var(--accent); }
+#description-unavailable { margin: 0 0 8px; }
 .scene-row small { margin: 0; font-size: 13px; }
-.scene-profile { margin-left: auto; font-size: 12px; padding: 4px 7px; }
+.scene-profile { margin-left: auto; flex-shrink: 0; font-size: 12px; padding: 4px 7px; }
 #notes { margin-top: 12px; padding: 8px 12px; background: var(--wash); border-left: 2px solid var(--accent); }
 #note { width: 100%; resize: vertical; margin: 6px 0; font-size: 16px; }
 #notes .row { flex-wrap: wrap; gap: 6px; }
@@ -425,7 +426,7 @@ output { color: var(--accent); font-size: 13px; }
     background: #ffffff0c;
     font-size: .86em;
     min-width: 0;
-    max-width: 200px;
+    max-width: min(260px, 100%);
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
