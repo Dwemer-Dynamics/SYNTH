@@ -241,46 +241,6 @@ function synthWorldKnowledgeContentHash(array $row): string
     return hash('sha256', json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
 }
 
-/** Remove only byte-equivalent legacy seed rows so they do not masquerade as custom overrides. */
-function synthWorldKnowledgeRemoveLegacyFactorySeed(object $db, string $rootPath): int
-{
-    $path = rtrim($rootPath, '/\\') . DIRECTORY_SEPARATOR . 'data'
-        . DIRECTORY_SEPARATOR . 'fallout_worldknowledge_basic.csv';
-    if (!is_readable($path)) {
-        return 0;
-    }
-    $handle = fopen($path, 'rb');
-    if ($handle === false) {
-        return 0;
-    }
-    $removed = 0;
-    try {
-        $header = fgetcsv($handle, 0, ',', '"', '\\');
-        $expected = ['topic', 'aliases', 'topic_desc', 'knowledge_class', 'topic_desc_basic', 'knowledge_class_basic', 'tags', 'category'];
-        if ($header !== $expected) {
-            return 0;
-        }
-        while (($values = fgetcsv($handle, 0, ',', '"', '\\')) !== false) {
-            if (count($values) !== count($expected)) {
-                continue;
-            }
-            $row = array_combine($expected, $values);
-            if (!is_array($row)) {
-                continue;
-            }
-            $canonical = synthWorldKnowledgeCanonicalTopic(strval($row['topic'] ?? ''));
-            $seed = array_map(static fn($value): string => trim(strval($value)), $row);
-            $dao = \Synth\Core\DbManager\Dao\WorldknowledgeArticleDao::current($db);
-            if ($dao->customSeedRowExists($canonical, $seed) && $dao->deleteCustomSeedRow($canonical, $seed)) {
-                $removed++;
-            }
-        }
-    } finally {
-        fclose($handle);
-    }
-    return $removed;
-}
-
 /** Validate NPC access tags before the bundle starts writing any database rows. */
 function synthWorldKnowledgeLoadNpcAccessTags(string $rootPath): array
 {
@@ -445,7 +405,7 @@ function synthWorldKnowledgeInstallFactoryCatalog(object $db, string $rootPath, 
                 throw new RuntimeException("Unable to remove obsolete World Knowledge index {$legacyIndex}");
             }
         }
-        $legacySeedRemoved = synthWorldKnowledgeRemoveLegacyFactorySeed($db, $rootPath);
+        // Legacy seeds and user imports can be identical. Only factory ownership permits replacement.
         $articles = \Synth\Core\DbManager\Dao\WorldknowledgeArticleDao::current($db);
         $catalogs = \Synth\Core\DbManager\Dao\WorldknowledgeCatalogDao::current($db);
         if (!$articles->deleteFactoryRows()) {
@@ -486,7 +446,7 @@ function synthWorldKnowledgeInstallFactoryCatalog(object $db, string $rootPath, 
         'checksum_sha256' => $checksum,
         'row_count' => count($catalog['rows']),
         'synchronized' => true,
-        'legacy_seed_rows_removed' => $legacySeedRemoved ?? 0,
+        'legacy_seed_rows_removed' => 0,
         'npc_template_tags_installed' => $npcTemplateTagsInstalled ?? 0,
     ];
 }
