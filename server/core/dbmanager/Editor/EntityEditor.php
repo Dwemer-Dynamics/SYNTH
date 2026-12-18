@@ -332,7 +332,7 @@ final class EntityEditor
     }
 
     /** Creation and Undo must both resolve to a key accepted by the single-record reader. */
-    private function biographyInsertName(string $name): string
+    public function biographyInsertName(string $name): string
     {
         $canonical = $this->db()->fetchOne('SELECT lower(btrim(?, ?))', [$name, self::BIO_PADDING]);
         $stock = $this->db()->fetchFirstColumn(
@@ -343,7 +343,7 @@ final class EntityEditor
             throw EditError::conflict('More than one stock template matches this name.', 'ambiguous_key');
         }
         $target = $stock[0] ?? $canonical;
-        if ($canonical === '' || strlen($target) > self::MAX_KEY_LENGTH || preg_match('/[\x00-\x1F\x7F]/', $target)) {
+        if ($canonical === '' || mb_strlen($target, 'UTF-8') > 128 || strlen($target) > self::MAX_KEY_LENGTH || preg_match('/[\x00-\x1F\x7F]/', $target)) {
             throw EditError::invalid('Cannot use this biography name for creation or Undo.', 'invalid_key');
         }
         return $target;

@@ -212,24 +212,37 @@
         const matchesKey = (item, record) => item && validRevision(item.revision)
             && config.keys.every(k => item[k] === record[k])
             && (!config.keys.includes('plugin') || ['manual', 'import'].includes(item.origin));
-        const exact = async record => {
+        const exact = async (record, creating = false) => {
             const params = new URLSearchParams({exact: '1'});
             config.keys.forEach(k => params.set(k, record[k]));
             const answer = await api.json(ctx.url.edit(config.collection) + '?' + params, {signal});
-            if (answer.ok === true && answer.absent === true && answer.item === null) return null;
+            if (answer.ok === true && answer.absent === true && answer.item === null) {
+                // Database case folding can differ from JavaScript. Compare replies with the spelling the server will store.
+                if (creating && config.keys.includes('npc_name')) {
+                    const name = answer.insert_name;
+                    if (typeof name !== 'string' || !name.trim() || [...name].length > 128) {
+                        throw new Error('Could not verify the biography name. Check the server version.');
+                    }
+                    record.npc_name = name;
+                }
+                return null;
+            }
             if (answer.ok === true && answer.absent === false && matchesKey(answer.item, record)) return answer.item;
             throw new Error('Could not verify the saved entry. Check the server version.');
         };
 
         // If even the confirming read fails, the next Save for this key only checks the stored values.
-        const unconfirmed = new Set();
-        const store = async (record, editing) => {
+        const unconfirmed = new Map();
+        const store = async (draft, editing) => {
+            const record = {...draft};
             const key = address(record);
+            const pending = unconfirmed.get(key);
+            if (pending) Object.assign(record, pending);
+            const current = await exact(record, !editing && !pending);
             const body = {...record};
             if (editing) config.keys.forEach(k => delete body[k]);
             const matches = item => matchesKey(item, record) && Object.keys(body).every(k =>
                 Object.hasOwn(item, k) && item[k] === body[k]);
-            const current = await exact(record);
             if (unconfirmed.delete(key)) {
                 if (matches(current)) return;
                 throw new Error('Save unconfirmed. Review your draft before retrying.');
@@ -241,13 +254,13 @@
             const target = editing ? key + '?expected_revision=' + editing.revision
                 : ctx.url.edit(config.collection) + '?expected_revision=absent';
             try {
-                const result = await api.json(target, {method: editing ? 'PATCH' : 'POST', body, purpose: api.EDIT, signal});
+                const result = await api.json(target, {method: editing ? 'PATCH' : 'POST', body: editing ? body : draft, purpose: api.EDIT, signal});
                 if (result.ok === true && (result.changed === true || (editing && result.changed === false))
                     && matches(result.item)) return;
             } catch (error) {
                 if (signal.aborted || (!error.unknown && error.status >= 400 && error.status < 500)) throw error;
             }
-            unconfirmed.add(key);
+            unconfirmed.set(key, Object.fromEntries(config.keys.map(k => [k, record[k]])));
             const saved = await exact(record);
             unconfirmed.delete(key);
             if (!matches(saved)) throw new Error('Save unconfirmed. Check the saved entry before retrying.');

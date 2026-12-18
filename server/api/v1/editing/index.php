@@ -391,7 +391,11 @@ function synthEditServeEntity(array $parts, string $method): void
                 throw EditError::invalid('Supply the exact authored key.', 'invalid_key');
             }
             $item = $editor->libraryRow($entityName, array_map(static fn ($column) => $query[$column] ?? null, $columns));
-            synthApiSend(200, ['ok' => true, 'absent' => $item === null, 'item' => $item]);
+            $answer = ['ok' => true, 'absent' => $item === null, 'item' => $item];
+            if ($item === null && $entityName === 'npc-biography-template-custom') {
+                $answer['insert_name'] = $editor->biographyInsertName($query['npc_name']);
+            }
+            synthApiSend(200, $answer);
             return;
         }
         if ($key === []) {

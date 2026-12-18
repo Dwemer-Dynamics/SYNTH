@@ -37,11 +37,10 @@ SynthUi.page('biographies', ctx => {
     const identity = name => name.trim().toLowerCase();
     let stockNames = new Map();
     const ambiguous = new Set();
-    const createName = name => stockNames.get(identity(name)) ?? identity(name);
     // Empty text is stored as null and the name in lower case, as the classic page does; Relationships is checked.
     const toRecord = values => {
         const record = Object.fromEntries(NAMES.map(name => [name, values[name] === '' ? null : values[name]]));
-        record.npc_name = createName(values.npc_name);
+        record.npc_name = values.npc_name;
         record.worldknowledge_tags = values.worldknowledge_tags;
         if (record.relationships !== null) {
             let seed = null;
@@ -104,9 +103,8 @@ SynthUi.page('biographies', ctx => {
     const remove = async row => {
         const name = row.item.npc_name;
         const snapshot = pick(row.item);
-        snapshot.npc_name = createName(name);
         if (snapshot.relationships?.trim() === '') snapshot.relationships = null;
-        const target = snapshot.npc_name;
+        const target = stockNames.get(identity(name)) ?? name;
         if (!target.trim() || /[\x00-\x1f\x7f]/.test(target) || new Blob([target]).size > 512
             || !snapshot.core?.trim() || ambiguous.has(identity(name)) || !toRecord(snapshot)) {
             ctx.toast('Cannot safely undo this deletion. Check the summary, relationships and name first.', {kind: 'error'});
