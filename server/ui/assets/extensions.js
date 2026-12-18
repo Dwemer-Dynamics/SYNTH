@@ -167,6 +167,7 @@ SynthUi.page('extensions', ctx => {
                         if (item.id === id) {
                             switching = false;
                             render();
+                            if (section?.open && !saved && !stale) request();
                         }
                     }
                 });

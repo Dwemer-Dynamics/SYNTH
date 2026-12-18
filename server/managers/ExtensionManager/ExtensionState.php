@@ -138,6 +138,7 @@ final class ExtensionState
         });
     }
 
+    // Serialize settings edits with ordinary extension state changes.
     private function locked(callable $operation): mixed
     {
         $dir = dirname($this->file);
@@ -158,6 +159,7 @@ final class ExtensionState
         $this->replace($json);
     }
 
+    // Publish the encoded state through a temporary file in the same directory.
     private function replace(string $json): void
     {
         $temp = $this->file.'.'.bin2hex(random_bytes(4)).'.tmp';

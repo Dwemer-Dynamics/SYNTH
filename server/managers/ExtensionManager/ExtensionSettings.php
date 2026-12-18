@@ -12,11 +12,13 @@ final class ExtensionSettings
     private const MANIFEST = 'd848a732f5581550356d061c4b7ced41170da0594de66c28b6e75688f9c35ff0';
     private ExtensionState $state;
 
+    // Use the same state file as ordinary extension switches.
     public function __construct(private string $root)
     {
         $this->state = new ExtensionState($root.'/conf/extensions.json');
     }
 
+    // Allow only the reviewed extension and manifest without loading plugin code.
     private function declaration(string $id): array
     {
         if ($id !== self::ID) throw new \OutOfBoundsException();
@@ -37,12 +39,14 @@ final class ExtensionSettings
         return $manifest['settings'][self::KEY];
     }
 
+    // Read the editable fields without enabling the extension.
     public function read(string $id): array
     {
         $definition = $this->declaration($id);
         return $this->project($this->state->settingsSnapshot(), $definition);
     }
 
+    // Return the effective value and revision without exposing unrelated state.
     private function project(\stdClass $state, array $definition): array
     {
         $enabled = property_exists($state, 'enabled') ? $state->enabled : [];
@@ -67,6 +71,7 @@ final class ExtensionSettings
         return $row;
     }
 
+    // Check the revision under the state lock before changing the reviewed override.
     public function save(string $id, \stdClass $body): array
     {
         if ($id !== self::ID) throw new \OutOfBoundsException();
