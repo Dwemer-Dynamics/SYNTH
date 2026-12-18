@@ -24,13 +24,19 @@ SynthUi.page('worldknowledge-play', ctx => {
             field('Subject tag', item.subject_tag);
         } else {
             title = item.fact_text;
-            note = ({crime: 'Witnessed crime', death: 'Death', downed: 'Downed', party: 'Party change', rumor: 'Rumor of the day'}[item.rule] || item.rule) + ' · ' + (item.expired ? 'Outside the 10-day window' : 'Within the 10-day window');
+            note = ({crime: 'Witnessed crime', death: 'Death', downed: 'Downed', party: 'Party change', rumor: 'Rumor of the day'}[item.rule] || item.rule)
+                + (item.severity ? ' · ' + item.severity[0].toUpperCase() + item.severity.slice(1) : '') + ' · '
+                + (item.expires_gamets === null ? (item.expired ? 'Outside the 10-day window' : 'Within the 10-day window')
+                    : (item.expired ? 'No longer told' : 'Told until ' + ticks(item.expires_gamets).split(' · ')[0]));
             if (data.view === 'rumors') {
                 const reached = item.spread.filter(step => step.reached).length;
                 note += ' · ' + reached + ' of ' + item.spread.length + ' spread steps reached';
             }
             field('Subject', item.subject_name + ' · ' + item.subject_tag);
             field('Initial audience', item.audience.join(', '));
+            if (item.severity) field('Severity', item.severity + ' · score ' + item.score
+                + (item.expires_gamets === null ? '' : ' · told until ' + ticks(item.expires_gamets)));
+            if (item.judge) field('Rumor judge', item.judge === 'none' ? 'Would not spread: witnesses only' : 'Would spread');
             if (!item.spread.length) field('Spread', 'Witnesses only');
             for (const step of item.spread) {
                 field(step.reached ? 'Reached' : 'Scheduled', ticks(step.after) + ' · ' + step.tags.join(', '));

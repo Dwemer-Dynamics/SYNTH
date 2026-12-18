@@ -104,6 +104,7 @@ use Synth\Core\DbManager\Dao\NpcProfileRefreshRequestDao;
 use Synth\Core\DbManager\Dao\NpcProfileRevisionDao;
 use Synth\Core\DbManager\Dao\NpcProfileRuleDao;
 use Synth\Core\DbManager\Dao\NpcRuntimeActorDao;
+use Synth\Core\DbManager\Dao\PlaythroughDeleteDao;
 use Synth\Core\DbManager\Dao\PlaythroughProfileDao;
 use Synth\Core\DbManager\Dao\PluginManifestRevisionDao;
 use Synth\Core\DbManager\Dao\PluginsDao;
@@ -250,6 +251,7 @@ final class Database
         MiddletermResultDao::class,
         MiddletermSourceDao::class,
         PlaythroughProfileDao::class,
+        PlaythroughDeleteDao::class,
         PrivateThoughtDao::class,
         ActorIdentityDao::class,
         ActorActivationDao::class,

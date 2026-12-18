@@ -12,7 +12,8 @@
  * - <gameplay_knowledge> tells the answering NPC, in a bounded section, how it knows the people present or named in
  *   the player's line, and the newest facts and rumors that reached it: a fact is readable by an NPC whose knowledge
  *   tags meet its audience, or a spread step's tags once that step's game time has passed. Facts about the reader
- *   itself are left out.
+ *   itself are left out. A fact with a severity is told until its expiry (RumorSeverity), one without for MAX_AGE_DAYS;
+ *   one the rumor judge kept from spreading (judge none) only to its audience.
  *
  * Rows learned after the loaded game time are ignored, so loading an earlier save hides them; admission also removes
  * such facts (GameplayLearning::rewind). Off when
@@ -43,7 +44,8 @@ final class GameplayKnowledge
             }
             $now = $page['scope']['ticks'];
             $item['fact_text'] = str_replace(self::PLAYER, 'The Sole Survivor', $item['fact_text']);
-            $item['expired'] = $now - (int) $item['gamets'] > self::MAX_AGE_DAYS * self::GAMETS_PER_DAY;
+            $item['expired'] = $item['expires_gamets'] !== null ? $item['expires_gamets'] < $now
+                : $now - (int) $item['gamets'] > self::MAX_AGE_DAYS * self::GAMETS_PER_DAY;
             $steps = [];
             foreach ($item['spread'] as $step) {
                 if (is_int($step['after'] ?? null) && is_array($step['tags'] ?? null)) {
@@ -66,6 +68,8 @@ final class GameplayKnowledge
     public const PROMPT_PEOPLE = 4;
     public const PROMPT_FACTS = 4;
     public const MAX_AGE_DAYS = 10;
+    // The longest rumor lifetime a setting allows (RumorSeverity::lifetimeDays).
+    private const MAX_LIFETIME_DAYS = 365;
     public const PROMPT_BYTES = 1600;
     // Gameplay readers merged into one article level; the newest are kept.
     private const READERS_PER_LEVEL = 64;
@@ -230,9 +234,12 @@ final class GameplayKnowledge
             }
             $tags = array_values(array_unique(array_filter(array_merge([$readerTag], $readerTags),
                 static fn (string $tag): bool => preg_match('/^[a-z0-9_]{1,64}$/D', $tag) === 1)));
+            // A fact with a rumor lifetime (RumorSeverity) is told until it expires, one without for MAX_AGE_DAYS.
             $since = $gamets > 0 ? max(0, $gamets - self::MAX_AGE_DAYS * self::GAMETS_PER_DAY) : 0;
+            $oldest = $gamets > 0 ? max(0, $gamets - self::MAX_LIFETIME_DAYS * self::GAMETS_PER_DAY) : 0;
             $readable = [];
-            foreach (WorldKnowledgeGameplay::factsFor($db, $playthrough, $tags, $since, $upper, self::FACT_CANDIDATES) as $fact) {
+            foreach (WorldKnowledgeGameplay::factsFor($db, $playthrough, $tags, $since, $oldest, max(0, $gamets), $upper,
+                self::FACT_CANDIDATES) as $fact) {
                 if ($fact['subject_tag'] === $readerTag || !self::reaches($fact, $tags, $gamets)) {
                     continue;
                 }
