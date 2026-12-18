@@ -94,9 +94,10 @@ one stays unrestricted. Negative tags, the quest gate and the prewar rule still 
   a failed call leaves the day for a later run.
 - **Rumor severity.** Crimes, deaths and rumors of the day are scored when they are written (`RumorSeverity`, CHIM 4's
   rumor severity for Fallout 4): the rule's base (death 2, murder 3, assault 2, other crime 1, rumor 1), +2 when the
-  subject is a registered NPC with a biography (or the player, for a rumor of the day), +1 for a follower (an
+  subject is a registered NPC (or the player, for a rumor of the day), +1 for a follower (an
   `actor_states` teammate), +1 when the place or its region is a settlement or city in the location catalog (an unknown
-  place adds nothing), +1 for 3 or more witnesses. Below 3 is minor (witnesses only), 3 to 5 notable (the place after a
+  place adds nothing), +1 for 3 or more witnesses. A death and a witnessed murder score at least 6 (major), the reach
+  they had before severity; a player kill folded into its witnessed murder keeps the higher rating of the two. Below 3 is minor (witnesses only), 3 to 5 notable (the place after a
   game day), 6 to 8 major (the place after a day, the worldspace region after three: the reach every death had before)
   and 9 and up legendary (the place and region after a day, every region after five). A fact is told for
   `WORLDKNOWLEDGE_RUMOR_LIFETIME_<SEVERITY>` game days (2, 7, 30, 90; 1 to 365) and then no longer reaches a prompt.

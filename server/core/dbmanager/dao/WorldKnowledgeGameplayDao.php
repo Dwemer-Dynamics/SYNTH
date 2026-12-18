@@ -201,43 +201,44 @@ final class WorldKnowledgeGameplayDao
     }
 
     /**
-     * The registered NPC names of a playthrough that have an authored profile (a biography), at most $limit.
-     *
-     * @return list<string>
-     */
-    public function profiledNames(string $playthroughId, int $limit): array
-    {
-        return array_map('strval', $this->connection()->fetchFirstColumn(
-            "SELECT DISTINCT npc_name FROM public.core_npc
-             WHERE npc_name <> 'The Narrator' AND (scope_playthrough_id IS NULL OR scope_playthrough_id = ?)
-               AND COALESCE(btrim(npc_static_bio), '') <> ''
-             ORDER BY npc_name LIMIT " . max(1, $limit),
-            [$playthroughId]
-        ));
-    }
-
-    /**
      * Folds one witnessed player murder into one held fact: the newest fact of $rule learned between $from and $to whose
      * text ends with $textEnd becomes a witnessed ('crime') fact, with the given subject and text when not null and
-     * $audienceTags added (existing tags first, at most 16). A folded fact no longer matches, so each pairs once.
-     * Returns whether a fact was folded.
+     * $audienceTags added (existing tags first, at most 16). The higher-scored of the held rating and $rating (with its
+     * $spread) is kept, so either arrival order gives one reach and lifetime. A folded fact no longer matches, so each
+     * pairs once. Returns whether a fact was folded.
      *
      * @param list<string> $audienceTags
+     * @param list<array{after: int, tags: list<string>}> $spread
+     * @param array{severity: string, score: int, expires: ?int}|null $rating
      */
     public function foldMurder(string $playthroughId, string $rule, string $textEnd, int $from, int $to, ?string $subjectTag,
-        ?string $subjectName, ?string $text, array $audienceTags): bool
+        ?string $subjectName, ?string $text, array $audienceTags, array $spread = [], ?array $rating = null): bool
     {
+        $spreadTags = [];
+        foreach ($spread as $step) {
+            array_push($spreadTags, ...$step['tags']);
+        }
+        $score = $rating['score'] ?? null;
+
         return $this->connection()->executeStatement(
             "UPDATE public.core_worldknowledge_fact f SET rule = 'crime',
                 subject_tag = COALESCE(CAST(? AS text), f.subject_tag), subject_name = COALESCE(CAST(? AS text), f.subject_name),
                 fact_text = COALESCE(CAST(? AS text), f.fact_text),
                 audience_tags = ARRAY(SELECT u.t FROM unnest(f.audience_tags || CAST(? AS text[])) WITH ORDINALITY u(t, n)
-                                      GROUP BY u.t ORDER BY min(u.n) LIMIT 16)
+                                      GROUP BY u.t ORDER BY min(u.n) LIMIT 16),
+                severity = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS text) ELSE f.severity END,
+                spread = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS jsonb) ELSE f.spread END,
+                spread_tags = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS text[]) ELSE f.spread_tags END,
+                expires_gamets = CASE WHEN CAST(? AS smallint) > COALESCE(f.score, -1) THEN CAST(? AS bigint) ELSE f.expires_gamets END,
+                score = GREATEST(f.score, CAST(? AS smallint))
              WHERE f.id = (SELECT id FROM public.core_worldknowledge_fact
                             WHERE playthrough_id = ? AND rule = ? AND gamets BETWEEN ? AND ?
                               AND right(fact_text, length(CAST(? AS text))) = ?
                             ORDER BY gamets DESC, id DESC LIMIT 1 FOR UPDATE)",
-            [$subjectTag, $subjectName, $text, self::textArray($audienceTags), $playthroughId, $rule, $from, $to, $textEnd, $textEnd]
+            [$subjectTag, $subjectName, $text, self::textArray($audienceTags),
+             $score, $rating['severity'] ?? null, $score, json_encode($spread, JSON_THROW_ON_ERROR),
+             $score, self::textArray(array_values(array_unique($spreadTags))), $score, $rating['expires'] ?? null, $score,
+             $playthroughId, $rule, $from, $to, $textEnd, $textEnd]
         ) > 0;
     }
 

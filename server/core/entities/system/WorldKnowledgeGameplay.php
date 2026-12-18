@@ -75,10 +75,10 @@ final class WorldKnowledgeGameplay
 
     /** Folds one witnessed player murder into one held fact; see WorldKnowledgeGameplayDao::foldMurder. @param list<string> $audienceTags */
     public static function foldMurder(?object $db, string $playthroughId, string $rule, string $textEnd, int $from, int $to,
-        ?string $subjectTag, ?string $subjectName, ?string $text, array $audienceTags): bool
+        ?string $subjectTag, ?string $subjectName, ?string $text, array $audienceTags, array $spread = [], ?array $rating = null): bool
     {
         return WorldKnowledgeGameplayDao::current($db)->foldMurder($playthroughId, $rule, $textEnd, $from, $to, $subjectTag,
-            $subjectName, $text, $audienceTags);
+            $subjectName, $text, $audienceTags, $spread, $rating);
     }
 
     /** The sole active load the daily rumor scan reads from; see WorldKnowledgeGameplayDao::rumorScanLoad. */
@@ -116,12 +116,6 @@ final class WorldKnowledgeGameplay
         int $gamets, int $limit): array
     {
         return WorldKnowledgeGameplayDao::current($db)->factsFor($playthroughId, $readerTags, $since, $oldest, $now, $gamets, $limit);
-    }
-
-    /** The registered NPC names with an authored profile; see WorldKnowledgeGameplayDao::profiledNames. @return list<string> */
-    public static function profiledNames(?object $db, string $playthroughId, int $limit): array
-    {
-        return WorldKnowledgeGameplayDao::current($db)->profiledNames($playthroughId, $limit);
     }
 
     /** The rumors waiting for the rumor judge; see WorldKnowledgeGameplayDao::unjudgedRumors. */

@@ -24,7 +24,8 @@
  *   and the companions present, heard in the place after a game day.
  * - A player kill and the witnessed murder of it arrive in separate contexts, in either order. Whichever comes second
  *   folds into the first (same place, within MURDER_PAIR_GAMETS): one witnessed fact, "<victim> was killed by
- *   {{player}} at <place>.", for the witnesses and the audience present. Each fact pairs once.
+ *   {{player}} at <place>.", for the witnesses and the audience present, with the higher-scored rating of the two.
+ *   Each fact pairs once.
  * - Loading an earlier save removes the facts learned after the game time of the first context of the new session
  *   generation, so a kill undone by a reload is never told once game time passes it again (rewind()). Later contexts of
  *   one generation never rewind: they arrive out of game-time order. A retried world event adds no second fact.
@@ -198,10 +199,11 @@ final class GameplayLearning
                 $settlement ??= self::inSettlement($db, $payload);
                 $rating = RumorSeverity::rate(RumorSeverity::score(in_array($world['crime'], ['murder', 'assault'], true)
                     ? $world['crime'] : 'crime', false, false, $settlement, count(array_unique($witnesses))), $gamets, $place, $regions);
-                // A player kill already held as a death fact becomes this witnessed murder.
+                // A player kill already held as a death fact becomes this witnessed murder, with the higher rating.
                 if ($world['crime'] === 'murder' && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'death',
                     ' was killed by ' . GameplayKnowledge::PLAYER . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
-                    $gamets + self::MURDER_PAIR_GAMETS, null, null, null, array_slice(array_values(array_unique($witnesses)), 0, 16))) {
+                    $gamets + self::MURDER_PAIR_GAMETS, null, null, null, array_slice(array_values(array_unique($witnesses)), 0, 16),
+                    $rating['spread'], $rating)) {
                     continue;
                 }
                 $what = ['murder' => 'committing murder', 'assault' => 'attacking someone', 'theft' => 'stealing',
@@ -252,7 +254,6 @@ final class GameplayLearning
                 }
             }
         }
-        $profiled = null;
         $settlement = null;
         $nameOf = static fn (mixed $actor): string => is_array($actor)
             ? ($names[strtoupper(strval($actor['form_id'] ?? '')) . '|' . strtolower(strval($actor['origin_plugin'] ?? ''))] ?? '') : '';
@@ -277,11 +278,15 @@ final class GameplayLearning
             }
             $text = $killer === '' || $killerTag === $victimTag
                 ? $victim . ' died' . $at . '.' : $victim . ' was killed by ' . $killer . $at . '.';
-            // A witnessed murder of the player already held becomes this death, named.
+            // The victim is a registered NPC, so it scores as a profiled subject.
+            $settlement ??= self::inSettlement($db, $payload);
+            $rating = RumorSeverity::rate(RumorSeverity::score('death', true, isset($followers[$victimTag]),
+                $settlement, count(array_diff(array_unique($present), [$victimTag]))), $gamets, $place, $regions);
+            // A witnessed murder of the player already held becomes this death, named, with the higher rating.
             if ($byPlayer && $gamets > 0 && WorldKnowledgeGameplay::foldMurder($db, $playthrough, 'crime',
                 GameplayKnowledge::PLAYER . ' was seen committing murder' . $at . '.', $gamets - self::MURDER_PAIR_GAMETS,
                 $gamets + self::MURDER_PAIR_GAMETS, $victimTag, mb_substr($victim, 0, 120, 'UTF-8'), mb_substr($text, 0, 300, 'UTF-8'),
-                array_slice(array_values(array_unique(array_merge($audience, $present))), 0, 16))) {
+                array_slice(array_values(array_unique(array_merge($audience, $present))), 0, 16), $rating['spread'], $rating)) {
                 continue;
             }
             $key = 'death:' . strval($event['session_id'] ?? '') . ':' . strval($event['generation'] ?? '') . ':'
@@ -289,10 +294,6 @@ final class GameplayLearning
             if (strlen($key) > 200) {
                 continue;
             }
-            $profiled ??= self::profiledTags($db, $playthrough);
-            $settlement ??= self::inSettlement($db, $payload);
-            $rating = RumorSeverity::rate(RumorSeverity::score('death', isset($profiled[$victimTag]), isset($followers[$victimTag]),
-                $settlement, count(array_diff(array_unique($present), [$victimTag]))), $gamets, $place, $regions);
             self::fact($db, $playthrough, $victimTag, $victim, 'death', $text, array_merge($audience, $present), $rating['spread'],
                 $key, $gamets, $rating);
         }
@@ -432,7 +433,7 @@ final class GameplayLearning
 
     /**
      * A rumor of the day (workers/RumorScan): rule `rumor`, within the table's bounds, skipped when nobody can read it, spread
-     * from $place and $regions by its severity. A rumor about the player or a profiled NPC scores as a profiled subject.
+     * from $place and $regions by its severity. A rumor about the player or a registered NPC scores as a profiled subject.
      * Runs inside the scan's marker transaction.
      *
      * @param list<string> $audience
@@ -441,23 +442,12 @@ final class GameplayLearning
     public static function rumor(string $playthrough, string $subject, string $subjectName, string $text, array $audience,
         string $place, array $regions, string $sourceKey, int $gamets): void
     {
-        $profiled = $subject === self::PLAYER_TAG || isset(self::profiledTags(null, $playthrough)[$subject]);
+        $profiled = $subject === self::PLAYER_TAG || in_array($subject, array_map(static fn (string $npc): string
+            => GameplayKnowledge::tag($npc), Npc::namesForPlaythrough(null, $playthrough, 2000)), true);
         $rating = RumorSeverity::rate(RumorSeverity::score('rumor', $profiled, false, false, count(array_unique($audience))),
             $gamets, $place, $regions);
         self::fact(null, $playthrough, $subject, self::name($subjectName), 'rumor', $text, $audience, $rating['spread'], $sourceKey,
             $gamets, $rating);
-    }
-
-    // The tags of the registered NPCs with an authored profile, as keys.
-    private static function profiledTags(?object $db, string $playthrough): array
-    {
-        $tags = [];
-        foreach (WorldKnowledgeGameplay::profiledNames($db, $playthrough, 2000) as $name) {
-            $tags[GameplayKnowledge::tag($name)] = true;
-        }
-        unset($tags['']);
-
-        return $tags;
     }
 
     // Whether a context happened in a settlement or a city: the location catalog's tags of its place or the place's region.

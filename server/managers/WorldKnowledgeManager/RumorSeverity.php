@@ -5,8 +5,9 @@
  * crime or a rumor of the day spreads and how long it is told, from a score of the stored fact alone. No model call.
  *
  * - Score: the rule's base (death 2, murder 3, assault 2, other crime 1, downed 1, party 1, rumor 1), +2 when the subject
- *   is a registered NPC with a profile (a rumor of the day about the player counts too), +1 for a follower, +1 when the
+ *   is a registered NPC (core_npc; a rumor of the day about the player counts too), +1 for a follower, +1 when the
  *   place is a settlement or a city (location catalog tags; an unknown place adds nothing), +1 for 3 or more witnesses.
+ *   A death and a witnessed murder score at least 6 (major), the place and region reach they always had.
  * - Severity: below 3 minor, 3 to 5 notable, 6 to 8 major, 9 and up legendary.
  * - Reach: minor stays with the witnesses; notable reaches the place after a game day; major the place after a day and
  *   the region after three (the reach every death had before); legendary the place and region after a day and every
@@ -27,12 +28,14 @@ final class RumorSeverity
     private const BASE = ['death' => 2, 'murder' => 3, 'assault' => 2, 'crime' => 1, 'downed' => 1, 'party' => 1, 'rumor' => 1];
     private const LIFETIME_DAYS = ['minor' => 2, 'notable' => 7, 'major' => 30, 'legendary' => 90];
     private const CROWD = 3;
+    // The lowest score of a rule: a death and a witnessed murder keep the place and region reach they had before severity.
+    private const FLOOR = ['death' => 6, 'murder' => 6];
 
     /** The score of one happening; $base is a key of BASE (a crime passes its kind when it is a murder or an assault). */
     public static function score(string $base, bool $profiled, bool $follower, bool $settlement, int $witnesses): int
     {
-        return (self::BASE[$base] ?? 1) + ($profiled ? 2 : 0) + ($follower ? 1 : 0) + ($settlement ? 1 : 0)
-            + ($witnesses >= self::CROWD ? 1 : 0);
+        return max(self::FLOOR[$base] ?? 0, (self::BASE[$base] ?? 1) + ($profiled ? 2 : 0) + ($follower ? 1 : 0)
+            + ($settlement ? 1 : 0) + ($witnesses >= self::CROWD ? 1 : 0));
     }
 
     public static function severity(int $score): string
