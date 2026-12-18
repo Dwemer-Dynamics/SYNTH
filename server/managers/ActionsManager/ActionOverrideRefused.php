@@ -11,6 +11,7 @@ final class ActionOverrideRefused extends \RuntimeException
     public const NOT_FOUND = 'not_found';
     public const CONFLICT = 'name_taken';
     public const UNAVAILABLE = 'unavailable';
+    public const STALE = 'stale_revision';
     public const FAILED = 'failed';
 
     public function __construct(public readonly string $reason, string $message)

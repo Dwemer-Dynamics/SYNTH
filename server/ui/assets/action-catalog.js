@@ -88,7 +88,17 @@ SynthUi.page('action-catalog', ctx => {
 
     // ---- Edit (R13b, the Action Editor's text and activation): PATCH /api/v1/edit/action-catalog/{code} ----
     // The text is shown as stored, with the runtime tokens #PLAYER_NAME# and #SYNTH_NAME#; typing PLAYER or NPC stores the
-    // same tokens. Only changed fields are sent; the catalog is read again after a save.
+    // same tokens. Only changed fields are sent; a retry requires review of the latest values.
+    // Match the server's public storage rules on a lost reply. Configured names are server-only.
+    const stored = (key, value) => {
+        if (key === 'activated') return value;
+        const text = value.replace(/(?<![\p{L}\p{N}_])(?:[Tt]he\s+)?(PLAYER|NPC)(?![\p{L}\p{N}_])/gu,
+            (_, token) => token === 'PLAYER' ? '#PLAYER_NAME#' : '#SYNTH_NAME#');
+        if (key !== 'action_name') return text;
+        return text.replaceAll('The Narrator', 'Npc').replaceAll('Narrator', 'Npc').replace(/\b[Tt]he\s+(Npc|Player)\b/g, '$1')
+            .replace(/[\s-]+/g, '_').replace(/(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/g, '_')
+            .replace(/_+/g, '_').replace(/^_|_$/g, '');
+    };
     const editForm = action => {
         const name = h('input', {type: 'text', maxlength: 128, value: action.prompt_name, required: true, spellcheck: 'false'});
         const description = h('textarea', {rows: 4, maxlength: 4000});
@@ -98,30 +108,96 @@ SynthUi.page('action-catalog', ctx => {
         const activated = h('input', {type: 'checkbox', checked: action.activated});
         const note = h('p', {class: 'synth-status', role: 'status'});
         const save = h('button', {type: 'submit', class: 'btn-save', text: 'Save'});
+        const comparison = h('dl', {class: 'ac-fields', hidden: true});
         const form = h('form', {class: 'ac-edit'}, h('h3', {class: 'ac-subtitle', text: 'Edit'}),
             h('label', {}, 'Prompt name', name), h('label', {}, 'Description', description), h('label', {}, 'Return message', returned),
             h('label', {class: 'ac-check'}, activated, ' Active: offered to NPCs in its scopes'),
             h('p', {class: 'synth-muted', text: '#PLAYER_NAME# and #SYNTH_NAME# are filled in at runtime; PLAYER and NPC are stored as those tokens.'}),
-            h('div', {class: 'ac-actions'}, save), note);
+            comparison, note, h('div', {class: 'ac-actions'}, save));
+        let base = action;
+        let checkOnly = false;
+        let reason = '';
+        const valid = row => row?.code === action.code && typeof row.activated === 'boolean'
+            && ['prompt_name', 'description', 'return_message'].every(key => typeof row[key] === 'string')
+            && Array.isArray(row.edited) && Array.isArray(row.parameters) && Array.isArray(row.scopes)
+            && typeof row.offers?.narrator === 'boolean'
+            && (!Object.hasOwn(row, 'revision') || (typeof row.revision === 'string' && /^[a-f0-9]{64}$/.test(row.revision)));
+        // A dismissed editor must never close a newer dialog or update its draft.
+        const active = () => !signal.aborted && dialog.open && dialog.contains(form);
         form.addEventListener('submit', async event => {
             event.preventDefault();
+            if (save.disabled || !active()) return;
             const changes = {};
-            if (name.value.trim() !== action.prompt_name) changes.action_name = name.value.trim();
-            if (description.value !== (action.description ?? '')) changes.description = description.value;
-            if (returned.value !== (action.return_message ?? '')) changes.return_message = returned.value;
-            if (activated.checked !== action.activated) changes.activated = activated.checked;
-            if (!Object.keys(changes).length) { status(note, 'Nothing changed.'); return; }
-            save.disabled = true;
-            status(note, 'Saving…');
+            if (name.value.trim() !== base.prompt_name) changes.action_name = name.value.trim();
+            if (description.value !== base.description.replace(/\r\n?/g, '\n')) changes.description = description.value;
+            if (returned.value !== base.return_message.replace(/\r\n?/g, '\n')) changes.return_message = returned.value;
+            if (activated.checked !== base.activated) changes.activated = activated.checked;
+            if (!checkOnly && !Object.keys(changes).length) { status(note, 'Nothing changed.'); return; }
+            for (const control of form.elements) control.disabled = true;
             try {
-                await api.json(url.edit('/action-catalog/' + encodeURIComponent(action.code)), {method: 'PATCH', body: changes, purpose: api.EDIT, signal});
-                dialog.close();
-                toast(action.code + ' saved. NPCs use it from their next turn.');
-                await load();
+                let current;
+                if (!checkOnly && valid(base)) {
+                    reason = '';
+                    status(note, 'Saving…');
+                    const body = {...changes, expected_revision: base.revision};
+                    try {
+                        const reply = await api.json(url.edit('/action-catalog/' + encodeURIComponent(action.code)),
+                            {method: 'PATCH', body, purpose: api.EDIT, signal});
+                        if (!active()) return;
+                        if (reply.ok === true && reply.code === action.code && valid(reply.action)
+                            && reply.action.revision && reply.activated === reply.action.activated) current = reply.action;
+                    } catch (error) {
+                        if (!active()) return;
+                        if (error.code === 'name_taken') {
+                            status(note, 'That prompt name is taken. Choose a different name.', 'error');
+                            name.disabled = false;
+                            name.focus();
+                            return;
+                        }
+                        if (!error.unknown) reason = error.code === 'stale_revision'
+                            ? 'Another edit was saved first.' : error.message;
+                    }
+                }
+                const confirmed = !!current;
+                if (!current) {
+                    status(note, 'Checking current values…');
+                    const latest = await api.json(url.edit('/action-catalog'), {signal});
+                    if (!active()) return;
+                    current = latest.actions.find(row => row.code === action.code);
+                    if (!valid(current)) throw new Error();
+                }
+                catalog.actions = catalog.actions.map(row => row.code === action.code ? current : row);
+                render();
+                checkOnly = false;
+                const matches = Object.entries(changes).every(([key, value]) =>
+                    current[key === 'action_name' ? 'prompt_name' : key] === stored(key, value));
+                if (confirmed && !matches) reason = 'The saved action differs from your draft.';
+                if (!reason && matches && Object.keys(changes).length) {
+                    dialog.close();
+                    toast(action.code + (confirmed ? ' saved. NPCs use it from their next turn.' : ' matches your changes.'));
+                    return;
+                }
+                // Carry forward only intended edits. Never resend untouched fields from the old snapshot.
+                if (!('action_name' in changes)) name.value = current.prompt_name;
+                if (!('description' in changes)) description.value = current.description;
+                if (!('return_message' in changes)) returned.value = current.return_message;
+                if (!('activated' in changes)) activated.checked = current.activated;
+                comparison.hidden = false;
+                comparison.replaceChildren(field('Current name', current.prompt_name), field('Current description', current.description),
+                    field('Current return message', current.return_message), field('Current state', current.activated ? 'On' : 'Off'),
+                    field('Currently offered as', offeredAs(current.offers)));
+                base = current;
+                save.textContent = 'Save reviewed changes';
+                status(note, (reason || 'Save not confirmed.') + ' Review your draft against current values.'
+                    + (current.revision ? '' : ' This server cannot check for concurrent edits.'), 'error');
             } catch (error) {
-                if (error?.name !== 'AbortError') status(note, error.message || 'The action could not be saved.', 'error');
+                if (!active()) return;
+                checkOnly = true;
+                save.textContent = 'Check current values';
+                status(note, 'Could not verify the action. Check current values to resume editing.', 'error');
             } finally {
-                save.disabled = false;
+                // Compare the exact submitted draft until a recovery read confirms the stored values.
+                for (const control of form.elements) control.disabled = checkOnly && control !== save;
             }
         });
         return form;

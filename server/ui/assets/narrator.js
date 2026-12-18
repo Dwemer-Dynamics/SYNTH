@@ -140,30 +140,90 @@ SynthUi.page('narrator', ctx => {
     // Narrator actions: the catalog's actions offered to the narrator, with a switch each.
     const actionRows = $('[data-action-rows]');
     const actionStatus = $('[data-actions-status]');
+    // Each row owns its pending intent. A reread for one switch cannot replace another pending row.
+    const actionRow = action => {
+        const code = action.code;
+        const label = h('td');
+        const badge = h('span');
+        const button = h('button', {type: 'button', class: 'btn-sm'});
+        const note = h('div', {role: 'status'});
+        const row = h('tr', {}, label, h('td', {class: 'synth-mono', text: code}), h('td', {}, badge), h('td', {}, button, note));
+        let wanted = !action.activated;
+        let checkOnly = false;
+        const valid = item => item?.code === code && typeof item.activated === 'boolean' && typeof item.prompt_name === 'string'
+            && typeof item.offers?.narrator === 'boolean'
+            && (!Object.hasOwn(item, 'revision') || (typeof item.revision === 'string' && /^[a-f0-9]{64}$/.test(item.revision)));
+        const show = () => {
+            label.textContent = action.prompt_name || code;
+            badge.className = 'synth-pill' + (action.activated ? ' is-ok' : '');
+            badge.textContent = action.activated ? 'On' : 'Off';
+            button.textContent = wanted ? 'Switch on' : 'Switch off';
+        };
+        show();
+        button.addEventListener('click', async () => {
+            if (button.disabled || signal.aborted) return;
+            button.disabled = true;
+            let reason = '';
+            try {
+                let current;
+                if (!checkOnly && valid(action)) {
+                    status(note, 'Saving…');
+                    const body = {activated: wanted, expected_revision: action.revision};
+                    try {
+                        const reply = await api.json(url.edit('/action-catalog/' + encodeURIComponent(code)) + '?scope=narrator',
+                            {method: 'PATCH', body, purpose: api.EDIT, signal});
+                        if (signal.aborted) return;
+                        if (reply.ok === true && reply.code === code && valid(reply.action)
+                            && reply.action.revision && reply.activated === reply.action.activated) current = reply.action;
+                    } catch (error) {
+                        if (signal.aborted) return;
+                        if (!error.unknown) reason = error.code === 'stale_revision'
+                            ? 'Another edit was saved first.' : error.message;
+                    }
+                }
+                if (!current) {
+                    status(note, 'Checking current state…');
+                    const latest = await api.json(url.edit('/action-catalog'), {signal});
+                    if (signal.aborted) return;
+                    current = [...latest.actions, ...latest.custom].find(item => item.code === code);
+                    if (current && !valid(current)) throw new Error();
+                }
+                if (!current?.offers.narrator) {
+                    row.remove();
+                    status(actionStatus, code + ' is no longer offered to the narrator.');
+                    return;
+                }
+                action = current;
+                checkOnly = false;
+                if (action.activated === wanted) {
+                    wanted = !action.activated;
+                    show();
+                    status(note, '');
+                    toast(code + (action.activated ? ' is on.' : ' is off.'));
+                } else {
+                    show();
+                    button.textContent = wanted ? 'Retry switch on' : 'Retry switch off';
+                    status(note, (reason || 'Change not confirmed.') + (wanted ? ' Currently off. Requested on.' : ' Currently on. Requested off.')
+                        + (action.revision ? '' : ' This server cannot check for concurrent edits.'), 'error');
+                }
+            } catch (error) {
+                if (signal.aborted) return;
+                checkOnly = true;
+                button.textContent = 'Check current state';
+                status(note, 'Could not verify the switch.' + (wanted ? ' Requested on.' : ' Requested off.'), 'error');
+            } finally {
+                button.disabled = false;
+            }
+        });
+        return row;
+    };
     const loadActions = async () => {
         try {
             const catalog = await api.json(url.edit('/action-catalog'), {signal});
+            if (signal.aborted) return;
             const actions = [...(catalog.actions ?? []), ...(catalog.custom ?? [])].filter(action => action.offers?.narrator);
             status(actionStatus, actions.length ? '' : 'No action is offered to the narrator.');
-            actionRows.replaceChildren(...actions.map(action => {
-                const button = h('button', {type: 'button', class: 'btn-sm', text: action.activated ? 'Switch off' : 'Switch on'});
-                button.addEventListener('click', async () => {
-                    button.disabled = true;
-                    try {
-                        await api.json(url.edit('/action-catalog/' + encodeURIComponent(action.code)) + '?scope=narrator',
-                            {method: 'PATCH', body: {activated: !action.activated}, purpose: api.EDIT, signal});
-                        toast(action.code + (action.activated ? ' switched off.' : ' switched on.'));
-                        await loadActions();
-                    } catch (error) {
-                        if (error?.name === 'AbortError') return;
-                        button.disabled = false;
-                        actionStatus.closest('.nr-shared').open = true;
-                        status(actionStatus, error.message || 'The action could not be switched.', 'error');
-                    }
-                });
-                return h('tr', {}, h('td', {text: action.prompt_name || action.code}), h('td', {class: 'synth-mono', text: action.code}),
-                    h('td', {}, h('span', {class: 'synth-pill' + (action.activated ? ' is-ok' : ''), text: action.activated ? 'On' : 'Off'})), h('td', {}, button));
-            }));
+            actionRows.replaceChildren(...actions.map(actionRow));
             $('[data-actions]').hidden = false;
         } catch (error) {
             if (error?.name === 'AbortError') return;

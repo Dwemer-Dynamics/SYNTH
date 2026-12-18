@@ -42,6 +42,28 @@ final class ActionCatalog
     /** Scope => the row field that offers an action in it. */
     private const SCOPE_FIELDS = ['npc' => 'available_to_npc', 'follower' => 'available_to_followers', 'narrator' => 'available_to_narrator'];
 
+    /** Both editors compare the same effective fields, independent of whether a custom row exists. */
+    private static function withRevision(array $action): array {
+        $action['revision'] = hash('sha256', json_encode([
+            $action['code'], $action['prompt_name'], $action['description'], $action['return_message'],
+            $action['activated'], $action['offers'],
+        ], JSON_THROW_ON_ERROR));
+
+        return $action;
+    }
+
+    /** Return the same effective row used to display and confirm an edit. */
+    public static function readAction(string $code): ?array {
+        $catalog = self::read();
+        foreach ([...$catalog['actions'], ...$catalog['custom']] as $action) {
+            if ($action['code'] === $code) {
+                return $action;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * The catalog from the database: ActionCustom (the Action Editor's rows) over Action (the stored base rows).
      *
@@ -84,14 +106,15 @@ final class ActionCatalog
                 $overrides[$declaredByLower[$lower]] = self::editedFields($row, $baseByLower[$lower] ?? null);
                 continue;
             }
-            $custom[] = [
+            $custom[] = self::withRevision([
                 'code' => trim((string) $row['code_name']),
                 'prompt_name' => (string) ($row['action_name'] ?? ''),
                 'description' => (string) ($row['description'] ?? ''),
+                'return_message' => (string) ($row['return_message'] ?? ''),
                 'activated' => self::flag($row['is_activated'] ?? false),
                 'offers' => array_map(static fn (string $field): bool => self::flag($row[$field] ?? false), self::SCOPE_FIELDS),
                 'game_function' => self::flag($row['game_function'] ?? false),
-            ];
+            ]);
         }
 
         $actions = [];
@@ -104,7 +127,7 @@ final class ActionCatalog
                     $edited[] = self::EDITABLE[$field];
                 }
             }
-            $actions[] = [
+            $actions[] = self::withRevision([
                 'code' => $code,
                 'family' => $declaration->family,
                 'prompt_name' => (string) $row['action_name'],
@@ -121,7 +144,7 @@ final class ActionCatalog
                 'confirmation' => $declaration->confirmation,
                 'cooldown_seconds' => $declaration->cooldownSeconds,
                 'dispatch' => $declaration->dispatch,
-            ];
+            ]);
         }
 
         $families = [];

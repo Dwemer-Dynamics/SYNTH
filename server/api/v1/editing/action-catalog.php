@@ -9,9 +9,9 @@
  *                                                    narrator; default npc), cooldowns in game time from the stored
  *                                                    records, and the NPC's newest action receipts.
  * - PATCH edit/action-catalog/{code}[?scope=narrator] the Action Editor's overrides of one action (R13b, owner scope):
- *                                                    {action_name?, description?, return_message?, activated?}.
+ *                                                    {action_name?, description?, return_message?, activated?, expected_revision?}.
  *                                                    scope=narrator refuses an action the narrator is not offered.
- *                                                    -> {code, activated}; 404 not_found, 409 name_taken.
+ *                                                    -> {code, activated, action}; 404 not_found, 409 name_taken or stale_revision.
  *
  * A PATCH also needs the edit API write gate: LocalAccess, the browser guard for writes and "X-Synth-Request: edit-api".
  *
@@ -79,7 +79,7 @@ if (!isset($route, $method)) {
         } catch (\Synth\Managers\ActionsManager\ActionOverrideRefused $refused) {
             $status = match ($refused->reason) {
                 'not_found' => 404,
-                'name_taken' => 409,
+                'name_taken', 'stale_revision' => 409,
                 'unavailable' => 503,
                 'failed' => 500,
                 default => 400,
