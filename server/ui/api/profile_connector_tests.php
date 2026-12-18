@@ -326,7 +326,7 @@ function profileConnectorTestsBuildPlan(): array
         $profileRows[] = [
             'id' => $profileId,
             'label' => profileConnectorTestsString($profile['label'] ?? ("Profile #{$profileId}")),
-            'default_npc' => profileConnectorTestsBoolish($profile['default_npc'] ?? false),
+            'default_npc' => in_array($profile['default_npc'] ?? null, [1, '1'], true),
             'default_narrator' => profileConnectorTestsBoolish($profile['default_narrator'] ?? false),
             'slots' => $slots,
         ];
