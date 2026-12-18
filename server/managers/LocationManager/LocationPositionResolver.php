@@ -33,26 +33,29 @@ final class LocationPositionResolver
     ];
 
     /**
-     * The map worldspace of every worldspace, following stored map links to a worldspace that maps to itself.
+     * Only resolved maps. A cycle or a chain beyond the depth limit supplies no coordinates.
      *
-     * @param list<array{worldspace_id: int, map_worldspace_id: ?int}> $worldspaces
+     * @param list<array{worldspace_id: int, parent_worldspace_id: ?int, map_worldspace_id: ?int}> $worldspaces
      * @return array<int, int> worldspace id => map worldspace id
      */
     public static function mapWorldspaces(array $worldspaces): array
     {
         $next = [];
         foreach ($worldspaces as $worldspace) {
-            $next[$worldspace['worldspace_id']] = $worldspace['map_worldspace_id'] ?? $worldspace['worldspace_id'];
+            $id = $worldspace['worldspace_id'];
+            // A non-self link signals sharing, whether it holds a resolved root or a pending direct parent.
+            $map = $worldspace['map_worldspace_id'] ?? $id;
+            $next[$id] = $map !== $id ? ($worldspace['parent_worldspace_id'] ?? $id) : $id;
         }
         $maps = [];
         foreach (array_keys($next) as $id) {
             $current = $id;
             for ($depth = 0; $depth < self::MAX_DEPTH; $depth++) {
-                $step = $next[$current] ?? $current;
+                $step = $next[$current];
                 if ($step === $current || !isset($next[$step])) break;
                 $current = $step;
             }
-            $maps[$id] = $current;
+            if ($next[$current] === $current) $maps[$id] = $current;
         }
 
         return $maps;

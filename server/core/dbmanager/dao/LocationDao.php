@@ -412,13 +412,12 @@ final class LocationDao
     }
 
     /**
-     * The map worldspaces that place catalog locations, with their plugin, editor id, name, place count and the extent of
-     * those places in game units (the Background Life map), most places first.
+     * Two mapped worlds for the same manifest key suffice to reject an ambiguous binding.
      *
      * @return list<array{worldspace_id: int, plugin: string, editor_id: ?string, name: ?string, places: int, min_x: float,
      *     min_y: float, max_x: float, max_y: float}>
      */
-    public function mapWorldspaces(): array
+    public function mapWorldspaces(string $plugin, string $editorId): array
     {
         return array_map(static fn(array $row): array => ['worldspace_id' => (int) $row['worldspace_id'], 'plugin' => (string) $row['plugin'],
             'editor_id' => $row['editor_id'] === null ? null : (string) $row['editor_id'], 'name' => $row['name'] === null ? null : (string) $row['name'],
@@ -428,7 +427,10 @@ final class LocationDao
                 "SELECT w.worldspace_id, w.plugin, w.editor_id, w.name, count(*) AS places, min(l.map_x) AS min_x, min(l.map_y) AS min_y,
                         max(l.map_x) AS max_x, max(l.map_y) AS max_y
                    FROM public.core_location l JOIN public.core_worldspace w ON w.worldspace_id = l.map_worldspace_id
-                  WHERE l.kind = 'game' AND l.map_x IS NOT NULL GROUP BY w.worldspace_id ORDER BY count(*) DESC, w.worldspace_id LIMIT 100"
+                  WHERE l.kind = 'game' AND l.map_x IS NOT NULL
+                    AND w.plugin = :plugin AND lower(w.editor_id COLLATE \"C\") = :editor_id
+                  GROUP BY w.worldspace_id LIMIT 2",
+                ['plugin' => $plugin, 'editor_id' => strtolower($editorId)]
             ));
     }
 

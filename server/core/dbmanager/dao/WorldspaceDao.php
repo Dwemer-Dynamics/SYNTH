@@ -72,10 +72,12 @@ final class WorldspaceDao
             ['map' => $mapWorldspaceId, 'id' => $worldspaceId]);
     }
 
-    /** The map worldspace of the worldspace with this plugin-local identity, or null when the catalog has never seen it. */
+    /** The map worldspace of the worldspace with this plugin-local identity, or null for an unknown world or pending parent link. */
     public function mapOfRef(string $plugin, int $baseid): ?int
     {
-        $value = $this->connection()->fetchOne('SELECT map_worldspace_id FROM public.core_worldspace WHERE plugin = :plugin AND baseid = :baseid',
+        $value = $this->connection()->fetchOne('SELECT w.map_worldspace_id FROM public.core_worldspace w
+             JOIN public.core_worldspace root ON root.worldspace_id = w.map_worldspace_id
+             WHERE w.plugin = :plugin AND w.baseid = :baseid AND root.map_worldspace_id = root.worldspace_id',
             ['plugin' => strtolower($plugin), 'baseid' => $baseid]);
 
         return $value === false || $value === null ? null : (int) $value;
