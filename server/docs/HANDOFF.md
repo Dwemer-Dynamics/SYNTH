@@ -156,6 +156,9 @@ Settings → Tools → Automations shows the loaded playthrough and can drop one
 
 ## NPC profile selection
 
+Open saved shared profile follows the last confirmed assignment. View assigned NPCs filters by that
+exact ID. Both links open a separate tab so drafts stay in the original editor.
+
 The NPC filter, editor, history and bulk move use profile IDs to distinguish identical names.
 The Switch prompt shows both profiles and whether the move includes locked NPCs.
 

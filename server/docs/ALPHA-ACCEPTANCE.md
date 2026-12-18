@@ -175,6 +175,10 @@ See `managers/ContextManager/README.md` ("NpcPerception").
 
 ## NPC profile selection
 
+- [ ] Change the NPC profile without saving. Open the saved profile and return through View assigned NPCs.
+      Check both drafts survive. Confirm a rejected save leaves the link unchanged and a successful save updates it.
+- [ ] Try a missing profile and repeated profile filters. Verify no other profile opens and Clear restores browsing.
+
 - [ ] Use two profiles with the same name. Check IDs in the filter, editor and history.
 - [ ] Check the source, target and locked NPC choice before typing Switch. Cancel without a write.
 - [ ] Open an NPC whose profile is missing from the choices. Verify the ID stays visible without a pending change.

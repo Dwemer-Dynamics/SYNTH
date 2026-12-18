@@ -142,6 +142,9 @@ chevo's NPC list and editor. The list pages the edit API's `npc` entity 48 at a 
 Favorites and Locked filters and the name letters (`prefix[npc_name]`, a list parameter added to the edit API for it),
 and First, Previous, a ten-number window, Next and Last.
 Profile choices show the name followed by its ID for keyboard search. Blank and unavailable labels show the ID alone.
+The NPC editor opens the saved shared profile in a new tab and marks unsaved selections separately.
+View assigned NPCs opens the list filtered by explicit assignment. Inherited defaults do not count.
+The two profile lists each load 500 rows in different orders. An ID outside the shared editor list stays unavailable.
 An unlisted current profile stays visible as a disabled option. The view and the open NPC (`&npc=<id>` or `&npc=new`) live in
 the address. The editor dialog has chevo's tabs: General (record fields plus the Private thoughts and Dynamic profile
 overrides, stored in `extended_data.PRIVATE_THOUGHTS_ENABLED`, the `dynamic_profile` column and
