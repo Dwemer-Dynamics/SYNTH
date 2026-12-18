@@ -32,13 +32,30 @@ The Control Panel's Database page (`/ui/?section=control&tab=database`), served 
   heard from (session update or protocol event) within the last 15 minutes.
 - Restore and reset first make a verified safety backup (`pre-restore`, `pre-reset`, the newest 5 of each kept);
   nothing is changed when it fails.
-- A restore refuses a backup made from another database name or from a newer server. It verifies the dump's SHA-256,
-  then runs, in one transaction, a prelude that drops the database's own objects (never an extension's) and the
-  archive's SQL (without schema and extension entries, owners or grants). Any error rolls everything back. A backup
-  from an older schema is then brought up to date with `tools/bootstrap-database.php`.
-- The reset deletes every row of every public table with a `playthrough_id` column (and, when asked, the LLM request log
-  and message queue) in one transaction, referencing tables first, with a 10 second lock timeout. Settings, profiles,
-  connectors, NPC registrations, libraries, prompts and backups stay.
+- Restore checks the database name, core migration version and dump checksum. The restore transaction
+  replaces user objects, including SYNTH extension tables. It preserves objects managed by PostgreSQL
+  extensions and omits owners and grants. A transaction failure rolls back the replacement.
+- For older core schemas, `tools/bootstrap-database.php` runs after commit. If that step fails, the
+  restored database remains in place. Resolve the migration warning before resuming work.
+- Reset targets public `core_*` tables with a `playthrough_id` column and optionally the request log and
+  message queue. It deletes referencing rows first in one transaction with a 10-second lock timeout.
+  Settings, profiles, connectors, NPC registrations, libraries, prompts and backups stay. Reset leaves `ext_*` tables and extension store keys intact, even for a reset playthrough.
+
+## Restoring with SYNTH extensions
+
+A database backup includes `core_extension_store`, `core_extension_migration` and extension tables.
+Restoring it can remove tables created since the snapshot. Installed code, `conf/extensions.json`,
+queued files and legacy files under `data/extensions/` stay on disk. First use can import missing keys
+from a remaining legacy file.
+
+1. Pause extension traffic and workers before restoring. Keep a matching copy of the installed files
+   and settings separately from the database backup.
+2. After restore and core migration, compare every installed extension's forward SQL files with the
+   restored `core_extension_migration` rows, including disabled extensions. Match `extension_id`, the
+   filename without `.sql` and the SHA-256 of the exact file bytes. Check both directions.
+3. Keep affected extensions paused if files are missing, unreadable, changed or pending, or if a
+   recorded extension is absent. Reconcile versions before enabling or migrating. Matching core
+   versions alone cannot confirm compatibility. Restart workers after reconciliation.
 
 ## Not here
 

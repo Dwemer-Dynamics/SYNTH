@@ -110,9 +110,12 @@ An extension declares what it adds in its manifest: `permissions` (`http.routes`
 - **Migrations**: `extensions/<id>/migrations/NNNN_name.sql`. `MigrationChecker` allows only table, index and sequence
   statements and row changes, one statement at a time, and every relation must start with `ext_<id>_`; functions, triggers,
   views, schemas, COPY, GRANT, DO, subselects, comma joins, quoted identifiers and other schemas are refused. A refused file
-  makes the manifest invalid. `php bin/extensions.php enable <id>` or `migrate <id>` applies pending files, each in one
-  transaction with its `core_extension_migration` row (SHA-256); a changed applied file is refused. The web `enable`
-  endpoint cannot run migrations (no booted database session): use the command line first.
+  makes the manifest invalid. Both web enable and `php bin/extensions.php enable <id>` apply pending
+  migrations. Use `php bin/extensions.php migrate <id>` to apply them separately. Each file commits
+  with its SHA-256 in `core_extension_migration`. If a later file fails, earlier commits remain.
+  Changing an applied file causes migration to fail. File-only switches need no database connection.
+  Before upgrading existing data, take a [database backup](../DatabaseBackups/README.md).
+  Restoring it affects the entire database.
 
 ## Writing an extension
 
