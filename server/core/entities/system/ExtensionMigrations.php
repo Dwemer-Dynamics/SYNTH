@@ -21,6 +21,11 @@ final class ExtensionMigrations
         return $this->dao->withMigrationLock($id, $operation);
     }
 
+    /** @return array<string, array<string, string>> */
+    public function ledger(): array {
+        return $this->dao->migrationLedger();
+    }
+
     public function applied(string $id): array
     {
         return $this->dao->appliedMigrations($id);
