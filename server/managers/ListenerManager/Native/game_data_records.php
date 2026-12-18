@@ -513,7 +513,9 @@ function handleNearbyActorsUpdate(array $data, \Synth\Core\DbManager\Characters\
         }
 
         $profileFields = [
-            'refid' => cleanBridgeString($actor['refid'] ?? ''),
+            'refid' => \Synth\Managers\NpcRegistration\ActorProfileRegistration::resolveReference([
+                $actor['refid'] ?? null, $actor['identity']['refid'] ?? null,
+            ], true),
             'baseid' => cleanBridgeString($actor['baseid'] ?? ''),
             'gender' => cleanBridgeString($actor['gender'] ?? ''),
             'race' => cleanBridgeString($actor['race'] ?? ''),

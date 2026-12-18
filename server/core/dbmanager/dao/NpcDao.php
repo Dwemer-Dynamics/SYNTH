@@ -544,16 +544,25 @@ class NpcDao
             if (!$existing) {
                 throw new \RuntimeException('Legacy NPC changed during registration.');
             }
-            $previous = trim((string) $existing['refid']);
-            // Only collapse equivalent hex forms. Do not strip arbitrary characters from opaque legacy references.
-            $reference = static fn(string $value): string => preg_match('/^(?:0x)?([a-f0-9]{1,8})$/iD', $value, $match)
-                ? str_pad(strtoupper($match[1]), 8, '0', STR_PAD_LEFT) : $value;
-            if ($previous !== '' && $refid !== '' && $reference($previous) !== $reference($refid)) {
-                throw new \RuntimeException('Conflicting legacy NPC reference.');
-            }
         }
         array_push($parameters, $mappedCreature ? 'true' : 'false', $nullable($actorProfileVoice));
-        $this->connection()->executeStatement(
+        // PostgreSQL checks the locked conflict row, even if a competing seed just created or changed it.
+        // Missing references retain name-only matching. Opaque references must match exactly.
+        $ownership = '';
+        if ($actorId === null) {
+            $ownership = " WHERE public.core_npc.scope_playthrough_id IS NULL";
+            if ($refid !== '') {
+                $stored = "btrim(public.core_npc.refid, E' \\t\\n\\r\\013')";
+                $ownership .= " AND (NULLIF({$stored}, '') IS NULL OR {$stored} = EXCLUDED.refid";
+                if (preg_match('/^(?:0x)?([a-f0-9]{1,8})$/iD', $refid, $match)) {
+                    $ownership .= " OR ({$stored} ~ '^(0[xX])?[a-fA-F0-9]{1,8}$'
+                        AND lpad(upper(regexp_replace({$stored}, '^0[xX]', '')), 8, '0') = ?)";
+                    $parameters[] = str_pad(strtoupper($match[1]), 8, '0', STR_PAD_LEFT);
+                }
+                $ownership .= ')';
+            }
+        }
+        $affected = $this->connection()->executeStatement(
             $insert." DO UPDATE SET
             npc_name = EXCLUDED.npc_name,
             md5 = COALESCE(NULLIF(public.core_npc.md5, ''), EXCLUDED.md5),
@@ -599,9 +608,12 @@ class NpcDao
                     THEN COALESCE(public.core_npc.extended_data, '{}'::jsonb)
                 ELSE COALESCE(public.core_npc.extended_data, '{}'::jsonb) || EXCLUDED.extended_data
             END,
-            gamets_last_updated = EXCLUDED.gamets_last_updated",
+            gamets_last_updated = EXCLUDED.gamets_last_updated{$ownership}",
             $parameters
         );
+        if ($actorId === null && $affected !== 1) {
+            throw new \RuntimeException('Conflicting legacy NPC owner.');
+        }
         return 0;
     }
 

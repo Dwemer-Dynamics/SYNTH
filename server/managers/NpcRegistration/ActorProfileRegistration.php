@@ -35,6 +35,36 @@ final class ActorProfileRegistration
         return false;
     }
 
+    // Check all supplied references before any cast or write. Keep the first spelling for legacy lookups.
+    public static function resolveReference(array $references, bool $bridge = false): string
+    {
+        $selected = '';
+        $key = null;
+        foreach ($references as $reference) {
+            if ($reference === null) {
+                continue;
+            }
+            if ((!is_string($reference) && !is_int($reference)) || str_contains((string) $reference, "\0")) {
+                throw new \InvalidArgumentException('Invalid legacy NPC reference.');
+            }
+            $value = $bridge ? \cleanBridgeString($reference) : trim((string) $reference);
+            if ($value === '') {
+                continue;
+            }
+            $candidate = preg_match('/^(?:0x)?([a-f0-9]{1,8})$/iD', $value, $match)
+                ? str_pad(strtoupper($match[1]), 8, '0', STR_PAD_LEFT) : $value;
+            if ($key !== null && $candidate !== $key) {
+                throw new \InvalidArgumentException('Conflicting legacy NPC references.');
+            }
+            $key = $candidate;
+            if ($selected === '') {
+                $selected = $value;
+            }
+        }
+
+        return $selected;
+    }
+
     private static function flattenFields(array $data): array
     {
         $identity = is_array($data['identity'] ?? null) ? $data['identity'] : [];
@@ -43,7 +73,7 @@ final class ActorProfileRegistration
         $stats = is_array($data['stats'] ?? null) ? $data['stats'] : [];
 
         $fields = [
-            'refid' => \firstNonEmptyString([$data['refid'] ?? '', $identity['refid'] ?? '']),
+            'refid' => self::resolveReference([$data['refid'] ?? null, $identity['refid'] ?? null], true),
             'baseid' => \firstNonEmptyString([$data['baseid'] ?? '', $identity['baseid'] ?? '']),
             'gender' => \firstNonEmptyString([$data['gender'] ?? '', $identity['gender'] ?? '']),
             'race' => \firstNonEmptyString([$data['race'] ?? '', $identity['race'] ?? '']),

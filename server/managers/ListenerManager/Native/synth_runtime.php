@@ -436,7 +436,11 @@ function synth_upsert_npc_profile(object $db, string $npcName, string $refid, ar
         return 0;
     }
 
-    if ($refid === '' && !empty($profileFields['refid'])) {
+    if ($actorId === null) {
+        $refid = \Synth\Managers\NpcRegistration\ActorProfileRegistration::resolveReference([
+            $refid, $profileFields['refid'] ?? null, $profileFields['identity']['refid'] ?? null,
+        ]);
+    } elseif ($refid === '' && !empty($profileFields['refid'])) {
         $refid = strval($profileFields['refid']);
     }
 
