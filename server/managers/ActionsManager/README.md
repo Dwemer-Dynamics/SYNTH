@@ -101,6 +101,16 @@ issue is the newer of its v1 `core_action_issued` row and its newest receipt tha
 still decides through `ActionResolver` and `ActionEligibility` with the request's own clock, history and capabilities.
 Both functions are pure; `read()` and `forActor()` do the reads through the system entities.
 
+For **All on** or **All off**, the page confirms the filtered count before sending
+`POST /api/v1/edit/action-catalog/batch` with `X-Synth-Request: edit-api`. The JSON body contains the exact
+`family` key, a boolean `activated` and a `changes` array. Include the `code` and `expected_revision` of every
+shown built-in in the family, even those already in the requested state. The limit is 128 unique actions and
+64 KiB. The optional `?scope=narrator` restricts eligibility. Activation affects all scopes that offer the action.
+
+The server checks the entire set in one transaction. A stale revision returns 409 without changing any action.
+A successful response includes `family`, `activated` and the complete `actions` rows in request order.
+If confirmation fails, reload the catalog and review the filtered group before retrying.
+
 ### Not here yet
 
 - `core_action_metadata` (chevo's shape) exists but nothing reads or writes it: action policy is code-owned.
