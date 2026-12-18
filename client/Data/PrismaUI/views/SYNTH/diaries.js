@@ -120,7 +120,9 @@ function createDiaryReader(byId, read, back) {
     newer.onclick = () => request('newer');
 
     function key(event) {
-        if (authors.contains(event.target) && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+        if (event.repeat && ['Enter', ' '].includes(event.key)) {
+            event.preventDefault();
+        } else if (authors.contains(event.target) && ['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
             event.preventDefault();
             const buttons = [...authors.querySelectorAll('button')];
             const last = buttons.length - 1;
