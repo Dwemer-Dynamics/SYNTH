@@ -208,7 +208,8 @@ SynthUi.page('profiles', ctx => {
 
     // Recovery must receive a complete versioned row before replacing either draft.
     const versioned = (item, id) => item?.id === id && typeof item.revision === 'string' && /^[a-f0-9]{64}$/.test(item.revision)
-        && Object.hasOwn(item, 'metadata') && Object.hasOwn(item, 'label');
+        && Object.hasOwn(item, 'metadata') && Object.hasOwn(item, 'label')
+        && (item.label === null || typeof item.label === 'string');
     const readProfile = async id => {
         const answer = await api.json(url.edit('/profile/' + id), {signal});
         if (answer.ok !== true || Object.keys(answer).length !== 2 || !versioned(answer.item, id)
@@ -535,7 +536,6 @@ SynthUi.page('profiles', ctx => {
                 const values = item?.metadata;
                 if (code !== 200 || response.redirected !== false || answer?.ok !== true || Object.keys(answer).length !== 2
                     || !Object.hasOwn(answer, 'ok') || !Object.hasOwn(answer, 'item') || typeof item?.revision !== 'string'
-                    || (item.label !== null && typeof item.label !== 'string')
                     || !values || typeof values !== 'object' || (Array.isArray(values) && values.length)
                     || Object.entries(comment_chances).some(([key, value]) => value.clear
                         ? Object.hasOwn(values, key) : !Object.hasOwn(values, key) || values[key] !== value)) {
