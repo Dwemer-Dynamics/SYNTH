@@ -215,6 +215,7 @@ those two pages only, over `ui/api/profile_connector_tests.php`.
 The Roleplay pages followed (P37), styled by `assets/roleplay.css` (and `assets/control.css` for the list pages), with
 the Event Log's two views (`components/roleplay-views.twig`) under the header:
 
+- `?section=roleplay&tab=questgen` keeps quest edits locked during a write and its refresh. Retry refresh cannot repeat an action.
 - `?section=roleplay&tab=eventlog` (`roleplay-events.twig`, `assets/roleplay-events.js`): `core_context_event` from the
   read-only edit API (`/api/v1/edit/context-event`, newest first) with the type list from `/api/v1/roleplay/event-types`.
   Delete chosen lines or the newest 5 to 100 through `/api/v1/edit/event-edits`; a bar offers Undo after each delete, and

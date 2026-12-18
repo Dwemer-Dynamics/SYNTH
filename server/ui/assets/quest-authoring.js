@@ -26,7 +26,31 @@ SynthUi.page('questgen', ctx => {
     let characters = [];
     let open = null;
     let dirty = false;
-    guard(() => dirty);
+    const retry = h('button', {type: 'button', text: 'Retry refresh', hidden: true});
+    line.after(retry);
+    let pending = false;
+    let recovery = null;
+    let review = false;
+    guard(() => dirty || (pending && !!pt));
+
+    // Keep one owner through the write and its readback. Recovery allows only another read.
+    const lock = busy => {
+        pending = busy;
+        const blocked = busy || !!recovery;
+        ptSelect.disabled = $('[data-new]').disabled = blocked;
+        stopAll.disabled = blocked || !activationFingerprint;
+        $('[data-editor]').inert = blocked;
+        retry.hidden = !recovery;
+        retry.disabled = busy;
+    };
+    const focusBack = target => {
+        if (!signal.aborted && document.activeElement === document.body) {
+            (target.disabled || !target.isConnected ? form.elements.title : target).focus();
+        }
+    };
+    const address = id => history.replaceState(null, '', url.ui('/', {
+        section: 'roleplay', tab: 'questgen', playthrough: pt, ...(id ? {quest: id} : {}),
+    }));
 
     const base = () => url.root('/edit/quests/' + encodeURIComponent(pt));
     const nameOf = id => characters.find(row => row.id === id)?.name || '#' + id;
@@ -63,9 +87,11 @@ SynthUi.page('questgen', ctx => {
     };
     const fill = quest => {
         open = quest;
+        review = false;
         const definition = quest?.definition ?? {title: '', briefing: '', steps: [{id: 'step_1'}], cast: [], topics: []};
         form.elements.title.value = definition.title;
         form.elements.briefing.value = definition.briefing;
+        form.elements.cast.replaceChildren(...characters.map(row => h('option', {value: String(row.id), text: row.name || '#' + row.id})));
         const cast = new Set(definition.cast ?? []);
         Array.from(form.elements.cast.options).forEach(option => { option.selected = cast.has(Number(option.value)); });
         steps.replaceChildren();
@@ -109,21 +135,38 @@ SynthUi.page('questgen', ctx => {
                 h('span', {class: 'pf-item-meta', text: stateOf(quest) + ' · ' + quest.definition.steps.length + ' steps · '
                     + quest.definition.steps.map(step => nameOf(step.trigger.character_id)).filter((name, index, all) => all.indexOf(name) === index).join(', ')}));
             button.addEventListener('click', () => {
+                if (pending || recovery) return;
                 if (dirty && !window.confirm('Discard the unsaved changes?')) return;
                 fill(quest);
                 form.elements.title.focus();
-                history.replaceState(null, '', url.ui('/', {section: 'roleplay', tab: 'questgen', playthrough: pt, quest: quest.quest_id}));
+                address(quest.quest_id);
             });
             return h('li', {}, button);
         }) : [h('li', {class: 'synth-muted', text: 'No quests yet. Write one with New quest.'})]));
     };
-    const load = async keep => {
+    const load = async (keep, owner) => {
         stopAll.disabled = true;
         activationFingerprint = null;
-        const body = await api.json(url.root('/edit/quests/' + encodeURIComponent(pt || params.get('playthrough') || 'current')), {signal});
+        const body = await api.json(url.root('/edit/quests/' + encodeURIComponent(owner?.pt || pt || params.get('playthrough') || 'current')), {signal});
+        if (signal.aborted) return;
+        // The read endpoint falls back to another playthrough if the requested one vanished.
+        if (owner && (body.ok !== true || body.playthrough_id !== owner.pt
+            || !body.playthroughs.some(row => row.playthrough_id === owner.pt))) {
+            throw new Error('The original playthrough is unavailable.');
+        }
         if (!body.playthrough_id) {
             status(line, 'No playthrough has NPCs yet. Quests can be written once the game has sent the NPCs of a playthrough.');
             return;
+        }
+        if (owner && (!Array.isArray(body.characters) || !Array.isArray(body.quests)
+            || body.quests.some(row => !Array.isArray(row.definition?.steps) || !Array.isArray(row.reached_steps)))) {
+            throw new Error('Incomplete quest details.');
+        }
+        const matches = body.quests.filter(quest => quest.quest_id === keep);
+        const selected = matches[0];
+        if (owner && (matches.length > 1 || (owner.deleted && selected)
+            || (owner.saved && (!selected || !Number.isSafeInteger(selected.revision) || selected.revision < owner.saved)))) {
+            throw new Error('The refreshed quests do not match the change.');
         }
         pt = body.playthrough_id;
         ptSelect.replaceChildren(...body.playthroughs.map(row => h('option', {value: row.playthrough_id,
@@ -132,29 +175,36 @@ SynthUi.page('questgen', ctx => {
         characters = body.characters;
         quests = body.quests;
         activationFingerprint = pt === body.loaded_playthrough_id ? body.activation_fingerprint : null;
-        stopAll.disabled = !activationFingerprint;
         stopAll.title = pt !== body.loaded_playthrough_id ? 'Only available for the loaded playthrough.'
             : activationFingerprint ? 'Verify the loaded game before confirming.' : 'No active AI quests in this playthrough.';
-        form.elements.cast.replaceChildren(...characters.map(row => h('option', {value: String(row.id), text: row.name || '#' + row.id})));
+
         $('[data-switches]').textContent = 'Conversation progress ' + (body.progression_enabled ? 'on' : 'off (AI Quest Progression)')
             + ' · rewards ' + (body.rewards_enabled ? 'on' : 'off (AI Quest Rewards)') + ', in Global Settings.';
         $('[data-editor]').hidden = false;
         status(line, quests.length + ' quest' + (quests.length === 1 ? '' : 's') + ' in this playthrough.');
         render();
-        fill(quests.find(quest => quest.quest_id === keep) ?? null);
+        if (owner && dirty && !owner.saved && !owner.deleted) {
+            // An operation affects a stored revision, never the unsaved fields. Do not rebase a draft.
+            review = owner.id ? !selected || selected.revision !== owner.revision : review || !!owner.uncertainNew;
+            if (!review) open = selected ?? null;
+            showRevision(open);
+            status(notice, owner.message + (review ? ' Check Saved quests before continuing.' : ' Your edits are still unsaved.'));
+        } else {
+            fill(selected ?? null);
+            if (owner && !owner.saved) address(selected?.quest_id);
+        }
     };
 
     stopAll.addEventListener('click', async () => {
         if (!activationFingerprint || stopAll.disabled) return;
-        stopAll.disabled = true;
-        $('[data-editor]').inert = true;
-        ptSelect.disabled = true;
-        $('[data-new]').disabled = true;
+        lock(true);
+        let stopping = false;
         try {
             status(line, 'Checking the loaded game…');
             const prepared = await api.json(base() + '/prepare-stop-all', {method: 'POST', purpose: api.EDIT, signal,
                 body: {activation_fingerprint: activationFingerprint}});
             if (signal.aborted) return;
+            if (prepared.ok !== true || !/^[a-f0-9]{64}$/.test(prepared.stop_all_token)) throw new Error('Could not verify the loaded game.');
             const count = quests.filter(quest => quest.active_revision !== null).length;
             const typed = window.prompt(`Stop all active AI quests (${count}) in the loaded playthrough “${pt}”?
 
@@ -170,8 +220,11 @@ Type STOP ALL to confirm.`);
                 return;
             }
             status(line, 'Rechecking the loaded game…');
+            stopping = true;
             const body = await api.json(base() + '/stop-all', {method: 'POST', purpose: api.EDIT, signal,
                 body: {confirm: typed.trim(), activation_fingerprint: activationFingerprint, stop_all_token: prepared.stop_all_token}});
+            if (signal.aborted) return;
+            if (body.ok !== true || !Number.isSafeInteger(body.stopped_count) || body.stopped_count < 0) throw new Error();
             activationFingerprint = null;
             stopAll.title = 'No active AI quests in this playthrough.';
             // Update only activation labels. Reloading the form would discard an unsaved draft.
@@ -180,67 +233,126 @@ Type STOP ALL to confirm.`);
             showRevision(open);
             status(line, body.stopped_count === 1 ? 'Stopped 1 AI quest.' : `Stopped ${body.stopped_count} AI quests.`);
         } catch (error) {
-            if (error?.name !== 'AbortError') status(line, error.message || 'Reload to check which quests are active.', 'error');
+            if (signal.aborted) return;
+            if (stopping && error.unknown !== false) {
+                recovery = {pt, id: open?.quest_id, revision: open?.revision, button: stopAll,
+                    message: 'Stop all outcome unknown. Check which quests are active.'};
+                status(line, recovery.message, 'error');
+            } else status(line, error.message || 'Could not verify the loaded game.', 'error');
         } finally {
-            $('[data-editor]').inert = false;
-            ptSelect.disabled = false;
-            $('[data-new]').disabled = false;
-            stopAll.disabled = !activationFingerprint;
+            lock(false);
+            focusBack(recovery ? retry : stopAll);
         }
     });
 
     form.addEventListener('input', () => { dirty = true; });
     $('[data-add-step]').addEventListener('click', () => { addStep({id: 'step_' + (steps.children.length + 1)}); dirty = true; });
     $('[data-add-topic]').addEventListener('click', () => { addTopic({}); dirty = true; });
-    $('[data-new]').addEventListener('click', () => { if (!dirty || window.confirm('Discard the unsaved changes?')) fill(null); });
+    $('[data-new]').addEventListener('click', () => {
+        if (pending || recovery || (dirty && !window.confirm('Discard the unsaved changes?'))) return;
+        fill(null);
+        address(null);
+    });
     ptSelect.addEventListener('change', () => {
+        if (pending || recovery) { ptSelect.value = pt; return; }
         window.location.assign(url.ui('/', {section: 'roleplay', tab: 'questgen', playthrough: ptSelect.value}));
     });
-    form.addEventListener('submit', async event => {
-        event.preventDefault();
-        const save = form.querySelector('button[type="submit"]');
-        save.disabled = true;
-        stopAll.disabled = true;
+
+    // Both the first readback and Retry use the original target, never another POST.
+    const refresh = async owner => {
+        lock(true);
+        status(line, owner.message + ' Refreshing quests…');
         try {
-            const request = {definition: definition()};
-            if (open) Object.assign(request, {quest_id: open.quest_id, expected_revision: open.revision});
-            const body = await api.json(base() + '/save', {method: 'POST', body: request, purpose: api.EDIT, signal});
-            dirty = false;
-            await load(body.quest_id);
-            toast('Saved revision ' + body.revision + '.' + (open?.active_revision !== null && open?.active_revision !== body.revision ? ' Activate it to use it.' : ''));
+            if (owner.saved && !recovery) address(owner.id);
+            await load(owner.id, owner);
+            if (signal.aborted) return;
+            recovery = null;
+            toast(owner.message + (owner.saved && open?.revision === owner.saved && open.active_revision != null && open.active_revision !== owner.saved
+                ? ' Activate it to use it.' : ''));
         } catch (error) {
-            if (error?.name !== 'AbortError') status(notice, error.message || 'The quest was not saved.', 'error');
+            if (signal.aborted) return;
+            recovery = owner;
+            status(line, owner.message + ' Refresh failed. ' + error.message, 'error');
         } finally {
-            save.disabled = false;
-            stopAll.disabled = !activationFingerprint;
+            lock(false);
+            focusBack(recovery ? retry : owner.button);
         }
+    };
+    retry.addEventListener('click', () => {
+        if (!pending && recovery) refresh(recovery);
+    });
+
+    const write = async (button, op, body) => {
+        const owner = {pt, id: open?.quest_id, revision: open?.revision, button};
+        const saving = op === 'save';
+        const path = saving ? '/save' : '/' + encodeURIComponent(owner.id) + '/' + op;
+        lock(true);
+        status(line, saving ? 'Saving revision…' : 'Updating quest…');
+        status(notice, '');
+        try {
+            const result = await api.json(base() + path, {method: 'POST', body, purpose: api.EDIT, signal});
+            if (signal.aborted) return;
+            if (result.ok !== true) throw new Error();
+            if (saving) {
+                if (typeof result.quest_id !== 'string' || !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(result.quest_id)
+                    || (!owner.id && quests.some(quest => quest.quest_id === result.quest_id))
+                    || (owner.id && result.quest_id !== owner.id) || result.revision !== (owner.revision ?? 0) + 1) throw new Error();
+                owner.id = result.quest_id;
+                owner.saved = result.revision;
+                owner.message = 'Saved revision ' + result.revision + '.';
+            } else {
+                const accepted = {activate: result.active_revision === owner.revision, complete: result.recorded === true,
+                    restart: Number.isSafeInteger(result.forgotten_steps), stop: typeof result.stopped === 'boolean', delete: result.deleted === true};
+                if (!accepted[op]) throw new Error();
+                owner.deleted = op === 'delete';
+                owner.message = {activate: 'Activated.', complete: 'Step marked done.', restart: 'Restarted.',
+                    stop: result.stopped ? 'Stopped.' : 'Already inactive.', delete: 'Deleted.'}[op];
+            }
+        } catch (error) {
+            if (signal.aborted) return;
+            if (error.unknown === false) {
+                status(line, 'Quest change refused.', 'error');
+                status(notice, error.message, 'error');
+            } else {
+                owner.uncertainNew = saving && !owner.id;
+                owner.message = 'Change outcome unknown. Check Saved quests before trying again.';
+                recovery = owner;
+                status(line, owner.message, 'error');
+            }
+            lock(false);
+            focusBack(recovery ? retry : button);
+            return;
+        }
+        await refresh(owner);
+    };
+
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (pending || recovery || !pt) return;
+        if (review && !window.confirm('Check Saved quests first. Saving again may duplicate a quest or conflict with a newer revision. Continue?')) return;
+        const request = {definition: definition()};
+        if (open) Object.assign(request, {quest_id: open.quest_id, expected_revision: open.revision});
+        write(form.querySelector('button[type="submit"]'), 'save', request);
     });
     const QUESTIONS = {
         restart: 'Forget every step this quest reached?',
         delete: 'Delete this quest and all its revisions? This cannot be undone.',
         activate: 'Activate this revision? An active quest switching revision starts again at its first step.',
     };
-    root.querySelectorAll('[data-op]').forEach(button => button.addEventListener('click', async () => {
+    root.querySelectorAll('[data-op]').forEach(button => button.addEventListener('click', () => {
         const op = button.dataset.op;
-        if (!open || (dirty && op !== 'delete' && !window.confirm('Your unsaved changes are not part of this revision. Continue?'))) return;
-        if (QUESTIONS[op] && !window.confirm(QUESTIONS[op])) return;
-        button.disabled = true;
-        stopAll.disabled = true;
-        try {
-            await api.json(base() + '/' + encodeURIComponent(open.quest_id) + '/' + op,
-                {method: 'POST', body: op === 'activate' ? {revision: open.revision} : {}, purpose: api.EDIT, signal});
-            dirty = false;
-            await load(op === 'delete' ? null : open.quest_id);
-            toast({activate: 'Activated.', complete: 'Step marked done.', restart: 'Restarted.', stop: 'Stopped.', delete: 'Deleted.'}[op]);
-        } catch (error) {
-            if (error?.name !== 'AbortError') status(notice, error.message || 'The quest was not changed.', 'error');
-        } finally {
-            button.disabled = !open;
-            stopAll.disabled = !activationFingerprint;
+        if (pending || recovery || !open) return;
+        if (review) {
+            status(notice, 'Reopen the saved quest before using this action.', 'error');
+            return;
         }
+        if (dirty && op !== 'delete' && !window.confirm('Your unsaved changes are not part of this revision. Continue?')) return;
+        if (QUESTIONS[op] && !window.confirm(QUESTIONS[op])) return;
+        write(button, op, op === 'activate' ? {revision: open.revision} : {});
     }));
 
+    lock(true);
     load(params.get('quest')).catch(error => {
         if (error?.name !== 'AbortError') status(line, error.message || 'The quests could not be read.', 'error');
-    });
+    }).finally(() => lock(false));
 });
