@@ -46,8 +46,15 @@ final class EntityEditor
     public const DEFAULT_LIMIT = 50;
     public const MAX_LIMIT = 500;
 
-    // Compare the exact authored content in the mutation itself, including nulls and provenance.
-    private const ITEM_REVISION = "encode(sha256(convert_to(json_build_array(plugin, baseid, name, description, origin)::text, 'UTF8')), 'hex')";
+    public const LIBRARY = ['item-description-custom', 'npc-biography-template-custom'];
+
+    // Match JavaScript trim() when comparing aliases, preserving the actual stock spelling.
+    private const BIO_PADDING = " \t\n\r\v\f\u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}"
+        . "\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}";
+
+    // Bind drafts to the physical version too, including replacements with identical text.
+    private const BIO_REVISION = "encode(sha256(convert_to(json_build_array(npc_name, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
+    private const ITEM_REVISION = "encode(sha256(convert_to(json_build_array(plugin, baseid, name, description, origin, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
 
     // Bind a web draft to one PostgreSQL row version without hashing any stored secrets.
     private const PROFILE_REVISION = "encode(sha256(convert_to(json_build_array(id, xmin::text, ctid::text)::text, 'UTF8')), 'hex')";
@@ -298,6 +305,130 @@ final class EntityEditor
         return $this->toArray($name, $row);
     }
 
+    /** Exact authored lookup. A supplied item never proves a draft was saved. */
+    public function libraryRow(string $name, array $key, bool $lock = false): ?array
+    {
+        if (!in_array($name, self::LIBRARY, true)) {
+            throw EditError::invalid('Expected an authored Library entity.');
+        }
+        [$where, $params, $types] = $this->keyCondition($name, $key);
+        if (in_array('', array_map('trim', $params), true)) {
+            throw EditError::invalid('Supply a nonblank key.', 'invalid_key');
+        }
+        if ($name === 'npc-biography-template-custom') {
+            $where = ' WHERE lower(btrim(npc_name, ?)) = lower(btrim(?, ?))';
+            $params = [self::BIO_PADDING, $params[0], self::BIO_PADDING];
+            $types = array_fill(0, 3, 'string');
+        }
+        $rows = $this->db()->executeQuery(
+            'SELECT ' . $this->selectList($name) . ' FROM ' . $this->readTable($name) . $where
+                . ' LIMIT 2' . ($lock ? ' FOR UPDATE' : ''), $params, $types
+        )->fetchAllAssociative();
+        if (count($rows) > 1) {
+            throw EditError::conflict('More than one template matches this name.', 'ambiguous_key');
+        }
+
+        return $rows === [] ? null : $this->toArray($name, $rows[0]);
+    }
+
+    /** Creation and Undo must both resolve to a key accepted by the single-record reader. */
+    public function biographyInsertName(string $name): string
+    {
+        $canonical = $this->db()->fetchOne('SELECT lower(btrim(?, ?))', [$name, self::BIO_PADDING]);
+        $stock = $this->db()->fetchFirstColumn(
+            'SELECT npc_name FROM public.core_npc_biography_template WHERE lower(btrim(npc_name, ?)) = ? LIMIT 2',
+            [self::BIO_PADDING, $canonical]
+        );
+        if (count($stock) > 1) {
+            throw EditError::conflict('More than one stock template matches this name.', 'ambiguous_key');
+        }
+        $target = $stock[0] ?? $canonical;
+        if ($canonical === '' || mb_strlen($target, 'UTF-8') > 128 || strlen($target) > self::MAX_KEY_LENGTH || preg_match('/[\x00-\x1F\x7F]/', $target)) {
+            throw EditError::invalid('Cannot use this biography name for creation or Undo.', 'invalid_key');
+        }
+        return $target;
+    }
+
+    /** Lock the displayed version through verification. Absent creates also rely on the unique key at INSERT. */
+    private function changeLibraryRow(string $name, ?array $key, ?array $values, ?string $revision): ?array
+    {
+        $create = $key === null;
+        if (!$create && !preg_match('/^[a-f0-9]{64}$/D', $revision ?? '')) {
+            throw EditError::invalid('Supply the current expected_revision.', 'invalid_revision');
+        }
+        $columns = $this->keyColumns($name);
+        if ($values !== null) {
+            $this->writeValues($name, $values, $create);
+            if (!$create && $values === []) {
+                throw EditError::invalid('Send at least one column to change.', 'empty_change');
+            }
+            if ($name === 'npc-biography-template-custom') {
+                if ($create) {
+                    $values['npc_name'] = $this->biographyInsertName($values['npc_name'] ?? '');
+                }
+                if (($create || array_key_exists('core', $values)) && trim($values['core'] ?? '') === '') {
+                    throw EditError::invalid('Supply a summary biography.', 'invalid_value');
+                }
+                if (isset($values['relationships']) && !is_object(json_decode($values['relationships']))) {
+                    throw EditError::invalid('Relationships must be a JSON object or null.', 'invalid_value');
+                }
+            }
+        }
+        if ($create) {
+            $key = array_map(static fn ($column) => $values[$column] ?? null, $columns);
+        }
+        $work = function () use ($name, $key, $columns, $values, $revision, $create): ?array {
+            $before = $this->libraryRow($name, $key, true);
+            if ($create && $before !== null) {
+                throw EditError::conflict('An authored row already exists.', 'duplicate');
+            }
+            if (!$create && ($before === null || $before['revision'] !== $revision)) {
+                throw EditError::conflict('The record changed. Reload before saving.', 'stale_revision');
+            }
+            if ($before !== null) {
+                $key = array_map(static fn ($column) => $before[$column], $columns);
+            }
+            if ($values === null) {
+                // Imported JSON can exceed the decoder depth accepted by the restore endpoint.
+                if ($name === 'npc-biography-template-custom') {
+                    $this->biographyInsertName($before['npc_name']);
+                    $raw = trim($before['relationships'] ?? '');
+                    $seed = json_decode($raw);
+                    if ($raw !== '' && !is_object($seed) && $seed !== []) {
+                        throw EditError::invalid('Edit Relationships before deleting so Undo can restore this biography.', 'invalid_value');
+                    }
+                }
+                $this->deleteRecord($name, $key);
+                if ($this->libraryRow($name, $key) !== null) {
+                    throw EditError::conflict('Deletion could not be verified.', 'verification_failed');
+                }
+                return null;
+            }
+            $initial = $before ?? array_fill_keys(array_column($this->columns($name), 'column'), null);
+            $expected = array_replace($initial, $values);
+            if (!$create && $expected === $before) {
+                return $before;
+            }
+            if ($name === 'item-description-custom') {
+                $expected['origin'] = 'manual';
+            }
+            unset($expected['revision']);
+            $stored = $create ? $this->insertRecord($name, $values) : $this->updateRecord($name, $key, $values);
+            foreach ($expected as $field => $value) {
+                if (!array_key_exists($field, $stored) || $stored[$field] !== $value) {
+                    throw EditError::conflict('The saved record did not match the draft.', 'verification_failed');
+                }
+            }
+
+            return $stored;
+        };
+        $driver = $this->db()->getDriver();
+
+        return $driver instanceof \Synth\Core\Doctrine\SharedSessionDriver
+            ? $driver->session()->withManagementTransaction($work)
+            : $this->db()->transactional($work);
+    }
+
     /**
      * Creates a record from column => value and returns it as stored.
      *
@@ -307,6 +438,16 @@ final class EntityEditor
      * @return array<string, mixed>
      */
     public function create(string $name, array $values): array
+    {
+        if (in_array($name, self::LIBRARY, true)) {
+            return $this->changeLibraryRow($name, null, $values, null);
+        }
+
+        return $this->insertRecord($name, $values);
+    }
+
+    // Insert a validated record and read back the stored values using its exact key.
+    private function insertRecord(string $name, array $values): array
     {
         $this->requireWritable($name);
         $insert = $this->writeValues($name, $values, true);
@@ -348,6 +489,16 @@ final class EntityEditor
      */
     public function update(string $name, array $key, array $values, ?string $expectedRevision = null): array
     {
+        if (in_array($name, self::LIBRARY, true)) {
+            return $this->changeLibraryRow($name, $key, $values, $expectedRevision);
+        }
+
+        return $this->updateRecord($name, $key, $values, $expectedRevision);
+    }
+
+    // Apply the field changes after any required Library row lock has been acquired.
+    private function updateRecord(string $name, array $key, array $values, ?string $expectedRevision = null): array
+    {
         $this->requireWritable($name);
         [$whereSql, $keyParams, $keyTypes] = $this->keyCondition($name, $key);
         $set = $this->writeValues($name, $values, false);
@@ -364,9 +515,6 @@ final class EntityEditor
             $keyTypes[] = 'text';
         }
         if ($name === 'item-description-custom') {
-            $whereSql .= self::itemGuard($expectedRevision);
-            $keyParams[] = $expectedRevision;
-            $keyTypes[] = 'text';
             $set['origin'] = ['manual', 'text'];
         }
         $jsonColumns = array_keys(array_filter($set, static fn (array $value): bool => $value[1] === 'json'));
@@ -392,11 +540,11 @@ final class EntityEditor
             [...array_column(array_values($set), 1), ...$keyTypes]
         )['count'];
         if ($changed === 0) {
+            if (in_array($name, self::LIBRARY, true)) {
+                throw EditError::conflict('The update could not be verified.', 'verification_failed');
+            }
             if ($name === 'profile') {
                 throw EditError::conflict('The profile changed. Reload before saving.', 'stale_revision');
-            }
-            if ($name === 'item-description-custom') {
-                throw EditError::conflict('Reload the changed description.', 'stale_revision');
             }
             throw EditError::notFound('No record has this key.', 'record_not_found');
         }
@@ -411,15 +559,21 @@ final class EntityEditor
      */
     public function delete(string $name, array $key, ?string $expectedRevision = null): void
     {
+        if (in_array($name, self::LIBRARY, true)) {
+            $this->changeLibraryRow($name, $key, null, $expectedRevision);
+            return;
+        }
+
+        $this->deleteRecord($name, $key);
+    }
+
+    // Delete by exact key after the caller checks the Library revision.
+    private function deleteRecord(string $name, array $key): void
+    {
         $this->requireWritable($name);
         [$whereSql, $params, $types] = $this->keyCondition($name, $key);
         $guard = EntityCatalog::get($name)['undeletable_when'] ?? null;
         $guardSql = '';
-        if ($name === 'item-description-custom') {
-            $guardSql = self::itemGuard($expectedRevision);
-            $params[] = $expectedRevision;
-            $types[] = 'text';
-        }
         foreach ($guard['columns'] ?? [] as $columnName => $value) {
             // Checked in the statement, so a record that becomes protected while this runs is not deleted.
             $guardSql .= ' AND ' . $this->quote($this->column($name, $columnName)['column']) . ' IS DISTINCT FROM ?';
@@ -428,9 +582,8 @@ final class EntityEditor
         }
         $deleted = $this->write('DELETE FROM ' . $this->table($name) . $whereSql . $guardSql, $params, $types)['count'];
         if ($deleted === 0) {
-            if ($name === 'item-description-custom') {
-                $this->read($name, $key); // 404 when the authored layer is absent.
-                throw EditError::conflict('Reload the changed description.', 'stale_revision');
+            if (in_array($name, self::LIBRARY, true)) {
+                throw EditError::conflict('Deletion could not be verified.', 'verification_failed');
             }
             if ($guard !== null) {
                 [$whereSql, $params, $types] = $this->keyCondition($name, $key);
@@ -799,6 +952,9 @@ final class EntityEditor
     {
         $platform = $this->platform();
         $record = [];
+        if (isset($row['biography_alias'])) {
+            $record['biography_alias'] = $row['biography_alias'];
+        }
         foreach ($this->columns($name) as $column) {
             if ($this->isWriteOnly($name, $column['column'])) {
                 continue;
@@ -816,7 +972,7 @@ final class EntityEditor
             $record[$column['column']] = $value;
         }
 
-        if ($name === 'profile') {
+        if ($name === 'profile' || $name === 'npc-biography-template-custom') {
             $record['revision'] = $row['revision'];
         }
         if ($name === 'item-description-custom' || $name === 'item-description') {
@@ -1140,8 +1296,14 @@ final class EntityEditor
             }
         }
 
+        // Use database case folding for the editor's stock and custom name comparison.
+        if (in_array($name, ['npc-biography-template', 'npc-biography-template-custom'], true)) {
+            $list[] = 'lower(npc_name) AS biography_alias';
+        }
         if ($name === 'profile') {
             $list[] = self::PROFILE_REVISION . ' AS revision';
+        } elseif ($name === 'npc-biography-template-custom') {
+            $list[] = self::BIO_REVISION . ' AS revision';
         } elseif ($name === 'item-description-custom') {
             $list[] = 'origin';
             $list[] = self::ITEM_REVISION . ' AS revision';
@@ -1152,21 +1314,12 @@ final class EntityEditor
         return implode(', ', $list);
     }
 
-    private static function itemGuard(?string $revision): string
-    {
-        if ($revision === null || !preg_match('/^[a-f0-9]{64}$/D', $revision)) {
-            throw EditError::invalid('Supply the current expected_revision.', 'invalid_revision');
-        }
-
-        return " AND origin IN ('manual', 'import') AND " . self::ITEM_REVISION . ' = ?';
-    }
-
     // Resolve the supplied layer before filtering, counting and paging. Keep stock placeholders
     // available for editing unless a nonblank generated description fills that exact gap.
     private function readTable(string $name): string
     {
         return match ($name) {
-            'item-description-custom' => "(SELECT * FROM public.core_item_description_custom WHERE origin IN ('manual', 'import')) authored",
+            'item-description-custom' => "(SELECT *, xmin, ctid FROM public.core_item_description_custom WHERE origin IN ('manual', 'import')) authored",
             'item-description' => <<<'SQL'
                 (SELECT plugin, baseid,
                         CASE WHEN g.origin IS NULL OR s.description ~ '[^[:space:]]' THEN s.name ELSE g.name END AS name,
