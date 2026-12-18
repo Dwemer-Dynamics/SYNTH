@@ -455,6 +455,7 @@ See [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-PARITY-V1.md). Disposable loopb
 
 ## AI Quest Manager
 
+- [ ] Reopen a diary List bookmark. Fail the author or book read after deleting an entry. Check that the stale entry is gone and Retry reads without sending another delete.
 - [ ] Delay a save, fail its refresh and retry. Verify one write, the original playthrough and the saved revision. Check rejected writes, pending actions and Stop all with a draft.
 - [ ] Move a quest step by keyboard. Check its objective, trigger and reward after saving. Remove a middle step and add another. Verify unique IDs and the one-to-eight step limit.
 

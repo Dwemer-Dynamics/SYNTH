@@ -342,6 +342,8 @@ deployment or game acceptance. See [WORLDKNOWLEDGE-PARITY-V1.md](WORLDKNOWLEDGE-
 
 ## AI Quest Manager
 
+Diary bookmarks preserve the author, entry number and List view. After a successful edit or deletion, Retry reloads the failed read without repeating the change.
+
 Quest writes keep the editor on the original playthrough until the result is checked. Retry refresh only reads saved quests. Review an uncertain new save before submitting again.
 Move steps before saving to change their order. Each step keeps its ID, objective, trigger and reward. Saving does not activate the new revision.
 
