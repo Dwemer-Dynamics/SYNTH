@@ -1,6 +1,6 @@
-<nav class="synth-toolbar" aria-label="World Knowledge views">
+<nav class="wk-views" aria-label="World Knowledge views">
     {% for key, label in {articles: 'Articles', world: 'World', people: 'Acquaintances', facts: 'Facts', rumors: 'Rumors', audit: 'Retrieval audit'} %}
-        <a class="button{{ knowledge_view == key ? ' btn-primary' : '' }}"{% if knowledge_view == key %} aria-current="page"{% endif %}
+        <a class="wk-tab"{% if knowledge_view == key %} aria-current="page"{% endif %}
             href="{{ ui_base_path }}{% if key == 'audit' %}/?section=control&amp;tab=worldknowledgeaudit{% else %}/configuration?tab=worldknowledge{% if key != 'articles' %}&amp;view={{ key }}{% endif %}{% endif %}">{{ label }}</a>
     {% endfor %}
 </nav>
