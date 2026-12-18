@@ -1194,16 +1194,18 @@
         const start = index - index % 4;
         const row = profiles[index];
         const current = profiles.find(item => item.current);
+        // Names can repeat even when the assigned card is on another page.
+        const profileName = item => item.label.trim() ? item.label + ' (#' + item.id + ')' : '#' + item.id;
         byId('profile-summary').textContent = (assigned ? 'Target assignment: ' : 'Display default · No valid assignment: ') +
-            (current.label || '#' + current.id);
+            profileName(current);
         list.replaceChildren();
         profiles.slice(start, start + 4).forEach((item, i) => {
             const card = element('button', 'button secondary');
             const title = element('span', 'profile-card-title');
-            const name = element('strong', '', item.label || '#' + item.id);
+            const name = element('strong', '', item.label.trim() ? item.label : '#' + item.id);
             name.title = name.textContent;
             title.append(name, element('span', 'profile-badge', item.slot ? 'Slot ' + item.slot : 'Unslotted'));
-            const identity = item.label ? 'Profile ' + item.id : 'Unnamed profile';
+            const identity = item.label.trim() ? 'Profile ' + item.id : 'Unnamed profile';
             card.append(title, element('small', '', identity +
                 (item.current ? (assigned ? ' · Assigned' : ' · Display default') : '')));
             card.type = 'button';
@@ -1216,8 +1218,9 @@
         byId('profile-position').textContent = (start / 4 + 1) + ' of ' + Math.ceil(profiles.length / 4);
         back.onclick = () => showProfile(start - 4, true);
         forward.onclick = () => showProfile(start + 4, true);
-        detail.replaceChildren(element('h2', '', (row.label || '#' + row.id) + (row.default ? ' · NPC default' : '')));
+        detail.replaceChildren(element('h2', '', profileName(row)));
         const line = text => detail.append(element('p', '', text));
+        line((row.slot ? 'Profile slot ' + row.slot : 'Unslotted') + ' · NPC default ' + (row.default ? 'Yes' : 'No'));
         line('Recollections · Profile default ' + (row.memory ? 'on' : 'off') + ' unless overridden for an NPC.');
         line('Summarizes recent conversations for each NPC. The first update needs at least 5 eligible conversation summaries. Later updates need at least 10 new ones.');
         if (profileEditable && row.current && assigned && row.slot > 0) {
