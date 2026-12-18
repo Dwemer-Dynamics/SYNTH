@@ -8,10 +8,10 @@
             {
                 "Chat & Tools": [
                     ["Hotkeys.TalkToNPC", "Chatbox", "keybind", "Open text dialogue. The NPC in your crosshair is preselected, otherwise the nearest eligible NPC within hearing range; pick another nearby NPC from the To: list before sending. Narrator and Injection Log chat modes select no NPC. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.ToggleVoice", "Hold to Talk", "keybind", "Hold to talk to the selected NPC. Unbound by default. Recording starts on press and is sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise the nearest eligible NPC within hearing range) and does not change while you speak. Narrator and Injection Log chat modes choose no NPC. Needs Enable Hold to Talk.", 0.0, 255.0, 1.0],
+                    ["Hotkeys.ToggleVoice", "Hold to Talk", "keybind", "Hold to talk to the selected NPC. Unbound by default. Recording starts on press and is sent on release. The NPC is chosen when recording starts (your crosshair NPC, otherwise the nearest eligible NPC within hearing range) and does not change while you speak. Narrator and Injection Log chat modes choose no NPC. Needs Enable Hold to Talk on the Voice & Audio page.", 0.0, 255.0, 1.0],
                     ["Hotkeys.StopTalking", "Halt AI Actions", "keybind", "Hard stop dialogue, requests, media, playback, rechat, and active actions. Unbound by default.", 0.0, 255.0, 1.0],
                     ["Hotkeys.SYNTHControl", "SYNTH Control", "keybind", "Open SYNTH's in-game control menu: chat mode, model slot, dynamic profiles, wait here, NPC diary, and the server dashboard. Unbound by default.", 0.0, 255.0, 1.0],
-                    ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Toggle open mic mute for this session without saving it. Mute Open Mic is the saved setting. Unbound by default.", 0.0, 255.0, 1.0]
+                    ["Hotkeys.OpenMicMute", "Open Mic Mute", "keybind", "Toggle open mic mute for this session without saving it. Mute Open Mic on the Voice & Audio page is the saved setting. Unbound by default.", 0.0, 255.0, 1.0]
                 ]
             },
             {
@@ -425,6 +425,18 @@
     window.addEventListener('resize', placeHelp);
     window.addEventListener('blur', hideHelp);
 
+    // Keep native precision for off-grid values, including fractional readbacks.
+    function numberText(key, kind, value) {
+        const text = kind === 'decimal' && Number.isInteger(value) ? value.toFixed(1) : String(value);
+        if (key === 'Menu.UiScale' || key.endsWith('Percent') || key.endsWith('VoiceVolume')) return text + '%';
+        if (key.endsWith('Ms')) return text + ' ms';
+        if (key.endsWith('Minutes')) return text + ' min';
+        if (key.endsWith('Seconds') || key === 'Behavior.AIResponseTimeout' ||
+            key === 'Rechat.EndConversationCooldown') return text + ' s';
+        if (key.startsWith('Distance.') || key.endsWith('HearingDistance')) return text + ' units';
+        return text;
+    }
+
     function rowControl([key, label, kind, help, min, max, step]) {
         const value = confirmed.values[key];
         const row = element('div', 'field mcm-row');
@@ -484,7 +496,7 @@
                 };
                 line.append(control);
             } else {
-                const output = element('output', 'mcm-value', String(value));
+                const output = element('output', 'mcm-value', numberText(key, kind, value));
                 Object.assign(control, { type: 'range', className: 'mcm-slider', min, max, step, value });
                 // Some shipped values sit between slider ticks. Preserve the exact
                 // readback until the user moves the thumb, then use catalog steps.
@@ -505,7 +517,7 @@
                 }
                 control.oninput = () => {
                     control.step = step;
-                    output.textContent = control.value;
+                    output.textContent = numberText(key, kind, control.valueAsNumber);
                 };
                 control.onchange = () => set(control.valueAsNumber);
                 line.append(control, output);
@@ -516,7 +528,8 @@
         if (drafts.has(key)) {
             const draft = drafts.get(key);
             const text = kind === 'keybind' ? keyName(draft) : kind === 'microphone' ?
-                confirmed.devices.find(d => d.id === draft)?.name || 'Disconnected device' : String(draft);
+                confirmed.devices.find(d => d.id === draft)?.name || 'Disconnected device' :
+                typeof draft === 'number' ? numberText(key, kind, draft) : String(draft);
             row.append(element('small', '', 'Unconfirmed change: ' + text));
         }
         return row;
