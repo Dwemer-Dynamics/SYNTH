@@ -506,14 +506,18 @@ function handleNearbyActorsUpdate(array $data, \Synth\Core\DbManager\Characters\
         }
     }
 
-    $ensureActorProfileFromPayload = static function (array $actor) use ($db, $worldContext): void {
+    require_once __DIR__.'/../../CharacterManager/Native/synth_npc_identity.php';
+    $native = synth_npc_native_request();
+    $ensureActorProfileFromPayload = static function (array $actor) use ($db, $worldContext, $native): void {
         $name = cleanBridgeString($actor['name'] ?? '');
         if ($name === '' || $name === '<no name>' || strcasecmp($name, 'The Narrator') === 0) {
             return;
         }
 
         $profileFields = [
-            'refid' => cleanBridgeString($actor['refid'] ?? ''),
+            'refid' => \Synth\Managers\NpcRegistration\ActorProfileRegistration::resolveReference([
+                $actor['refid'] ?? null, $actor['identity']['refid'] ?? null,
+            ], true),
             'baseid' => cleanBridgeString($actor['baseid'] ?? ''),
             'gender' => cleanBridgeString($actor['gender'] ?? ''),
             'race' => cleanBridgeString($actor['race'] ?? ''),
@@ -524,6 +528,10 @@ function handleNearbyActorsUpdate(array $data, \Synth\Core\DbManager\Characters\
         ];
 
         synth_ensure_npc($db, $name, $profileFields['refid'], $profileFields);
+        if ($native) {
+            // The native seed owns its actor lock. Never mirror its observation to an unbound namesake.
+            return;
+        }
 
         $baseid = trim((string)$profileFields['baseid']);
         if ($baseid !== '') {
@@ -556,8 +564,14 @@ function handleNearbyActorsUpdate(array $data, \Synth\Core\DbManager\Characters\
         }
 
         $eligible = filter_var($actor['eligible'] ?? true, FILTER_VALIDATE_BOOLEAN);
-        if ($eligible) {
+        if (!$eligible) {
+            continue;
+        }
+        if ($native) {
             $ensureActorProfileFromPayload($actor);
+        } else {
+            // Hold the seed's row lock through the base and coordinate writes for this actor.
+            $db->withManagementTransaction(static fn() => $ensureActorProfileFromPayload($actor));
         }
     }
 

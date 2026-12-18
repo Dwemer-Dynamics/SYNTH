@@ -2,8 +2,8 @@
 
 // ActorProfileRegistration: the `actor_profile` game-data record. It makes sure the named NPC has a character row, stores the
 // profile, SPECIAL, skills, stats, equipment, factions and reputation in the character metadata, and applies the enabled
-// profile rules. Moved out of gamedata.php with its behaviour unchanged; /api/v1/npc/add reaches it through GameDataRecords.
-// The bridge helpers it uses (cleanBridgeString, findNpcForGameData, the metadata builders) are shared with the other
+// profile rules only at insertion; /api/v1/npc/add reaches it through GameDataRecords.
+// The bridge helpers it uses (cleanBridgeString, the metadata builders) are shared with the other
 // game data record types in ListenerManager/Native/game_data_records.php and stay there.
 
 declare(strict_types=1);
@@ -35,6 +35,36 @@ final class ActorProfileRegistration
         return false;
     }
 
+    // Check all supplied references before any cast or write. Keep the first spelling for legacy lookups.
+    public static function resolveReference(array $references, bool $bridge = false): string
+    {
+        $selected = '';
+        $key = null;
+        foreach ($references as $reference) {
+            if ($reference === null) {
+                continue;
+            }
+            if ((!is_string($reference) && !is_int($reference)) || str_contains((string) $reference, "\0")) {
+                throw new \InvalidArgumentException('Invalid legacy NPC reference.');
+            }
+            $value = $bridge ? \cleanBridgeString($reference) : trim((string) $reference);
+            if ($value === '') {
+                continue;
+            }
+            $candidate = preg_match('/^(?:0x)?([a-f0-9]{1,8})$/iD', $value, $match)
+                ? str_pad(strtoupper($match[1]), 8, '0', STR_PAD_LEFT) : $value;
+            if ($key !== null && $candidate !== $key) {
+                throw new \InvalidArgumentException('Conflicting legacy NPC references.');
+            }
+            $key = $candidate;
+            if ($selected === '') {
+                $selected = $value;
+            }
+        }
+
+        return $selected;
+    }
+
     private static function flattenFields(array $data): array
     {
         $identity = is_array($data['identity'] ?? null) ? $data['identity'] : [];
@@ -43,7 +73,7 @@ final class ActorProfileRegistration
         $stats = is_array($data['stats'] ?? null) ? $data['stats'] : [];
 
         $fields = [
-            'refid' => \firstNonEmptyString([$data['refid'] ?? '', $identity['refid'] ?? '']),
+            'refid' => self::resolveReference([$data['refid'] ?? null, $identity['refid'] ?? null], true),
             'baseid' => \firstNonEmptyString([$data['baseid'] ?? '', $identity['baseid'] ?? '']),
             'gender' => \firstNonEmptyString([$data['gender'] ?? '', $identity['gender'] ?? '']),
             'race' => \firstNonEmptyString([$data['race'] ?? '', $identity['race'] ?? '']),
@@ -153,15 +183,22 @@ final class ActorProfileRegistration
         if (!is_array($metadata)) {
             $metadata = [];
         }
+        // Keep legacy action order. For assignment the first priority wins, with the lowest ID at that priority.
+        $winner = null;
         foreach ($rules as $rule) {
-            if (!empty($rule['profile'])) {
-                $currentData['profile_id'] = intval($rule['profile']);
+            if (!empty($rule['profile']) && ($winner === null
+                || (int) $rule['priority'] > (int) $winner['priority']
+                || ((int) $rule['priority'] === (int) $winner['priority'] && (int) $rule['id'] < (int) $winner['id']))) {
+                $winner = $rule;
             }
             $actions = json_decode((string)($rule['action'] ?? ''), true);
             if (!is_array($actions)) {
                 continue;
             }
             foreach ($actions as $key => $value) {
+                if (in_array($key, ['id', 'actor_identity_id', 'npc_name', 'md5', 'refid', 'base'], true)) {
+                    continue;
+                }
                 if ($key === 'metadata' && is_array($value)) {
                     $metadata = array_merge($metadata, $value);
                 } else {
@@ -170,8 +207,13 @@ final class ActorProfileRegistration
             }
         }
 
+        if ($winner !== null) {
+            $currentData['profile_id'] = (int) $winner['profile'];
+        }
         $currentData['metadata'] = json_encode($metadata, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $npcMaster->updateByArray($currentData);
+        if ($npcMaster->updateByArray($currentData) === false) {
+            throw new \RuntimeException('Unable to apply NPC profile rules.');
+        }
         Logger::info("[PROFILE_RULES] Applied " . count($rules) . " rule(s) to {$currentData['npc_name']}");
     }
 
@@ -183,18 +225,21 @@ final class ActorProfileRegistration
             return;
         }
 
-        $profileFields = self::flattenFields($data);
-        $refid = trim((string)($profileFields['refid'] ?? ''));
-        \synth_ensure_npc(\Synth\Bootstrap::db(), $actorName, $refid, $profileFields);
-
-        $currentData = \findNpcForGameData($npcMaster, $actorName, $data);
-        if (!$currentData) {
-            $currentData = $npcMaster->getByName($actorName);
-        }
-        if (!$currentData) {
-            Logger::warn("[gamedata.php] actor_profile could not create/find NPC: {$actorName}");
+        require_once dirname(__DIR__).'/CharacterManager/Native/synth_npc_identity.php';
+        if ($actorName === 'The Narrator' || \synth_npc_native_request()) {
             return;
         }
+        \Synth\Bootstrap::db()->withManagementTransaction(
+            static fn() => self::register($actorName, $data, $npcMaster)
+        );
+    }
+
+    // Keep the inserted or refreshed unbound row locked until all registration writes finish.
+    private static function register(string $actorName, array $data, \Synth\Core\DbManager\Characters\NpcMaster $npcMaster): void
+    {
+        $profileFields = self::flattenFields($data);
+        $refid = trim((string)($profileFields['refid'] ?? ''));
+        $insertedId = \synth_upsert_npc_profile(\Synth\Bootstrap::db(), $actorName, $refid, $profileFields, null, true);
 
         $metadataUpdates = [
             'actor_profile' => self::sanitizePayload($data),
@@ -220,16 +265,20 @@ final class ActorProfileRegistration
             $metadataUpdates['reputation'] = array_values($data['reputation']);
         }
 
-        $npcMaster->updateMetadataKeysByName($currentData['npc_name'], $metadataUpdates);
-
-        $baseid = \firstNonEmptyString([$data['baseid'] ?? '', $data['identity']['baseid'] ?? '']);
-        if ($baseid !== '') {
-            (new \Synth\Core\DbManager\Dao\NpcRegistrationDao(\Synth\Bootstrap::db()))->setBase(intval($currentData['id']), $baseid);
+        if (!$npcMaster->updateMetadataKeysByName($actorName, $metadataUpdates)) {
+            throw new \RuntimeException('Unable to store NPC registration metadata.');
         }
 
-        $currentData = $npcMaster->getByName($currentData['npc_name']) ?: $currentData;
-        self::applyRules($currentData, $data, $npcMaster);
-
-        Logger::debug("[gamedata.php] Updated actor_profile for {$currentData['npc_name']}");
+        // The seed already writes the reported base. Never resolve a rule target by display name or reference.
+        if ($insertedId > 0) {
+            $currentData = $npcMaster->getById($insertedId);
+            if (!$currentData || $currentData['actor_identity_id'] !== null || $currentData['npc_name'] !== $actorName) {
+                throw new \RuntimeException('Unexpected NPC registration owner.');
+            }
+            if (empty($currentData['lock_profile'])) {
+                self::applyRules($currentData, $data, $npcMaster);
+            }
+        }
+        Logger::debug("[gamedata.php] Updated actor_profile for {$actorName}");
     }
 }
