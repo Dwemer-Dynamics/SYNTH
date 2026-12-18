@@ -22,6 +22,12 @@ final class MessageQueueEntry extends AbstractMessageQueueEntry
         return self::copyOf($mapped);
     }
 
+    // Keep settlement on the queue session supplied to the handler.
+    public static function settleAutoChat(\Synth\Core\DbManager\Dao\MessageQueueDao $queue, int $id, int $jobId): string
+    {
+        return $queue->settleAutoChat($id, $jobId);
+    }
+
     public function id(): int
     {
         return intval($this->id);

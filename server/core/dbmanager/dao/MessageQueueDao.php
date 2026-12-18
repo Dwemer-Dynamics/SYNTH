@@ -67,10 +67,21 @@ final class MessageQueueDao
     /** pending -> completed with the final payload. False when the message is not pending or already past its expiry. */
     public function complete(int $id, string $payloadJson): bool
     {
+        return $this->completeForOwner($id, $payloadJson, null);
+    }
+
+    // Only locked recovery may supply a job ID after validating its owner and result.
+    private function completeForOwner(int $id, string $payloadJson, ?int $autoChatJob): bool
+    {
         $row = $this->connection()->fetchAssociative(
-            "UPDATE public.core_message_queue SET status = 'completed', payload = CAST(? AS jsonb), completed_at = now(), last_error = NULL"
-            ." WHERE id = ? AND status = 'pending' AND expires_at > now() RETURNING id",
-            [$payloadJson, $id]
+            // Evaluate expiry on the locked tuple, even when a competing lock made no row change.
+            "WITH locked AS MATERIALIZED (
+                SELECT id, expires_at FROM public.core_message_queue
+                WHERE id = ? AND status = 'pending' AND autochat_job_id IS NOT DISTINCT FROM CAST(? AS bigint) FOR UPDATE
+             )
+             UPDATE public.core_message_queue SET status = 'completed', payload = CAST(? AS jsonb), completed_at = clock_timestamp(), last_error = NULL
+             WHERE id IN (SELECT id FROM locked WHERE expires_at > clock_timestamp()) RETURNING id",
+            [$id, $autoChatJob, $payloadJson]
         );
 
         return is_array($row);
@@ -94,11 +105,29 @@ final class MessageQueueDao
         return $this->readMessage($id, false)['status'] ?? null;
     }
 
+    // Called inside the original request transaction, before the new job becomes visible to dispatch.
+    public static function bindAutoChat($connection, array $input, int $jobId): void
+    {
+        $event = $input['protocol_event'];
+        $bound = pg_query_params($connection, "UPDATE public.core_message_queue SET autochat_job_id = $1
+            WHERE id = $2 AND session_id = $3 AND request_id = $4 AND generation = $5 AND dedup_key = $6
+              AND message_type = 'speech' AND ack_required AND status = 'pending' AND expires_at > clock_timestamp()
+              AND (autochat_job_id IS NULL OR autochat_job_id = $1)",
+            [$jobId, $input['autochat_message_id'], $event['session_id'], $event['request_id'], $event['generation'], $input['utterance_id']]);
+        if (!$bound || pg_affected_rows($bound) !== 1) throw new \LogicException('Player speech owner changed');
+    }
+
+    // Settle the matching job without consuming the client delivery.
+    public function settleAutoChat(int $id, int $jobId): string
+    {
+        return $this->readMessage($id, false, $jobId)['transition'] ?? 'skipped';
+    }
+
     /** Look up only the immutable owner before locking. The locked read rechecks that owner. */
-    private function readMessage(int $id, bool $deliver): ?array
+    private function readMessage(int $id, bool $deliver, ?int $workerJob = null): ?array
     {
         $owner = $this->connection()->fetchAssociative(
-            'SELECT session_id, request_id, generation, message_type FROM public.core_message_queue WHERE id = ?',
+            'SELECT session_id, request_id, generation, message_type, dedup_key, autochat_job_id FROM public.core_message_queue WHERE id = ?',
             [$id]
         );
         if ($owner === false) {
@@ -106,7 +135,7 @@ final class MessageQueueDao
         }
 
         return RequestExecutionDao::using($this->entityManager)->withReplayLock($owner['session_id'], $owner['request_id'],
-            function (string $state, ?int $generation) use ($owner, $id, $deliver): ?array {
+            function (string $state, ?int $generation) use ($owner, $id, $deliver, $workerJob): ?array {
                 // Speech can finish independently, even while the reply is still streaming.
                 $speech = $owner['message_type'] === 'speech';
                 if ($generation !== intval($owner['generation']) || $state === 'cancelled'
@@ -115,10 +144,30 @@ final class MessageQueueDao
                 }
                 $where = ' WHERE id = ? AND session_id = ? AND request_id = ? AND generation = ? AND message_type = ?';
                 $params = [$id, $owner['session_id'], $owner['request_id'], $generation, $owner['message_type']];
+                $bound = isset($owner['autochat_job_id']);
+                $where .= ' AND autochat_job_id IS NOT DISTINCT FROM CAST(? AS bigint)';
+                $params[] = $owner['autochat_job_id'];
+                if ($deliver || $bound) {
+                    // Session and request locks precede the queue lock. Read the job only after any queue wait.
+                    $locked = $this->connection()->fetchAssociative(
+                        'SELECT dedup_key FROM public.core_message_queue'.$where.' FOR UPDATE',
+                        $params
+                    );
+                    if (!$locked || $locked['dedup_key'] !== $owner['dedup_key'] || ($bound && !$speech)) {
+                        return null;
+                    }
+                }
+                if ($bound) {
+                    $transition = $this->recoverAutoChat($id, $workerJob);
+                    if ($workerJob !== null) return ['transition' => $transition === 'invalid' ? 'skipped' : $transition];
+                    if ($transition === 'invalid') return $deliver ? null : ['status' => 'cancelled'];
+                } elseif ($workerJob !== null) {
+                    return null;
+                }
                 if ($deliver) {
                     $row = $this->connection()->fetchAssociative(
-                        "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, statement_timestamp())"
-                        .$where." AND expires_at > statement_timestamp()"
+                        "UPDATE public.core_message_queue SET status = 'delivered', delivered_at = COALESCE(delivered_at, clock_timestamp())"
+                        .$where." AND expires_at > clock_timestamp()"
                         ." AND (status = 'completed' OR ".self::UNACKNOWLEDGED.') RETURNING '.self::COLUMNS,
                         $params
                     );
@@ -134,6 +183,62 @@ final class MessageQueueDao
 
                 return $row === false ? null : $row;
             });
+    }
+
+    // Already inside the session replay lock. Read one bound job by primary key, never wait on
+    // a worker or acquire its cache lock. Recheck current ownership even for unacknowledged replay.
+    private function recoverAutoChat(int $id, ?int $workerJob): string
+    {
+        $row = $this->connection()->fetchAssociative(
+            "SELECT q.status, q.autochat_job_id, j.id, j.state, j.cache_key, m.media_id, m.byte_length, m.sha256
+             FROM public.core_message_queue q
+             LEFT JOIN (public.core_worker_job j
+                JOIN public.core_runtime_session s ON s.session_id = j.session_id AND s.state = 'active'
+                    AND s.active_generation = j.generation AND s.active_turn_id = j.turn_id
+                    AND to_jsonb(s.active_turn_sequence) = j.payload->'context_sequence'
+                JOIN public.core_runtime_context c ON c.session_id = j.session_id AND c.generation = j.generation
+                    AND c.snapshot_sequence = s.active_turn_sequence AND c.player_identity_id = j.actor_identity_id
+                JOIN public.core_request_execution e ON e.session_id = j.session_id AND e.request_id = j.request_id
+                    AND e.generation = j.generation AND e.turn_id = j.turn_id AND e.state IN ('claimed','streaming','complete')
+             ) ON j.id = q.autochat_job_id AND j.job_type = 'tts' AND j.payload->>'schema' = 'synth.tts.job.v1'
+                AND j.payload->'autochat_message_id' = to_jsonb(q.id) AND q.ack_required AND q.acknowledged_at IS NULL
+                AND j.cache_key ~ '^[0-9a-f]{32}$' AND j.session_id = q.session_id
+                AND j.request_id = q.request_id AND j.generation = q.generation AND j.utterance_id = q.dedup_key
+             LEFT JOIN public.core_media_object m ON m.media_id = j.payload->>'autochat_media_id'
+                AND m.media_id = 'media/' || m.sha256 AND m.content_type = 'audio/wav' AND m.state = 'ready'
+                AND (m.expires_at IS NULL OR m.expires_at > clock_timestamp())
+             WHERE q.id = ? AND q.message_type = 'speech' AND q.expires_at > clock_timestamp()
+                AND (q.status IN ('pending','completed') OR (q.status = 'delivered' AND q.acknowledged_at IS NULL))",
+            [$id]
+        );
+        if (!isset($row['autochat_job_id'])) return 'skipped';
+        if (!isset($row['id']) || ($workerJob !== null && $workerJob !== (int) $row['id'])) return 'invalid';
+        if ($row['state'] === 'ready' && !isset($row['media_id'])) return 'invalid';
+        if (!in_array($row['state'], ['ready', 'failed'], true)) {
+            if ($row['status'] !== 'pending') return 'invalid';
+            if (!in_array($row['state'], ['cancelled', 'stale'], true)) return 'waiting';
+
+            return $this->cancelSpeechForOwner($id, (int) $row['id']) ? 'cancelled' : 'skipped';
+        }
+        $payload = ['schema' => 'synth.tts_status.v1', 'cache_key' => $row['cache_key'], 'status' => $row['state']];
+        if ($row['state'] === 'ready') {
+            $payload['media'] = ['schema' => 'synth.media.v1', 'media_id' => $row['media_id'],
+                'content_type' => 'audio/wav', 'sha256' => $row['sha256'], 'size' => (int) $row['byte_length']];
+        } else {
+            $payload['error_code'] = 'synthesis_failed';
+        }
+        $json = json_encode($payload, JSON_THROW_ON_ERROR);
+        if ($row['status'] !== 'pending') {
+            // A legacy writer may have completed this row with another result. Never rewrite or replay it.
+            $matches = $this->connection()->fetchOne(
+                'SELECT 1 FROM public.core_message_queue WHERE id = ? AND payload = CAST(? AS jsonb)',
+                [$id, $json]
+            );
+
+            return $matches ? 'skipped' : 'invalid';
+        }
+
+        return $this->completeForOwner($id, $json, (int) $row['id']) ? 'completed' : 'skipped';
     }
 
     /**
@@ -209,10 +314,17 @@ final class MessageQueueDao
 
     public function cancelSpeech(int $id): bool
     {
+        return $this->cancelSpeechForOwner($id, null);
+    }
+
+    // Legacy speech lookup cannot cancel a bound job, even when its reverse marker is missing.
+    private function cancelSpeechForOwner(int $id, ?int $jobId): bool
+    {
         return $this->connection()->executeStatement(
             "UPDATE public.core_message_queue SET status = 'cancelled', cancelled_at = now()"
-            ." WHERE id = ? AND message_type = 'speech' AND status IN ('pending', 'completed')",
-            [$id]
+            ." WHERE id = ? AND message_type = 'speech' AND status IN ('pending', 'completed')"
+            ." AND autochat_job_id IS NOT DISTINCT FROM CAST(? AS bigint)",
+            [$id, $jobId]
         ) > 0;
     }
 
@@ -246,6 +358,7 @@ final class MessageQueueDao
             "UPDATE public.core_message_queue q SET status = 'cancelled', cancelled_at = now()"
             ." WHERE q.message_type = 'speech' AND q.status IN ('pending', 'completed') AND (CAST(? AS text) IS NULL OR q.session_id = CAST(? AS text))"
             ." AND EXISTS (SELECT 1 FROM public.core_worker_job j WHERE j.job_type = 'tts' AND j.state IN ('cancelled', 'stale')"
+            .' AND (q.autochat_job_id IS NULL OR j.id = q.autochat_job_id)'
             .' AND j.session_id = q.session_id AND j.request_id = q.request_id AND j.utterance_id = q.dedup_key)',
             [$sessionId, $sessionId]
         );

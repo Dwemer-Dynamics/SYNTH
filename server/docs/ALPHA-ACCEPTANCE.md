@@ -124,6 +124,12 @@
 
 See [AUTO-CHAT.md](AUTO-CHAT.md#automated-checks).
 
+- [ ] Verify a fresh install, upgrade from 58, missing ledger recovery, schema drift refusal and guarded
+  downgrade. Confirm older processes cannot reconnect before accepting new speech.
+- [ ] Stop a worker after it records ready audio. Confirm numeric fetch recovers the same result without
+  another generation and replay stops at acknowledgement. Check cancellation before dispatch, expiry
+  during a queue lock wait, mismatched payloads and ordinary NPC delivery.
+
 - [ ] Automated: the listed database-free PHPUnit cases, the disposable-PostgreSQL history case and
   the paired `testCompiledClientAutoChat` loopback, on the exact client and server commits.
 - [ ] Fake provider: exactly one rewrite call per Auto Chat root; ordinary routes keep their counts.

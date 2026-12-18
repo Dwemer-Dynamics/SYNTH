@@ -379,7 +379,8 @@ class WorkerJobDao
     public function speechJob(int $jobId): ?array
     {
         $row = $this->connection()->fetchAssociative(
-            "SELECT state, cache_key, session_id, request_id, utterance_id FROM public.core_worker_job WHERE id = ? AND job_type = 'tts'",
+            "SELECT state, cache_key, session_id, request_id, utterance_id,
+                    payload->>'autochat_message_id' AS autochat_message_id FROM public.core_worker_job WHERE id = ? AND job_type = 'tts'",
             [$jobId]
         );
 
@@ -1410,6 +1411,24 @@ class WorkerJobDao
                AND lease_until > clock_timestamp() AND deadline_at > clock_timestamp()
                AND session_id = ? AND request_id = ? AND generation = ? AND turn_id = ? AND payload->>'context_sequence' = ?",
             [$jobId, $token, $sessionId, $requestId, $generation, $turnId, $sequence]
+        ) !== false;
+    }
+
+    /** Recheck the frozen player input and both sides of its binding before generation and after cache waits. */
+    public function autoChatPending(int $jobId, string $token, array $binding): bool
+    {
+        return $this->connection()->fetchOne(
+            "SELECT 1 FROM public.core_worker_job j
+             JOIN public.core_message_queue q ON q.autochat_job_id = j.id AND q.id = ?
+                AND q.session_id = j.session_id AND q.request_id = j.request_id AND q.generation = j.generation
+                AND q.dedup_key = j.utterance_id AND q.id::text = j.payload->>'autochat_message_id'
+             WHERE j.id = ? AND j.state = 'running' AND j.lease_token = ?
+                AND j.utterance_id = ? AND j.cache_key = ? AND j.actor_identity_id IS NOT DISTINCT FROM ?
+                AND j.payload->>'input_sha256' = ? AND j.payload->>'input_id' = ?
+                AND q.message_type = 'speech' AND q.ack_required AND q.status = 'pending'
+                AND q.acknowledged_at IS NULL AND q.expires_at > clock_timestamp()",
+            [$binding['message_id'], $jobId, $token, $binding['utterance_id'], $binding['cache_key'],
+             $binding['actor'], $binding['input_sha256'], $binding['input_id']]
         ) !== false;
     }
 

@@ -1,0 +1,2 @@
+column|public|core_message_queue|autochat_job_id|bigint|int8|YES||
+index|public|core_message_queue|core_message_queue_autochat_job|CREATE UNIQUE INDEX core_message_queue_autochat_job ON public.core_message_queue USING btree (autochat_job_id) WHERE (autochat_job_id IS NOT NULL)

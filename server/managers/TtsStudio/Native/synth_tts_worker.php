@@ -7,7 +7,7 @@ require_once dirname(__DIR__, 3).'/lib'.'/chat_helper_functions.php';
 require_once __DIR__.'/speech_cache.php';
 
 // The durable attempt owns provider work; the OS cache lock prevents duplicate synthesis across jobs.
-function synth_tts_generate_job_audio(array $entry, string $root): bool
+function synth_tts_generate_job_audio(array $entry, string $root): bool|array
 {
     $key=$entry['cache_key'];
     while (!SpeechStorage::tryLockCache($key, $root)) {
@@ -24,7 +24,8 @@ function synth_tts_generate_job_audio(array $entry, string $root): bool
         $metadata=array_intersect_key($entry,array_flip(['request_id','turn_id','generation','utterance_id',
             'speaker_identity_id','speaker_identity','speaker']));
         $metadata['job_id']=\Synth\Bootstrap::config('SYNTH_TTS_JOB_LEASE')['id'];
-        return synth_register_npc_tts_media($key,\Synth\Bootstrap::db(),$metadata,$root,$metadata)!==null;
+        $media = synth_register_npc_tts_media($key,\Synth\Bootstrap::db(),$metadata,$root,$metadata);
+        return isset($entry['autochat_message_id']) ? ($media ?? false) : $media !== null;
     } finally {
         SpeechStorage::unlockCache($key, $root);
     }

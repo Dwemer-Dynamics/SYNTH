@@ -79,7 +79,7 @@ final class TtsStudioDao
     /** Read the attempt number with the lease so competing worker wake-ups cannot both see a first attempt.
      * @return array{lease_token:string,attempts:string}|null
      */
-    public static function claimAttempt($connection, int $jobId): ?array
+    public static function claimAttempt($connection, int $jobId, ?int $messageId = null): ?array
     {
         $claimed = @pg_query_params($connection, "UPDATE public.core_worker_job SET state='running',attempts=attempts+1,
                 lease_token=$2,lease_until=LEAST(deadline_at,clock_timestamp()+INTERVAL '5 seconds'),updated_at=clock_timestamp()
@@ -88,15 +88,28 @@ final class TtsStudioDao
             [$jobId, bin2hex(random_bytes(16))]);
         if (!$claimed) throw new \RuntimeException('Unable to claim speech attempt');
 
-        return pg_fetch_assoc($claimed) ?: null;
+        $attempt = pg_fetch_assoc($claimed);
+        if (!$attempt) return null;
+
+        // Serialize with queue cancellation. Check expiry after the wait, outside the claim transaction.
+        $queue = pg_query_params($connection, "SELECT id FROM public.core_message_queue
+            WHERE autochat_job_id = $1 FOR UPDATE", [$jobId]);
+        if (!$queue) throw new \RuntimeException('Unable to check speech binding');
+        $bound = pg_fetch_assoc($queue);
+        if (($bound ? (int) $bound['id'] : null) !== $messageId) {
+            throw new \SYNTHProtocolCancelled('speech_binding_changed');
+        }
+
+        return $attempt;
     }
 
     /** Marks the running attempt ready while its lease holds; throws when it did not. */
-    public static function finishAttempt($connection, int $jobId, string $token): void
+    public static function finishAttempt($connection, int $jobId, string $token, ?string $mediaId = null): void
     {
         $done = @pg_query_params($connection, "UPDATE public.core_worker_job SET state='ready',lease_token=NULL,
-                lease_until=NULL,last_error=NULL,updated_at=clock_timestamp() WHERE id=$1 AND state='running' AND lease_token=$2
-                AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()", [$jobId, $token]);
+                lease_until=NULL,last_error=NULL,updated_at=clock_timestamp(),
+                payload = CASE WHEN $3::text IS NULL THEN payload ELSE payload || jsonb_build_object('autochat_media_id',$3::text) END WHERE id=$1 AND state='running' AND lease_token=$2
+                AND lease_until>clock_timestamp() AND deadline_at>clock_timestamp()", [$jobId, $token, $mediaId]);
         if (!$done || pg_affected_rows($done) !== 1) throw new \RuntimeException('Unable to finish speech attempt');
     }
 

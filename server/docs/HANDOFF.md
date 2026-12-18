@@ -42,7 +42,7 @@ switch positions. Omit them for older clients, invalid preferences and save repl
 revision stays on the server during native reads. Switch grants and revisions remain separate.
 
 Native star changes remain disabled. The private CLI fixture requires a compatible worker set
-and the exact migration 58 ledger. Withdrawing readiness or removing the route leaves issued
+and the exact migration 59 ledger. Withdrawing readiness or removing the route leaves issued
 receipts valid. Follow [receipt revocation](../managers/ConfigManager/README.md#receipt-revocation)
 on rollback, after restore and before any fixture restart. Keep production admission closed.
 
@@ -91,11 +91,12 @@ or restoring a database. Refresh existing drafts after upgrade. Downgrade revoke
 
 Migration 58 adds a nullable `favorite_nonce` to `core_native_globals_edit`. It leaves switch grants
 intact and does not enable favorite editing in the flat menu. Drain requests and stop affected workers
-before changing versions. Run bootstrap as the table owner and verify migration 58 and the new column.
+before changing versions. Run bootstrap as the table owner and verify the full ledger through 59 and the receipt column.
 Allow for table lock waits. Review [receipt recovery](SCHEMA-MIGRATIONS.md#native-globals-receipts)
 before replay. A recorded bootstrap preserves receipts. Revoke them separately after a restore.
 
-To return to 57, use the new runner to revert to `Version20261229180000` before restoring the previous
+To return to 57, first follow the [Auto Chat rollback steps](#auto-chat-speech-upgrade) through 58.
+Keep access closed and use the new runner to revert to `Version20261229180000` before restoring the previous
 code. The previous runner rejects both the newer ledger and the extra column. This step drops only
 the favorite receipt column. Verify its absence, the retained switch grants and a successful bootstrap
 with the previous runner before restarting.
@@ -167,6 +168,21 @@ private player grant. An explicit `note_share` hands the newest visible read to 
 which then gets the bounded, quoted `<shared_notes>` block on both prompt routes and can read the note aloud (a
 `core_readable` row of kind `note`), only from saves that contain the share. Ported to the `core_*` schema and
 ReadingManager in P27b (2026-12-10); not run against a database or in game. See [READABLE-NOTES.md](READABLE-NOTES.md).
+
+## Auto Chat speech upgrade
+
+Migration 59 (`Version20261229200000`) binds new Auto Chat speech messages to their jobs.
+Older processes can complete or replay these messages without checking ownership. Use an exclusive upgrade.
+
+1. Stop admission and drain requests, workers, scheduled jobs and connection pools on every host.
+   Prevent retired processes from reconnecting. Disabling a login leaves existing sessions active.
+   Verify that retired sessions have closed and that only the replacement build can use the new access.
+2. Apply the migration as the schema owner. Verify the ledger, schema manifest and queue bindings before
+   starting fresh processes. If versions overlapped, reconcile suspect rows before reopening traffic.
+   A shared cache key cannot establish which job owns a message.
+3. For rollback, drain and isolate the replacement processes first. The downgrade refuses retained job
+   markers or queue bindings. Keep compatible code in place until those records are reconciled.
+   Verify migration 58 before restoring older access.
 
 ## Auto Chat candidate
 

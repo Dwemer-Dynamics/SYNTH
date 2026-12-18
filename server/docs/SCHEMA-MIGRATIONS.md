@@ -21,6 +21,13 @@ Later schema changes are new classes in `core/dbmanager/migrations/` (namespace 
 foundation adds no migration beyond the baseline. It does not redesign actor identity, application writes,
 transactions or ORM use.
 
+## Ordered Auto Chat speech
+
+Migration 59 (Version20261229200000) adds a nullable job ID and a unique partial index on
+the message queue. Existing messages remain unbound. Follow the [exclusive upgrade steps](HANDOFF.md#auto-chat-speech-upgrade)
+before changing the schema. The migration refuses retained job markers. Downgrade also refuses
+remaining bindings. Reconcile these records before rolling back any earlier migration.
+
 ## Native Globals receipts
 
 Migration 58 (`Version20261229190000`) reserves `public.core_native_globals_edit.favorite_nonce`
@@ -37,11 +44,11 @@ before retrying. After a restore, revoke receipts while drained and verify zero 
 before resuming writers. Verify the ledger, column shape and writer permissions separately.
 This migration does not enable native favorite edits.
 
-To roll back, use the new runner to revert to `Version20261229180000`. It checks the complete
+After reverting migration 59 with access closed, use the new runner to revert to `Version20261229180000`. It checks the complete
 grant and refuses dependent receipt storage before dropping only the receipt column. Confirm
 57 records, column absence, retained switch drafts and successful previous-runner bootstrap
 before switching back. Reverting through `Version20261229150000` revokes switch grants too.
-On reapply, confirm 58 records and zero non-null receipts.
+On reapply to the current version, confirm 59 records and zero non-null receipts.
 
 ## Source
 
