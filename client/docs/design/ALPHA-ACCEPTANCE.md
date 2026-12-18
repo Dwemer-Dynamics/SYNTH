@@ -79,6 +79,10 @@
 
 ## Flat NPC directory
 
+- [ ] Open a result on the second page and hold Enter. Check the read-only dialog stays
+      open. Press Escape while loading and after confirmation. Verify each return requests
+      a fresh page, focuses the previous position if present and leaves Settings open.
+
 - [ ] From the wheel, open Settings and switch from Wheel group to Known NPCs. Search for
       duplicate names across pages. Select the second result and check its plugin and local
       form ID. Verify Back refreshes the list and no chat, targeting or edit occurs.

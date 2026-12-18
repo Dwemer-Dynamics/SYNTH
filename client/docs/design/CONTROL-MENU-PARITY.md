@@ -126,7 +126,9 @@ open a new wheel.
 
 On a compatible flat host, **Known NPCs** searches linked placements recorded in the current
 playthrough. The server checks the load and returns up to six names per page. Select a card
-to confirm its plugin and local form ID. If the page has changed, refresh and select again.
+to confirm its plugin and local form ID in a read-only dialog. Escape returns to a fresh
+page of results. Focus follows the previous position when available, even if a different
+NPC now occupies it. No selection carries over. If the page has changed, refresh and select again.
 The menu drops the selection when the read expires or the opening loses its original context.
 Unlinked or ambiguous actors may be absent. A recorded placement does not establish that an
 NPC is nearby. Neither list offers editing, targeting or activation. Startup and VR do not
