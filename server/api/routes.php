@@ -137,12 +137,12 @@ if (preg_match('#^library/[a-z]+/[a-z.-]+$#D', $route) === 1
 }
 
 // The SYNTH NPCs page's admin routes (R13c): gallery pictures, bulk actions and an NPC's picture; R13d added the template
-// read, and the model calls (AI Generate Profile, the evolution report) in npc/ai.php. The handlers check the rest.
+// read, and the model calls (AI Generate Profile, the evolution report, Hypnosis) in npc/ai.php. The handlers check the rest.
 if ($route === 'npcs/pictures' || preg_match('#^npcs/[1-9][0-9]*/template$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['GET', 'HEAD'], 'npc/admin.php'];
 } elseif (preg_match('#^npcs/(?:bulk/[a-z-]+(?:/preview)?|[0-9]+/picture)$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['POST'], 'npc/admin.php'];
-} elseif (preg_match('#^npcs/[0-9]+/(?:ai-profile(?:/preview)?|evolution-report)$#D', $route) === 1) {
+} elseif (preg_match('#^npcs/[0-9]+/(?:ai-profile(?:/preview)?|evolution-report|hypnosis)$#D', $route) === 1) {
     $synthApiRoutes[$route] = [['POST'], 'npc/ai.php'];
 }
 
