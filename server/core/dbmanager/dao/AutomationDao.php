@@ -359,6 +359,16 @@ final class AutomationDao {
             $visits[] = $row + $proof;
         }
 
+        $unsuccessful = [];
+        foreach ($recent as $id => $index) {
+            if ($visits[$index]['status'] !== 'completed') {
+                $unsuccessful[] = $id;
+            }
+        }
+        foreach ($social->previousSteps($cte, $scope, $player, $unsuccessful) as $step) {
+            $visits[$recent[$step['result_id']]]['previous'] = $step;
+        }
+
         // Date only the selected observations. A visible event can outlive its snapshot on rewind.
         if ($recent) {
             $ids = implode(',', array_keys($recent));

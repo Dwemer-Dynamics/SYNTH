@@ -70,9 +70,10 @@ final class Automations {
         $recentVisits = [];
         $journal = null;
         foreach ($social ? Automation::visits($db, $load, $data) : [] as $row) {
+            $origins = [];
             foreach (['input_origin', 'progress_origin'] as $key) {
-                $origin = json_decode((string) $row[$key], true, 32, JSON_THROW_ON_ERROR);
-                if (!hash_equals($row[$key . '_sha256'], hash('sha256', synth_protocol_canonical_json($origin)))) {
+                $origins[$key] = json_decode((string) $row[$key], true, 32, JSON_THROW_ON_ERROR);
+                if (!hash_equals($row[$key . '_sha256'], hash('sha256', synth_protocol_canonical_json($origins[$key])))) {
                     throw new \DomainException('Invalid social task evidence');
                 }
             }
@@ -91,6 +92,9 @@ final class Automations {
             if ($row['terminal'] ?? false) {
                 $journal ??= new AdventureJournal();
                 $visit['game_time'] = $journal->dateTimeOf($row['observation_ticks'] ?? null);
+                if (isset($row['previous']) && self::verifiedStep($row, $origins['progress_origin'], $row['previous'])) {
+                    $visit['previous_step'] = $row['previous']['status'];
+                }
                 $recentVisits[] = $visit;
                 continue;
             }
@@ -106,5 +110,33 @@ final class Automations {
             'social' => $social, 'routines' => $data['routines'], 'commitments' => $data['commitments'], 'visits' => $visits,
             'recent_visits' => $recentVisits, 'hours_available' => $data['hours_available'],
         ];
+    }
+
+    /** Optional evidence can disappear on rewind. Never substitute another attempt or discard a proven result. */
+    private static function verifiedStep(array $row, array $result, array $step): bool {
+        $payload = $result['payload'] ?? null;
+        if ($step['task_id'] !== $row['task_id'] || $step['input_payload'] !== $row['input_payload']
+            || $step['result_hash'] !== $row['progress_origin_sha256'] || $step['result_state'] !== $row['event_payload']
+            || !is_array($payload) || !synth_social_progress_valid($payload)
+            || $payload['expected_revision'] !== (int) $step['history_event_id']) {
+            return false;
+        }
+
+        // Only claimed steps have a progress envelope. Earlier steps belong to admission or a context update.
+        try {
+            $origin = json_decode((string) $step['progress_origin'], true, 32, JSON_THROW_ON_ERROR);
+            if (!is_array($origin) || !hash_equals($step['progress_origin_sha256'], hash('sha256', synth_protocol_canonical_json($origin)))) {
+                return false;
+            }
+        } catch (\JsonException) {
+            return false;
+        }
+        if ($step['execution_id'] === null) {
+            return true;
+        }
+        $progress = $origin['payload'] ?? null;
+
+        return is_array($progress) && synth_social_progress_valid($progress)
+            && $progress['expected_revision'] === (int) $step['prior_revision'];
     }
 }

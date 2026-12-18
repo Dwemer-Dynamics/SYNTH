@@ -28,17 +28,25 @@ final class SocialTaskDao
      */
     public function visibleRows(string $historyCte, array $scope, array $event, mixed $player): array
     {
-        $currentSession = $this->db->escapeLiteral($event['session_id']);
-        $currentRequest = $this->db->escapeLiteral($event['request_id']);
-        $inputVisible = $this->visibility($scope, 'input_history');
-        $progressVisible = $this->visibility($scope, 'progress_history');
-
+        $eligible = $this->eligibleEvents($scope, $event, $player);
         return $this->db->fetchAll($historyCte." SELECT * FROM (SELECT DISTINCT ON (i.task_id) i.task_id,i.input_payload,e.history_event_id,e.status,e.execution_id,e.event_payload,
             progress_history.session_id AS progress_session,progress_history.generation AS progress_generation,
             origin.event_sha256 AS input_origin_sha256,progress_origin.event_sha256 AS progress_origin_sha256,
             CASE WHEN octet_length(origin.canonical_event::text)<=1048576 THEN origin.canonical_event::text END AS input_origin,
             CASE WHEN octet_length(progress_origin.canonical_event::text)<=1048576 THEN progress_origin.canonical_event::text END AS progress_origin
-        FROM public.core_social_task_input i JOIN public.core_history_event input_history ON input_history.id=i.history_event_id
+        FROM $eligible
+        ORDER BY i.task_id,e.history_event_id DESC) latest_tasks
+        ORDER BY CASE WHEN status IN ('completed','cancelled','failed') THEN 1 ELSE 0 END,history_event_id DESC LIMIT 16") ?: [];
+    }
+
+    /** Share native admission and history checks without changing which rows win the pending-first window. */
+    private function eligibleEvents(array $scope, array $event, mixed $player): string {
+        $currentSession = $this->db->escapeLiteral($event['session_id']);
+        $currentRequest = $this->db->escapeLiteral($event['request_id']);
+        $inputVisible = $this->visibility($scope, 'input_history');
+        $progressVisible = $this->visibility($scope, 'progress_history');
+
+        return "public.core_social_task_input i JOIN public.core_history_event input_history ON input_history.id=i.history_event_id
         JOIN public.core_social_task_event e ON e.task_id=i.task_id
         JOIN public.core_history_event progress_history ON progress_history.id=e.history_event_id
         JOIN public.core_protocol_event origin ON origin.session_id=input_history.session_id AND origin.request_id=input_history.request_id
@@ -65,9 +73,64 @@ final class SocialTaskDao
             AND e.event_payload->>'execution_id' IS NOT DISTINCT FROM e.execution_id
             AND e.event_sha256=encode(sha256(convert_to(e.event_payload::text,'UTF8')),'hex')
             AND progress_history.event_payload->>'social_task_id'=i.task_id
-            AND progress_history.event_payload->'social_task_state'=e.event_payload
-        ORDER BY i.task_id,e.history_event_id DESC) latest_tasks
-        ORDER BY CASE WHEN status IN ('completed','cancelled','failed') THEN 1 ELSE 0 END,history_event_id DESC LIMIT 16") ?: [];
+            AND progress_history.event_payload->'social_task_state'=e.event_payload";
+    }
+
+    /** Only the immediately preceding visible revision can explain an unsuccessful result. */
+    public function previousSteps(string $historyCte, array $scope, int $player, array $heads): array {
+        if (!$heads || count($heads) > 5) {
+            return [];
+        }
+        $ids = implode(',', array_map('intval', $heads));
+        $eligible = $this->eligibleEvents($scope, $scope + ['request_id' => ''], $player);
+        $visible = $this->visibility($scope, 'other_history');
+
+        // Reuse the same input and completed requests. A reset or reclaim must not bridge attempts.
+        return $this->db->fetchAll($historyCte . " SELECT result.history_event_id AS result_id,
+                i.task_id, i.input_payload, e.history_event_id, e.prior_revision, e.status, e.execution_id,
+                r.event_sha256 AS result_hash, result.event_payload AS result_state,
+                progress_origin.event_sha256 AS progress_origin_sha256,
+                CASE WHEN octet_length(progress_origin.canonical_event::text)<=1048576
+                    THEN progress_origin.canonical_event::text END AS progress_origin
+            FROM public.core_social_task_event result
+            JOIN public.core_history_event h ON h.id=result.history_event_id
+            JOIN public.core_protocol_event r ON r.session_id=h.session_id AND r.request_id=h.request_id
+            JOIN public.core_request_execution x ON x.session_id=h.session_id AND x.request_id=h.request_id
+            CROSS JOIN $eligible
+            AND result.history_event_id IN ($ids) AND result.status IN ('failed','cancelled')
+            AND result.task_id=i.task_id AND i.input_payload->>'task_id'=i.task_id
+            AND result.prior_revision=e.history_event_id AND e.history_event_id<h.id
+            AND input_history.playthrough_id=h.playthrough_id AND progress_history.playthrough_id=h.playthrough_id
+            AND accepted.generation=input_history.generation AND progress_execution.state='complete'
+            AND x.state='complete' AND x.generation=h.generation AND x.request_sha256=r.event_sha256
+            AND r.event_type='social_task_progress' AND r.canonical_event->'payload'->>'task_id'=i.task_id
+            AND r.canonical_event->'payload'->>'phase'=result.status
+            AND NOT EXISTS (SELECT 1 FROM public.core_social_task_event other
+                JOIN public.core_history_event other_history ON other_history.id=other.history_event_id
+                WHERE other.task_id=i.task_id AND other.history_event_id>e.history_event_id
+                    AND other.history_event_id<h.id AND $visible)
+            AND ((e.history_event_id=i.history_event_id AND e.prior_revision IS NULL)
+                OR (e.history_event_id>i.history_event_id AND e.prior_revision>=i.history_event_id
+                    AND e.prior_revision<e.history_event_id AND progress_origin.event_type=
+                        CASE WHEN e.execution_id IS NULL THEN 'context' ELSE 'social_task_progress' END))
+            AND ((e.execution_id IS NULL AND result.execution_id IS NULL AND result.status='cancelled'
+                    AND e.status IN ('waiting_departure','waiting_return','ready'))
+                OR (e.execution_id=result.execution_id AND e.status IN ('travelling','arrived')
+                    AND progress_history.session_id=h.session_id AND progress_history.generation=h.generation))
+            AND origin.generation=input_history.generation AND accepted.event_type=origin.event_type
+            AND origin.canonical_event @> jsonb_build_object('session_id',input_history.session_id,'request_id',input_history.request_id,
+                'generation',input_history.generation,'type',origin.event_type,'game','fo4','runtime_variant','flat')
+            AND progress_origin.generation=progress_history.generation AND progress_execution.event_type=progress_origin.event_type
+            AND progress_origin.canonical_event @> jsonb_build_object('session_id',progress_history.session_id,'request_id',progress_history.request_id,
+                'generation',progress_history.generation,'type',progress_origin.event_type,'game','fo4','runtime_variant','flat')
+            AND to_jsonb(progress_history.context_sequence)=CASE WHEN progress_origin.event_type='context'
+                THEN progress_origin.canonical_event#>'{payload,snapshot_sequence}'
+                ELSE progress_origin.canonical_event->'context_sequence' END
+            AND to_jsonb(input_history.context_sequence)=origin.canonical_event->'context_sequence'
+            AND to_jsonb(h.context_sequence)=r.canonical_event->'context_sequence'
+            AND r.generation=h.generation AND x.event_type=r.event_type
+            AND r.canonical_event @> jsonb_build_object('session_id',h.session_id,'request_id',h.request_id,
+                'generation',h.generation,'type',r.event_type,'game','fo4','runtime_variant','flat')") ?: [];
     }
 
     /** The runtime context payloads the scoped event's ancestry and its own runtime have observed. */
