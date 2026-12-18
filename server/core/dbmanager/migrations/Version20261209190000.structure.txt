@@ -1,7 +1,9 @@
 # Structure of Version20261209190000 (readables and companion reading aloud). Written to match the server's rendering under search_path synth, synth_meta, public; checked by tools/schema-check.php.
+column|public|core_companion_reading|auto_passages|integer|int4|NO|0|
 column|public|core_companion_reading|content_sha256|text|text|NO||
 column|public|core_companion_reading|generation|bigint|int8|NO||
 column|public|core_companion_reading|next_offset|integer|int4|NO|0|
+column|public|core_companion_reading|passages_since_comment|integer|int4|NO|0|
 column|public|core_companion_reading|playthrough_id|text|text|NO||
 column|public|core_companion_reading|readable_id|bigint|int8|NO||
 column|public|core_companion_reading|reader|text|text|NO||
@@ -18,6 +20,7 @@ column|public|core_readable|source_key|text|text|NO||
 column|public|core_readable|source|text|text|NO||
 column|public|core_readable|title|text|text|NO||
 column|public|core_readable|updated_at|timestamp with time zone|timestamptz|NO|now()|
+constraint|public|core_companion_reading|core_companion_reading_counts_check|c|t|CHECK (((passages_since_comment >= 0) AND (auto_passages >= 0)))
 constraint|public|core_companion_reading|core_companion_reading_offset_check|c|t|CHECK ((next_offset >= 0))
 constraint|public|core_companion_reading|core_companion_reading_pkey|p|t|PRIMARY KEY (playthrough_id)
 constraint|public|core_companion_reading|core_companion_reading_readable_fkey|f|t|FOREIGN KEY (readable_id) REFERENCES core_readable(id) ON DELETE CASCADE

@@ -12,7 +12,8 @@ use Doctrine\Migrations\AbstractMigration;
 // source and source_key identify it: a game text uses the plugin and plugin-local form id (and, for a terminal entry, its
 // title), so a load order change finds the same row. Each read stays a reading_event history row that names the
 // readable_id, so loading an earlier save removes later reads. core_companion_reading is the one readable an NPC is
-// reading aloud in a playthrough, tied to the load (session and generation) that started it. ON DELETE CASCADE drops a
+// reading aloud in a playthrough, tied to the load (session and generation) that started it, with the passages read since
+// the reader's last remark and the passages read in a row by automatic continuation. ON DELETE CASCADE drops a
 // reading with its readable. SYNTH has no released install, so this migration is rebuilt in place rather than renamed by
 // a later one. Uses addSql() only, like every migration here, and every statement is idempotent.
 final class Version20261209190000 extends AbstractMigration
@@ -60,10 +61,13 @@ final class Version20261209190000 extends AbstractMigration
                 readable_id bigint NOT NULL,
                 content_sha256 text NOT NULL,
                 next_offset integer NOT NULL DEFAULT 0,
+                passages_since_comment integer NOT NULL DEFAULT 0,
+                auto_passages integer NOT NULL DEFAULT 0,
                 updated_at timestamptz NOT NULL DEFAULT now(),
                 CONSTRAINT core_companion_reading_pkey PRIMARY KEY (playthrough_id),
                 CONSTRAINT core_companion_reading_readable_fkey FOREIGN KEY (readable_id) REFERENCES public.core_readable(id) ON DELETE CASCADE,
-                CONSTRAINT core_companion_reading_offset_check CHECK (next_offset >= 0)
+                CONSTRAINT core_companion_reading_offset_check CHECK (next_offset >= 0),
+                CONSTRAINT core_companion_reading_counts_check CHECK (passages_since_comment >= 0 AND auto_passages >= 0)
             )
             SQL,
         ];

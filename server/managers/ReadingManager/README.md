@@ -82,14 +82,30 @@ Whisper, Close or Shout, with a Normal audience, outside Auto Chat.
   characters (at least one) and 8 lines. Asterisks and angle brackets are dropped, so copied game text
   cannot become narration or markup.
 - **Progress.** `core_companion_reading` keeps one reading per playthrough: the reader, the readable, a
-  SHA-256 of its text and the next line. A passage counts as read once its lines were emitted; a turn
+  SHA-256 of its text, the next line, the passages read since the reader's last remark and the passages read in a
+  row by automatic continuation. A passage counts as read once its lines were emitted; a turn
   cancelled before that reads the same passage again. A reading belongs to the load (session and
   generation) that started it, so a load ends it. A text changed since the start is read again from the
   beginning. The last passage ends the reading.
-- The answer ends with status `companion_reading_passage` (status codes are open; no protocol change).
+- The answer ends with status `companion_reading_passage` (status codes are open). On flat its `detail` is
+  `continue` while text is left, `READING_AUTO_CONTINUE` is on and fewer than 20 automatic passages were read in a row.
+- **Automatic continuation** (`READING_AUTO_CONTINUE`, default on, flat only). Once the last line of a `continue`
+  passage was delivered (audio completed, or the caption shown in full), the client sends one `reading_continue`
+  trigger for the reader. `synth_protocol_bind_trigger_context()` admits it only for this load's reader
+  (`CompanionReading::canContinue()`, else `reading_continue_suppressed`), and it runs as that NPC's
+  `external_comment` turn: the next passage is read with no model call, and the history row says the NPC keeps
+  reading. With nothing left it ends with status `companion_reading_stopped`, never a model call. Any player line
+  or a cut-off passage cancels it on the client. After 20 automatic passages in a row the reader waits for "go on".
+  VR is refused: its receipts are not wired for reading.
+- **Remarks** (`READING_COMMENTS`, default off: each remark is one model call; `READING_COMMENT_EVERY`, 1-10,
+  default 3, CHIM 4's cadence). When that many passages were read since the last remark, the next continuation
+  ("keep reading" or the automatic trigger) is one short model remark about the part just read instead of a passage
+  (`TurnCompanionReading::remark()`, before the model request is built; the cue quotes up to 600 characters of the
+  last lines read). The reading then waits for the player's "keep reading". With remarks off nothing is looked up
+  and no model call is made.
 
-Not done (chevo has them): model comments between passages, automatic continuation on speech receipts,
-an inventory check through the game and `/talk` native turns. Capture of anything read from the Pip-Boy is a
+Not done (chevo has them): an inventory check through the game and `/talk` native turns. Unlike chevo, the reading
+does not continue on its own after a remark. Capture of anything read from the Pip-Boy is a
 client gap (see the SYNTH repository's `docs/design/READING-EVENTS.md`).
 
 ## Notes
