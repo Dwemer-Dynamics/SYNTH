@@ -699,6 +699,9 @@ public:
         // Rechecked immediately before the HTTP send and after its response, ahead of any publication-derived
         // state, ACK or notification. A request already in flight may have reached the server.
         if (!save_writer_current()) return RequestOutcome{RequestStatus::stale_response, {}, {}, "save writer revoked"};
+        // A meeting's NPC that reached its place rides the next flat context once (npc.schedules, schedule_arrival).
+        const auto arrival = client_.runtime_variant() == "flat"
+            ? schedules_.arrival(snapshot.generation(), snapshot.player().playthrough_id()) : std::nullopt;
         auto outcome = client_.publish_context(0, snapshot.player().playthrough_id(),
                                        identity(snapshot.player()),
                                        target,
@@ -724,7 +727,7 @@ public:
                                        reading ? std::optional{protocol_native::NativeReadingEvent{
                                            reading->event, reading_age_ms(reading->event)}}
                                                : std::nullopt,
-                                       world_event_packet(world_events));
+                                       world_event_packet(world_events), arrival);
         if (!cancellation.is_cancelled() && !save_writer_current()) {
             outcome.status = RequestStatus::stale_response;
             outcome.detail = "save writer revoked";
@@ -768,8 +771,10 @@ public:
         // A flat acknowledgement carries the playthrough's daily routines (npc.schedules); the newest list replaces the last.
         if (outcome.status == RequestStatus::complete && !cancellation.is_cancelled() && snapshot.generation() == session_.generation())
             for (const auto& line : outcome.lines)
-                if (const auto* status = std::get_if<protocol_native::Status>(&line.payload); status && status->npc_schedules)
-                    schedules_.replace(*status->npc_schedules, snapshot.generation());
+                if (const auto* status = std::get_if<protocol_native::Status>(&line.payload); status && status->code == "context_accepted") {
+                    if (arrival) schedules_.arrival_sent(*arrival);
+                    if (status->npc_schedules) schedules_.replace(*status->npc_schedules, snapshot.generation());
+                }
         const auto now=core::SnapshotClock::now();
         if(client_.social_tasks_ready()&&outcome.status==RequestStatus::complete&&!cancellation.is_cancelled()&&
             !terminal_.load(std::memory_order_acquire)&&snapshot.generation()==session_.generation()&&

@@ -235,10 +235,13 @@ final class BglRoster
         ] + ($entry['kind'] === 'letter' ? ['delivery' => $states[$entry['id']] ?? 'stored'] : []), $entries);
     }
 
-    /** The NPC's routine entry with a place that runs at this minute of the game day, or null. */
+    /** The NPC's daily routine entry (sleep or work, never a one-time meeting) with a place running at this minute, or null. */
     public static function runningRoutine(string $playthroughId, string $npcFormId, string $npcPlugin, int $minute): ?array
     {
         foreach (NpcSchedule::forNpc(null, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
+            if ($entry['activity'] === NpcSchedule::MEET) {
+                continue;
+            }
             $start = $entry['start_minute'];
             $end = $entry['end_minute'];
             $running = $start < $end ? $minute >= $start && $minute < $end : $minute >= $start || $minute < $end;

@@ -263,9 +263,13 @@ struct ChatModes { std::string selected; std::vector<ChatModeOption> items; };
 enum class LocationSyncReason : unsigned char { none, empty, never_exported, load_order_changed };
 struct LocationSync { bool needs_sync{}; LocationSyncReason reason{LocationSyncReason::none}; };
 // One daily routine entry (npc.schedules, beside a context_accepted): sleep or work between two minutes of the game day,
-// at a remembered place's BGSLocation (required for work). The client applies it (client/npc_schedule.hpp).
+// at a remembered place's BGSLocation (required for work). A meet entry is one meeting with the player at a place, only
+// on game day once_day. The client applies it (client/npc_schedule.hpp).
 struct NpcScheduleWire { std::string schedule_id; std::uint64_t revision{}; Identity actor; bool sleep{};
-    std::uint16_t start_minute{}, end_minute{}; std::string location_form_id, location_origin_plugin; };
+    std::uint16_t start_minute{}, end_minute{}; std::string location_form_id, location_origin_plugin; bool meet{};
+    std::optional<std::uint32_t> once_day; };
+// The NPC of a meeting entry reached its place on that day (context.schema.json schedule_arrival; flat npc.schedules).
+struct ScheduleArrival { std::string schedule_id; std::uint64_t revision{}; std::uint32_t day{}; };
 struct Status { std::string code, detail; bool rechat_scene{}, combat_targets{}, ambient_npc{}, combat_contacts{}, enemy_awareness{}, social_tasks{}, native_turn{}, actor_stats{}, companion_combat_comments{}, location_ancestry{}, private_narrator{}, observed_dialogue{};
     std::optional<ControlAudience> control_audience; std::optional<ChatModes> chat_modes; bool delivery_receipts{}, narrator_object{}, actor_condition{}, trade_confirmation{}, reading_events{}; bool conversation{}; bool location_catalog{}; std::optional<LocationSync> location_sync; std::uint16_t notify_wake_port{}; std::string rpc_game_token; std::optional<SpectatorGrant> spectator; bool runtime_actors{}; bool player_confirm{}; bool world_events{}; bool event_comments{}; bool party_reactions{}; bool overheard_reactions{}; bool readable_notes{}; bool npc_hypnosis{}; bool speech_gesture{}; bool message_outbox{}; bool plugin_actions{};
     std::optional<std::vector<NpcScheduleWire>> npc_schedules;
@@ -1033,18 +1037,26 @@ inline Line decode_line(std::string_view wire) {
             std::vector<NpcScheduleWire> entries;
             for (const auto& item : routines->as_array()) {
                 closed_object(item, {"schedule_id", "revision", "actor", "activity", "start_minute", "end_minute",
-                    "location_form_id", "location_origin_plugin"});
+                    "location_form_id", "location_origin_plugin", "once_day"});
                 NpcScheduleWire entry{text(item, "schedule_id"), integer(item, "revision"), identity(required(item, "actor"))};
                 const auto activity = text(item, "activity");
                 const auto start = integer(item, "start_minute");
                 const auto end = integer(item, "end_minute");
                 const auto* form = item.find("location_form_id");
                 const auto* plugin = item.find("location_origin_plugin");
+                const auto* day = item.find("once_day");
                 if (!entry.schedule_id.starts_with("npc-schedule-") || entry.schedule_id.size() > 32 || entry.revision < 1 ||
-                    (activity != "sleep" && activity != "work") || start > 1439 || end > 1439 || start == end ||
-                    (form == nullptr) != (plugin == nullptr) || (activity == "work" && form == nullptr))
+                    (activity != "sleep" && activity != "work" && activity != "meet") || start > 1439 || end > 1439 || start == end ||
+                    (form == nullptr) != (plugin == nullptr) || (activity != "sleep" && form == nullptr) ||
+                    (activity == "meet") != (day != nullptr))
                     throw std::invalid_argument{"invalid npc_schedules entry"};
+                if (day) {
+                    const auto value = integer(item, "once_day");
+                    if (value > 100000) throw std::invalid_argument{"invalid npc_schedules entry"};
+                    entry.once_day = static_cast<std::uint32_t>(value);
+                }
                 entry.sleep = activity == "sleep";
+                entry.meet = activity == "meet";
                 entry.start_minute = static_cast<std::uint16_t>(start);
                 entry.end_minute = static_cast<std::uint16_t>(end);
                 if (form) {
@@ -2502,7 +2514,13 @@ inline std::string encode_context(const EventContext& context, std::string playt
                                   const std::optional<NativeActorBatch>& actor_events = std::nullopt,
                                   const std::optional<NativeDialogueObservation>& observed_dialogue = std::nullopt,
                                   const std::optional<NativeReadingEvent>& reading_event = std::nullopt,
-                                  const std::vector<NativeWorldEvent>& world_events = {}) {
+                                  const std::vector<NativeWorldEvent>& world_events = {},
+                                  const std::optional<ScheduleArrival>& schedule_arrival = std::nullopt) {
+    if (schedule_arrival && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
+        std::ranges::find(context.capabilities, "npc.schedules") == context.capabilities.end() ||
+        !schedule_arrival->schedule_id.starts_with("npc-schedule-") || schedule_arrival->schedule_id.size() > 29 ||
+        schedule_arrival->revision < 1 || schedule_arrival->day > 100000))
+        throw std::invalid_argument{"invalid or unnegotiated schedule arrival"};
     if (quest_events && (context.protocol_version != 2 || context.runtime_variant != "flat" ||
         std::ranges::find(context.capabilities, "context.quest_events") == context.capabilities.end()))
         throw std::invalid_argument{"native quest batches require negotiated v2 flat capability"};
@@ -2524,6 +2542,9 @@ inline std::string encode_context(const EventContext& context, std::string playt
     if (observed_dialogue) payload.emplace_back("observed_dialogue", observed_dialogue_value(*observed_dialogue, context, player));
     if (reading_event) payload.emplace_back("reading_event", reading_event_value(*reading_event, context, player));
     if (!world_events.empty()) payload.emplace_back("world_events", world_events_value(world_events, context, player));
+    if (schedule_arrival) payload.emplace_back("schedule_arrival", json::Value{object({
+        {"schedule_id", schedule_arrival->schedule_id}, {"revision", schedule_arrival->revision},
+        {"day", static_cast<std::uint64_t>(schedule_arrival->day)}})});
     if (loaded_context) payload.emplace_back("loaded_context", json::Value{object({
         {"playthrough_id", loaded_context->playthrough_id}, {"session_id", loaded_context->session_id},
         {"generation", loaded_context->generation}, {"context_sequence", loaded_context->context_sequence}})});

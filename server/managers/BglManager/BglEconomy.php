@@ -346,6 +346,10 @@ final class BglEconomy
     {
         $parts = [];
         foreach (\Synth\Core\Entities\System\NpcSchedule::forNpc(null, $playthroughId, $npcFormId, $npcPlugin) as $entry) {
+            // A one-time meeting with the player is not part of the daily routine.
+            if ($entry['activity'] === \Synth\Core\Entities\System\NpcSchedule::MEET) {
+                continue;
+            }
             $parts[] = ($entry['activity'] === 'sleep' ? 'sleeps' : 'works') . ' ' . sprintf('%02d:%02d', intdiv($entry['start_minute'], 60),
                 $entry['start_minute'] % 60) . ' to ' . sprintf('%02d:%02d', intdiv($entry['end_minute'], 60), $entry['end_minute'] % 60)
                 . ($entry['place'] === null ? '' : ' at ' . $entry['place']['name']);
