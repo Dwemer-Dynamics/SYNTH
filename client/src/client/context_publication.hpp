@@ -219,8 +219,6 @@ public:
             if (observed_dialogue_available) {
                 result.push_back("context.observed_dialogue");
                 result.push_back("context.dialogue_topic");
-                // A follower's remark on two overheard lines; the server grants it only while its chance is above 0.
-                result.push_back("dialogue.overheard_reactions");
             }
             // Reading capture is an audited flat adapter; VR never advertises it.
             if (reading_events_available) result.push_back("context.reading_events");
@@ -271,6 +269,10 @@ public:
         // Smart Wait tells a wait only the exact flat rest observation can see.
         if (variant == core::RuntimeVariant::flat && rest_events_available && result.size() < 128)
             result.push_back("narrator.smart_wait.v1");
+        // A follower's remark on two overheard lines; the server grants it only while its chance is above 0. Listed last
+        // so a full manifest drops it instead of an existing capability.
+        if (variant == core::RuntimeVariant::flat && observed_dialogue_available && result.size() < 128)
+            result.push_back("dialogue.overheard_reactions");
         return result;
     }
 
