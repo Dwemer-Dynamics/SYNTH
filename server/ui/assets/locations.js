@@ -9,6 +9,7 @@ SynthUi.page('locations', ctx => {
     'use strict';
     const {root, h, api, status, signal, url} = ctx;
     const LIMIT = 50;
+    const MAX_OFFSET = 1000000;
     const form = root.querySelector('[data-filters]');
     const line = root.querySelector('[data-status]');
     const dialog = root.querySelector('[data-dialog]');
@@ -19,6 +20,7 @@ SynthUi.page('locations', ctx => {
 
     const params = new URLSearchParams(window.location.search);
     const digits = (name, max) => new RegExp('^[1-9][0-9]{0,' + (max - 1) + '}$').test(params.get(name) ?? '') ? params.get(name) : '';
+    const offset = Number(digits('offset', 7));
     const state = {
         q: (params.get('q') ?? '').trim().slice(0, 80),
         worldspace: digits('worldspace', 10),
@@ -26,7 +28,7 @@ SynthUi.page('locations', ctx => {
         tag: /^[a-z]{1,20}$/.test(params.get('tag') ?? '') ? params.get('tag') : '',
         state: STATES.includes(params.get('state')) ? params.get('state') : '',
         playthrough: /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(params.get('playthrough') ?? '') ? params.get('playthrough') : '',
-        offset: /^(0|[1-9][0-9]{0,8})$/.test(params.get('offset') ?? '') ? Number(params.get('offset')) : 0,
+        offset: offset <= MAX_OFFSET ? offset : 0,
     };
     const filtered = Boolean(state.q || state.worldspace || state.region || state.tag || state.state);
     const pageUrl = (changes = {}) => url.ui('/configuration', {tab: 'locations', ...state, offset: state.offset || '', ...changes});
@@ -201,7 +203,7 @@ SynthUi.page('locations', ctx => {
             const next = pager.querySelector('[data-next]');
             previous.hidden = state.offset === 0;
             previous.href = pageUrl({offset: Math.max(0, state.offset - LIMIT) || ''});
-            next.hidden = state.offset + items.length >= total;
+            next.hidden = state.offset + items.length >= total || state.offset + LIMIT > MAX_OFFSET;
             next.href = pageUrl({offset: state.offset + LIMIT});
             const range = items.length
                 ? (state.offset + 1) + '–' + (state.offset + items.length) + ' of ' + total.toLocaleString() : '';
