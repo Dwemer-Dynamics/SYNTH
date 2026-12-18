@@ -194,9 +194,10 @@ SynthUi.page('action-catalog', ctx => {
                 if (!active()) return;
                 checkOnly = true;
                 save.textContent = 'Check current values';
-                status(note, 'Could not verify the action. Check again before saving.', 'error');
+                status(note, 'Could not verify the action. Check current values to resume editing.', 'error');
             } finally {
-                for (const control of form.elements) control.disabled = false;
+                // Compare the exact submitted draft until a recovery read confirms the stored values.
+                for (const control of form.elements) control.disabled = checkOnly && control !== save;
             }
         });
         return form;
