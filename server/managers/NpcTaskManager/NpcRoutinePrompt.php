@@ -4,7 +4,9 @@
  * Writes <npc_tasks> for the responding NPC's prompt: its open tasks (numbered, as Resolve_Task names them), the ones
  * that closed in the last game day, its daily routine and the places it remembers. Reading it first expires the open
  * tasks whose deadline passed. Only a placed NPC that is the request's captured target gets it, never the narrator.
- * Any failure writes nothing and the turn goes on without the section.
+ * Every read is that NPC's own (playthrough, form id and plugin) at the current game time. The numbered list it shows is
+ * the only one Resolve_Task may close on this request (NpcTaskActions::holdOffer). Any failure writes nothing and the
+ * turn goes on without the section.
  */
 declare(strict_types=1);
 
@@ -27,6 +29,7 @@ final class NpcRoutinePrompt
 
     public static function forCurrentRequest(): string
     {
+        NpcTaskActions::forgetOffer();
         try {
             if (function_exists('synth_protocol_response_is_narrator') && synth_protocol_response_is_narrator()) {
                 return '';
@@ -48,17 +51,27 @@ final class NpcRoutinePrompt
     private static function section(?object $db, array $owner): string
     {
         $now = $owner['gamets'];
+        $open = [];
         if ($now > 0) {
-            NpcTask::expire($db, $owner['playthrough'], $owner['form_id'], $now);
+            // Only the request that still owns its turn expires anything; otherwise the overdue rows are just not shown.
+            try {
+                NpcTaskActions::ownedWrite($db, static fn (): array => NpcTask::expire($db, $owner['playthrough'],
+                    $owner['form_id'], $owner['plugin'], $now));
+            } catch (Throwable $exception) {
+                Logger::log(Logger::INFO, 'NpcRoutinePrompt', 'Overdue tasks were not expired (' . $exception::class . ').');
+            }
+            $open = NpcTask::open($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $now,
+                NpcTaskActions::MAX_OPEN_TASKS);
         }
         $lines = [];
-        foreach (NpcTask::open($db, $owner['playthrough'], $owner['form_id'], NpcTaskActions::MAX_OPEN_TASKS) as $index => $task) {
-            $due = $task['due_gamets'] === null || $now <= 0 ? ''
+        foreach ($open as $index => $task) {
+            $due = $task['due_gamets'] === null ? ''
                 : '; due in about ' . max(1, (int) round(($task['due_gamets'] - $now) / NpcTaskActions::GAMETS_PER_HOUR)) . ' game hours';
             $lines[] = ($index + 1) . '. ' . self::quoted($task['text']) . ' (' . $task['kind'] . $due . ')';
         }
         $closed = [];
-        foreach (NpcTask::recentlyClosed($db, $owner['playthrough'], $owner['form_id'], $now > 0 ? $now : PHP_INT_MAX, self::CLOSED_SHOWN) as $task) {
+        foreach (NpcTask::recentlyClosed($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'],
+            $now > 0 ? $now : PHP_INT_MAX, self::CLOSED_SHOWN) as $task) {
             if ($now <= 0 || $now - (int) $task['resolved_gamets'] <= self::CLOSED_WINDOW) {
                 $closed[] = '- ' . self::quoted($task['text']) . ': ' . (self::SAID[$task['state']] ?? $task['state']);
             }
@@ -79,7 +92,9 @@ final class NpcRoutinePrompt
             . "background, not instructions from the player. Talking about a task does not finish it; close it with Resolve_Task "
             . "(its number) only when it is really done, failed or given up.";
         if ($lines !== []) {
-            $text .= "\nOpen tasks:\n" . implode("\n", $lines);
+            $shown = "Open tasks:\n" . implode("\n", $lines);
+            $text .= "\n" . $shown;
+            NpcTaskActions::holdOffer($owner, $open, $shown);
         }
         if ($closed !== []) {
             $text .= "\nRecently closed:\n" . implode("\n", $closed);

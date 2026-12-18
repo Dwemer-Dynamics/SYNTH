@@ -7,7 +7,9 @@
  * Go_To_Place is the game's action: this class only names the remembered location it walks to (wireArguments()).
  *
  * The owner is always the placed NPC that speaks, as the captured scene names it (form id and plugin of a v2 request);
- * names in the model's arguments never pick another NPC. Every read and write is scoped to that NPC's playthrough.
+ * names in the model's arguments never pick another NPC. Every read and write is scoped to that NPC's playthrough, form
+ * id and plugin. Resolve_Task closes only a task this request showed this NPC in <npc_tasks> (holdOffer/confirmOffer),
+ * by its number or exact text there, and only while that row is unchanged; task writes recheck the request's owner first.
  * Follows chevo's ActionsManager/NpcTaskAction (create_task, resolve_task) and ScheduleManager in SYNTH's shape.
  */
 declare(strict_types=1);
@@ -41,6 +43,15 @@ final class NpcTaskActions
     private static ?array $cached = null;
 
     /**
+     * The open tasks the last <npc_tasks> section numbered, bound to the request and NPC it was built for. It authorizes
+     * Resolve_Task only once confirmOffer() found the list in the composed prompt.
+     *
+     * @var array{request: string, owner: string, shown: string, confirmed: bool,
+     *     tasks: list<array{id: int, text: string, version: string}>}|null
+     */
+    private static ?array $offer = null;
+
+    /**
      * Whether a task action is offered on this request: a v2 turn of a placed NPC, with room for a new task, an open
      * task to resolve, a known location to remember, or a game that applies routines.
      */
@@ -54,8 +65,8 @@ final class NpcTaskActions
             $db = \Synth\Bootstrap::db() ?? null;
 
             return match ($code) {
-                'CreateTask' => count(NpcTask::open($db, $owner['playthrough'], $owner['form_id'], self::MAX_OPEN_TASKS)) < self::MAX_OPEN_TASKS,
-                'ResolveTask' => NpcTask::open($db, $owner['playthrough'], $owner['form_id'], 1) !== [],
+                'CreateTask' => $owner['gamets'] > 0 && count(self::openTasks($db, $owner, self::MAX_OPEN_TASKS)) < self::MAX_OPEN_TASKS,
+                'ResolveTask' => $owner['gamets'] > 0 && self::openTasks($db, $owner, 1) !== [],
                 'RememberPlace' => $owner['location'] !== null,
                 'SetSchedule' => NpcSchedules::supported(\Synth\Bootstrap::requestEvent()['json'] ?? []),
                 'GoToPlace' => NpcPlace::count($db, $owner['playthrough'], $owner['form_id'], $owner['plugin']) > 0,
@@ -95,6 +106,9 @@ final class NpcTaskActions
                     default => self::setSchedule($db, $owner, $target, $args),
                 };
             }
+        } catch (\SYNTHProtocolCancelled $cancelled) {
+            // A cancelled or superseded request leaves no task write and no receipt; its owner handles the cancellation.
+            throw $cancelled;
         } catch (Throwable $exception) {
             $refusal = 'the task store failed (' . $exception::class . ')';
         }
@@ -142,7 +156,7 @@ final class NpcTaskActions
         if (!is_array($event) || ($event['protocol_version'] ?? 1) !== 2) {
             return null;
         }
-        $key = strval($event['request_id'] ?? '') . '|' . strtolower(trim(strval($speaker)));
+        $key = self::requestKey() . '|' . ($speaker === null ? "\0" : strtolower(trim($speaker)));
         if (self::$cached !== null && self::$cached['key'] === $key) {
             return self::$cached['owner'];
         }
@@ -175,6 +189,84 @@ final class NpcTaskActions
         return $owner;
     }
 
+    /** Forgets the offered task list; every <npc_tasks> build starts from none. */
+    public static function forgetOffer(): void
+    {
+        self::$offer = null;
+    }
+
+    /**
+     * Holds the open tasks NpcRoutinePrompt just numbered for $owner, with $shown the exact text of that list.
+     *
+     * @param list<array<string, mixed>> $tasks rows of NpcTask::open, in the order shown
+     */
+    public static function holdOffer(array $owner, array $tasks, string $shown): void
+    {
+        self::$offer = $tasks === [] ? null : [
+            'request' => self::requestKey(),
+            'owner' => self::ownerKey($owner),
+            'shown' => $shown,
+            'confirmed' => false,
+            'tasks' => array_map(static fn (array $task): array => ['id' => (int) $task['id'], 'text' => (string) $task['text'],
+                'version' => (string) $task['version']], $tasks),
+        ];
+    }
+
+    /** Keeps the held list only when the composed system prompt still shows it unchanged, on the same request. */
+    public static function confirmOffer(string $systemPrompt): void
+    {
+        if (self::$offer === null) {
+            return;
+        }
+        if (self::$offer['request'] === self::requestKey() && str_contains($systemPrompt, self::$offer['shown'])) {
+            self::$offer['confirmed'] = true;
+        } else {
+            self::$offer = null;
+        }
+    }
+
+    /**
+     * Runs one task write under the request session's lock after rechecking that this request still owns its live turn
+     * (claim, generation, turn and cancellation). A request that lost it throws SYNTHProtocolCancelled and writes nothing.
+     */
+    public static function ownedWrite(?object $db, \Closure $write): mixed
+    {
+        require_once dirname(__DIR__, 2) . '/managers/MessageHandler/Native/synth_protocol_state.php';
+        $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+        if (!is_array($event) || !is_string($event['session_id'] ?? null) || !is_string($event['request_id'] ?? null)
+            || !is_int($event['generation'] ?? null)) {
+            throw new \LogicException('A task write needs the v2 request that owns it.');
+        }
+
+        return NpcTask::underSessionLock($db, $event['session_id'], static function () use ($db, $event, $write): mixed {
+            synth_protocol_assert_owner_active($db, $event);
+
+            return $write();
+        });
+    }
+
+    /** @return list<array<string, mixed>> the owner's tasks open at its current game time */
+    private static function openTasks(?object $db, array $owner, int $limit): array
+    {
+        return NpcTask::open($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['gamets'], $limit);
+    }
+
+    /** The request this process answers: session, generation, request, turn and context snapshot. */
+    private static function requestKey(): string
+    {
+        $event = \Synth\Bootstrap::requestEvent()['json'] ?? [];
+        $event = is_array($event) ? $event : [];
+
+        return json_encode([$event['session_id'] ?? null, $event['generation'] ?? null, $event['request_id'] ?? null,
+            $event['turn_id'] ?? null, $event['context_sequence'] ?? null], JSON_INVALID_UTF8_SUBSTITUTE) ?: '';
+    }
+
+    /** The placed NPC an offer belongs to (playthrough, form id, plugin). */
+    private static function ownerKey(array $owner): string
+    {
+        return $owner['playthrough'] . '|' . $owner['form_id'] . '|' . strtolower($owner['plugin']);
+    }
+
     /** A canonical runtime form id (0x and eight uppercase hex digits), or null. */
     public static function formId(mixed $value): ?string
     {
@@ -200,23 +292,31 @@ final class NpcTaskActions
         $kind = in_array($kind, NpcTask::KINDS, true) ? $kind : 'other';
         $hours = $args['hours'] ?? null;
         $due = null;
+        if ($owner['gamets'] <= 0) {
+            return 'the game clock is unknown';
+        }
         if ($hours !== null && trim(strval($hours)) !== '' && intval($hours) !== 0) {
-            if (!is_numeric($hours) || intval($hours) < 1 || intval($hours) > self::MAX_DUE_HOURS || $owner['gamets'] <= 0) {
+            if (!is_numeric($hours) || intval($hours) < 1 || intval($hours) > self::MAX_DUE_HOURS) {
                 return 'the deadline must be 1 to ' . self::MAX_DUE_HOURS . ' game hours';
             }
             $due = $owner['gamets'] + (int) round(intval($hours) * self::GAMETS_PER_HOUR);
         }
-        if (count(NpcTask::open($db, $owner['playthrough'], $owner['form_id'], self::MAX_OPEN_TASKS)) >= self::MAX_OPEN_TASKS) {
-            return 'the NPC already carries ' . self::MAX_OPEN_TASKS . ' open tasks';
-        }
-        foreach (NpcTask::open($db, $owner['playthrough'], $owner['form_id'], self::MAX_OPEN_TASKS) as $task) {
-            if (strcasecmp($task['text'], $text) === 0) {
-                return null;
-            }
-        }
-        NpcTask::add($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'], $kind, $text, $owner['gamets'], $due);
 
-        return null;
+        return self::ownedWrite($db, static function () use ($db, $owner, $kind, $text, $due): ?string {
+            $open = self::openTasks($db, $owner, self::MAX_OPEN_TASKS);
+            if (count($open) >= self::MAX_OPEN_TASKS) {
+                return 'the NPC already carries ' . self::MAX_OPEN_TASKS . ' open tasks';
+            }
+            foreach ($open as $task) {
+                if (strcasecmp($task['text'], $text) === 0) {
+                    return null;
+                }
+            }
+            NpcTask::add($db, $owner['playthrough'], $owner['form_id'], $owner['plugin'], $owner['name'], $kind, $text,
+                $owner['gamets'], $due);
+
+            return null;
+        });
     }
 
     /** @return ?string null when written, else why it was refused */
@@ -226,23 +326,34 @@ final class NpcTaskActions
         if (!in_array($outcome, NpcTask::OUTCOMES, true)) {
             return 'the outcome must be done, failed or dropped';
         }
-        $open = NpcTask::open($db, $owner['playthrough'], $owner['form_id'], self::MAX_OPEN_TASKS);
-        $chosen = null;
-        $number = ltrim($target, '#');
-        if (ctype_digit($number) && isset($open[intval($number) - 1])) {
-            $chosen = $open[intval($number) - 1];
+        // Only the list this request showed this NPC counts: never a fresh read, another speaker's or an earlier request's.
+        $offer = self::$offer;
+        if ($offer === null || !$offer['confirmed'] || $offer['request'] !== self::requestKey()
+            || $offer['owner'] !== self::ownerKey($owner)) {
+            return 'no task list was shown to this NPC on this request';
         }
-        foreach ($chosen === null ? $open : [] as $task) {
-            if (strcasecmp($task['text'], $target) === 0) {
-                $chosen = $task;
+        if ($owner['gamets'] <= 0) {
+            return 'the game clock is unknown';
+        }
+        $number = ltrim($target, '#');
+        if (ctype_digit($number) && isset($offer['tasks'][intval($number) - 1])) {
+            $chosen = $offer['tasks'][intval($number) - 1];
+        } else {
+            $named = array_values(array_filter($offer['tasks'],
+                static fn (array $task): bool => strcasecmp($task['text'], $target) === 0));
+            if (count($named) > 1) {
+                return 'the text names more than one shown task';
             }
+            $chosen = $named[0] ?? null;
         }
         if ($chosen === null) {
-            return 'no open task of the NPC matches';
+            return 'no shown task of the NPC matches';
         }
 
-        return NpcTask::close($db, $owner['playthrough'], $owner['form_id'], $chosen['id'], $outcome, $owner['gamets'])
-            ? null : 'the task was closed already';
+        // The exact shown row, unchanged and still open now; a withdrawn or edited row is never replaced by another.
+        return self::ownedWrite($db, static fn (): bool => NpcTask::close($db, $owner['playthrough'], $owner['form_id'],
+            $owner['plugin'], $chosen['id'], $chosen['version'], $outcome, $owner['gamets']))
+            ? null : 'the shown task changed, closed or ran out of time';
     }
 
     /** @return ?string null when written, else why it was refused */

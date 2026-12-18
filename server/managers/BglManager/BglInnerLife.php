@@ -282,7 +282,9 @@ final class BglInnerLife
         $data .= 'Game date and time: ' . ($journal->dateTimeOf($load['gamets']) ?? 'unknown') . "\n";
         $data .= "Where {$name} is: {$place['text']}\n";
         $tasks = [];
-        foreach (NpcTask::open(null, $playthroughId, (string) $npc['npc_form_id'], NpcTaskActions::MAX_OPEN_TASKS) as $task) {
+        // Read only: this NPC's own tasks (form and plugin) open at the load's game time, never future, overdue or foreign rows.
+        foreach (NpcTask::open(null, $playthroughId, (string) $npc['npc_form_id'], (string) $npc['npc_plugin'], $load['gamets'],
+            NpcTaskActions::MAX_OPEN_TASKS) as $task) {
             $tasks[] = '- ' . self::clip((string) $task['text'], 200) . ' (' . $task['kind'] . ')';
         }
         if ($tasks !== []) {
