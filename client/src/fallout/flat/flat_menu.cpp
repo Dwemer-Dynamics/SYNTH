@@ -53,28 +53,28 @@ struct KnownSettings {
     }
 
     // Busy is retryable after binding. A replaced owner can never authorize this opening again.
-    std::optional<std::string> step(client::PluginSession& owner, const core::CancellationToken& session,
-        std::uint64_t opening, bool bound, std::string_view command, std::string* initial) {
-        auto sample = owner.knownSample(receipt, session, opening, bound);
+    std::optional<std::string> step(client::PluginSession& argOwner, const core::CancellationToken& argSession,
+        std::uint64_t argOpening, bool argBound, std::string_view argCommand, std::string* argInitial) {
+        auto sample = argOwner.knownSample(receipt, argSession, argOpening, argBound);
         if (!sample.allowed || !grant || sample.grant != grant ||
             (sample.receipt && *sample.receipt != receipt) || (!bridge && !sample.receipt)) {
             sample.allowed = false;
             receipt.reset();
             grant.reset();
         }
-        if (initial && receipt && !bridge) {
+        if (argInitial && receipt && !bridge) {
             constexpr std::string_view flag = R"(,"knownNpcs":true)";
-            if (!initial->ends_with('}') || initial->size() + flag.size() > 65536) {
+            if (!argInitial->ends_with('}') || argInitial->size() + flag.size() > 65536) {
                 close();
                 return {};
             }
             bridge.emplace(sample);
-            initial->insert(initial->size() - 1, flag);
+            argInitial->insert(argInitial->size() - 1, flag);
         }
         if (!bridge) return {};
-        if (!command.empty()) {
-            owner.queueKnown(bridge->command(sample, command));
-            sample = owner.knownSample(receipt, session, opening, bound);
+        if (!argCommand.empty()) {
+            argOwner.queueKnown(bridge->command(sample, argCommand));
+            sample = argOwner.knownSample(receipt, argSession, argOpening, argBound);
         }
         return bridge->poll(sample);
     }
@@ -756,7 +756,7 @@ static bool update_connection(const config::ServerConfig& server) {
 
 // A challenge before focus proves the listener is bound. Later echoes also prove
 // the page accepted the last full snapshot, including its opening and revision.
-static bool pump_settings(client::PluginSession& argOwner, Capture capture, Capture idleCapture = nullptr) {
+static bool pump_settings(client::PluginSession& argOwner, Capture argCapture, Capture argIdleCapture = nullptr) {
     const auto now = Clock::now();
     // Expired challenges and edits cannot be renewed by a late reply or queued command.
     if ((!expected_echo.empty() && now >= deadline) ||
@@ -775,27 +775,27 @@ static bool pump_settings(client::PluginSession& argOwner, Capture capture, Capt
     }
     // Recapture at most once per frame, even if the initial snapshot arrives on the focus tick.
     std::optional<bool> knownBound;
-    const auto pumpKnown = [&](std::string_view command, std::string* initial) {
+    const auto pumpKnown = [&](std::string_view argCommand, std::string* argInitial) {
         if (!knownBound) {
             Snapshot scene;
-            if (knownSettings.receipt && utilities_return && capture) {
+            if (knownSettings.receipt && utilities_return && argCapture) {
                 // A failed optional capture retires Known without dropping an unrelated draft.
                 // Keep observing transient losses even when Known has never been opened or was discarded.
-                const bool idle = idleCapture && !initial && command.empty() && knownSettings.bridge &&
+                const bool idle = argIdleCapture && !argInitial && argCommand.empty() && knownSettings.bridge &&
                     !knownSettings.bridge->needsFullCapture();
-                try { scene = (idle ? idleCapture : capture)(utilities_return->target.form_id); }
+                try { scene = (idle ? argIdleCapture : argCapture)(utilities_return->target.form_id); }
                 catch (const std::exception&) {}
             }
             knownBound = scene && scene->variant() == core::RuntimeVariant::flat &&
                 Panels::matches(knownSettings.receipt, *scene) && utilities_return &&
-                std::ranges::any_of(scene->actors(), [&](const auto& actor) {
-                    return actor.alive() && !actor.disabled() && utilities_return->target.matches(actor);
+                std::ranges::any_of(scene->actors(), [&](const auto& argActor) {
+                    return argActor.alive() && !argActor.disabled() && utilities_return->target.matches(argActor);
                 });
         }
         if (!settings_session || serial != page.opening || settings_session->is_cancelled() ||
             !foreground() || !available() || !views.IsValid(view) || !views.HasFocus(view) ||
             mcm::live() != page) return false;
-        if (auto reply = knownSettings.step(argOwner, *settings_session, page.opening, *knownBound, command, initial)) {
+        if (auto reply = knownSettings.step(argOwner, *settings_session, page.opening, *knownBound, argCommand, argInitial)) {
             interop.InteropCall(view, mcm::Bridge::receiver, reply->c_str());
             if (!settings_session || serial != page.opening || mcm::live() != page) return false;
         }
@@ -988,7 +988,7 @@ static bool pump_settings(client::PluginSession& argOwner, Capture capture, Capt
 }
 
 static std::optional<Fallback> pump_view(client::PluginSession* owner, core::RuntimeGeneration generation,
-    bool blocked, Capture capture, Submit submit, const config::ServerConfig* server, Capture idleCapture) {
+    bool blocked, Capture capture, Submit submit, const config::ServerConfig* server, Capture argIdleCapture) {
     if (!active()) return {};
     if (blocked || !foreground() || (settings_session ?
         (!owner || generation != settings_session->generation() || settings_session->is_cancelled()) : startup_generation ?
@@ -1016,7 +1016,7 @@ static std::optional<Fallback> pump_view(client::PluginSession* owner, core::Run
     if (settings_session) {
         const auto epoch = serial;
         try {
-            if (pump_settings(*owner, capture, idleCapture)) return {};
+            if (pump_settings(*owner, capture, argIdleCapture)) return {};
         } catch (...) {}
         if (epoch == serial) close();
         return {};
@@ -1191,13 +1191,13 @@ void pump_startup(core::RuntimeGeneration generation, const config::ServerConfig
     if (startup_generation) (void)pump_view(nullptr, generation, false, nullptr, nullptr, &server, nullptr);
 }
 
-std::optional<Fallback> pump(client::PluginSession& owner, core::RuntimeGeneration generation, bool blocked, Capture capture, Submit submit, Capture idleCapture) {
+std::optional<Fallback> pump(client::PluginSession& argOwner, core::RuntimeGeneration argGeneration, bool argBlocked, Capture argCapture, Submit argSubmit, Capture argIdleCapture) {
 #if defined(SYNTH_FLAT_STAR_FIXTURE) && SYNTH_FLAT_STAR_FIXTURE && !defined(SYNTH_WITH_F4SEVR) && (!defined(_WIN32) || (defined(SYNTH_STAR_TEST_TARGET) && SYNTH_STAR_TEST_TARGET))
     // Release cancelled work after the view has gone, without publishing to another document.
-    if (auto fixture = owner.flatFixture().lock(); fixture && !fixture->opening->load())
+    if (auto fixture = argOwner.flatFixture().lock(); fixture && !fixture->opening->load())
         (void)fixture->bridge.pump();
 #endif
-    return pump_view(&owner, generation, blocked, capture, submit, nullptr, idleCapture);
+    return pump_view(&argOwner, argGeneration, argBlocked, argCapture, argSubmit, nullptr, argIdleCapture);
 }
 }  // namespace synth::adapters::flat_menu
 #endif

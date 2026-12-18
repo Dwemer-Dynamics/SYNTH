@@ -3,6 +3,7 @@
 
 #include "KnownNpcCodec.h"
 #include "core/cancellation.hpp"
+#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <random>

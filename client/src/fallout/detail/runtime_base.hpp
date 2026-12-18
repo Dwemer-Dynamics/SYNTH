@@ -189,21 +189,21 @@ public:
 
     // Idle Settings checks still need actor discovery and the direct lookup, without dialogue enrichment.
     [[nodiscard]] std::shared_ptr<const core::RuntimeSnapshot> capture_background_actor_snapshot(
-        core::SnapshotClock::time_point now, std::uint32_t actor_form_id) {
-        return capture_requested_actor(now, actor_form_id, runtime::RuntimeCapturePurpose::background);
+        core::SnapshotClock::time_point argNow, std::uint32_t argActorFormId) {
+        return capture_requested_actor(argNow, argActorFormId, runtime::RuntimeCapturePurpose::background);
     }
 
 private:
     // Both paths reject the same generation, epoch, frame and requested actor changes.
     [[nodiscard]] std::shared_ptr<const core::RuntimeSnapshot> capture_requested_actor(
-        core::SnapshotClock::time_point now, std::uint32_t actor_form_id, runtime::RuntimeCapturePurpose purpose) {
+        core::SnapshotClock::time_point argNow, std::uint32_t argActorFormId, runtime::RuntimeCapturePurpose argPurpose) {
         assert_game_thread();
-        if (!requested_actor_pump_ || actor_form_id == 0 || actor_form_id == 0x14) return {};
+        if (!requested_actor_pump_ || argActorFormId == 0 || argActorFormId == 0x14) return {};
         const auto expected_generation = generation();
-        const auto snapshot = capture_snapshot(now, purpose);
+        const auto snapshot = capture_snapshot(argNow, argPurpose);
         if (generation() != expected_generation || !capture_epoch_current()) return {};
-        auto observed = requested_actor_pump_(actor_form_id, snapshot->player().playthrough_id());
-        if (!observed || observed->form_id() != actor_form_id || generation() != expected_generation || !capture_epoch_current() ||
+        auto observed = requested_actor_pump_(argActorFormId, snapshot->player().playthrough_id());
+        if (!observed || observed->form_id() != argActorFormId || generation() != expected_generation || !capture_epoch_current() ||
             snapshot->frame() != frame_) return {};
         return std::make_shared<const core::RuntimeSnapshot>(snapshot->with_requested_actor(*observed));
     }

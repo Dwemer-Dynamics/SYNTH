@@ -1191,42 +1191,42 @@ public:
 
     // Sample across the publication poll. Contention is retryable only for an already bound opening.
     template<class Poll>
-    [[nodiscard]] KnownDirectory::Sample knownSample(const ContextReceipt& owner,
-        core::CancellationToken session, std::uint64_t opening, bool focusedAndBound, Poll poll) const {
+    [[nodiscard]] KnownDirectory::Sample knownSample(const ContextReceipt& argOwner,
+        core::CancellationToken argSession, std::uint64_t argOpening, bool argFocusedAndBound, Poll argPoll) const {
         const auto grant = paired_menu_grant_.load();
-        const auto receipt = poll(session);
-        const bool allowed = focusedAndBound && opening && owner && owner->scene &&
-            owner->scene->valid(!owner->scene->worldspace_form_id) && owner->session_id == runtime_session_id() &&
-            !owner->playthrough_id.empty() && owner->playthrough_id != "unknown" &&
-            !owner->playthrough_id.starts_with("unbound:") && owner->generation == session.generation() &&
-            (!receipt || *receipt == owner) && grant && session.same_owner(grant->token) &&
-            !session.is_cancelled() && transport_.supports_direct_menu() && globalsAllowed() &&
+        const auto receipt = argPoll(argSession);
+        const bool allowed = argFocusedAndBound && argOpening && argOwner && argOwner->scene &&
+            argOwner->scene->valid(!argOwner->scene->worldspace_form_id) && argOwner->session_id == runtime_session_id() &&
+            !argOwner->playthrough_id.empty() && argOwner->playthrough_id != "unknown" &&
+            !argOwner->playthrough_id.starts_with("unbound:") && argOwner->generation == argSession.generation() &&
+            (!receipt || *receipt == argOwner) && grant && argSession.same_owner(grant->token) &&
+            !argSession.is_cancelled() && transport_.supports_direct_menu() && globalsAllowed() &&
             grant == paired_menu_grant_.load();
-        return {receipt, grant, session, opening, allowed};
+        return {receipt, grant, argSession, argOpening, allowed};
     }
 
     // Worker only. Never substitute a newer grant, even if it acknowledges the same session.
-    [[nodiscard]] std::string readKnown(const KnownDirectory::Job& job) {
+    [[nodiscard]] std::string readKnown(const KnownDirectory::Job& argJob) {
         using Clock = KnownDirectory::Clock;
-        if (!job || !job->grant || !job->receipt || !job->token.child_of(job->grant->token) ||
-            job->body.size() > 1024 || job->body != KnownNpcCodec::encode(job->request)) return {};
-        const auto& r = job->request;
-        const auto& owner = *job->receipt;
+        if (!argJob || !argJob->grant || !argJob->receipt || !argJob->token.child_of(argJob->grant->token) ||
+            argJob->body.size() > 1024 || argJob->body != KnownNpcCodec::encode(argJob->request)) return {};
+        const auto& r = argJob->request;
+        const auto& owner = *argJob->receipt;
         if (r.sessionId != owner.session_id || r.playthroughId != owner.playthrough_id ||
             r.generation != owner.generation.value() || r.contextRequestId != owner.context_request_id ||
             r.contextSequence != owner.sequence) return {};
-        const Cancelled stopped = [this, job] {
-            if (job->token.is_cancelled() || Clock::now() >= job->deadline) return true;
-            const auto sample = knownSample(job->receipt, job->grant->token, job->request.opening, true,
-                [this](const auto& token) { return poll_context(token.generation()); });
-            return !sample.allowed || sample.grant != job->grant || sample.receipt != job->receipt;
+        const Cancelled stopped = [this, argJob] {
+            if (argJob->token.is_cancelled() || Clock::now() >= argJob->deadline) return true;
+            const auto sample = knownSample(argJob->receipt, argJob->grant->token, argJob->request.opening, true,
+                [this](const auto& argToken) { return poll_context(argToken.generation()); });
+            return !sample.allowed || sample.grant != argJob->grant || sample.receipt != argJob->receipt;
         };
         if (stopped()) return {};
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(job->deadline - Clock::now());
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(argJob->deadline - Clock::now());
         if (left.count() <= 0) return {};
         HttpRequest request{
             .method = HttpMethod::post, .target = "/api/v1/settings/known",
-            .content_type = "application/json", .body = job->body,
+            .content_type = "application/json", .body = argJob->body,
             .timeout_ms = static_cast<std::uint32_t>(std::min<std::int64_t>(8000, left.count())),
             .accept = "application/json", .maximum_response_bytes = 32768,
         };

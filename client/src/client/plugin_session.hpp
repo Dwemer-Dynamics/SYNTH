@@ -350,29 +350,29 @@ public:
     }
 
     // Pass the original wheel receipt and current Settings opening on every game-thread sample.
-    [[nodiscard]] SynthClient::KnownDirectory::Sample knownSample(const SynthClient::ContextReceipt& owner,
-        core::CancellationToken session, std::uint64_t opening, bool focusedAndBound) const {
-        return client_.knownSample(owner, session, opening, focusedAndBound,
-            [this](const auto& token) { return diary_receipt(token); });
+    [[nodiscard]] SynthClient::KnownDirectory::Sample knownSample(const SynthClient::ContextReceipt& argOwner,
+        core::CancellationToken argSession, std::uint64_t argOpening, bool argFocusedAndBound) const {
+        return client_.knownSample(argOwner, argSession, argOpening, argFocusedAndBound,
+            [this](const auto& argToken) { return diary_receipt(argToken); });
     }
 
     // Own settlement on queue rejection too. The worker retains only immutable opening work.
-    void queueKnown(SynthClient::KnownDirectory::Job job) {
-        if (!job) return;
+    void queueKnown(SynthClient::KnownDirectory::Job argJob) {
+        if (!argJob) return;
         try {
-            if (!job->token.is_cancelled() && job->token.child_of(cancellation_.token()) &&
-                tasks::TaskLanes::Clock::now() < job->deadline &&
-                network_.try_submit("network", tasks::TaskClass::background, job->deadline, job->token,
-                    [this, job](const core::CancellationToken&) {
+            if (!argJob->token.is_cancelled() && argJob->token.child_of(cancellation_.token()) &&
+                tasks::TaskLanes::Clock::now() < argJob->deadline &&
+                network_.try_submit("network", tasks::TaskClass::background, argJob->deadline, argJob->token,
+                    [this, argJob](const core::CancellationToken&) {
                         std::string bytes;
                         try {
-                            if (diary_receipt(job->token) == job->receipt) bytes = client_.readKnown(job);
-                            if (diary_receipt(job->token) != job->receipt) bytes.clear();
+                            if (diary_receipt(argJob->token) == argJob->receipt) bytes = client_.readKnown(argJob);
+                            if (diary_receipt(argJob->token) != argJob->receipt) bytes.clear();
                         } catch (const std::exception&) {}
-                        job->finish(bytes);
+                        argJob->finish(bytes);
                     }) == tasks::SubmitResult::accepted) return;
         } catch (const std::exception&) {}
-        job->finish({});
+        argJob->finish({});
     }
 
     [[nodiscard]] bool background_life_allowed() const { return client_.background_life_allowed(); }
