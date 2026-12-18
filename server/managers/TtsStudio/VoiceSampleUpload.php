@@ -118,25 +118,41 @@ final class VoiceSampleUpload
             VoiceSampleStore::isSilentWav($temp) !== false => 'the audio is silent.',
             default => '',
         };
-        $target = $this->voiceDir . $voice . '.wav';
-        $exists = $reason === '' && (is_file($target) || is_link($target));
-        if ($exists && !$this->replace) {
-            $reason = 'a sample with this voice id exists. Tick Replace to overwrite it.';
+        // Admission checks case aliases together, even when the original filename keeps its case.
+        $lock = false;
+        if ($reason === '') {
+            $path = $this->voiceDir . '.' . strtolower($voice) . '.lock';
+            $lock = is_link($path) ? false : @fopen($path, 'c');
+            if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+                $reason = 'the voice could not be locked. Retry shortly.';
+            }
         }
-        if ($reason === '' && ($exists && is_link($target))) {
-            $reason = 'the stored sample is a link and is left alone.';
-        }
-        if ($reason !== '' || !@rename($temp, $target)) {
-            @unlink($temp);
-            $this->result['errors'][] = $name . ': ' . ($reason !== '' ? $reason : 'the sample could not be stored.');
-            return;
-        }
-        @chmod($target, 0664);
-        if ($exists) {
-            @unlink($this->voiceDir . $voice . '.json');
-            $this->result['replaced'][] = $voice;
-        } else {
-            $this->result['stored'][] = $voice;
+        try {
+            clearstatcache();
+            $target = $this->voiceDir . $voice . '.wav';
+            $exists = $reason === '' && (is_file($target) || is_link($target));
+            if ($exists && !$this->replace) {
+                $reason = 'a sample with this voice id exists. Tick Replace to overwrite it.';
+            }
+            if ($reason === '' && ($exists && is_link($target))) {
+                $reason = 'the stored sample is a link and is left alone.';
+            }
+            if ($reason !== '' || !@rename($temp, $target)) {
+                @unlink($temp);
+                $this->result['errors'][] = $name . ': ' . ($reason !== '' ? $reason : 'the sample could not be stored.');
+                return;
+            }
+            @chmod($target, 0664);
+            if ($exists) {
+                @unlink($this->voiceDir . $voice . '.json');
+                $this->result['replaced'][] = $voice;
+            } else {
+                $this->result['stored'][] = $voice;
+            }
+        } finally {
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
         }
     }
 
